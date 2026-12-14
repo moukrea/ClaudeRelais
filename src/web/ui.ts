@@ -18,7 +18,7 @@ export const legal = () =>
   )}</footer>`;
 export type Glyph = Parameters<typeof i>[0];
 export function button(label: string, icon: Glyph, action: string, extra = '') {
-  return `<button type="button" class="icon ${extra}" title="${safe(label)}" aria-label="${safe(label)}" data-action="${action}">${i(icon, 18)}</button>`;
+  return `<button type="button" class="icon ${extra}" data-tip="${safe(label)}" aria-label="${safe(label)}" data-action="${action}">${i(icon, 18)}</button>`;
 }
 export function select(
   key: string,
@@ -27,8 +27,8 @@ export function select(
   glyph?: Glyph,
   selected = val(key),
 ) {
-  return `<label class="select ${selected && selected !== '0' ? 'set' : ''}">${glyph ? i(glyph, 16) : ''}
-    <select id="${key}" data-filter="${key}" aria-label="${label}">${items.map(([k, v]) => `<option value="${safe(k)}" ${k === selected ? 'selected' : ''}>${safe(v)}</option>`).join('')}</select>${i('down', 15)}</label>`;
+  return `<span data-picker class="select ${selected && selected !== '0' ? 'set' : ''}">${glyph ? i(glyph, 16) : ''}
+    <select id="${key}" data-filter="${key}" aria-label="${safe(label)}">${items.map(([k, v]) => `<option value="${safe(k)}" ${k === selected ? 'selected' : ''}>${safe(v)}</option>`).join('')}</select>${i('down', 15)}</span>`;
 }
 export function projectIcon(p?: Project) {
   const k = [...(p?.id ?? '')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 65521, 1) % 8;
@@ -60,7 +60,7 @@ export function owner(t: Ticket) {
   return safe(t.claim?.account ?? (t.assignee === '*' ? tr('Non attribué', 'Unassigned') : t.assignee));
 }
 export function timestamp(n: number) {
-  return `<time title="${date(n)}" datetime="${new Date(n).toISOString()}">${ago(n)}</time>`;
+  return `<time data-tip="${date(n)}" datetime="${new Date(n).toISOString()}">${ago(n)}</time>`;
 }
 export function copyCommand(command: string) {
   return `<div class="command"><code>${safe(command)}</code>${button(tr('Copier la commande', 'Copy command'), 'copy', 'copyCommand')}</div>`;

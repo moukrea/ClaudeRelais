@@ -34,7 +34,7 @@ export function signIn(warning: string) {
 }
 
 function choice(key: keyof typeof prefs, value: string, label: string, glyph?: Glyph) {
-  return `<label title="${label}"><input type="radio" name="${key}" value="${value}" aria-label="${label}" ${prefs[key] === value ? 'checked' : ''}>
+  return `<label data-tip="${label}"><input type="radio" name="${key}" value="${value}" aria-label="${label}" ${prefs[key] === value ? 'checked' : ''}>
    <span>${glyph ? i(glyph, 16) : ''}${key === 'accent' ? i('check', 16) : label}</span></label>`;
 }
 export function settings(m?: Dashboard) {
@@ -50,7 +50,7 @@ export function settings(m?: Dashboard) {
   ];
   return `<header class="dialogbar"><h2 id="settingsTitle">${msg.settings()}</h2>${button(msg.close(), 'close', 'dismiss')}</header>
   <div class="settings-body">
-  <fieldset><legend>${tr('Thème', 'Theme')}</legend><div class="pills choices">
+  <fieldset><legend>${tr('Thème', 'Theme')}</legend><div class="pills choices" data-rail="theme">
     ${choice('theme', 'system', tr('Système', 'System'), 'monitor')}
     ${choice('theme', 'light', tr('Clair', 'Light'), 'sun')}
     ${choice('theme', 'dark', tr('Sombre', 'Dark'), 'moon')}
@@ -58,7 +58,7 @@ export function settings(m?: Dashboard) {
   <fieldset><legend>${tr('Couleur d’accent', 'Accent colour')}</legend><div class="swatches">
     ${accents.map((key, k) => choice('accent', key, names[k]!)).join('')}
   </div></fieldset>
-  <fieldset><legend>${tr('Langue', 'Language')}</legend><div class="pills choices">
+  <fieldset><legend>${tr('Langue', 'Language')}</legend><div class="pills choices" data-rail="language">
     ${choice('lang', 'system', tr('Système', 'System'))}
     ${choice('lang', 'en', 'English')}${choice('lang', 'fr', 'Français')}
   </div></fieldset>
@@ -100,11 +100,11 @@ function nav(m: Dashboard, projects: ProjectSummary[]) {
     ${name(page)}
     ${n !== undefined ? `<span class="n ${page === 'inbox' && n > 0 ? 'hot' : ''}">${num(n)}</span>` : ''}</button>`;
   return `<header class="bar">${brand}
-  <nav class="tabs pills" aria-label="${tr('Navigation principale', 'Main navigation')}">
+  <nav class="tabs pills" data-rail="main" aria-label="${tr('Navigation principale', 'Main navigation')}">
    ${tab('all', totals('total'))}${tab('inbox', totals('inbox'))}${tab('projects', projects.length)}${tab('metrics')}
   </nav><div class="bar-end">
-   <span class="pill readonly">${i('eye', 15)} ${msg.readOnly()}</span>
-   <span class="pill identity" title="${safe(m.actor.account)}"><b class="lamp"></b><span class="ellipsis">${safe(m.actor.account)}</span></span>
+   <span class="pill readonly" data-tip="${msg.readOnly()}" data-tip-sub="${tr('Répondez aux questions dans la conversation claude-relais.', 'Answer questions in the claude-relais conversation.')}">${i('eye', 15)} ${msg.readOnly()}</span>
+   <span class="pill identity" data-tip="${safe(m.actor.account)}"><b class="lamp"></b><span class="ellipsis">${safe(m.actor.account)}</span></span>
    ${button(msg.settings(), 'settings', 'settings')}
   </div></header>`;
 }
@@ -134,9 +134,13 @@ function head(m: Dashboard, projects: ProjectSummary[]) {
     projects: qty(projects.length, 'projet', 'project') + ' · ' + qty(total, 'ticket'),
   }[page];
   const title = page === 'all' && project ? project.name : name(page);
+  const help =
+    page === 'inbox'
+      ? ` <a class="inbox-help" href="https://moukrea.github.io/ClaudeRelais/${tr('fr', 'en')}/#question-inbox" target="_blank" rel="noopener noreferrer" data-tip="${tr('Voir les canaux de remontée', 'See how questions reach you')}" data-tip-sub="${tr('Guide illustré · nouvel onglet', 'Illustrated guide · new tab')}">${tr('Comment répondre ?', 'How to reply')} ${i('arrow', 14)}</a>`
+      : '';
   document.title = title + ' · Claude Relais';
   return `<div class="head"><div class="heading"><h1>${safe(title)}</h1>
-    <p class="sub">${m.source === 'demo' ? tr('Démo · ', 'Demo · ') : ''}${safe(sub)}</p></div><div class="context">
+    <p class="sub">${m.source === 'demo' ? tr('Démo · ', 'Demo · ') : ''}${safe(sub)}${help}</p></div><div class="context">
     ${select('space', tr('Espace', 'Space'), [['', msg.spaces()], ...allSpaces.map((s) => [s, s] as [string, string])], 'layers')}
     ${page === 'projects' ? '' : select('project', tr('Projet', 'Project'), [['', tr('Tous les projets', 'All projects')], ...projects.map((p) => [p.id, p.name] as [string, string])], 'box')}
     ${button(tr('Actualiser', 'Refresh'), 'refresh', 'refresh')}

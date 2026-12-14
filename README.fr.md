@@ -12,28 +12,28 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="https://moukrea.github.io/ClaudeRelais/fr/">Guide illustré</a> · <a href="https://moukrea.github.io/ClaudeRelais/fr/#demo">Démonstration</a> · <a href="#installation">Installation</a> · <a href="#premiers-pas">Premiers pas</a>
-</p>
-
-<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/screenshot-dark-fr.png">
     <img src="assets/screenshot-light-fr.png" alt="Sept tickets sur quatre projets, dont deux à traiter dans Claude Relais" width="860">
   </picture>
 </p>
 
-Dans un projet déjà lié, lance **`claude-relais`** et décris ce que tu veux faire.
-Relais choisit l’orchestrateur de l’espace ou du projet à partir du dossier courant. Tu peux
-poser une question, corriger un bug, suivre plusieurs dépôts et valider le résultat dans le chat.
+Claude Relais te permet de **travailler sur plusieurs projets depuis une conversation Claude Code**.
+Lance **`claude-relais`** dans un projet ou son espace et décris le résultat attendu.
+Relais confie à chaque agent un ticket ciblé, sans lui renvoyer toute la conversation.
 
-Si certains dossiers utilisent un serveur partagé, demande **« Retiens ce profil pour ce dossier. »** Vérifie la destination et réponds **Je confirme ce profil**. [Changer de profil selon le dossier](https://moukrea.github.io/ClaudeRelais/fr/#storage).
+- **Une petite correction** peut reprendre la ligne proposée dans le chat. Si des outils sont
+  nécessaires, l’agent continue sur le même ticket avec le budget restant.
+- **Une question de l’agent** revient dans le chat. Pendant l’attente, l’agent s’arrête.
+  Retrouve aussi la décision dans **À traiter**.
+- **Un ticket autonome** s’exécute dans une copie Git séparée. Le diff, les tests et le commit
+  restent associés au ticket.
+- **Le tableau de bord** affiche les tickets et la consommation par projet, en local ou à
+  plusieurs, avec des droits par projet.
 
-- **Petite correction.** Relais peut réutiliser celle proposée dans le chat. S’il faut des outils,
-  l’implémenteur reprend le même ticket avec le budget restant.
-- **Travail autonome.** Chaque ticket s’exécute dans un worktree Git séparé. Il conserve son
-  périmètre, les questions, la preuve, la revue et le commit vérifié.
-- **Tableau de bord en lecture seule.** Retrouve les tickets, les décisions en attente et la
-  consommation par projet, en local ou à plusieurs.
+<p align="center">
+  <a href="README.md">English</a> · <a href="https://moukrea.github.io/ClaudeRelais/fr/">Guide illustré</a> · <a href="https://moukrea.github.io/ClaudeRelais/fr/#demo">Démo interactive</a> · <a href="#installation">Installation</a> · <a href="#premiers-pas">Premiers pas</a>
+</p>
 
 ## Installation
 
@@ -86,17 +86,23 @@ L’orchestrateur peut créer le ticket, le lancer et te présenter le résultat
 d’aucun préfixe ni d’option de lancement. Demande un brouillon si tu veux seulement préparer
 le travail. Une simple question reste dans la conversation.
 
+**Si l’agent attend ton choix**, réponds dans le chat. En arrière-plan, le résumé arrive à ton
+prochain message. Tu peux aussi demander « Quels tickets attendent ma réponse ? ».
+[Voir les canaux de remontée](https://moukrea.github.io/ClaudeRelais/fr/#questions).
+
 **Lis le diff, les contrôles et la destination.** Pour une ligne, le terminal peut proposer
 **Intégrer le commit**. Choisis **Yes** puis valide, ou laisse le ticket en attente.
 Dans le chat, réponds **oui** à cette livraison pour intégrer le commit sur `relais/boutique/integration`.
 Un plan sensible a son propre accord. Pour un gros changement, demande à Relais d’ouvrir la revue complète sur ton poste.
 Tu décides quand fusionner dans `main`.
-[Voir les cinq étapes](https://moukrea.github.io/ClaudeRelais/fr/#demo).
+[Essayer la correction et choisir le libellé du prix manquant](https://moukrea.github.io/ClaudeRelais/fr/#demo).
 
 | Dossier de départ                          | Ce que `claude-relais` ouvre                                      |
 | ------------------------------------------ | ----------------------------------------------------------------- |
 | `~/Code/Studio`                            | L’orchestrateur de l’espace pour les projets accessibles liés ici |
 | `~/Code/Studio/boutique` ou `boutique/src` | L’orchestrateur de la boutique et ses sujets                      |
+
+Si certains dossiers utilisent un serveur partagé, demande **« Retiens ce profil pour ce dossier. »** Vérifie la destination et réponds **Je confirme ce profil**. [Changer de profil selon le dossier](https://moukrea.github.io/ClaudeRelais/fr/#storage).
 
 Une fois la configuration terminée, la seule commande à taper est **`claude-relais`**. La suite se passe dans la conversation.
 

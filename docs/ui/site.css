@@ -190,8 +190,6 @@ header {
 .actions,
 .source,
 .next,
-.action,
-.secondary,
 .bar a,
 .iconBtn,
 .tabs,
@@ -211,13 +209,9 @@ header {
 .pagination a,
 footer,
 footer a,
-.player,
 .inputBar,
 .filterInput,
-.commandRow,
-.chip,
-.checks span,
-.branches > div {
+.commandRow {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -285,7 +279,7 @@ footer a,
   background: var(--soft);
   color: var(--ink);
 }
-.picker:focus-within {
+.picker:has(select:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -351,8 +345,11 @@ footer a,
 }
 .tabs [aria-pressed='true'],
 #modes [aria-current] {
-  background: var(--card);
   color: var(--ink);
+}
+.tabs:not(.has-rail) [aria-pressed='true'],
+#modes:not(.has-rail) [aria-current] {
+  background: var(--card);
   box-shadow: var(--shadow);
 }
 #modes [aria-current] svg {
@@ -420,12 +417,16 @@ footer a,
 .navGroup svg {
   color: var(--muted);
 }
-.navGroup a:hover {
+.navGroup a:not([aria-current]):hover {
   background: var(--hover);
 }
 .navGroup a[aria-current] {
-  background: var(--card);
   color: var(--ink);
+}
+#chapters:not(.has-rail) a[aria-current],
+#chapters .rail-indicator {
+  background: var(--card);
+  border-radius: 11px;
   box-shadow: var(--lift);
 }
 .navGroup a[aria-current] svg {
@@ -444,7 +445,7 @@ article + article {
 }
 [data-enhanced] article {
   margin-top: 0;
-  animation: arrive 0.22s;
+  animation: page-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .crumb {
   color: var(--sub);
@@ -483,7 +484,6 @@ details,
 .snippet,
 .say,
 figure,
-.tour,
 .treeScene,
 .filterInput {
   background: var(--card);
@@ -502,7 +502,6 @@ article
     .snippet,
     .say,
     figure,
-    .tour,
     .treeScene,
     .filterInput,
     .next,
@@ -566,6 +565,12 @@ details .facts,
   height: 7px;
   width: 7px;
   background: var(--go);
+}
+.next:has(+ .next) {
+  margin-inline-end: 20px;
+}
+.after .next {
+  margin-inline-end: 0;
 }
 .after {
   flex-wrap: wrap;
@@ -703,9 +708,7 @@ footer a:last-child {
 .dir,
 .termPath,
 .command,
-.example,
-.diff,
-.checks {
+.example {
   font-family: var(--mono);
 }
 .tree .cap {
@@ -728,11 +731,16 @@ footer a:last-child {
 .dir svg {
   color: var(--muted);
 }
-.dir:hover {
+.dir:not([aria-pressed='true']):hover {
   background: var(--soft);
 }
-.dir[aria-pressed='true'] {
+.tree .rail-indicator,
+.tree:not(.has-rail) .dir[aria-pressed='true'] {
+  border-radius: 10px;
   background: var(--accent-soft);
+  box-shadow: none;
+}
+.dir[aria-pressed='true'] {
   color: var(--accent-ink);
 }
 .dir[aria-pressed='true'] svg {
@@ -830,7 +838,7 @@ footer a:last-child {
   height: 17px;
   background: #ff916e;
   margin-left: -5px;
-  animation: blink 1.15s steps(2) 3;
+  animation: blink 1.15s steps(2) 0.85s 3;
 }
 .actor {
   gap: 11px;
@@ -840,7 +848,12 @@ footer a:last-child {
 .actor small {
   line-height: 1.4;
 }
-.actor .brandMark {
+.actor .scope-glyph {
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
   height: 33px;
   width: 33px;
 }
@@ -891,8 +904,7 @@ footer a:last-child {
   overflow: hidden;
   border-radius: 15px;
 }
-:is(.steps, .choices, .block, details) :is(.snippet, .say),
-.slide :is(.say, .diff, .sampleTicket, .checks, .branches) {
+:is(.steps, .choices, .block, details) :is(.snippet, .say) {
   box-shadow: none;
   background: var(--hover);
   border: 1px solid var(--edge);
@@ -993,7 +1005,7 @@ summary:hover {
   min-height: 32px;
 }
 [data-enhanced] [data-view]:not([hidden]) {
-  animation: arrive 0.24s;
+  animation: page-in 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 [data-enhanced] .fallback {
   display: none;
@@ -1142,189 +1154,6 @@ dialog::backdrop {
   font-size: 14px;
 }
 
-/* Walkthrough */
-.tour {
-  padding: 24px 28px;
-}
-.flow {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  margin-bottom: 20px;
-}
-.flow button {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  flex: 1;
-  position: relative;
-  font-size: 14px;
-  color: var(--sub);
-  font-weight: 500;
-}
-.flow button span {
-  display: grid;
-  place-items: center;
-  background: var(--soft);
-  width: 48px;
-  height: 48px;
-  border-radius: 16px;
-  transition: background 0.3s;
-}
-.flow button:hover span {
-  background: var(--soft-2);
-}
-.flow button:not(:last-child)::after {
-  position: absolute;
-  content: '';
-  top: 23px;
-  left: calc(50% + 28px);
-  width: calc(100% - 56px);
-  height: 2px;
-  border-radius: 2px;
-  background: var(--soft-2);
-}
-.flow button.past::after,
-.flow button.past span {
-  background: var(--go-soft);
-  color: var(--go-ink);
-}
-.flow button[aria-pressed='true'] {
-  color: var(--accent-ink);
-  font-weight: 600;
-}
-.flow button[aria-pressed='true'] span {
-  background: var(--action);
-  color: var(--on-ink);
-  box-shadow: 0 0 0 5px var(--accent-soft);
-}
-.slide {
-  border-block: 1px solid var(--edge);
-  padding: 22px 0;
-  min-height: 302px;
-}
-.slide > small {
-  font: 500 13px var(--mono);
-  color: var(--accent-ink);
-}
-.slide h2 {
-  margin-top: 8px !important;
-  font-size: 23px;
-}
-.slide h2 + p {
-  margin-top: 9px;
-}
-.slide :is(.diff, .checks, .sampleTicket, .branches) {
-  padding: 15px 18px;
-}
-.slide .say {
-  background: var(--accent-soft);
-  border-color: transparent;
-}
-.sampleTicket {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 6px 12px;
-  align-items: center;
-}
-.sampleTicket code,
-.sampleTicket small {
-  grid-column: 2;
-}
-.chip {
-  display: inline-flex;
-  font: 500 12px/1.3 var(--sans);
-  min-height: 25px;
-  border-radius: 24px;
-  padding: 4px 10px;
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-}
-.chip.ok {
-  background: var(--go-soft);
-  color: var(--go-ink);
-}
-.chip.muted {
-  background: var(--soft);
-  color: var(--ink-2);
-}
-.diff code {
-  display: block;
-  line-height: 1.75;
-  color: var(--stop);
-}
-.diff small {
-  color: var(--sub);
-  overflow-wrap: anywhere;
-}
-.diff > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-  font-size: 13px;
-  color: var(--go-ink);
-}
-.diff code + code,
-.checks span {
-  color: var(--go-ink);
-}
-.checks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 22px;
-}
-.checks code {
-  width: 100%;
-}
-.checks span {
-  font-size: 14px;
-}
-.checks span svg {
-  animation: arrive 0.26s 0.16s both;
-}
-.checks span + span svg {
-  animation-delay: 0.4s;
-}
-.checks span + span + span svg {
-  animation-delay: 0.64s;
-}
-.branches > div + div {
-  border-top: 1px solid var(--edge);
-  margin-top: 12px;
-  padding-top: 12px;
-}
-.branches .chip {
-  margin-left: auto;
-}
-.branches > div + div svg {
-  color: var(--go-ink);
-}
-.player {
-  padding-top: 18px;
-}
-.action,
-.secondary {
-  padding: 7px 15px;
-  min-height: 36px;
-  font-size: 14px;
-  border-radius: 24px;
-  font-weight: 500;
-}
-.action {
-  background: var(--action);
-  color: var(--on-ink);
-}
-.action:hover {
-  filter: brightness(0.93);
-}
-.secondary {
-  background: var(--soft);
-}
-.secondary:hover {
-  background: var(--soft-2);
-}
-
 /* Storage diagram and measured savings */
 .network {
   display: flex;
@@ -1334,45 +1163,6 @@ dialog::backdrop {
   border-radius: 14px;
   background: var(--hover);
   padding: 24px 16px;
-}
-.node {
-  display: grid;
-  justify-items: center;
-  gap: 3px;
-  text-align: center;
-}
-.node .glyph {
-  margin-bottom: 5px;
-  width: 45px;
-  height: 45px;
-  border-radius: 15px;
-  background: var(--card);
-  box-shadow: var(--shadow);
-}
-.node small {
-  font-size: 13px;
-}
-.wire {
-  width: 18%;
-  flex-shrink: 4;
-  max-width: 145px;
-  border-radius: 4px;
-  background: var(--soft-2);
-  height: 2px;
-  position: relative;
-}
-.wire i {
-  position: absolute;
-  left: 0;
-  top: -3px;
-  border-radius: 50%;
-  background: var(--accent);
-  height: 8px;
-  width: 8px;
-  animation: across 2s ease-in-out alternate 2;
-}
-.wire + .node + .wire i {
-  animation-direction: alternate-reverse;
 }
 .chart strong {
   font-size: 34px;
@@ -1410,10 +1200,11 @@ dialog::backdrop {
   border-radius: 10px;
   background: var(--ink-2);
   transform-origin: left;
-  animation: fill 0.55s ease-out;
+  animation: fill 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .chart .express span {
   background: var(--go);
+  animation: shorten 0.92s cubic-bezier(0.35, 0.8, 0.2, 1) 0.25s backwards;
 }
 .chat-tokens .express span {
   width: 64.5%;
@@ -1430,15 +1221,9 @@ dialog::backdrop {
 .time .express span {
   width: 55.48%;
 }
-@keyframes arrive {
+@keyframes shorten {
   from {
-    transform: translateY(4px);
-    opacity: 0.2;
-  }
-}
-@keyframes across {
-  to {
-    left: calc(100% - 8px);
+    width: 100%;
   }
 }
 @keyframes fill {
@@ -1453,7 +1238,7 @@ dialog::backdrop {
 }
 
 /* Without scripting, links still point into a complete, scrollable manual. */
-:root:not([data-enhanced]) :is(.copy, [data-search], #theme, .tabs, .player, .filterInput, #menu) {
+:root:not([data-enhanced]) :is(.copy, [data-search], #theme, .tabs, .filterInput, #menu) {
   display: none;
 }
 :root:not([data-enhanced]) .layout {
@@ -1610,25 +1395,8 @@ dialog::backdrop {
   .block,
   .steps,
   .choices,
-  .facts,
-  .tour {
+  .facts {
     padding: 19px;
-  }
-  .flow button {
-    font-size: 13px;
-  }
-  .flow button span {
-    width: 40px;
-    height: 40px;
-    border-radius: 13px;
-  }
-  .flow button:not(:last-child)::after {
-    top: 19px;
-    left: calc(50% + 24px);
-    width: calc(100% - 48px);
-  }
-  .slide {
-    min-height: 325px;
   }
   .steps li {
     gap: 8px;
@@ -1755,11 +1523,11 @@ dialog::backdrop {
   .tabs button {
     border-radius: 13px;
     font-size: 13px;
-    flex: 1;
+    flex: 1 auto;
     padding: 6px 9px;
     min-height: 35px;
   }
-  .tabs button:only-child {
+  .tabs button:only-of-type {
     width: 100%;
   }
   .metrics .tabs button {
@@ -1806,96 +1574,10 @@ dialog::backdrop {
     padding: 12px 14px;
     font-size: 13px;
   }
-  .tour {
-    padding-inline: 12px;
-  }
-  .flow button {
-    font-size: 12px;
-    letter-spacing: -0.02em;
-  }
-  .flow button span {
-    width: 34px;
-    height: 34px;
-    border-radius: 11px;
-  }
-  .flow button:not(:last-child)::after {
-    top: 16px;
-    left: calc(50% + 20px);
-    width: calc(100% - 40px);
-  }
-  .flow button svg {
-    width: 18px;
-    height: 18px;
-  }
-  .slide {
-    padding: 14px 0;
-    min-height: 343px;
-  }
-  .slide h2 {
-    font-size: 21px;
-  }
-  .slide :is(.diff, .checks, .sampleTicket, .branches) {
-    padding: 12px;
-  }
-  .checks {
-    gap: 8px 13px;
-  }
-  .sampleTicket small,
-  .sampleTicket code {
-    grid-column: 1/-1;
-  }
-  .branches > div {
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .branches code {
-    font-size: 12px;
-  }
-  .player {
-    padding-top: 14px;
-    gap: 5px;
-  }
-  .action,
-  .secondary {
-    padding: 7px 11px;
-  }
-  .network {
-    gap: 6px;
-    padding: 18px 10px;
-  }
-  .network.group {
-    flex-direction: column;
-  }
-  .network.group .wire {
-    width: 2px;
-    height: 28px;
-  }
-  .network.group .wire i {
-    top: 0;
-    left: -3px;
-    animation-name: along;
-  }
-  .node {
-    gap: 1px;
-  }
-  .node strong {
-    font-size: 14px;
-  }
-  footer {
-    gap: 14px;
-  }
-}
-@keyframes along {
-  to {
-    top: calc(100% - 8px);
-  }
 }
 @media (max-width: 460px) {
   #modes a svg {
     display: none;
-  }
-  .flow button {
-    font-size: 11.5px;
   }
   .steps,
   .block,
@@ -1931,20 +1613,6 @@ dialog::backdrop {
     padding: 5px 4px;
     font-size: 12.5px;
   }
-  .flow button {
-    font-size: 10px;
-  }
-  .tour {
-    padding-inline: 9px;
-  }
-  .flow button:not(:last-child)::after {
-    width: calc(100% - 38px);
-  }
-  .action,
-  .secondary {
-    padding: 7px 10px;
-    font-size: 13px;
-  }
   .dir svg {
     width: 15px;
   }
@@ -1974,7 +1642,6 @@ dialog::backdrop {
   #chapters,
   footer,
   .pagination,
-  .player,
   .copy,
   .tabs,
   .filterInput,
@@ -1987,7 +1654,6 @@ dialog::backdrop {
   .block,
   .steps,
   .choices,
-  .tour,
   .snippet,
   details,
   figure {
@@ -1998,7 +1664,6 @@ dialog::backdrop {
     padding-top: 0;
   }
   .choices [data-view],
-  .tour [data-view],
   .fallback {
     display: block !important;
     margin-top: 12px;

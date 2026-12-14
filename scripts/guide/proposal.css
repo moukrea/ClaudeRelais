@@ -357,8 +357,23 @@ button[aria-pressed='true'] {
   color: var(--accent);
   background: var(--soft);
 }
+.choices.has-rail button,
+.metric.has-rail button {
+  background: transparent;
+}
+.choices .rail-indicator {
+  border-radius: 14px;
+}
+.choices button:hover,
+.metric button:hover {
+  color: var(--accent);
+}
 .metric button {
+  min-height: 30px;
+  padding: 0 12px;
   border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
 }
 :focus-visible {
   outline: 3px solid var(--accent);
@@ -423,9 +438,31 @@ pre {
   justify-content: space-between;
   margin-bottom: 20px;
 }
+.control .metric {
+  border-radius: 22px;
+  gap: 2px;
+  padding: 4px;
+  background: var(--line);
+}
+.control .case-picker {
+  border-radius: 14px;
+  max-width: 100%;
+  background: var(--line);
+}
 .control select {
   max-width: 100%;
+  min-height: 38px;
+  font-weight: 500;
+  background: transparent;
 }
+.case-picker:has(select:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.control .picker-trigger {
+  min-height: 0;
+}
+
 .bar-row {
   margin-top: 16px;
 }

@@ -231,11 +231,13 @@ A bundle creates two to twelve tickets together. Its ID is the last ticket's num
 
 ## 5. Answer, review and deliver
 
+**An agent needs your input?** When [chat is waiting](https://moukrea.github.io/ClaudeRelais/en/#question-chat), Relais presents the choices. [Background work](https://moukrea.github.io/ClaudeRelais/en/#question-background) sends a summary with your next message on the same topic. The ticket stays in [Inbox](https://moukrea.github.io/ClaudeRelais/en/#question-inbox). If you reply from [another authorized device](https://moukrea.github.io/ClaudeRelais/en/#question-device), the answer is shared. Resume on the device that holds the ticket.
+
 **Compact approval.** For a low-risk single-line edit from chat, Claude Code can show both lines, the file, checks, destination and a switch for the exact commit. Press **Space**, move down to **Accept** and confirm. The default **No**, a declined form or a cancelled form leaves the ticket pending. No remote publication, sensitive plan or large change uses this shortcut. Relais checks the revision, commit, configuration and base again before integrating. To keep all decisions in chat, set `RELAIS_REVIEW=chat`. Claude Code elicitation hooks can answer forms. Use only a trusted configuration. See [MCP elicitation](https://code.claude.com/docs/en/mcp#respond-to-mcp-elicitation-requests).
 
 **In chat**, ask to see the ticket. Answer a question with the option number or your exact reply. For a sensitive plan or a local delivery, read the single proposal and reply **yes**. For a delivery, review the complete diff, checks, commit and target. A remote request requires **publish**. A plan approval never approves delivery.
 
-Reply in the same session on the working device, on the next message and within 15 minutes. A revised ticket, moved base or another decision can invalidate the presentation. Ask to see it again. For large changes, ask “Open the full review.” Inspect the private read-only sheet, including the files in the listed checkout for any binary changes. Reply “I reviewed and approve” after inspection. When manual review is required, delivery approval follows separately.
+Reply in the same session, in your next message and within 15 minutes. Review and delivery require the working device. A revised ticket, moved base or another decision can invalidate the presentation. Ask to see it again. For large changes, ask “Open the full review.” Inspect the private read-only sheet, including the files in the listed checkout for any binary changes. Reply “I reviewed and approve” after inspection. When manual review is required, delivery approval follows separately.
 
 **At the terminal**, use the ticket number for `ID` and the full verified hash for `SHA`.
 

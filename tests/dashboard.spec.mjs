@@ -1,3 +1,4 @@
+import { pick } from './pick.mjs';
 import { test, expect } from '@playwright/test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -106,15 +107,16 @@ for (const [width, height] of [
     await expect(page.locator('button.row')).toHaveCount(1);
     await page.locator('#search').fill('');
     await expect(page.locator('button.row')).toHaveCount(7);
-    await page.locator('#space').selectOption('Atelier');
+    await pick(page, 'space', 'Atelier');
     await expect(page.locator('button.row')).toHaveCount(6);
     await page.getByRole('button', { name: 'Filtres', exact: true }).click();
-    await page.locator('[data-filter=route]').selectOption('express');
+    await pick(page, 'route', 'Express');
     await expect(page.locator('button.row')).toHaveCount(1);
     await page.getByRole('button', { name: 'Consommation', exact: true }).click();
     await expect(page.getByText('Répartition des tokens')).toBeVisible();
     await expect(page.locator('.device-usage')).toContainText('150 tokens');
-    await page.getByLabel('Période').selectOption('30');
+    await page.getByRole('combobox', { name: 'Période' }).click();
+    await page.getByRole('listbox').getByRole('option', { name: '30 derniers jours' }).click();
     await expect(page.locator('button.costRow').first()).toBeVisible();
     await expect(page.locator('.expressStats')).toContainText('1 tentative');
     await capture(page, info, 'usage-' + width);
@@ -142,7 +144,7 @@ test('Counts, cards and usage follow the workspace and project', async ({ page }
   await nav('Projets').click();
   await expect(page.locator('.project')).toHaveCount(4);
   await capture(page, info, 'projects', true);
-  await page.locator('#space').selectOption('Atelier');
+  await pick(page, 'space', 'Atelier');
   await expect(page.locator('.project')).toHaveCount(3);
   await expect(nav('Tickets')).toContainText('6');
   await expect(nav('À traiter')).toContainText('1');
@@ -155,10 +157,10 @@ test('Counts, cards and usage follow the workspace and project', async ({ page }
   await expect(page.locator('button.row')).toContainText('À valider');
   await nav('Consommation').click();
   await expect(page.locator('button.costRow')).toHaveCount(2);
-  await page.locator('#project').selectOption('prisme');
+  await pick(page, 'project', 'Prisme');
   await expect(page.locator('button.costRow')).toHaveCount(1);
   await expect(page.locator('button.costRow')).toContainText('2 / 2');
-  await page.locator('#days').selectOption('7');
+  await pick(page, 'days', '7 derniers jours');
   await expect(page.locator('button.costRow')).toContainText('1 / 1');
   await page.locator('button.costRow').click();
   await expect(page.locator('button.row')).toHaveCount(1);
@@ -175,7 +177,7 @@ test('Counts, cards and usage follow the workspace and project', async ({ page }
   await page.locator('.empty button').click();
   await expect(page.locator('button.row')).toHaveCount(2);
   await page.locator('[data-action=filters]').click();
-  await page.locator('#risk').selectOption('high');
+  await pick(page, 'risk', 'Risque haut');
   await expect(page.getByText('Aucun résultat')).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -353,4 +355,58 @@ test('Pagination and history preserve filters', async ({ page }) => {
   await expect(page.getByRole('dialog')).not.toBeVisible();
   await expect(page.locator('button.row')).toHaveCount(4);
   await expect(page.locator('#search')).toHaveValue('Lot');
+});
+
+test('Custom controls keep focus, slide the marker and respect reduced motion', async ({ page }) => {
+  const issues = [];
+  page.on('pageerror', (error) => issues.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') issues.push(message.text());
+  });
+  const code = (await c.request('/api/auth/code', {})).code;
+  await page.goto(url + '/#code=' + code);
+  const space = page.getByRole('combobox', { name: 'Espace' });
+  await space.focus();
+  await space.press('Enter');
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await page.keyboard.press('a');
+  await page.keyboard.press('Enter');
+  await expect(space).toBeFocused();
+  await expect(page.locator('#space')).toHaveValue('Atelier');
+  await expect(page.locator('#project option')).toHaveCount(4);
+  await expect(page.locator('#project option[value="registre"]')).toHaveCount(0);
+  await page.mouse.move(2, 2);
+  const settings = page.locator('[data-action=settings]');
+  await settings.hover();
+  await expect(page.getByRole('tooltip')).toHaveText('Réglages');
+  await settings.click();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await page.locator('.swatches label').first().hover();
+  await expect(page.locator('dialog[open] [role=tooltip]')).toHaveText('Corail');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  const indicator = page.locator('.tabs .rail-indicator');
+  await page.locator('[data-action=inbox]').click();
+  await expect(page.locator('.inbox-help')).toHaveAttribute(
+    'href',
+    'https://moukrea.github.io/ClaudeRelais/fr/#question-inbox',
+  );
+  expect(await indicator.evaluate((el) => el.getAnimations().length)).toBe(0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const timing = await page.evaluate(() => {
+    document.querySelector('[data-action=projects]').click();
+    const animation = document.querySelector('.tabs .rail-indicator').getAnimations()[0];
+    return animation?.effect.getTiming().duration;
+  });
+  expect(timing).toBe(380);
+  await expect
+    .poll(() =>
+      indicator.evaluate((el) => {
+        const from = el.getBoundingClientRect();
+        const to = el.parentElement.querySelector('[aria-current]').getBoundingClientRect();
+        return Math.max(Math.abs(from.left - to.left), Math.abs(from.width - to.width));
+      }),
+    )
+    .toBeLessThan(1.6);
+  expect(issues).toEqual([]);
 });

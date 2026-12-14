@@ -228,7 +228,8 @@ export function proposal(lang) {
 <title>Claude Relais v3</title>
 <meta name="description" content="${l('Parcours, mesures et décisions techniques de Claude Relais.', 'Claude Relais workflows, measurements and design decisions.')}">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(icon)}">
-<style>${source('proposal.css')}</style>
+<style>${source('proposal.css')}
+${source('../../public/controls.css')}</style>
 <script>
 if(/^https?:$/.test(location.protocol)){
   let preferred,scheme;
@@ -285,7 +286,7 @@ ${p(l('Le lanceur tient le ticket, isole les fichiers et exécute les tests. Pou
 <div class="eyebrow">01 / ${l('Orienter la demande', 'Choose a route')}</div>
 <h2>${l('Qu’est-ce qui doit rester après le tour ?', 'What do you need after this turn?')}</h2>
 ${p(l('Lance claude-relais dans ton projet ou à la racine de ton espace. Une question reste dans la conversation. Une demande de réalisation peut créer et lancer un ticket. Voici aussi les commandes pour piloter chaque parcours au terminal.', 'Run claude-relais in your project or at your workspace root. Questions stay in chat. An implementation request can create and start a ticket. You can also use the terminal commands below.'))}
-<div class="work"><div class="choices" role="group" aria-label="${l('Choisir le travail', 'Select a task')}">
+<div class="work"><div class="choices" data-rail role="group" aria-label="${l('Choisir le travail', 'Select a task')}">
 ${options.map(([id, fr, english]) => `<button data-mode="${id}" aria-pressed="${id === 'quick'}">${l(fr, english)}</button>`).join('\n')}
 </div><div class="box" aria-live="polite">
 <div class="key" id="route"></div><h3 id="job"></h3><p id="reason"></p>
@@ -302,17 +303,17 @@ ${p(l('Découper quand chaque partie a son résultat, sa preuve, une interface s
 <h2>${l('Où partent les tokens ?', 'Where do the tokens go?')}</h2>
 ${p(l('Les quatre parcours ont réussi les 36 essais du banc final, tests visibles et assertions cachées compris. Un tour de cadrage supplémentaire a coûté 77,63 % de plus sur ces petites tâches. Une étude séparée devra juger les travaux longs.', 'All four routes passed the visible and hidden checks across 36 trials. An additional scoping step increased cost by 77.63% on these small tasks. Longer tasks need a separate study.'))}
 <div class="pair"><div class="box"><div class="control">
-<div class="metric" role="group" aria-label="${l('Unité', 'Unit')}">
+<div class="metric" data-rail role="group" aria-label="${l('Unité', 'Unit')}">
 <button data-metric="0" aria-pressed="true">Tokens</button>
 <button data-metric="1" aria-pressed="false">${l('Coût', 'Cost')}</button>
 <button data-metric="2" aria-pressed="false">${l('Durée', 'Time')}</button>
 </div>
-<select id="case" aria-label="${l('Cas du banc', 'Benchmark case')}">
+<span class="case-picker" data-picker><select id="case" aria-label="${l('Cas du banc', 'Benchmark case')}">
 <option value="all">${l('Tous les cas', 'All cases')}</option>
 <option value="singular">${l('Pluriel', 'Plural')}</option>
 <option value="limits">Pagination</option>
 <option value="routing">${l('Quatre fichiers', 'Four files')}</option>
-</select>
+</select></span>
 </div>
 <div class="small">${l('Médiane par parcours', 'Median by route')}</div>
 <div id="bars"></div><p id="finding" aria-live="polite"></p>
@@ -370,6 +371,7 @@ ${p(l('Depuis le dépôt d’installation, contrôle les paires du banc. L’aud
 </section></main>
 <footer><span>Claude Relais · ${l('Proposition v3', 'Proposal v3')}</span><a href="#top">${l('Retour au début', 'Back to top')} ↑</a></footer>
 <script id="sample" type="application/json">${json({ trials, labels, routes })}</script>
+<script>${source('../../public/controls.js')}</script>
 <script>${source('calculator.js')}</script>
 </body></html>
 `;

@@ -17,6 +17,10 @@ let me: Dashboard | undefined,
   debounce = 0,
   filtersOpen = false;
 
+function syncControls() {
+  document.dispatchEvent(new Event('relais:paint'));
+}
+
 function notify(text: string) {
   const toast = document.querySelector<HTMLElement>('dialog[open] [role=status]') ?? $('#toast');
   toast.hidden = false;
@@ -59,6 +63,7 @@ const errorText = (e: unknown) => (e instanceof ApiError ? e.message : msg.offli
 function drawLogin(warning = '') {
   document.title = tr('Connexion', 'Sign in') + ' · Claude Relais';
   root.innerHTML = signIn(warning);
+  syncControls();
   root.setAttribute('aria-busy', 'false');
   $('#login').onsubmit = async (e) => {
     e.preventDefault();
@@ -150,28 +155,13 @@ function paint(m: Dashboard, content: string) {
   const caret =
     focused instanceof HTMLInputElement && focused.id === 'search' ? focused.selectionStart : null;
   const current = '.tabs [aria-current]';
-  const previous = $(current)?.getBoundingClientRect();
+  const previous = $(current)?.dataset.action;
   const old = focused?.dataset;
   root.innerHTML = frame(m, content);
   root.setAttribute('aria-busy', 'false');
   const tab = $(current);
-  const next = tab.getBoundingClientRect();
-  if (
-    previous &&
-    previous.left !== next.left &&
-    !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  ) {
-    // Animate the background alone, leaving both labels still.
-    tab.animate(
-      [
-        {
-          transform: `translateX(${previous.left - next.left}px) scaleX(${previous.width / next.width})`,
-        },
-        { transform: 'none' },
-      ],
-      { duration: 320, easing: 'cubic-bezier(.3,1.15,.5,1)', pseudoElement: '::before' },
-    );
-  }
+  if (previous !== tab.dataset.action) $('main').classList.add('enter-page');
+  syncControls();
   if (!preferences.open && !dialog.open) {
     if (focusKey && document.getElementById(focusKey))
       document.getElementById(focusKey)?.focus({ preventScroll: true });
@@ -280,6 +270,7 @@ document.addEventListener('click', async (e) => {
     case 'settings':
       preferences.innerHTML = settings(me);
       preferences.showModal();
+      syncControls();
       break;
     case 'dismiss':
       preferences.close();
@@ -311,6 +302,7 @@ document.addEventListener('click', async (e) => {
     case 'filters':
       filtersOpen = $('#filters').hidden;
       $('#filters').hidden = !filtersOpen;
+      $('#filters').classList.toggle('enter-part', filtersOpen);
       el.setAttribute('aria-expanded', String(filtersOpen));
       break;
     case 'clear':

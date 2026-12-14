@@ -37,7 +37,7 @@ export function kit(lang, prefix) {
       .replace(/`([^`]+)`/g, '<code>$1</code>')
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   const copy = (label) =>
-    `<button class="copy iconBtn" aria-label="${esc(label)}" title="${esc(label)}" data-copy>${icon('copy', 16)}${icon('check', 16)}</button>`;
+    `<button class="copy iconBtn" aria-label="${esc(label)}" data-tip="${esc(label)}" data-copy>${icon('copy', 16)}${icon('check', 16)}</button>`;
   // Use one coherent set of example clone paths, profile names and placeholders per language.
   const example = (command) =>
     en
@@ -67,11 +67,10 @@ export function kit(lang, prefix) {
   const steps = (...items) =>
     `<ol class="steps">${items.map(([name, ...body]) => `<li><div><h2>${text(name)}</h2>${body.join('')}</div></li>`).join('')}</ol>`;
   const choices = (label, items, skin = '') => `<div class="choices ${skin}" data-switch>
- <div role="group" aria-label="${esc(label)}" class="tabs">${items.map(([title], i) => `<button data-index="${i}" aria-pressed="${!i}">${text(title)}</button>`).join('')}</div>
+ <div role="group" aria-label="${esc(label)}" class="tabs" data-rail>${items.map(([title], i) => `<button data-index="${i}" aria-pressed="${!i}">${text(title)}</button>`).join('')}</div>
  ${items.map(([title, ...body], i) => `<div data-view="${i}"><h3 class="fallback">${text(title)}</h3>${body.join('')}</div>`).join('')}</div>`;
   const list = (...rows) =>
     `<dl class="facts">${rows.map(([name, value]) => `<div><dt>${text(name)}</dt><dd>${text(value)}</dd></div>`).join('')}</dl>`;
-  const chip = (name, color = 'accent') => `<span class="chip ${color}">${text(name)}</span>`;
   const cards = (...items) =>
     `<div class="cards">${items.map(([id, img, name, desc], i) => `<a class="route" href="#${id}"><span class="glyph c${i}">${icon(img, 20)}</span><span><b>${text(name)}</b><small>${text(desc)}</small></span>${icon('right', 16)}</a>`).join('')}</div>`;
   return {
@@ -92,7 +91,6 @@ export function kit(lang, prefix) {
     steps,
     choices,
     list,
-    chip,
     cards,
     text,
   };

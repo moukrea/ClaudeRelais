@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+  const syncControls = () => document.dispatchEvent(new Event('relais:paint'));
   const one = (s, root = document) => root.querySelector(s);
   const all = (s, root = document) => [...root.querySelectorAll(s)];
   const root = document.documentElement;
@@ -10,20 +11,18 @@
   const rail = one('#chapters');
   const media = (query) => window.matchMedia?.(query) ?? { matches: false, addEventListener() {} };
   const compact = media('(max-width: 880px)');
-  const motion = media('(prefers-reduced-motion: reduce)');
   const dismiss = one('#dismiss');
   const dialog = one('#searchBox');
   const query = one('#query');
   const results = one('#results');
   const filter = one('#filterCommands');
-  const player = one('[data-tour]');
-  const play = one('[data-play]');
   const toast = one('#toast');
   language.value = root.dataset.language || root.lang;
   one('#theme').value = root.dataset.scheme || 'system';
   function expand(on) {
     menu.setAttribute('aria-expanded', String(on));
     root.classList.toggle('expanded', on);
+    if (on) syncControls();
     if (on) (one('[aria-current]', rail) || one('a', rail)).focus();
   }
   menu.addEventListener('click', () => expand(!root.classList.contains('expanded')));
@@ -41,52 +40,25 @@
   function select(group, i) {
     controls(group).forEach((el, j) => {
       el.setAttribute('aria-pressed', String(i === j));
-      if (group === player) el.classList.toggle('past', j < i);
     });
     all('[data-view]', group)
       .filter((el) => el.closest('[data-switch]') === group)
       .forEach((el) => {
         el.hidden = Number(el.dataset.view) !== i;
       });
-    if (group === player) {
-      one('[data-prev]').disabled = i === 0;
-      one('[data-next]').firstChild.textContent =
-        i === controls(group).length - 1 ? label('Revoir', 'Replay') : label('Suite', 'Next');
-    }
+    if (root.dataset.enhanced) syncControls();
+    if (root.dataset.enhanced) group.dispatchEvent(new CustomEvent('relais:switch', { bubbles: true }));
   }
-  let timer;
-  const stage = () => Number(one('[aria-pressed="true"]', player).dataset.index);
-  const last = () => controls(player).length - 1;
-  function playing(active) {
-    clearInterval(timer);
-    timer = undefined;
-    play.replaceChildren(one(active ? '#pause' : '#play').content.cloneNode(true));
-    if (!active) return;
-    if (stage() === last()) select(player, 0);
-    timer = setInterval(() => {
-      select(player, stage() + 1);
-      if (stage() === last()) playing(false);
-    }, 7200);
-  }
-  play.addEventListener('click', () => playing(!timer));
-  one('[data-prev]').addEventListener('click', () => {
-    playing(false);
-    select(player, Math.max(0, stage() - 1));
-  });
-  one('[data-next]').addEventListener('click', () => {
-    playing(false);
-    select(player, (stage() + 1) % (last() + 1));
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) playing(false);
-  });
-  motion.addEventListener('change', () => playing(false));
   for (const group of all('[data-switch]')) {
     const buttons = controls(group);
     buttons.forEach((button, i) => {
       button.addEventListener('click', () => {
-        if (group === player) playing(false);
         select(group, i);
+        const anchor = one('[data-view]:not([hidden]) [data-guide-anchor]', group);
+        if (anchor) {
+          history.replaceState(null, '', '#' + anchor.id);
+          one('#switchLanguage').hash = anchor.id;
+        }
       });
       button.addEventListener('keydown', (event) => {
         const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key];
@@ -156,7 +128,17 @@
   }
   filter.addEventListener('input', filterCommands);
 
-  // Keep only chapter IDs in the URL. Search queries, including pasted ticket text, stay local.
+  // Only public anchors go into the URL. Queries, including pasted ticket text, stay local.
+  function searchAnchor(article, el) {
+    if (!el) return article.id;
+    const panel = el.hasAttribute('data-index')
+      ? one(`[data-view="${el.dataset.index}"]`, el.closest('[data-switch]'))
+      : el.closest('[data-view]');
+    if (panel) return one('[data-guide-anchor]', panel)?.id ?? article.id;
+    if (el.closest('.act-question')) return 'demo-question';
+    if (el.closest('[data-route="express"]')) return 'express';
+    return article.id;
+  }
   const index = articles.map((article) => {
     const title = article.dataset.title;
     const targets = all('h1,h2,h3,p,pre,summary,dt,dd,.commandRow,[data-index]', article).map((el) => {
@@ -177,6 +159,7 @@
       if (p.hasAttribute('data-view')) select(p.closest('[data-switch]'), Number(p.dataset.view));
     }
     if (el.hasAttribute('data-index')) select(el.closest('[data-switch]'), Number(el.dataset.index));
+    if (el.closest('.cinema,.film-transcript')) el = one('#demo h1');
     const target = el.closest('.snippet,.notice,.say,details,.commandRow') || el;
     target.tabIndex = target.matches('button') ? 0 : -1;
     target.focus({ preventScroll: true });
@@ -196,7 +179,7 @@
       .sort((a, b) => a.rank - b.rank);
     for (const { article, title, best, rank } of options) {
       const link = document.createElement('a');
-      link.href = '#' + article.id;
+      link.href = '#' + searchAnchor(article, rank > 0 ? best?.el : undefined);
       const heading = document.createElement('strong');
       heading.textContent = title;
       const snippet = document.createElement('span');
@@ -276,11 +259,15 @@
     }
   });
 
-  let seenDemo = false;
+  const destinations = new Map(all('article,[data-guide-anchor]').map((el) => ['#' + el.id, el]));
   function navigate(focus = true) {
-    const current = articles.find((el) => '#' + el.id === location.hash) || articles[0];
+    const target = destinations.get(location.hash) || articles[0];
+    const current = target.closest('article');
     expand(false);
     for (const el of articles) el.hidden = el !== current;
+    const panel = target.closest('[data-view]');
+    if (panel) select(panel.closest('[data-switch]'), Number(panel.dataset.view));
+    else if (current.id === 'questions' && !focusTarget) select(one('.channels'), 0);
     const section = ['commands', 'demo'].includes(current.id) ? current.id : 'start';
     for (const link of all('#chapters a,#modes a')) {
       const selected = link.hash === '#' + (link.closest('#modes') ? section : current.id);
@@ -288,16 +275,13 @@
       else link.removeAttribute('aria-current');
     }
     document.title = current.dataset.title + ' · Claude Relais';
-    one('#switchLanguage').hash = current.id;
-    playing(false);
-    if (current.id === 'demo' && !seenDemo) {
-      if (!motion.matches && !focusTarget && !document.hidden) playing(true);
-      seenDemo = true;
-    }
+    one('#switchLanguage').hash = target.id;
     if (focus) current.focus({ preventScroll: true });
     window.scrollTo(0, 0);
     if (focusTarget && current.contains(focusTarget)) reveal(focusTarget);
     focusTarget = undefined;
+    syncControls();
+    document.dispatchEvent(new Event('relais:navigate'));
   }
   document.addEventListener('click', (event) => {
     const link = event.target.closest('a[href^="#"]');
@@ -308,7 +292,7 @@
       event.metaKey ||
       event.shiftKey ||
       event.altKey ||
-      !articles.some((a) => link.hash === '#' + a.id)
+      !destinations.has(link.hash)
     )
       return;
     event.preventDefault();

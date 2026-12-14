@@ -46,6 +46,8 @@ async function route(req: Request, service: Service) {
           '/',
           '/index.html',
           '/style.css',
+          '/controls.css',
+          '/controls.js',
           '/app.js',
           '/icons.js',
           '/i18n.js',

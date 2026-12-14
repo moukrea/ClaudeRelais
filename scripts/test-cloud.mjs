@@ -60,7 +60,11 @@ try {
   const page = await fetch(url + '/');
   assert.equal(page.status, 200);
   assert.match(await page.text(), /Claude Relais/);
-  assert.equal((await fetch(url + '/app.js')).status, 200);
+  for (const file of ['app.js', 'style.css', 'controls.js', 'controls.css']) {
+    const asset = await fetch(url + '/' + file);
+    assert.equal(asset.status, 200, file);
+    assert.match(asset.headers.get('content-type'), file.endsWith('.js') ? /javascript/ : /text\/css/);
+  }
   assert.equal((await fetch(url + '/.dev.vars')).status, 404);
   console.log('Worker, D1 and asset contract passed');
   execFileSync(wrangler, ['deploy', '--dry-run', '--outdir', join(tmp, 'bundle')], {

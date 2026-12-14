@@ -365,8 +365,23 @@ button[aria-pressed='true'] {
   color: var(--accent);
   background: var(--soft);
 }
+.choices.has-rail button,
+.metric.has-rail button {
+  background: transparent;
+}
+.choices .rail-indicator {
+  border-radius: 14px;
+}
+.choices button:hover,
+.metric button:hover {
+  color: var(--accent);
+}
 .metric button {
+  min-height: 30px;
+  padding: 0 12px;
   border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
 }
 :focus-visible {
   outline: 3px solid var(--accent);
@@ -431,9 +446,31 @@ pre {
   justify-content: space-between;
   margin-bottom: 20px;
 }
+.control .metric {
+  border-radius: 22px;
+  gap: 2px;
+  padding: 4px;
+  background: var(--line);
+}
+.control .case-picker {
+  border-radius: 14px;
+  max-width: 100%;
+  background: var(--line);
+}
 .control select {
   max-width: 100%;
+  min-height: 38px;
+  font-weight: 500;
+  background: transparent;
 }
+.case-picker:has(select:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.control .picker-trigger {
+  min-height: 0;
+}
+
 .bar-row {
   margin-top: 16px;
 }
@@ -672,6 +709,187 @@ section > a {
     }
   }
 }
+
+/* Shared by the dashboard, the guide and the standalone design note. */
+[data-rail] {
+  position: relative;
+  isolation: isolate;
+}
+[data-rail] :is(button, a, label span) {
+  transition: color 0.25s;
+}
+.rail-indicator {
+  display: block;
+  position: absolute;
+  pointer-events: none;
+  left: 0;
+  top: 0;
+  z-index: -1;
+  background: var(--card);
+  border-radius: 999px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+[data-picker] {
+  position: relative;
+}
+[data-picker] .picker-trigger {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  padding: 0;
+  border-radius: inherit;
+  cursor: pointer;
+}
+[data-picker] select[aria-hidden='true'] {
+  pointer-events: none;
+}
+.picker-trigger span {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.control-menu,
+.control-tip {
+  box-sizing: border-box;
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  top: 0;
+  left: 0;
+  border: 0;
+  width: max-content;
+  max-width: min(380px, calc(100vw - 16px));
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  text-align: left;
+  font-family: inherit;
+  color: var(--ink);
+  z-index: 50;
+  animation: control-pop 0.14s ease-out;
+}
+.control-menu {
+  background: var(--card);
+  padding: 6px;
+  box-shadow: var(--pop, 0 24px 60px #14141429, 0 4px 12px #1414140f);
+  border-radius: 16px;
+  font-size: 14px;
+  line-height: 1.55;
+  font-weight: 400;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.control-menu [role='option'] {
+  box-sizing: border-box;
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.control-menu b {
+  font-weight: 600;
+}
+.control-menu [aria-selected='true'],
+.control-menu [role='option']:hover,
+.control-menu .highlight {
+  background: var(--soft);
+}
+.control-menu .highlight {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.control-menu [aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+.control-tip {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--on-ink, var(--paper));
+  font-size: 12.5px;
+  font-weight: 500;
+  pointer-events: none;
+  z-index: 70;
+  animation-duration: 0.12s;
+}
+.control-tip small {
+  display: block;
+  opacity: 0.62;
+  font-weight: 400;
+  font-size: 12px;
+  color: inherit;
+}
+@keyframes control-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+}
+@keyframes veil-in {
+  from {
+    opacity: 0;
+  }
+}
+.enter-page {
+  animation: page-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.enter-part {
+  animation: page-in 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+dialog[open] {
+  animation: dialog-in 0.25s cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+dialog::backdrop {
+  animation: veil-in 0.2s;
+  backdrop-filter: blur(6px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .control-menu,
+  .control-tip,
+  .enter-page,
+  .enter-part,
+  dialog[open],
+  dialog::backdrop {
+    animation: none;
+  }
+  [data-rail] :is(button, a, label span) {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .rail-indicator,
+  .control-menu,
+  .control-tip {
+    outline: 1px solid CanvasText;
+  }
+  .control-menu [aria-selected='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
+}
 </style>
 <script>
 if(/^https?:$/.test(location.protocol)){
@@ -734,7 +952,7 @@ if(/^https?:$/.test(location.protocol)){
 <div class="eyebrow">01 / Orienter la demande</div>
 <h2>Qu’est-ce qui doit rester après le tour ?</h2>
 <p>Lance claude-relais dans ton projet ou à la racine de ton espace. Une question reste dans la conversation. Une demande de réalisation peut créer et lancer un ticket. Voici aussi les commandes pour piloter chaque parcours au terminal.</p>
-<div class="work"><div class="choices" role="group" aria-label="Choisir le travail">
+<div class="work"><div class="choices" data-rail role="group" aria-label="Choisir le travail">
 <button data-mode="direct" aria-pressed="false">Je retouche en direct</button>
 <button data-mode="quick" aria-pressed="true">Je corrige un détail isolé</button>
 <button data-mode="long" aria-pressed="false">Je confie une fonctionnalité</button>
@@ -756,17 +974,17 @@ if(/^https?:$/.test(location.protocol)){
 <h2>Où partent les tokens ?</h2>
 <p>Les quatre parcours ont réussi les 36 essais du banc final, tests visibles et assertions cachées compris. Un tour de cadrage supplémentaire a coûté 77,63 % de plus sur ces petites tâches. Une étude séparée devra juger les travaux longs.</p>
 <div class="pair"><div class="box"><div class="control">
-<div class="metric" role="group" aria-label="Unité">
+<div class="metric" data-rail role="group" aria-label="Unité">
 <button data-metric="0" aria-pressed="true">Tokens</button>
 <button data-metric="1" aria-pressed="false">Coût</button>
 <button data-metric="2" aria-pressed="false">Durée</button>
 </div>
-<select id="case" aria-label="Cas du banc">
+<span class="case-picker" data-picker><select id="case" aria-label="Cas du banc">
 <option value="all">Tous les cas</option>
 <option value="singular">Pluriel</option>
 <option value="limits">Pagination</option>
 <option value="routing">Quatre fichiers</option>
-</select>
+</select></span>
 </div>
 <div class="small">Médiane par parcours</div>
 <div id="bars"></div><p id="finding" aria-live="polite"></p>
@@ -836,6 +1054,332 @@ claude-relais stats --days 30</pre>
 </section></main>
 <footer><span>Claude Relais · Proposition v3</span><a href="#top">Retour au début ↑</a></footer>
 <script id="sample" type="application/json">{"trials":[["T","singular",1,19120,0.025998800000000002,7.597],["R","singular",1,19030,0.0244754,6.292],["X","singular",1,2968,0.014302800000000003,3.9],["V","singular",1,37354,0.05332340000000001,13.424],["R","routing",1,29868,0.0705346,23.762],["X","routing",1,3839,0.0242582,9.066],["V","routing",1,41504,0.09066160000000001,25.348],["T","routing",1,29725,0.06815399999999999,19.191],["X","limits",1,3358,0.0167532,5.72],["V","limits",1,32633,0.0553782,16.68],["T","limits",1,19739,0.0333358,9.319],["R","limits",1,19723,0.032318,9.071],["R","singular",2,19094,0.025471,9.993],["X","singular",2,2908,0.0089682,3.453],["V","singular",2,37203,0.0531456,14.414000000000001],["T","singular",2,19157,0.026941,8.008],["X","routing",2,3882,0.0250282,9.716],["V","routing",2,41707,0.0935966,26.346000000000004],["T","routing",2,36622,0.07447000000000001,19.053],["R","routing",2,36356,0.0696516,17.513],["V","limits",2,38721,0.0656976,16.625],["T","limits",2,19781,0.0337876,12.039],["R","limits",2,19663,0.031618400000000005,8.029],["X","limits",2,3326,0.0162032,6.949],["X","singular",3,2911,0.0089832,3.579],["V","singular",3,37284,0.0530682,14.262],["T","singular",3,19096,0.0255626,10.284],["R","singular",3,19099,0.025491800000000002,7.409],["V","routing",3,49789,0.0993462,66.898],["T","routing",3,36766,0.07657240000000001,115.788],["R","routing",3,37027,0.07629520000000001,20.694],["X","routing",3,3870,0.024803199999999997,10.643],["T","limits",3,19665,0.032185200000000004,10.591],["R","limits",3,19685,0.0321904,8.2],["X","limits",3,3342,0.0164632,7.092],["V","limits",3,32767,0.057181,15.072]],"labels":["T · Témoin","R · Implémenteur avec outils","X · Express","V · Cadrage puis travail"],"routes":{"direct":["Conversation · contexte conservé","Rester sur le même sujet","Ouvre le terminal dans ton espace ou ton projet. Pose ta question, affine la réponse et confie la correction dès que les critères sont clairs.","claude-relais\nclaude-relais -c","La seconde commande reprend le sujet après fermeture. Pour travailler sans les outils de tickets, utilise --direct."],"quick":["Express · un ticket suivi","Aller directement à la correction","Demande la correction à l’orchestrateur. Une seule requête peut suffire pour un à cinq fichiers suivis, 7 200 caractères avec les conventions, un risque faible et une preuve par commande.","claude-relais quick \"Gérer le pluriel\" --scope src/label.js --criteria \"Afficher 1 article et 2 articles\" --budget 0.50 --dry-run","Variante au terminal dans un projet lié. La simulation est gratuite. Retire --dry-run pour exécuter. Si la réponse est ambiguë ou les tests échouent, le même ticket peut passer aux outils avec le budget restant."],"long":["Ticket · implémenteur avec outils","Déléguer un résultat vérifiable","Précise les chemins et la preuve attendue. L’implémenteur reçoit les critères utiles. Il peut poser une question. Un risque élevé impose un plan préalable.","claude-relais ticket \"Borner la pagination\" --criteria \"Refuser les limites négatives\" --scope src,tests --proof tests\nclaude-relais go ID --dry-run","Remplace ID par le numéro rendu. La preuve tests exige un test rouge gelé, puis une correction et le passage au vert."],"lot":["Chantier · un seul dépôt","Garder une livraison commune","Groupe deux à douze étapes ordonnées. Chacune a sa preuve. La livraison finale valide le résultat d’ensemble.","claude-relais bundle ./bundle.json\nclaude-relais bundle ID --start --budget 3","Adapte examples/bundle.json et remplace ID par le numéro final. La seconde commande consomme du quota. Un même poste exécute toutes les étapes."],"deps":["Dépendances · plusieurs projets","Livrer chaque dépôt sur sa branche","Chaque dépôt garde sa recette, sa preuve et sa revue. Attends la livraison des prérequis. Utilise une forge pour transporter les changements entre postes.","claude-relais ticket \"Adapter le client\" --project client --criteria \"Lire le nouveau champ\" --scope src --depends ID_API","Remplace ID_API par le ticket requis. Les déploiements des dépôts restent indépendants."],"read":["Consultation · zéro appel Claude","Interroger le magasin","Cherche un ticket, consulte les décisions en attente et filtre les mesures par espace, projet ou période. Le navigateur utilise une session de lecture authentifiée.","claude-relais inbox\nclaude-relais dashboard --open\nclaude-relais stats --days 7","Le tableau utilise le profil courant. Pour explorer un magasin temporaire déjà rempli, lance claude-relais demo --open."]}}</script>
+<script>/* A single interaction layer for both local and hosted surfaces. Native selects
+   supply the labels, values and change events even when the menus are enhanced. */
+(() => {
+  'use strict';
+  const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const clamp = (x, max) => Math.max(8, Math.min(x, max - 8));
+  const rect = (el) => el.getBoundingClientRect();
+  const active = '[aria-pressed=true],[aria-current],label:has(input:checked)';
+  const element = (tag, cls, role) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (role) node.setAttribute('role', role);
+    return node;
+  };
+  // The dashboard replaces the navigation along with its data. Remember its
+  // position within the track so the labels never slide or stretch with it.
+  const positions = new Map();
+  function align(track, smooth) {
+    const target = track.querySelector(active);
+    let pill = track.querySelector(':scope > .rail-indicator');
+    if (!target || !target.offsetWidth) {
+      if (pill) pill.hidden = true;
+      return;
+    }
+    const key = track.dataset.rail || track;
+    const before = positions.get(key);
+    if (!pill) {
+      pill = element('span', 'rail-indicator');
+      pill.setAttribute('aria-hidden', 'true');
+      track.append(pill);
+      track.classList.add('has-rail');
+    }
+    pill.hidden = false;
+    const name =
+      target.dataset.action ??
+      target.dataset.state ??
+      target.getAttribute('href') ??
+      target.querySelector('input')?.value ??
+      target;
+    const after = {
+      transform: `translate(${target.offsetLeft}px, ${target.offsetTop}px)`,
+      width: target.offsetWidth + 'px',
+      height: target.offsetHeight + 'px',
+    };
+    if (
+      before &&
+      before.pill === pill &&
+      before.name === name &&
+      Object.keys(after).every((k) => after[k] === before.style[k])
+    )
+      return;
+    const ongoing = before?.pill.isConnected && before.pill.getAnimations()[0];
+    const moving = Boolean(ongoing);
+    const start = moving ? getComputedStyle(before.pill) : before?.style;
+    const from = start && { transform: start.transform, width: start.width, height: start.height };
+    // Counts arrive after the row of filters has been painted. Retarget an
+    // in-flight marker when the labels resize, without a second full bounce.
+    const duration =
+      smooth && before?.name !== name
+        ? 380
+        : moving
+          ? Math.max(0, ongoing.effect.getTiming().duration - (ongoing.currentTime ?? 0))
+          : 0;
+    pill.getAnimations().forEach((a) => a.cancel());
+    Object.assign(pill.style, after);
+    // WebKit can deliver a cached query's change event one frame late.
+    // Read the current preference before starting a new animation.
+    if (duration && from && !reducedMotion()?.matches) {
+      pill.animate([from, after], { duration, easing: 'cubic-bezier(.3,1.25,.5,1)' });
+    }
+    positions.set(key, { name, style: after, pill });
+  }
+  const resize = new ResizeObserver((entries) => {
+    const tracks = new Set(entries.map(({ target }) => target.closest('[data-rail]')));
+    for (const track of tracks) if (track?.isConnected) align(track, false);
+  });
+  let tip, anchor, timer, menu;
+  function hideTip() {
+    clearTimeout(timer);
+    tip?.remove();
+    tip = anchor = null;
+  }
+  function showTip(el, delay) {
+    if (!el?.dataset.tip || el.disabled || menu || anchor === el) return;
+    hideTip();
+    anchor = el;
+    timer = setTimeout(() => {
+      if (!el.isConnected || !el.offsetWidth || el.disabled || menu) return hideTip();
+      tip = element('div', 'control-tip', 'tooltip');
+      tip.textContent = el.dataset.tip;
+      if (el.dataset.tipSub) {
+        const small = element('small');
+        small.textContent = el.dataset.tipSub;
+        tip.append(small);
+      }
+      (el.closest('dialog[open]') || document.body).append(tip);
+      const r = rect(el);
+      const top = r.top - tip.offsetHeight - 8;
+      tip.style.left =
+        clamp(r.left + (r.width - tip.offsetWidth) / 2, innerWidth - tip.offsetWidth) + 'px';
+      tip.style.top = clamp(top >= 8 ? top : r.bottom + 8, innerHeight - tip.offsetHeight) + 'px';
+    }, delay);
+  }
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'touch') showTip(e.target.closest('[data-tip]'), 280);
+  });
+  document.addEventListener('pointerout', (e) => {
+    if (anchor && !anchor.contains(e.relatedTarget)) hideTip();
+  });
+  document.addEventListener('focusin', (e) => {
+    if (e.target.matches(':focus-visible')) showTip(e.target.closest('[data-tip]'), 0);
+  });
+  document.addEventListener('focusout', (e) => {
+    hideTip();
+    if (menu?.trigger === e.target) closeMenu();
+  });
+  function closeMenu() {
+    if (!menu) return;
+    menu.trigger.setAttribute('aria-expanded', 'false');
+    menu.trigger.removeAttribute('aria-activedescendant');
+    menu.trigger.removeAttribute('aria-controls');
+    menu.list.remove();
+    menu = null;
+  }
+  function highlight(index, keyboard) {
+    const { list, trigger } = menu;
+    list.children[menu.index]?.classList.remove('highlight');
+    const item = list.children[index];
+    if (!item) return;
+    item.classList.toggle('highlight', keyboard);
+    trigger.setAttribute('aria-activedescendant', item.id);
+    menu.index = index;
+    const bottom = item.offsetTop + item.offsetHeight + 6;
+    if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+    if (item.offsetTop < list.scrollTop + 6) list.scrollTop = item.offsetTop - 6;
+  }
+  function commit(index) {
+    const { select, trigger } = menu;
+    if (!select.options[index] || select.options[index].disabled) return;
+    closeMenu();
+    trigger.focus({ preventScroll: true });
+    if (select.selectedIndex === index) return;
+    select.selectedIndex = index;
+    select.dispatchEvent(new Event('input', { bubbles: true }));
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function openMenu(select, trigger, keyboard) {
+    closeMenu();
+    hideTip();
+    trigger.focus({ preventScroll: true });
+    const list = element('div', 'control-menu', 'listbox');
+    list.id = select.id + '-menu';
+    list.setAttribute('aria-label', trigger.getAttribute('aria-label'));
+    for (const [i, opt] of [...select.options].entries()) {
+      const row = element('div', '', 'option');
+      row.id = list.id + '-' + i;
+      const label = element('b');
+      label.textContent = opt.label;
+      row.append(label);
+      if (opt.lang) row.lang = opt.lang;
+      row.setAttribute('aria-selected', String(opt.selected));
+      if (opt.disabled) row.setAttribute('aria-disabled', 'true');
+      row.addEventListener('click', () => commit(i));
+      list.append(row);
+    }
+    // Focus stays on the combobox throughout, including touch taps.
+    list.addEventListener('mousedown', (event) => event.preventDefault());
+    list.addEventListener('pointermove', () =>
+      list.querySelector('.highlight')?.classList.remove('highlight'),
+    );
+    menu = { list, trigger, select, index: select.selectedIndex, typed: '', time: 0 };
+    // Keep the list in its landmark. The top layer lets it escape a
+    // transforming page, enclosing scroll area or narrow toolbar.
+    if (list.showPopover) {
+      list.popover = 'manual';
+      (trigger.closest('dialog[open], main, header') || document.body).append(list);
+      list.showPopover();
+    } else (trigger.closest('dialog[open]') || document.body).append(list);
+    positionMenu();
+    trigger.setAttribute('aria-expanded', 'true');
+    trigger.setAttribute('aria-controls', list.id);
+    highlight(select.selectedIndex, keyboard);
+  }
+  function positionMenu() {
+    hideTip();
+    if (!menu) return;
+    const { trigger, list } = menu;
+    const r = rect(trigger);
+    if (!r.width || r.bottom <= 0 || r.top >= innerHeight) return closeMenu();
+    list.style.minWidth = Math.min(innerWidth - 16, Math.max(128, r.width)) + 'px';
+    const below = innerHeight - r.bottom - 12,
+      above = r.top - 12;
+    const flip = Math.min(360, list.scrollHeight) > below && above > below;
+    list.style.maxHeight = Math.min(360, Math.max(48, flip ? above : below)) + 'px';
+    list.style.left = clamp(r.left, innerWidth - list.offsetWidth) + 'px';
+    list.style.top =
+      clamp(flip ? r.top - 4 - list.offsetHeight : r.bottom + 4, innerHeight - list.offsetHeight) + 'px';
+  }
+  function pickerKeys(e, select, trigger) {
+    const { key } = e;
+    if (e.ctrlKey || e.metaKey || e.isComposing || key === 'Tab') {
+      closeMenu();
+      return;
+    }
+    const arrow = key === 'ArrowDown' || key === 'ArrowUp';
+    const accept = key === ' ' || key === 'Enter';
+    const printable = key.length === 1 && !e.altKey;
+    if (!arrow && !accept && !printable && !['Home', 'End'].includes(key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!menu) {
+      openMenu(select, trigger, true);
+      if (accept || arrow) return;
+    }
+    if (accept) return commit(menu.index);
+    const options = [...select.options];
+    const enabled = options.map((o, i) => (o.disabled ? -1 : i)).filter((i) => i >= 0);
+    if (!enabled.length) return;
+    if (printable) {
+      const now = performance.now();
+      const c = key.toLocaleLowerCase();
+      menu.typed = now - menu.time < 700 && menu.typed !== c ? menu.typed + c : c;
+      menu.time = now;
+      const i = enabled.indexOf(menu.index) + (menu.typed.length === 1 ? 1 : 0);
+      const found = [...enabled.slice(i), ...enabled.slice(0, i)].find((j) =>
+        options[j].label.toLocaleLowerCase().startsWith(menu.typed),
+      );
+      if (found !== undefined) highlight(found, true);
+      return;
+    }
+    const next = enabled.indexOf(menu.index) + (key === 'ArrowDown' ? 1 : -1);
+    highlight(
+      key === 'Home'
+        ? enabled[0]
+        : key === 'End'
+          ? enabled.at(-1)
+          : enabled[Math.max(0, Math.min(next, enabled.length - 1))],
+      true,
+    );
+  }
+  function enhance(select) {
+    const wrapper = select.parentElement;
+    let trigger = wrapper.querySelector('.picker-trigger');
+    if (!trigger) {
+      trigger = element('button', 'picker-trigger', 'combobox');
+      trigger.type = 'button';
+      trigger.id = select.id + '-trigger';
+      trigger.setAttribute('aria-label', select.getAttribute('aria-label'));
+      trigger.setAttribute('aria-haspopup', 'listbox');
+      trigger.setAttribute('aria-expanded', 'false');
+      trigger.append(element('span'));
+      select.setAttribute('aria-hidden', 'true');
+      select.tabIndex = -1;
+      select.removeAttribute('aria-label');
+      wrapper.append(trigger);
+      trigger.addEventListener('click', () =>
+        menu?.trigger === trigger ? closeMenu() : openMenu(select, trigger, false),
+      );
+      trigger.addEventListener('keydown', (e) => pickerKeys(e, select, trigger));
+      select.addEventListener('change', () => enhance(select));
+    }
+    trigger.disabled = select.disabled;
+    const label = select.selectedOptions[0]?.label || '';
+    trigger.firstChild.textContent = label;
+    wrapper.dataset.tip = trigger.getAttribute('aria-label');
+    wrapper.dataset.tipSub = label;
+  }
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      hideTip();
+      if (event.key === 'Escape' && menu) {
+        event.preventDefault();
+        event.stopPropagation();
+        closeMenu();
+      }
+    },
+    true,
+  );
+  document.addEventListener(
+    'pointerdown',
+    (event) => {
+      hideTip();
+      if (menu && !menu.trigger.contains(event.target) && !menu.list.contains(event.target)) closeMenu();
+    },
+    true,
+  );
+  function dismiss() {
+    hideTip();
+    closeMenu();
+  }
+  document.addEventListener(
+    'scroll',
+    (event) => {
+      if (!menu || event.target !== menu.list) positionMenu();
+    },
+    true,
+  );
+  window.addEventListener('blur', dismiss);
+  window.addEventListener('resize', positionMenu);
+  document.addEventListener('close', dismiss, true);
+
+  function sync() {
+    if (anchor && (!anchor.isConnected || !anchor.offsetWidth)) hideTip();
+    if (menu && (!menu.trigger.isConnected || !menu.trigger.offsetWidth)) closeMenu();
+    document.querySelectorAll('[data-picker] select').forEach(enhance);
+    resize.disconnect();
+    for (const track of document.querySelectorAll('[data-rail]')) {
+      align(track, true);
+      resize.observe(track);
+      track.querySelectorAll('button,a,label').forEach((t) => resize.observe(t));
+    }
+    for (const [key, pos] of positions) if (!pos.pill.isConnected) positions.delete(key);
+  }
+  document.addEventListener('relais:paint', sync);
+  document.addEventListener('DOMContentLoaded', sync);
+  document.addEventListener('change', (event) => {
+    const track = event.target.closest('[data-rail]');
+    if (track) align(track, true);
+  });
+  reducedMotion()?.addEventListener?.('change', (event) => {
+    if (event.matches)
+      for (const { pill } of positions.values()) pill.getAnimations().forEach((a) => a.cancel());
+  });
+})();
+</script>
 <script>// Standalone proposal. All data comes from the embedded public fixture.
 const { trials, routes, labels } = JSON.parse(document.getElementById('sample').textContent);
 const en = document.documentElement.lang === 'en';
@@ -844,6 +1388,7 @@ const byId = (id) => document.getElementById(id);
 function choose(el, group) {
   for (const button of document.querySelectorAll(group))
     button.setAttribute('aria-pressed', String(button === el));
+  document.dispatchEvent(new Event('relais:paint'));
 }
 function route(el) {
   choose(el, '[data-mode]');

@@ -12,29 +12,28 @@
 </p>
 
 <p align="center">
-  <a href="README.fr.md">Français</a> · <a href="https://moukrea.github.io/ClaudeRelais/en/">Illustrated guide</a> · <a href="https://moukrea.github.io/ClaudeRelais/en/#demo">Walkthrough</a> · <a href="#install">Install</a> · <a href="#first-steps">First steps</a>
-</p>
-
-<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/screenshot-dark.png">
     <img src="assets/screenshot-light.png" alt="Claude Relais showing seven tickets across four projects, with two awaiting a decision" width="860">
   </picture>
 </p>
 
-Open a terminal in a linked project, run **`claude-relais`** and tell Claude what you need.
-As you move between directories, Relais switches between the project and its workspace.
-You can ask a question, fix a bug, track work across repositories and review a verified change in
-the same conversation.
+Claude Relais lets you **work across projects from one Claude Code conversation**.
+Run **`claude-relais`** in a project or its workspace and describe what you need.
+Relais gives each agent a focused ticket without forwarding the whole conversation.
 
-If some folders use a shared server, ask **“Remember this profile for this folder.”** Review the destination and reply **Confirm this profile**. [Switch by folder](https://moukrea.github.io/ClaudeRelais/en/#storage).
+- **Small fixes** can reuse an edit from chat. When a fix needs tools, an agent picks up
+  the same ticket with the remaining budget.
+- **Agent questions** come back to your chat. The agent stops while it waits for an answer.
+  You can also find the decision in **Inbox**.
+- **Independent work** runs in a separate Git worktree. The ticket keeps the diff, test
+  results and exact commit together.
+- **One read-only dashboard** shows tickets and measured usage. Run it locally or share
+  it across devices with project roles.
 
-- **Small fixes** can reuse an edit from the conversation. When it needs help, an implementer
-  picks up the same ticket with its remaining budget.
-- **Independent work** runs in a separate Git worktree. The ticket keeps its scope, questions,
-  test results, review and exact commit together.
-- **One read-only dashboard** shows tickets, pending decisions and measured usage. Use it locally
-  or share it across devices with project roles.
+<p align="center">
+  <a href="README.fr.md">Français</a> · <a href="https://moukrea.github.io/ClaudeRelais/en/">Illustrated guide</a> · <a href="https://moukrea.github.io/ClaudeRelais/en/#demo">Interactive demo</a> · <a href="#install">Install</a> · <a href="#first-steps">First steps</a>
+</p>
 
 ## Install
 
@@ -83,16 +82,22 @@ Continue in the same conversation. On another day just run `claude-relais` again
 The orchestrator can create the ticket, run it and show the result. No launch flag or special
 prefix is needed. Ask for a draft if you only want a plan on file. A question alone stays in chat.
 
+**If the agent needs a decision**, reply in the conversation. For background work, look for a
+summary on your next message, or ask “Which tickets need my input?” The dashboard is read-only.
+[See how questions reach you](https://moukrea.github.io/ClaudeRelais/en/#questions).
+
 **Read the diff, checks and target.** For a one-line fix you may see **Integrate commit** in the terminal.
 Select **Yes** and accept, or leave it pending. In chat, reply **yes** to the individual delivery
 to integrate the shown commit into `relais/shop/integration`. A sensitive plan has its own approval.
 For a large change, ask Relais to open the full local review. You decide when to merge into `main`.
-[Watch the five steps](https://moukrea.github.io/ClaudeRelais/en/#demo).
+[Try the fix and choose the missing price label](https://moukrea.github.io/ClaudeRelais/en/#demo).
 
 | Where you start                    | What `claude-relais` opens                                     |
 | ---------------------------------- | -------------------------------------------------------------- |
 | `~/Code/Studio`                    | The workspace orchestrator for accessible projects linked here |
 | `~/Code/Studio/shop` or `shop/src` | The shop orchestrator and its topics                           |
+
+If some folders use a shared server, ask **“Remember this profile for this folder.”** Review the destination and reply **Confirm this profile**. [Switch by folder](https://moukrea.github.io/ClaudeRelais/en/#storage).
 
 Once setup is complete, the only command you need is **`claude-relais`**. Keep talking to it.
 

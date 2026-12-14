@@ -1,5 +1,20 @@
 import { icon, esc } from './kit.mjs';
-export function tree({ l, copy }) {
+import { machine } from './illustrations.mjs';
+
+function launch({ l }, folder) {
+  const project = (name, enabled) =>
+    `<span class="destination ${enabled ? 'connected' : ''}">${icon('box', 14)}${name}</span>`;
+  return `<div class="launch" aria-hidden="true">
+    ${machine('relais')}
+    <svg class="split" viewBox="0 0 90 60" preserveAspectRatio="none">
+      <path d="M0 30H23C46 30 38 11 62 11H90" pathLength="1" class="${folder !== 3 ? 'connected' : ''}"/>
+      <path d="M0 30H23C46 30 38 49 62 49H90" pathLength="1" class="${!folder || folder === 3 ? 'connected' : ''}"/>
+    </svg>
+    <div>${project(l('boutique', 'shop'), folder !== 3)}${project('api', !folder || folder === 3)}</div>
+  </div>`;
+}
+export function tree(k) {
+  const { l, copy } = k;
   const folders = [
     [
       'Studio',
@@ -31,99 +46,33 @@ export function tree({ l, copy }) {
     ],
   ];
   return `<section class="treeScene" data-switch>
- <div class="tree" role="group" aria-label="${l('Choisir un dossier', 'Pick a directory')}"><div class="cap">${icon('folder', 15)} ~/Code</div>
+ <div class="tree" data-rail role="group" aria-label="${l('Choisir un dossier', 'Pick a directory')}"><div class="cap">${icon('folder', 15)} ~/Code</div>
  ${folders.map(([name], i) => `<button data-index="${i}" aria-pressed="${i === 0}" class="dir depth${[0, 1, 2, 1][i]}">${icon(i === 0 ? 'layers' : i === 2 ? 'folder' : 'box', 17)}<strong>${name}</strong>${i === 0 ? '<span class="dot"></span>' : ''}</button>`).join('')}
  </div>
  <div class="stage">${folders
    .map(
      ([, path, title, summary, example], i) => `<div data-view="${i}">
  <div class="term"><div class="termPath">${icon('terminal', 16)}<span>~/Code/Studio${path}</span>${copy(l('Copier la commande', 'Copy command'))}</div>
- <div class="command"><span aria-hidden="true">❯</span><code>claude-relais</code><span class="caret" aria-hidden="true"></span></div></div>
- <div class="actor"><span class="brandMark"></span><div><strong>${title}</strong><small>${summary}</small></div></div>
+ <div class="start-route"><div class="command"><span aria-hidden="true">❯</span><code>claude-relais</code><span class="caret" aria-hidden="true"></span></div>
+ ${launch(k, i)}</div></div>
+ <div class="actor"><span class="scope-glyph">${icon(i === 0 ? 'layers' : 'box', 19)}</span><div><strong>${title}</strong><small>${summary}</small></div></div>
  <div class="example"><span aria-hidden="true">›</span> ${example}</div>
  </div>`,
    )
    .join('')}</div>
  </section>`;
 }
-export function tour({ l, say, chip, link }) {
-  const stages = [
-    [
-      l('Demande', 'Request'),
-      'chat',
-      l('Tu décris le résultat', 'Describe the outcome'),
-      say(
-        l(
-          'Corrige le prix dans src/prix.cjs pour garder zéro et renvoyer null si le prix est absent. Vérifie avec les tests existants sans les modifier.',
-          'Fix src/price.cjs so it preserves zero and returns null for a missing price. Run the existing tests without changing them.',
-        ),
-      ),
-      l(
-        'Tu es dans le projet boutique. Tu parles normalement à l’orchestrateur.',
-        'You are in the shop project. Speak to the orchestrator in your own words.',
-      ),
-    ],
-    [
-      l('Ticket', 'Ticket'),
-      'tickets',
-      l('Relais délimite la correction', 'Relais scopes the change'),
-      `<div class="sampleTicket">${chip('Express')}<strong>${l('Conserver un prix nul', 'Keep a zero price')}</strong><code>${l('src/prix.cjs', 'src/price.cjs')}</code><small>${l('Projet boutique · Tests en lecture seule', 'Project shop · Tests are read-only')}</small></div>`,
-      l(
-        'Le ticket garde le fichier et le résultat attendu. Ici, l’orchestrateur donne la correction avec le ticket. Relais l’applique dans une copie Git séparée.',
-        'The ticket records the file and expected result. Here the orchestrator supplies the fix with the ticket. Relais applies it in a separate Git checkout.',
-      ),
-    ],
-    [
-      l('Tests', 'Tests'),
-      'circle',
-      l('La commande du projet tranche', 'The project check runs'),
-      `<div class="checks"><code>node --test</code>${['0 → 0', '5 → 5', l('absent → null', 'missing → null')].map((v) => `<span>${icon('check')}${v}</span>`).join('')}</div>`,
-      l(
-        'Le lanceur exécute les tests. Si la correction express ne suffit pas, un implémenteur avec outils peut reprendre le même ticket avec le budget restant.',
-        'Relais runs the checks. If the express patch falls short, an implementer with tools can take over the same ticket using the remaining budget.',
-      ),
-    ],
-    [
-      l('Accord', 'Approval'),
-      'eye',
-      l('Tu vérifies avant de répondre', 'Review before replying'),
-      `<div class="diff"><small>${l('src/prix.cjs', 'src/price.cjs')}:1 · ✓ node --test → relais/${l('boutique', 'shop')}/integration</small><code>− product.price || null</code><code>+ product.price ?? null</code><span>${icon('check', 16)} ${l('Intégrer le commit', 'Integrate commit')} 8c7d67e · Yes</span></div>`,
-      l(
-        'Lis la modification et la destination. Pour cette ligne, passe de No à Yes avec Espace et valide. Si Relais te pose la question dans le chat, réponds « oui ».',
-        'Review the change and target. For this one line, press Space to change No to Yes and accept. If Relais asks in chat, reply “yes”.',
-      ),
-    ],
-    [
-      l('Livraison', 'Delivery'),
-      'branch',
-      l('La modification est prête', 'The change is ready'),
-      `<div class="branches"><div>${icon('branch')}<code>main</code>${chip(l('Intacte', 'Unchanged'), 'muted')}</div><div>${icon('branch')}<code>relais/${l('boutique', 'shop')}/integration</code>${chip(l('Livré', 'Delivered'), 'ok')}</div></div>`,
-      l(
-        'Tu retrouves la preuve et le commit dans le ticket. Tu choisis quand fusionner la branche d’intégration.',
-        'The ticket retains the evidence and commit. You choose when to merge the integration branch.',
-      ),
-    ],
-  ];
-  return `<div class="tour" data-switch data-tour>
- <div class="flow" role="group" aria-label="${l('Étapes du ticket', 'Ticket stages')}">${stages.map(([label, img], i) => `<button data-index="${i}" aria-pressed="${!i}"><span>${icon(img, 22)}</span>${label}</button>`).join('')}</div>
- ${stages.map(([, , title, body, caption], i) => `<div data-view="${i}" class="slide"><small>0${i + 1} / 05</small><h2>${title}</h2><p>${caption}</p>${body}</div>`).join('')}
- <div class="player"><button data-play class="action">${icon('play')} ${l('Lire', 'Play')}</button><span class="grow"></span>
- <button data-prev class="iconBtn" aria-label="${l('Étape précédente', 'Previous step')}">${icon('left')}</button>
- <button data-next class="secondary">${l('Suite', 'Next')}${icon('right', 16)}</button></div>
- </div>
- <div class="after">${link('#chat', l('Essayer dans mon projet', 'Try it in my project'))}${link('#review', l('Comprendre les accords', 'Understand approvals'))}</div>`;
-}
 export function topology({ l, choices, list, link }) {
   const box = (label, img, small) =>
-    `<div class="node"><span class="glyph">${icon(img, 22)}</span><strong>${label}</strong><small>${small}</small></div>`;
-  const join = `<span class="wire" aria-hidden="true"><i></i></span>`;
-  const post = (name) => box(name, 'monitor', l('Code et tests', 'Code and tests'));
+    `<div class="node">${machine(img)}<strong>${label}</strong><small>${small}</small></div>`;
+  const join = `<span class="wire" aria-hidden="true"><i>${icon('tickets', 16)}</i></span>`;
+  const post = (name) => box(name, 'terminal', l('Code et tests', 'Code and tests'));
   return choices(
     l('Mode de stockage', 'Storage mode'),
     [
       [
         l('Sur un poste', 'One machine'),
-        `<div class="network">${post(l('Mon poste', 'My machine'))}${join}${box('SQLite', 'layers', l('Tickets locaux', 'Local tickets'))}</div>`,
+        `<div class="network">${post(l('Mon poste', 'My machine'))}${join}${box('SQLite', 'database', l('Tickets locaux', 'Local tickets'))}</div>`,
         list(
           [
             l('Accès', 'Access'),
@@ -162,6 +111,7 @@ export function topology({ l, choices, list, link }) {
           ],
         ),
         link('#cloud', l('Déployer le service', 'Deploy the service')),
+        link('#question-device', l('Répondre depuis un autre poste', 'Answer from another device')),
       ],
     ],
     'map',

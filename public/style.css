@@ -390,8 +390,8 @@ footer {
 .pills button[aria-pressed='true'] {
   color: var(--ink);
 }
-.pills button[aria-current]::before,
-.pills button[aria-pressed='true']::before {
+.pills:not(.has-rail) button[aria-current]::before,
+.pills:not(.has-rail) button[aria-pressed='true']::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -430,6 +430,12 @@ main {
 .heading {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.inbox-help {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
 }
 .sub {
   margin-top: 4px;
@@ -570,7 +576,7 @@ select option {
   color: var(--ink);
 }
 .search:focus-within,
-.select:focus-within,
+.select:has(select:focus-visible),
 #code:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -1143,18 +1149,8 @@ dialog {
   border-radius: 28px;
   overscroll-behavior: contain;
 }
-dialog[open] {
-  animation: rise 0.2s cubic-bezier(0.3, 0.7, 0.3, 1);
-}
 dialog::backdrop {
   background: var(--scrim);
-  backdrop-filter: blur(6px);
-}
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(12px) scale(0.98);
-  }
 }
 .dialogbar {
   position: sticky;
@@ -1342,6 +1338,9 @@ fieldset input:focus-visible + span {
   outline-offset: 3px;
 }
 .choices input:checked + span {
+  color: var(--ink);
+}
+.choices:not(.has-rail) input:checked + span {
   box-shadow: var(--shadow);
   background: var(--card);
   color: var(--ink);
@@ -1737,7 +1736,7 @@ fieldset input:focus-visible + span {
   .context .select svg + select {
     padding: 0 24px 0 11px;
   }
-  .context .select svg:last-child {
+  .context .select svg:last-of-type {
     right: 7px;
   }
   .figures {
@@ -1814,7 +1813,7 @@ fieldset input:focus-visible + span {
     font-size: 12px;
     padding: 0 19px 0 8px;
   }
-  .context .select svg:last-child {
+  .context .select svg:last-of-type {
     width: 13px;
     right: 5px;
   }

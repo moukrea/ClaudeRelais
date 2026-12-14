@@ -29,7 +29,7 @@ export function filters(open: boolean) {
   const count = ['route', 'risk', 'order'].filter(val).length;
   const period = Number(val('days'));
   return `<div class="tools">
-    <div class="states pills" role="group" aria-label="${tr('États', 'States')}">
+    <div class="states pills" data-rail="states" role="group" aria-label="${tr('États', 'States')}">
      ${states()
        .map(
          ([v, label]) =>

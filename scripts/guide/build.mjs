@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { esc, gh, icon, kit } from './kit.mjs';
+import { artwork } from './illustrations.mjs';
 import { personal } from './personal.mjs';
 import { proposal } from './proposal.mjs';
 import { team } from './team.mjs';
@@ -23,6 +24,8 @@ function emit(file, value) {
 const web = (name) => readFileSync('build/web/' + name);
 for (const name of [
   'logo.svg',
+  'controls.css',
+  'controls.js',
   'squircle.svg',
   'icon.svg',
   'icon-256.png',
@@ -37,8 +40,12 @@ if (!theme.includes('--accent:') || theme.includes('main {'))
 emit('ui/theme.css', theme);
 const rev = createHash('sha256')
   .update(theme)
+  .update(web('controls.css'))
+  .update(web('controls.js'))
   .update(readFileSync('docs/ui/site.css'))
   .update(readFileSync('docs/ui/site.js'))
+  .update(readFileSync('docs/ui/motion.css'))
+  .update(readFileSync('docs/ui/motion.js'))
   .update(readFileSync('docs/ui/preferences.js'))
   .digest('hex')
   .slice(0, 10);
@@ -108,25 +115,30 @@ function render(lang, auto = false) {
 <link rel="preload" href="${prefix}ui/fonts/sans-600.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${prefix}ui/theme.css?v=${rev}">
 <link rel="stylesheet" href="${prefix}ui/site.css?v=${rev}">
+<link rel="stylesheet" href="${prefix}ui/controls.css?v=${rev}">
+<link rel="stylesheet" href="${prefix}ui/motion.css?v=${rev}">
+<script src="${prefix}ui/controls.js?v=${rev}" defer></script>
 <script src="${prefix}ui/site.js?v=${rev}" defer></script>
+<script src="${prefix}ui/motion.js?v=${rev}" defer></script>
 </head>
 <body>
+${artwork}
 <a class="skip" href="#content">${l('Aller au contenu', 'Skip to content')}</a>
 <header><div class="bar">
-<div class="identity"><button id="menu" class="iconBtn" aria-controls="chapters" aria-expanded="false" aria-label="${menus}">${icon('menu', 20)}${icon('close', 20)}</button>
+<div class="identity"><button id="menu" class="iconBtn" aria-controls="chapters" aria-expanded="false" aria-label="${menus}" data-tip="${menus}">${icon('menu', 20)}${icon('close', 20)}</button>
 <a class="brand" href="#start"><span class="brandMark"></span>Claude Relais</a></div>
-<nav id="modes" aria-label="${l('Rubriques', 'Sections')}">${tabs.map(nav).join('')}</nav>
+<nav id="modes" data-rail aria-label="${l('Rubriques', 'Sections')}">${tabs.map(nav).join('')}</nav>
 <div class="actions">
-<button class="iconBtn" id="mobileSearch" data-search aria-label="${search}">${icon('search', 19)}</button>
-<a id="switchLanguage" href="${langHref}" lang="${alt}" hreflang="${alt}" title="${switchLang}">${alt.toUpperCase()}</a>
-<label class="picker" title="${l('Langue', 'Language')}"><span id="langLabel" aria-hidden="true">${lang.toUpperCase()}</span>
-<select id="language" aria-label="${l('Langue', 'Language')}"><option value="system">${system}</option><option value="en" lang="en">English</option><option value="fr" lang="fr">Français</option></select></label>
-<label class="picker" title="${themeToggle}">${icon('monitor')}${icon('sun')}${icon('moon')}<select id="theme" aria-label="${themeToggle}">
-<option value="system">${system}</option><option value="light">${l('Clair', 'Light')}</option><option value="dark">${l('Sombre', 'Dark')}</option></select></label>
+<button class="iconBtn" id="mobileSearch" data-search aria-label="${search}" data-tip="${search}" data-tip-sub="/">${icon('search', 19)}</button>
+<a id="switchLanguage" href="${langHref}" lang="${alt}" hreflang="${alt}" data-tip="${switchLang}">${alt.toUpperCase()}</a>
+<div class="picker" data-picker><span id="langLabel" aria-hidden="true">${lang.toUpperCase()}</span>
+<select id="language" aria-label="${l('Langue', 'Language')}"><option value="system">${system}</option><option value="en" lang="en">English</option><option value="fr" lang="fr">Français</option></select></div>
+<div class="picker" data-picker>${icon('monitor')}${icon('sun')}${icon('moon')}<select id="theme" aria-label="${themeToggle}">
+<option value="system">${system}</option><option value="light">${l('Clair', 'Light')}</option><option value="dark">${l('Sombre', 'Dark')}</option></select></div>
 <a class="source" href="${gh}">GitHub ${icon('external', 15)}</a>
 </div></div></header>
 <div class="layout">
-<nav id="chapters" aria-label="${menus}">
+<nav id="chapters" data-rail aria-label="${menus}">
 <button class="find" data-search>${icon('search', 17)}${search}<kbd>/</kbd></button>
 ${groups
   .map(
@@ -143,11 +155,11 @@ ${pages.map(renderPage).join('\n')}
 <footer><a href="${gh}">GitHub ${icon('external', 14)}</a><a href="${gh}/blob/main/LICENSE">MIT</a><a href="${gh}/blob/main/docs/${l('guide.fr.md', 'guide.md')}">${l('Guide technique', 'Technical guide')} ${icon('external', 14)}</a></footer>
 </main></div>
 <dialog id="searchBox" aria-label="${l('Rechercher dans le guide', 'Search the guide')}">
-<div class="inputBar">${icon('search', 20)}<input type="search" autocomplete="off" id="query" aria-label="${search}" placeholder="${l('Sujet, question ou commande…', 'Topic, question or command…')}" autofocus><button class="iconBtn" aria-label="${close}" id="dismiss">${icon('close')}</button></div>
+<div class="inputBar">${icon('search', 20)}<input type="search" autocomplete="off" id="query" aria-label="${search}" placeholder="${l('Sujet, question ou commande…', 'Topic, question or command…')}" autofocus><button class="iconBtn" aria-label="${close}" id="dismiss" data-tip="${close}">${icon('close')}</button></div>
 <p class="srOnly" role="status" id="resultCount"></p>
 <div id="results"></div>
 </dialog><div class="toast" id="toast" role="status"></div>
-<template id="pause">${icon('pause')} Pause</template><template id="play">${icon('play')} ${l('Lire', 'Play')}</template>
+<template id="replay">${icon('refresh', 16)} ${l('Revoir', 'Replay')}</template><template id="pause">${icon('pause')} Pause</template><template id="play">${icon('play')} ${l('Lire', 'Play')}</template>
 </body>
 </html>
 `;

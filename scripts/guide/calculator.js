@@ -6,6 +6,7 @@ const byId = (id) => document.getElementById(id);
 function choose(el, group) {
   for (const button of document.querySelectorAll(group))
     button.setAttribute('aria-pressed', String(button === el));
+  document.dispatchEvent(new Event('relais:paint'));
 }
 function route(el) {
   choose(el, '[data-mode]');

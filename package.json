@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "repository": "github:moukrea/ClaudeRelais",
-  "description": "A directory-aware Claude Code launcher with verified ticket runs and a shared dashboard.",
+  "description": "Hand off work across projects in Claude Code without sending every agent your whole conversation.",
   "type": "module",
   "engines": {
     "node": ">=22.19.0"

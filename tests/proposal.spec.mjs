@@ -1,3 +1,4 @@
+import { pick } from './pick.mjs';
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 const data = JSON.parse(readFileSync('docs/benchmarks/bench-v3.json', 'utf8'));
@@ -52,11 +53,18 @@ for (const lang of process.env.RELAIS_TEST_PROPOSAL ? ['fr'] : ['en', 'fr']) {
       await frame.getByRole('button', { name: l('Durée', 'Time'), exact: true }).click();
       await expect(frame.locator('#finding')).toContainText(l('44,52 %', '44.52%'));
       for (const item of ['limits', 'singular', 'routing']) {
-        await frame.locator('#case').selectOption(item);
+        if (process.env.RELAIS_TEST_PROPOSAL) await frame.locator('#case').selectOption(item);
+        else
+          await pick(
+            frame,
+            'case',
+            await frame.locator('#case option[value=' + item + ']').textContent(),
+          );
         await expect(frame.locator('#finding')).toContainText(l('3 paires', '3 pairs'));
         await overflow();
       }
-      await frame.locator('#case').selectOption('all');
+      if (process.env.RELAIS_TEST_PROPOSAL) await frame.locator('#case').selectOption('all');
+      else await pick(frame, 'case', l('Tous les cas', 'All cases'));
       if (process.env.RELAIS_SHOTS) {
         await frame
           .locator(process.env.RELAIS_TEST_PROPOSAL ? '#banc' : '#results')

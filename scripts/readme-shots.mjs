@@ -121,7 +121,11 @@ async function shoot(browser, lang) {
       await page.screenshot({ path: 'docs/screenshots/mobile' + suffix + '.png' });
       await page.setViewportSize({ width: 1080, height: 770 });
       await page.locator('[data-action=projects]').click();
-      await page.locator('#space').selectOption(lang === 'fr' ? 'Atelier' : 'Studio');
+      await page.locator('#space-trigger').click();
+      await page
+        .getByRole('listbox')
+        .getByRole('option', { name: lang === 'fr' ? 'Atelier' : 'Studio' })
+        .click();
       await expect(page.locator('.project')).toHaveCount(3);
       await page.mouse.move(0, 0);
       await page.setViewportSize({ width: 1080, height: 530 });

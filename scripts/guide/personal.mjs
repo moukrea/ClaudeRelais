@@ -1,4 +1,6 @@
-import { tree, tour, graph } from './scenes.mjs';
+import { tree, graph } from './scenes.mjs';
+import { film } from './film.mjs';
+import { questions } from './questions.mjs';
 import { gh } from './kit.mjs';
 export function personal(k, page) {
   const { l, section, p, link, docs, terminal: sh, note, steps, choices, cards, details, say, list } = k;
@@ -14,7 +16,7 @@ export function personal(k, page) {
     ),
     `<div class="overline"><h2>${l('Essaie un dossier', 'Pick a directory')}</h2><span>${l('Exemple interactif · sans quota', 'Interactive example · no quota')}</span></div>`,
     tree(k),
-    `<div class="after">${link('#demo', l('Voir une correction en 5 étapes', 'Watch a fix in 5 steps'), 'play')}${link('#chat', l('Reprendre un sujet', 'Resume a topic'))}</div>`,
+    `<div class="after">${link('#demo', l('Essayer la démo interactive', 'Try the interactive demo'), 'play')}${link('#chat', l('Reprendre un sujet', 'Resume a topic'))}</div>`,
     section(
       l('Tu commences par où ?', 'Where do I start?'),
       cards(
@@ -289,7 +291,7 @@ export function personal(k, page) {
               'Relais opens a ticket, works in a separate checkout, runs checks and shows you the result. From the workspace, give the full path, such as `shop/src/price.cjs`.',
             ),
           ),
-          link('#demo', l('Voir le parcours', 'Watch the walkthrough')),
+          link('#express', l('Voir cette correction en Express', 'Watch this Express fix'), 'play'),
         ],
         [
           l('Comprendre', 'Understand'),
@@ -353,6 +355,7 @@ export function personal(k, page) {
           'Relais finds tickets by subject. It asks which one if several match. You can also ask to pause work, resume it or change the priority.',
         ),
       ),
+      link('#questions', l('Où arrive la question ?', 'Where does the question appear?')),
       link('#review', l('Répondre et valider', 'Answer and approve')),
     ),
     section(
@@ -417,10 +420,10 @@ export function personal(k, page) {
     l('Démonstration', 'Walkthrough'),
     l('Du message à la livraison', 'From a request to delivery'),
     l(
-      'Rejoue une correction testée sur un dépôt fictif. Cette animation s’exécute dans ton navigateur, sans appeler Claude.',
-      'Replay a fix tested in a synthetic repository. The animation runs in your browser without calling Claude.',
+      'Un prix à zéro disparaît de la boutique. Essaie les deux parcours pour le corriger.',
+      'A zero price disappears from the shop. Try two ways to fix it.',
     ),
-    tour(k),
+    film(k),
   );
 
   page(
@@ -477,6 +480,7 @@ export function personal(k, page) {
         ),
       ],
     ),
+    link('#questions', l('Voir comment les questions te parviennent', 'See how questions reach you')),
     note(
       l(
         'Le navigateur est en lecture seule. La démo possède ses propres données. En local, garde le terminal ouvert. L’URL avec le code de connexion est privée.',
@@ -500,6 +504,7 @@ export function personal(k, page) {
     ),
   );
 
+  questions(k, page);
   page(
     'review',
     1,
@@ -535,7 +540,7 @@ export function personal(k, page) {
             ),
           ],
         ),
-        link('#demo', l('Voir la correction', 'See the fix')),
+        link('#express', l('Voir la correction', 'See the fix'), 'play'),
       ],
       [
         l('Question', 'Question'),
@@ -545,6 +550,7 @@ export function personal(k, page) {
             'Choose a proposed option or give a specific answer in the next message. The reply is saved in the shared ticket.',
           ),
         ),
+        link('#questions', l('Retrouver une question', 'Find a question')),
         say(
           l(
             'Pour un produit gratuit, garde le prix à zéro.',
@@ -629,6 +635,7 @@ export function personal(k, page) {
       'Name a small file and the orchestrator can supply the edit with the ticket. Relais checks the code. Approving in the terminal can save two more model calls.',
     ),
     graph(k, true),
+    link('#express', l('Rejouer le cas mesuré en Express', 'Replay the Express example'), 'play'),
     p(
       l(
         'Même correction de prix, même modèle, cache chaud. Les six versions ont produit le même code et passé les contrôles. Chaque paire compare Relais à Claude Code seul, en base 100.',
