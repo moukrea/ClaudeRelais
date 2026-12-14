@@ -959,6 +959,23 @@ progress::-moz-progress-bar {
   height: 10px;
   border-radius: 999px;
 }
+.device-usage > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.device-usage h2 {
+  color: var(--ink);
+  margin-right: auto;
+}
+.device-usage > div strong {
+  color: var(--accent-ink);
+  font-size: 19px;
+  overflow-wrap: anywhere;
+}
 .volumes ul {
   padding: 0;
   list-style: none;

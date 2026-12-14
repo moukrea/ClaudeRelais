@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { recordRun } from './meter.js';
-import { active, inScope, intermediate, finale, type Ticket } from '../core/types.js';
+import { active, inScope, intermediate, finale, reportableCheck, type Ticket } from '../core/types.js';
 import { ensure, list, str, ticketId } from '../core/foundation.js';
 import { type Client } from './client.js';
 import { type Recipe, recipe, root, write } from './config.js';
@@ -37,7 +37,12 @@ import { type Args, type Tool, tool } from './mcp.js';
 import { parseAnswer, resumeHere, runModel, support, type RunOptions } from './model.js';
 import { profile, transcript } from './usage.js';
 
-type Options = { manual?: boolean; budget?: number; retry?: boolean };
+type Options = {
+  manual?: boolean;
+  budget?: number;
+  retry?: boolean;
+  edit?: import('./short.js').InlineEdit;
+};
 class IncompleteReview extends Error {}
 const question =
   'If essential information or a product decision is missing, stop with {"question":"context and question","choices":["option 1","option 2"],"recommendation":"option and reason"}. Write user-facing text in the ticket’s language.';
@@ -322,7 +327,16 @@ export class Runner {
     if (!this.followup) {
       const fast = packet(this.t, this.w, this.r);
       if (fast) {
-        const result = await this.call('patch', fast);
+        const edit = this.opts.edit;
+        const inline =
+          !!edit &&
+          fast.sha === edit.sha &&
+          this.t.scope.length === 1 &&
+          this.t.scope[0] === edit.path &&
+          Object.hasOwn(fast.files, edit.path);
+        const result: Args = inline
+          ? { changes: [edit], summary: this.t.title, assumptions: [] }
+          : await this.call('patch', fast);
         await this.ensureOwnership();
         let accepted: ReturnType<typeof applyPacket> | undefined;
         if (!result.needWorker) {
@@ -334,7 +348,7 @@ export class Runner {
         }
         if (accepted) {
           try {
-            await this.submit(accepted.summary, accepted.assumptions);
+            await this.submit(accepted.summary, accepted.assumptions, false, [], inline);
             return;
           } catch (e) {
             if (!(e instanceof Error) || !e.message.startsWith(ui('Failed check'))) throw e;
@@ -365,6 +379,7 @@ export class Runner {
     assumptions: string[],
     forceApproval = false,
     findings: string[] = [],
+    inline = false,
   ) {
     const { w, t, r } = this;
     assertRecipe(w, t, recipe(t.project));
@@ -415,6 +430,10 @@ export class Runner {
     );
     await this.set('submit', {
       ...green,
+      inline,
+      commands: green.gates
+        .map((name) => (name === 'regression' ? r.regression : r.check))
+        .filter(reportableCheck),
       base: w.combinedBase ?? w.base,
       summary,
       assumptions,

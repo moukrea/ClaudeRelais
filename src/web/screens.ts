@@ -123,7 +123,12 @@ function head(m: Dashboard, projects: ProjectSummary[]) {
       'Questions et validations en attente d’une réponse.',
       'Questions and approvals waiting for a response.',
     ),
-    metrics: tr('Consommation des tickets par date de création.', 'Ticket usage by creation date.'),
+    metrics: m.deviceUsage
+      ? tr(
+          'Sessions par date de lancement et tickets par date de création.',
+          'Sessions by start date and tickets by creation date.',
+        )
+      : tr('Consommation des tickets par date de création.', 'Ticket usage by creation date.'),
     projects: qty(projects.length, 'projet', 'project') + ' · ' + qty(total, 'ticket'),
   }[page];
   const title = page === 'all' && project ? project.name : name(page);

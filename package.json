@@ -37,7 +37,7 @@
     "test": "npm run build && RELAIS_LANG=en node --test tests/*.test.mjs",
     "test:ui": "npm run build && playwright test",
     "test:cloud": "npm run build && node scripts/test-cloud.mjs",
-    "test:terminal": "npm run build && node scripts/test-terminal.mjs && node scripts/test-terminal.mjs --workspace && node scripts/test-terminal.mjs --workspace --first-run",
+    "test:terminal": "npm run build && node scripts/test-terminal.mjs && node scripts/test-terminal.mjs --defer && node scripts/test-terminal.mjs --workspace && node scripts/test-terminal.mjs --first-run && node scripts/test-terminal.mjs --workspace --first-run",
     "test:https": "npm run build && node scripts/test-https.mjs",
     "dev": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev --local",
     "deploy": "npm run build && node scripts/deploy.mjs",

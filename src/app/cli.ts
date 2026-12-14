@@ -485,6 +485,7 @@ export async function main(args: string[]) {
                 [ui('route')]: x.route,
                 tickets: x.total,
                 [ui('measured')]: x.measured,
+                [ui('fromChat')]: x.inline ?? 0,
                 [ui('patchAttempts')]: x.tried,
                 [ui('fallbacks')]: x.fallback,
                 [ui('singleCall')]: x.single,

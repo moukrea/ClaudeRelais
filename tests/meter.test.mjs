@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, appendFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, appendFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { emptyUsage } from '../dist/core/types.js';
@@ -40,4 +40,37 @@ test('Device reports include subcontexts and consultations, distinguish partial 
   assert.equal(result.unreadable, 1);
   assert.equal((await breakdown(10)).total.tokens, 130 * 7);
   assert.equal((await breakdown(0)).total.tokens, 130 * 8);
+  const { deviceUsage } = await import('../dist/local/meter.js');
+  const session = 'aa00aa00-aaaa-bbbb-cccc-ffffeeeeaaaa';
+  process.env.CLAUDE_CONFIG_DIR = join(tmp, 'config');
+  const current = join(tmp, 'config', 'projects', 'mock');
+  mkdirSync(current, { recursive: true });
+  // Filesystem modification times may round down under load.
+  const now = Date.now() - 3000;
+  for (const delta of [-10000, 200]) {
+    appendFileSync(
+      join(current, session + '.jsonl'),
+      JSON.stringify({
+        timestamp: new Date(now + delta).toISOString(),
+        type: 'assistant',
+        requestId: String(delta),
+        message: {
+          model: 'synthetic',
+          usage: { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 100 },
+        },
+      }) + '\n',
+    );
+  }
+  const live = { at: now, session, project: 'site', role: 'lead' };
+  const measure = () =>
+    deviceUsage([{ id: 'site', spaces: ['Personal'] }], new URLSearchParams({ project: 'site' }), live);
+  const running = await measure();
+  assert.equal(running.live, true);
+  assert.equal(running.tokens, 130 * 8);
+  assert.equal(running.chat, 130 * 5);
+  assert.equal(running.implementation, 130 * 2);
+  assert.equal(running.consultation, 130);
+  assert.equal((await breakdown(0, 'other', undefined, live)).total.tokens, 130);
+  recordConversation(folder, { ...basic, ...live });
+  assert.deepEqual(await measure(), { ...running, live: false });
 });

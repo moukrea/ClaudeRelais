@@ -19,8 +19,24 @@ test.beforeAll(async () => {
   const { connect, Client } = await import('../dist/local/client.js');
   const { server } = await import('../dist/local/dashboard.js');
   const { examples } = await import('../dist/local/demo.js');
+  const { recordConversation } = await import('../dist/local/meter.js');
+  const { topicDir } = await import('../dist/local/hooks.js');
+  const { emptyUsage } = await import('../dist/core/types.js');
   c = await connect('camille');
   await examples(c);
+  for (const [project, count] of [
+    ['atlas', 125],
+    ['registre', 250],
+  ]) {
+    recordConversation(topicDir('browser sample'), {
+      at: Date.now(),
+      role: 'lead',
+      session: 'private-session',
+      ok: true,
+      project,
+      usage: { ...emptyUsage(), input: count, output: 25, requests: 1, peak: count + 25 },
+    });
+  }
   const { code } = await c.admin('invite', { account: 'lea' });
   ({ url, instance } = await server(c.db, 0));
   const enroll = await fetch(url + '/api/auth/enroll', {
@@ -84,6 +100,7 @@ for (const [width, height] of [
     await expect(page.locator('button.row')).toHaveCount(1);
     await page.getByRole('button', { name: 'Consommation', exact: true }).click();
     await expect(page.getByText('Répartition des tokens')).toBeVisible();
+    await expect(page.locator('.device-usage')).toContainText('150 tokens');
     await page.getByLabel('Période').selectOption('30');
     await expect(page.locator('button.costRow').first()).toBeVisible();
     await expect(page.locator('.expressStats')).toContainText('1 tentative');
@@ -148,6 +165,38 @@ test('Counts, cards and usage follow the workspace and project', async ({ page }
   await page.locator('#risk').selectOption('high');
   await expect(page.getByText('Aucun résultat')).toBeVisible();
   expect(errors).toEqual([]);
+});
+test('Device totals belong to the owner browser, obey filters and never expose sessions', async ({
+  page,
+}) => {
+  for (const [user, expected] of [
+    [c, 200],
+    [reader, 404],
+  ]) {
+    const cookie = await fetch(url + '/api/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: (await user.request('/api/auth/code', {})).code }),
+    });
+    const session = cookie.headers.get('set-cookie').split(';')[0];
+    const get = (path) => fetch(url + '/api/' + path, { headers: { cookie: session } });
+    const result = await get('device-usage');
+    expect(result.status).toBe(expected);
+    const overview = await (await get('me?overview=1')).json();
+    expect(!!overview.deviceUsage).toBe(user === c);
+    if (user === c) {
+      const body = await result.text();
+      expect(body).not.toContain('private-session');
+      expect(body).not.toContain('atlas');
+      expect(JSON.parse(body)).toMatchObject({ tokens: 425, chat: 425, implementation: 0, requests: 2 });
+      expect((await (await get('device-usage?project=atlas')).json()).tokens).toBe(150);
+      expect((await (await get('device-usage?space=Atelier&project=registre')).json()).tokens).toBe(0);
+      expect((await get('device-usage?days=invalid')).status).toBe(400);
+    }
+  }
+  await page.goto(url + '/?metrics=1#code=' + (await reader.request('/api/auth/code', {})).code);
+  await expect(page.locator('#metrics')).toHaveAttribute('aria-busy', 'false');
+  await expect(page.locator('.device-usage')).toHaveCount(0);
 });
 test('The browser identifies demo tickets', async ({ page }) => {
   const { server } = await import('../dist/local/dashboard.js');

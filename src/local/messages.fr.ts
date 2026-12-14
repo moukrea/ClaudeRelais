@@ -1,5 +1,7 @@
 // Terminal messages keyed by their English source. Never pass user or ticket text through this catalogue.
 export const french = {
+  'Integrate commit ': 'Intégrer le commit ',
+  'Checks passed': 'Contrôles réussis',
   topic: 'sujet',
   peak: 'pic',
   current: 'courante',
@@ -103,6 +105,7 @@ export const french = {
   usage: 'consommation',
   measured: 'mesurés',
   patchAttempts: 'essaisExpress',
+  fromChat: 'viaConversation',
   fallbacks: 'reprisAvecOutils',
   singleCall: 'livrésEnUnAppel',
   ' on ': ' sur ',

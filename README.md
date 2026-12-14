@@ -27,7 +27,7 @@ As you move between directories, Relais switches between the project and its wor
 You can ask a question, fix a bug, track work across repositories and review a verified change in
 the same conversation.
 
-- **Small fixes** can use one model request for the patch. If it needs tools, an implementer
+- **Small fixes** can reuse an edit from the conversation. When it needs help, an implementer
   picks up the same ticket with its remaining budget.
 - **Independent work** runs in a separate Git worktree. The ticket keeps its scope, questions,
   test results, review and exact commit together.
@@ -81,7 +81,8 @@ Continue in the same conversation. On another day just run `claude-relais` again
 The orchestrator can create the ticket, run it and show the result. No launch flag or special
 prefix is needed. Ask for a draft if you only want a plan on file. A question alone stays in chat.
 
-**Read the diff, checks and target.** When asked about that one local delivery, reply **yes**
+**Read the diff, checks and target.** For a one-line fix you may see **Integrate commit** in the terminal.
+Select **Yes** and accept, or leave it pending. In chat, reply **yes** to the individual delivery
 to integrate the shown commit into `relais/shop/integration`. A sensitive plan has its own approval.
 For a large change, ask Relais to open the full local review. You decide when to merge into `main`.
 [Watch the five steps](https://moukrea.github.io/ClaudeRelais/en/#demo).
@@ -118,10 +119,10 @@ clone, settings and Claude conversations.
 
 ## Questions
 
-- **How much can I save?** On [three small synthetic tasks](docs/benchmarks/README.md), the express
-  patch used **84.76% fewer tokens** and **64.07% less API-equivalent cost** in paired medians
-  versus the tool-using implementer. All 36 runs passed visible and hidden tests. These figures
-  cover execution only. Results on your projects and subscription will vary.
+- **How much can I save?** In [three paired trials of one synthetic fix](docs/benchmarks/README.md),
+  Relais used **35.5% fewer tokens** and **15.1% less API-equivalent cost** in paired medians
+  against Claude Code alone, including chat and the compact approval. Both produced identical code.
+  Extra chat turns can reverse that saving. Your projects, cache and subscription will differ.
 - **How do I measure it?** Ask Relais to compare local sessions and ticket usage. [Explore the numbers](https://moukrea.github.io/ClaudeRelais/en/#savings).
 - **How do I change the language or theme?** By default the system decides. The fallbacks
   are English and dark. Use `--lang fr` or `--lang en` in the CLI and the selectors on the web.

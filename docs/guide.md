@@ -178,6 +178,10 @@ claude-relais quick "Keep zero" --scope src/value.js \
 
 The preview creates no ticket or worktree. Remove `--dry-run` to run, or use `--no-run` to save a draft. Give exact paths. Without `--criteria` the title becomes the acceptance criterion.
 
+**Reuse a small edit from chat.** On a dedicated machine, a short request naming one source file may send that file to the orchestrator at prompt time. Use `shop/src/price.js` at the workspace root or `src/price.js` in the project. The file must be clean, tracked, at most 1,800 bytes, outside sensitive and test paths and identical to the ticket base. Ambiguous names, likely credentials, overlapping tickets or applicable `CLAUDE.md` and `AGENTS.md` files skip this shortcut. These filters cannot identify every secret. Use `init --no-patch` to disable both shortcuts, or standard permissions to disable automatic file hints.
+
+Relais keeps the proposed edit off the ticket service. It checks the commit and the exact original fragment again in the worktree and runs the normal project checks. If the base changed or a check fails, the same ticket can use its remaining budget to try a separate patch or tools. This step does not reduce the conversation to zero tokens.
+
 The one-request path receives up to five short tracked files and applicable conventions. Each replacement must match exactly once. If the input or response is unsuitable, the implementer with tools can take over the same ticket with its remaining budget and checks. `--proof tests` uses tools directly to write a failing test.
 
 ### A larger change
@@ -222,6 +226,8 @@ claude-relais bundle ID
 A bundle creates two to twelve tickets together. Its ID is the last ticket's number. Steps advance in order on one device and a local bundle branch. An assembled step is available to the next step. Only the final ticket can be an external dependency. It carries the complete diff, assumptions, regression check and delivery. Resume with `bundle ID --start` after a decision. Use dependent tickets across repositories.
 
 ## 5. Answer, review and deliver
+
+**Compact approval.** For a low-risk single-line edit from chat, Claude Code can show both lines, the file, checks, destination and a switch for the exact commit. Press **Space**, move down to **Accept** and confirm. The default **No**, a declined form or a cancelled form leaves the ticket pending. No remote publication, sensitive plan or large change uses this shortcut. Relais checks the revision, commit, configuration and base again before integrating. To keep all decisions in chat, set `RELAIS_REVIEW=chat`. Claude Code elicitation hooks can answer forms. Use only a trusted configuration. See [MCP elicitation](https://code.claude.com/docs/en/mcp#respond-to-mcp-elicitation-requests).
 
 **In chat**, ask to see the ticket. Answer a question with the option number or your exact reply. For a sensitive plan or a local delivery, read the single proposal and reply **yes**. For a delivery, review the complete diff, checks, commit and target. A remote request requires **publish**. A plan approval never approves delivery.
 
@@ -335,7 +341,9 @@ Choose one view per question. Their scopes overlap.
 - **`usage --relais`** groups completed calls by start time on this device and profile. It includes conversations, direct sessions, subcontexts, express, plans, implementers, reviews and consultations. It reads conversation close counters and `runs.jsonl`. Resumes exclude earlier launches. Subcontexts follow their parent. Interrupted sessions or unconfirmed prices can be missing. A dash indicates missing cost. `--project catalog` excludes workspace conversations. Conversation counters stay local. `--json` excludes prompts.
 - **`stats`** groups ticket work by ticket creation date. Costs are API equivalents reported by Claude Code. A launch budget cannot guarantee the final billed amount.
 
-In `stats --json` and **Usage**, `tried` counts tickets with a patch attempt. `fallback` counts those that also needed tools, including retries. The rate is `fallback / tried`. `single` counts delivered tickets with one request and complete measurements. A ticket sent straight to tools does not count as a fallback. Compare periods with similar pending work.
+**On this device** in the local dashboard shows token totals by role, including the current conversation when opened from that chat and its transcript is available. The filter uses the session start date. Only a browser signed in from the local owner's device sees these totals. The Worker has no access to them. Counts on this device and ticket totals overlap. Never add them together.
+
+In `stats --json` and **Usage**, `inline` counts verified edits supplied in chat without another implementation call. `tried` counts tickets with a patch attempt. `fallback` counts those that also needed tools, including retries. The rate is `fallback / tried`. `single` counts delivered tickets with one request and complete measurements. A ticket sent straight to tools does not count as a fallback. Compare periods with similar pending work.
 
 `partial` counts tickets missing a final cost report. Relais recovers available transcript counters and stops work when possible. A crash or network failure can also prevent that signal. Inspect `runs ID` and local logs before retrying. The server receives no transcripts or guessed missing costs.
 

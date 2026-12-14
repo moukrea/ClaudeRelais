@@ -21,6 +21,8 @@ The CLI validates the request, records the ticket, claims it and sets up the wor
 | Separate projects                        | Tickets linked by `--depends`                      | Continuous coordination across agents                      | Require delivery of prerequisites and checks per repository |
 | Tracking or sorting                      | `status`, `inbox`, `triage`, `stats` and dashboard | Starting a model just to read state                        | Open a conversation when reasoning is needed                |
 
+When the orchestrator already has the complete solution to a one-file fix, let it pass the replacement with the draft. The launcher checks the original Git blob, exact excerpt and worktree before running normal checks. A small local approval form can return the decision without another chat turn. The ticket, claim and evidence still exist.
+
 The one-request path accepts one to five explicitly selected tracked files, at most 7,200 characters including applicable conventions. It excludes dependencies, resumes, outstanding decisions, high risk, visual checks and a new failing test. It checks unique non-overlapping replacements, original content and commit before writing. The tool-based implementer can continue the same ticket in the same worktree. A passing result still follows the project's delivery policy.
 
 ## 2. Split by deliverable
@@ -33,7 +35,9 @@ This model compares ways to divide work that can already be separated. A one-req
 
 ## 3. What the early results support
 
-Each route passed nine runs across three synthetic tasks. Compared with R, X reduced tokens by 84.76% and cost by 64.07% in paired medians. Forced scoping V increased cost by 77.63%. The first X with tools reduced cost by 21.55% while increasing volume by 4.59%. [Results and limitations](benchmarks/README.md).
+**Including the conversation.** Three paired trials of one synthetic price fix saved 35.50% in tokens and 15.14% in API equivalents versus Claude Code alone, with warm caches and a compact confirmation. The edits were identical. A separate trial with approval in chat used more tokens than Claude Code alone. Count the whole workflow before adopting it.
+
+**Execution only.** Each route passed nine runs across three synthetic tasks. Compared with R, X reduced tokens by 84.76% and cost by 64.07% in paired medians. Forced scoping V increased cost by 77.63%. The first X with tools reduced cost by 21.55% while increasing volume by 4.59%. [Results and limitations](benchmarks/README.md).
 
 For a rough daily estimate, take the **share of spend** eligible for express changes before optimization. Assume each fallback adds the cost of a full implementation. The simulated daily saving is `eligible share × (59.86% − fallback rate)`. With 20% eligible spend and 10% fallback, this is about 10% overall. Other work is assumed unchanged. The estimate can be negative. A full retry can cost more than the original.
 

@@ -26,7 +26,7 @@ Dans un projet déjà lié, lance **`claude-relais`** et décris ce que tu veux 
 Relais choisit l’orchestrateur de l’espace ou du projet à partir du dossier courant. Tu peux
 poser une question, corriger un bug, suivre plusieurs dépôts et valider le résultat dans le chat.
 
-- **Petite correction.** Une seule requête peut suffire pour le correctif. S’il faut des outils,
+- **Petite correction.** Relais peut réutiliser celle proposée dans le chat. S’il faut des outils,
   l’implémenteur reprend le même ticket avec le budget restant.
 - **Travail autonome.** Chaque ticket s’exécute dans un worktree Git séparé. Il conserve son
   périmètre, les questions, la preuve, la revue et le commit vérifié.
@@ -84,8 +84,9 @@ L’orchestrateur peut créer le ticket, le lancer et te présenter le résultat
 d’aucun préfixe ni d’option de lancement. Demande un brouillon si tu veux seulement préparer
 le travail. Une simple question reste dans la conversation.
 
-**Lis le diff, les contrôles et la destination.** Quand Relais te présente cette seule livraison
-locale, réponds **oui** pour intégrer le commit montré sur `relais/boutique/integration`.
+**Lis le diff, les contrôles et la destination.** Pour une ligne, le terminal peut proposer
+**Intégrer le commit**. Choisis **Yes** puis valide, ou laisse le ticket en attente.
+Dans le chat, réponds **oui** à cette livraison pour intégrer le commit sur `relais/boutique/integration`.
 Un plan sensible a son propre accord. Pour un gros changement, demande à Relais d’ouvrir la revue complète sur ton poste.
 Tu décides quand fusionner dans `main`.
 [Voir les cinq étapes](https://moukrea.github.io/ClaudeRelais/fr/#demo).
@@ -123,11 +124,10 @@ son clone, ses réglages et ses conversations Claude.
 
 ## Questions
 
-- **Combien puis-je économiser ?** Sur [trois petits cas synthétiques](docs/benchmarks/README.fr.md),
-  le correctif express a consommé **84,76 % de tokens en moins** et coûté **64,07 % de moins**
-  en équivalent API, en médianes appariées face à l’implémenteur avec outils. Les 36 essais ont
-  réussi les tests visibles et cachés. Ces chiffres concernent l’exécution seule. Les résultats
-  de tes projets et l’effet sur ton quota peuvent varier.
+- **Combien puis-je économiser ?** Sur [trois essais appariés du même petit correctif synthétique](docs/benchmarks/README.fr.md),
+  Relais a consommé **35,5 % de tokens en moins** et coûté **15,1 % de moins** en équivalent API
+  en médiane face à Claude Code seul, conversation et validation courte comprises. Le code obtenu
+  est identique. Un échange de plus peut annuler le gain. Ton quota et tes projets peuvent donner d’autres résultats.
 - **Comment mesurer ma consommation ?** Demande à Relais de comparer les sessions locales et la consommation des tickets. [Explorer les mesures](https://moukrea.github.io/ClaudeRelais/fr/#savings).
 - **Comment changer la langue et le thème ?** Ils suivent le système. Les replis sont l’anglais
   et le thème sombre. Utilise `--lang fr` ou `--lang en` dans le terminal et les sélecteurs sur le web.

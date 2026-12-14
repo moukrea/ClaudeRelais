@@ -2,12 +2,14 @@ import { exchange, identity, manage, projects } from './access.js';
 import { change, createBundle, detail, search, heartbeat } from './tickets.js';
 import { importHistory } from './history.js';
 import { costs, overview } from './metrics.js';
-import { ensure, Fault, json, obj, type Store } from './foundation.js';
+import { ensure, Fault, json, obj, one, type Store } from './foundation.js';
+import type { DeviceUsage, Project } from './types.js';
 export type Service = {
   db: Store;
   bootstrap?: string;
   assets?: (req: Request) => Promise<Response>;
   source?: 'demo' | 'local';
+  meter?: { owner: string; read: (projects: Project[], query: URLSearchParams) => Promise<DeviceUsage> };
 };
 async function body(req: Request) {
   ensure(req.headers.get('content-type')?.split(';')[0] === 'application/json', 415, 'JSON required');
@@ -82,10 +84,33 @@ async function route(req: Request, service: Service) {
   if (post && path === '/api/admin') return manage(db, req, a, 'admin', b);
   const ps = await projects(db, a);
   if (get && path === '/api/usage') return json(await costs(db, ps, u.searchParams));
+  // Only a browser signed in from the local owner's device can read totals.
+  // No Worker, demo, second account or other device receives a meter.
+  const canMeasure = async () =>
+    service.source === 'local' &&
+    service.meter &&
+    a.admin &&
+    a.kind === 'web' &&
+    !!(await one(
+      db,
+      "SELECT 1 FROM credentials WHERE id=? AND parent=? AND kind='web' AND account=?",
+      a.device,
+      service.meter.owner,
+      a.account,
+    ));
+  if (get && path === '/api/device-usage') {
+    ensure(service.meter && (await canMeasure()), 404, 'Route not found');
+    return json(await service.meter.read(ps, u.searchParams));
+  }
   if (post && path === '/api/admin/import') return json(await importHistory(db, a, ps, b));
   if (get && path === '/api/me') {
     if (u.searchParams.get('overview') === '1')
-      return json({ actor: a, projects: await overview(db, ps), source: service.source ?? 'shared' });
+      return json({
+        actor: a,
+        projects: await overview(db, ps),
+        source: service.source ?? 'shared',
+        ...((await canMeasure()) ? { deviceUsage: true } : {}),
+      });
     return json({ actor: a, projects: ps });
   }
   if (post && path === '/api/bundles') return json(await createBundle(db, ps, a, b), 201);

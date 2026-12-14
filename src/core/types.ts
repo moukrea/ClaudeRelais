@@ -21,6 +21,17 @@ export type Dashboard = {
   actor: Actor;
   projects: ProjectSummary[];
   source: 'local' | 'demo' | 'shared';
+  deviceUsage?: boolean;
+};
+export type DeviceUsage = {
+  tokens: number;
+  requests: number;
+  chat: number;
+  implementation: number;
+  review: number;
+  consultation: number;
+  live: boolean;
+  partial: boolean;
 };
 export type State =
   | 'open'
@@ -66,12 +77,34 @@ export const emptyUsage = (): Usage => ({
   seconds: 0,
 });
 export const runCounts = () => ({ patch: 0, worker: 0, plan: 0, review: 0, partial: 0 });
+// Only exact, public command names may appear in shared evidence. Recipe
+// arguments, paths, environment variables and shell scripts stay on the runner.
+export const reportableCheck = (v: unknown): v is string =>
+  typeof v === 'string' &&
+  [
+    'node --test',
+    'npm test',
+    'npm run test',
+    'pnpm test',
+    'yarn test',
+    'bun test',
+    'pytest',
+    'python -m pytest',
+    'python3 -m pytest',
+    'cargo test',
+    'go test ./...',
+    'make test',
+    'swift test',
+    'dotnet test',
+  ].includes(v);
 export type Evidence = {
   sha: string;
   base: string;
   summary: string;
   checkedAt: number;
   gates: string[];
+  commands?: string[];
+  inline?: true;
   files: string[];
   complete: boolean;
   assumptions: string[];
@@ -146,6 +179,7 @@ export type CostRow = {
   total: number;
   measured: number;
   delivered: number;
+  inline: number;
   tried: number;
   fallback: number;
   single: number;

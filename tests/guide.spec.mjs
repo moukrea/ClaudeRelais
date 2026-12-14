@@ -82,6 +82,8 @@ test('Folder selection, walkthrough, filters, copy and search use only local res
   await expect(slide).toContainText('Express');
   await page.locator('.flow button').nth(3).click();
   await expect(slide).toContainText('?? null');
+  await expect(slide).toContainText('Intégrer le commit');
+  await expect(slide).toContainText('node --test → relais/boutique/integration');
   await page.locator('[data-next]').click();
   await expect(slide).toContainText('relais/boutique/integration');
   await page.goBack();
@@ -101,6 +103,28 @@ test('Folder selection, walkthrough, filters, copy and search use only local res
   await expect(page.locator('.commandRow:visible')).toHaveCount(1);
   await expect(page.locator('.commandRow:visible')).toContainText('admin remove-account');
   expect(issues).toEqual([]);
+});
+
+test('Savings distinguish whole conversations from implementation-only comparisons', async ({
+  page,
+}) => {
+  for (const lang of ['en', 'fr']) {
+    const fr = lang === 'fr';
+    await page.goto(host.url + lang + '/#savings');
+    const graph = page.locator('#savings .chart:visible');
+    await expect(graph).toHaveCount(1);
+    await expect(graph).toContainText(fr ? '35,50' : '35.50');
+    await expect(graph).toContainText('Claude Code');
+    await page
+      .locator('#savings .metrics')
+      .first()
+      .getByRole('button', { name: fr ? 'Coût API' : 'API cost' })
+      .click();
+    await expect(graph).toContainText(fr ? '15,14' : '15.14');
+    await expect(page.locator('#savings .notice')).toContainText(fr ? '40 265' : '40,265');
+    await page.locator('#savings summary').last().click();
+    await expect(page.locator('#savings details .chart:visible')).toContainText(fr ? '84,76' : '84.76');
+  }
 });
 
 for (const lang of ['en', 'fr']) {

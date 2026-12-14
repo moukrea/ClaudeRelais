@@ -1,9 +1,9 @@
-import type { Dashboard, Detail, List, CostRow } from '../core/types.js';
+import type { Dashboard, Detail, List, CostRow, DeviceUsage } from '../core/types.js';
 import { choose, messages as msg, prefs, tr } from './i18n.js';
 import { $, noProjects, safe, val } from './ui.js';
 import { cards, frame, settings, signIn, usage, view, visible } from './screens.js';
 import { detail, filters, rows, ticketHeader } from './ticket.js';
-import { measures } from './stats.js';
+import { deviceSummary, measures } from './stats.js';
 
 const root = $('#root'),
   dialog = $<HTMLDialogElement>('#detail'),
@@ -218,8 +218,12 @@ async function render() {
   const section = metrics ? $('#metrics') : $('#rows');
   try {
     if (metrics) {
-      const data = await api<CostRow[]>('usage?' + params);
-      if (n === requestNo) section.innerHTML = measures(data, m.projects);
+      const [data, device] = await Promise.all([
+        api<CostRow[]>('usage?' + params),
+        m.deviceUsage ? api<DeviceUsage>('device-usage?' + params).catch(() => undefined) : undefined,
+      ]);
+      if (n === requestNo)
+        section.innerHTML = (m.deviceUsage ? deviceSummary(device) : '') + measures(data, m.projects);
     } else {
       const data = await api<List>('tickets?' + params);
       if (n !== requestNo) return;

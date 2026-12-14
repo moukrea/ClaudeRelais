@@ -1253,6 +1253,18 @@ dialog::backdrop {
   line-height: 1.75;
   color: var(--stop);
 }
+.diff small {
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+.diff > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--go-ink);
+}
 .diff code + code,
 .checks span {
   color: var(--go-ink);
@@ -1402,6 +1414,12 @@ dialog::backdrop {
 }
 .chart .express span {
   background: var(--go);
+}
+.chat-tokens .express span {
+  width: 64.5%;
+}
+.chat-cost .express span {
+  width: 84.86%;
 }
 .tokens .express span {
   width: 15.24%;
@@ -1743,6 +1761,10 @@ dialog::backdrop {
   }
   .tabs button:only-child {
     width: 100%;
+  }
+  .metrics .tabs button {
+    flex-basis: auto;
+    white-space: nowrap;
   }
   .tabs:has(button:nth-child(4)) {
     display: grid;

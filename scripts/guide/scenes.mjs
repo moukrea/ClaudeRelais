@@ -69,8 +69,8 @@ export function tour({ l, say, chip, link }) {
       l('Relais délimite la correction', 'Relais scopes the change'),
       `<div class="sampleTicket">${chip('Express')}<strong>${l('Conserver un prix nul', 'Keep a zero price')}</strong><code>${l('src/prix.cjs', 'src/price.cjs')}</code><small>${l('Projet boutique · Tests en lecture seule', 'Project shop · Tests are read-only')}</small></div>`,
       l(
-        'Un ticket garde le périmètre et le résultat attendu. Le modèle reçoit le fichier utile, puis travaille dans une copie Git séparée.',
-        'A ticket stores the scope and the expected result. The model receives the relevant file and works in a separate Git checkout.',
+        'Le ticket garde le fichier et le résultat attendu. Ici, l’orchestrateur donne la correction avec le ticket. Relais l’applique dans une copie Git séparée.',
+        'The ticket records the file and expected result. Here the orchestrator supplies the fix with the ticket. Relais applies it in a separate Git checkout.',
       ),
     ],
     [
@@ -87,10 +87,10 @@ export function tour({ l, say, chip, link }) {
       l('Accord', 'Approval'),
       'eye',
       l('Tu vérifies avant de répondre', 'Review before replying'),
-      `<div class="diff"><code>− product.price || null</code><code>+ product.price ?? null</code></div>${say(l('Oui', 'Yes'))}`,
+      `<div class="diff"><small>${l('src/prix.cjs', 'src/price.cjs')}:1 · ✓ node --test → relais/${l('boutique', 'shop')}/integration</small><code>− product.price || null</code><code>+ product.price ?? null</code><span>${icon('check', 16)} ${l('Intégrer le commit', 'Integrate commit')} 8c7d67e · Yes</span></div>`,
       l(
-        'Lis le diff, les contrôles et la destination. Ici, ton « oui » porte sur cette version précise et autorise son intégration locale.',
-        'Read the diff, the checks and the target. Here, “yes” approves this exact version for local integration.',
+        'Lis la modification et la destination. Pour cette ligne, passe de No à Yes avec Espace et valide. Si Relais te pose la question dans le chat, réponds « oui ».',
+        'Review the change and target. For this one line, press Space to change No to Yes and accept. If Relais asks in chat, reply “yes”.',
       ),
     ],
     [
@@ -167,20 +167,27 @@ export function topology({ l, choices, list, link }) {
     'map',
   );
 }
-export function graph({ l, choices }) {
-  const metrics = [
-    ['Tokens', '84,76', '15.24', 'tokens'],
-    [l('Coût API', 'API cost'), '64,07', '35.93', 'cost'],
-    [l('Durée', 'Time'), '44,52', '55.48', 'time'],
-  ];
+export function graph({ l, choices }, chat = false) {
+  const metrics = chat
+    ? [
+        ['Tokens', '35,50', '64.50', 'chat-tokens'],
+        [l('Coût API', 'API cost'), '15,14', '84.86', 'chat-cost'],
+      ]
+    : [
+        ['Tokens', '84,76', '15.24', 'tokens'],
+        [l('Coût API', 'API cost'), '64,07', '35.93', 'cost'],
+        [l('Durée', 'Time'), '44,52', '55.48', 'time'],
+      ];
   return choices(
-    l('Choisir une mesure', 'Choose a metric'),
+    chat
+      ? l('Mesure avec la conversation', 'Chat comparison')
+      : l('Choisir une mesure', 'Choose a metric'),
     metrics.map(([label, gain, left, id]) => [
       label,
       `<div class="chart ${id}"><strong>−${l(gain, gain.replace(',', '.'))} %</strong>
- <p>${l('Écart médian sur 9 comparaisons appariées', 'Median difference across 9 paired comparisons')}</p>
- <div class="barLabel">${l('Implémenteur avec outils', 'Implementer with tools')}<b>100</b></div><div class="bar"><span></span></div>
- <div class="barLabel">Express<b>${esc(l(left.replace('.', ','), left))}</b></div><div class="bar express"><span></span></div>
+ <p>${chat ? l('Écart médian sur 3 paires · conversation et accord inclus', 'Median difference across 3 pairs · chat and approval included') : l('Écart médian sur 9 paires · exécution seule', 'Median difference across 9 pairs · execution only')}</p>
+ <div class="barLabel">${chat ? l('Claude Code seul', 'Claude Code alone') : l('Implémenteur avec outils', 'Implementer with tools')}<b>100</b></div><div class="bar"><span></span></div>
+ <div class="barLabel">${chat ? 'Claude Relais' : 'Express'}<b>${esc(l(left.replace('.', ','), left))}</b></div><div class="bar express"><span></span></div>
  </div>`,
     ]),
     'metrics',

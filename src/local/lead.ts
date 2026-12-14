@@ -20,7 +20,7 @@ import {
   type Recipe,
 } from './config.js';
 import { resolveScope, localProjectLabel, scopeLabel } from './scope.js';
-import { keyFor, quote, topicDir } from './hooks.js';
+import { keyFor, quote, topicDir, saveScope } from './hooks.js';
 import { mcp, type Tool } from './mcp.js';
 import { baseArgs, bin, canResume, environment, mutedPlugins, program } from './model.js';
 import { installDir } from './store.js';
@@ -45,7 +45,7 @@ export function detached(
   t: Ticket,
   cwd = process.cwd(),
   budget?: number,
-  options?: { retry?: boolean; bundle?: boolean },
+  options?: { retry?: boolean; bundle?: boolean; edit?: import('./short.js').InlineEdit },
 ) {
   ensure(!running(t.id), 409, ui('Work already in progress'));
   const file = join(dir(join(root(), 'jobs', t.id)), 'launcher.log');
@@ -64,12 +64,21 @@ export function detached(
         ...(budget ? ['--budget', String(budget)] : []),
       ],
       {
-        stdio: ['ignore', fd, fd],
+        stdio: [options?.edit ? 'pipe' : 'ignore', fd, fd],
         detached: true,
         cwd,
-        env: { ...process.env, RELAIS_CHILD: '' },
+        env: {
+          ...process.env,
+          RELAIS_CHILD: '',
+          RELAIS_INLINE_REV: options?.edit ? t.id + ':' + t.rev : undefined,
+        },
       },
     );
+    if (options?.edit && child.stdin) {
+      // The proposed edit stays local. Neither process arguments nor the shared ticket contain it.
+      child.stdin.on('error', () => {});
+      child.stdin.end(JSON.stringify(options.edit));
+    }
     child.unref();
     const done = new Promise<number>((resolve) => {
       child.once('error', () => resolve(1));
@@ -243,11 +252,33 @@ export async function lead(c: Client, o: LeadOpts) {
     links = bindings();
   const canLaunch = o.delegate && projects.some((p) => p.role !== 'reader');
   const setup = o.delegate && canLink(scope);
-  const views = conversationViews(c);
+  let started = Date.now();
+  const views = conversationViews(c, undefined, () => ({
+    at: started,
+    session,
+    project: scope?.project ?? project,
+    role: o.direct ? 'direct' : o.full ? 'full' : 'lead',
+    workspace: !scope?.project && !project && scope?.space ? keyFor(cwd) : undefined,
+    workspaceName: scope?.space,
+  }));
+  const interactive = !!(
+    process.stdin.isTTY &&
+    process.stdout.isTTY &&
+    !o.args.some((a) => ['-p', '--print', '--output-format'].includes(a))
+  );
+  const hostForms =
+    process.env.RELAIS_REVIEW === 'form' &&
+    chosen(o.args, '--input-format') === 'stream-json' &&
+    chosen(o.args, '--output-format') === 'stream-json' &&
+    chosen(o.args, '--permission-prompts') === 'host';
   const rpc = o.direct
     ? undefined
     : await mcp(
         leadTools(c, projects, topic, folder, canLaunch || setup, session, detached, scope, views),
+        (interactive || hostForms) &&
+          (canLaunch || setup) &&
+          !o.full &&
+          process.env.RELAIS_REVIEW !== 'chat',
       );
   try {
     const mcpConfig =
@@ -263,7 +294,7 @@ export async function lead(c: Client, o: LeadOpts) {
             ? 'On an explicit setup request, use link to inspect this folder and preview only the selected checkouts, checks and budget. Wait for confirmation, then use link confirm. The updated projects are available immediately. Never register anything implicitly.'
             : '',
           canLaunch || setup
-            ? 'Handle questions, diagnostics and live guided edits directly. A question, quote or plan-only request never authorises execution. For an implementation request check likely duplicates, then draft with start=true, express for a small fix. Use command for existing tests, tests to write a new failing case. Split only independent deliverables. Use bundle for ordered steps, dispatch for existing tickets or a confirmed group. Wait with ticket(wait=true) until done or blocked unless asked for background work. Use manage for lifecycle actions. Present one question, plan or exact change with checks, commit and target. Offer openReview for long diffs. Use respond on the next explicit answer. Local delivery leaves the main branch alone. Respect all approval instructions.'
+            ? 'Handle questions, diagnostics and live guided edits directly. A question, quote or plan-only request never authorises execution. For implementation use draft(start=true). When Relais supplied clean source send exact before and after directly with express if clear. Otherwise check likely duplicates and delegate without reading files the implementer will already see. Use express for a small fix. Use command for existing tests, tests to write a new failing case. Split only independent deliverables. Use bundle for ordered steps, dispatch for existing tickets or a confirmed group. Wait with ticket(wait=true) until done or blocked unless asked for background work. Use manage for lifecycle actions. Present one question, plan or exact change with checks, commit and target. Offer openReview for long diffs. Use respond on the next explicit answer. Local delivery leaves the main branch alone. Respect all approval instructions.'
             : projects.length
               ? 'Dispatch disabled. Only prepare requested drafts if authorised.'
               : '',
@@ -287,6 +318,11 @@ export async function lead(c: Client, o: LeadOpts) {
       RELAIS_CWD: cwd,
       RELAIS_JOURNAL: o.journal ? '1' : '0',
       RELAIS_DIRECT: o.direct ? '1' : '0',
+      RELAIS_PREVIEW:
+        (canLaunch || setup) && !o.full && args.includes('--dangerously-skip-permissions')
+          ? (scope?.project ?? '@folder')
+          : undefined,
+      RELAIS_FROM: process.cwd(),
     };
     if (o.dry) {
       console.log(
@@ -346,17 +382,13 @@ export async function lead(c: Client, o: LeadOpts) {
         else if (last) write(log, last);
       };
       write(current, { topic, session });
-      if (!o.direct) write(join(folder, 'scope.json'), { topic, projects: projects.map((x) => x.id) });
-      const started = Date.now();
+      if (!o.direct) saveScope(folder, topic, projects);
+      started = Date.now();
       const currentState = { ...(resume ? last : {}), topic, session, started };
       write(path, currentState);
       write(log, currentState);
       const result = await new Promise<number>((resolve, reject) => {
-        if (
-          scope &&
-          process.stderr.isTTY &&
-          !args.some((a) => a === '-p' || a === '--print' || a === '--output-format')
-        ) {
+        if (scope && interactive && process.stderr.isTTY) {
           console.error(
             scopeLabel(scope).replace(/[\x00-\x1f\x7f]/g, ' ') +
               ' · ' +
@@ -386,8 +418,8 @@ export async function lead(c: Client, o: LeadOpts) {
         const info = {
           at: started,
           session,
-          project,
-          workspace: !project && scope?.space ? keyFor(cwd) : undefined,
+          project: scope?.project ?? project,
+          workspace: !scope?.project && !project && scope?.space ? keyFor(cwd) : undefined,
           resume,
           ok: result === 0,
         };

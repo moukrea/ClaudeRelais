@@ -21,6 +21,8 @@ La refonte sépare le coût du modèle de la traçabilité. La CLI valide les cr
 | Projets distincts                          | Tickets reliés par `--depends`                                     | Coordination permanente de plusieurs agents                         | Exiger la livraison des prérequis, conserver un contrôle par dépôt           |
 | Suivi ou tri                               | `status`, `inbox`, `triage`, `stats` et navigateur                 | Modèle réveillé uniquement pour lire un état                        | Ouvrir une session seulement s’il faut raisonner                             |
 
+Si l’orchestrateur a déjà la solution complète sur un petit fichier, il joint le remplacement à la création du ticket. Le lanceur vérifie l’objet Git, l’extrait exact et le worktree avant les contrôles habituels. Le formulaire local peut recueillir un accord sans nouveau tour de conversation. Le ticket, la prise et la preuve restent en place.
+
 Le chemin express à une requête accepte entre un et cinq fichiers suivis, explicitement désignés, avec un maximum de 7 200 caractères pour les fichiers et conventions applicables. Il exclut les dépendances, les reprises, les choix déjà ouverts, le risque élevé et les preuves visuelles ou rouge puis vert. Il vérifie l’unicité des remplacements, leur absence de recouvrement, le contenu d’origine et le commit avant d’écrire. L’implémenteur classique peut reprendre ce même ticket dans le même worktree. Un résultat vert reste soumis aux règles de livraison du projet.
 
 ## 2. La taille d’un ticket ne se décide pas au compteur
@@ -33,7 +35,9 @@ Ce modèle compare des découpages d’un travail qu’on sait déjà découper.
 
 ## 3. Ce que montrent les premiers résultats
 
-Sur trois tâches synthétiques, chaque parcours a réussi ses neuf essais. Face à R, la correction express X réduit les tokens de 84,76 % et le coût de 64,07 % en médiane appariée. Le cadrage systématique V augmente le coût de 77,63 %. La première variante X avec outils réduisait le coût de 21,55 % et augmentait le volume de 4,59 %. [Résultats, protocole, cas et limites](benchmarks/README.fr.md).
+**Conversation comprise.** Trois essais appariés d’un seul correctif synthétique de prix donnent 35,50 % de tokens et 15,14 % d’équivalent API en moins face à Claude Code seul, cache chaud et accord court. Les correctifs sont identiques. Un essai avec accord dans le chat a consommé plus de tokens que Claude Code seul. Mesurer tout le parcours avant de généraliser.
+
+**Exécution seule.** Sur trois tâches synthétiques, chaque parcours a réussi ses neuf essais. Face à R, la correction express X réduit les tokens de 84,76 % et le coût de 64,07 % en médiane appariée. Le cadrage systématique V augmente le coût de 77,63 %. La première variante X avec outils réduisait le coût de 21,55 % et augmentait le volume de 4,59 %. [Résultats, protocole, cas et limites](benchmarks/README.fr.md).
 
 Pour un premier calcul à l’échelle d’une journée, prendre la fraction **des dépenses** correspondant aux changements express admissibles, avant optimisation. Si chaque retour aux outils ajoute le coût moyen d’une implémentation complète, le gain quotidien simulé est `part admissible × (59,86 % − taux de retour)`. Exemple avec 20 % des dépenses admissibles et 10 % de retours, environ 10 % du total. Les autres travaux sont supposés inchangés. Cette estimation peut devenir négative. Une reprise complète peut coûter davantage que l’implémentation initiale.
 

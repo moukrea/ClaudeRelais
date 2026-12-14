@@ -16,7 +16,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { obj, ensure } from '../core/foundation.js';
 import { contains, dir, read, root, write } from './config.js';
 import { isTest, secretFile } from './git.js';
-import { inScope } from '../core/types.js';
+import { inScope, type Project } from '../core/types.js';
 
 export const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
 export const keyFor = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 20);
@@ -24,6 +24,13 @@ export const topicDir = (topic: string, cwd = process.cwd()) =>
   dir(join(root(), 'topics', keyFor(cwd + '\n' + topic)));
 export const promptFile = (folder: string, session: string) =>
   join(folder, keyFor(session) + '.prompt.json');
+export function saveScope(folder: string, topic: string, projects: Project[]) {
+  write(join(folder, 'scope.json'), {
+    topic,
+    projects: projects.map((x) => x.id),
+    writable: projects.filter((x) => x.role !== 'reader').map((x) => x.id),
+  });
+}
 export type Turn = ReturnType<typeof turnIntent> & {
   hash: string;
   session: string;
@@ -31,6 +38,7 @@ export type Turn = ReturnType<typeof turnIntent> & {
   nonce: string;
   previous?: string;
   accessHash?: string;
+  snapshot?: import('./short.js').Snapshot;
 };
 export function drainUpdates(folder: string) {
   const pending = new Map<string, string>();
@@ -126,7 +134,7 @@ export function guard(data: Record<string, unknown>, base: string) {
     ensure(!frozen.includes(rel), 403, ui('This test was frozen by red'));
   }
 }
-export function hook(kind: string) {
+export async function hook(kind: string) {
   const data = obj(JSON.parse(readFileSync(0, 'utf8')));
   if (kind === 'guard') {
     try {
@@ -161,7 +169,7 @@ export function hook(kind: string) {
   if (kind === 'prompt') {
     const text = String(data.prompt ?? ''),
       hash = keyFor(text.trim());
-    const record = {
+    const record: Turn & { delegate: boolean; text?: string } = {
       at: Date.now(),
       session,
       hash,
@@ -176,10 +184,24 @@ export function hook(kind: string) {
       delegate: dispatchOrder(text),
       ...(process.env.RELAIS_JOURNAL === '1' ? { text } : {}),
     };
+    let extra = '';
+    if (process.env.RELAIS_PREVIEW && record.canStart && text.length <= 640) {
+      try {
+        const preview = await (await import('./short.js')).shortcut(text, record, path);
+        if (preview) {
+          record.snapshot = preview.ref;
+          extra = preview.context;
+        }
+      } catch {
+        // A missing hint must never prevent a normal conversation or tool call.
+      }
+    }
     write(last, record);
-    appendFileSync(join(path, 'messages.jsonl'), JSON.stringify(record) + '\n', { mode: 0o600 });
+    const { snapshot: _, ...logged } = record;
+    appendFileSync(join(path, 'messages.jsonl'), JSON.stringify(logged) + '\n', { mode: 0o600 });
     const pending = process.env.RELAIS_DIRECT === '1' ? '' : drainUpdates(path);
     if (pending) console.log(pending);
+    if (extra) console.log(extra);
   } else if (kind === 'compact') {
     const note = read(join(path, 'note.json'), { text: '' });
     const seen = read(last, { text: '' });

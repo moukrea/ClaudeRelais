@@ -5,6 +5,8 @@ import { serve } from '../core/api.js';
 import { ensure } from '../core/foundation.js';
 import { type Client, assets } from './client.js';
 import type { Store } from '../core/foundation.js';
+import { configPath, read, profileName } from './config.js';
+import { deviceUsage, type LiveChat } from './meter.js';
 async function input(req: IncomingMessage) {
   const chunks: Buffer[] = [];
   let n = 0;
@@ -15,7 +17,21 @@ async function input(req: IncomingMessage) {
   }
   return Buffer.concat(chunks).toString('utf8');
 }
-export async function server(db: Store, port = 8788, source: 'local' | 'demo' = 'local') {
+export async function server(
+  db: Store,
+  port = 8788,
+  source: 'local' | 'demo' = 'local',
+  live?: () => LiveChat,
+) {
+  const owner =
+    source === 'local' && profileName() === 'local' && read(configPath(), { device: '' }).device;
+  const meter = owner
+    ? {
+        owner,
+        read: (ps: import('../core/types.js').Project[], q: URLSearchParams) =>
+          deviceUsage(ps, q, live?.()),
+      }
+    : undefined;
   const instance = createServer({ requestTimeout: 30000 }, async (req, res) => {
     try {
       const host = req.headers.host;
@@ -33,7 +49,7 @@ export async function server(db: Store, port = 8788, source: 'local' | 'demo' = 
         headers: req.headers as Record<string, string>,
         body: req.method === 'POST' ? await input(req) : undefined,
       });
-      const response = await serve(request, { db, assets, source });
+      const response = await serve(request, { db, assets, source, meter });
       res.writeHead(response.status, Object.fromEntries(response.headers));
       res.end(Buffer.from(await response.arrayBuffer()));
     } catch {

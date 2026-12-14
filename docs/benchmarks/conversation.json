@@ -1,0 +1,75 @@
+{
+  "date": "2026-12-14",
+  "client": "Claude Code 2.1.346",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "scope": "Synthetic one-line JavaScript price fix, same French request in each pair, independent clean clones, API-equivalent USD. Relais includes the chat and an affirmative MCP form response.",
+  "rows": [
+    {
+      "trial": 1,
+      "arm": "direct",
+      "tokens": 29745,
+      "input": 8,
+      "output": 816,
+      "hit": 27092,
+      "write": 1829,
+      "usd": 0.0364024,
+      "turns": 4
+    },
+    {
+      "trial": 1,
+      "arm": "relais",
+      "tokens": 19185,
+      "input": 4,
+      "output": 686,
+      "hit": 16770,
+      "write": 1725,
+      "usd": 0.03089,
+      "turns": 2
+    },
+    {
+      "trial": 2,
+      "arm": "direct",
+      "tokens": 29656,
+      "input": 8,
+      "output": 721,
+      "hit": 27092,
+      "write": 1835,
+      "usd": 0.0345504,
+      "turns": 4
+    },
+    {
+      "trial": 2,
+      "arm": "relais",
+      "tokens": 19242,
+      "input": 4,
+      "output": 725,
+      "hit": 16769,
+      "write": 1744,
+      "usd": 0.0318218,
+      "turns": 2
+    },
+    {
+      "trial": 3,
+      "arm": "direct",
+      "tokens": 30513,
+      "input": 8,
+      "output": 947,
+      "hit": 27369,
+      "write": 2189,
+      "usd": 0.0419578,
+      "turns": 6
+    },
+    {
+      "trial": 3,
+      "arm": "relais",
+      "tokens": 19142,
+      "input": 4,
+      "output": 678,
+      "hit": 16768,
+      "write": 1692,
+      "usd": 0.0304656,
+      "turns": 2
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import { stateLabels, type List, type Project, type Ticket, type CostRow } from 
 import type { Client } from './client.js';
 import { recipe, bindings, topicRoot } from './config.js';
 import { actions, conversation } from './chat.js';
+import { inlineEdit } from './short.js';
 import { keyFor } from './hooks.js';
 import { tool, strings, textField, type Tool, type Args } from './mcp.js';
 import { saveNote, topics } from './topics.js';
@@ -189,10 +190,15 @@ export function orchestrator(
       }
       case 'usage': {
         const { breakdown } = await import('./meter.js');
-        return breakdown(Date.now() - days * 86400000, undefined, {
-          ids: selected,
-          workspace: specific ? undefined : keyFor(scope?.root ?? topicRoot()),
-        });
+        return breakdown(
+          Date.now() - days * 86400000,
+          undefined,
+          {
+            ids: selected,
+            workspace: specific ? undefined : keyFor(scope?.root ?? topicRoot()),
+          },
+          views.live?.(),
+        );
       }
       case 'stats': {
         const query = new URLSearchParams({ days: String(days) });
@@ -208,6 +214,7 @@ export function orchestrator(
             project: row.project,
             route: row.route,
             tickets: row.total,
+            inline: row.inline ?? 0,
             tried: row.tried,
             fallback: row.fallback,
             single: row.single,
@@ -285,6 +292,8 @@ export function orchestrator(
           summary: t.evidence?.summary,
           sha: t.evidence?.sha,
           checks: t.evidence?.gates,
+          commands: t.evidence?.commands,
+          fromChat: t.evidence?.inline,
           delivery: t.delivery,
           link: t.link,
           usage: t.usage,
@@ -323,7 +332,7 @@ export function orchestrator(
       linkTool(c, scope, chat, topic, folder, scope.kind === 'unbound' ? scope.root : process.cwd()),
     );
   if (!projects.some((p) => p.role !== 'reader') && !setup) return tools;
-  if (delegate && (c.profile.url || projects.some((p) => p.role === 'manager')))
+  if (delegate && (setup || c.profile.url || projects.some((p) => p.role === 'manager')))
     tools.push(memberTool(c, projects, chat, views));
 
   const runFields = delegate ? { start: flag, background: flag } : {};
@@ -331,13 +340,28 @@ export function orchestrator(
     tool(
       'draft',
       delegate
-        ? 'Create a ticket. For a concrete implementation request set start=true. Wait by default, background=true returns immediately. Omit start for a draft.'
+        ? 'Create a ticket. Set start=true to implement. For clean source supplied by Relais include exact before and after if the fix is clear. background=true returns immediately. Omit start for a draft.'
         : 'Save a draft without starting it.',
-      { ...fields, project: textField, ...runFields },
+      {
+        ...fields,
+        project: textField,
+        ...runFields,
+        ...(delegate ? { before: textField, after: textField } : {}),
+      },
       required,
-      async (b) => {
-        const project = projectId(b.project, true);
+      async (b, ask) => {
         const last = chat.latest();
+        const hint =
+          b.start === true &&
+          b.before &&
+          b.after &&
+          Array.isArray(b.scope) &&
+          b.scope.length === 1 &&
+          last.snapshot &&
+          (b.scope[0] === last.snapshot.file || b.scope[0] === last.snapshot.requested)
+            ? last.snapshot
+            : undefined;
+        const project = projectId(b.project ?? hint?.project, true);
         if (b.start === true) {
           ensure(delegate && last.canStart, 403, 'This message does not authorise a run.');
           chat.check(last);
@@ -345,14 +369,16 @@ export function orchestrator(
         await checkDependencies(b);
         const t = await c.create({
           ...fieldsOf(b),
+          ...(hint?.project === project ? { scope: [hint.file] } : {}),
+          ...(last.snapshot && b.before && !b.route ? { route: 'express' } : {}),
           project,
           origin: 'prompt-' + last.hash,
           topic,
           proof: last.keepTests && b.proof === 'tests' ? 'command' : b.proof,
           keepTests: last.keepTests,
         });
-        chat.remember(t, last);
-        if (b.start === true) return chat.dispatch({ id: t.id, background: b.background });
+        chat.remember(t, last, b.start === true ? inlineEdit(t, last, b.before, b.after) : undefined);
+        if (b.start === true) return chat.dispatch({ id: t.id, background: b.background }, ask);
         return summary(t) + ' · Saved. Wait for the user to request a start in chat.';
       },
     ),

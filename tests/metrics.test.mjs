@@ -8,6 +8,24 @@ import { canResume } from '../dist/local/model.js';
 import { profile } from '../dist/local/usage.js';
 import { guard } from '../dist/local/hooks.js';
 
+test('The three full conversation comparisons use matched pairs and count cache traffic', () => {
+  const { rows } = JSON.parse(readFileSync('docs/benchmarks/conversation.json', 'utf8'));
+  assert.equal(rows.length, 6);
+  for (const row of rows) assert.equal(row.tokens, row.input + row.output + row.hit + row.write);
+  const median = (field) =>
+    [1, 2, 3]
+      .map((n) => {
+        const pair = rows.filter((x) => x.trial === n);
+        assert.equal(pair.length, 2);
+        const get = (arm) => pair.find((x) => x.arm === arm)[field];
+        return 100 * (1 - get('relais') / get('direct'));
+      })
+      .sort((a, b) => a - b)[1]
+      .toFixed(2);
+  assert.equal(median('tokens'), '35.50');
+  assert.equal(median('usd'), '15.14');
+});
+
 test('Paired measurements keep the baseline, regressions and missing trials visible', () => {
   const read = (n) => JSON.parse(readFileSync('docs/benchmarks/bench-v' + n + '.json', 'utf8'));
   const v = read(3),

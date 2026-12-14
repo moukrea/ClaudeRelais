@@ -11,6 +11,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 // provider. No credentials, real project content or personal settings are used.
 const fromSpace = process.argv.includes('--workspace');
 const firstRun = process.argv.includes('--first-run');
+const setupMessage = fromSpace
+  ? 'Link Studio and configure the shop and api projects. Show the proposed settings.'
+  : 'Configure ce dépôt comme projet shop. Montre les réglages proposés.';
+const confirmMessage = fromSpace ? 'Confirm this folder' : 'Je confirme ce dossier';
+const taskMessage = fromSpace
+  ? 'In the shop project fix price.cjs to keep zero and return null for missing prices. Run existing checks.'
+  : 'Corrige price.cjs pour garder un prix nul et renvoyer null si absent. Verifie avec les tests existants.';
+const defer = process.argv.includes('--defer');
 const check = "node -e \"require('node:assert/strict').equal(require('./price.cjs')(0),0)\"";
 const tmp = mkdtempSync(join(tmpdir(), 'relais-tty-'));
 const cwd = join(tmp, 'Studio', 'shop');
@@ -52,27 +60,28 @@ const provider = createServer(async (req, res) => {
     const tasks = results.slice(firstRun ? 2 : 0);
     const result = tasks.find((r) => JSON.stringify(r.content).includes('RELAIS_INTERACTIVE_PRICE'));
     const match = JSON.stringify(tasks).match(/R-[0-9A-F]{10}/);
-    if (firstRun && !results.length && history.includes('Link Studio')) {
+    if (firstRun && !results.length && history.includes(setupMessage)) {
       name = actions.find((n) => n.endsWith('__link'));
       payload = {
         action: 'preview',
         space: 'Studio',
-        projects: [
-          { folder: 'shop', check, budget: 0.5 },
-          { folder: 'api', check: 'node --test', budget: 0.5 },
-        ],
+        projects: fromSpace
+          ? [
+              { folder: 'shop', check, budget: 0.5 },
+              { folder: 'api', check: 'node --test', budget: 0.5 },
+            ]
+          : [{ project: 'shop', check, budget: 0.5 }],
       };
     } else if (
       firstRun &&
       results.length === 1 &&
-      history.includes('Confirm this folder') &&
+      history.includes(confirmMessage) &&
       history.includes('CONFIG_CHECK')
     ) {
       name = actions.find((n) => n.endsWith('__link'));
       payload = { action: 'confirm' };
     } else if (firstRun && results.length === 1) reply = 'CONFIG_CHECK';
-    else if (firstRun && results.length === 2 && !history.includes('In the shop project'))
-      reply = 'SETUP_READY';
+    else if (firstRun && results.length === 2 && !history.includes(taskMessage)) reply = 'SETUP_READY';
     else if (turn && match && !history.includes('INTEGRATED_LEAD') && tasks.length === 1) {
       name = actions.find((n) => n.endsWith('__respond'));
       payload = { id: match[0] };
@@ -84,10 +93,17 @@ const provider = createServer(async (req, res) => {
         title: 'RELAIS_INTERACTIVE_PRICE',
         criteria: 'Keep zero and handle undefined',
         proof: 'command',
+        ...(!fromSpace && history.includes('clean source') && history.includes('value || null')
+          ? { before: 'value || null', after: 'value ?? null' }
+          : {}),
         route: 'express',
         start: true,
       };
-    } else if (turn && tasks.length >= 2) reply = 'INTEGRATED_LEAD';
+    } else if (
+      (turn && tasks.length >= 2) ||
+      (result && JSON.stringify(result.content).includes('approved this exact diff'))
+    )
+      reply = 'INTEGRATED_LEAD';
     else if (result) reply = 'REVIEW_READY';
   }
   if (++called > 24) {
@@ -141,6 +157,7 @@ let child,
   clean = '',
   proposed = false,
   confirmed = false,
+  presented = false,
   sent = false,
   answered = false;
 const send = async (word) => {
@@ -259,12 +276,12 @@ try {
     await delay(240);
     if (firstRun && !proposed && i > 13 && clean.includes('Claude Code')) {
       proposed = true;
-      await send('Link Studio and configure the shop and api projects. Show the proposed settings.');
+      await send(setupMessage);
     } else if (firstRun && !confirmed && clean.includes('CONFIG_CHECK')) {
       confirmed = true;
       assert.equal(cli('projects').length, 0);
       await delay(400);
-      await send('Confirm this folder');
+      await send(confirmMessage);
     } else if (
       !sent &&
       i > 13 &&
@@ -276,17 +293,31 @@ try {
           cli('projects')
             .map((p) => p.id)
             .sort(),
-          ['api', 'shop'],
+          fromSpace ? ['api', 'shop'] : ['shop'],
         );
         await delay(400);
       }
       sent = true;
-      await send(
-        fromSpace
-          ? 'In the shop project fix price.cjs to keep zero and return null for missing prices. Run existing checks.'
-          : 'Corrige price.cjs pour garder un prix nul et renvoyer null si absent. Verifie avec les tests existants.',
-      );
+      await send(taskMessage);
+    } else if (!fromSpace && sent && !presented && clean.includes('Intégrer le commit')) {
+      presented = true;
+      // The client uses cursor movements in place of spaces when redrawing.
+      // Check the rendered characters here, then check the full Git blob below.
+      const visible = clean.replace(/\s+/g, '');
+      assert.ok(visible.includes('price.cjs:1·✓Contrôlesréussis→relais/shop/integration'));
+      assert.ok(visible.includes('-module.exports=value=>value||null'));
+      assert.ok(visible.includes('+module.exports=value=>value??null'));
+      assert.equal(cli('status', '--all').tickets[0].state, 'approval');
+      if (!defer) {
+        answered = true;
+        child.stdin.write(' ');
+        await delay(240);
+      }
+      child.stdin.write('\x1b[B');
+      await delay(280);
+      child.stdin.write('\r');
     } else if (sent && !answered && clean.includes('REVIEW_READY')) {
+      if (defer) assert.equal(cli('status', '--all').tickets[0].state, 'approval');
       answered = true;
       await delay(370);
       await send(fromSpace ? 'I approve' : 'Oui');
@@ -294,7 +325,15 @@ try {
     if (clean.includes('INTEGRATED_LEAD')) break;
   }
   assert.ok(
-    clean.includes(firstRun ? 'Unlinked folder' : fromSpace ? 'Workspace Studio' : 'Projet shop'),
+    clean.includes(
+      firstRun
+        ? fromSpace
+          ? 'Unlinked folder'
+          : 'Dossier non lié'
+        : fromSpace
+          ? 'Workspace Studio'
+          : 'Projet shop',
+    ),
     'Unexpected scope',
   );
   assert.ok(
@@ -304,18 +343,33 @@ try {
   const results = cli('status', '--all');
   assert.equal(results.total, 1);
   assert.equal(results.tickets[0].state, 'delivered');
-  assert.ok(hooks.length >= 3);
+  if (!fromSpace) {
+    assert.ok(presented, 'Expected compact review in the interactive client');
+    assert.equal(hooks.length, (firstRun ? 4 : 0) + (defer ? 4 : 2));
+  } else assert.ok(hooks.length >= 3);
   assert.equal(git('show', 'main:price.cjs'), 'module.exports = value => value || null');
   assert.equal(
     git('show', 'relais/shop/integration:price.cjs'),
     'module.exports = value => value ?? null',
   );
-  assert.equal(results.tickets[0].calls.patch, 1);
-  assert.equal(results.tickets[0].calls.worker, 0);
+  if (fromSpace) assert.equal(results.tickets[0].calls.patch, 1);
+  else {
+    assert.equal(results.tickets[0].evidence.inline, true);
+    assert.equal(results.tickets[0].usage.requests, 0);
+  }
+  assert.equal(results.tickets[0].calls?.worker ?? 0, 0);
   assert.equal(git('status', '--porcelain'), '');
   console.log(
     'Interactive claude-relais · ' +
-      (firstRun ? 'first setup and workspace' : fromSpace ? 'workspace' : 'subfolder') +
+      (firstRun
+        ? fromSpace
+          ? 'first setup and workspace'
+          : 'first setup and compact review'
+        : fromSpace
+          ? 'workspace'
+          : defer
+            ? 'defer and approve in chat'
+            : 'subfolder and compact review') +
       ' · chat, ticket, checks and approval without CLI arguments, loopback only',
   );
 } finally {

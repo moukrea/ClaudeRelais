@@ -48,11 +48,16 @@ export function signInURL(url: URL, code: string) {
 
 // The dashboard lives as long as this conversation. The sign-in code goes to
 // the desktop browser, never to the model, ticket, transcript or launcher log.
-export function conversationViews(c: Client, open = browser) {
+export function conversationViews(
+  c: Client,
+  open = browser,
+  live?: () => import('./meter.js').LiveChat,
+) {
   let instance: Server | undefined;
   let localURL: string | undefined;
   const cards = new Set<() => void>();
   return {
+    live,
     // The local URL contains a random handle only. The first valid navigation
     // consumes it. Neither the handle nor the underlying secret goes to MCP.
     async reveal(kind: 'invite' | 'web-code', account: string, code: string, expires: number) {
@@ -112,7 +117,7 @@ export function conversationViews(c: Client, open = browser) {
     },
     async dashboard(filters: { project?: string; space?: string } = {}) {
       if (c.db && !instance) {
-        const local = await server(c.db, 0);
+        const local = await server(c.db, 0, 'local', live);
         instance = local.instance;
         instance.unref();
         localURL = local.url;

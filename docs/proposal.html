@@ -720,7 +720,7 @@ if(/^https?:$/.test(location.protocol)){
 <div class="hero"><div>
 <div class="eyebrow">Design proposal · 14 Dec 2026</div>
 <h1>One ticket, <em>one request</em> when it’s enough.</h1>
-<p>The launcher handles tracking, Git and tests. For a small, well-defined fix the implementer receives the files directly. If the task grows, it can use tools on the same ticket.</p>
+<p>The launcher records the ticket, isolates the change and runs tests. For a small fix it can apply the edit proposed in chat. If the task grows, an implementer can take over the same ticket.</p>
 </div><div class="ticket"><div class="line"><span>Example · plurals</span><span class="stamp">Express</span></div>
 <ol><li>Ticket and isolated branch</li><li>Patch from the model</li><li>Tests and regression checks</li><li>Approve the exact commit</li></ol>
 </div></div>
@@ -784,6 +784,7 @@ if(/^https?:$/.test(location.protocol)){
 </div></div>
 <details><summary>Method and first attempt</summary>
 <p>Claude Code 2.1.346, claude-opus-5-5 at high effort, rotating order, a fresh repository per run and identical checks. T and R use the same file tools in isolation from personal settings. T is the control. R adds Relais settings. X sends the small scope in one call without tools. V pays for a read-only scoping session first.</p>
+<p>Including the conversation and approval, three paired runs of one small price fix saved 35.50% in tokens and 15.14% in API equivalents against Claude Code alone. The cache was warm and approval used the terminal form. In a separate trial, approving in chat cost more tokens than Claude alone.</p>
 <p>The first benchmark still gave the express implementer tools. It passed 36/36, saving 21.55% in cost while using 4.59% more tokens. This led to the one-request version. Volume includes cache reads and writes. CLI costs do not measure subscription quota.</p>
 <a href="https://github.com/moukrea/ClaudeRelais/blob/main/docs/benchmarks/README.md">Inspect the data ↗</a></details>
 </section>

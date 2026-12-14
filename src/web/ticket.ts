@@ -149,8 +149,23 @@ function proof(t: Ticket) {
   return section(
     tr('Vérification', 'Verification'),
     paragraph(e.summary) +
+      (e.inline
+        ? paragraph(
+            tr(
+              'Correction fournie dans la conversation. Aucun appel supplémentaire pour le code.',
+              'Edit supplied in chat. No separate model call for code.',
+            ),
+          )
+        : '') +
       `<code>${safe(e.sha)}</code>` +
-      paragraph(e.gates.join(' · ')) +
+      paragraph(
+        [
+          ...e.gates.map((g) =>
+            g === 'regression' ? tr('Non-régression', 'Regression') : tr('Contrôle', 'Check'),
+          ),
+          ...(e.commands ?? []),
+        ].join(' · '),
+      ) +
       (e.review ? paragraph(tr('Relecture', 'Review') + ' · ' + e.review) : '') +
       (e.approval ? paragraph(tr('Validation', 'Approval') + ' · ' + e.approval) : '') +
       (e.assumptions.length

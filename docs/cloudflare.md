@@ -158,7 +158,7 @@ This revokes memberships, device access, invitations, codes and browser sessions
 
 ## 4. Link clones and copy local tickets
 
-On each device run `claude-relais profiles` then `claude-relais profile use team`. In the non-Git parent folder use `init --space Product`. Run `init --project catalog` with your check commands in the matching clone. Ticket history is shared. Git files, secrets and shell commands remain local. Return with `profile use local`. Most admin commands also accept `--profile NAME`.
+On each device run `claude-relais profiles` then `claude-relais profile use team`. In the non-Git parent folder use `init --space Product`. Run `init --project catalog` with your check commands in the matching clone. Ticket history is shared. Git files, secrets and check configurations remain local. Return with `profile use local`. Most admin commands also accept `--profile NAME`.
 
 **Optional one-way copy.** Back up the source and inspect all fields before sending them. From the source device with a remote administrator profile:
 
@@ -178,7 +178,7 @@ Each ticket or whole bundle is a transaction. A later failure leaves earlier uni
 ## 5. Operations and backups
 
 - Check `/api/health` and `whoami`, then test a reader with no role on a second project. `dashboard --open` places a code in the URL fragment. The application removes it on opening. Prefer private entry on a shared terminal.
-- D1 receives titles, criteria, scope, dependencies, authors, device labels, session IDs, notes, answers, assumptions, changed file names, summaries, hashes, references and counters. The runner does not upload the repository, full diff or transcript to the store. Free-text fields can still contain code or secrets. Claude separately receives context needed for its work.
+- D1 receives titles, criteria, scope, dependencies, authors, device labels, session IDs, notes, answers, assumptions, changed file names, summaries, hashes, references, counters and recognised check names such as `node --test`. Check names use an exact allowlist. Extra arguments, paths and custom scripts stay out of automatic evidence. The runner does not upload the repository, full diff or transcript to the store. Free-text fields can still contain code or secrets. Claude separately receives context needed for its work.
 - A monitored run signals activity every 30 seconds. After two minutes without a signal, check the actual process before reassignment. Claims never transfer automatically. A remote `stop` can take one interval. Confirm Git state separately.
 - Before an update, back up configuration and export D1 to a new protected file outside the repository. Each deployment applies migrations.
 

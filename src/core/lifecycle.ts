@@ -12,6 +12,7 @@ import {
   type Claim,
   type Evidence,
   type TicketBody,
+  reportableCheck,
   type Usage,
 } from './types.js';
 type Data = Record<string, unknown>;
@@ -80,11 +81,18 @@ export function proof(t: TicketBody, b: Data, now: number, previous: string[]): 
   ensure(commit !== base, 409, 'No changes to deliver');
   if (b.red)
     ensure(b.red !== commit && b.red !== base, 409, 'A separate failing test commit is required');
+  const commands = Array.isArray(b.commands)
+    ? [...new Set(b.commands.filter(reportableCheck))].slice(0, gates.length)
+    : [];
   return {
     sha: commit,
     base,
     files,
     gates,
+    ...(commands.length ? { commands } : {}),
+    ...(b.inline === true && t.route === 'express' && !t.calls?.patch && !t.calls?.worker
+      ? { inline: true as const }
+      : {}),
     complete: b.complete === true,
     assumptions: list(b.assumptions ?? [], finale(t) ? 96 : 8, 400),
     summary: str(b.summary, 2000),

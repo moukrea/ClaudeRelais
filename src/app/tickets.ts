@@ -82,7 +82,14 @@ async function start(c: Client, t: Ticket, o: Options) {
     );
     return detached(t, process.cwd(), o.has('budget') ? o.num('budget', 0, 0.01, 1000) : undefined);
   }
+  const edit =
+    o.has('expected-rev') && process.env.RELAIS_INLINE_REV === t.id + ':' + t.rev && !process.stdin.isTTY
+      ? (obj(
+          JSON.parse(await (await import('./admin.js')).stdin()),
+        ) as import('../local/short.js').InlineEdit)
+      : undefined;
   const runner = new Runner(c, t, {
+    edit,
     manual: o.has('manual'),
     budget: o.has('budget') ? o.num('budget', 0, 0.01, 1000) : undefined,
     retry: o.has('retry'),

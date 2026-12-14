@@ -6,7 +6,8 @@ import { Options } from '../app/options.js';
 import { ensure, number, obj, pick, slug, str } from '../core/foundation.js';
 import type { conversation } from './chat.js';
 import type { Client } from './client.js';
-import { bindSpace, bindings, profileName, recipe, spaceHere, write } from './config.js';
+import { bindSpace, bindings, profileName, recipe, spaceHere } from './config.js';
+import { saveScope } from './hooks.js';
 import { git, ref, repo } from './git.js';
 import { tool, textField, type Args } from './mcp.js';
 import { type Scope, resolveScope } from './scope.js';
@@ -213,7 +214,7 @@ export function linkTool(
     delete scope.hint;
     delete scope.inferred;
     Object.assign(scope, location);
-    write(join(folder, 'scope.json'), { topic, projects: scope.projects.map((p) => p.id) });
+    saveScope(folder, topic, scope.projects);
   }
   async function configure(b: Args) {
     const turn = chat.latest();

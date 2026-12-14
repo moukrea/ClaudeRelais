@@ -2,6 +2,32 @@
 
 [English](README.md) · [Comprendre la consommation](https://moukrea.github.io/ClaudeRelais/fr/#savings) · [Conception](../proposal.fr.md)
 
+## Une conversation complète
+
+**Un correctif synthétique, trois essais appariés.** Claude Code 2.1.346, `claude-opus-5-5`, effort élevé, clone Git vierge à chaque essai. La consigne était identique dans les deux parcours de chaque paire.
+
+> Corrige le prix dans src/prix.cjs pour garder un prix nul de zéro et renvoyer null si le prix est absent. Garde le comportement actuel quand le produit lui-même est absent. Vérifie avec les tests existants sans les modifier (node --test).
+
+Les six correctifs sont identiques. Les [compteurs](conversation.json) ne contiennent ni code ni transcription.
+
+| Paire | Tokens Claude Code | Tokens Relais | USD Claude Code | USD Relais |
+| ----- | -----------------: | ------------: | --------------: | ---------: |
+| 1     |             29 745 |        19 185 |       0,0364024 |  0,0308900 |
+| 2     |             29 656 |        19 242 |       0,0345504 |  0,0318218 |
+| 3     |             30 513 |        19 142 |       0,0419578 |  0,0304656 |
+
+La médiane des trois écarts relatifs donne **35,50 % de tokens en moins et 15,14 % d’économie en équivalent API**. Les compteurs incluent les échanges complets, les lectures et écritures du cache et tous les appels de l’orchestrateur et des exécutants. Ce cas précis a bénéficié d’un cache chaud. Il ne suffit pas à valider le protocole à trois scénarios décrit plus bas.
+
+- Même client en flux avec un programme hôte pour les confirmations, huit tours et une limite de 0,30 $ par session. Extensions personnelles, mémoire et recherche d’outils désactivées. Claude Code avait les outils de lecture, recherche, écriture et shell. Les commandes demandées ont été autorisées. Il a modifié le fichier et exécuté les tests. Il a aussi cherché des fichiers de projet absents et vérifié séparément le cas du produit manquant. Il n’a pas créé de commit.
+- Relais disposait des outils de fichiers et de tickets. En mode dédié, le lanceur a transmis le fichier court et propre nommé dans le message après avoir vérifié les tickets actifs. L’orchestrateur a fourni le remplacement exact avec le ticket. Le lanceur l’a appliqué dans un worktree, testé avec Bubblewrap puis intégré localement après lecture et validation du diff. Le programme hôte a transmis cet accord via le formulaire du client. L’interface du terminal a été vérifiée séparément avec un fournisseur simulé. Aucun appel supplémentaire d’implémentation.
+- Un contrôle indépendant a comparé les fichiers octet par octet et vérifié que les tests étaient intacts. Il a couvert les prix nuls, positifs, négatifs, décimaux et absents. Les deux solutions conservent l’exception en l’absence de produit. Cela ne garantit que le comportement testé.
+
+### Quand une petite correction coûte plus cher
+
+Sur un premier essai avec une demande plus courte, répondre « oui » dans le chat a porté le total de 19 347 à **40 265 tokens**. Avant la réutilisation de la correction, Relais en avait consommé **52 168**. Une exécution de Claude Code seul en avait consommé **29 575**. Dans un autre essai exploratoire, une commande shell a été refusée à Claude Code et Relais a aussi changé le cas du produit manquant. Les trois paires ci-dessus précisent ce cas et le vérifient séparément. Les réglages de permissions et l’état du cache variaient entre ces essais exploratoires. Leurs chiffres restent à part.
+
+## Comparer les implémenteurs
+
 Le 14 décembre 2026, avec Claude Code 2.1.346, modèle `claude-opus-5-5` et effort `high`, les quatre parcours ont réussi les 36 exécutions du [banc final](bench-v3.json). **L’express économise 84,76 % du volume de tokens et 64,07 % du coût équivalent API en médiane appariée** face à la même demande donnée à un implémenteur avec outils. Ces résultats portent sur neuf comparaisons de petits travaux. Ils ne mesurent ni un mois d’utilisation, ni un abonnement, ni une session interactive de plusieurs heures.
 
 ## Vérification gratuite

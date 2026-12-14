@@ -53,14 +53,14 @@ export class Client {
     readonly profile: Profile,
     readonly db?: LocalStore,
   ) {}
-  async request<T = Params>(path: string, body?: Params): Promise<T> {
+  async request<T = Params>(path: string, body?: Params, timeoutMs = 20000): Promise<T> {
     ensure(path.startsWith('/api/'));
     const req = new Request((this.profile.url ?? 'http://127.0.0.1') + path, {
       method: body ? 'POST' : 'GET',
       headers: { authorization: 'Bearer ' + this.profile.token, 'content-type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
       redirect: 'error',
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     return unpack<T>(this.db ? await serve(req, { db: this.db }) : await fetch(req));
   }

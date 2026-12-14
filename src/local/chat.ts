@@ -6,7 +6,8 @@ import { type Project, type Ticket, intermediate } from '../core/types.js';
 import type { Client } from './client.js';
 import { read, recipe, write } from './config.js';
 import { keyFor, promptFile, type Turn } from './hooks.js';
-import type { Args } from './mcp.js';
+import { reviewMessage, type InlineEdit } from './short.js';
+import type { Args, Ask } from './mcp.js';
 import { running } from './jobs.js';
 import { assertBase, assertClean, assertRecipe, checkedWork, git } from './git.js';
 import { browser, reviewSheet } from './views.js';
@@ -45,7 +46,7 @@ type Launch = (
   t: Ticket,
   cwd?: string,
   budget?: number,
-  options?: { retry?: boolean; bundle?: boolean },
+  options?: { retry?: boolean; bundle?: boolean; edit?: InlineEdit },
 ) => { id: string; file: string; pid?: number; done?: Promise<number> };
 const lifetime = 15 * 60 * 1000;
 const fresh = (at: number) => Date.now() >= at && Date.now() - at < lifetime;
@@ -73,7 +74,16 @@ function compact(t: Ticket) {
     ...info(t),
     ...(t.evidence
       ? {
-          verified: { sha: t.evidence.sha, passed: t.evidence.gates, checkedAt: t.evidence.checkedAt },
+          verified: {
+            sha: t.evidence.sha,
+            passed: t.evidence.gates,
+            checkedAt: t.evidence.checkedAt,
+            ...(t.evidence.commands?.length ? { commands: t.evidence.commands } : {}),
+            ...(t.keepTests ? { testsUnchanged: true } : {}),
+          },
+          ...(t.evidence.inline
+            ? { implementation: 'From chat. No separate implementation call.' }
+            : {}),
           instruction: 'The runner executed and passed the listed checks. Review comments are separate.',
         }
       : {}),
@@ -106,7 +116,7 @@ export function conversation(
 ) {
   const announced = join(folder, keyFor(session) + '.decision.json');
   const context = join(folder, keyFor(session) + '.focus.json');
-  const drafts = new Map<string, { nonce: string; rev: number }>();
+  const drafts = new Map<string, { nonce: string; rev: number; edit?: InlineEdit }>();
   const workers = new Map<string, Promise<number>>();
   const grant = (turn: Turn) => join(folder, 'grant-' + keyFor(session + ':' + turn.nonce));
   function latest() {
@@ -165,8 +175,8 @@ export function conversation(
       [turn.nonce, turn.previous].includes(current.turn)
     );
   }
-  function remember(t: Ticket, turn: Turn) {
-    drafts.set(t.id, { nonce: turn.nonce, rev: t.rev });
+  function remember(t: Ticket, turn: Turn, edit?: InlineEdit) {
+    drafts.set(t.id, { nonce: turn.nonce, rev: t.rev, edit });
     focus(t, turn);
   }
   function decision(t: Ticket, turn: Turn, kind: string, fields: Partial<Pending> = {}): Pending {
@@ -212,7 +222,12 @@ export function conversation(
     return true;
   }
   const conflict = 'Multiple decisions. Present just one separately before approval.';
-  async function present(t: Ticket, turn: Turn, open = false) {
+  async function present(
+    t: Ticket,
+    turn: Turn,
+    open = false,
+    ask?: Ask,
+  ): Promise<Record<string, unknown>> {
     focus(t, turn);
     const basic = compact(t);
     const point = t.point;
@@ -253,6 +268,50 @@ export function conversation(
       const binary = /^Binary files .* differ$/m.test(diff);
       const large =
         !diff || binary || JSON.stringify({ ...basic, evidence: { ...facts, diff } }).length > 4900;
+      const message =
+        ask &&
+        !open &&
+        !large &&
+        kind === 'delivery' &&
+        pending.delivery === 'integration' &&
+        reviewMessage(t, branch, diff);
+      if (ask && message) {
+        const sha = e.sha.slice(0, 12);
+        if (!announce(pending, turn)) return { ...basic, reply: conflict };
+        const answer = await ask(message, ui('Integrate commit ') + sha);
+        if (answer === 'approved') {
+          const current = read<Pending | undefined>(announced, undefined);
+          ensure(
+            current?.id === t.id &&
+              current.rev === t.rev &&
+              current.turn === turn.nonce &&
+              current.sha === e.sha &&
+              current.kind === 'delivery' &&
+              current.delivery === 'integration' &&
+              !current.manual &&
+              fresh(turn.at) &&
+              latest().nonce === turn.nonce &&
+              recipe(t.project).delivery === 'integration',
+            409,
+            'Stale review. Inspect the ticket again.',
+          );
+          verifiedWork(t);
+          const approved = await c.change(t, 'approve', { sha: e.sha });
+          const { Runner } = await import('./runner.js');
+          const next = await new Runner(c, approved, {}).deliver();
+          return {
+            ...compact(next),
+            reply:
+              'The user approved this exact diff and commit in the terminal. Report the resulting state and branch. No second confirmation.',
+          };
+        }
+        if (answer === 'later')
+          return {
+            ...basic,
+            reply:
+              'The user left the local review pending. Summarize briefly and wait. Do not retry or integrate.',
+          };
+      }
       if (large || manualReview || open) {
         const url = reviewSheet(t, diff, branch, pending.delivery!, w.path);
         const opened = open && (await browser(url));
@@ -304,7 +363,7 @@ export function conversation(
       };
     return data;
   }
-  async function observe(id: string, turn: Turn, wait: boolean) {
+  async function observe(id: string, turn: Turn, wait: boolean, ask?: Ask) {
     const child = workers.get(id);
     let code: number | undefined;
     if (wait && (child || running(id))) {
@@ -331,7 +390,7 @@ export function conversation(
       const page = await c.list({ bundle: t.bundle, project: t.project });
       t = page.tickets.find((step) => step.state !== 'delivered') ?? page.tickets.at(-1) ?? t;
     }
-    const data = await present(t, turn);
+    const data = await present(t, turn, false, code === 0 ? ask : undefined);
     if (code !== undefined && code !== 0)
       return {
         ...data,
@@ -379,17 +438,25 @@ export function conversation(
     background = false,
     retry = false,
     keepTests = turn.keepTests,
+    ask?: Ask,
   ) {
     runnable(t);
     if (keepTests && (!t.keepTests || t.bundle)) t = await protectTests(t);
-    const task = launch(t, undefined, undefined, { retry, bundle: !!t.bundle });
+    const draft = drafts.get(t.id);
+    const edit = draft?.nonce === turn.nonce && draft.rev === t.rev ? draft.edit : undefined;
+    drafts.delete(t.id);
+    const task = launch(t, undefined, undefined, {
+      retry,
+      bundle: !!t.bundle,
+      ...(edit ? { edit } : {}),
+    });
     if (!task.done) return task;
     for (const id of new Set([t.id, t.bundle].filter((id): id is string => !!id))) {
       workers.set(id, task.done);
       void task.done.then(() => workers.delete(id));
     }
     if (background) return { ...info(t), pending: true };
-    return observe(t.id, turn, true);
+    return observe(t.id, turn, true, edit ? ask : undefined);
   }
 
   function offer(t: Ticket, turn: Turn, kind: string, fields: Partial<Pending> = {}) {
@@ -409,7 +476,7 @@ export function conversation(
         : conflict,
     };
   }
-  async function dispatch(b: Args) {
+  async function dispatch(b: Args, ask?: Ask) {
     const turn = latest();
     check(turn);
     const id = ticketId(b.id);
@@ -443,7 +510,7 @@ export function conversation(
       return offer(t, turn, 'start');
     }
     spend(turn, t);
-    return start(t, turn, b.background === true);
+    return start(t, turn, b.background === true, false, turn.keepTests, ask);
   }
   async function group(b: Args) {
     const turn = latest();

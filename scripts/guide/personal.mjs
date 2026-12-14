@@ -285,8 +285,8 @@ export function personal(k, page) {
           ),
           p(
             l(
-              'Relais ouvre un ticket, exécute la correction dans une copie séparée, lance les contrôles et te montre le résultat. Tu peux demander une retouche ou valider dans le chat.',
-              'Relais opens a ticket, works in a separate checkout, runs checks and shows you the result. Ask for revisions or approve in the chat.',
+              'Relais ouvre un ticket, exécute la correction dans une copie séparée, lance les contrôles et te montre le résultat. Depuis l’espace, indique le chemin complet, par exemple `boutique/src/prix.cjs`.',
+              'Relais opens a ticket, works in a separate checkout, runs checks and shows you the result. From the workspace, give the full path, such as `shop/src/price.cjs`.',
             ),
           ),
           link('#demo', l('Voir le parcours', 'Watch the walkthrough')),
@@ -505,12 +505,38 @@ export function personal(k, page) {
     1,
     'circle',
     l('Répondre et livrer', 'Reply and deliver'),
-    l('Décider dans le chat', 'Decide in the chat'),
+    l('Décider dans le terminal', 'Decide in the terminal'),
     l(
       'Relais attend ton avis quand un choix manque, qu’un plan est sensible ou qu’une livraison demande ton accord.',
       'Relais pauses for missing details, a sensitive plan or a delivery that needs approval.',
     ),
     choices(l('Type de décision', 'Decision type'), [
+      [
+        l('Une ligne', 'One line'),
+        p(
+          l(
+            'Sur un poste dédié, le terminal peut afficher les deux versions de la ligne, les contrôles réussis, la cible et le commit. Par défaut, la réponse est **No**.',
+            'On a dedicated machine, the terminal can show both versions of the line, passed checks, target and commit. The default is **No**.',
+          ),
+        ),
+        list(
+          [
+            l('Intégrer', 'Integrate'),
+            l(
+              'Appuie sur **Espace** pour choisir **Yes**, descends sur **Accept**, puis valide. Seule la branche d’intégration locale avance.',
+              'Press **Space** to select **Yes**, move down to **Accept** and confirm. Only the local integration branch advances.',
+            ),
+          ],
+          [
+            l('Attendre', 'Wait'),
+            l(
+              'Laisse **No** ou ferme la fenêtre. Tu peux demander une retouche ou revoir le ticket plus tard.',
+              'Keep **No** or dismiss the dialog. You can request changes or inspect the ticket later.',
+            ),
+          ],
+        ),
+        link('#demo', l('Voir la correction', 'See the fix')),
+      ],
       [
         l('Question', 'Question'),
         p(
@@ -599,20 +625,45 @@ export function personal(k, page) {
     l('Mesurer les gains', 'Measure savings'),
     l('Où sont les économies ?', 'Where do savings come from?'),
     l(
-      'Pour une petite correction précise, Express transmet les fichiers utiles et demande un remplacement ciblé en un appel. Le lanceur vérifie le résultat.',
-      'For a small, well-defined fix, Express sends the necessary files and requests a targeted replacement in one call. Relais checks the result.',
+      'Sur un petit fichier nommé dans ta demande, l’orchestrateur peut donner le correctif avec le ticket. Le lanceur vérifie le code. L’accord dans le terminal évite deux appels supplémentaires.',
+      'Name a small file and the orchestrator can supply the edit with the ticket. Relais checks the code. Approving in the terminal can save two more model calls.',
     ),
-    graph(k),
+    graph(k, true),
     p(
       l(
-        'Base 100 pour un implémenteur avec outils. Trois petits cas synthétiques, trois répétitions chacun. Les 36 exécutions du banc ont réussi les contrôles visibles et cachés.',
-        'The implementer with tools is indexed to 100. Three small synthetic tasks, each repeated three times. All 36 benchmark runs passed the visible and hidden checks.',
+        'Même correction de prix, même modèle, cache chaud. Les six versions ont produit le même code et passé les contrôles. Chaque paire compare Relais à Claude Code seul, en base 100.',
+        'Same price fix, same model, warm cache. All six runs produced the same code and passed the checks. Each pair compares Relais with Claude Code alone, indexed to 100.',
       ),
     ),
     note(
       l(
-        'Ces gains comparent les exécutants. La conversation avec l’orchestrateur et tes éventuelles reprises s’ajoutent. Le quota d’abonnement ne se déduit pas de ce graphique.',
-        'These figures compare execution paths. Your conversation with the orchestrator and any resumes add usage. This chart cannot predict your subscription quota.',
+        'Un seul cas ne prédit pas ton quota. Sur un autre essai, la validation par message a porté le total à 40 265 tokens, contre 29 575 pour Claude Code seul.',
+        'One case cannot predict your quota. In an earlier trial, a chat approval brought the total to 40,265 tokens against 29,575 for Claude Code alone.',
+      ),
+    ),
+    details(
+      l('Quand Relais peut réutiliser la correction', 'When Relais can reuse an edit'),
+      p(
+        l(
+          'Sur un poste dédié, Relais peut inclure dans la conversation le fichier source que tu nommes. Il doit être suivi par Git, propre, non sensible, sans consigne locale applicable, faire au plus 1 800 octets et ne pas chevaucher un ticket actif. La modification doit s’appliquer à un seul endroit.',
+          'On a dedicated machine, Relais may include the named source in the conversation. It must be tracked, clean, low-risk, at most 1,800 bytes, with no applicable local instructions or overlapping open work. The replacement must match once.',
+        ),
+      ),
+      p(
+        l(
+          'Sinon, Relais peut faire un essai express distinct, puis passer aux outils sur le même ticket. Pour désactiver ces raccourcis sur le projet, utilise `claude-relais init --no-patch`.',
+          'Otherwise, Relais can try a separate express patch and fall back to tools on the same ticket. Disable these shortcuts for the project with `claude-relais init --no-patch`.',
+        ),
+      ),
+    ),
+    details(
+      l('Comparer les exécutants seuls', 'Compare implementation only'),
+      graph(k),
+      p(
+        l(
+          'Trois petits cas synthétiques répétés trois fois. Les 36 exécutions ont passé les tests visibles et cachés. Cette comparaison exclut la conversation.',
+          'Three small synthetic tasks, each repeated three times. All 36 runs passed visible and hidden checks. This comparison excludes the conversation.',
+        ),
       ),
     ),
     section(
@@ -625,8 +676,8 @@ export function personal(k, page) {
       ),
       p(
         l(
-          'Relais distingue les sessions terminées sur ce poste des tickets du magasin. Les deux mesures se recoupent, garde-les séparées.',
-          'Relais separates completed sessions on this device from ticket usage in the store. The measurements overlap. Keep them separate.',
+          'Dans **Consommation**, le tableau local affiche les sessions du poste et l’exécution des tickets. Ces nombres se recoupent. Le tableau partagé ne reçoit pas les compteurs de conversation.',
+          'Under **Usage**, the local dashboard shows device sessions and ticket runs. These numbers overlap. Conversation counters stay off the shared dashboard.',
         ),
       ),
     ),
