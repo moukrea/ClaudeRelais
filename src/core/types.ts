@@ -21,7 +21,14 @@ export type State =
   | 'retired';
 export type Reason = 'plan' | 'question' | 'machine' | 'return' | 'delivery' | 'pause' | 'forge';
 export type Proof = 'command' | 'tests' | 'regression' | 'visual';
-export type Claim = { account: string; label: string; device: string; session: string; since: number };
+export type Claim = {
+  account: string;
+  label: string;
+  device: string;
+  session: string;
+  since: number;
+  watched?: boolean;
+};
 export type Point = { kind: Reason; text: string; choices: string[]; recommendation?: string };
 export type Usage = {
   requests: number;
@@ -82,6 +89,7 @@ export type TicketBody = {
   questions: number;
   attempts: number;
   reviews: number;
+  revisions?: number;
   lastAnswer?: string;
   delivery?: string;
   link?: string;
@@ -103,6 +111,8 @@ export type Ticket = TicketBody & {
   blocked: number;
   hidden: number;
   busy: boolean;
+  lastSeen?: number;
+  stale?: boolean;
 };
 export type EventRow = {
   rev: number;
@@ -113,6 +123,14 @@ export type EventRow = {
   detail: string;
 };
 export type Detail = { ticket: Ticket; events: EventRow[] };
+export type CostRow = {
+  project: string;
+  route: TicketBody['route'];
+  total: number;
+  measured: number;
+  delivered: number;
+  usage: Usage;
+};
 export type List = { tickets: Ticket[]; total: number; offset: number; counts: Record<string, number> };
 export const closed = (t: Pick<Ticket, 'state'>) => ['delivered', 'retired'].includes(t.state);
 export const intermediate = (t: Pick<TicketBody, 'step' | 'steps'>) => !!t.step && t.step !== t.steps;

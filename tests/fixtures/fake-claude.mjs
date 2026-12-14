@@ -58,6 +58,7 @@ if (role === 'worker') {
     await new Promise((r) => setTimeout(r, 120000));
   } else {
     const next = mode === 'series' && readFileSync(file, 'utf8').includes('42');
+    if (mode === 'queue') writeFileSync(input.match(/note[1-3]\.txt/)[0], 'OK\n');
     writeFileSync(next ? 'notes.txt' : file, next ? '42\n' : 'module.exports = 42\n');
     result = {
       plan: 'Corriger puis tester',

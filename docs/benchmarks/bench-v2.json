@@ -1,0 +1,699 @@
+{
+  "version": 1,
+  "start": "2026-12-14T10:06:39.998Z",
+  "model": "claude-opus-5-5",
+  "budget": 5.5,
+  "spent": 1.6762154,
+  "results": [
+    {
+      "arm": "T",
+      "scenario": "singular",
+      "rep": 1,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 488,
+        "read": 17035,
+        "write5": 0,
+        "write60": 1595,
+        "peak": 0,
+        "usd": 0.025951,
+        "seconds": 6.938
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "R",
+      "scenario": "singular",
+      "rep": 1,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 509,
+        "read": 17038,
+        "write5": 0,
+        "write60": 1585,
+        "peak": 0,
+        "usd": 0.0262916,
+        "seconds": 7.901
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "X",
+      "scenario": "singular",
+      "rep": 1,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 371,
+        "read": 17711,
+        "write5": 1928,
+        "write60": 0,
+        "peak": 6886,
+        "usd": 0.0206262,
+        "seconds": 7.813
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "V",
+      "scenario": "singular",
+      "rep": 1,
+      "usage": {
+        "requests": 8,
+        "input": 14,
+        "output": 920,
+        "read": 38192,
+        "write5": 0,
+        "write60": 3673,
+        "peak": 7342,
+        "usd": 0.0554784,
+        "seconds": 14.008
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "R",
+      "scenario": "routing",
+      "rep": 1,
+      "usage": {
+        "requests": 10,
+        "input": 8,
+        "output": 1878,
+        "read": 24539,
+        "write5": 0,
+        "write60": 3451,
+        "peak": 0,
+        "usd": 0.0701078,
+        "seconds": 18.808
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "X",
+      "scenario": "routing",
+      "rep": 1,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 1339,
+        "read": 18922,
+        "write5": 3508,
+        "write60": 0,
+        "peak": 8524,
+        "usd": 0.0481284,
+        "seconds": 14.232
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "V",
+      "scenario": "routing",
+      "rep": 1,
+      "usage": {
+        "requests": 9,
+        "input": 12,
+        "output": 1610,
+        "read": 34470,
+        "write5": 0,
+        "write60": 4829,
+        "peak": 8164,
+        "usd": 0.07777400000000001,
+        "seconds": 19.688
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "T",
+      "scenario": "routing",
+      "rep": 1,
+      "usage": {
+        "requests": 10,
+        "input": 10,
+        "output": 1829,
+        "read": 31121,
+        "write5": 0,
+        "write60": 3436,
+        "peak": 0,
+        "usd": 0.0703322,
+        "seconds": 18.579
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "X",
+      "scenario": "limits",
+      "rep": 1,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 542,
+        "read": 17986,
+        "write5": 2165,
+        "write60": 0,
+        "peak": 7166,
+        "usd": 0.0252862,
+        "seconds": 9.33
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "V",
+      "scenario": "limits",
+      "rep": 1,
+      "usage": {
+        "requests": 7,
+        "input": 12,
+        "output": 1419,
+        "read": 33530,
+        "write5": 0,
+        "write60": 4076,
+        "peak": 7741,
+        "usd": 0.067742,
+        "seconds": 18.778000000000002
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "T",
+      "scenario": "limits",
+      "rep": 1,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 719,
+        "read": 17178,
+        "write5": 0,
+        "write60": 1802,
+        "peak": 0,
+        "usd": 0.0322556,
+        "seconds": 8.842
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "R",
+      "scenario": "limits",
+      "rep": 1,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 708,
+        "read": 17171,
+        "write5": 0,
+        "write60": 1764,
+        "peak": 0,
+        "usd": 0.0317302,
+        "seconds": 11.803
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "R",
+      "scenario": "singular",
+      "rep": 2,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 456,
+        "read": 17033,
+        "write5": 0,
+        "write60": 1584,
+        "peak": 0,
+        "usd": 0.025222599999999998,
+        "seconds": 8.502
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "X",
+      "scenario": "singular",
+      "rep": 2,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 446,
+        "read": 17715,
+        "write5": 1935,
+        "write60": 0,
+        "peak": 6964,
+        "usd": 0.022162,
+        "seconds": 6.584
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "V",
+      "scenario": "singular",
+      "rep": 2,
+      "usage": {
+        "requests": 7,
+        "input": 12,
+        "output": 802,
+        "read": 32742,
+        "write5": 0,
+        "write60": 3563,
+        "peak": 7287,
+        "usd": 0.0511404,
+        "seconds": 12.997
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "T",
+      "scenario": "singular",
+      "rep": 2,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 509,
+        "read": 17032,
+        "write5": 0,
+        "write60": 1554,
+        "peak": 0,
+        "usd": 0.0260424,
+        "seconds": 8.253
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "X",
+      "scenario": "routing",
+      "rep": 2,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 1290,
+        "read": 18857,
+        "write5": 3445,
+        "write60": 0,
+        "peak": 8471,
+        "usd": 0.0468204,
+        "seconds": 13.377
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "V",
+      "scenario": "routing",
+      "rep": 2,
+      "usage": {
+        "requests": 9,
+        "input": 12,
+        "output": 2532,
+        "read": 34029,
+        "write5": 0,
+        "write60": 5358,
+        "peak": 8728,
+        "usd": 0.10035780000000001,
+        "seconds": 27.568999999999996
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "T",
+      "scenario": "routing",
+      "rep": 2,
+      "usage": {
+        "requests": 10,
+        "input": 10,
+        "output": 1803,
+        "read": 31122,
+        "write5": 0,
+        "write60": 3399,
+        "peak": 0,
+        "usd": 0.0695164,
+        "seconds": 21.517
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "R",
+      "scenario": "routing",
+      "rep": 2,
+      "usage": {
+        "requests": 10,
+        "input": 10,
+        "output": 1866,
+        "read": 31155,
+        "write5": 0,
+        "write60": 3470,
+        "peak": 0,
+        "usd": 0.07135100000000001,
+        "seconds": 23.792
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "V",
+      "scenario": "limits",
+      "rep": 2,
+      "usage": {
+        "requests": 6,
+        "input": 10,
+        "output": 1227,
+        "read": 27842,
+        "write5": 0,
+        "write60": 3661,
+        "peak": 7535,
+        "usd": 0.0594364,
+        "seconds": 15.89
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "T",
+      "scenario": "limits",
+      "rep": 2,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 734,
+        "read": 17170,
+        "write5": 0,
+        "write60": 1789,
+        "peak": 0,
+        "usd": 0.03245,
+        "seconds": 11.469
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "R",
+      "scenario": "limits",
+      "rep": 2,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 799,
+        "read": 17176,
+        "write5": 0,
+        "write60": 1805,
+        "peak": 0,
+        "usd": 0.0338792,
+        "seconds": 11.287
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "X",
+      "scenario": "limits",
+      "rep": 2,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 555,
+        "read": 17902,
+        "write5": 2158,
+        "write60": 0,
+        "peak": 7178,
+        "usd": 0.0254944,
+        "seconds": 7.818
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "X",
+      "scenario": "singular",
+      "rep": 3,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 374,
+        "read": 17715,
+        "write5": 1935,
+        "write60": 0,
+        "peak": 6892,
+        "usd": 0.020722,
+        "seconds": 8.929
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "V",
+      "scenario": "singular",
+      "rep": 3,
+      "usage": {
+        "requests": 7,
+        "input": 12,
+        "output": 871,
+        "read": 32758,
+        "write5": 0,
+        "write60": 3579,
+        "peak": 7309,
+        "usd": 0.05265160000000001,
+        "seconds": 14.218
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "T",
+      "scenario": "singular",
+      "rep": 3,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 501,
+        "read": 17025,
+        "write5": 0,
+        "write60": 1585,
+        "peak": 0,
+        "usd": 0.026129,
+        "seconds": 7.979
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "R",
+      "scenario": "singular",
+      "rep": 3,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 485,
+        "read": 17037,
+        "write5": 0,
+        "write60": 1595,
+        "peak": 0,
+        "usd": 0.0258914,
+        "seconds": 7.545
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "V",
+      "scenario": "routing",
+      "rep": 3,
+      "usage": {
+        "requests": 9,
+        "input": 12,
+        "output": 2227,
+        "read": 33898,
+        "write5": 0,
+        "write60": 5205,
+        "peak": 8577,
+        "usd": 0.0930076,
+        "seconds": 24.264000000000003
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "T",
+      "scenario": "routing",
+      "rep": 3,
+      "usage": {
+        "requests": 10,
+        "input": 10,
+        "output": 1901,
+        "read": 31112,
+        "write5": 0,
+        "write60": 3430,
+        "peak": 0,
+        "usd": 0.07172239999999999,
+        "seconds": 28.854
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "R",
+      "scenario": "routing",
+      "rep": 3,
+      "usage": {
+        "requests": 10,
+        "input": 10,
+        "output": 2122,
+        "read": 31163,
+        "write5": 0,
+        "write60": 3605,
+        "peak": 0,
+        "usd": 0.0775526,
+        "seconds": 21.367
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "X",
+      "scenario": "routing",
+      "rep": 3,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 1320,
+        "read": 18887,
+        "write5": 3479,
+        "write60": 0,
+        "peak": 8512,
+        "usd": 0.0475964,
+        "seconds": 15.52
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "T",
+      "scenario": "limits",
+      "rep": 3,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 733,
+        "read": 17173,
+        "write5": 0,
+        "write60": 1780,
+        "peak": 0,
+        "usd": 0.0323586,
+        "seconds": 9.75
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "R",
+      "scenario": "limits",
+      "rep": 3,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 669,
+        "read": 17165,
+        "write5": 0,
+        "write60": 1705,
+        "peak": 0,
+        "usd": 0.030477000000000004,
+        "seconds": 8.727
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "X",
+      "scenario": "limits",
+      "rep": 3,
+      "usage": {
+        "requests": 3,
+        "input": 6,
+        "output": 514,
+        "read": 17953,
+        "write5": 2134,
+        "write60": 0,
+        "peak": 7130,
+        "usd": 0.0245646,
+        "seconds": 7.334
+      },
+      "passed": true,
+      "autonomous": true
+    },
+    {
+      "arm": "V",
+      "scenario": "limits",
+      "rep": 3,
+      "usage": {
+        "requests": 6,
+        "input": 10,
+        "output": 1144,
+        "read": 27868,
+        "write5": 0,
+        "write60": 3684,
+        "peak": 7538,
+        "usd": 0.0579656,
+        "seconds": 14.271
+      },
+      "passed": true,
+      "autonomous": true
+    }
+  ],
+  "summary": [
+    {
+      "arm": "T",
+      "trials": 9,
+      "passed": 9,
+      "autonomous": 9,
+      "medianTokens": 19699,
+      "medianUsd": 0.0323586,
+      "pairs": 9,
+      "medianSavingsVsR": -0.0032007850766961887
+    },
+    {
+      "arm": "R",
+      "trials": 9,
+      "passed": 9,
+      "autonomous": 9,
+      "medianTokens": 19649,
+      "medianUsd": 0.0317302,
+      "pairs": 9,
+      "medianSavingsVsR": 0
+    },
+    {
+      "arm": "X",
+      "trials": 9,
+      "passed": 9,
+      "autonomous": 9,
+      "medianTokens": 20621,
+      "medianUsd": 0.0252862,
+      "pairs": 9,
+      "medianSavingsVsR": 0.21548327222382802
+    },
+    {
+      "arm": "V",
+      "trials": 9,
+      "passed": 9,
+      "autonomous": 9,
+      "medianTokens": 39037,
+      "medianUsd": 0.0594364,
+      "pairs": 9,
+      "medianSavingsVsR": -0.901945729566558
+    }
+  ]
+}

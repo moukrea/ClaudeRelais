@@ -90,6 +90,8 @@ export class Client {
   }
 }
 export async function connect() {
+  // Keep the profile of an active run even if a different terminal switches profiles.
+  process.env.RELAIS_PROFILE = profileName();
   protectHome();
   if (profileName() !== 'local') {
     const p = read<Profile | undefined>(configPath(), undefined);

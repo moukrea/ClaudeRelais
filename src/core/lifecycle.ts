@@ -51,7 +51,7 @@ export function specification(b: Data, a: Actor): TicketBody {
     ...(b.bundle ? { bundle: ticketId(b.bundle) } : {}),
   };
 }
-function proof(t: TicketBody, b: Data, now: number, previous: string[]): Evidence {
+export function proof(t: TicketBody, b: Data, now: number, previous: string[]): Evidence {
   const files = list(b.files, 500, 500),
     gates = list(b.gates, 16);
   ensure(files.length && gates.length, 409, 'Aucun changement ou preuve manquante');
@@ -143,6 +143,7 @@ export function evolve(
       label: a.label,
       session,
       since: t.claim?.since ?? now,
+      ...(b.watch === true ? { watched: true } : {}),
     } satisfies Claim;
     t.session = session;
     if (t.bundle) t.stageDevice = a.device;
@@ -332,6 +333,19 @@ export function evolve(
       t.state = 'approval';
       t.point = { kind: 'forge', text: 'Vérifier la fusion sur la forge', choices: ['Vérifier'] };
       return link;
+    }
+    case 'revision': {
+      allowed('approval');
+      ensure(
+        t.point?.kind === 'forge' && t.link === b.link && t.evidence?.sha === sha(b.sha),
+        409,
+        'Demande de fusion modifiée',
+      );
+      const note = str(b.text, 1400);
+      t.revisions = (t.revisions ?? 0) + 1;
+      t.lastAnswer = note;
+      invalidate();
+      return pause(t.revisions > 2 ? 'return' : 'pause', note);
     }
     case 'merged':
       allowed('approval');

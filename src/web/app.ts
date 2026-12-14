@@ -1,4 +1,5 @@
 import { icon as i } from './icons.js';
+import { measures } from './stats.js';
 import {
   stateLabels,
   intermediate,
@@ -10,6 +11,7 @@ import {
   type List,
   type Project,
   type Ticket,
+  type CostRow,
 } from '../core/types.js';
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const root = $('#root'),
@@ -137,6 +139,7 @@ function projectTag(p?: Project) {
   return `<span class="project-badge hue${k}">${safe(p?.name[0]?.toUpperCase() ?? '–')}</span>${safe(p?.name ?? 'Projet')}`;
 }
 function badge(t: Ticket) {
+  if (t.stale) return '<span class="status paused"><b></b>Sans signal</span>';
   return `<span class="status ${t.state}"><b>${t.state === 'delivered' ? i('check', 10) : ''}</b>${t.state === 'open' && t.blocked ? 'Bloqué' : t.ready ? 'Prêt' : intermediate(t) && t.state === 'delivered' ? 'Assemblé' : stateLabels[t.state]}</span>`;
 }
 function owner(t: Ticket) {
@@ -149,8 +152,9 @@ function nav(m: Me) {
   return `<aside>${brand}<div class="space">
  ${i('layers')}<select id="space" data-filter="space" aria-label="Espace">${options([['', 'Tous les espaces'], ...spaces.map((s) => [s, s] as [string, string])], val('space'))}</select>${i('down', 14)}</div>
  <nav aria-label="Navigation principale">
- <button data-action="all" ${active(!val('project') && !val('inbox'))}>${i('tickets')}Tous les tickets</button>
+ <button data-action="all" ${active(!val('project') && !val('inbox') && !val('metrics'))}>${i('tickets')}Tous les tickets</button>
  <button data-action="inbox" ${active(!!val('inbox'))}>${i('inbox')}À traiter</button>
+ <button data-action="metrics" ${active(!!val('metrics'))}>${i('pulse')}Consommation</button>
  <h2>Projets <span>${projects.length}</span></h2>
  ${projects.map((p) => `<button data-project="${safe(p.id)}" ${active(p.id === val('project'))}>${projectTag(p)}</button>`).join('') || '<p class="muted">Aucun projet visible</p>'}
  </nav><footer><div class="avatar">${safe(m.actor.account.slice(0, 2).toUpperCase())}</div><div><strong>${safe(m.actor.account)}</strong><small>${m.actor.admin ? 'Administrateur' : 'Membre'}</small></div>${button('Déconnexion', 'logout', 'logout')}</footer>
@@ -172,6 +176,36 @@ async function render() {
     project = m.projects.find((p) => p.id === val('project'));
   const focus = document.activeElement?.id === 'search',
     caret = focus ? $<HTMLInputElement>('#search').selectionStart : null;
+  if (val('metrics')) {
+    dialog.close();
+    document.title = 'Consommation · Claude Relais';
+    const days = val('days') || '0';
+    root.innerHTML = `<div class="shell">${nav(m)}<main class="main">
+      <header>${button('Menu', 'menu', 'menu', 'mobile')}${i('layers', 16)}<span>${safe(val('space') || 'Tous les espaces')}</span>${i('right', 14)}<strong>Consommation</strong>
+      <span class="readonly">${i('eye', 15)}Lecture seule</span>${button('Actualiser', 'refresh', 'refresh')}</header>
+      <section class="content costPage"><div class="headline"><h1>Consommation</h1></div>
+      <div class="costFilters"><p class="sub">Total cumulé par date de création des tickets.</p>
+        <label class="select">${i('clock', 14)}<select aria-label="Période" data-filter="days">${options(
+          [
+            ['0', 'Tout l’historique'],
+            ['7', '7 derniers jours'],
+            ['30', '30 derniers jours'],
+            ['90', '90 derniers jours'],
+          ],
+          days,
+        )}</select>${i('down', 13)}</label></div>
+      <section id="metrics" aria-live="polite"><div class="pending">Chargement…</div></section></section></main></div>`;
+    try {
+      const data = await api<CostRow[]>('usage?' + new URLSearchParams({ space: val('space'), days }));
+      if (n === requestNo)
+        $('#metrics').innerHTML = measures(data, (id) =>
+          projectTag(m.projects.find((p) => p.id === id)),
+        );
+    } catch (e) {
+      if (n === requestNo) $('#metrics').textContent = (e as Error).message;
+    }
+    return;
+  }
   const title = val('inbox') ? 'À traiter' : project?.name || 'Tous les tickets';
   document.title = title + ' · Claude Relais';
   const p = new URLSearchParams(location.search);
@@ -193,6 +227,7 @@ async function render() {
  <section class="content">
  <div class="headline"><h1>${safe(title)}</h1>${project ? `<span class="role">${roleLabels[project.role]}</span>` : ''}</div>
  ${project?.summary ? `<p class="sub">${safe(project.summary)}</p>` : ''}
+ ${Number(val('days')) > 0 ? `<button class="textlink" data-action="period">Créés depuis ${safe(val('days'))} jours · Effacer ${i('close', 13)}</button>` : ''}
  <div class="tabs" aria-label="États">${tabs.map(([v, label]) => `<button data-state="${v}" aria-pressed="${v === type}">${label}<span>–</span></button>`).join('')}</div>
  <div class="tools"><label class="search">${i('search')}<input id="search" type="search" aria-label="Rechercher" placeholder="Rechercher un ticket…" value="${safe(q)}"><kbd>/</kbd></label>
  <div class="filters">${[
@@ -266,6 +301,7 @@ async function render() {
   }
 }
 const events: Record<string, string> = {
+  migrate: 'Historique importé',
   create: 'Création',
   launch: 'Lancement',
   claim: 'Prise',
@@ -320,6 +356,7 @@ async function openTicket(id: string) {
       header +
       `<div class="inside"><div class="tags">${badge(t)}<span>${projectTag(project)}</span></div>
   <h2 id="ticketTitle">${safe(t.title)}</h2>
+  ${t.stale ? `<section class="callout"><h3>Poste sans signal</h3><p>Dernier signal le ${date(t.lastSeen!)}. La prise reste réservée jusqu’à vérification.</p></section>` : ''}
   ${
     t.point
       ? `<section class="callout"><h3>${i('point')}${reasonLabels[t.point.kind]}</h3>${paragraph(t.point.text)}${t.point.recommendation ? paragraph(t.point.recommendation) : ''}
@@ -358,7 +395,7 @@ async function openTicket(id: string) {
       .filter((e) => e.action !== 'usage')
       .map(
         (ev) =>
-          `<li><strong>${safe(events[ev.action] ?? ev.action)}</strong><small>${safe(ev.actor)} · ${safe(ev.device)} · ${date(ev.at)}</small>${paragraph(ev.detail)}</li>`,
+          `<li><strong>${safe(events[ev.action] ?? ev.action)}</strong><small>${safe(ev.actor)} · ${safe(ev.device)} · ${date(ev.at)}</small>${paragraph(ev.action === 'migrate' ? 'Copie du magasin local' : ev.detail)}</li>`,
       )
       .join('')}</ul>`,
   )}
@@ -393,12 +430,24 @@ async function load() {
   }
 }
 function reset(changes: Record<string, string> = {}) {
-  go({ project: '', inbox: '', state: '', risk: '', order: '', q: '', route: '', ...changes });
+  go({
+    project: '',
+    inbox: '',
+    metrics: '',
+    days: '',
+    state: '',
+    risk: '',
+    order: '',
+    q: '',
+    route: '',
+    ...changes,
+  });
 }
 document.addEventListener('click', async (e) => {
   const el = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
   if (!el) return;
   const d = el.dataset;
+  if (d.cost) reset({ project: d.cost, route: d.route ?? '', days: val('days') });
   if (d.project) reset({ project: d.project });
   if (d.ticket) go({ ticket: d.ticket });
   if (d.state !== undefined) go({ state: d.state });
@@ -426,6 +475,12 @@ document.addEventListener('click', async (e) => {
     case 'inbox':
       reset({ inbox: '1' });
       break;
+    case 'metrics':
+      reset({ metrics: '1' });
+      break;
+    case 'period':
+      go({ days: '' });
+      break;
     case 'next':
       go({ offset: String(offset + 20) });
       break;
@@ -451,7 +506,8 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('change', (e) => {
   const target = e.target as HTMLSelectElement,
     k = target.dataset.filter;
-  if (k === 'space') reset({ space: target.value });
+  if (k === 'space')
+    reset({ space: target.value, metrics: val('metrics'), days: val('metrics') ? val('days') : '' });
   else if (k) go({ [k]: target.value });
 });
 document.addEventListener('input', (e) => {

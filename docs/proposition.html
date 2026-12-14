@@ -1,0 +1,1178 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Claude Relais v3</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --paper: #f5f7fb;
+        --card: #fff;
+        --ink: #131f37;
+        --muted: #4e6079;
+        --line: #d8dfeb;
+        --accent: #2a4bb8;
+        --soft: #eaf0ff;
+        --green: #08725a;
+        --greenwash: #dbf6ed;
+        --orange: #9a470d;
+        --bar: #8795b6;
+        --hero: #11203e;
+        --light: #f9fbff;
+        --pale: #c6d6f7;
+        --mint: #78f3cd;
+        --grid: #304268;
+        --mono: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --paper: #0e1422;
+          --card: #151e30;
+          --ink: #f2f6ff;
+          --muted: #b4c1da;
+          --line: #32415f;
+          --accent: #a9bfff;
+          --soft: #21355e;
+          --green: #73eaca;
+          --greenwash: #123e36;
+          --orange: #ffb280;
+          --bar: #8194bf;
+          --hero: #17294c;
+          --grid: #3c507a;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          16px/1.57 system-ui,
+          sans-serif;
+      }
+      main,
+      header,
+      footer {
+        width: min(1080px, 100% - 32px);
+        margin: auto;
+      }
+      header,
+      header b,
+      nav,
+      .line,
+      .key,
+      .metric,
+      .sim label,
+      .bar-label,
+      footer {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      header,
+      footer,
+      .line,
+      .bar-label,
+      .sim label {
+        justify-content: space-between;
+      }
+      header {
+        padding: 18px 0;
+        flex-wrap: wrap;
+      }
+      header b {
+        font-size: 18px;
+        letter-spacing: -0.04em;
+      }
+      .brand {
+        background: var(--hero);
+        width: 38px;
+        height: 38px;
+        border-radius: 12px;
+        display: grid;
+        place-items: center;
+      }
+      .brand svg {
+        stroke: var(--mint);
+        fill: none;
+        stroke-width: 2.4;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        width: 24px;
+      }
+      nav {
+        flex-wrap: wrap;
+        gap: 8px 18px;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      a {
+        color: var(--accent);
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        text-underline-offset: 4px;
+        text-decoration-thickness: 1px;
+      }
+      nav a {
+        color: var(--muted);
+        text-decoration: none;
+      }
+      a:hover,
+      nav a:hover {
+        text-decoration: underline;
+      }
+      h1,
+      h2,
+      h3,
+      p,
+      pre {
+        margin: 0;
+      }
+      h1,
+      h2,
+      h3 {
+        line-height: 1.13;
+        text-wrap: balance;
+        letter-spacing: -0.04em;
+      }
+      h1 {
+        font-size: clamp(34px, 5.25vw, 62px);
+        max-width: 15ch;
+      }
+      h2 {
+        font-size: clamp(25px, 3.8vw, 40px);
+        margin: 10px 0 16px;
+      }
+      h3 {
+        font-size: 21px;
+        margin: 12px 0;
+      }
+      h1 em {
+        font-style: normal;
+        color: var(--mint);
+      }
+      p {
+        max-width: 76ch;
+        color: var(--muted);
+      }
+      p + p {
+        margin-top: 12px;
+      }
+      strong {
+        color: var(--ink);
+      }
+      section {
+        margin: clamp(42px, 6.6vw, 78px) 0;
+        scroll-margin-top: 20px;
+      }
+      section:first-child {
+        margin: 0;
+      }
+      section + section {
+        border-top: 1px solid var(--line);
+        padding-top: 32px;
+      }
+      .hero {
+        border-radius: 24px;
+        padding: clamp(20px, 4.2vw, 52px);
+        background: var(--hero);
+        color: var(--light);
+        display: grid;
+        grid-template-columns: 1.6fr 1fr;
+        gap: 32px;
+        align-items: center;
+      }
+      .eyebrow,
+      .small,
+      .stamp {
+        font: 600 12px/1.4 var(--mono);
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+        color: var(--accent);
+      }
+      .hero .eyebrow {
+        color: var(--mint);
+        margin-bottom: 20px;
+      }
+      .hero p {
+        color: var(--pale);
+        margin-top: 20px;
+        font-size: 17px;
+      }
+      .ticket {
+        min-width: 0;
+        border: 1px solid var(--grid);
+        padding: 19px;
+        border-radius: 16px;
+        background: var(--hero);
+      }
+      .ticket .line {
+        flex-wrap: wrap;
+        font: 600 13px/1.4 var(--mono);
+        color: var(--pale);
+        border-bottom: 1px dashed var(--grid);
+        padding-bottom: 14px;
+      }
+      .stamp {
+        color: var(--mint);
+        font-size: 11px;
+      }
+      .ticket ol {
+        list-style: none;
+        padding: 0;
+        margin: 20px 0 0;
+      }
+      .ticket li {
+        font-size: 14px;
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        position: relative;
+      }
+      .ticket li + li {
+        margin-top: 20px;
+      }
+      .ticket li::before {
+        content: '✓';
+        font: 600 14px/22px var(--mono);
+        text-align: center;
+        flex: none;
+        color: var(--hero);
+        background: var(--mint);
+        width: 22px;
+        border-radius: 50%;
+      }
+      .ticket li + li::after {
+        content: '';
+        position: absolute;
+        left: 10px;
+        bottom: calc(50% + 11px);
+        width: 2px;
+        height: 20px;
+        background: var(--grid);
+      }
+      .ticket li:last-child::before {
+        content: '→';
+        background: var(--pale);
+      }
+      .figures,
+      .cards,
+      .work,
+      .pair,
+      .decisions {
+        display: grid;
+        gap: 16px;
+        margin-top: 20px;
+      }
+      .figures,
+      .cards {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .tile,
+      .box,
+      details {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        min-width: 0;
+      }
+      .tile {
+        padding: clamp(16px, 2.4vw, 27px);
+      }
+      .tile b,
+      .saving {
+        display: block;
+        color: var(--green);
+        font-size: clamp(28px, 4vw, 44px);
+        line-height: 1.16;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.055em;
+      }
+      .tile:last-child b {
+        color: var(--accent);
+      }
+      .tile span,
+      .caption,
+      .hint,
+      .control,
+      footer {
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .tile span {
+        display: block;
+        margin-top: 7px;
+      }
+      .caption {
+        margin: 12px 0 0;
+      }
+      .box {
+        padding: clamp(16px, 3vw, 30px);
+      }
+      .work {
+        grid-template-columns: minmax(230px, 1fr) 2fr;
+      }
+      .pair,
+      .decisions {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+      }
+      button,
+      select {
+        min-height: 44px;
+        padding: 9px 14px;
+        background: var(--card);
+        color: var(--ink);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        cursor: pointer;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      button:hover,
+      select:hover {
+        border-color: var(--accent);
+      }
+      button[aria-pressed='true'] {
+        color: var(--accent);
+        border-color: var(--accent);
+        background: var(--soft);
+      }
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 3px;
+      }
+      .choices {
+        display: grid;
+        gap: 7px;
+      }
+      .choices button {
+        text-align: left;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .choices button::after {
+        content: '→';
+        font: 18px var(--mono);
+      }
+      .choices button[aria-pressed='true']::after {
+        content: '✓';
+      }
+      .key {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--green);
+        flex-wrap: wrap;
+      }
+      code,
+      pre {
+        font: 14px/1.65 var(--mono);
+        overflow-wrap: anywhere;
+      }
+      code {
+        color: var(--accent);
+      }
+      pre {
+        background: var(--hero);
+        color: var(--light);
+        padding: 16px;
+        border-radius: 10px;
+        white-space: pre-wrap;
+        margin: 16px 0;
+      }
+      .tip {
+        border-left: 3px solid var(--accent);
+        padding: 4px 0 4px 18px;
+        margin-top: 20px;
+      }
+      .tip p {
+        max-width: none;
+      }
+      .control,
+      .metric {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      .control {
+        justify-content: space-between;
+        margin-bottom: 20px;
+      }
+      .control select {
+        max-width: 100%;
+      }
+      .bar-row {
+        margin-top: 16px;
+      }
+      .bar-label {
+        font-size: 14px;
+        flex-wrap: wrap;
+        gap: 4px 16px;
+      }
+      .bar-label b {
+        font: 600 14px var(--mono);
+      }
+      .rail {
+        height: 10px;
+        background: var(--paper);
+        border-radius: 5px;
+        margin: 7px 0;
+      }
+      .fill {
+        height: 100%;
+        border-radius: inherit;
+        background: var(--bar);
+      }
+      .ref .fill {
+        background: var(--accent);
+      }
+      .winner .fill {
+        background: var(--green);
+      }
+      .ref .bar-label {
+        color: var(--accent);
+      }
+      .winner .bar-label {
+        color: var(--green);
+      }
+      #finding {
+        font-weight: 600;
+        color: var(--green);
+        margin-top: 20px;
+      }
+      .summary {
+        padding: 16px;
+        background: var(--greenwash);
+        border-radius: 10px;
+        margin-bottom: 18px;
+      }
+      .summary p {
+        color: var(--green);
+        font-size: 14px;
+      }
+      .sim label {
+        font-size: 14px;
+        font-weight: 550;
+        margin-top: 12px;
+        flex-wrap: wrap;
+        gap: 2px 6px;
+      }
+      output {
+        font: 600 16px var(--mono);
+        color: var(--accent);
+      }
+      input[type='range'] {
+        width: 100%;
+        height: 44px;
+        margin: 0;
+        accent-color: var(--accent);
+        cursor: pointer;
+      }
+      .sim .summary .extra {
+        color: var(--orange);
+      }
+      details {
+        padding: 0 16px;
+        align-self: start;
+      }
+      summary {
+        min-height: 54px;
+        padding: 13px 0;
+        font-weight: 650;
+        cursor: pointer;
+        letter-spacing: -0.015em;
+      }
+      details p {
+        padding: 0 0 16px;
+        font-size: 15px;
+      }
+      .decisions {
+        gap: 10px;
+      }
+      .cards .box p {
+        font-size: 15px;
+      }
+      .small {
+        color: var(--muted);
+        font-size: 11px;
+      }
+      footer {
+        border-top: 1px solid var(--line);
+        padding: 18px 0 32px;
+        flex-wrap: wrap;
+      }
+      @media (max-width: 850px) {
+        .hero,
+        .pair {
+          grid-template-columns: 1fr;
+        }
+        .hero h1 {
+          max-width: 21ch;
+        }
+        .ticket li + li::after {
+          display: none;
+        }
+        .ticket ol {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 16px;
+        }
+        .ticket li + li {
+          margin: 0;
+        }
+        .cards {
+          grid-template-columns: 1fr;
+        }
+      }
+      @media (max-width: 620px) {
+        .hero {
+          gap: 20px;
+          border-radius: 16px;
+        }
+        .hero p {
+          font-size: 16px;
+        }
+        .ticket {
+          padding: 14px;
+        }
+        .ticket ol,
+        .figures,
+        .work,
+        .decisions {
+          grid-template-columns: 1fr;
+        }
+        .figures {
+          gap: 8px;
+        }
+        .figures .tile {
+          display: grid;
+          grid-template-columns: 1fr 1.15fr;
+          align-items: center;
+          gap: 8px;
+          padding: 12px 14px;
+        }
+        .tile span {
+          margin: 0;
+          font-size: 13px;
+        }
+        .tile b {
+          font-size: clamp(22px, 6.5vw, 28px);
+        }
+        .control,
+        .metric {
+          gap: 6px;
+        }
+        .metric button {
+          padding: 8px 10px;
+        }
+        header {
+          gap: 2px;
+          padding: 12px 0 6px;
+        }
+        nav {
+          gap: 0 14px;
+        }
+        nav a {
+          font-size: 13px;
+        }
+        .choices {
+          gap: 6px;
+        }
+        .bar-label b {
+          font-size: 13px;
+        }
+        .bar-label {
+          font-size: 13px;
+        }
+        .eyebrow {
+          font-size: 11px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header id="haut">
+      <b
+        ><span class="brand"
+          ><svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 7h12l-4-4M21 17H9l4 4M19 5l2 2-2 2M5 15l-2 2 2 2" /></svg></span
+        >Claude Relais <span class="small">v3</span></b
+      >
+      <nav aria-label="Sections">
+        <a href="#choix">Parcours</a><a href="#banc">Mesures</a><a href="#arbitrages">Décisions</a
+        ><a href="#essai">Essai</a>
+      </nav>
+    </header>
+    <main>
+      <section>
+        <div class="hero">
+          <div>
+            <div class="eyebrow">Proposition de refonte · 14 déc. 2026</div>
+            <h1>Un ticket, <em>une requête</em> quand elle suffit.</h1>
+            <p>
+              Le lanceur s’occupe de la traçabilité, de Git et des tests. Pour une petite correction bien
+              délimitée, l’implémenteur reçoit directement les fichiers. Si la tâche s’élargit, le même
+              ticket continue avec les outils.
+            </p>
+          </div>
+          <div class="ticket">
+            <div class="line"><span>Exemple · pluriel</span><span class="stamp">Express</span></div>
+            <ol>
+              <li>Ticket et branche isolée</li>
+              <li>Correction par le modèle</li>
+              <li>Tests et non-régression</li>
+              <li>Accord sur le commit livré</li>
+            </ol>
+          </div>
+        </div>
+        <div class="figures">
+          <div class="tile"><b>−84,76 %</b><span>de tokens par comparaison</span></div>
+          <div class="tile"><b>−64,07 %</b><span>de coût équivalent API</span></div>
+          <div class="tile"><b>9 sur 9</b><span>corrections express en un appel</span></div>
+        </div>
+        <p class="caption">
+          Médianes des écarts appariés face à l’implémenteur avec outils. Trois petits cas synthétiques
+          répétés trois fois. Le gain en usage quotidien reste à mesurer.
+        </p>
+      </section>
+      <!--POSTES-->
+      <section id="choix">
+        <div class="eyebrow">01 / Orienter la demande</div>
+        <h2>Qu’est-ce qui doit rester après le tour ?</h2>
+        <p>
+          La proposition précédente laissait déjà les petites retouches dans la conversation. Le parcours
+          express ajoute un vrai ticket quand le résultat mérite un suivi indépendant.
+        </p>
+        <div class="work">
+          <div class="choices" role="group" aria-label="Choisir le travail">
+            <button data-mode="direct" aria-pressed="false">Je retouche en direct</button>
+            <button data-mode="quick" aria-pressed="true">Je corrige un détail isolé</button>
+            <button data-mode="long" aria-pressed="false">Je confie une fonctionnalité</button>
+            <button data-mode="lot" aria-pressed="false">Je veux une seule livraison</button>
+            <button data-mode="deps" aria-pressed="false">J’ai plusieurs dépôts</button>
+            <button data-mode="read" aria-pressed="false">Je regarde l’avancement</button>
+          </div>
+          <div class="box" aria-live="polite">
+            <div class="key" id="route"></div>
+            <h3 id="job"></h3>
+            <p id="reason"></p>
+            <pre id="command"></pre>
+            <p class="hint" id="when"></p>
+          </div>
+        </div>
+        <div class="tip">
+          <p>
+            <strong>40, puis 50 à 70 requêtes.</strong> L’ancien optimum comparait plusieurs découpages
+            possibles d’un travail déjà divisible. Les frais fixes du lead, de l’éclaireur et du
+            démarrage le déplaçaient vers des lots plus larges. Un livrable minuscule se traite dès qu’il
+            est vérifiable. Un travail de 150 requêtes peut rester entier si aucun morceau ne se livre
+            seul.
+          </p>
+        </div>
+        <details style="margin-top: 16px">
+          <summary>Pourquoi le nombre de requêtes ne fixe pas la taille du ticket</summary>
+          <p>
+            Avec un coût fixe F par ticket et une croissance de contexte g par tour, une approximation du
+            surcoût par requête vaut <code>F / n + g × (n − 1) / 2</code>. Le minimum est proche de
+            <code>√(2F / g)</code>. Les pauses, le cache et le type de preuve changent ces valeurs. En
+            express, le lanceur remplace plusieurs opérations de coordination. Le minimum de l’ancien
+            modèle ne se transpose donc pas tel quel.
+          </p>
+          <p>
+            Découper quand chaque partie a son résultat, sa preuve, une interface stable et un point de
+            livraison. Ne lancer un éclaireur que pour répondre à une question de recherche utile.
+          </p>
+        </details>
+      </section>
+      <section id="banc">
+        <div class="eyebrow">02 / Vérifier le gain</div>
+        <h2>Où partent les tokens ?</h2>
+        <p>
+          Les quatre parcours ont réussi les 36 essais du banc final, tests visibles et assertions
+          cachées compris. Un tour de cadrage supplémentaire a coûté 77,63 % de plus sur ces petites
+          tâches. Une étude séparée devra juger les travaux longs.
+        </p>
+        <div class="pair">
+          <div class="box">
+            <div class="control">
+              <div class="metric" role="group" aria-label="Unité">
+                <button data-metric="0" aria-pressed="true">Tokens</button>
+                <button data-metric="1" aria-pressed="false">Coût</button>
+                <button data-metric="2" aria-pressed="false">Durée</button>
+              </div>
+              <select id="case" aria-label="Cas du banc">
+                <option value="all">Tous les cas</option>
+                <option value="singular">Pluriel</option>
+                <option value="limits">Pagination</option>
+                <option value="routing">Quatre fichiers</option>
+              </select>
+            </div>
+            <div class="small">Médiane par parcours</div>
+            <div id="bars"></div>
+            <p id="finding" aria-live="polite"></p>
+            <p class="caption">
+              Le gain compare chaque essai à R pour le même cas et la même répétition, puis retient
+              l’écart médian. Diviser les médianes des barres donnerait un autre chiffre.
+            </p>
+          </div>
+          <div class="box sim">
+            <div class="eyebrow">Simulation · coût total</div>
+            <h3>Sur une journée entière</h3>
+            <label for="share"
+              >Part de la dépense éligible <output id="portion" for="share"></output
+            ></label>
+            <input id="share" type="range" min="0" max="100" step="1" value="20" />
+            <label for="retry"
+              >Retour aux outils après l’essai <output id="fallback" for="retry"></output
+            ></label>
+            <input id="retry" type="range" min="0" max="100" step="1" value="10" />
+            <div class="summary" aria-live="polite">
+              <strong class="saving" id="saving"></strong>
+              <p id="direction"></p>
+            </div>
+            <p class="hint">
+              Les neuf X ont coûté 0,15576 $ contre 0,38805 $ pour les neuf R. Le gain sur ces totaux
+              atteint 59,86 %. La simulation suppose qu’un retour ajoute le coût moyen d’un R complet et
+              que les autres dépenses restent stables. La part éligible porte sur les dépenses initiales.
+            </p>
+            <p class="hint">
+              Changer le cas du graphique laisse cette hypothèse globale inchangée. Le seuil de
+              rentabilité se situe vers 60 % de retours.
+            </p>
+          </div>
+        </div>
+        <details style="margin-top: 16px">
+          <summary>Lire le protocole et la première tentative</summary>
+          <p>
+            Claude Code 2.1.346, modèle claude-opus-5-5, effort high, ordre des parcours en rotation,
+            nouveau dépôt par essai et même cahier de tests. T et R emploient les mêmes outils de
+            fichiers, isolés des configurations personnelles. T sert de témoin contrôlé. R ajoute les
+            réglages Relais. X envoie le petit périmètre complet sans outils. V paie d’abord une session
+            de cadrage en lecture seule.
+          </p>
+          <p>
+            Le premier banc, avec un implémenteur express encore équipé d’outils, a réussi 36 essais sur
+            36. Il réduisait le coût de 21,55 % et augmentait le volume de 4,59 %. D’où le second essai
+            avec un envoi unique. Les réglages de R seuls ne suffisent pas à établir un gain général.
+          </p>
+          <p>
+            Le volume inclut les lectures et écritures en cache. Leur prix diffère du prix des autres
+            tokens. Le coût provient du résumé du CLI. Le quota d’abonnement ne se déduit pas de ce
+            chiffre. Les tests cachés couvrent les critères des trois cas. Ils laissent ouvertes les
+            questions de qualité sur les autres types de travaux.
+          </p>
+        </details>
+      </section>
+      <section id="contrat">
+        <div class="eyebrow">03 / Suivre la livraison</div>
+        <h2>Un dossier court, une preuve vérifiable</h2>
+        <div class="cards">
+          <article class="box">
+            <div class="small">Sur le poste</div>
+            <h3>Le contexte utile</h3>
+            <p>
+              Un sujet nommé garde une note courte. Le ticket porte les critères, les chemins, les
+              décisions et les pointeurs nécessaires. Les recettes locales définissent les commandes de
+              test. Chaque ticket travaille dans un worktree séparé.
+            </p>
+          </article>
+          <article class="box">
+            <div class="small">Sur la branche</div>
+            <h3>La preuve avant l’accord</h3>
+            <p>
+              Le lanceur vérifie le commit, les commandes, la base et la portée réellement touchée. Un
+              changement sensible appelle un relecteur distinct. Une hypothèse, du visuel ou un contrôle
+              incomplet imposent une validation humaine.
+            </p>
+          </article>
+          <article class="box">
+            <div class="small">Dans le magasin</div>
+            <h3>Les faits partagés</h3>
+            <p>
+              SQLite en local ou Worker Cloudflare avec D1 en équipe. Une prise lie compte et poste. Le
+              navigateur authentifié consulte l’historique, les preuves et les coûts par espace et
+              projet. La CLI gère les droits par projet.
+            </p>
+          </article>
+        </div>
+        <div class="tip">
+          <p>
+            <strong>Limite de confiance.</strong> Le service reçoit les preuves déclarées par les postes.
+            Pour une branche protégée, imposer la CI et la revue de la forge. Le magasin ne transporte ni
+            le clone Git ni la recette shell. Chaque poste possède son propre accès révocable.
+          </p>
+        </div>
+      </section>
+      <section id="arbitrages">
+        <div class="eyebrow">04 / Arbitrer</div>
+        <h2>Les trois choix avant d’élargir l’essai</h2>
+        <div class="cards">
+          <article class="box">
+            <div class="key">01 · Hébergement</div>
+            <h3>Où placer les tickets ?</h3>
+            <p>
+              Commencer sur le poste. Pour partager, choisir un compte Cloudflare autorisé, la résidence
+              de D1, la rétention et le premier administrateur. Séparer les magasins si les règles de
+              confidentialité divergent.
+            </p>
+          </article>
+          <article class="box">
+            <div class="key">02 · Livraison</div>
+            <h3>Qui donne l’accord ?</h3>
+            <p>
+              Garder l’intégration locale et l’accord sur le SHA au départ. Utiliser une PR ou une MR
+              avec CI pour le travail partagé. Attribuer la lecture seule aux personnes qui consultent le
+              tableau.
+            </p>
+          </article>
+          <article class="box">
+            <div class="key">03 · Généralisation</div>
+            <h3>Où mesurer la suite ?</h3>
+            <p>
+              Choisir un projet volontaire, un budget dédié et des cas comparables. Sur une semaine,
+              inclure les retouches, reprises, échecs et minutes humaines. Relire les résultats à
+              l’aveugle avant de généraliser.
+            </p>
+          </article>
+        </div>
+        <h3 style="margin-top: 30px">Les réglages et leurs critères de révision</h3>
+        <div class="decisions">
+          <details>
+            <summary>01 · Fenêtres et sorties</summary>
+            <p>
+              Effort high, fenêtre de compactage de 300 000 tokens en conversation et 250 000 en
+              implémentation. Bash à 8 000 et 20 000 caractères. Relever le plafond si une sortie trop
+              courte provoque des relectures.
+            </p>
+          </details>
+          <details>
+            <summary>02 · Durée de cache</summary>
+            <p>
+              Une heure pour la conversation. Cinq minutes pour les sous-agents courts par défaut.
+              Mesurer les pauses avec usage sur 30 jours. Tester une heure au-dessus de 3 % de longues
+              pauses et cinq minutes sous 2 %.
+            </p>
+          </details>
+          <details>
+            <summary>03 · Protocole d’essai</summary>
+            <p>
+              Conserver des références distinctes pour le travail piloté, l’express et les dossiers
+              longs. Comparer à périmètre, modèle, effort et preuves égaux. Inclure chaque correction et
+              chaque nouvelle tentative dans le total.
+            </p>
+          </details>
+          <details>
+            <summary>04 · Délégation à la demande</summary>
+            <p>
+              La conversation peut rédiger un ticket. L’envoi à l’implémenteur demande un ordre
+              explicite. Éviter la décision automatique tant que les économies ne sont pas établies sur
+              les cas longs.
+            </p>
+          </details>
+          <details>
+            <summary>05 · Seuil d’adoption</summary>
+            <p>
+              Exiger un gain d’au moins 15 % et deux fois le bruit mesuré, un volume inférieur et aucune
+              régression de preuve. Refuser un ralentissement supérieur à 25 % ou une dégradation du
+              direct de plus de 5 %.
+            </p>
+          </details>
+          <details>
+            <summary>06 · Attentes et questions</summary>
+            <p>
+              Un processus signale son activité. Une attente de choix, de quota ou de fusion arrête les
+              appels. Un poste silencieux ne cède jamais automatiquement un travail à un autre poste.
+            </p>
+          </details>
+          <details>
+            <summary>07 · Reprise après une pause</summary>
+            <p>
+              Pas de compactage systématique en fin de session. Reprendre à chaud ou sous 100 000 tokens.
+              Au-delà, privilégier la note et le dossier frais. La conversation propose le choix.
+            </p>
+          </details>
+          <details>
+            <summary>08 · Revue selon le risque</summary>
+            <p>
+              Plan préalable pour un risque élevé, puis relecteur indépendant. Une extension imprévue du
+              périmètre ou le retrait de lignes de tests existants déclenchent une revue. Auditer un
+              échantillon des changements courants.
+            </p>
+          </details>
+          <details>
+            <summary>09 · Intégration et forge</summary>
+            <p>
+              La branche d’intégration avance seulement sur la base validée. Si elle a changé, refaire
+              les contrôles. Sur une forge, la fusion reste humaine. Ne jamais modifier automatiquement
+              la branche principale.
+            </p>
+          </details>
+          <details>
+            <summary>10 · Isolation et permissions</summary>
+            <p>
+              Réserver le contournement des permissions aux postes dédiés après accord local. Bubblewrap
+              isole les commandes de preuve. La conversation interactive garde accès au poste. Écarter
+              les dépôts inconnus et les secrets de production.
+            </p>
+          </details>
+          <details>
+            <summary>11 · Diffusion et droits</summary>
+            <p>
+              Dépôt privé, magasin local au départ. Rôles lecteur, membre et responsable par projet. Un
+              espace regroupe les projets visibles. Le navigateur reste en consultation, y compris pour
+              un administrateur.
+            </p>
+          </details>
+          <details>
+            <summary>12 · Code Mode</summary>
+            <p>
+              Laisser ce mode expérimental désactivé. Rejouer le même protocole avec et sans cette option
+              avant de l’adopter.
+            </p>
+          </details>
+          <details>
+            <summary>13 · Jira et Linear</summary>
+            <p>
+              Conserver une référence externe aujourd’hui. Pour la synchronisation future, définir la
+              source d’autorité, les conflits, l’identité stable et la déduplication des événements.
+            </p>
+          </details>
+        </div>
+      </section>
+      <section id="essai">
+        <div class="eyebrow">05 / Essayer</div>
+        <h2>Premiers pas sans quota</h2>
+        <div class="pair">
+          <div class="box">
+            <h3>Vérifier le poste</h3>
+            <pre>
+claude-relais doctor
+claude-relais --dry-run
+claude-relais lab
+claude-relais demo --open</pre
+            >
+            <p>
+              Le laboratoire vérifie un cycle rouge puis vert et laisse la branche de base intacte. La
+              démo affiche sept tickets fictifs. Fermer avec Ctrl+C.
+            </p>
+          </div>
+          <div class="box">
+            <h3>Relire les mesures</h3>
+            <pre>
+cd ~/Code/Personnal/claude-relais
+claude-relais report docs/benchmarks/bench-v3.json
+claude-relais usage --days 30
+claude-relais stats --days 30</pre
+            >
+            <p>
+              Le rapport contrôle les paires du banc. Les deux commandes suivantes lisent les compteurs
+              locaux des conversations et les exécutions du magasin sélectionné.
+            </p>
+          </div>
+        </div>
+        <p class="caption">
+          Depuis le dépôt, lire README.md puis docs/guide.md pour créer le premier projet et
+          docs/cloudflare.md pour les comptes, les sauvegardes et le déploiement. Le guide du banc se
+          trouve dans docs/benchmarks/README.md.
+        </p>
+      </section>
+    </main>
+    <footer><span>Claude Relais · Proposition v3</span><a href="#haut">Retour au début ↑</a></footer>
+    <script>
+      const byId = (id) => document.getElementById(id);
+      const routes = {
+        direct: [
+          'Conversation · contexte conservé',
+          'Rester sur le même sujet',
+          'Garder la conversation pour les questions, les diagnostics et les retouches liées. Le mode direct retire le plugin et les outils Relais.',
+          'claude-relais --direct --name interface\nclaude-relais -c --direct --name interface',
+          'Ces commandes ouvrent Claude. La seconde reprend le sujet après fermeture. Pour préparer aussi des tickets depuis la conversation, omettre --direct.',
+        ],
+        quick: [
+          'Express · un ticket suivi',
+          'Aller directement à la correction',
+          'La CLI enregistre le ticket et prépare la branche. Entre un et cinq fichiers suivis, 7 200 caractères au total avec les conventions, un risque faible et une preuve par commande rendent possible un seul appel.',
+          'claude-relais quick "Gérer le pluriel" --scope src/label.js --criteria "Afficher 1 article et 2 articles" --budget 0.50 --dry-run',
+          'Dans un projet initialisé. La simulation ne consomme rien. Retirer --dry-run pour exécuter. Si la réponse est ambiguë ou les tests échouent, le même ticket passe aux outils dans la limite du budget.',
+        ],
+        long: [
+          'Ticket · implémenteur avec outils',
+          'Déléguer un résultat vérifiable',
+          'Définir une preuve, les chemins et les critères. Le dossier court remplace la relecture du fil complet. Une demande floue déclenche une question. Un risque élevé impose un plan préalable.',
+          'claude-relais ticket "Borner la pagination" --criteria "Refuser les limites négatives" --scope src,tests --proof tests\nclaude-relais go ID --dry-run',
+          'Remplacer ID par le numéro rendu. La preuve tests exige un test rouge gelé, puis une correction et le passage au vert.',
+        ],
+        lot: [
+          'Chantier · un seul dépôt',
+          'Garder une livraison commune',
+          'Grouper deux à douze étapes ordonnées sous une conception commune. Chacune a sa preuve. La livraison finale valide le résultat d’ensemble.',
+          'claude-relais chantier ./chantier.json\nclaude-relais chantier ID_FINAL --start --budget 3',
+          'Adapter examples/chantier.json au projet et remplacer ID_FINAL. La seconde commande lance les exécutions payantes. Le même poste porte les étapes.',
+        ],
+        deps: [
+          'Dépendances · plusieurs projets',
+          'Livrer chaque dépôt sur sa branche',
+          'Chaque dépôt garde sa recette, sa preuve et sa revue. Attendre la livraison des prérequis. Utiliser une forge pour transporter les changements d’un poste à l’autre.',
+          'claude-relais ticket "Adapter le client" --project client --criteria "Lire le nouveau champ" --scope src --depends ID_API',
+          'Remplacer ID_API par le ticket requis. Le suivi partagé ne rend pas les mises en production de plusieurs dépôts atomiques.',
+        ],
+        read: [
+          'Consultation · zéro appel Claude',
+          'Laisser le magasin répondre',
+          'Chercher un ticket, consulter les décisions en attente et filtrer les mesures par espace, projet ou période. Le navigateur utilise une session de lecture authentifiée.',
+          'claude-relais inbox\nclaude-relais dashboard --open\nclaude-relais stats --days 7',
+          'Le tableau utilise le profil courant. Pour explorer un magasin temporaire déjà rempli, lancer claude-relais demo --open.',
+        ],
+      };
+      function choose(el, group) {
+        for (const button of document.querySelectorAll(group))
+          button.setAttribute('aria-pressed', String(button === el));
+      }
+      function route(el) {
+        choose(el, '[data-mode]');
+        const data = routes[el.dataset.mode];
+        ['route', 'job', 'reason', 'command', 'when'].forEach(
+          (id, i) => (byId(id).textContent = data[i]),
+        );
+      }
+      for (const button of document.querySelectorAll('[data-mode]'))
+        button.onclick = () => route(button);
+      route(document.querySelector('[data-mode="quick"]'));
+    </script>
+    <script>
+      // Parcours, cas, répétition, tokens, coût équivalent API et secondes du banc v3.
+      const trials = [
+        ['T', 'singular', 1, 19120, 0.025998800000000002, 7.597],
+        ['R', 'singular', 1, 19030, 0.0244754, 6.292],
+        ['X', 'singular', 1, 2968, 0.014302800000000003, 3.9],
+        ['V', 'singular', 1, 37354, 0.05332340000000001, 13.424],
+        ['R', 'routing', 1, 29868, 0.0705346, 23.762],
+        ['X', 'routing', 1, 3839, 0.0242582, 9.066],
+        ['V', 'routing', 1, 41504, 0.09066160000000001, 25.348],
+        ['T', 'routing', 1, 29725, 0.06815399999999999, 19.191],
+        ['X', 'limits', 1, 3358, 0.0167532, 5.72],
+        ['V', 'limits', 1, 32633, 0.0553782, 16.68],
+        ['T', 'limits', 1, 19739, 0.0333358, 9.319],
+        ['R', 'limits', 1, 19723, 0.032318, 9.071],
+        ['R', 'singular', 2, 19094, 0.025471, 9.993],
+        ['X', 'singular', 2, 2908, 0.0089682, 3.453],
+        ['V', 'singular', 2, 37203, 0.0531456, 14.414000000000001],
+        ['T', 'singular', 2, 19157, 0.026941, 8.008],
+        ['X', 'routing', 2, 3882, 0.0250282, 9.716],
+        ['V', 'routing', 2, 41707, 0.0935966, 26.346000000000004],
+        ['T', 'routing', 2, 36622, 0.07447000000000001, 19.053],
+        ['R', 'routing', 2, 36356, 0.0696516, 17.513],
+        ['V', 'limits', 2, 38721, 0.0656976, 16.625],
+        ['T', 'limits', 2, 19781, 0.0337876, 12.039],
+        ['R', 'limits', 2, 19663, 0.031618400000000005, 8.029],
+        ['X', 'limits', 2, 3326, 0.0162032, 6.949],
+        ['X', 'singular', 3, 2911, 0.0089832, 3.579],
+        ['V', 'singular', 3, 37284, 0.0530682, 14.262],
+        ['T', 'singular', 3, 19096, 0.0255626, 10.284],
+        ['R', 'singular', 3, 19099, 0.025491800000000002, 7.409],
+        ['V', 'routing', 3, 49789, 0.0993462, 66.898],
+        ['T', 'routing', 3, 36766, 0.07657240000000001, 115.788],
+        ['R', 'routing', 3, 37027, 0.07629520000000001, 20.694],
+        ['X', 'routing', 3, 3870, 0.024803199999999997, 10.643],
+        ['T', 'limits', 3, 19665, 0.032185200000000004, 10.591],
+        ['R', 'limits', 3, 19685, 0.0321904, 8.2],
+        ['X', 'limits', 3, 3342, 0.0164632, 7.092],
+        ['V', 'limits', 3, 32767, 0.057181, 15.072],
+      ];
+      const labels = [
+        'T · Témoin',
+        'R · Implémenteur avec outils',
+        'X · Express',
+        'V · Cadrage puis travail',
+      ];
+      const median = (values) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
+      const num = (x, k = 0) =>
+        x.toLocaleString('fr-FR', { minimumFractionDigits: k, maximumFractionDigits: k });
+      const formatMetric = (v, k) => [num(v), num(v, 6) + ' $', num(v, 3) + ' s'][k];
+      let metric = 0;
+      function graph() {
+        const filter = byId('case').value;
+        const subset = trials.filter((t) => filter === 'all' || filter === t[1]);
+        const values = labels.map((label) =>
+          median(subset.filter((t) => t[0] === label[0]).map((t) => t[metric + 3])),
+        );
+        const bars = byId('bars');
+        bars.replaceChildren();
+        const block = (cls) => {
+          const el = document.createElement('div');
+          el.className = cls;
+          return el;
+        };
+        labels.forEach((name, i) => {
+          const row = block('bar-row ' + ['', 'ref', 'winner', ''][i]),
+            label = block('bar-label'),
+            rail = block('rail'),
+            fill = block('fill');
+          const amount = document.createElement('b');
+          label.textContent = name;
+          amount.textContent = formatMetric(values[i], metric);
+          label.append(amount);
+          fill.style.width = (100 * values[i]) / Math.max(...values) + '%';
+          rail.append(fill);
+          row.append(label, rail);
+          bars.append(row);
+        });
+        const gains = subset
+          .filter((t) => t[0] === 'X')
+          .map(
+            (t) =>
+              1 -
+              t[metric + 3] /
+                subset.find((r) => r[0] === 'R' && r[1] === t[1] && r[2] === t[2])[metric + 3],
+          );
+        const gain = median(gains);
+        byId('finding').textContent =
+          'Express face à R · ' +
+          num(100 * Math.abs(gain), 2) +
+          ' % ' +
+          (gain > 0 ? 'de moins' : 'de plus') +
+          ' sur ' +
+          gains.length +
+          ' paires';
+      }
+      for (const el of document.querySelectorAll('[data-metric]'))
+        el.onclick = () => {
+          choose(el, '[data-metric]');
+          metric = Number(el.dataset.metric);
+          graph();
+        };
+      byId('case').onchange = graph;
+      graph();
+      const sumCost = (arm) => trials.filter((t) => t[0] === arm).reduce((a, t) => a + t[4], 0);
+      function simulate() {
+        const share = Number(byId('share').value),
+          retry = Number(byId('retry').value);
+        byId('portion').value = share + ' %';
+        byId('fallback').value = retry + ' %';
+        const result = share * (1 - sumCost('X') / sumCost('R') - retry / 100);
+        byId('saving').textContent =
+          (result < 0 ? '+' : result > 0 ? '−' : '') + num(Math.abs(result), 2) + ' %';
+        for (const id of ['saving', 'direction']) byId(id).classList.toggle('extra', result < 0);
+        byId('direction').textContent =
+          result < 0
+            ? 'de dépense supplémentaire simulée'
+            : result > 0
+              ? 'de dépense totale économisée en simulation'
+              : 'de variation de la dépense totale';
+      }
+      byId('share').oninput = byId('retry').oninput = simulate;
+      simulate();
+    </script>
+  </body>
+</html>

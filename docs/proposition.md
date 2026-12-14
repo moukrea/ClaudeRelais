@@ -1,0 +1,96 @@
+# Claude Relais · proposition de refonte
+
+**Garder la conversation pour piloter, rendre le ticket peu coûteux pour exécuter.** Le premier choix dépend de ce qui doit rester après le tour. Un échange, une réponse ou trois retouches sur la même vue profitent du contexte en place. Une modification qu’on peut nommer, tester et livrer mérite un ticket, même si son implémentation tient en une ligne.
+
+[Ouvrir la proposition interactive en local](proposition.html) · [Consulter les chiffres](benchmarks/README.md) · [Essayer](guide.md) · [Déployer le magasin](cloudflare.md)
+
+## 1. Ce qui change par rapport à la proposition précédente
+
+La version précédente distinguait déjà le travail piloté du travail confié. Une petite correction pouvait rester dans la conversation avec une note de sujet. Le manque concernait les petites corrections **à suivre comme de vrais tickets**. Envoyer chacune à un lead, à un éclaireur puis à un implémenteur aurait ajouté des démarrages, des instructions et des relectures.
+
+La refonte sépare le coût du modèle de la traçabilité. La CLI valide les critères, enregistre le ticket, le réserve et prépare le worktree sans payer un tour de coordination. Le modèle sert seulement à la décision ou à l’écriture qui le justifie. Un seul numéro suit la correction, le recours aux outils, les tests, les questions, la revue et la livraison.
+
+| Situation                                  | Premier choix                                                      | Coût évité                                                          | Quand élargir                                                                |
+| ------------------------------------------ | ------------------------------------------------------------------ | ------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Question, incident, retouches en chaîne    | Conversation `claude-relais`, ou `--direct` sans les outils Relais | Démarrages et dossiers répétés                                      | Détacher une unité quand son contrat est clair                               |
+| Correction isolée et testable              | `quick`, ticket express                                            | Cadrage par un autre modèle, liste d’outils et lectures successives | Si le périmètre manque, si un remplacement est ambigu ou si la preuve échoue |
+| Travail autonome plus large                | `ticket`, puis `go`                                                | Relecture de la conversation complète                               | Question précise si un choix produit manque                                  |
+| Changements interdépendants, une livraison | `chantier` dans un dépôt                                           | Refaire le cadrage et demander plusieurs accords de livraison       | Revue des étapes sensibles et preuve d’ensemble                              |
+| Projets distincts                          | Tickets reliés par `--depends`                                     | Coordination permanente de plusieurs agents                         | Exiger la livraison des prérequis, conserver un contrôle par dépôt           |
+| Suivi ou tri                               | `status`, `inbox`, `triage`, `stats` et navigateur                 | Modèle réveillé uniquement pour lire un état                        | Ouvrir une session seulement s’il faut raisonner                             |
+
+Le chemin express à une requête accepte entre un et cinq fichiers suivis, explicitement désignés, avec un maximum de 7 200 caractères pour les fichiers et conventions applicables. Il exclut les dépendances, les reprises, les choix déjà ouverts, le risque élevé et les preuves visuelles ou rouge puis vert. Il vérifie l’unicité des remplacements, leur absence de recouvrement, le contenu d’origine et le commit avant d’écrire. L’implémenteur classique peut reprendre ce même ticket dans le même worktree. Un résultat vert reste soumis aux règles de livraison du projet.
+
+## 2. La taille d’un ticket ne se décide pas au compteur
+
+L’ancien calcul proposait un optimum théorique vers 40 requêtes, puis vers 50 à 70 en ajoutant les frais de passage de relais. Une approximation éclaire la règle. Pour un travail de `N` requêtes réparti en lots de `n`, avec un coût fixe `F` par lot et une croissance marginale `g` du coût de contexte, on obtient une composante `N × (F / n + g × (n − 1) / 2)`. Son minimum est voisin de `√(2F / g)`. Une remise en cache après une pause, une revue ou un test rouge changent ces constantes.
+
+Ce modèle compare des découpages d’un travail qu’on sait déjà découper. Il ne justifie ni de grossir un petit ticket ni de tronçonner une demande cohérente au soixantième appel. Une requête peut suffire si le lanceur porte le coût fixe. Une fonctionnalité de 150 requêtes peut rester d’un seul tenant si ses morceaux ne se vérifient pas séparément.
+
+**Règle de découpage** — Extraire une partie si elle possède son résultat, sa preuve, son point de livraison et une interface stable avec la suite. Employer un chantier si plusieurs preuves locales sont utiles et qu’une seule livraison est requise. Conserver le contexte courant en cas de retouches itératives répétées. Ne pas prépayer un éclaireur uniquement pour estimer une taille.
+
+## 3. Ce que montrent les premiers résultats
+
+Sur trois tâches synthétiques, chaque parcours a réussi ses neuf essais. Face à R, la correction express X réduit les tokens de 84,76 % et le coût de 64,07 % en médiane appariée. Le cadrage systématique V augmente le coût de 77,63 %. La première variante X avec outils réduisait le coût de 21,55 % et augmentait le volume de 4,59 %. [Résultats, protocole, cas et limites](benchmarks/README.md).
+
+Pour un premier calcul à l’échelle d’une journée, prendre la fraction **des dépenses** correspondant aux changements express admissibles, avant optimisation. Si chaque retour aux outils ajoute le coût moyen d’une implémentation complète, le gain quotidien simulé est `part admissible × (59,86 % − taux de retour)`. Exemple avec 20 % des dépenses admissibles et 10 % de retours, environ 10 % du total. Les autres travaux sont supposés inchangés. Cette estimation peut devenir négative. Une reprise complète peut coûter davantage que l’implémentation initiale.
+
+Cette hypothèse doit céder devant les résultats locaux. Mesurer les coûts du cadrage et des essais échoués, la longueur de contexte, les reprises, la qualité à l’aveugle et le temps de validation humaine. Le tableau de bord additionne des consommations observées. Aucune économie fictive n’est créditée à un ticket. L’équivalent API n’indique pas exactement l’évolution d’un quota d’abonnement.
+
+## 4. Architecture et responsabilités
+
+```text
+Personne ── CLI / conversation ── lanceur local ── Git, recette, contrôles
+                  │                      │
+                  │               sessions Claude bornées
+                  │                 modèle, fichiers, MCP
+                  └────────────── client authentifié
+                                         │
+                              même service et règles
+                              ├─ SQLite sur le poste
+                              └─ Worker Cloudflare + D1
+                                         │
+                                  lecture navigateur
+```
+
+- **Poste** — La configuration du modèle, la recette, les commandes, les dossiers d’exécution, les journaux, les worktrees et les notes de sujet restent locaux. Un processus gère l’exécution demandée. Aucun modèle ne surveille le temps. Une commande d’arrière-plan peut continuer après la fermeture du terminal.
+- **Conversation** — Un sujet nommé garde une note courte. Le journal conserve les empreintes des messages par défaut. `--journal` conserve aussi le texte sur ce poste. Les outils MCP limitent la vue aux projets liés. Un éclaireur en lecture seule peut faire une recherche ciblée. Les critères et les retours priment sur un transcript complet.
+- **Magasin** — Le même service valide les champs et transitions avec SQLite ou D1. Un événement est inscrit avec chaque révision. La prise appartient à un compte et à un poste. La version, les dépendances et un index unique empêchent la double prise. Une attente libère l’exécution du projet tout en conservant la prise. Une perte de signal n’attribue jamais le travail à un autre.
+- **Implémenteur** — Il reçoit la demande, les critères, les extraits utiles, les décisions et les preuves disponibles. Il peut demander une clarification. Les outils éditent les fichiers du worktree. Les commandes de test sont fournies par la recette locale. Le modèle ne choisit pas sa commande de publication.
+- **Relecteur** — Une session distincte intervient au risque haut, sur le diff et les critères. Un premier refus permet une correction, le suivant renvoie la décision à la personne. Le lanceur redétermine le risque à partir des fichiers réellement modifiés. Retirer des lignes de tests existants engage la revue.
+- **Navigation** — Un compte ne voit que ses projets. Un espace est un filtre de regroupement, les droits sont portés par le projet. Même un responsable en session web consulte seulement. L’administration reste au terminal. Un lien partagé vers un ticket ne transporte aucun droit.
+
+## 5. Contrat de qualité et limites de confiance
+
+1. Un ticket contient un projet, une origine, un résultat observable et un type de preuve. Un périmètre absent entraîne le risque haut. Un plan sensible demande accord avant implémentation. Une découverte tardive de risque impose une revue et un accord de livraison.
+2. Chaque ticket travaille sur une branche séparée. Les fichiers non commités du checkout principal restent en place. Le lanceur enregistre l’état vérifié avant de lancer les commandes et s’assure que le travail est resté propre. Un test rouge est gelé au commit correspondant. Un test qui passe déjà ne démontre pas le défaut.
+3. La recette doit donner une non-régression, des chemins sensibles et un accord explicite d’intégration automatique pour livrer sans intervention au risque bas. Le visuel, une hypothèse, un risque élevé, une recette incomplète ou une publication de forge exigent une validation. Une étape intermédiaire de chantier reste sur sa branche privée. La validation finale rassemble les hypothèses.
+4. L’accord porte sur un SHA complet. Le lanceur vérifie le commit, la recette, la destination et la base avant livraison. La branche locale d’intégration avance par comparaison atomique de sa valeur précédente. Une base avancée impose de refaire la preuve. Une fusion sur forge doit correspondre à la demande, à la base et au commit lus.
+5. Les contrôles sont utiles si les tests couvrent les critères. Un refus de test peut avoir une cause étrangère au défaut. Relire le diff et les journaux pour les cas sensibles. Le service distant conserve des preuves déclarées par le poste. Une équipe qui ne fait pas confiance à ses postes doit imposer une CI protégée et une revue externe avant fusion.
+6. L’accord de poste dédié vaut pour les sessions créées par Relais. Le contournement des permissions est puissant. Les hooks et les listes d’outils réduisent l’exposition. Bubblewrap isole les commandes de preuve, pas l’ensemble de la conversation. Rester en mode standard sur un poste non dédié. Ne jamais confier de dépôt inconnu ou d’accès de production à un agent sans permissions.
+
+## 6. Décisions recommandées
+
+| Question                          | Choix livré ou recommandé                                                                                                                                           | Quand revoir                                                                                                                  |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Réglages des sessions             | Effort high, fenêtre de 300 000 pour la conversation et 250 000 pour l’implémenteur, sorties Bash à 8 000 et 20 000 caractères                                      | Si les compactages coûtent plus que les relectures évitées                                                                    |
+| Cache                             | Une heure pour la conversation. Cinq minutes pour les corrections ponctuelles et les sous-agents courts. Ajustement par profil                                      | Mesurer `usage` sur 30 jours. Sous 2 % de longues pauses, tester 5 min. Au-dessus de 3 %, tester 1 h                          |
+| Vérifier avant une généralisation | Banc synthétique contrôlé puis pilote réel sur projet volontaire                                                                                                    | Obtenir un budget séparé et vérifier la confidentialité des données réelles                                                   |
+| Continuer la voie confiée         | Oui, comme capacité activée à la demande                                                                                                                            | N’automatiser la décision qu’après un gain stable sur les travaux longs                                                       |
+| Seuil d’adoption                  | Au moins 15 % d’économie, deux fois le bruit, volume de tokens inférieur et aucune régression de preuve                                                             | Entre 5 et 15 %, arbitrer selon le temps humain. Rejeter une dégradation du direct de plus de 5 % ou du délai de plus de 25 % |
+| Attente                           | Un programme peut attendre une commande et signaler son activité. Les questions, quotas et demandes de fusion arrêtent les appels                                   | Ajouter un suivi externe sur événement si les reprises manuelles pèsent réellement                                            |
+| Fin de session                    | Aucun compactage systématique. Reprise probable à chaud ou sous 100 000 tokens. Au-delà, note et dossier frais pour le worker, choix explicite pour la conversation | Si la perte de contexte dégrade les preuves                                                                                   |
+| Revue                             | Au risque élevé et après élargissement du périmètre                                                                                                                 | Contrôler manuellement un échantillon de livraisons à risque faible                                                           |
+| Livraison                         | Branche d’intégration locale par défaut. PR ou MR explicite sur un dépôt partagé avec CI. Fusion humaine                                                            | Ne considérer une fusion automatique qu’avec droits, tests et politique de déploiement propres au dépôt                       |
+| Isolation                         | Commandes de recette sous Bubblewrap. Les projets d’exploitation sensibles restent pilotés                                                                          | Bac à sable renforcé avant toute délégation sur données de production                                                         |
+| Dépôts et diffusion               | Dépôt privé et magasin local à l’installation                                                                                                                       | Choisir le compte Cloudflare, la résidence des données, les responsables et la rétention avant ouverture                      |
+| Code Mode                         | Éteint, expérimentation isolée seulement                                                                                                                            | Rejouer le même banc avec et sans le mode                                                                                     |
+| Intégrations                      | Champ de référence externe, historique et API versionnable                                                                                                          | Jira et Linear viendront avec un identifiant externe stable, une gestion des conflits et une synchronisation idempotente      |
+
+## 7. Périmètre du pilote
+
+Le suivi partagé, la migration locale, le tableau de bord, les permissions et les chantiers d’un dépôt sont utilisables. Les recettes restent locales pour empêcher un projet distant de distribuer une commande shell. Relier explicitement un clone et y installer ses dépendances. Les branches locales ne sont pas répliquées par le magasin. Sur deux postes, préférer une forge pour les travaux dépendants.
+
+Les demandes de fusion empilées, la fusion automatique, les relances après renouvellement du quota, le suivi permanent des pipelines, les chantiers atomiques multi-dépôts et la synchronisation bidirectionnelle ne font pas partie du pilote. Un ticket attend aujourd’hui la livraison du prérequis. Les commandes `sync` et `queue` sont explicites. Une limite de budget est appliquée au lancement des modèles, le fournisseur peut encore annoncer un dépassement au dernier tour.
+
+Sur une semaine volontaire, consigner le périmètre et les preuves avant travail. Comparer les retouches, les tâches confiées et les reprises avec des références séparées. Exiger zéro travail perdu, une qualité au moins égale et une file d’intervention soutenable. Détecter un écart sur les tests cachés ou une perte de contexte coûteuse suffit à suspendre le parcours concerné.

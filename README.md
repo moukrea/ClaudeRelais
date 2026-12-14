@@ -1,10 +1,14 @@
 # Claude Relais
 
-Claude Relais lance Claude Code, garde les tickets à l’extérieur des dépôts et vérifie le commit livré. Le tableau de bord se consulte dans le navigateur. Les écritures passent par le terminal ou les outils du lead.
+Lance Claude Code avec des réglages de contexte mesurables. Transforme une demande isolée en ticket vérifiable et garde le suivi hors du dépôt. Le tableau de bord se consulte dans le navigateur, sur le poste ou en équipe avec Cloudflare.
 
-## Essayer en local
+[Guide pas à pas](docs/guide.md) · [Déploiement et accès](docs/cloudflare.md) · [Proposition de refonte](docs/proposition.md) · [Résultats et protocole](docs/benchmarks/README.md)
 
-Linux, Git, Node.js 22.13 ou ultérieur, npm et Claude Code. Pour les preuves isolées, installer aussi Bubblewrap (`bwrap`). Le compte Claude est nécessaire uniquement pour les appels à un modèle.
+![Tableau des tickets dans le magasin de démonstration](docs/screenshots/board.png)
+
+## Essayer en cinq minutes
+
+Prérequis de référence sous Linux, Git, Node.js 22.19 ou ultérieur, npm et Bubblewrap (`bwrap`) avec les espaces de noms utilisateur autorisés. Claude Code est nécessaire pour les appels à un modèle. `gh` sert ici à cloner le dépôt privé.
 
 ```bash
 mkdir -p ~/Code/Personnal
@@ -13,55 +17,91 @@ gh repo clone moukrea/claude-relais
 cd claude-relais
 ./install.sh
 claude-relais doctor
+claude-relais lab
 claude-relais demo --open
 ```
 
-Le lien pointe sur `~/.local/bin/claude-relais`. La démo utilise un magasin temporaire, quatre projets et sept tickets fictifs. Elle ne dépense aucun token. Fermer avec Ctrl+C.
+Le lien d’installation est `~/.local/bin/claude-relais`. Si le répertoire est absent du PATH, l’ajouter au profil du shell. `lab` valide un cycle rouge puis vert dans un dépôt jetable. `demo` affiche sept tickets fictifs sur quatre projets. Les deux fonctionnent sans quota Claude. Fermer la démo avec Ctrl+C.
 
-Lors de l’installation, confirmer le mode sans permissions uniquement sur un poste dédié. Après accord, **chaque session Relais** reçoit `--dangerously-skip-permissions`, y compris les reprises et la revue. Les sessions `claude` ordinaires restent inchangées. Sans accord, le lead garde ses permissions normales et les travailleurs utilisent les outils restreints de Claude Code. `claude-relais setup --standard` désactive le contournement. `claude-relais setup --dedicated` permet de le confirmer plus tard.
+**Permissions.** Le premier lancement de l’installateur propose un accord local. Réserver le mode sans permissions aux machines dédiées. Après confirmation, chaque session Relais reçoit `--dangerously-skip-permissions`, y compris les reprises, l’implémentation et la revue. Les sessions `claude` ordinaires gardent leurs réglages. `claude-relais setup --standard` désactive ce mode. `claude-relais setup --dedicated` permet de le confirmer plus tard. Les contrôles de preuve et l’isolation de Bubblewrap ne protègent pas toute la session interactive.
 
 ## Quel parcours choisir ?
 
-| Travail                                         | Entrée                                                              | Comportement                                                                                                 |
-| ----------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Discussion, diagnostic ou retouches successives | `claude-relais --name interface`                                    | Même conversation, sorties plafonnées, pas de ticket imposé.                                                 |
-| Correction précise, livrable seule              | `claude-relais quick "…" --scope src/fichier.js`                    | Ticket et prise, puis implémenteur direct. Les mêmes vérifications restent obligatoires.                     |
-| Travail autonome plus long                      | `claude-relais ticket "…" --criteria "…" --scope src --proof tests` | Spécification, dossier local, test rouge, implémentation, revue selon le risque. `go ID` démarre le travail. |
-| Suivi sans modèle                               | `claude-relais status`, `inbox`, `dashboard --open`                 | Consultation du magasin courant.                                                                             |
+| Travail                             | Entrée                                                              | Comportement                                                                                       |
+| ----------------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Discussion, diagnostic ou retouches | `claude-relais --name interface`                                    | Même conversation, sorties plafonnées, outils de tickets disponibles                               |
+| Conversation sans outils Relais     | `claude-relais --direct --name diagnostic`                          | Réglages économiques du profil, sans plugin ni MCP Relais                                          |
+| Correction précise, livrable seule  | `claude-relais quick "…" --scope src/fichier.js`                    | Un ticket, tentative en une requête si possible, retour à l’implémenteur avec outils si nécessaire |
+| Travail autonome plus long          | `claude-relais ticket "…" --criteria "…" --scope src --proof tests` | Dossier court, test rouge, implémentation, revue selon le risque. `go ID` démarre le travail       |
+| Changements liés                    | `claude-relais chantier ./chantier.json`                            | Étapes ordonnées, preuve d’ensemble et livraison unique                                            |
+| Consultation sans modèle            | `claude-relais status`, `inbox`, `stats`, `dashboard --open`        | Tickets et consommation du profil courant                                                          |
 
-## Lier un dépôt
+La CLI interactive peut agir sur le checkout courant. Les tickets sont implémentés dans des worktrees séparés. `--full` conserve les intégrations Claude du poste, `-c --name interface` reprend un sujet. Sans `--delegate`, les outils de conversation préparent des tickets sans lancer d’implémenteur en arrière-plan.
 
-Depuis un dépôt Git de confiance avec au moins un commit, remplacer les commandes de preuve par celles du projet. Elles tournent dans un worktree neuf. Le bac à sable Linux coupe le réseau et ne dispose pas des dépendances installées dans le checkout principal.
+## Premier projet
+
+Depuis un dépôt Git de confiance, adapter les chemins et les commandes de test à un **checkout neuf**. Le bac à sable de preuve n’a ni réseau ni dépendances ignorées du checkout principal.
 
 ```bash
-claude-relais init --project vitrine --space Studio --check 'node --test' --regression 'node --test' --sensitive 'src/auth,infra'
-claude-relais quick "Gérer la liste vide" --criteria "Retourner [] si la collection est vide" --scope src/liste.js
-claude-relais inbox
+claude-relais init --project vitrine --space Studio \
+  --check 'node --test' --regression 'node --test' \
+  --sensitive 'src/auth,infra' --budget 2
+
+claude-relais quick "Gérer la liste vide" \
+  --criteria "Retourner [] si la collection est vide" \
+  --scope src/liste.js --budget 0.50 --dry-run
 ```
 
-Le ticket s’arrête sur une validation humaine par défaut. Lire le diff avec `claude-relais diff ID`, approuver le SHA affiché avec `claude-relais approve ID --commit SHA` puis lancer `claude-relais land ID`. L’intégration est locale sur `relais/vitrine/integration`. La branche de base et son checkout restent intacts.
+Vérifier la simulation. Retirer `--dry-run` pour exécuter. `--no-run` conserve le brouillon pour plus tard. Le budget est exprimé en équivalent API. Il est appliqué au lancement et peut être dépassé par la dernière réponse du fournisseur.
 
-Pour un espace de plusieurs dépôts, lancer `claude-relais init --discover` dans leur dossier parent. Examiner la liste, puis relancer avec `--apply --space Studio`. Configurer les preuves dépôt par dépôt. Ouvrir ensuite `claude-relais` depuis le parent. Pour conserver tous les plugins et MCP du poste, utiliser `--full`. Pour reprendre un sujet, utiliser `claude-relais -c --name interface`.
-
-## Partager
-
-Un magasin local correspond à un seul poste. Pour deux machines ou une équipe, déployer un Worker et D1, puis enrôler chaque poste avec un code distinct. Les rôles se donnent projet par projet. Le code source et les transcripts restent sur le poste. Le magasin partagé reçoit notamment les titres, critères, notes, chemins, preuves et mesures. Vérifier ces champs avant d’y placer des données confidentielles.
+Par défaut la livraison attend une validation humaine. Remplacer `ID` par le numéro de ticket affiché et `SHA` par le commit vérifié.
 
 ```bash
+claude-relais inbox
+claude-relais show ID
+claude-relais diff ID
+claude-relais approve ID --commit SHA
+claude-relais land ID
+git diff main...relais/vitrine/integration
+```
+
+Les commandes ci-dessus visent la livraison. Pour un plan sensible, utiliser `approve ID --start` après lecture du plan. La branche de base et son checkout restent intacts. Pour plusieurs dépôts, exécuter `init --discover` dans leur dossier parent et examiner la liste avant `init --discover --apply --space Studio`. [Voir les recettes, questions, risques, reprises et forges](docs/guide.md).
+
+## Partager avec un autre poste
+
+Un profil local s’appuie sur SQLite et appartient à un seul poste. Pour un même tableau sur deux machines ou pour plusieurs membres, déployer un Worker et D1 puis enrôler chaque poste avec un code distinct. Les rôles lecture, membre et responsable sont attribués par projet. Le tableau de bord reste en lecture seule. La copie de tickets locaux est facultative et explicite. Le magasin ne transporte ni branches Git ni recettes.
+
+```bash
+npm run test:cloud
 npm run deploy -- --dry-run
 ```
 
-## Développement
+Ces commandes vérifient l’émulateur et le paquet sans publier. [Suivre le guide Cloudflare pour le déploiement réel](docs/cloudflare.md).
+
+## Mesurer les gains
+
+Sur [trois petits travaux synthétiques](docs/benchmarks/README.md) répétés trois fois chacun, le parcours express a réduit de **84,76 % les tokens** et **64,07 % le coût équivalent API** en médiane appariée face à l’implémenteur avec outils. Les 36 exécutions comparées ont passé les tests visibles et cachés. Sur ces mêmes travaux, imposer une session de cadrage supplémentaire a coûté 77,63 % de plus. Ces observations ne garantissent pas la même économie sur des travaux longs ou interactifs.
+
+```bash
+claude-relais report docs/benchmarks/bench-v3.json
+claude-relais usage --days 7
+claude-relais stats --days 30
+```
+
+Le rapport relit le banc sans consommer de quota. `usage` analyse les compteurs des transcripts locaux. `stats` regroupe les exécutions des tickets. Le tableau distingue le volume, les caches et l’équivalent API. Il ne prédit pas le renouvellement du quota.
+
+![Répartition des consommations des tickets fictifs par projet et parcours](docs/screenshots/usage.png)
+
+## Développement et mise à jour
 
 ```bash
 npm ci
-npm test
-npm run test:cloud
+# Si aucun Chrome compatible n’est installé
 npx playwright install chromium
-npm run test:ui
+npm run check
 node scripts/probe-claude.mjs
 ```
 
-Le test Cloudflare utilise une base D1 locale jetable. Le test du binaire Claude utilise un fournisseur simulé sur la boucle locale. Ces commandes ne dépensent pas de quota. Le banc payant exige `bench --real --budget USD`.
+`npm run check` exécute les tests Node, Wrangler local avec D1, la compilation du Worker et les tests Playwright. La dernière commande vérifie le binaire Claude réel sur un fournisseur local simulé et sans clé réelle. Ces vérifications n’envoient aucun prompt au service Claude. Le [banc payant](docs/benchmarks/README.md) exige explicitement `--real --budget USD`.
 
-Pour mettre à jour le programme, utiliser `git pull --ff-only` puis `npm ci` depuis son dépôt. `./install.sh --uninstall` enlève seulement le lien vers la commande.
+Pour mettre à jour, terminer les exécutions en cours, puis `git pull --ff-only` et `npm ci` depuis le dépôt. `./install.sh --uninstall` enlève seulement le lien vers la commande. Les profils, worktrees et bases restent disponibles. Les polices embarquées sont accompagnées de leurs [licences](docs/licenses).

@@ -5,7 +5,7 @@
   "description": "Un lanceur Claude Code avec tickets, preuves et tableau de bord partagé.",
   "type": "module",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.19.0"
   },
   "bin": {
     "claude-relais": "bin/claude-relais.mjs"

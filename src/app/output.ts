@@ -21,6 +21,7 @@ export const line = (t: Ticket) =>
           : stateLabels[t.state],
     t.bundle ? 'Chantier ' + t.bundle + ' (' + t.step + '/' + t.steps + ')' : '',
     t.title,
+    t.stale ? 'Poste sans signal depuis plus de 2 min' : '',
     t.claim ? t.claim.account + ' sur ' + t.claim.label : '',
   ]
     .filter(Boolean)
@@ -45,7 +46,7 @@ export function print(o: Options, data: unknown) {
     else console.table(data);
     return;
   }
-  if ('tickets' in data) {
+  if ('tickets' in data && Array.isArray(data.tickets)) {
     const list = data as List;
     if (!list.total) console.log('Aucun ticket.');
     const groups = Map.groupBy(list.tickets, (t) => t.topic);
@@ -68,7 +69,7 @@ export function print(o: Options, data: unknown) {
       );
     return;
   }
-  if ('ticket' in data || 'criteria' in data) {
+  if (('ticket' in data && typeof data.ticket === 'object') || 'criteria' in data) {
     const t = ('ticket' in data ? data.ticket : data) as Ticket;
     console.log(clean(line(t)));
     if (t.point) {
@@ -104,7 +105,14 @@ export function print(o: Options, data: unknown) {
               .slice(0, 20)
               .map(
                 (e) =>
-                  '#' + e.rev + ' ' + e.actor + ' / ' + e.device + ' · ' + e.action + ' · ' + e.detail,
+                  '#' +
+                  e.rev +
+                  ' ' +
+                  e.actor +
+                  ' / ' +
+                  e.device +
+                  ' · ' +
+                  (e.action === 'migrate' ? 'Historique importé' : e.action + ' · ' + e.detail),
               ),
           ]
             .filter(Boolean)
@@ -125,6 +133,11 @@ export function print(o: Options, data: unknown) {
       console.log('Valider avec claude-relais approve ' + t.id);
     if (t.state === 'open') console.log('Lancer avec claude-relais go ' + t.id);
     if (t.state === 'landing') console.log('Livrer avec claude-relais land ' + t.id);
+    if (t.state === 'review') console.log('Relecture indépendante avec claude-relais review ' + t.id);
+    if (t.state === 'paused' && t.point?.kind === 'machine' && t.evidence)
+      console.log('Rejouer les preuves avec claude-relais recheck ' + t.id);
+    if (t.state === 'approval' && t.point?.kind === 'forge')
+      console.log('Vérifier la fusion avec claude-relais sync ' + t.id);
     return;
   }
   for (const [key, value] of Object.entries(data))

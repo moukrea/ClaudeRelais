@@ -2,13 +2,15 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ensure, slug, str, ticketId, obj } from '../core/foundation.js';
-import { type Ticket, type List } from '../core/types.js';
+import { type Ticket, type List, type TicketBody } from '../core/types.js';
+import { specification } from '../core/lifecycle.js';
+import { likelyPatch } from '../local/express.js';
 import { type Client, type Params } from '../local/client.js';
 import { recipe, root } from '../local/config.js';
 import { Runner, recover, localDiff } from '../local/runner.js';
 import { running, interrupt } from '../local/jobs.js';
 import { check, recordRed } from '../local/gates.js';
-import { checkedWork, dirty, snapshot } from '../local/git.js';
+import { checkedWork, dirty, snapshot, currentBase, sensitive } from '../local/git.js';
 import { detached } from '../local/lead.js';
 import { runModel, resumeHere } from '../local/model.js';
 import { transcript } from '../local/usage.js';
@@ -35,14 +37,48 @@ export function common(o: Options) {
   if (o.has('scope')) data.scope = o.many('scope');
   return data;
 }
+function preview(t: TicketBody, project: string, o: Options) {
+  const r = recipe(project),
+    base = currentBase(project, r);
+  const high =
+    t.risk === 'high' ||
+    sensitive(
+      r,
+      t.scope.map((s) => s.split(':')[0]!),
+    );
+  const patch = likelyPatch(t, r, base.repo, base.start);
+  const proof =
+    !!(r.check || r.regression) &&
+    (t.proof !== 'tests' || !!r.check) &&
+    (t.proof !== 'regression' || !!r.regression);
+  return {
+    simulation: true,
+    project,
+    mode: o.has('manual')
+      ? 'manuel'
+      : high && !t.planOK
+        ? 'plan à valider'
+        : patch
+          ? 'express en une requête si possible'
+          : 'implémenteur avec outils',
+    proof: t.proof,
+    configured: proof,
+    risk: high ? 'high' : 'low',
+    base: base.start,
+    delivery: r.delivery,
+    budgetRemaining: Math.max(0, Math.min(r.budget, o.num('budget', r.budget)) - t.usage.usd),
+    model: r.model,
+  };
+}
 async function start(c: Client, t: Ticket, o: Options) {
+  if (o.has('dry-run')) return preview(t, t.project, o);
   if (o.has('background')) {
     ensure(
-      !o.has('manual') && !o.has('budget') && !o.has('retry'),
+      !o.has('manual') && !o.has('retry'),
       400,
-      'En arrière-plan, le budget de la recette s’applique. Utiliser uniquement --background.',
+      'Le mode manuel et la remise à zéro des essais s’utilisent au premier plan.',
     );
-    return detached(t);
+    return detached(t, process.cwd(), o.has('budget') ? o.num('budget', 0, 0.01, 1000) : undefined);
   }
   const runner = new Runner(c, t, {
     manual: o.has('manual'),
@@ -75,6 +111,7 @@ export async function create(c: Client, o: Options, quick: boolean) {
     route: quick ? 'express' : 'delegated',
     ...common(o),
   };
+  if (o.has('dry-run')) return preview(specification(body, (await c.me()).actor), body.project, o);
   const t = await c.create(body);
   return (quick || o.has('start')) && !o.has('no-run') ? start(c, t, o) : t;
 }
@@ -156,6 +193,11 @@ export async function triage(c: Client, o: Options) {
   const index = new Map<string, Ticket[]>();
   const byId = new Map(all.map((t) => [t.id, t]));
   for (const t of all) {
+    if (t.stale)
+      output.push({
+        id: t.id,
+        reason: 'Poste sans signal. Vérifier la prise avant toute réattribution.',
+      });
     const w = words(t.title);
     const neighbours = new Set<Ticket>();
     const keys = [...w, ...(t.external ? ['@' + t.external] : [])];
@@ -233,6 +275,38 @@ async function consult(t: Ticket, o: Options) {
     usage: res.usage,
   };
 }
+export async function queue(c: Client, o: Options) {
+  ensure(
+    o.has('budget') && !o.has('manual') && !o.has('background'),
+    400,
+    'Utiliser queue --budget USD au premier plan.',
+  );
+  const project = identify(o),
+    budget = o.num('budget', 0, 0.01, 1000),
+    limit = o.num('limit', 3, 1, 20);
+  ensure(Number.isInteger(limit), 400, 'Nombre de tickets entier requis');
+  const account = (await c.me()).actor.account;
+  const completed: Ticket[] = [];
+  let spent = 0;
+  while (completed.length < limit && budget - spent >= 0.01) {
+    const page = await c.list({ project, ready: 1, assignee: account, order: 'priority', limit: 1 });
+    const current = page.tickets[0];
+    if (!current) break;
+    if (!o.has('json')) console.error(current.id + ' · ' + current.title);
+    const run = new Runner(c, current, { budget: current.usage.usd + budget - spent });
+    const done = await run.run();
+    completed.push(done);
+    spent += Math.max(0, done.usage.usd - current.usage.usd);
+    ensure(
+      done.usage.usd > current.usage.usd || done.state !== 'delivered',
+      409,
+      'Dépense inconnue. Arrêt de la file.',
+    );
+    if (done.state !== 'delivered') break;
+  }
+  if (!o.has('json')) console.error('File arrêtée · ' + spent.toFixed(4) + ' $ équivalent API');
+  return { tickets: completed, total: completed.length, offset: 0, spent };
+}
 export async function onTicket(c: Client, cmd: string, o: Options) {
   if (cmd === 'go' && !o.args[0]) {
     const account = (await c.me()).actor.account;
@@ -252,7 +326,10 @@ export async function onTicket(c: Client, cmd: string, o: Options) {
   const d = await c.get(id),
     t = d.ticket;
   const change = (action: string, data: Params = {}) => c.change(t, action, data);
-  const runner = new Runner(c, t);
+  const runner = new Runner(c, t, {
+    manual: cmd === 'finish',
+    budget: o.has('budget') ? o.num('budget', 0, 0.01, 1000) : undefined,
+  });
   const text = () => str(o.args.slice(1).join(' '), 1500);
   const mine = () =>
     ensure(c.profile.device === t.claim?.device, 403, 'Un autre poste détient la prise');
@@ -278,6 +355,9 @@ export async function onTicket(c: Client, cmd: string, o: Options) {
     }
     case 'recover':
       return recover(c, t);
+    case 'recheck':
+      mine();
+      return runner.recheck();
     case 'release':
     case 'reopen':
     case 'launch':
@@ -301,10 +381,17 @@ export async function onTicket(c: Client, cmd: string, o: Options) {
     case 'review':
     case 'land':
       mine();
+      ensure(
+        cmd === 'review' ? t.state === 'review' : t.state === 'landing',
+        409,
+        cmd === 'review'
+          ? 'Aucune relecture demandée.'
+          : 'Attendre la validation. La revue nécessite la commande review.',
+      );
       return runner.deliver();
     case 'sync':
       mine();
-      return runner.sync();
+      return runner.sync(o.has('retry'), o.get('reason'));
     case 'correct':
       return change('correct', { text: text() });
     case 'answer': {

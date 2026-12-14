@@ -4,12 +4,15 @@ import { type Ticket } from '../core/types.js';
 import { type Recipe } from './config.js';
 import { git, type Work } from './git.js';
 function command(w: Work, name: string, args: string[]) {
+  const env = { ...process.env, GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0' } as NodeJS.ProcessEnv;
+  delete env.GH_REPO;
+  delete env.GITLAB_REPO;
   return execFileSync(name, args, {
     cwd: w.repo,
     encoding: 'utf8',
     timeout: 45000,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0' },
+    env,
   }).trim();
 }
 const sha = (t: Ticket) => t.evidence!.sha;
@@ -18,16 +21,25 @@ export function publish(w: Work, t: Ticket, r: Recipe) {
   const github = r.delivery === 'github';
   ensure(github || r.delivery === 'gitlab', 409, 'Forge non configurée');
   const cli = github ? 'gh' : 'glab';
+  const draft = t.risk === 'high' ? ['--draft'] : [];
   command(w, cli, ['--version']);
   const body =
     t.id + '\n\n' + t.evidence!.summary + '\n\nCommit ' + sha(t) + '\n' + t.evidence!.gates.join(' · ');
   git(w.repo, ['push', 'origin', sha(t) + ':refs/heads/' + w.branch]);
   const existing = forgeInfo(w, r);
-  if (existing?.url && existing.sha === sha(t) && !existing.closed) return existing.url;
+  if (existing && !existing.closed && !existing.merged) {
+    ensure(
+      existing.sha === sha(t) && existing.base === base,
+      409,
+      'La demande existante ne correspond pas au commit ou à la base prévue.',
+    );
+    return existing.url;
+  }
   const result = github
     ? command(w, cli, [
         'pr',
         'create',
+        ...draft,
         '--base',
         base,
         '--head',
@@ -40,6 +52,7 @@ export function publish(w: Work, t: Ticket, r: Recipe) {
     : command(w, cli, [
         'mr',
         'create',
+        ...draft,
         '--source-branch',
         w.branch,
         '--target-branch',

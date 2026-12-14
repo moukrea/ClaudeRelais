@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { ensure, slug, ticketId } from '../core/foundation.js';
@@ -6,6 +7,18 @@ import { highRiskPath, inScope, intermediate, finale, type Ticket } from '../cor
 import { dir, projectPath, read, root, write, type Recipe } from './config.js';
 
 export function git(cwd: string, args: string[], allow = false, max = 8 * 1024 * 1024) {
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } as NodeJS.ProcessEnv;
+  for (const name of [
+    'GIT_DIR',
+    'GIT_WORK_TREE',
+    'GIT_INDEX_FILE',
+    'GIT_COMMON_DIR',
+    'GIT_OBJECT_DIRECTORY',
+    'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+    'GIT_NAMESPACE',
+    'GIT_QUARANTINE_PATH',
+  ])
+    delete env[name];
   const r = spawnSync(
     'git',
     [
@@ -24,7 +37,7 @@ export function git(cwd: string, args: string[], allow = false, max = 8 * 1024 *
       encoding: 'utf8',
       timeout: 60000,
       maxBuffer: max,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' },
+      env,
     },
   );
   if (r.error) throw r.error;
@@ -148,23 +161,50 @@ export function currentBase(project: string, r: Recipe, t?: Ticket) {
   const start = stageHead || initial;
   return { repo: directory, baseRef, main, target, targetSha, start, stageHead, initial };
 }
+function scopeSignature(t: Ticket, r: Recipe, directory: string) {
+  const destination =
+    r.delivery === 'integration'
+      ? null
+      : git(directory, ['remote', 'get-url', '--push', 'origin'], true);
+  ensure(destination !== '', 409, 'Dépôt distant origin absent');
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        t.title,
+        t.design,
+        t.depends,
+        t.criteria,
+        t.proof,
+        t.scope,
+        r.check,
+        r.regression,
+        r.sensitive,
+        r.tests,
+        r.prepare,
+        r.sandbox,
+        r.autoLand,
+        r.base,
+        r.delivery,
+        destination,
+      ]),
+    )
+    .digest('hex');
+}
+export function assertRecipe(w: Work, t: Ticket, r: Recipe) {
+  ensure(
+    w.spec === scopeSignature(t, r, w.repo),
+    409,
+    'Recette, destination ou critères modifiés. Reprendre et vérifier le ticket.',
+  );
+  const live = currentBase(t.project, r, t);
+  ensure(live.target === w.target && live.baseRef === w.baseRef, 409, 'Cible de livraison modifiée');
+}
 export function prepareTree(t: Ticket, r: Recipe) {
   const s = currentBase(t.project, r, t);
   if (t.bundle)
     ensure(t.step === 1 ? !s.stageHead : s.stageHead, 409, 'Branche de chantier incohérente');
   let w = readWork(t.id);
-  const spec = JSON.stringify([
-    t.criteria,
-    t.proof,
-    t.scope,
-    r.check,
-    r.regression,
-    r.sensitive,
-    r.tests,
-    r.prepare,
-    r.sandbox,
-    r.autoLand,
-  ]);
+  const spec = scopeSignature(t, r, s.repo);
   if (w) {
     verifyLocation(w);
     ensure(
@@ -180,7 +220,10 @@ export function prepareTree(t: Ticket, r: Recipe) {
       delete w.red;
       delete w.last;
       delete w.prepared;
+      delete w.session;
+      delete w.lastRequest;
       w.spec = spec;
+      saveWork(w);
     }
   } else {
     const path = join(root(), 'trees', slug(t.project), ticketId(t.id)),

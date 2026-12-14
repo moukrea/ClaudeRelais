@@ -1,7 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { readFileSync, mkdtempSync, writeFileSync, rmSync, mkdirSync, existsSync } from 'node:fs';
+import {
+  symlinkSync,
+  readFileSync,
+  mkdtempSync,
+  writeFileSync,
+  rmSync,
+  mkdirSync,
+  existsSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -223,4 +231,140 @@ test('Une commande en double ne prend pas la main sur le travail manuel', (t) =>
   assert.notEqual(run('go', ticket.id).status, 0);
   assert.notEqual(run('land', ticket.id).status, 0);
   assert.equal(cli('show', ticket.id).ticket.state, 'working');
+});
+test('Le changement de base invalide la validation, recheck refait les preuves sans autre requête', (t) => {
+  const { git, cli, run, cwd } = fixture(t, 'normal', false);
+  const x = cli('quick', 'La réponse', '--scope', 'answer.cjs');
+  assert.equal(x.state, 'approval');
+  cli('approve', x.id, '--commit', x.evidence.sha);
+  writeFileSync(join(cwd, 'new.txt'), 'Un changement de la base\n');
+  git('add', 'new.txt');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-qm', 'Nouvelle exigence');
+  assert.match(run('land', x.id).stderr, /avancé/);
+  const again = cli('recheck', x.id);
+  assert.equal(again.state, 'approval');
+  assert.notEqual(again.evidence.sha, x.evidence.sha);
+  assert.equal(again.evidence.approval, undefined);
+  assert.equal(again.usage.requests, x.usage.requests);
+  assert.equal(cli('runs', x.id).length, 1);
+  assert.notEqual(run('approve', x.id, '--commit', x.evidence.sha).status, 0);
+  cli('approve', x.id, '--commit', again.evidence.sha);
+  assert.equal(cli('land', x.id).state, 'delivered');
+  assert.equal(git('show', 'relais/demo/integration:new.txt'), 'Un changement de la base');
+});
+test('La recette réellement vérifiée reste liée au commit et à sa destination', (t) => {
+  const { cli, run, git } = fixture(t, 'normal', false);
+  const x = cli('quick', 'Réponse', '--scope', 'answer.cjs');
+  cli('approve', x.id, '--commit', x.evidence.sha);
+  cli('init', '--project', 'demo', '--check', 'false');
+  assert.match(run('land', x.id).stderr, /Recette/);
+  assert.equal(git('branch', '--list', 'relais/demo/integration'), '');
+  assert.match(run('recheck', x.id).stderr, /Preuve rouge/);
+  assert.equal(cli('show', x.id).ticket.state, 'paused');
+});
+for (const delivery of ['github', 'gitlab'])
+  test(
+    delivery +
+      ' · publication après accord, échec de pipeline, nouveau contrôle et fusion sur le bon SHA',
+    (t) => {
+      const { cwd, cli, run, git, env } = fixture(t);
+      const remote = join(cwd, '..', 'origin.git'),
+        file = join(cwd, '..', 'request.json'),
+        binDir = join(cwd, '..', 'cli');
+      mkdirSync(binDir);
+      symlinkSync(
+        resolve('tests/fixtures/forge.mjs'),
+        join(binDir, delivery === 'github' ? 'gh' : 'glab'),
+      );
+      env.PATH = binDir + ':' + env.PATH;
+      env.RELAIS_FORGE_FILE = file;
+      git('init', '--bare', '-q', remote);
+      git('remote', 'add', 'origin', remote);
+      cli('init', '--project', 'demo', '--delivery', delivery);
+      const item = cli('quick', 'La réponse', '--scope', 'answer.cjs', '--risk', 'high');
+      const id = item.id;
+      assert.equal(item.state, 'waiting');
+      const ready = cli('approve', id, '--start');
+      assert.equal(ready.point.kind, 'delivery');
+      assert.equal(git('ls-remote', 'origin'), '');
+      assert.ok(!existsSync(file));
+      cli('approve', id, '--commit', ready.evidence.sha);
+      const live = cli('land', id);
+      assert.equal(live.point.kind, 'forge');
+      assert.equal(cli('sync', id).state, 'open');
+      const meta = JSON.parse(readFileSync(file, 'utf8'));
+      assert.ok(meta.draft);
+      assert.equal(meta.base, 'main');
+      assert.notEqual(run('sync', id, '--retry').status, 0);
+      writeFileSync(file, JSON.stringify({ ...meta, status: 'red' }));
+      const failed = cli('sync', id, '--retry', '--reason', 'Revoir la note');
+      assert.equal(failed.state, 'paused');
+      assert.equal(failed.evidence, undefined);
+      const manual = cli('go', id, '--manual');
+      writeFileSync(join(manual.worktree, 'answer.cjs'), 'module.exports = 42 // corrigé\n');
+      assert.equal(cli('finish', id, 'Corrigé').state, 'review');
+      const approval = cli('review', id);
+      assert.equal(approval.point.kind, 'delivery');
+      assert.notEqual(approval.evidence.sha, ready.evidence.sha);
+      cli('approve', id, '--commit', approval.evidence.sha);
+      cli('land', id);
+      assert.ok(git('ls-remote', 'origin').includes(approval.evidence.sha));
+      writeFileSync(file, JSON.stringify({ ...meta, status: 'merged', sha: ready.evidence.sha }));
+      assert.match(run('sync', id).stderr, /modifiée/);
+      writeFileSync(file, JSON.stringify({ ...meta, status: 'merged' }));
+      const done = cli('sync', id);
+      assert.equal(done.state, 'delivered');
+      assert.equal(done.delivery, meta.url);
+      assert.equal(git('status', '--porcelain'), '');
+    },
+  );
+test('Simulation sans appel, sans ticket et sans worktree · les conventions trop longues écartent la correction express', (t) => {
+  const { cwd, git, cli, run } = fixture(t);
+  const preview = () =>
+    cli('quick', 'La réponse', '--scope', 'answer.cjs', '--dry-run', '--budget', '0.5');
+  assert.match(preview().mode, /une requête/);
+  assert.equal(preview().budgetRemaining, 0.5);
+  assert.equal(cli('status', '--all').total, 0);
+  assert.equal(git('worktree', 'list', '--porcelain').match(/^worktree /gm).length, 1);
+  writeFileSync(join(cwd, 'AGENTS.md'), 'Conventions de ce projet\n'.repeat(360));
+  git('add', 'AGENTS.md');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-qm', 'Conventions');
+  assert.match(preview().mode, /outils/);
+  const open = cli('quick', 'La réponse', '--scope', 'answer.cjs', '--no-run');
+  assert.ok(cli('go', open.id, '--dry-run').simulation);
+  assert.equal(cli('show', open.id).ticket.state, 'open');
+  assert.match(run('go', open.id, '--no-run').stderr, /--no-run/);
+  assert.match(run('bench', '--real', '--budget', '1', '--dry-run').stderr, /Simulation/);
+  assert.equal(cli('go', open.id).state, 'delivered');
+  assert.deepEqual(
+    cli('runs', open.id).map((r) => r.role),
+    ['worker'],
+  );
+});
+test('La file ne prend que les tickets lancés, dans l’ordre, et s’arrête au budget commun', (t) => {
+  const { cli, git, draft } = fixture(t, 'queue');
+  const unrelated = draft('--priority', '1');
+  let prior;
+  const expected = [];
+  for (let n = 1; n <= 3; n++) {
+    const current = draft('--scope', 'note' + n + '.txt', ...(prior ? ['--depends', prior] : []));
+    cli('launch', current.id);
+    expected.push(current.id);
+    prior = current.id;
+  }
+  const first = cli('queue', '--budget', '0.04');
+  assert.deepEqual(
+    first.tickets.map((x) => x.id),
+    expected.slice(0, 2),
+  );
+  assert.equal(first.spent, 0.04);
+  const second = cli('queue', '--budget', '0.04');
+  assert.deepEqual(
+    second.tickets.map((x) => x.id),
+    expected.slice(2),
+  );
+  assert.equal(cli('show', unrelated.id).ticket.state, 'open');
+  assert.equal(cli('queue', '--budget', '0.5').total, 0);
+  for (let n = 1; n <= 3; n++)
+    assert.equal(git('show', 'relais/demo/integration:note' + n + '.txt'), 'OK');
 });

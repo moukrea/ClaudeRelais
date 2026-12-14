@@ -8,6 +8,8 @@ process.umask(0o077);
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const wrangler = resolve('node_modules/.bin/wrangler');
 const args = process.argv.slice(2);
+if (args.some((x) => !['--bootstrap', '--dry-run'].includes(x)))
+  throw new Error('Drapeau de déploiement inconnu. Utiliser --dry-run pour une simulation.');
 const dry = args.includes('--dry-run');
 const prod = 'wrangler.production.json';
 const existing = existsSync(prod);
@@ -28,6 +30,8 @@ if (!existing) {
   const db = template.d1_databases[0];
   template.name = name;
   db.database_name = process.env.RELAIS_DATABASE || name;
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(db.database_name))
+    throw new Error('Nom RELAIS_DATABASE invalide');
   let id = process.env.RELAIS_D1_ID;
   if (!id) {
     run([
@@ -43,7 +47,8 @@ if (!existing) {
         stdio: ['ignore', 'pipe', 'inherit'],
       }),
     );
-    id = info.uuid ?? info.id;
+    const metadata = Array.isArray(info) ? info[0] : info;
+    id = metadata?.uuid ?? metadata?.id;
   }
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id ?? ''))
     throw new Error('Relancer avec RELAIS_D1_ID après consultation de wrangler d1 list.');
@@ -51,6 +56,7 @@ if (!existing) {
   writeFileSync(prod, JSON.stringify(template, null, 2) + '\n', { flag: 'wx' });
 }
 const { name } = JSON.parse(readFileSync(prod, 'utf8'));
+if (!/^[a-z][a-z0-9-]{2,52}$/.test(name)) throw new Error('Nom du Worker invalide');
 const folder = join(
   process.env.RELAIS_HOME ??
     join(process.env.XDG_STATE_HOME || join(homedir(), '.local/state'), 'claude-relais'),

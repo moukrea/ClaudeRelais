@@ -9,6 +9,7 @@ import { applyPacket, packet, type Packet } from './express.js';
 import { dossier } from './dossier.js';
 import {
   assertBase,
+  assertRecipe,
   assertClean,
   at,
   ancestor,
@@ -18,6 +19,7 @@ import {
   dirty,
   git,
   integrate,
+  isTest,
   prepareTree,
   readWork,
   saveWork,
@@ -162,6 +164,12 @@ export class Runner {
     ensure(!this.signal.aborted, 409, 'Exécution interrompue');
   }
   private async call(role: 'worker' | 'plan' | 'review' | 'patch', fast?: Packet) {
+    if (
+      role === 'worker' &&
+      this.t.session === this.w.session &&
+      !resumeHere(this.w.session, this.w.lastRequest, this.w.peak, this.r.sessionTTL)
+    )
+      await this.set('session', { session: randomUUID() });
     const { t, w, r } = this;
     await this.ensureOwnership();
     const details = await this.c.get(t.id);
@@ -300,8 +308,9 @@ export class Runner {
     await this.ensureOwnership();
     await this.submit(summary, assumptions);
   }
-  private async submit(summary: string, assumptions: string[]) {
+  private async submit(summary: string, assumptions: string[], forceApproval = false) {
     const { w, t, r } = this;
+    assertRecipe(w, t, recipe(t.project));
     const last = w.last;
     const unchanged = last && !dirty(w.path) && at(w.path) === last.sha;
     const full = !intermediate(t);
@@ -313,6 +322,13 @@ export class Runner {
     assertClean(w, green.sha);
     assertFrozen(w);
     const individual = changes(w.path, w.base);
+    // Removing existing test lines can invalidate much more than the changed file.
+    const changedTests = individual.filter((f) => isTest(f, r));
+    const testRemoved =
+      changedTests.length > 0 &&
+      git(w.path, ['diff', '--no-renames', '--numstat', '-z', w.base, 'HEAD', '--', ...changedTests])
+        .split('\0')
+        .some((line) => line && line.split('\t')[1] !== '0');
     const files = w.combinedBase ? changes(w.path, w.combinedBase) : individual;
     if (t.bundle && t.step! > 1) {
       for (const stage of (await this.c.list({ bundle: t.bundle })).tickets.filter(
@@ -329,6 +345,7 @@ export class Runner {
       }
     }
     const complete = !!(
+      !forceApproval &&
       r.sensitive.length &&
       r.regression &&
       r.autoLand &&
@@ -341,7 +358,7 @@ export class Runner {
       assumptions,
       files,
       complete,
-      high: sensitive(r, files) || individual.some((f) => !inScope(f, t.scope)),
+      high: testRemoved || sensitive(r, files) || individual.some((f) => !inScope(f, t.scope)),
       red: w.red?.sha,
     });
   }
@@ -357,6 +374,7 @@ export class Runner {
     ensure(t.state === 'landing' && t.evidence, 409, 'Validation ou preuve manquante');
     const sha = t.evidence.sha;
     await this.ensureOwnership();
+    assertRecipe(w, t, recipe(t.project));
     assertClean(w, sha);
     assertFrozen(w);
     ensure(w.last?.sha === sha, 409, 'Preuve locale introuvable. Reprendre le ticket.');
@@ -370,9 +388,10 @@ export class Runner {
       await this.set('published', { sha, link });
     }
   }
-  async sync() {
+  async sync(retry = false, reason?: string) {
     const { t, r } = this,
       w = checkedWork(t);
+    assertRecipe(w, t, r);
     ensure(
       t.point?.kind === 'forge' && t.link && t.evidence && r.delivery !== 'integration',
       409,
@@ -388,6 +407,26 @@ export class Runner {
       'Demande de fusion modifiée ou indisponible. Relecture requise.',
     );
     if (info.merged) return this.set('merged', { sha: t.evidence.sha, link: t.link, delivery: t.link });
+    if (retry) {
+      const states = [info.pipeline].flat().map((x) => String(x).toLowerCase());
+      const failed = states.some((x) =>
+        ['failure', 'failed', 'timed_out', 'error', 'action_required'].includes(x),
+      );
+      ensure(
+        !info.closed && (failed || reason?.trim()),
+        409,
+        'Il faut un pipeline en échec ou une demande de correction avec --reason.',
+      );
+      return this.set('revision', {
+        sha: t.evidence.sha,
+        link: t.link,
+        text: str(
+          reason ??
+            'Pipeline en échec. Lire les journaux de la forge et préciser la correction avant de reprendre.',
+          1400,
+        ),
+      });
+    }
     return { state: info.closed ? 'closed' : 'open', pipeline: info.pipeline, link: info.url };
   }
   private async verifyOrLand() {
@@ -426,15 +465,20 @@ export class Runner {
     }
     if (t.state === 'open') {
       const points = await this.c.list({ inbox: 1, mine: (await this.c.me()).actor.account, limit: 1 });
-      ensure(points.total <= 5, 409, 'Plus de cinq points attendent une réponse.');
+      ensure(points.total < 5, 409, 'Cinq points ou plus attendent une réponse.');
     }
     const old = readWork(t.id);
     const resume =
       t.state === 'paused' && old && resumeHere(old.session, old.lastRequest, old.peak, r.sessionTTL);
     const session = resume ? old!.session! : randomUUID();
-    await this.set(t.state === 'paused' ? 'resume' : 'claim', { session });
+    await this.set(t.state === 'paused' ? 'resume' : 'claim', {
+      session,
+      watch: !this.opts.manual && !this.c.db,
+    });
     this.executing = true;
     this.w = prepareTree(this.t, r);
+    if (resume && (!this.w.session || (!this.t.planOK && this.t.risk === 'high')))
+      await this.set('session', { session: randomUUID() });
     if (this.opts.retry) {
       this.w.checks = 0;
       saveWork(this.w);
@@ -492,6 +536,29 @@ export class Runner {
       return this.verifyOrLand();
     });
   }
+  async recheck() {
+    const previous = this.t.evidence;
+    ensure(
+      previous && this.t.state === 'paused' && this.t.point?.kind === 'machine',
+      409,
+      'Reprise de preuve réservée à une livraison interrompue.',
+    );
+    ensure(this.t.risk !== 'high' || this.t.planOK, 409, 'Valider un plan avant la reprise avec go.');
+    return this.protect(async () => {
+      const before = checkedWork(this.t);
+      assertClean(before, previous.sha);
+      ensure(before.last?.sha === previous.sha, 409, 'Dernière preuve locale introuvable.');
+      this.opts.manual = true;
+      await this.reserve();
+      delete this.w.last;
+      saveWork(this.w);
+      const assumptions = finale(this.t)
+        ? previous.assumptions.filter((v) => !/^R-[A-F0-9]{10} · /.test(v))
+        : previous.assumptions;
+      await this.submit(previous.summary, assumptions, !!previous.approval || !previous.complete);
+      return this.verifyOrLand();
+    });
+  }
   async deliver() {
     return this.protect(async () => {
       this.w = checkedWork(this.t);
@@ -511,15 +578,22 @@ export class Runner {
       const ctrl = new AbortController();
       signal.addEventListener('abort', () => ctrl.abort(), { once: true });
       this.signal = ctrl.signal;
+      let inflight = false;
       if (!this.c.db)
         this.abortWatch = setInterval(async () => {
+          if (!this.executing || !this.t.claim || !active(this.t) || inflight) return;
+          inflight = true;
+          const current = this.t.session;
           try {
-            const latest = (await this.c.get(this.t.id)).ticket;
-            if (latest.claim?.device !== this.c.profile.device || !active(latest)) ctrl.abort();
+            if (this.t.claim.watched)
+              await this.c.request('/api/tickets/' + this.t.id + '/pulse', { session: current });
+            else await this.ensureOwnership();
           } catch {
-            ctrl.abort();
+            if (this.t.session === current && active(this.t)) ctrl.abort();
+          } finally {
+            inflight = false;
           }
-        }, 20000);
+        }, 30000);
       try {
         return await fn();
       } catch (e) {

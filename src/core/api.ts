@@ -1,5 +1,7 @@
 import { exchange, identity, manage, projects } from './access.js';
-import { change, createBundle, detail, search } from './tickets.js';
+import { change, createBundle, detail, search, heartbeat } from './tickets.js';
+import { importHistory } from './history.js';
+import { costs } from './metrics.js';
 import { ensure, Fault, json, obj, type Store } from './foundation.js';
 export type Service = { db: Store; bootstrap?: string; assets?: (req: Request) => Promise<Response> };
 async function body(req: Request) {
@@ -39,6 +41,7 @@ async function route(req: Request, service: Service) {
           '/style.css',
           '/app.js',
           '/icons.js',
+          '/stats.js',
           '/types.js',
           '/icon.svg',
           '/fonts/Inter.woff2',
@@ -62,6 +65,8 @@ async function route(req: Request, service: Service) {
   if (post && path === '/api/auth/code') return manage(db, req, a, 'code', b);
   if (post && path === '/api/admin') return manage(db, req, a, 'admin', b);
   const ps = await projects(db, a);
+  if (get && path === '/api/usage') return json(await costs(db, ps, u.searchParams));
+  if (post && path === '/api/admin/import') return json(await importHistory(db, a, ps, b));
   if (get && path === '/api/me') return json({ actor: a, projects: ps });
   if (post && path === '/api/bundles') return json(await createBundle(db, ps, a, b), 201);
   if (path === '/api/tickets')
@@ -70,6 +75,7 @@ async function route(req: Request, service: Service) {
       : json(await search(db, ps, u.searchParams));
   const m = path.match(/^\/api\/tickets\/(R-[A-F0-9]{10})(?:\/([a-z-]+))?$/);
   if (m && get && !m[2]) return json(await detail(db, ps, m[1]!));
+  if (m && post && m[2] === 'pulse') return json(await heartbeat(db, ps, a, m[1]!, b.session));
   if (m && post && m[2]) return json(await change(db, ps, a, m[2], b, m[1]));
   throw new Fault(404, 'Route introuvable');
 }

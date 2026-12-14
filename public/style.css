@@ -1161,3 +1161,238 @@ dt {
     min-height: 40px;
   }
 }
+.costPage {
+  font-variant-numeric: tabular-nums;
+}
+.costPage h2 {
+  font-size: 18px;
+  letter-spacing: -0.03em;
+}
+.costFilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10px 0 24px;
+  gap: 12px;
+}
+.costFilters .sub {
+  margin: 0;
+}
+.figures {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.figures article,
+.volumes,
+.measures {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.figures article,
+.volumes {
+  padding: 18px 20px;
+}
+.figures article {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.figures article span {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
+}
+.figures strong {
+  font-size: clamp(20px, 1.9vw, 30px);
+  letter-spacing: -0.04em;
+  font-weight: 630;
+  overflow-wrap: anywhere;
+}
+.figures article:first-child {
+  background: var(--sky);
+  border-color: transparent;
+}
+.figures article:first-child strong,
+.figures article:first-child span {
+  color: var(--blue);
+}
+.volumes {
+  margin: 18px 0 30px;
+}
+.volumes > svg {
+  width: 100%;
+  height: 17px;
+  border-radius: 4px;
+  margin: 20px 0 14px;
+}
+.volumes ul {
+  display: flex;
+  gap: 12px 28px;
+  flex-wrap: wrap;
+  list-style: none;
+  padding: 0;
+}
+.volumes li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.volumes b {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+.volumes strong {
+  font-weight: 550;
+}
+.tone0 {
+  background: #e2a853;
+  fill: #e2a853;
+}
+.tone1 {
+  background: #3260d7;
+  fill: #3260d7;
+}
+.tone2 {
+  background: #9272d1;
+  fill: #9272d1;
+}
+.tone3 {
+  background: #209572;
+  fill: #209572;
+}
+.volumes p,
+.fineprint {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 16px 0 0;
+  max-width: 95ch;
+}
+.measures {
+  margin: 16px 0;
+}
+.costRow {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1.6fr repeat(5, minmax(0, 1fr));
+  justify-items: end;
+  align-items: center;
+  gap: 14px;
+  font-size: 13px;
+  padding: 14px 18px;
+}
+.costRow > span {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.costRow > :nth-child(-n + 2) {
+  justify-self: start;
+}
+.costRow strong {
+  font-weight: 550;
+}
+.costRow.th {
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--soft);
+  font-weight: 500;
+}
+button.costRow {
+  border-top: 1px solid var(--line);
+}
+button.costRow:hover {
+  background: var(--soft);
+}
+button.costRow:focus-visible {
+  outline-offset: -3px;
+}
+@media (max-width: 1110px) {
+  .figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .costRow {
+    padding: 13px;
+    gap: 8px;
+  }
+}
+@media (max-width: 745px) {
+  .costPage h2 {
+    font-size: 16px;
+  }
+  .figures article,
+  .volumes {
+    padding: 13px;
+  }
+  .figures article span,
+  .figures small,
+  .costRow,
+  .volumes li {
+    font-size: 12px;
+  }
+  .figures strong {
+    font-size: 19px;
+  }
+  .volumes ul {
+    display: grid;
+    gap: 6px;
+  }
+  .volumes li strong {
+    margin-left: auto;
+  }
+  .volumes {
+    margin: 10px 0 24px;
+  }
+  .costRow.th {
+    display: none;
+  }
+  .costRow {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    text-align: left;
+    justify-items: start;
+    gap: 12px 6px;
+  }
+  .costRow:nth-child(2) {
+    border: 0;
+  }
+  .costRow strong {
+    grid-area: 1/3;
+    justify-self: end;
+  }
+  .costRow > [data-label]::before {
+    display: block;
+    color: var(--muted);
+    content: attr(data-label);
+    font-size: 11px;
+  }
+  .costRow > span:nth-child(2) {
+    color: var(--muted);
+  }
+}
+@media (max-width: 380px) {
+  .costFilters .select:has(svg:first-child) select {
+    padding-left: 12px;
+  }
+  .figures article {
+    padding: 10px;
+  }
+  .figures strong {
+    font-size: 16px;
+  }
+  .figures small {
+    font-size: 11px;
+  }
+  .costRow {
+    padding: 11px;
+  }
+}
+.costRow .project-badge {
+  margin-right: 7px;
+}

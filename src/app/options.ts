@@ -164,12 +164,14 @@ Démarrage
   claude-relais init --discover          Repérer les dépôts du dossier parent
   claude-relais doctor                   Vérifier le poste et la recette
   claude-relais demo                     Voir un tableau de bord jetable
+  claude-relais lab                      Vérifier un ticket sans modèle sur un dépôt jetable
 
 Conversation
   claude-relais [--name sujet] [-c] [--direct | --full] [--journal] [--delegate]
   claude-relais --dry-run                Voir les réglages sans lancer Claude
   claude-relais tune [--ttl 1h] [--subagent-ttl 5m] [--lead-output 8000]
   claude-relais usage [--session UUID | --file chemin | --days 7]
+  claude-relais stats [--project id] [--space nom] [--days 30]
 
 Tickets
   claude-relais quick "Titre" --scope fichier --criteria "Résultat attendu"
@@ -179,9 +181,10 @@ Tickets
   claude-relais show ID | diff ID | inbox | triage
   claude-relais edit ID [--title ...] [--scope ...] [--depends ID,ID]
   claude-relais go [ID] [--background | --manual] [--budget USD]
+  claude-relais launch ID | queue --project id --budget USD [--limit 3]
   claude-relais stop ID | recover ID | retire ID | release ID | reopen ID
   claude-relais answer ID "Réponse" | approve ID | correct ID "Précision"
-  claude-relais review ID | land ID | sync ID
+  claude-relais review ID | land ID | sync ID | recheck ID
   claude-relais red ID | check ID | finish ID "Résumé"  (mode manuel)
   claude-relais consult ID "Question"      Relecture bornée de session locale
 
@@ -192,6 +195,9 @@ Tickets
   claude-relais admin revoke compte projet | devices | revoke-device identifiant
   claude-relais profile use nom | profiles | whoami | projects
   claude-relais store deploy | bench --real --budget USD [--runs 3]
+  claude-relais report fichier.json      Comparer les résultats sans appel payant
+  claude-relais store backup fichier.sqlite --profile local
+  claude-relais store migrate --profile equipe --project ID [--apply]
 
 Les identifiants de profil et de projet sont en minuscules sans espaces.
 Le guide complet est dans README.md.`;

@@ -1,0 +1,158 @@
+# Partager les tickets avec Cloudflare
+
+Un Worker sert le tableau de bord et l’API. Une base D1 contient les comptes, les projets, les droits, les tickets et leurs événements. Le navigateur a une session en lecture seule. La CLI de chaque poste reçoit son propre accès. Les postes exécutent les travaux pour lesquels ils disposent d’un clone et d’une recette.
+
+**Décision avant une publication réelle.** Choisir le compte Cloudflare, l’administrateur initial, les données admissibles, l’emplacement de D1 et la durée de conservation. Utiliser un magasin séparé si deux organisations ont des politiques incompatibles. Les espaces organisent l’affichage. Un administrateur voit tous les projets du magasin. La démo et les tests locaux ne créent aucune ressource distante.
+
+## 1. Répéter en local
+
+Depuis le dépôt de Claude Relais installé, utiliser la version de Wrangler épinglée dans le fichier de verrouillage.
+
+```bash
+npm ci
+npm run test:cloud
+npm run deploy -- --dry-run
+```
+
+Le test applique les [migrations D1](https://developers.cloudflare.com/d1/reference/migrations/) dans une base locale jetable. Il démarre le Worker sur la boucle locale, connecte deux postes fictifs et un lecteur, vérifie les droits et la prise concurrente, importe une sauvegarde logique et teste les ressources web. Le déploiement à blanc compile les fichiers. Il ne vérifie pas les droits de ton compte Cloudflare.
+
+Pour garder une instance de développement, créer un fichier `.dev.vars` local privé. La commande refuse de remplacer un fichier existant.
+
+```bash
+node -e 'const fs=require("node:fs"), c=require("node:crypto"); fs.writeFileSync(".dev.vars", "RELAIS_BOOTSTRAP="+c.randomBytes(32).toString("hex")+"\n", {mode:0o600,flag:"wx"})'
+npm run dev
+```
+
+Dans un second terminal au même endroit, remplacer le port si Wrangler en affiche un autre. Cette commande consomme le secret d’amorçage initial. À la prochaine ouverture, utiliser le profil existant.
+
+```bash
+sed -n 's/^RELAIS_BOOTSTRAP=//p' .dev.vars | \
+  claude-relais login http://127.0.0.1:8787 --profile essai --bootstrap --account pilote
+claude-relais whoami
+claude-relais admin project atelier --name Atelier --space Démo
+claude-relais dashboard --open
+claude-relais profile use local
+```
+
+Le profil `essai` pointe vers cet émulateur seulement. Conserver un répertoire D1 distinct pour les tests. L’HTTP sans TLS est accepté uniquement sur une origine de boucle locale. Les profils distants nécessitent une origine HTTPS sans chemin, identifiant ni paramètre.
+
+## 2. Créer une instance partagée
+
+**Les commandes suivantes créent réellement des ressources Cloudflare.** Vérifier [les limites et la tarification D1](https://developers.cloudflare.com/d1/platform/pricing/) et [celles de Workers](https://developers.cloudflare.com/workers/platform/pricing/). Le compte doit pouvoir créer et administrer D1, les Workers et leurs secrets. Le script utilise `workers.dev` par défaut. La page de connexion y est accessible publiquement. Les données requièrent une session valide.
+
+```bash
+npx wrangler login
+npx wrangler whoami
+npm run deploy
+```
+
+Après compilation, `claude-relais store deploy` lance aussi le script depuis l’installation. Par défaut, il choisit un nom `claude-relais-XXXXXXXX`, crée D1 et enregistre `wrangler.production.json` dans le dépôt. Ce fichier est ignoré par Git. Il applique les migrations distantes puis publie le Worker, [les ressources statiques](https://developers.cloudflare.com/workers/static-assets/binding/) et le [secret d’amorçage](https://developers.cloudflare.com/workers/configuration/secrets/). Le secret est généré localement et transmis via un fichier temporaire privé.
+
+Pour personnaliser la première installation, exporter les variables souhaitées **avant** `npm run deploy`. Une configuration de production déjà présente est réutilisée.
+
+| Variable              | Rôle                                                                                                                                                                                                    |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RELAIS_WORKER`       | Nom unique du Worker, par exemple `relais-studio`                                                                                                                                                       |
+| `RELAIS_DATABASE`     | Nom de la base, par défaut celui du Worker                                                                                                                                                              |
+| `RELAIS_D1_ID`        | UUID d’une base existante. Évite de créer une autre base. Vérifier la correspondance avec le nom et le compte                                                                                           |
+| `RELAIS_JURISDICTION` | Option `--jurisdiction` de Wrangler à la création, par exemple `eu`. Lire la [documentation sur la localisation D1](https://developers.cloudflare.com/d1/configuration/data-location/) avant de choisir |
+
+Conserver une copie privée de `wrangler.production.json` pour les mises à jour. Si la création D1 a réussi puis le script s’est interrompu avant l’écriture de ce fichier, consulter `npx wrangler d1 list` et relancer avec le nom et l’UUID existants. Éviter de créer une instance différente depuis le second poste.
+
+### Premier poste
+
+Le script imprime une commande incluant le chemin exact du fichier de secret, sans afficher sa valeur. Utiliser l’URL renvoyée par Wrangler et remplacer le nom du compte. Exemple avec l’emplacement par défaut.
+
+```bash
+claude-relais login https://relais-studio.exemple.workers.dev \
+  --profile equipe --bootstrap --account pilote \
+  < "$HOME/.local/state/claude-relais/bootstrap/relais-studio.txt"
+claude-relais whoami
+claude-relais admin devices
+claude-relais dashboard --open
+```
+
+Une seule création de compte administrateur est autorisée. Après connexion et contrôle du second poste, retirer le secret du Worker avec `npx wrangler secret delete RELAIS_BOOTSTRAP --config wrangler.production.json`. Supprimer également **ce fichier de secret local précis** pour que le déploiement suivant ne le réintroduise pas. Si la première publication a échoué et qu’aucun compte n’existe, `npm run deploy -- --bootstrap` permet de préparer le secret manquant.
+
+### Deuxième poste du même compte
+
+Sur le premier poste, `claude-relais admin invite pilote` fournit un code d’enrôlement valable quinze minutes, utilisable une fois. Le transmettre par un canal privé. Sur l’autre machine, utiliser la même URL, puis saisir le code à l’invite masquée.
+
+```bash
+claude-relais login https://relais-studio.exemple.workers.dev --profile equipe
+claude-relais whoami
+claude-relais projects
+claude-relais dashboard --open
+```
+
+Chaque poste a son identifiant, son jeton et ses recettes. Ne jamais copier le fichier `profile.json` entre machines. Une session de poste distant expire après un an. Avant expiration, enrôler un poste de remplacement depuis un accès valide. Un poste ne peut pas déconnecter le dernier accès administrateur valide via `logout`. Préserver deux accès administrateur distincts au **même compte**. Le secret initial ne réinitialise pas un compte qui existe déjà.
+
+## 3. Inviter et révoquer
+
+```bash
+claude-relais admin project catalogue --name Catalogue --space Produit,Atelier
+claude-relais admin invite lea
+claude-relais admin grant lea catalogue reader
+claude-relais admin members catalogue
+claude-relais admin web-code lea
+```
+
+La commande `invite` crée le compte si besoin. Chaque nouveau code d’enrôlement permet une connexion de poste. La personne peut aussi consulter le tableau sans installation locale avec un code navigateur temporaire créé par l’administrateur. Pour un lecteur exclusivement web, ne pas distribuer le code d’enrôlement. Délivrer uniquement le code de `admin web-code lea`. Les utilisateurs déjà enrôlés génèrent le leur avec `web-code` ou `dashboard --open`.
+
+| Accès                             | Lire les projets accordés  | Créer et prendre des tickets         | Affecter et gérer les droits du projet | Créer des comptes et projets |
+| --------------------------------- | -------------------------- | ------------------------------------ | -------------------------------------- | ---------------------------- |
+| `reader`                          | Oui                        | Non                                  | Non                                    | Non                          |
+| `member`                          | Oui                        | Oui, selon la prise et l’affectation | Non                                    | Non                          |
+| `manager`                         | Oui                        | Oui                                  | Oui, sur ses projets                   | Non                          |
+| Administrateur du magasin         | Tous                       | Oui                                  | Oui                                    | Oui                          |
+| Navigateur, quel que soit le rôle | Selon les droits du compte | Non                                  | Non                                    | Non                          |
+
+Un responsable peut gérer les droits d’un compte existant sur son projet. Un membre peut générer un autre code pour son propre compte. Les prises actives sont nominatives, y compris si plusieurs appareils utilisent le même compte. Un administrateur peut gérer les accès ou demander un arrêt. Une autre machine ne possède pas pour autant le worktree à livrer.
+
+```bash
+claude-relais admin grant lea catalogue member
+claude-relais admin grant lea catalogue manager
+claude-relais admin revoke lea catalogue
+claude-relais admin devices
+claude-relais admin revoke-device IDENTIFIANT
+claude-relais admin log
+```
+
+Un code web expire en cinq minutes et sert une fois. Une session navigateur dure huit heures au maximum. Le cookie est HttpOnly, SameSite Strict et Secure en HTTPS. Les jetons aléatoires sont comparés à leurs empreintes côté service. Les autorisations sont relues à chaque requête. La révocation du poste coupe ses sessions navigateur et les codes encore rattachés. Les autres postes déjà enrôlés sont indépendants. Pour retirer tous les accès d’une personne, révoquer ses droits et ses appareils. Contrôler ensuite les prises actives et les invitations.
+
+## 4. Lier les clones et copier le magasin local
+
+Sur chaque machine, utiliser `claude-relais profiles` puis `claude-relais profile use equipe`. Lancer `init --project catalogue` dans le clone correspondant avec ses commandes de preuve. Le magasin partage des tickets et de l’historique. Il ne synchronise ni fichiers Git, ni secrets, ni commandes shell. `profile use local` revient au profil du poste. La plupart des commandes administratives acceptent aussi `--profile NOM`.
+
+**Migration facultative, dans un seul sens.** Faire une sauvegarde puis contrôler les champs partagés avant transmission. Sur le poste source, avec une connexion administrateur distante active, utiliser par exemple les commandes suivantes.
+
+```bash
+claude-relais store backup /chemin/prive/magasin.sqlite --profile local
+claude-relais store migrate --profile equipe --project catalogue
+claude-relais store migrate --profile equipe --project catalogue --apply
+claude-relais status --profile equipe --project catalogue --all
+```
+
+Sans `--apply`, le client présente la cible, les projets et le nombre de tickets. Utiliser `--all` à la place de `--project ID` pour inclure les projets dont les dépendances traversent plusieurs dépôts. Un projet existant doit avoir la même définition. Terminer ou rendre les prises. Finir les chantiers partiellement assemblés. Un ticket ou chantier dont la représentation dépasse 190 ko demande un traitement d’archive séparé.
+
+Les tickets ouverts reviennent au backlog, les livraisons gardent leurs preuves et les événements antérieurs sont conservés. Les affectations nominatives locales sont rattachées au compte administrateur importateur. Réaffecter le travail à distribuer après contrôle. Les identifiants de session actifs et les comptes, jetons de poste et recettes locales ne sont pas importés. Les commentaires historiques peuvent citer des noms et des données sensibles. Les événements d’import sont identifiés.
+
+Une transaction protège un ticket ou un chantier entier. Un problème sur une unité suivante ne défait pas les unités déjà importées. Relancer la même commande ignore les copies identiques. Une collision ou une modification de la source est refusée au lieu d’écraser la destination. Ne pas continuer à travailler en parallèle sur les deux copies. Le profil local reste intact.
+
+## 5. Exploitation et sauvegardes
+
+- Vérifier `/api/health` et `whoami`, puis la connexion d’un lecteur sans droit sur un autre projet. `dashboard --open` utilise un code dans le fragment de l’URL, supprimé par l’application à l’ouverture. Pour un terminal partagé, préférer une saisie privée. Ne pas publier de capture d’un code valide.
+- Les champs envoyés à D1 incluent titres, critères, périmètres, dépendances, auteurs, étiquettes de poste, identifiants de session, notes, réponses, hypothèses, noms des fichiers modifiés, résumés, SHA, références et compteurs. Le lanceur ne téléverse pas le dépôt, le diff intégral ou le transcript. Les champs libres peuvent toutefois contenir du code ou des secrets. Relire avant envoi. Claude reçoit par ailleurs les données dont il a besoin pour travailler selon le chemin choisi.
+- Un appareil en exécution suivie signale son activité toutes les trente secondes. Au-delà de deux minutes sans signal, vérifier directement l’état du processus avant toute réattribution. Relais ne vole pas la prise. Une demande de `stop` distante peut mettre un intervalle à être observée. Ne jamais considérer l’arrêt distant comme la confirmation d’une sauvegarde Git.
+- Les migrations sont appliquées à chaque déploiement. Avant une mise à jour, sauvegarder la configuration et exporter D1 dans un emplacement protégé. Exemple avec un chemin neuf, hors du dépôt.
+
+```bash
+umask 077
+npx wrangler d1 export DB --remote --config wrangler.production.json \
+  --output "$HOME/relais-$(date +%Y%m%d-%H%M%S).sql"
+npx wrangler d1 time-travel info DB --config wrangler.production.json
+```
+
+Pour une restauration, utiliser une base séparée pour valider l’export avant tout basculement. Pour revenir à un point précis, arrêter les écritures, conserver une sauvegarde de l’état courant et vérifier le point visé avec le propriétaire des données. Consulter [l’export D1](https://developers.cloudflare.com/d1/best-practices/import-export-data/) et [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/). Une restauration peut réactiver des accès précédemment révoqués. Auditer les appareils, les rôles et les prises après toute restauration.
+
+Le pilote utilise des codes de connexion. Il n’inclut pas d’inscription publique, de SSO, de synchronisation Jira ou Linear, ni de suppression automatique des historiques. Pour une organisation, définir le contrôle d’accès réseau, les limites de requêtes, la rétention et la procédure de récupération administrateur avant la mise en service. Les postes autorisés restent responsables de la véracité des résultats remontés. Une CI indépendante demeure le contrôle de référence sur une branche protégée.

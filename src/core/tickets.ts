@@ -43,12 +43,39 @@ const stateExpr = "json_extract(data,'$.state')";
 const blockedExpr = `(SELECT count(*) FROM json_each(t.data,'$.depends') d LEFT JOIN tickets parent ON d.value=parent.id
  WHERE parent.id IS NULL OR json_extract(parent.data,'$.state')!='delivered')`;
 const busyExpr = `EXISTS(SELECT 1 FROM tickets x WHERE x.project=t.project AND x.id!=t.id AND json_extract(x.data,'$.state') IN ('working','review','landing'))`;
-const computed = `${blockedExpr} AS blocked, ${busyExpr} AS busy`;
+const computed = `${blockedExpr} AS blocked, ${busyExpr} AS busy, (SELECT seen FROM activity a WHERE a.ticket=t.id AND a.device=json_extract(t.data,'$.claim.device') AND a.session=json_extract(t.data,'$.session')) AS pulse`;
+export async function heartbeat(db: Store, ps: Project[], a: Actor, id: string, session: unknown) {
+  ensure(a.kind === 'device' && typeof session === 'string', 403);
+  const project = (
+    await one<{ project: string }>(db, 'SELECT project FROM tickets WHERE id=?', ticketId(id))
+  )?.project;
+  ensure(project, 404, 'Ticket introuvable');
+  access(ps, project, 'member');
+  const now = Date.now();
+  const [changed] = await db.batch([
+    [
+      `INSERT OR REPLACE INTO activity(ticket,device,session,seen) SELECT id,?,?,? FROM tickets
+    WHERE id=? AND json_extract(data,'$.claim.device')=? AND json_extract(data,'$.session')=? AND json_extract(data,'$.claim.watched')=1
+      AND ${stateExpr} IN ('working','review','landing') AND ${roleCheck}`,
+      a.device,
+      session,
+      now,
+      id,
+      a.device,
+      session,
+      a.device,
+      now,
+      project,
+    ],
+  ]);
+  ensure(changed, 409, 'Prise ou session inactive');
+  return { seen: now };
+}
 const canSee = (ps: Project[], p: string) => ps.some((v) => v.id === p);
 async function visibleRows(
   db: Store,
   ps: Project[],
-  rows: (RecordRow & { blocked: number; busy: number })[],
+  rows: (RecordRow & { blocked: number; busy: number; pulse?: number | null })[],
 ): Promise<Ticket[]> {
   const parsed = rows.map(({ data, ...r }) => ({ ...r, ...(JSON.parse(data) as TicketBody) }));
   const ids = [...new Set(parsed.flatMap((t) => t.depends))];
@@ -61,10 +88,12 @@ async function visibleRows(
       if (!canSee(ps, d.project)) hidden.add(d.id);
     }
   }
-  return parsed.map((t) => {
+  return parsed.map(({ pulse, ...t }) => {
     const depends = t.depends.filter((id) => !hidden.has(id));
+    const lastSeen = t.claim?.watched && active(t) ? Math.max(pulse ?? 0, t.updated) : undefined;
     return {
       ...t,
+      ...(lastSeen ? { lastSeen, stale: Date.now() - lastSeen > 120000 } : {}),
       busy: !!t.busy,
       ready: t.state === 'open' && t.started && !t.busy && !t.blocked,
       hidden: t.depends.length - depends.length,
@@ -95,6 +124,12 @@ export async function search(db: Store, ps: Project[], p: URLSearchParams): Prom
   const where = ['project IN (SELECT value FROM json_each(?))'],
     args: Scalar[] = [JSON.stringify(selected.map((pr) => pr.id))];
   const q = p.get('q')?.trim();
+  if (p.get('days') && p.get('days') !== '0') {
+    const days = Number(p.get('days'));
+    ensure(Number.isInteger(days) && days > 0 && days <= 3650);
+    where.push('created>=?');
+    args.push(Date.now() - days * 86400000);
+  }
   if (q) {
     ensure(q.length < 300);
     where.push(
@@ -150,7 +185,7 @@ export async function search(db: Store, ps: Project[], p: URLSearchParams): Prom
   );
   return { tickets: await visibleRows(db, ps, rows), total, offset, counts };
 }
-async function checkGraph(db: Store, ps: Project[], t: TicketBody, id: string, project: string) {
+export async function checkGraph(db: Store, ps: Project[], t: TicketBody, id: string, project: string) {
   if (t.assignee !== '*')
     ensure(
       await one(

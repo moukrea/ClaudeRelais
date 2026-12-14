@@ -24,7 +24,7 @@ case "${1:-}" in
   *) printf 'Usage · ./install.sh [--standard | --dedicated | --no-setup | --uninstall]\n' >&2; exit 1 ;;
 esac
 cd "$project"
-node -e 'const [major,minor]=process.versions.node.split(".").map(Number);if(major<22||(major===22&&minor<13)){console.error("Node 22.13 ou supérieur requis");process.exit(1)}'
+node -e 'const [major,minor]=process.versions.node.split(".").map(Number);if(major<22||(major===22&&minor<19)){console.error("Node 22.19 ou supérieur requis");process.exit(1)}'
 npm ci --no-fund --no-audit
 mkdir -p "$bin_dir"
 if [[ ! -L "$target" ]]; then ln -s "$source_file" "$target"; fi

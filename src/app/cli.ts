@@ -13,6 +13,7 @@ const actions = new Set([
   'release',
   'reopen',
   'recover',
+  'recheck',
   'consult',
   'runs',
   'show',
@@ -40,8 +41,11 @@ const commands = new Set([
   'login',
   'logout',
   'usage',
+  'stats',
   'bench',
+  'report',
   'demo',
+  'lab',
   'admin',
   'projects',
   'whoami',
@@ -49,6 +53,7 @@ const commands = new Set([
   'web-code',
   'ticket',
   'chantier',
+  'queue',
   'quick',
   'inbox',
   'status',
@@ -100,7 +105,30 @@ export async function main(args: string[]) {
     }
   }
   const o = new Options(av);
+  if (o.has('dry-run'))
+    ensure(
+      ['go', 'quick', 'ticket'].includes(cmd) || (cmd === 'store' && o.args[0] === 'deploy'),
+      400,
+      'Simulation indisponible pour cette commande. Aucun lancement.',
+    );
+  if (o.has('no-run'))
+    ensure(
+      ['quick', 'ticket'].includes(cmd) && !o.has('start'),
+      400,
+      'Utiliser --no-run uniquement pour un nouveau ticket sans --start.',
+    );
+  if (o.has('budget')) o.num('budget', 0, 0.01, 1000);
+  ensure(
+    !o.has('start') || ['ticket', 'quick', 'chantier', 'approve', 'answer'].includes(cmd),
+    400,
+    'Commande incompatible avec --start',
+  );
   if (o.has('profile') && cmd !== 'login') process.env.RELAIS_PROFILE = o.get('profile');
+  if (cmd === 'lab') return print(o, (await import('../local/lab.js')).lab());
+  if (cmd === 'report') {
+    const { report } = await import('../local/report.js');
+    return print(o, report(JSON.parse(readFileSync(o.need(0, 'fichier du banc'), 'utf8'))));
+  }
   if (cmd === 'bench') {
     ensure(
       o.has('real') && o.has('budget'),
@@ -213,13 +241,36 @@ export async function main(args: string[]) {
       const { store } = await import('./store.js');
       return print(o, await store(c, o));
     }
-    const { create, chantier, listing, onTicket, triage } = await import('./tickets.js');
+    const { create, chantier, listing, onTicket, triage, queue } = await import('./tickets.js');
     if (actions.has(cmd)) return print(o, await onTicket(c, cmd, o));
     switch (cmd) {
       case 'init':
         return print(o, await init(c, o));
       case 'whoami':
         return print(o, (await c.me()).actor);
+      case 'stats': {
+        const query = new URLSearchParams({
+          project: o.get('project') ?? '',
+          space: o.get('space') ?? '',
+          days: String(o.num('days', 0, 0, 3650)),
+        });
+        const rows = await c.request<import('../core/types.js').CostRow[]>('/api/usage?' + query);
+        const { tokens } = await import('../local/usage.js');
+        return print(
+          o,
+          o.has('json')
+            ? rows
+            : rows.map((x) => ({
+                projet: x.project,
+                parcours: x.route,
+                tickets: x.total,
+                mesurés: x.measured,
+                requêtes: x.usage.requests,
+                tokens: tokens(x.usage),
+                USD: x.usage.usd.toFixed(5),
+              })),
+        );
+      }
       case 'projects':
         return print(o, (await c.me()).projects);
       case 'admin':
@@ -233,6 +284,8 @@ export async function main(args: string[]) {
         return print(o, await create(c, o, cmd === 'quick'));
       case 'chantier':
         return print(o, await chantier(c, o));
+      case 'queue':
+        return print(o, await queue(c, o));
       case 'status':
       case 'list':
       case 'inbox':

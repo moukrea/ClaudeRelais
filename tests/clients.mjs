@@ -100,8 +100,91 @@ export async function clients(tmp, url, { a, request }) {
   const session = await request('auth/login', { code });
   const cookie = session.cookie.split(';')[0];
   assert.equal((await request('tickets?space=Labo', null, cookie)).data.total, 2);
+  const metrics = (await request('usage?space=Labo', null, cookie)).data;
+  assert.equal(metrics.length, 1);
+  assert.equal(metrics[0].project, 'tools');
+  assert.equal(metrics[0].total, 2);
+  await request('usage?days=-1', null, cookie, 400);
   await request('tickets', {}, cookie, 403);
+  await request('admin/import', {}, cookie, 403);
+  const local = (...args) => home.cli(...args, '--profile', 'local');
+  await local(
+    'init',
+    '--project',
+    'archive',
+    '--space',
+    'Historique',
+    '--check',
+    'node --check answer.cjs',
+    '--regression',
+    'node --check answer.cjs',
+    '--sensitive',
+    'secrets',
+    '--auto-land',
+  );
+  const parent = await local('quick', 'Premier calcul', '--scope', 'answer.cjs');
+  assert.equal(parent.state, 'delivered');
+  const child = await local(
+    'ticket',
+    'Deuxième calcul',
+    '--criteria',
+    'Garde le contrat',
+    '--scope',
+    'answer.cjs',
+    '--depends',
+    parent.id,
+  );
+  await local('note', child.id, 'Décision durable');
+  const series = join(tmp, 'series.json');
+  writeFileSync(
+    series,
+    JSON.stringify({
+      topic: 'Série',
+      design: 'Livrer ensemble',
+      depends: [child.id],
+      tasks: [
+        { title: 'Gauche', criteria: 'Un', scope: ['a'] },
+        { title: 'Droite', criteria: 'Deux', scope: ['b'] },
+      ],
+    }),
+  );
+  const chain = await local('chantier', series);
+  const backup = await local('store', 'backup', join(tmp, 'sauvegarde.sqlite'));
+  assert.equal(backup.integrity, 'ok');
+  assert.equal(statSync(backup.file).mode & 0o777, 0o600);
+  await assert.rejects(local('store', 'backup', backup.file), /existe/);
+  const migrate = ['store', 'migrate', '--project', 'archive'];
+  assert.equal((await home.cli(...migrate)).preview, true);
+  assert.ok(!(await home.cli('projects')).some((p) => p.id === 'archive'));
+  const imported = await home.cli(...migrate, '--apply');
+  assert.equal(imported.imported, 4);
+  assert.equal((await home.cli(...migrate, '--apply')).skipped, 4);
+  const mirror = await work.cli('show', parent.id);
+  const stats = await work.cli('stats', '--space', 'Historique');
+  assert.equal(
+    stats.reduce((n, r) => n + r.total, 0),
+    4,
+  );
+  assert.equal(
+    stats.reduce((n, r) => n + r.usage.usd, 0),
+    parent.usage.usd,
+  );
+  assert.deepEqual((await request('usage?space=Historique', null, cookie)).data, []);
+  assert.equal(mirror.ticket.evidence.sha, parent.evidence.sha);
+  assert.equal(mirror.ticket.session, undefined);
+  assert.equal(mirror.ticket.author, 'alice');
+  assert.equal(mirror.ticket.rev, parent.rev + 1);
+  assert.equal(mirror.events.length, mirror.ticket.rev);
+  const nextTicket = await work.cli('show', child.id);
+  assert.deepEqual(nextTicket.ticket.depends, [parent.id]);
+  assert.equal(nextTicket.events[1].detail, 'Décision durable');
+  assert.equal((await work.cli('chantier', chain.tickets[1].id)).total, 2);
+  await local('note', child.id, 'Nouvelle note');
+  await assert.rejects(home.cli(...migrate, '--apply'), /Aucun écrasement/);
+  assert.equal((await work.cli('show', child.id)).ticket.rev, nextTicket.ticket.rev);
+  console.log('Copie SQLite → D1 · secours, simulation, import, répétition et collision vérifiés');
   await work.cli('admin', 'revoke', 'eve', 'tools');
+  assert.deepEqual((await request('usage', null, cookie)).data, []);
   assert.deepEqual(await guest.cli('projects'), []);
   await request('tickets/' + t.id, null, cookie, 404);
   await home.cli('admin', 'revoke-device', guest.device);

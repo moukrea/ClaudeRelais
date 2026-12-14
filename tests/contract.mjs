@@ -98,12 +98,25 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   const first = await create();
   const concurrent = await Promise.all(
     [a, b].map((auth) =>
-      request('tickets/' + first.id + '/claim', { session: randomUUID(), rev: first.rev }, auth, null),
+      request(
+        'tickets/' + first.id + '/claim',
+        { session: randomUUID(), rev: first.rev, watch: true },
+        auth,
+        null,
+      ),
     ),
   );
   assert.deepEqual(concurrent.map((v) => v.status).sort(), [200, 409]);
   const [holder, other] = concurrent[0].status === 200 ? [a, b] : [b, a];
   let t = concurrent.find((v) => v.status === 200).data.ticket;
+  const pulse = 'tickets/' + t.id + '/pulse';
+  await request(pulse, { session: t.session }, other, 409);
+  await request(pulse, { session: randomUUID() }, holder, 409);
+  const heartbeat = await request(pulse, { session: t.session }, holder);
+  const live = (await request('tickets/' + t.id, null, r)).data.ticket;
+  assert.equal(live.rev, t.rev);
+  assert.equal(live.lastSeen, heartbeat.data.seen);
+  assert.equal(live.stale, false);
   await change(t, 'plan', { text: 'fraud' }, other, 403);
   const second = await create();
   await take(second, b, 409);
@@ -114,6 +127,8 @@ export async function contract(send, secret, origin = 'https://relais.test') {
     holder,
   );
   assert.equal(t.state, 'waiting');
+  await request(pulse, { session: t.session }, holder, 409);
+  assert.equal(t.lastSeen, undefined);
   let u = await take(second, m);
   t = await change(t, 'answer', { text: 'Nom' }, a);
   await change(t, 'resume', { session: randomUUID() }, holder, 409);

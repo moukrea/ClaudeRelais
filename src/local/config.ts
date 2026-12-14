@@ -80,7 +80,8 @@ export function contains(base: string, path: string) {
   return !r.startsWith('../') && r !== '..' && !r.startsWith('/');
 }
 export function bindings() {
-  return read<Record<string, string>>(join(root(), 'projects.json'), {});
+  const saved = read<Record<string, string>>(join(root(), 'projects.json'), {});
+  return Object.assign(Object.create(null), saved) as Record<string, string>;
 }
 export function bind(id: string, path: string) {
   const map = bindings();
@@ -198,5 +199,5 @@ export function machine() {
   const m = read<{ dedicated: boolean; label?: string }>(join(home, 'machine.json'), {
     dedicated: false,
   });
-  return { dedicated: m.dedicated === true, label: m.label };
+  return { dedicated: m.dedicated === true, label: m.label ?? hostname().slice(0, 64) };
 }

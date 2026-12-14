@@ -28,17 +28,21 @@ function summary(t: Ticket) {
     .filter(Boolean)
     .join(' · ');
 }
-export function detached(t: Ticket, cwd = process.cwd()) {
+export function detached(t: Ticket, cwd = process.cwd(), budget?: number) {
   ensure(!running(t.id), 409, 'Travail déjà en cours');
   const file = join(dir(join(root(), 'jobs', t.id)), 'launcher.log');
   const fd = openSync(file, 'a', 0o600);
   try {
-    const child = spawn(process.execPath, [bin, 'go', t.id], {
-      stdio: ['ignore', fd, fd],
-      detached: true,
-      cwd,
-      env: { ...process.env, RELAIS_CHILD: '' },
-    });
+    const child = spawn(
+      process.execPath,
+      [bin, 'go', t.id, ...(budget ? ['--budget', String(budget)] : [])],
+      {
+        stdio: ['ignore', fd, fd],
+        detached: true,
+        cwd,
+        env: { ...process.env, RELAIS_CHILD: '' },
+      },
+    );
     child.unref();
     return { id: t.id, pid: child.pid, file };
   } finally {
