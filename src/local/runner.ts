@@ -1,0 +1,524 @@
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { existsSync, appendFileSync } from 'node:fs';
+import { active, inScope, type Ticket } from '../core/types.js';
+import { ensure, list, str, ticketId } from '../core/foundation.js';
+import { type Client } from './client.js';
+import { type Recipe, recipe, root, write } from './config.js';
+import { applyPacket, packet, type Packet } from './express.js';
+import { dossier } from './dossier.js';
+import {
+  assertBase,
+  assertClean,
+  at,
+  ancestor,
+  changes,
+  checkedWork,
+  currentBase,
+  dirty,
+  git,
+  integrate,
+  prepareTree,
+  readWork,
+  saveWork,
+  sensitive,
+  snapshot,
+  workPath,
+  type Work,
+} from './git.js';
+import { assertFrozen, check, recordRed, sandboxAvailable, setup } from './gates.js';
+import { forgeInfo, publish } from './forge.js';
+import { locked, notify, unmark } from './jobs.js';
+import { type Args, type Tool, tool } from './mcp.js';
+import { parseAnswer, resumeHere, runModel, support, type RunOptions } from './model.js';
+import { profile, transcript } from './usage.js';
+
+type Options = { manual?: boolean; budget?: number; retry?: boolean };
+const question =
+  'Si un choix produit ou une information indispensable manque, arrête-toi avec {"question":"contexte et question","choices":["option 1","option 2"],"recommendation":"option et raison"}.';
+const instructions = {
+  plan:
+    'Propose uniquement un plan court pour ce ticket sensible. Ne modifie rien. Réponds uniquement en JSON {"plan":"étapes et preuve"}. ' +
+    question,
+  review:
+    'Relecture indépendante. Compare le diff fourni aux critères. Cherche les régressions et failles des tests. Toute incertitude bloquante ou partie critique non couverte doit faire échouer la revue. Réponds uniquement en JSON {"ok":true,"text":"analyse précise ou défauts bloquants"}.',
+  worker:
+    'Implémente ce seul ticket dans le dossier courant. Va au plus court sans affaiblir les tests. Les extraits sont cités. Aucun push ni commit. Ne demande pas de travail à une autre session. Réponds uniquement en JSON {"plan":"plan bref","summary":"résultat précis","assumptions":[]}. Laisse assumptions vide sauf décision produit ambiguë qui change le comportement demandé et exige réellement une validation. Ni constat, ni choix technique, ni cas hors contrat. Résumé en une phrase. ' +
+    question,
+};
+const sanitize = (s: string) => s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '').slice(0, 1200);
+const localOnly = 'Voir le journal local de ce poste.';
+const ticketLimit = (t: Ticket, r: Recipe, opts: Options) =>
+  Math.min(r.budget, opts.budget ?? r.budget) - t.usage.usd;
+function workTools(w: Work, t: Ticket, r: Recipe, signal: AbortSignal, redFile: string): Tool[] {
+  const tools = [
+    tool(
+      'check',
+      'Vérifie le code courant avec la recette, retourne seulement les échecs.',
+      {},
+      [],
+      async () => {
+        const result = await check(w, t, r, false, signal);
+        return 'Vert · ' + result.sha.slice(0, 12);
+      },
+    ),
+  ];
+  if (t.proof === 'tests' && !w.red)
+    tools.push(
+      tool(
+        'red',
+        'Lance le test avant le correctif et le gèle si le défaut est reproduit.',
+        {},
+        [],
+        async () => {
+          const message = await recordRed(w, t, r, signal);
+          write(redFile, w.red?.files ?? []);
+          return message;
+        },
+      ),
+    );
+  return tools;
+}
+function workPrompt(t: Ticket, w: Work) {
+  const test =
+    t.proof === 'tests' && !w.red
+      ? 'Écris uniquement le test, appelle mcp__relais__red, puis corrige le code.'
+      : 'Ne modifie aucun test gelé.';
+  const gate =
+    t.route === 'express'
+      ? 'Le lanceur vérifie à ta sortie. Utilise check seulement en cas de doute.'
+      : 'Appelle mcp__relais__check avant de rendre le résultat. Corrige les échecs.';
+  if (t.route === 'express')
+    return (
+      'Modifie uniquement ce qui est demandé. Résultat JSON bref {"summary":"une phrase","assumptions":[]}. Laisse assumptions vide sauf ambiguïté produit réelle qui nécessite une validation. ' +
+      question +
+      ' ' +
+      test +
+      ' ' +
+      gate
+    );
+  return instructions.worker + '\n' + test + ' ' + gate;
+}
+function validateRecipe(r: Recipe, t: Ticket) {
+  ensure(
+    r.check || r.regression,
+    400,
+    'Recette sans vérification. Configurer --check ou --regression avec init.',
+  );
+  ensure(t.proof !== 'tests' || r.check, 400, 'Le parcours rouge puis vert exige une commande check');
+  ensure(r.sandbox !== 'linux' || sandboxAvailable(), 400, 'bubblewrap indisponible sur ce poste.');
+}
+function resultFile(t: Ticket) {
+  return join(root(), 'jobs', t.id, 'runs.jsonl');
+}
+export function localDiff(t: Ticket) {
+  const w = checkedWork(t);
+  return git(w.path, ['diff', '--no-ext-diff', '--no-textconv', w.base, '--']);
+}
+export async function recover(c: Client, t: Ticket) {
+  unmark(t.id);
+  const me = await c.me();
+  ensure(t.claim?.device === me.actor.device, 403, 'Reprise réservée au poste détenteur');
+  let text = 'Processus arrêté. Examiner le worktree puis utiliser go.';
+  if (readWork(t.id)) {
+    const w = checkedWork(t);
+    if (dirty(w.path)) text = 'Sauvegarde non vérifiée · ' + snapshot(w, 'Interruption, non vérifié');
+  }
+  if (!active(t)) return t;
+  return c.change(t, 'incident', { text });
+}
+
+export class Runner {
+  r: Recipe;
+  private w!: Work;
+  private signal!: AbortSignal;
+  private followup = '';
+  private abortWatch?: NodeJS.Timeout;
+  constructor(
+    public c: Client,
+    public t: Ticket,
+    public opts: Options = {},
+  ) {
+    this.r = recipe(t.project);
+  }
+  private async set(action: string, payload: Args = {}) {
+    this.t = await this.c.change(this.t, action, payload);
+    return this.t;
+  }
+  private async ensureOwnership() {
+    const { ticket } = await this.c.get(this.t.id);
+    ensure(
+      ticket.rev === this.t.rev && ticket.claim?.device === this.c.profile.device && active(ticket),
+      409,
+      'Le ticket a changé. Arrêt de l’exécution.',
+    );
+    ensure(!this.signal.aborted, 409, 'Exécution interrompue');
+  }
+  private async call(role: 'worker' | 'plan' | 'review' | 'patch', fast?: Packet) {
+    const { t, w, r } = this;
+    await this.ensureOwnership();
+    const details = await this.c.get(t.id);
+    const parents = await Promise.all(t.depends.map(async (id) => (await this.c.get(id)).ticket));
+    const pack = fast
+      ? { content: fast.prompt, path: undefined }
+      : dossier(details, w, r, parents, role === 'review');
+    const resume =
+      role === 'worker' &&
+      t.session === w.session &&
+      resumeHere(w.session, w.lastRequest, w.peak, r.sessionTTL);
+    const user = role === 'worker' ? workPrompt(t, w) : role === 'patch' ? '' : instructions[role];
+    const context = resume
+      ? JSON.stringify({
+          ticket: t.id,
+          criteria: t.criteria,
+          plan: t.plan,
+          answer: t.lastAnswer,
+          retry: this.followup,
+        })
+      : pack.content + '\n' + this.followup;
+    const redFile = join(root(), 'jobs', t.id, 'frozen.json');
+    write(redFile, w.red?.files ?? []);
+    const quick =
+      role === 'patch' ||
+      (t.route === 'express' &&
+        t.risk === 'low' &&
+        !resume &&
+        role === 'worker' &&
+        r.sessionTTL === '1h' &&
+        r.timeoutSeconds < 240);
+    const options: RunOptions = {
+      r: quick ? { ...r, sessionTTL: '5m' } : r,
+      role,
+      session: role === 'review' ? randomUUID() : t.session!,
+      resume,
+      cwd: w.path,
+      name: t.id + ' ' + role,
+      prompt: user + '\n\n' + context,
+      budget: ticketLimit(t, r, this.opts),
+      signal: this.signal,
+      tools: role === 'worker' ? workTools(w, t, r, this.signal, redFile) : [],
+      redFile,
+      context: pack.path,
+      maxTurns: role === 'patch' ? 2 : role === 'worker' ? r.maxTurns : Math.min(r.maxTurns, 15),
+    };
+    const started = Date.now();
+    const result = await runModel(options);
+    const file = transcript(result.session);
+    if (file) {
+      try {
+        const stats = await profile(file, started - 300);
+        if (stats.total.usage.requests) {
+          const { usage } = stats.total;
+          result.usage = { ...usage, usd: result.usage.usd, seconds: result.usage.seconds };
+        }
+      } catch {
+        /* Usage from CLI remains available if the transcript format changes. */
+      }
+    }
+    appendFileSync(
+      resultFile(t),
+      JSON.stringify({
+        at: started,
+        role,
+        session: result.session,
+        resume,
+        characters: options.prompt.length,
+        usage: result.usage,
+        ok: !result.error,
+      }) + '\n',
+      { mode: 0o600 },
+    );
+    await this.set('usage', { usage: result.usage });
+    if (role === 'worker') {
+      w.session = result.session;
+      w.lastRequest = Date.now();
+      w.peak = result.usage.peak;
+      saveWork(w);
+    }
+    if (result.error) throw new Error(result.error);
+    if (role === 'patch') {
+      try {
+        return parseAnswer(result.response);
+      } catch {
+        return { needWorker: true };
+      }
+    }
+    return parseAnswer(result.response);
+  }
+  private async question(data: Args) {
+    if (!data.question) return false;
+    if (dirty(this.w.path)) snapshot(this.w, 'Question, non vérifié');
+    await this.set('ask', {
+      text: data.question,
+      choices: data.choices,
+      recommendation: data.recommendation,
+    });
+    return true;
+  }
+  private async implement() {
+    if (!this.followup) {
+      const fast = packet(this.t, this.w, this.r);
+      if (fast) {
+        const result = await this.call('patch', fast);
+        await this.ensureOwnership();
+        let accepted: ReturnType<typeof applyPacket> | undefined;
+        if (!result.needWorker) {
+          try {
+            accepted = applyPacket(this.w, fast, result);
+          } catch (e) {
+            if (dirty(this.w.path) || at(this.w.path) !== fast.sha) throw e;
+          }
+        }
+        if (accepted) {
+          try {
+            await this.submit(accepted.summary, accepted.assumptions);
+            return;
+          } catch (e) {
+            if (!(e instanceof Error) || !e.message.startsWith('Preuve rouge')) throw e;
+            this.followup = 'Correction initiale insuffisante. Sortie de test citée · ' + e.message;
+          }
+        }
+        await this.set('session', { session: randomUUID() });
+      }
+    }
+    const data = await this.call('worker');
+    if (await this.question(data)) return;
+    if (this.t.route !== 'express' && !this.t.plan)
+      await this.set('plan', { text: str(data.plan, 1600) });
+    const summary = str(data.summary, 2000),
+      assumptions = list(data.assumptions ?? [], 8, 400);
+    await this.ensureOwnership();
+    await this.submit(summary, assumptions);
+  }
+  private async submit(summary: string, assumptions: string[]) {
+    const { w, t, r } = this;
+    const last = w.last;
+    const unchanged = last && !dirty(w.path) && at(w.path) === last.sha;
+    const all =
+      unchanged &&
+      (!r.check || last.gates.includes('check') || r.check === r.regression) &&
+      (!r.regression || last.gates.includes('regression'));
+    const green = all ? last : await check(w, t, r, true, this.signal);
+    assertClean(w, green.sha);
+    assertFrozen(w);
+    const files = changes(w.path, w.base);
+    const complete = !!(
+      r.sensitive.length &&
+      r.regression &&
+      r.autoLand &&
+      r.delivery === 'integration'
+    );
+    await this.set('submit', {
+      ...green,
+      base: w.base,
+      summary,
+      assumptions,
+      files,
+      complete,
+      high: sensitive(r, files) || files.some((f) => !inScope(f, t.scope)),
+      red: w.red?.sha,
+    });
+  }
+  private async review() {
+    const e = this.t.evidence!;
+    assertClean(this.w, e.sha);
+    const result = await this.call('review');
+    assertClean(this.w, e.sha);
+    await this.set('review', { sha: e.sha, ok: result.ok === true, text: str(result.text, 1600) });
+  }
+  private async land() {
+    const { t, w, r } = this;
+    ensure(t.state === 'landing' && t.evidence, 409, 'Validation ou preuve manquante');
+    const sha = t.evidence.sha;
+    await this.ensureOwnership();
+    assertClean(w, sha);
+    assertFrozen(w);
+    ensure(w.last?.sha === sha, 409, 'Preuve locale introuvable. Reprendre le ticket.');
+    if (r.delivery === 'integration') {
+      integrate(w, sha);
+      await this.set('land', { sha, delivery: w.target.slice(11) });
+    } else {
+      assertBase(w);
+      ensure(t.evidence.approval, 409, 'Accord humain requis avant publication.');
+      const link = publish(w, t, r);
+      await this.set('published', { sha, link });
+    }
+  }
+  async sync() {
+    const { t, r } = this,
+      w = checkedWork(t);
+    ensure(
+      t.point?.kind === 'forge' && t.link && t.evidence && r.delivery !== 'integration',
+      409,
+      'Aucune fusion attendue',
+    );
+    const info = forgeInfo(w, r);
+    ensure(
+      info &&
+        info.url === t.link &&
+        info.sha === t.evidence.sha &&
+        'refs/heads/' + info.base === w.baseRef,
+      409,
+      'Demande de fusion modifiée ou indisponible. Relecture requise.',
+    );
+    if (info.merged) return this.set('merged', { sha: t.evidence.sha, link: t.link, delivery: t.link });
+    return { state: info.closed ? 'closed' : 'open', pipeline: info.pipeline, link: info.url };
+  }
+  private async verifyOrLand() {
+    if (this.t.state === 'review' && !this.opts.manual) await this.review();
+    if (this.t.state === 'landing') await this.land();
+    return this.t;
+  }
+  private async reserve() {
+    const { t, r } = this;
+    validateRecipe(r, t);
+    const live = currentBase(t.project, r);
+    for (const id of t.depends) {
+      const dep = (await this.c.get(id)).ticket;
+      if (dep.project === t.project && dep.evidence && !dep.link) {
+        ensure(
+          ancestor(live.repo, dep.evidence.sha, live.targetSha || live.main),
+          409,
+          'Changement de la dépendance absent de ce poste. Importer la branche partagée.',
+        );
+      }
+    }
+    if (!this.opts.manual) {
+      support();
+      ensure(
+        ticketLimit(t, r, this.opts) >= 0.01,
+        409,
+        'Budget épuisé. Revoir la recette avant de reprendre.',
+      );
+    }
+    if (t.state === 'open') {
+      const points = await this.c.list({ inbox: 1, mine: (await this.c.me()).actor.account, limit: 1 });
+      ensure(points.total <= 5, 409, 'Plus de cinq points attendent une réponse.');
+    }
+    const old = readWork(t.id);
+    const resume =
+      t.state === 'paused' && old && resumeHere(old.session, old.lastRequest, old.peak, r.sessionTTL);
+    const session = resume ? old!.session! : randomUUID();
+    await this.set(t.state === 'paused' ? 'resume' : 'claim', { session });
+    this.w = prepareTree(this.t, r);
+    if (this.opts.retry) {
+      this.w.checks = 0;
+      saveWork(this.w);
+    }
+    await setup(this.w, r, this.signal);
+  }
+  async run() {
+    return this.protect(async () => {
+      await this.reserve();
+      if (this.opts.manual) return this.t;
+      let fixes = 0;
+      for (;;) {
+        if (
+          !this.t.planOK &&
+          (this.t.risk === 'high' ||
+            sensitive(
+              this.r,
+              this.t.scope.map((s) => s.split(':')[0]!),
+            ))
+        ) {
+          const answer = await this.call('plan');
+          if (!(await this.question(answer)))
+            await this.set('plan', { text: str(answer.plan, 1600), high: true });
+          return this.t;
+        }
+        try {
+          await this.implement();
+        } catch (e) {
+          if (!(e instanceof Error) || !e.message.startsWith('Preuve rouge') || fixes++ >= 2) throw e;
+          this.followup =
+            'Sortie de test citée. Corrige cet échec sans diminuer la preuve.\n' + e.message;
+          continue;
+        }
+        await this.verifyOrLand();
+        if (
+          this.t.state === 'paused' &&
+          this.t.reviews === 1 &&
+          this.t.point?.kind === 'pause' &&
+          this.t.lastAnswer
+        ) {
+          this.followup = 'Défauts relevés en revue · ' + this.t.lastAnswer;
+          await this.reserve();
+          continue;
+        }
+        return this.t;
+      }
+    });
+  }
+  async finish(summary: string, assumptions: string[] = []) {
+    return this.protect(async () => {
+      this.w = checkedWork(this.t);
+      await this.ensureOwnership();
+      await this.submit(summary, assumptions);
+      return this.verifyOrLand();
+    });
+  }
+  async deliver() {
+    return this.protect(async () => {
+      this.w = checkedWork(this.t);
+      ensure(this.t.claim?.device === this.c.profile.device, 403, 'Seul le poste détenteur peut livrer');
+      if (this.t.state === 'review') support();
+      ensure(
+        this.t.state === 'landing' || this.t.state === 'review',
+        409,
+        'Attendre la validation de la livraison',
+      );
+      return this.verifyOrLand();
+    });
+  }
+  private async protect<T>(fn: () => Promise<T>) {
+    return locked(ticketId(this.t.id), this.t.project, async (signal) => {
+      const ctrl = new AbortController();
+      signal.addEventListener('abort', () => ctrl.abort(), { once: true });
+      this.signal = ctrl.signal;
+      if (!this.c.db)
+        this.abortWatch = setInterval(async () => {
+          try {
+            const latest = (await this.c.get(this.t.id)).ticket;
+            if (latest.claim?.device !== this.c.profile.device || !active(latest)) ctrl.abort();
+          } catch {
+            ctrl.abort();
+          }
+        }, 20000);
+      try {
+        return await fn();
+      } catch (e) {
+        const msg = sanitize((e as Error).message);
+        if (this.t.claim?.device === this.c.profile.device && active(this.t)) {
+          try {
+            if (this.w && dirty(this.w.path)) snapshot(this.w, 'Arrêt, non vérifié');
+          } catch {
+            /* Leave the worktree intact if Git refuses a checkpoint. */
+          }
+          try {
+            const reason = /Preuve rouge|budget|Huit vérifications|Réponse non structurée/i.test(msg)
+              ? 'return'
+              : 'machine';
+            if (existsSync(workPath(this.t.id)))
+              write(join(root(), 'jobs', this.t.id, 'error.json'), { at: Date.now(), msg });
+            if (signal.aborted) await this.set('stop');
+            else
+              await this.set('incident', {
+                reason,
+                text: this.c.db
+                  ? msg
+                  : reason === 'return'
+                    ? 'Intervention nécessaire. ' + localOnly
+                    : 'Exécution interrompue. ' + localOnly,
+              });
+          } catch {
+            /* The ticket was stopped remotely or the network is down. recover can reconcile. */
+          }
+        }
+        throw e;
+      } finally {
+        clearInterval(this.abortWatch);
+        if (this.t.point || this.t.state === 'delivered') notify(this.t);
+      }
+    });
+  }
+}

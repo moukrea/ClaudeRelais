@@ -1,0 +1,188 @@
+import { ensure } from '../core/foundation.js';
+const boolean = new Set([
+  'help',
+  'json',
+  'manual',
+  'background',
+  'retry',
+  'auto-land',
+  'review-all',
+  'trusted',
+  'sandbox',
+  'high',
+  'low',
+  'all',
+  'discover',
+  'released',
+  'ready',
+  'start',
+  'dedicated',
+  'accept',
+  'standard',
+  'open',
+  'stdin',
+  'yes',
+  'real',
+  'apply',
+  'bootstrap',
+  'force',
+  'no-run',
+  'local',
+  'dry-run',
+  'verbose',
+  'mine',
+  'journal',
+  'delegate',
+  'fresh',
+  'full',
+  'chrome',
+  'global',
+  'experimental',
+  'exact',
+  'debug',
+]);
+const values = new Set([
+  'commit',
+  'project',
+  'space',
+  'name',
+  'topic',
+  'criteria',
+  'scope',
+  'proof',
+  'priority',
+  'depends',
+  'assignee',
+  'external',
+  'title',
+  'route',
+  'summary',
+  'base',
+  'sensitive',
+  'check',
+  'regression',
+  'prepare',
+  'delivery',
+  'model',
+  'effort',
+  'ttl',
+  'subagent-ttl',
+  'timeout',
+  'turns',
+  'budget',
+  'max-chars',
+  'mcp',
+  'plugins',
+  'profile',
+  'account',
+  'label',
+  'port',
+  'q',
+  'limit',
+  'offset',
+  'state',
+  'risk',
+  'order',
+  'path',
+  'session',
+  'file',
+  'days',
+  'runs',
+  'output',
+  'only',
+  'arms',
+  'choices',
+  'reason',
+  'from',
+  'url',
+  'branch',
+  'test-paths',
+  'assumptions',
+  'design',
+  'mode',
+]);
+export class Options {
+  readonly opts = new Map<string, string[]>();
+  readonly args: string[] = [];
+  constructor(av: string[]) {
+    for (let i = 0; i < av.length; i++) {
+      const arg = av[i]!;
+      if (arg === '--') {
+        this.args.push(...av.slice(i + 1));
+        break;
+      }
+      if (!arg.startsWith('--')) {
+        this.args.push(arg);
+        continue;
+      }
+      const eq = arg.indexOf('='),
+        key = arg.slice(2, eq < 0 ? undefined : eq);
+      ensure(boolean.has(key) || values.has(key), 400, 'Option inconnue --' + key);
+      const v = boolean.has(key) ? 'true' : eq >= 0 ? arg.slice(eq + 1) : av[++i];
+      ensure(typeof v === 'string' && !v.startsWith('--'), 400, 'Valeur requise pour --' + key);
+      ensure(eq === -1 || !boolean.has(key), 400, 'Le drapeau --' + key + ' ne prend pas de valeur');
+      this.opts.set(key, [...(this.opts.get(key) ?? []), v]);
+    }
+  }
+  has(k: string) {
+    return this.opts.has(k);
+  }
+  get(k: string) {
+    return this.opts.get(k)?.at(-1);
+  }
+  many(k: string) {
+    return this.opts
+      .get(k)
+      ?.flatMap((s) => s.split(','))
+      .map((x) => x.trim())
+      .filter(Boolean);
+  }
+  num(k: string, fallback: number, min = 0, max = 1e8) {
+    const n = Number(this.get(k) ?? fallback);
+    ensure(Number.isFinite(n) && n >= min && n <= max, 400, 'Valeur invalide pour --' + k);
+    return n;
+  }
+  need(i: number, description: string) {
+    const s = this.args[i];
+    ensure(s, 400, 'Argument requis · ' + description);
+    return s;
+  }
+}
+export const help = `Claude Relais · sessions Claude Code et tickets vérifiables
+
+Démarrage
+  claude-relais setup --dedicated        Accord local pour le mode sans permissions
+  claude-relais setup --standard         Permissions normales et outils bornés
+  claude-relais init --check 'npm test'  Lier le dépôt courant à un projet
+  claude-relais init --discover          Repérer les dépôts du dossier parent
+  claude-relais doctor                   Vérifier le poste et la recette
+  claude-relais demo                     Voir un tableau de bord jetable
+
+Conversation
+  claude-relais [--name sujet] [-c] [--full] [--journal] [--delegate]
+  claude-relais --dry-run                Voir les réglages sans lancer Claude
+  claude-relais usage [--session UUID | --file chemin | --days 7]
+
+Tickets
+  claude-relais quick "Titre" --scope fichier --criteria "Résultat attendu"
+  claude-relais ticket "Titre" --scope src --criteria "..." --proof tests
+  claude-relais status [--all] [--project id] [--space nom] [--json]
+  claude-relais show ID | diff ID | inbox | triage
+  claude-relais edit ID [--title ...] [--scope ...] [--depends ID,ID]
+  claude-relais go [ID] [--background | --manual] [--budget USD]
+  claude-relais stop ID | recover ID | retire ID | release ID | reopen ID
+  claude-relais answer ID "Réponse" | approve ID | correct ID "Précision"
+  claude-relais review ID | land ID | sync ID
+  claude-relais red ID | check ID | finish ID "Résumé"  (mode manuel)
+  claude-relais consult ID "Question"      Relecture bornée de session locale
+
+Équipe et mesure
+  claude-relais dashboard [--port 8788] [--open] | web-code
+  claude-relais login https://… --profile equipe [--bootstrap --account nom]
+  claude-relais admin invite compte | grant compte projet reader|member|manager
+  claude-relais admin revoke compte projet | devices | revoke-device identifiant
+  claude-relais profile use nom | profiles | whoami | projects
+  claude-relais store deploy | bench --real --budget USD [--runs 3]
+
+Les identifiants de profil et de projet sont en minuscules sans espaces.
+Le guide complet est dans README.md.`;

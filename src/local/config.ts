@@ -1,0 +1,202 @@
+import {
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  renameSync,
+  chmodSync,
+  existsSync,
+  realpathSync,
+} from 'node:fs';
+import { homedir, hostname, userInfo } from 'node:os';
+import { dirname, join, resolve, relative } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { slug, ensure, str, pick, number, list, obj } from '../core/foundation.js';
+export const home = resolve(
+  process.env.RELAIS_HOME ??
+    join(process.env.XDG_STATE_HOME || join(homedir(), '.local/state'), 'claude-relais'),
+);
+export const label = () => str(process.env.RELAIS_DEVICE ?? machine().label ?? hostname(), 64);
+export const localUser = () =>
+  slug(
+    userInfo()
+      .username.toLowerCase()
+      .replace(/[^a-z0-9._-]/g, '-')
+      .replace(/^[^a-z0-9]+/, '') || 'owner',
+  );
+export function dir(path: string) {
+  mkdirSync(path, { recursive: true, mode: 0o700 });
+  return path;
+}
+export function read<T>(path: string, def: T): T {
+  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : def;
+}
+export function write(path: string, data: unknown) {
+  dir(dirname(path));
+  const tmp = path + '.' + randomUUID() + '.tmp';
+  writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+  renameSync(tmp, path);
+}
+export type Profile = { url?: string; token: string; device: string };
+export const profileName = () =>
+  slug(process.env.RELAIS_PROFILE || read(join(home, 'active.json'), { name: 'local' }).name);
+export const root = () => join(home, 'profiles', profileName());
+export const configPath = () => join(root(), 'profile.json');
+export const dbPath = () => join(root(), 'store.sqlite');
+export function saveProfile(name: string, profile: Profile) {
+  slug(name);
+  ensure(name !== 'local' || !profile.url, 400, 'Le profil local est réservé');
+  write(join(home, 'profiles', name, 'profile.json'), profile);
+}
+export function selectProfile(name: string) {
+  slug(name);
+  ensure(
+    name === 'local' || existsSync(join(home, 'profiles', name, 'profile.json')),
+    404,
+    'Profil inconnu',
+  );
+  write(join(home, 'active.json'), { name });
+}
+export function protectHome() {
+  dir(home);
+  chmodSync(home, 0o700);
+}
+export function validateUrl(value: string) {
+  const u = new URL(value);
+  ensure(
+    (u.protocol === 'https:' ||
+      (u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname))) &&
+      !u.username &&
+      !u.password &&
+      u.pathname === '/' &&
+      !u.hash &&
+      !u.search,
+    400,
+    'Origine HTTPS requise (HTTP accepté sur localhost)',
+  );
+  return u.origin;
+}
+export function contains(base: string, path: string) {
+  const r = relative(base, path);
+  return !r.startsWith('../') && r !== '..' && !r.startsWith('/');
+}
+export function bindings() {
+  return read<Record<string, string>>(join(root(), 'projects.json'), {});
+}
+export function bind(id: string, path: string) {
+  const map = bindings();
+  const real = realpathSync(path);
+  ensure(!contains(real, home) && !contains(home, real), 400, 'Le magasin doit être hors du projet');
+  for (const [key, value] of Object.entries(map))
+    ensure(value !== real || key === id, 400, 'Ce dossier est déjà lié à ' + key);
+  Object.defineProperty(map, slug(id), { value: real, enumerable: true, configurable: true });
+  write(join(root(), 'projects.json'), map);
+}
+export function projectPath(id: string) {
+  const map = bindings();
+  const path = Object.hasOwn(map, id) && map[id];
+  ensure(path && existsSync(path), 404, 'Lier le projet avec claude-relais init --project ' + id);
+  return realpathSync(path);
+}
+export function projectHere(cwd = process.cwd()) {
+  return Object.entries(bindings())
+    .filter(([, v]) => contains(v, cwd))
+    .sort((a, b) => b[1].length - a[1].length)[0]?.[0];
+}
+export function scopeHere(cwd = process.cwd()) {
+  const id = projectHere(cwd);
+  return id
+    ? [id]
+    : Object.entries(bindings())
+        .filter(([, v]) => contains(cwd, v))
+        .map(([k]) => k);
+}
+export type Recipe = {
+  base: string;
+  model: string;
+  effort: string;
+  check: string;
+  regression: string;
+  prepare: string;
+  sensitive: string[];
+  tests: string[];
+  timeoutSeconds: number;
+  maxTurns: number;
+  budget: number;
+  dossierChars: number;
+  sessionTTL: '1h' | '5m';
+  subagentTTL: '1h' | '5m';
+  delivery: 'integration' | 'github' | 'gitlab';
+  autoLand: boolean;
+  sandbox: 'linux' | 'trusted';
+  codeMode: boolean;
+  expressPatch: boolean;
+  leadWindow: number;
+  workerWindow: number;
+  leadOutput: number;
+  workerOutput: number;
+  mcpConfig: string;
+  keepPlugins: string[];
+};
+export const defaults: Recipe = {
+  base: '',
+  model: 'opus',
+  effort: 'high',
+  check: '',
+  regression: '',
+  prepare: '',
+  sensitive: [],
+  tests: ['test', 'tests', '__tests__', 'spec'],
+  timeoutSeconds: 600,
+  maxTurns: 85,
+  budget: 12,
+  dossierChars: 56000,
+  sessionTTL: '1h',
+  subagentTTL: '5m',
+  delivery: 'integration',
+  expressPatch: true,
+  autoLand: false,
+  sandbox: 'linux',
+  codeMode: false,
+  leadWindow: 300000,
+  workerWindow: 250000,
+  leadOutput: 8000,
+  workerOutput: 20000,
+  mcpConfig: '',
+  keepPlugins: [],
+};
+export const recipePath = (id: string) => join(root(), 'recipes', slug(id) + '.json');
+export function recipe(id?: string): Recipe {
+  const raw = {
+    ...defaults,
+    ...obj(read(join(root(), 'defaults.json'), {})),
+    ...obj(id ? read(recipePath(id), {}) : {}),
+  };
+  for (const key of Object.keys(raw))
+    ensure(Object.hasOwn(defaults, key), 400, 'Réglage inconnu ' + key);
+  for (const key of ['check', 'regression', 'prepare', 'mcpConfig', 'base'] as const)
+    str(raw[key], 3000, 0);
+  str(raw.model, 128);
+  pick(raw.effort, ['low', 'medium', 'high', 'xhigh', 'max']);
+  for (const ttl of [raw.sessionTTL, raw.subagentTTL]) pick(ttl, ['5m', '1h']);
+  pick(raw.sandbox, ['linux', 'trusted']);
+  pick(raw.delivery, ['integration', 'github', 'gitlab']);
+  ensure(
+    typeof raw.autoLand === 'boolean' &&
+      typeof raw.codeMode === 'boolean' &&
+      typeof raw.expressPatch === 'boolean',
+  );
+  for (const k of ['sensitive', 'tests', 'keepPlugins'] as const) list(raw[k], 100, 300);
+  number(raw.timeoutSeconds, 1, 7200);
+  number(raw.maxTurns, 1, 500);
+  number(raw.budget, 0.01, 1000);
+  number(raw.dossierChars, 1000, 94000);
+  for (const w of [raw.leadWindow, raw.workerWindow]) number(w, 100000, 1000000);
+  for (const w of [raw.leadOutput, raw.workerOutput]) number(w, 1000, 150000);
+  return raw;
+}
+export function machine() {
+  const m = read<{ dedicated: boolean; label?: string }>(join(home, 'machine.json'), {
+    dedicated: false,
+  });
+  return { dedicated: m.dedicated === true, label: m.label };
+}

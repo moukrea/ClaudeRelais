@@ -1,0 +1,266 @@
+import { access } from './access.js';
+import { codes, ensure, Fault, one, slug, ticketId, type Scalar, type Store } from './foundation.js';
+import { evolve, specification } from './lifecycle.js';
+import {
+  active,
+  type Actor,
+  type Detail,
+  type EventRow,
+  type List,
+  type Project,
+  type Ticket,
+  type TicketBody,
+} from './types.js';
+type RecordRow = {
+  id: string;
+  project: string;
+  rev: number;
+  created: number;
+  updated: number;
+  author: string;
+  data: string;
+};
+type Data = Record<string, unknown>;
+const fields = 'id,project,author,created,updated,rev,data';
+const conflict = 'État modifié entre-temps. Actualiser avant de réessayer.';
+const unique = 'Un ticket est déjà actif sur ce projet';
+const roleCheck = `EXISTS(SELECT 1 FROM credentials c JOIN accounts a ON c.account=a.id WHERE c.id=? AND c.expires>? AND c.kind='device'
+ AND (a.admin=1 OR EXISTS(SELECT 1 FROM memberships m WHERE m.account=c.account AND m.project=? AND m.role IN ('member','manager'))))`;
+const stateExpr = "json_extract(data,'$.state')";
+const blockedExpr = `(SELECT count(*) FROM json_each(t.data,'$.depends') d LEFT JOIN tickets parent ON d.value=parent.id
+ WHERE parent.id IS NULL OR json_extract(parent.data,'$.state')!='delivered')`;
+const busyExpr = `EXISTS(SELECT 1 FROM tickets x WHERE x.project=t.project AND x.id!=t.id AND json_extract(x.data,'$.state') IN ('working','review','landing'))`;
+const computed = `${blockedExpr} AS blocked, ${busyExpr} AS busy`;
+const canSee = (ps: Project[], p: string) => ps.some((v) => v.id === p);
+async function visibleRows(
+  db: Store,
+  ps: Project[],
+  rows: (RecordRow & { blocked: number; busy: number })[],
+): Promise<Ticket[]> {
+  const parsed = rows.map(({ data, ...r }) => ({ ...r, ...(JSON.parse(data) as TicketBody) }));
+  const ids = [...new Set(parsed.flatMap((t) => t.depends))];
+  const hidden = new Set<string>();
+  if (ids.length) {
+    for (const d of await db.all<{ id: string; project: string }>(
+      'SELECT id,project FROM tickets WHERE id IN (SELECT value FROM json_each(?))',
+      JSON.stringify(ids),
+    )) {
+      if (!canSee(ps, d.project)) hidden.add(d.id);
+    }
+  }
+  return parsed.map((t) => {
+    const depends = t.depends.filter((id) => !hidden.has(id));
+    return {
+      ...t,
+      busy: !!t.busy,
+      ready: t.state === 'open' && t.started && !t.busy && !t.blocked,
+      hidden: t.depends.length - depends.length,
+      depends,
+    };
+  });
+}
+export async function detail(db: Store, ps: Project[], id: string): Promise<Detail> {
+  const rows = await db.all<RecordRow & { blocked: number; busy: number }>(
+    `SELECT ${fields}, ${computed} FROM tickets t WHERE id=?`,
+    ticketId(id),
+  );
+  ensure(rows[0] && canSee(ps, rows[0].project), 404, 'Ticket introuvable');
+  const ticket = (await visibleRows(db, ps, rows))[0]!;
+  const events = await db.all<EventRow>(
+    'SELECT rev,at,actor,device,action,detail FROM events WHERE ticket=? AND rev<=? ORDER BY rev DESC LIMIT 200',
+    id,
+    ticket.rev,
+  );
+  return { ticket, events };
+}
+export async function search(db: Store, ps: Project[], p: URLSearchParams): Promise<List> {
+  const selected = ps.filter(
+    (pr) =>
+      (!p.get('space') || pr.spaces.includes(p.get('space')!)) &&
+      (!p.get('project') || pr.id === p.get('project')),
+  );
+  const where = ['project IN (SELECT value FROM json_each(?))'],
+    args: Scalar[] = [JSON.stringify(selected.map((pr) => pr.id))];
+  const q = p.get('q')?.trim();
+  if (q) {
+    ensure(q.length < 300);
+    where.push(
+      `instr(lower(t.id||' '||json_extract(data,'$.title')||' '||json_extract(data,'$.criteria')||' '||json_extract(data,'$.external')||' '||json_extract(data,'$.topic')),lower(?))>0`,
+    );
+    args.push(q);
+  }
+  for (const field of ['topic', 'risk', 'route', 'assignee'] as const) {
+    if (p.get(field)) {
+      where.push("json_extract(data,'$." + field + "')=?");
+      args.push(p.get(field));
+    }
+  }
+  if (p.get('mine')) {
+    where.push(
+      "(author=? OR json_extract(data,'$.assignee')=? OR json_extract(data,'$.claim.account')=?)",
+    );
+    args.push(p.get('mine'), p.get('mine'), p.get('mine'));
+  }
+  if (p.get('inbox') === '1') where.push("json_extract(data,'$.point') IS NOT NULL");
+  if (p.get('ready') === '1')
+    where.push(
+      `${stateExpr}='open' AND json_extract(data,'$.started')=1 AND ${blockedExpr}=0 AND NOT ${busyExpr}`,
+    );
+  const group = await db.all<{ state: string; count: number }>(
+    `SELECT ${stateExpr} AS state,count(*) AS count FROM tickets t WHERE ${where.join(' AND ')} GROUP BY state`,
+    ...args,
+  );
+  const counts = Object.fromEntries(group.map((r) => [r.state, r.count]));
+  const state = p.get('state');
+  const filtered = group.filter(
+    (r) =>
+      !state ||
+      (state === 'active'
+        ? !['delivered', 'retired'].includes(r.state)
+        : state.split(',').includes(r.state)),
+  );
+  const total = filtered.reduce((s, r) => s + r.count, 0);
+  const offset = Math.max(0, Number.parseInt(p.get('offset') ?? '0', 10) || 0),
+    limit = Math.max(1, Math.min(100, Number.parseInt(p.get('limit') ?? '40', 10) || 40));
+  if (!total) return { tickets: [], offset, counts, total };
+  const order =
+    p.get('order') === 'priority' ? "json_extract(data,'$.priority'),created,id" : 'updated DESC,id';
+  const rows = await db.all<RecordRow & { blocked: number; busy: number }>(
+    `SELECT ${fields},${computed} FROM tickets t WHERE ${where.join(' AND ')} AND ${stateExpr} IN (SELECT value FROM json_each(?)) ORDER BY ${order} LIMIT ? OFFSET ?`,
+    ...args,
+    JSON.stringify(filtered.map((r) => r.state)),
+    limit,
+    offset,
+  );
+  return { tickets: await visibleRows(db, ps, rows), total, offset, counts };
+}
+async function checkGraph(db: Store, ps: Project[], t: TicketBody, id: string, project: string) {
+  if (t.assignee !== '*')
+    ensure(
+      await one(
+        db,
+        `SELECT 1 FROM accounts a WHERE id=? AND (admin=1 OR EXISTS(SELECT 1 FROM memberships m WHERE m.account=a.id AND project=? AND role IN ('manager','member')))`,
+        t.assignee,
+        project,
+      ),
+      400,
+      'Destinataire sans droit de travail',
+    );
+  if (t.depends.length) {
+    const dep = JSON.stringify(t.depends);
+    const links = await db.all<{ project: string }>(
+      'SELECT project FROM tickets WHERE id IN (SELECT value FROM json_each(?))',
+      dep,
+    );
+    ensure(
+      links.length === t.depends.length && links.every((p) => canSee(ps, p.project)),
+      404,
+      'Dépendance inaccessible',
+    );
+    const cycle = await one(
+      db,
+      `WITH RECURSIVE tree(v) AS (SELECT value FROM json_each(?) UNION SELECT j.value FROM tree r JOIN tickets t ON t.id=r.v JOIN json_each(t.data,'$.depends') j)
+    SELECT 1 FROM tree WHERE v=? LIMIT 1`,
+      dep,
+      id,
+    );
+    ensure(!cycle, 409, 'Dépendance circulaire');
+  }
+}
+export async function change(
+  db: Store,
+  ps: Project[],
+  a: Actor,
+  action: string,
+  b: Data,
+  existing?: string,
+): Promise<Detail> {
+  ensure(a.kind === 'device', 403, 'Le tableau de bord est en lecture seule');
+  const now = Date.now(),
+    id = existing ? ticketId(existing) : 'R-' + codes(5).toUpperCase();
+  const version = (await one<{ version: number }>(db, 'SELECT version FROM clock WHERE id=1'))!.version;
+  let count: number | undefined;
+  try {
+    if (!existing) {
+      const project = slug(b.project);
+      const perm = access(ps, project, 'member');
+      const t = specification(b, a);
+      ensure(!t.bundle, 400, 'Utiliser la commande chantier');
+      ensure(
+        t.assignee === a.account || perm.role === 'manager',
+        403,
+        'Affectation réservée au responsable',
+      );
+      await checkGraph(db, ps, t, id, project);
+      [count] = await db.batch([
+        [
+          `INSERT INTO tickets(id,project,author,created,updated,data,actor,device,action,detail) SELECT ?,?,?,?,?,?,?,?,?,? WHERE (SELECT version FROM clock WHERE id=1)=? AND ${roleCheck}`,
+          id,
+          project,
+          a.account,
+          now,
+          now,
+          JSON.stringify(t),
+          a.account,
+          a.label,
+          'create',
+          t.title,
+          version,
+          a.device,
+          now,
+          project,
+        ],
+      ]);
+    } else {
+      const row = await one<RecordRow>(db, 'SELECT ' + fields + ' FROM tickets WHERE id=?', id);
+      ensure(row && canSee(ps, row.project), 404, 'Ticket introuvable');
+      const perm = access(ps, row.project, 'member');
+      ensure(b.rev === row.rev, 409, conflict);
+      const t: TicketBody = JSON.parse(row.data);
+      const detailText = evolve(t, action, b, a, row.author, perm.role === 'manager', now);
+      if (action === 'edit') await checkGraph(db, ps, t, id, row.project);
+      if (action === 'claim' || action === 'resume') {
+        const block = await one<{ blocked: number }>(
+          db,
+          `SELECT ${blockedExpr} AS blocked FROM tickets t WHERE id=?`,
+          id,
+        );
+        ensure(!block?.blocked, 409, 'Dépendances à livrer');
+      }
+      if (active(t)) {
+        const running = await one(
+          db,
+          `SELECT 1 FROM tickets WHERE project=? AND id!=? AND ${stateExpr} IN ('working','review','landing')`,
+          row.project,
+          id,
+        );
+        ensure(!running, 409, unique);
+      }
+      ensure(JSON.stringify(t).length < 120000, 400, 'Ticket trop long');
+      const guard = ['edit', 'claim', 'resume'].includes(action);
+      [count] = await db.batch([
+        [
+          `UPDATE tickets SET updated=?,rev=rev+1,data=?,actor=?,device=?,action=?,detail=? WHERE id=? AND rev=? AND (?=0 OR (SELECT version FROM clock WHERE id=1)=?) AND ${roleCheck}`,
+          now,
+          JSON.stringify(t),
+          a.account,
+          a.label,
+          action,
+          detailText,
+          id,
+          row.rev,
+          +guard,
+          version,
+          a.device,
+          now,
+          row.project,
+        ],
+      ]);
+    }
+  } catch (e) {
+    if (String(e).includes('UNIQUE constraint failed')) throw new Fault(409, unique);
+    throw e;
+  }
+  ensure(count, 409, conflict);
+  return detail(db, ps, id);
+}

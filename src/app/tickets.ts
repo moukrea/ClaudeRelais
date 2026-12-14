@@ -1,0 +1,312 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ensure, slug, str, ticketId } from '../core/foundation.js';
+import { type Ticket, type List } from '../core/types.js';
+import { type Client, type Params } from '../local/client.js';
+import { recipe, root } from '../local/config.js';
+import { Runner, recover, localDiff } from '../local/runner.js';
+import { running, interrupt } from '../local/jobs.js';
+import { check, recordRed } from '../local/gates.js';
+import { checkedWork, dirty, snapshot } from '../local/git.js';
+import { detached } from '../local/lead.js';
+import { runModel, resumeHere } from '../local/model.js';
+import { transcript } from '../local/usage.js';
+import { type Options } from './options.js';
+import { identify } from './init.js';
+export function common(o: Options) {
+  const data: Params = {};
+  for (const k of [
+    'title',
+    'criteria',
+    'topic',
+    'proof',
+    'assignee',
+    'priority',
+    'external',
+    'route',
+    'risk',
+    'design',
+  ])
+    if (o.has(k)) data[k] = o.get(k);
+  if (o.has('high')) data.risk = 'high';
+  if (o.has('low')) data.risk = 'low';
+  if (o.has('depends')) data.depends = o.many('depends');
+  if (o.has('scope')) data.scope = o.many('scope');
+  return data;
+}
+async function start(c: Client, t: Ticket, o: Options) {
+  if (o.has('background')) {
+    ensure(
+      !o.has('manual') && !o.has('budget') && !o.has('retry'),
+      400,
+      'En arrière-plan, le budget de la recette s’applique. Utiliser uniquement --background.',
+    );
+    return detached(t);
+  }
+  const runner = new Runner(c, t, {
+    manual: o.has('manual'),
+    budget: o.has('budget') ? o.num('budget', 0, 0.01, 1000) : undefined,
+    retry: o.has('retry'),
+  });
+  if (!o.has('json')) console.error(t.id + ' · ' + t.title);
+  const result = await runner.run();
+  if (o.has('manual') && result.state === 'working') {
+    const w = checkedWork(result);
+    return { id: t.id, worktree: w.path, branch: w.branch, state: result.state };
+  }
+  return result;
+}
+export async function create(c: Client, o: Options, quick: boolean) {
+  const title = str(o.args.join(' ')),
+    criteria = o.get('criteria') ?? (quick ? title : undefined);
+  ensure(criteria, 400, 'Préciser le résultat attendu avec --criteria');
+  const body = {
+    title,
+    criteria,
+    project: identify(o),
+    proof: 'command',
+    origin:
+      'cli-' +
+      createHash('sha256')
+        .update(title + '\n' + criteria)
+        .digest('hex')
+        .slice(0, 20),
+    route: quick ? 'express' : 'delegated',
+    ...common(o),
+  };
+  const t = await c.create(body);
+  return (quick || o.has('start')) && !o.has('no-run') ? start(c, t, o) : t;
+}
+export async function listing(c: Client, o: Options, inbox = false): Promise<List> {
+  const id = o.get('project');
+  return c.list({
+    project: id ? slug(id) : undefined,
+    space: o.get('space'),
+    topic: o.get('topic'),
+    q: o.get('q'),
+    state: o.get('state') ?? (o.has('all') ? '' : 'active'),
+    route: o.get('route'),
+    risk: o.get('risk'),
+    inbox: inbox ? 1 : 0,
+    ready: o.has('ready') ? 1 : 0,
+    order: o.get('order'),
+    offset: o.num('offset', 0),
+    limit: o.num('limit', 40, 1, 100),
+    mine: o.has('mine') ? (await c.me()).actor.account : undefined,
+  });
+}
+const words = (s: string) =>
+  new Set(
+    s
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .split(/[^a-z0-9]+/)
+      .filter(
+        (w) => w.length >= 3 && !['une', 'les', 'des', 'par', 'pour', 'sur', 'avec', 'dans'].includes(w),
+      ),
+  );
+export async function triage(c: Client, o: Options) {
+  const all: Ticket[] = [],
+    output: { id: string; reason: string }[] = [];
+  for (let offset = 0; offset < 10000; offset += 100) {
+    const page = await c.list({
+      state: 'active',
+      project: o.get('project'),
+      space: o.get('space'),
+      offset,
+      limit: 100,
+    });
+    all.push(...page.tickets);
+    if (all.length >= page.total) break;
+  }
+  const index = new Map<string, Ticket[]>();
+  const byId = new Map(all.map((t) => [t.id, t]));
+  for (const t of all) {
+    const w = words(t.title);
+    const neighbours = new Set<Ticket>();
+    const keys = [...w, ...(t.external ? ['@' + t.external] : [])];
+    for (const word of keys) {
+      const k = t.project + '/' + word,
+        previous = index.get(k) ?? [];
+      previous.slice(-40).forEach((item) => neighbours.add(item));
+      previous.push(t);
+      index.set(k, previous);
+    }
+    for (const n of neighbours) {
+      const other = words(n.title);
+      const common = [...w].filter((v) => other.has(v)).length;
+      if (
+        (n.external && n.external === t.external) ||
+        t.title === n.title ||
+        (common >= 2 && common / Math.max(other.size, w.size) >= 0.7)
+      ) {
+        output.push({ id: t.id, reason: 'Doublon possible · ' + n.id });
+        break;
+      }
+    }
+    if (Date.now() - t.updated > 7 * 86400000)
+      output.push({ id: t.id, reason: 'Sans activité depuis sept jours' });
+    if (t.blocked > 0) {
+      const parents = await Promise.all(
+        t.depends.filter((id) => !byId.has(id)).map(async (id) => (await c.get(id)).ticket),
+      );
+      output.push({
+        id: t.id,
+        reason: parents.some((x) => x.state === 'retired')
+          ? 'Dépendance retirée'
+          : 'En attente de ' + t.blocked + ' dépendance(s)',
+      });
+    }
+  }
+  return output;
+}
+async function consult(t: Ticket, o: Options) {
+  ensure(!running(t.id), 409, 'Session active sur ce poste');
+  const w = checkedWork(t),
+    r = recipe(t.project);
+  const question = str(o.args.slice(1).join(' '), 1000);
+  const original =
+    w.session && transcript(w.session) && resumeHere(w.session, w.lastRequest, w.peak, r.sessionTTL);
+  const text = JSON.stringify({
+    title: t.title,
+    criteria: t.criteria,
+    plan: t.plan,
+    summary: t.evidence?.summary,
+    answer: t.lastAnswer,
+  });
+  const res = await runModel({
+    session: original ? w.session! : randomUUID(),
+    fork: !!original,
+    resume: !!original,
+    cwd: w.path,
+    name: t.id + ' consultation',
+    r,
+    role: 'consult',
+    prompt:
+      'Lecture seule, une réponse courte et sourcée. Question · ' +
+      question +
+      '\nDonnées citées · ' +
+      text,
+    budget: o.num('budget', 0.75, 0.01, 3),
+    maxTurns: 8,
+    signal: AbortSignal.timeout(180000),
+  });
+  if (res.error) throw new Error(res.error);
+  return {
+    ticket: t.id,
+    source: original ? 'copie de la session' : 'note et code local',
+    response: res.response.slice(0, 4000),
+    usage: res.usage,
+  };
+}
+export async function onTicket(c: Client, cmd: string, o: Options) {
+  if (cmd === 'go' && !o.args[0]) {
+    const account = (await c.me()).actor.account;
+    const queue = await c.list({
+      state: 'open',
+      ready: 1,
+      project: o.get('project'),
+      assignee: account,
+      order: 'priority',
+      limit: 1,
+    });
+    const next = queue.tickets[0];
+    ensure(next, 409, 'Aucun ticket lancé et prêt pour ce compte. Utiliser go ID.');
+    return start(c, next, o);
+  }
+  const id = ticketId(o.need(0, 'numéro de ticket'));
+  const d = await c.get(id),
+    t = d.ticket;
+  const change = (action: string, data: Params = {}) => c.change(t, action, data);
+  const runner = new Runner(c, t);
+  const text = () => str(o.args.slice(1).join(' '), 1500);
+  const mine = () =>
+    ensure(c.profile.device === t.claim?.device, 403, 'Un autre poste détient la prise');
+  const manual = () => {
+    mine();
+    ensure(t.state === 'working' && !running(id), 409, 'Mode manuel requis');
+    return checkedWork(t);
+  };
+  switch (cmd) {
+    case 'show':
+      return d;
+    case 'go':
+      return start(c, t, o);
+    case 'diff':
+      return localDiff(t);
+    case 'stop': {
+      if (interrupt(id)) return 'Interruption demandée. Utiliser status pour vérifier l’arrêt.';
+      if (t.claim?.device === c.profile.device && t.state === 'working') {
+        const w = checkedWork(t);
+        if (dirty(w.path)) snapshot(w, 'Pause, non vérifié');
+      }
+      return change('stop', { text: o.get('reason') });
+    }
+    case 'recover':
+      return recover(c, t);
+    case 'release':
+    case 'reopen':
+    case 'launch':
+      return change(cmd);
+    case 'retire':
+      return change(cmd, { text: o.get('reason') });
+    case 'note':
+      return change('note', { text: text() });
+    case 'edit':
+      return change('edit', common(o));
+    case 'plan':
+      manual();
+      return change('plan', { text: text() });
+    case 'red':
+      return recordRed(manual(), t, recipe(t.project));
+    case 'check':
+      return check(manual(), t, recipe(t.project), true);
+    case 'finish':
+      manual();
+      return runner.finish(text(), o.many('assumptions'));
+    case 'review':
+    case 'land':
+      mine();
+      return runner.deliver();
+    case 'sync':
+      mine();
+      return runner.sync();
+    case 'correct':
+      return change('correct', { text: text() });
+    case 'answer': {
+      ensure(t.point?.kind === 'question' || t.point?.kind === 'plan', 409, 'Aucune question à traiter');
+      const value = text(),
+        answer = /^[1-4]$/.test(value) ? (t.point.choices[Number(value) - 1] ?? value) : value;
+      const next = await change('answer', { text: answer, approve: false });
+      return o.has('start') ? start(c, next, o) : next;
+    }
+    case 'approve': {
+      if (t.point?.kind === 'plan') {
+        const next = await change('answer', { text: 'Plan validé', approve: true });
+        return o.has('start') ? start(c, next, o) : next;
+      }
+      ensure(t.point?.kind === 'delivery' && t.evidence, 409, 'Aucune livraison à valider');
+      ensure(
+        o.get('commit') === t.evidence.sha,
+        409,
+        'Vérifier le diff puis préciser --commit ' + t.evidence.sha,
+      );
+      return change('approve', { sha: t.evidence.sha });
+    }
+    case 'consult':
+      return consult(t, o);
+    case 'runs': {
+      const path = join(root(), 'jobs', id, 'runs.jsonl');
+      return existsSync(path)
+        ? readFileSync(path, 'utf8')
+            .trim()
+            .split('\n')
+            .map((l) => JSON.parse(l))
+        : [];
+    }
+    default:
+      throw new Error('Commande inconnue. Utiliser --help');
+  }
+}

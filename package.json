@@ -1,0 +1,47 @@
+{
+  "name": "claude-relais",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Un lanceur Claude Code avec tickets, preuves et tableau de bord partagé.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "bin": {
+    "claude-relais": "bin/claude-relais.mjs"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "migrations",
+    "plugin",
+    "public",
+    "docs",
+    "scripts/deploy.mjs",
+    "wrangler.jsonc",
+    "src/core",
+    "src/worker.ts",
+    "build/web"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "prepare": "npm run build",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "test:ui": "npm run build && playwright test",
+    "test:cloud": "npm run build && node scripts/test-cloud.mjs",
+    "dev": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev --local",
+    "deploy": "npm run build && node scripts/deploy.mjs",
+    "check": "npm test && npm run test:cloud && npm run test:ui",
+    "format": "prettier --write src tests scripts public docs README.md"
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "5.3.2",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@playwright/test": "1.66.0",
+    "@types/node": "24.19.5",
+    "prettier": "3.6.2",
+    "typescript": "5.9.3",
+    "wrangler": "4.173.1"
+  }
+}

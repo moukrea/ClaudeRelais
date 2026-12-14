@@ -1,0 +1,7 @@
+dist/
+build/
+test-results/
+.wrangler/
+node_modules/
+package-lock.json
+docs/benchmarks/*.json

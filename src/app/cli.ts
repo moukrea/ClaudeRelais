@@ -1,0 +1,242 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { tmpdir, homedir } from 'node:os';
+import { ensure } from '../core/foundation.js';
+import { help, Options } from './options.js';
+import { print } from './output.js';
+const actions = new Set([
+  'go',
+  'stop',
+  'launch',
+  'plan',
+  'retire',
+  'release',
+  'reopen',
+  'recover',
+  'consult',
+  'runs',
+  'show',
+  'diff',
+  'edit',
+  'note',
+  'red',
+  'check',
+  'finish',
+  'review',
+  'land',
+  'sync',
+  'answer',
+  'correct',
+  'approve',
+]);
+const commands = new Set([
+  ...actions,
+  'init',
+  'doctor',
+  'setup',
+  'profile',
+  'profiles',
+  'login',
+  'logout',
+  'usage',
+  'bench',
+  'demo',
+  'admin',
+  'projects',
+  'whoami',
+  'dashboard',
+  'web-code',
+  'ticket',
+  'quick',
+  'inbox',
+  'status',
+  'triage',
+  'store',
+  'list',
+  'help',
+  'version',
+  'lead',
+]);
+export async function main(args: string[]) {
+  const first = args[0];
+  if (first === '__mcp') return (await import('../local/mcp.js')).pipeMcp(args[1]!);
+  if (first === '__hook') return (await import('../local/hooks.js')).hook(args[1]!);
+  if (first === '--version' || first === 'version') {
+    console.log('claude-relais 0.1.0');
+    return;
+  }
+  if (first === 'help' || args.includes('--help') || first === '-h') {
+    console.log(help);
+    return;
+  }
+  const cmd = first && commands.has(first) ? first : 'lead';
+  const av = first === cmd ? args.slice(1) : args;
+  if (process.env.RELAIS_CHILD)
+    throw new Error('Dans une session gérée, utiliser les outils MCP Relais.');
+  if (cmd === 'lead') {
+    const take = (key: string) => {
+      const index = av.indexOf(key);
+      if (index === -1) return false;
+      av.splice(index, 1);
+      return true;
+    };
+    const opts = {
+      dry: take('--dry-run'),
+      full: take('--full'),
+      delegate: take('--delegate'),
+      fresh: take('--fresh'),
+      journal: take('--journal'),
+      args: av,
+    };
+    const { connect } = await import('../local/client.js'),
+      c = await connect();
+    try {
+      return await (await import('../local/lead.js')).lead(c, opts);
+    } finally {
+      c.close();
+    }
+  }
+  const o = new Options(av);
+  if (o.has('profile') && cmd !== 'login') process.env.RELAIS_PROFILE = o.get('profile');
+  if (cmd === 'bench') {
+    ensure(
+      o.has('real') && o.has('budget'),
+      400,
+      'Le banc consomme le quota Claude. Préciser --real --budget USD.',
+    );
+    const home =
+      process.env.RELAIS_HOME ??
+      join(process.env.XDG_STATE_HOME || join(homedir(), '.local/state'), 'claude-relais');
+    const path = join(home, 'machine.json');
+    const dedicated = existsSync(path) && JSON.parse(readFileSync(path, 'utf8')).dedicated === true;
+    await (
+      await import('../local/bench.js')
+    ).bench({
+      runs: o.num('runs', 1, 1, 10),
+      budget: o.num('budget', 0, 1, 1000),
+      destination: o.get('output') ?? 'relais-bench-' + Date.now() + '.json',
+      model: o.get('model') ?? 'opus',
+      only: o.get('only'),
+      arms: o.get('arms'),
+      dedicated,
+    });
+    return;
+  }
+  if (cmd === 'usage') {
+    const { claudeDir, transcript, profile } = await import('../local/usage.js');
+    if (o.args[0]) {
+      const { connect } = await import('../local/client.js'),
+        c = await connect();
+      try {
+        print(o, (await c.get(o.args[0])).ticket.usage);
+      } finally {
+        c.close();
+      }
+      return;
+    }
+    const path = o.has('session')
+      ? transcript(o.get('session')!)
+      : o.has('file')
+        ? resolve(o.get('file')!)
+        : claudeDir();
+    ensure(path && existsSync(path), 404, 'Aucun transcript à cet emplacement');
+    const report = await profile(
+      path,
+      o.has('file') || o.has('session') ? 0 : Date.now() - o.num('days', 7, 1, 3650) * 86400000,
+    );
+    if (o.has('json')) print(o, report);
+    else {
+      console.table(
+        [
+          ['Sessions', report.main],
+          ['Sous-contextes', report.subagents],
+          ['Total', report.total],
+        ].map(([label, entry]) => {
+          const x = entry as typeof report.main,
+            u = x.usage;
+          return {
+            source: label,
+            contextes: x.contexts,
+            requêtes: u.requests,
+            entrée: u.input,
+            sortie: u.output,
+            lecture: u.read,
+            écriture5m: u.write5,
+            écriture1h: u.write60,
+            total: x.totalTokens,
+            pic: u.peak,
+            TTL: x.suggestedTTL,
+          };
+        }),
+      );
+      console.log(
+        report.duplicates +
+          ' doublons exclus · ' +
+          report.ignored +
+          ' lignes ignorées · aucun tarif appliqué',
+      );
+    }
+    return;
+  }
+  let demo: string | undefined;
+  if (cmd === 'demo') {
+    demo = mkdtempSync(join(tmpdir(), 'relais-demo-'));
+    process.env.RELAIS_HOME = demo;
+    process.env.RELAIS_PROFILE = 'local';
+    process.env.RELAIS_DEVICE = 'Atelier';
+  }
+  const { admin, configure, signIn, profiles, logout } = await import('./admin.js');
+  if (cmd === 'setup') return print(o, await configure(o));
+  if (cmd === 'login') return print(o, await signIn(o));
+  if (cmd === 'profiles' || cmd === 'profile') return print(o, profiles(o));
+  const { init, doctor } = await import('./init.js');
+  if (cmd === 'doctor') return print(o, doctor(o));
+  const { connect } = await import('../local/client.js');
+  const c = await connect();
+  try {
+    if (cmd === 'demo' || cmd === 'dashboard') {
+      if (demo) await (await import('../local/demo.js')).examples(c);
+      try {
+        await (
+          await import('../local/dashboard.js')
+        ).dashboard(c, o.num('port', demo ? 0 : 8788, 0, 65535), o.has('open'));
+      } finally {
+        if (demo) rmSync(demo, { recursive: true, force: true });
+      }
+      return;
+    }
+    if (cmd === 'store') {
+      const { store } = await import('./store.js');
+      return print(o, await store(c, o));
+    }
+    const { create, listing, onTicket, triage } = await import('./tickets.js');
+    if (actions.has(cmd)) return print(o, await onTicket(c, cmd, o));
+    switch (cmd) {
+      case 'init':
+        return print(o, await init(c, o));
+      case 'whoami':
+        return print(o, (await c.me()).actor);
+      case 'projects':
+        return print(o, (await c.me()).projects);
+      case 'admin':
+        return print(o, await admin(c, o));
+      case 'web-code':
+        return print(o, await c.request('/api/auth/code', {}));
+      case 'logout':
+        return print(o, await logout(c));
+      case 'ticket':
+      case 'quick':
+        return print(o, await create(c, o, cmd === 'quick'));
+      case 'status':
+      case 'list':
+      case 'inbox':
+        return print(o, await listing(c, o, cmd === 'inbox'));
+      case 'triage':
+        return print(o, await triage(c, o));
+      default:
+        throw new Error('Commande inconnue');
+    }
+  } finally {
+    c.close();
+  }
+}

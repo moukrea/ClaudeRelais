@@ -1,0 +1,145 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Me, List, Detail, Ticket } from '../core/types.js';
+import { serve } from '../core/api.js';
+import { Fault, codes, ensure, ticketId } from '../core/foundation.js';
+import {
+  configPath,
+  dbPath,
+  label,
+  localUser,
+  profileName,
+  protectHome,
+  read,
+  saveProfile,
+  validateUrl,
+  type Profile,
+} from './config.js';
+import { LocalStore, installDir } from './store.js';
+export type Params = Record<string, unknown>;
+const mime: Record<string, string> = {
+  html: 'text/html; charset=utf-8',
+  svg: 'image/svg+xml',
+  css: 'text/css; charset=utf-8',
+  js: 'text/javascript; charset=utf-8',
+  woff2: 'font/woff2',
+};
+export async function assets(req: Request) {
+  const path = new URL(req.url).pathname;
+  const file = join(installDir, 'build/web', path === '/' ? 'index.html' : path.slice(1));
+  if (!existsSync(file)) return new Response('Introuvable', { status: 404 });
+  return new Response(new Uint8Array(readFileSync(file)), {
+    headers: {
+      'Content-Type': mime[file.split('.').pop()!] ?? 'application/octet-stream',
+      'Cache-Control': 'no-cache',
+    },
+  });
+}
+export async function unpack<T>(res: Response): Promise<T> {
+  const data = (await res.json().catch(() => {
+    throw new Fault(res.status, 'Réponse inattendue du serveur (' + res.status + ')');
+  })) as { error?: string };
+  if (!res.ok) throw new Fault(res.status, data.error ?? 'Erreur HTTP ' + res.status);
+  return data as T;
+}
+export class Client {
+  constructor(
+    readonly profile: Profile,
+    readonly db?: LocalStore,
+  ) {}
+  async request<T = Params>(path: string, body?: Params): Promise<T> {
+    ensure(path.startsWith('/api/'));
+    const req = new Request((this.profile.url ?? 'http://127.0.0.1') + path, {
+      method: body ? 'POST' : 'GET',
+      headers: { authorization: 'Bearer ' + this.profile.token, 'content-type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+      redirect: 'error',
+      signal: AbortSignal.timeout(20000),
+    });
+    return unpack<T>(this.db ? await serve(req, { db: this.db }) : await fetch(req));
+  }
+  me() {
+    return this.request<Me>('/api/me');
+  }
+  admin(action: string, params: Params = {}) {
+    return this.request('/api/admin', { ...params, action });
+  }
+  list(query: Params = {}) {
+    return this.request<List>(
+      '/api/tickets?' +
+        new URLSearchParams(
+          Object.entries(query)
+            .filter(([, v]) => v !== undefined && v !== '')
+            .map(([k, v]) => [k, String(v)]),
+        ),
+    );
+  }
+  get(id: string) {
+    return this.request<Detail>('/api/tickets/' + ticketId(id));
+  }
+  async create(params: Params) {
+    return (await this.request<Detail>('/api/tickets', params)).ticket;
+  }
+  async change(t: Pick<Ticket, 'id' | 'rev'>, action: string, b: Params = {}) {
+    return (
+      await this.request<Detail>('/api/tickets/' + ticketId(t.id) + '/' + action, { ...b, rev: t.rev })
+    ).ticket;
+  }
+  close() {
+    this.db?.close();
+  }
+}
+export async function connect() {
+  protectHome();
+  if (profileName() !== 'local') {
+    const p = read<Profile | undefined>(configPath(), undefined);
+    ensure(p?.url, 401, 'Lancer login pour ce profil');
+    validateUrl(p.url);
+    return new Client(p);
+  }
+  const db = new LocalStore(dbPath());
+  if (!existsSync(configPath())) {
+    // A concurrent first invocation must not replace the first device.
+    const p = { token: codes(), device: codes(12) };
+    const hash = await import('../core/foundation.js').then((m) => m.digest(p.token));
+    const account = localUser(),
+      now = Date.now();
+    db.sql.exec('BEGIN IMMEDIATE');
+    try {
+      if (!existsSync(configPath())) {
+        const owner = db.sql.prepare('SELECT id FROM accounts WHERE admin=1').get()?.id ?? account;
+        db.sql.prepare('INSERT OR IGNORE INTO accounts VALUES(?,1,?)').run(owner, now);
+        db.sql
+          .prepare("INSERT INTO credentials VALUES(?,?,?,'device',?,NULL,?,?)")
+          .run(p.device, owner, label(), hash, now, now + 3650 * 86400000);
+        saveProfile('local', p);
+      }
+      db.sql.exec('COMMIT');
+    } catch (e) {
+      db.sql.exec('ROLLBACK');
+      throw e;
+    }
+  }
+  const profile = read<Profile>(configPath(), {} as Profile);
+  await db.batch([
+    [
+      "UPDATE credentials SET label=? WHERE id=? AND label<>? AND kind='device'",
+      label(),
+      profile.device,
+      label(),
+    ],
+  ]);
+  return new Client(profile, db);
+}
+export async function login(url: string, code: string, account?: string) {
+  const origin = validateUrl(url);
+  const req = new Request(origin + '/api/auth/' + (account ? 'bootstrap' : 'enroll'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ account, code, label: label() }),
+    redirect: 'error',
+    signal: AbortSignal.timeout(20000),
+  });
+  const result = await unpack<Profile>(await fetch(req));
+  return { ...result, url: origin };
+}

@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "claude-relais",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-03-01",
+  "workers_dev": true,
+  "assets": {"directory": "./build/web", "binding": "ASSETS", "run_worker_first": true},
+  "d1_databases": [
+    {"binding": "DB", "database_name": "claude-relais", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations"}
+  ]
+}
