@@ -16,6 +16,17 @@ The suite uses a system Chrome or Chromium under `/usr/bin`. Set `CHROME_BIN` to
 or run `npx playwright install --only-shell chromium` when no system browser is available. The HTTPS
 test also uses OpenSSL and curl.
 
+For the same UI checks on Firefox and WebKit, install both Playwright engines and their Linux
+dependencies, then run each suite from the repository root. WebKit skips the optional diagnostic
+screenshots because Playwright injects an inline style for those captures. All assertions and the
+dashboard’s content security policy remain active.
+
+```sh
+npx playwright install firefox webkit
+RELAIS_UI_BROWSER=firefox npm run test:ui
+RELAIS_UI_BROWSER=webkit npm run test:ui
+```
+
 | Command                         | What it exercises                                                                         |
 | ------------------------------- | ----------------------------------------------------------------------------------------- |
 | `npm run build`                 | TypeScript, local web assets, IBM Plex fonts and CLI                                      |

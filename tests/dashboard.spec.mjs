@@ -3,6 +3,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 test.use({ locale: 'fr-FR', colorScheme: 'light', reducedMotion: 'reduce' });
+async function capture(page, info, name, fullPage = false) {
+  // Playwright injects an inline stylesheet for WebKit screenshots. Keep the
+  // strict CSP and console checks intact, and collect these images on the other engines.
+  if (info.project.use.browserName === 'webkit') return;
+  await page.screenshot({ path: info.outputPath(name + '.png'), fullPage });
+}
 let tmp, c, url, instance, reader;
 test.beforeAll(async () => {
   // Playwright also loads this file when listing tests, outside a worker.
@@ -44,7 +50,7 @@ for (const [width, height] of [
     });
     await page.goto(url);
     await expect(page.getByRole('heading', { name: 'Accéder aux tickets' })).toBeVisible();
-    await page.screenshot({ path: info.outputPath('login-' + width + '.png') });
+    await capture(page, info, 'login-' + width);
     await page.locator('#code').fill((await c.request('/api/auth/code', {})).code);
     await page.getByText('Se connecter').click();
     await expect(page.locator('button.row')).toHaveCount(7);
@@ -58,13 +64,13 @@ for (const [width, height] of [
           elements.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.innerText),
         ),
     ).toEqual([]);
-    await page.screenshot({ path: info.outputPath('board-' + width + '.png') });
+    await capture(page, info, 'board-' + width);
     await page.getByText('Vérifier le lien de désinscription').click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(page.getByText('Consommation mesurée')).toBeVisible();
     await expect(page.getByText('Découvertes hors périmètre')).toBeVisible();
     await expect(page.locator('.callout code')).toHaveText(/^claude-relais show R-[A-F0-9]{10}$/);
-    await page.screenshot({ path: info.outputPath('detail-' + width + '.png') });
+    await capture(page, info, 'detail-' + width);
     expect(await overflow()).toBe(false);
     await page.keyboard.press('Escape');
     await page.locator('#search').fill('importées');
@@ -81,13 +87,13 @@ for (const [width, height] of [
     await page.getByLabel('Période').selectOption('30');
     await expect(page.locator('button.costRow').first()).toBeVisible();
     await expect(page.locator('.expressStats')).toContainText('1 tentative');
-    await page.screenshot({ path: info.outputPath('usage-' + width + '.png') });
+    await capture(page, info, 'usage-' + width);
     expect(await overflow()).toBe(false);
     await page.locator('button.costRow').filter({ hasText: 'Express' }).click();
     await expect(page.getByText('Créés depuis 30 jours', { exact: false })).toBeVisible();
     await expect(page.locator('button.row')).toHaveCount(1);
     await page.getByRole('button', { name: 'Réglages' }).click();
-    await page.screenshot({ path: info.outputPath('settings-' + width + '.png') });
+    await capture(page, info, 'settings-' + width);
     await page.getByRole('button', { name: 'Déconnexion' }).click();
     await expect(page.locator('#code')).toBeVisible();
     expect(errors).toEqual([]);
@@ -96,6 +102,9 @@ for (const [width, height] of [
 test('Les compteurs, les cartes et la consommation suivent l’espace et le projet', async ({
   page,
 }, info) => {
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   const code = (await c.request('/api/auth/code', {})).code;
   await page.setViewportSize({ width: 1080, height: 790 });
   await page.goto(url + '/#code=' + code);
@@ -104,7 +113,7 @@ test('Les compteurs, les cartes et la consommation suivent l’espace et le proj
   await expect(nav('À traiter')).toContainText('2');
   await nav('Projets').click();
   await expect(page.locator('.project')).toHaveCount(4);
-  await page.screenshot({ path: info.outputPath('projects.png'), fullPage: true });
+  await capture(page, info, 'projects', true);
   await page.locator('#space').selectOption('Atelier');
   await expect(page.locator('.project')).toHaveCount(3);
   await expect(nav('Tickets')).toContainText('6');
@@ -140,6 +149,7 @@ test('Les compteurs, les cartes et la consommation suivent l’espace et le proj
   await page.locator('[data-action=filters]').click();
   await page.locator('#risk').selectOption('high');
   await expect(page.getByText('Aucun résultat')).toBeVisible();
+  expect(errors).toEqual([]);
 });
 test('Le navigateur indique quand les tickets sont fictifs', async ({ page }) => {
   const { server } = await import('../dist/local/dashboard.js');
@@ -175,9 +185,9 @@ test('Thème système, préférences locales, code à usage unique et langues', 
   await expect(page.locator('button.row')).toHaveCount(7);
   await expect(page.locator('button.row').first()).toContainText('2 min ago');
   await expect(page.locator('button.row').first()).toContainText('In progress');
-  await page.screenshot({ path: info.outputPath('dark-en.png') });
+  await capture(page, info, 'dark-en');
   await page.getByRole('button', { name: 'Settings' }).click();
-  await page.screenshot({ path: info.outputPath('settings-dark.png') });
+  await capture(page, info, 'settings-dark');
   await page.locator('[value=teal]+span').click();
   await page.locator('[value=light]+span').click();
   await page.keyboard.press('Escape');
@@ -239,7 +249,7 @@ test('Le navigateur efface les données à expiration et affiche le contenu part
   await expect(page.locator('#ticketTitle')).toHaveText(title);
   await expect(page.getByRole('dialog').locator('img,script')).toHaveCount(0);
   expect(await page.evaluate(() => window.injected)).toBeUndefined();
-  await page.screenshot({ path: info.outputPath('dark.png') });
+  await capture(page, info, 'dark');
   await page.clock.fastForward(8 * 3600000 + 3000);
   await expect(page.locator('#code')).toBeVisible();
   await expect(page.locator('body')).not.toContainText(title);
