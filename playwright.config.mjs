@@ -1,5 +1,12 @@
 import { defineConfig } from '@playwright/test';
 import { existsSync } from 'node:fs';
+
+const systemChromium = [
+  '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+].find(existsSync);
 export default defineConfig({
   testDir: './tests',
   testMatch: '**/*.spec.mjs',
@@ -9,9 +16,7 @@ export default defineConfig({
   use: {
     browserName: 'chromium',
     launchOptions: {
-      executablePath:
-        process.env.CHROME_BIN ||
-        (existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined),
+      executablePath: process.env.CHROME_BIN || systemChromium,
     },
   },
 });

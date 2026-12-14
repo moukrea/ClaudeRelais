@@ -100,12 +100,12 @@ Pour les sujets longs, `claude-relais topics` liste les conversations ouvertes d
 
 ```bash
 npm ci
-# Si aucun Chrome compatible n’est installé
-npx playwright install chromium
+# Si aucun Chrome ou Chromium compatible n’est installé
+npx playwright install --only-shell chromium
 npm run check
 node scripts/probe-claude.mjs
 ```
 
-`npm run check` exécute les tests Node, Wrangler local avec D1, la compilation du Worker et les tests Playwright. La dernière commande vérifie le binaire Claude réel sur un fournisseur local simulé et sans clé réelle. Ces vérifications n’envoient aucun prompt au service Claude. Le [banc payant](docs/benchmarks/README.md) exige explicitement `--real --budget USD`.
+`npm run check` vérifie le format puis exécute les tests Node, Wrangler local avec D1, la compilation du Worker et les tests Playwright. La configuration cherche un Chrome ou Chromium système dans `/usr/bin`. Pour sélectionner un autre exécutable, utiliser `CHROME_BIN=/chemin/vers/chromium npm run test:ui`. La dernière commande du bloc vérifie le binaire Claude réel sur un fournisseur local simulé et sans clé réelle. Ces vérifications n’envoient aucun prompt au service Claude. Le [banc payant](docs/benchmarks/README.md) exige explicitement `--real --budget USD`.
 
 Pour mettre à jour, terminer les exécutions en cours, puis `git pull --ff-only` et `npm ci` depuis le dépôt. `./install.sh --uninstall` enlève seulement le lien vers la commande. Les profils, worktrees et bases restent disponibles. Les polices embarquées sont accompagnées de leurs [licences](docs/licenses).
