@@ -60,26 +60,22 @@ et ouvre **Vérifier le lien de désinscription**. Arrête la démo avec Ctrl+C.
 Puis lance `claude-relais lab` pour reproduire un défaut, vérifier la correction et intégrer le
 commit exact dans un dépôt Git temporaire.
 
-**Lier ton projet une fois.** Pars de la branche de base d’un clone de confiance qui contient
-au moins un commit. L’exemple prend un projet Node dans `~/Code/Studio`. Adapte le chemin et
-les contrôles à ton dépôt. Les tests doivent fonctionner hors ligne sur une copie propre.
-
-```sh
-cd ~/Code/Studio
-claude-relais init --space Studio
-cd boutique
-claude-relais init --check 'node --test' --regression 'node --test' --budget 2
-claude-relais verify
-```
-
-Pour un seul dépôt, tu peux commencer directement dans le clone avec `init`.
-[Ajouter des dépôts ou rejoindre un projet partagé](https://moukrea.github.io/ClaudeRelais/fr/#space).
-
-## Premier ticket
+**Lier ton projet depuis la conversation.** Place-toi dans un clone de confiance, sur la branche de départ avec au moins un commit, puis lance
 
 ```sh
 claude-relais
 ```
+
+> Configure ce projet sous le nom boutique. Utilise node --test pour les contrôles et la non-régression. Limite chaque ticket à 2 $.
+
+Vérifie le dossier, le profil, la branche, les commandes et le budget. Réponds **Je confirme ce dossier**.
+Puis demande « Vérifie le projet avant toute modification ». Les tests doivent fonctionner hors
+ligne sur une copie propre. Pour plusieurs dépôts, démarre dans le dossier parent et indique
+les dossiers à lier. [Créer un espace ou rejoindre une équipe](https://moukrea.github.io/ClaudeRelais/fr/#space).
+
+## Premier ticket
+
+Continue dans la même conversation. Pour revenir un autre jour, relance simplement `claude-relais`.
 
 > Corrige src/prix.js pour conserver un prix de zéro et renvoyer null si le prix est absent.
 > Vérifie avec les tests existants sans les modifier.

@@ -9,8 +9,8 @@ export function personal(k, page) {
     l('Premiers pas', 'Start here'),
     l('Parler à l’orchestrateur', 'Talk to the orchestrator'),
     l(
-      'Dans un dossier initialisé, tape `claude-relais` et décris ce que tu veux faire. Relais reconnaît le projet ou l’espace à partir du chemin courant.',
-      'In a linked folder, type `claude-relais` and describe your goal. Relais finds the project or workspace from your current directory.',
+      'Tape `claude-relais` et décris ce que tu veux faire. Relais reconnaît le projet ou l’espace depuis le dossier courant. La première fois, demande-lui de le configurer.',
+      'Type `claude-relais` and describe your goal. The current directory selects the project or workspace. On first use, ask Relais to set it up.',
     ),
     `<div class="overline"><h2>${l('Essaie un dossier', 'Pick a directory')}</h2><span>${l('Exemple interactif · sans quota', 'Interactive example · no quota')}</span></div>`,
     tree(k),
@@ -131,24 +131,15 @@ export function personal(k, page) {
         l('Plusieurs dépôts', 'Several repositories'),
         p(
           l(
-            'Exemple avec deux dépôts déjà clonés dans `~/Code/Studio`, nommés `boutique` et `api`. Le dossier Studio est un dossier ordinaire hors Git.',
-            'Start with two repositories already cloned under `~/Code/Studio`, named `shop` and `api`. Studio itself is a regular folder outside Git.',
+            'Place-toi dans le dossier parent, hors Git. Ici, `Studio` contient les dépôts `boutique` et `api` sur leurs branches de départ.',
+            'Start in the parent directory outside Git. Here `Studio` contains the `shop` and `api` repositories, each on its base branch.',
           ),
         ),
-        sh('cd ~/Code/Studio\nclaude-relais init --space Studio\nclaude-relais init --discover'),
-        p(
+        sh('cd ~/Code/Studio\nclaude-relais'),
+        say(
           l(
-            'Vérifie la liste. Si les deux dépôts utilisent `node --test`, tu peux les lier ensemble. Adapte les commandes avant de les lancer.',
-            'Check the list. If both repositories use `node --test`, link them together. Adjust the commands before running them.',
-          ),
-        ),
-        sh(
-          "claude-relais init --discover --apply --check 'node --test' --regression 'node --test' --budget 2\nclaude-relais where",
-        ),
-        p(
-          l(
-            'Tu dois voir **Espace Studio**, avec les projets `boutique` et `api`. Les contrôles diffèrent ? Entre dans chaque dépôt et fais son `init` séparément.',
-            'Expect **Workspace Studio**, with `shop` and `api`. Different checks? Run `init` separately in each repository.',
+            'Crée l’espace Studio. Lie uniquement boutique et api. Propose les contrôles de chaque projet et limite chaque ticket à 2 $.',
+            'Create the Studio workspace. Link only shop and api. Suggest a check for each project and limit each ticket to $2.',
           ),
         ),
       ],
@@ -156,17 +147,15 @@ export function personal(k, page) {
         l('Un dépôt', 'One repository'),
         p(
           l(
-            'Depuis la branche de départ d’un dépôt avec au moins un commit, choisis un identifiant en minuscules.',
-            'Start on the base branch of a repository with at least one commit. Choose a lowercase identifier.',
+            'Dans un clone de confiance avec au moins un commit, pars de la branche que tu veux utiliser comme base. Adapte les tests à ton projet.',
+            'Use a trusted clone with at least one commit. Start on your preferred base branch. Adapt the checks to your project.',
           ),
         ),
-        sh(
-          "cd ~/Code/Studio/boutique\nclaude-relais init --project boutique --space Studio --check 'node --test' --regression 'node --test' --budget 2\nclaude-relais where",
-        ),
-        p(
+        sh('cd ~/Code/Studio/boutique\nclaude-relais'),
+        say(
           l(
-            'Si tu as déjà lié le dossier Studio, les nouveaux projets héritent de son nom d’espace. Tu peux alors omettre `--space Studio`.',
-            'New projects inherit their parent’s linked workspace. If Studio is already linked, omit `--space Studio`.',
+            'Configure ce dépôt comme projet boutique. Utilise node --test comme contrôle et pour la non-régression. Budget de 2 $ par ticket.',
+            'Set up this checkout as shop. Use node --test for checks and regression. Budget $2 per ticket.',
           ),
         ),
       ],
@@ -174,23 +163,67 @@ export function personal(k, page) {
         l('Projet partagé', 'Shared project'),
         p(
           l(
-            'Connecte ton poste au bon profil. Utilise l’identifiant du projet donné par l’administrateur, même si le dossier local porte un autre nom.',
-            'Connect this machine to the correct profile. Use the project ID assigned by the administrator, even when your local folder has another name.',
+            'Connecte-toi au bon profil et entre dans ton clone. Utilise l’identifiant du projet donné par l’administrateur, même si le nom du dossier est différent.',
+            'Sign in to the correct profile and enter your clone. Use the project ID assigned by the administrator, even when your local folder has another name.',
           ),
         ),
-        sh(
-          "claude-relais profile use equipe\nclaude-relais projects\ncd ~/Code/Studio\nclaude-relais init --space Studio\ncd boutique\nclaude-relais init --project boutique --check 'node --test' --regression 'node --test' --budget 2",
+        sh('cd ~/Code/Studio/boutique\nclaude-relais'),
+        say(
+          l(
+            'Lie mon clone au projet partagé boutique. Montre-moi le serveur et les contrôles locaux avant de confirmer.',
+            'Link this checkout to the shared shop project. Show me the server and local checks before I confirm.',
+          ),
         ),
         link('#access', l('Je n’ai pas encore accès', 'I need access')),
       ],
     ]),
     section(
-      l('Vérifie chaque projet une fois', 'Verify each project once'),
-      sh('cd ~/Code/Studio/boutique\nclaude-relais verify\nclaude-relais where'),
+      l('Vérifie l’aperçu', 'Check the preview'),
       p(
         l(
-          '`verify` rejoue les contrôles sur une copie de la base sans modèle ni réseau. Attends un résultat vert. Ensuite, lance `claude-relais` ici pour la boutique ou depuis Studio pour l’ensemble.',
-          '`verify` runs checks on a copy of the base without a model or network. Get a clean result. Then run `claude-relais` here for shop or from Studio for the workspace.',
+          'Contrôle le chemin, le profil, les noms et les branches. Vérifie que chaque commande teste bien le résultat attendu. Le budget est en dollars équivalent API, hors conversation.',
+          'Check the path, profile, project names and branches. Make sure each command tests the intended behaviour. The budget is in API-equivalent dollars and excludes the conversation.',
+        ),
+      ),
+      p(
+        l(
+          'Si tout te convient, réponds **Je confirme ce dossier** dans les cinq minutes. Sinon, corrige les paramètres dans le chat. La liaison n’exécute aucun test.',
+          'If it looks right, reply **Confirm this folder** within five minutes. Otherwise ask for changes in chat. Linking does not run tests.',
+        ),
+      ),
+      say(
+        l(
+          'Vérifie chaque projet sans modifier mes fichiers. Si un contrôle échoue, explique pourquoi et attends.',
+          'Check each project without changing my files. If a check fails, explain why and wait.',
+        ),
+      ),
+      note(
+        l(
+          'Tu peux continuer ici dès que les contrôles passent. Les prochaines fois, `claude-relais` ouvre directement l’orchestrateur du dossier courant.',
+          'Once the checks pass, continue here. Next time `claude-relais` goes straight to the orchestrator for your current directory.',
+        ),
+      ),
+    ),
+    details(
+      l('Configurer au terminal sans appeler Claude', 'Set up in the terminal without calling Claude'),
+      p(
+        l(
+          'L’exemple suppose deux dépôts Node qui utilisent le même contrôle. Vérifie la liste avant de l’appliquer. Si les tests diffèrent, initialise chaque dépôt séparément.',
+          'These two Node repositories share a check. Review the list before applying it. If checks differ, initialise each repository separately.',
+        ),
+      ),
+      sh('cd ~/Code/Studio\nclaude-relais init --space Studio\nclaude-relais init --discover'),
+      sh(
+        "claude-relais init --discover --apply --check 'node --test' --regression 'node --test' --budget 2\nclaude-relais where",
+      ),
+      sh(
+        "cd ~/Code/Studio/boutique\nclaude-relais init --project boutique --space Studio --check 'node --test' --regression 'node --test' --budget 2\nclaude-relais verify",
+        l('Un dépôt', 'One repository'),
+      ),
+      p(
+        l(
+          'Pour un projet partagé, connecte ton profil d’abord. Passe le même identifiant dans `--project` sur chaque poste.',
+          'For a shared project, sign in first. Use the same `--project` ID on every device.',
         ),
       ),
     ),

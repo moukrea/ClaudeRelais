@@ -93,6 +93,10 @@ Resumes are offered under 100,000 tokens or while a warm cache seems likely. Cac
 
 ## 3. Link a project and define its checks
 
+For guided setup, run `claude-relais` in the checkout or its parent. Ask “Set up the shop and api projects in Studio with a $2 budget per ticket.” You can specify different checks for each project. Review every proposed folder, branch, profile and command. On a shared store, an administrator can create missing projects. Reply **Confirm this folder** within five minutes and ask Relais to verify the baseline. You can start work in the same conversation.
+
+Guided setup uses the Linux sandbox and requires delivery approval. It can select up to twelve immediate child repositories per preview, ignoring linked worktrees and symlinks. It keeps existing check configurations. The terminal controls below also work offline on a local profile. Use them to change a configured recipe or link a custom layout.
+
 Use a trusted repository with at least one commit. Start on its intended base branch. This example assumes a small Node project without external dependencies. Substitute commands that work in a fresh offline checkout.
 
 ```sh

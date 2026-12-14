@@ -9,6 +9,7 @@ import { saveNote, topics } from './topics.js';
 import { type Scope } from './scope.js';
 import { conversationViews } from './views.js';
 import { memberTool } from './members.js';
+import { canLink, linkTool } from './link.js';
 
 const summary = (t: Ticket) =>
   [
@@ -316,7 +317,12 @@ export function orchestrator(
       },
     ),
   ];
-  if (!projects.some((p) => p.role !== 'reader')) return tools;
+  const setup = delegate && canLink(scope);
+  if (setup && scope)
+    tools.push(
+      linkTool(c, scope, chat, topic, folder, scope.kind === 'unbound' ? scope.root : process.cwd()),
+    );
+  if (!projects.some((p) => p.role !== 'reader') && !setup) return tools;
   if (delegate && (c.profile.url || projects.some((p) => p.role === 'manager')))
     tools.push(memberTool(c, projects, chat, views));
 

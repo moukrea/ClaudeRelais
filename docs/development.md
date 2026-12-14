@@ -37,7 +37,7 @@ RELAIS_UI_BROWSER=webkit npm run test:ui
 | `npm run check`                 | Formatting, Node tests, the guide build check, the cloud test and Playwright              |
 | `node scripts/probe-claude.mjs` | The installed Claude Code binary with a loopback provider and isolated settings           |
 
-`npm run test:terminal` also opens the actual Claude Code terminal in a pseudo-terminal using Linux `script` or Python 3, a loopback provider, a synthetic Git repository and a temporary home. It runs `claude-relais` without arguments from a project subdirectory and a workspace, then checks the exact integration commit and clean base branch.
+`npm run test:terminal` also opens the actual Claude Code terminal in a pseudo-terminal using Linux `script` or Python 3, a loopback provider, a synthetic Git repository and a temporary home. It runs `claude-relais` without arguments from a project subdirectory and a workspace, then checks the exact integration commit and clean base branch. A third run starts with no links and sets up two projects before dispatch in the same conversation.
 
 These checks require no paid inference. The [live benchmark](benchmarks/README.md) is a separate,
 explicit opt-in. Never use a real codebase, credentials or customer data as benchmark fixtures.

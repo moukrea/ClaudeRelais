@@ -112,6 +112,8 @@ export const french = {
   'Ready for integration': 'Prêt à intégrer',
   unchanged: 'intacte',
   'Use --lang en, fr or system.': 'Utiliser --lang fr, en ou system.',
+  'Ask Relais to set up this folder in the conversation.':
+    'Tu peux demander à Relais de configurer ce dossier dans la conversation.',
 
   'Invalid, used or expired code': 'Code invalide, déjà utilisé ou expiré',
   'Sign-in required': 'Connexion requise',

@@ -10,6 +10,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 // Exercise the installed Claude Code terminal client with a local synthetic
 // provider. No credentials, real project content or personal settings are used.
 const fromSpace = process.argv.includes('--workspace');
+const firstRun = process.argv.includes('--first-run');
+const check = "node -e \"require('node:assert/strict').equal(require('./price.cjs')(0),0)\"";
 const tmp = mkdtempSync(join(tmpdir(), 'relais-tty-'));
 const cwd = join(tmp, 'Studio', 'shop');
 const repo = resolve('.');
@@ -47,12 +49,34 @@ const provider = createServer(async (req, res) => {
         : 'ready';
   if (chat) {
     const turn = history.includes('Oui') || history.includes('I approve');
-    const result = results.find((r) => JSON.stringify(r.content).includes('RELAIS_INTERACTIVE_PRICE'));
-    const match = JSON.stringify(results).match(/R-[0-9A-F]{10}/);
-    if (turn && match && !history.includes('INTEGRATED_LEAD') && results.length === 1) {
+    const tasks = results.slice(firstRun ? 2 : 0);
+    const result = tasks.find((r) => JSON.stringify(r.content).includes('RELAIS_INTERACTIVE_PRICE'));
+    const match = JSON.stringify(tasks).match(/R-[0-9A-F]{10}/);
+    if (firstRun && !results.length && history.includes('Link Studio')) {
+      name = actions.find((n) => n.endsWith('__link'));
+      payload = {
+        action: 'preview',
+        space: 'Studio',
+        projects: [
+          { folder: 'shop', check, budget: 0.5 },
+          { folder: 'api', check: 'node --test', budget: 0.5 },
+        ],
+      };
+    } else if (
+      firstRun &&
+      results.length === 1 &&
+      history.includes('Confirm this folder') &&
+      history.includes('CONFIG_CHECK')
+    ) {
+      name = actions.find((n) => n.endsWith('__link'));
+      payload = { action: 'confirm' };
+    } else if (firstRun && results.length === 1) reply = 'CONFIG_CHECK';
+    else if (firstRun && results.length === 2 && !history.includes('In the shop project'))
+      reply = 'SETUP_READY';
+    else if (turn && match && !history.includes('INTEGRATED_LEAD') && tasks.length === 1) {
       name = actions.find((n) => n.endsWith('__respond'));
       payload = { id: match[0] };
-    } else if (!turn && !results.length && history.includes('price.cjs')) {
+    } else if (!turn && !tasks.length && history.includes('price.cjs')) {
       name = actions.find((n) => n.endsWith('__draft'));
       payload = {
         project: 'shop',
@@ -63,7 +87,7 @@ const provider = createServer(async (req, res) => {
         route: 'express',
         start: true,
       };
-    } else if (turn && results.length >= 2) reply = 'INTEGRATED_LEAD';
+    } else if (turn && tasks.length >= 2) reply = 'INTEGRATED_LEAD';
     else if (result) reply = 'REVIEW_READY';
   }
   if (++called > 24) {
@@ -115,6 +139,8 @@ const provider = createServer(async (req, res) => {
 let child,
   buffer = '',
   clean = '',
+  proposed = false,
+  confirmed = false,
   sent = false,
   answered = false;
 const send = async (word) => {
@@ -174,14 +200,10 @@ try {
         encoding: 'utf8',
       }),
     );
-  cli('init', space, '--space', 'Studio');
-  cli(
-    'init',
-    '--check',
-    "node -e \"require('node:assert/strict').equal(require('./price.cjs')(0),0)\"",
-    '--budget',
-    '0.5',
-  );
+  if (!firstRun) {
+    cli('init', space, '--space', 'Studio');
+    cli('init', '--check', check, '--budget', '0.5');
+  }
   if (fromSpace) {
     const api = join(space, 'api');
     mkdirSync(api);
@@ -200,7 +222,7 @@ try {
       ],
       { cwd: api, env },
     );
-    cli('init', api, '--check', 'true');
+    if (!firstRun) cli('init', api, '--check', 'true');
   }
   const command = 'stty cols 130 rows 48; exec claude-relais';
   const script =
@@ -235,7 +257,29 @@ try {
 
   for (let i = 0; i < 220 && child.exitCode === null; i++) {
     await delay(240);
-    if (!sent && i > 13 && clean.includes('Claude Code')) {
+    if (firstRun && !proposed && i > 13 && clean.includes('Claude Code')) {
+      proposed = true;
+      await send('Link Studio and configure the shop and api projects. Show the proposed settings.');
+    } else if (firstRun && !confirmed && clean.includes('CONFIG_CHECK')) {
+      confirmed = true;
+      assert.equal(cli('projects').length, 0);
+      await delay(400);
+      await send('Confirm this folder');
+    } else if (
+      !sent &&
+      i > 13 &&
+      clean.includes('Claude Code') &&
+      (!firstRun || clean.includes('SETUP_READY'))
+    ) {
+      if (firstRun) {
+        assert.deepEqual(
+          cli('projects')
+            .map((p) => p.id)
+            .sort(),
+          ['api', 'shop'],
+        );
+        await delay(400);
+      }
       sent = true;
       await send(
         fromSpace
@@ -249,7 +293,10 @@ try {
     }
     if (clean.includes('INTEGRATED_LEAD')) break;
   }
-  assert.ok(clean.includes(fromSpace ? 'Workspace Studio' : 'Projet shop'), 'Unexpected scope');
+  assert.ok(
+    clean.includes(firstRun ? 'Unlinked folder' : fromSpace ? 'Workspace Studio' : 'Projet shop'),
+    'Unexpected scope',
+  );
   assert.ok(
     sent && answered && clean.includes('INTEGRATED_LEAD'),
     'An interactive conversation must finish the task',
@@ -268,7 +315,7 @@ try {
   assert.equal(git('status', '--porcelain'), '');
   console.log(
     'Interactive claude-relais · ' +
-      (fromSpace ? 'workspace' : 'subfolder') +
+      (firstRun ? 'first setup and workspace' : fromSpace ? 'workspace' : 'subfolder') +
       ' · chat, ticket, checks and approval without CLI arguments, loopback only',
   );
 } finally {

@@ -30,7 +30,7 @@ RELAIS_UI_BROWSER=webkit npm run test:ui
 | `npm run check`                 | Format, tests Node, cohérence du guide, Cloudflare local et Playwright                        |
 | `node scripts/probe-claude.mjs` | Binaire Claude Code installé, fournisseur simulé sur la boucle locale et configuration isolée |
 
-Avec `npm run test:terminal`, le programme Linux `script` ou Python 3 ouvre aussi le vrai client Claude Code dans un pseudo-terminal avec un fournisseur simulé sur la boucle locale, un dépôt fictif et un dossier personnel temporaire. Le test démarre `claude-relais` sans argument, depuis un sous-dossier puis un espace, et vérifie le commit livré et la branche de base.
+Avec `npm run test:terminal`, le programme Linux `script` ou Python 3 ouvre aussi le vrai client Claude Code dans un pseudo-terminal avec un fournisseur simulé sur la boucle locale, un dépôt fictif et un dossier personnel temporaire. Le test démarre `claude-relais` sans argument, depuis un sous-dossier puis un espace, et vérifie le commit livré et la branche de base. Un troisième essai part d’un profil vierge et lie deux projets dans la conversation avant le premier ticket.
 
 Ces vérifications ne consomment pas de quota. Le [banc réel](benchmarks/README.fr.md) demande une action distincte. Ne jamais utiliser un dépôt réel, des identifiants ou des données client comme exemples de test.
 

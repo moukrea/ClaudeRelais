@@ -58,26 +58,22 @@ Run `claude-relais setup --standard` to turn the bypass off.
 **Inbox** and open **Check the unsubscribe link**. Stop the demo with Ctrl+C. Run `claude-relais lab`
 to reproduce a bug, verify its fix and integrate the exact commit in a temporary Git repository.
 
-**Link your project once.** Start on your preferred base branch in a trusted clone with at least
-one commit. The following example assumes a Node project under `~/Code/Studio`. Change the
-directory and test command to suit your project. Checks run offline in a fresh checkout.
-
-```sh
-cd ~/Code/Studio
-claude-relais init --space Studio
-cd shop
-claude-relais init --check 'node --test' --regression 'node --test' --budget 2
-claude-relais verify
-```
-
-For a single repository, skip the parent directory and run `init` inside the clone.
-[Link more repositories or join a shared project](https://moukrea.github.io/ClaudeRelais/en/#space).
-
-## Your first ticket
+**Link once, from chat.** In a trusted clone with a commit on your preferred base branch, run
 
 ```sh
 claude-relais
 ```
+
+> Set up this project as shop. Run node --test for checks and regression. Limit each ticket to $2.
+
+Review the folder, profile, branch, commands and budget. Reply **Confirm this folder**. Then ask
+“Verify the project before making changes.” Use checks that work offline in a fresh checkout.
+To link several repositories, start in their parent and name the folders you want.
+[Set up a workspace or join a team](https://moukrea.github.io/ClaudeRelais/en/#space).
+
+## Your first ticket
+
+Continue in the same conversation. On another day just run `claude-relais` again.
 
 > Fix src/price.js so a zero price stays zero and a missing price returns null.
 > Run the existing tests without changing them.

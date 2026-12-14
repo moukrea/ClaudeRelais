@@ -88,6 +88,10 @@ La reprise est proposée si le contexte est inférieur à 100 000 tokens ou si l
 
 ## 3. Déclarer le projet et sa preuve
 
+Pour une première configuration guidée, lance `claude-relais` dans le dépôt ou son dossier parent. Demande « Configure boutique et api dans Studio avec 2 $ par ticket ». Tu peux préciser des contrôles différents par projet. Vérifie les chemins, les branches, le profil et les commandes. Dans un espace partagé, un administrateur peut créer les projets manquants. Réponds **Je confirme ce dossier** dans les cinq minutes, puis demande à Relais de vérifier la base. Tu peux commencer à travailler dans la même conversation.
+
+La configuration guidée utilise l’isolation Linux et exige un accord de livraison. Chaque aperçu peut couvrir douze dépôts enfants directs, hors liens symboliques et worktrees secondaires. Les contrôles existants sont conservés. Les commandes ci-dessous fonctionnent aussi hors ligne sur un profil local. Elles permettent de modifier une recette déjà définie ou de lier une arborescence particulière.
+
 Exemple pour un petit utilitaire Node sans dépendances externes. À adapter au dépôt. Lancer depuis sa racine sur la branche de base voulue, avec au moins un commit.
 
 ```bash

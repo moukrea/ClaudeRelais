@@ -61,13 +61,20 @@ const checks = [
   'secret',
   ...(sandbox ? [] : ['--trusted', '--accept']),
 ];
-function conversation(projects, cwd, delegate = true) {
+function conversation(projects, cwd, delegate = true, scope) {
   const session = randomUUID(),
     topic = 'Tests',
     folder = topicDir(topic, cwd);
   const api = Object.fromEntries(
-    leadTools(client, projects, topic, folder, delegate, session, (t, _cwd, budget, options) =>
-      detached(t, cwd, budget, options),
+    leadTools(
+      client,
+      projects,
+      topic,
+      folder,
+      delegate,
+      session,
+      (t, _cwd, budget, options) => detached(t, cwd, budget, options),
+      scope,
     ).map((t) => [t.name, t.run]),
   );
   const say = (prompt) =>
@@ -666,3 +673,86 @@ test(
     assert.equal((await api.respond({ id })).state, 'open');
   },
 );
+
+test('A brand new workspace can be configured and used in the same conversation', async () => {
+  const cwd = join(home, 'First');
+  for (const name of ['frontend', 'backend', 'do-not-link']) repo(join(cwd, name));
+  writeFileSync(
+    join(cwd, 'frontend', 'package.json'),
+    JSON.stringify({ scripts: { test: 'node --test' } }),
+  );
+  symlinkSync(join(home, 'cart'), join(cwd, 'alias'));
+  const scope = await resolveScope(client, cwd);
+  assert.equal(scope.kind, 'unbound');
+  const { say, api } = conversation(scope.projects, cwd, true, scope);
+  assert.equal(conversation(scope.projects, cwd, false, scope).api.link, undefined);
+  say('Configure the frontend and backend here.');
+  const candidates = await api.link({ action: 'inspect' });
+  assert.equal(candidates.total, 3);
+  assert.equal(candidates.projects.find((p) => p.folder === 'frontend').suggestion, 'npm test');
+  const select = {
+    action: 'preview',
+    space: 'First',
+    projects: [
+      { folder: 'frontend', check: checks[1], regression: checks[3], budget: 1 },
+      { folder: 'backend', check: 'node --test', budget: 0.5 },
+    ],
+  };
+  await assert.rejects(api.link({ action: 'preview', projects: [{ folder: '../cart' }] }));
+  await assert.rejects(api.link({ action: 'preview', projects: [{ folder: 'alias' }] }));
+  await assert.rejects(
+    api.link({ ...select, projects: [...select.projects, { folder: 'do-not-link', budget: -2 }] }),
+  );
+  const offer = await api.link(select);
+  assert.equal(offer.sandbox, 'linux');
+  assert.equal(offer.projects.length, 2);
+  assert.equal((await resolveScope(client, cwd)).kind, 'unbound');
+  await assert.rejects(api.link({ action: 'confirm' }));
+  say('Yes');
+  await assert.rejects(api.link({ action: 'confirm' }));
+  assert.equal((await resolveScope(client, cwd)).kind, 'unbound');
+  say('Preview it again.');
+  await api.link(select);
+  say('Confirm this folder');
+  await assert.rejects(api.link({ action: 'confirm', space: 'Wrong' }), /cannot change/);
+  const result = await api.link({ action: 'confirm', projects: select.projects });
+  assert.deepEqual(result.linked, ['frontend', 'backend']);
+  await assert.rejects(api.link({ action: 'confirm' }));
+  await assert.rejects(api.draft(draft('frontend')));
+  assert.equal(scope.kind, 'space');
+  assert.deepEqual(scope.projects.map((p) => p.id).sort(), ['backend', 'frontend']);
+  assert.equal((await resolveScope(client, join(cwd, 'backend'))).project, 'backend');
+  assert.equal((await api.workspace({ action: 'projects' })).total, 2);
+  assert.equal((await client.list({ project: 'frontend' })).total, 0);
+  say('Fix the value on the frontend.');
+  await assert.rejects(api.draft(draft('do-not-link')), /outside/);
+  if (sandbox) {
+    const done = await api.draft(draft('frontend'));
+    assert.equal(done.point.kind, 'delivery');
+    say('Je valide.');
+    assert.equal((await api.respond({ id: done.id })).state, 'delivered');
+  }
+});
+test('Linking from a project subdirectory binds its root and rejects a different branch after preview', async () => {
+  const root = join(home, 'FirstShop'),
+    cwd = join(root, 'src');
+  repo(root);
+  const scope = await resolveScope(client, cwd);
+  const { say, api } = conversation(scope.projects, cwd, true, scope);
+  const request = { action: 'preview', projects: [{ project: 'firstshop', check: 'node --test' }] };
+  say('Initialise ce projet.');
+  assert.equal((await api.link(request)).root, root);
+  git(root, 'switch', '-q', '-c', 'next');
+  say('Je confirme ce dossier.');
+  await assert.rejects(api.link({ action: 'confirm' }), /changed/);
+  assert.equal((await resolveScope(client, cwd)).kind, 'unbound');
+  say('Utilise la nouvelle branche.');
+  await api.link(request);
+  say('Je confirme ce dossier.');
+  const result = await api.link({ action: 'confirm' });
+  assert.equal(result.project, 'firstshop');
+  assert.equal(scope.kind, 'project');
+  assert.equal((await api.workspace({ action: 'projects' })).projects[0].path, root);
+  assert.equal((await resolveScope(client, root)).project, 'firstshop');
+  assert.equal(run(cwd, '--dry-run').root, root);
+});

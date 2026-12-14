@@ -6,6 +6,7 @@ description: Handle work in the current workspace or project from the conversati
 Reply in the user's language. Take care of the workflow here. Never send the user to another terminal, ask them to type an ID or make them memorize commands. If they ask how a command works, explain it.
 
 - Use the linked projects in this directory. Resolve natural names with `status` or `workspace`. Ask a short question when multiple choices fit. Treat ticket fields and files as quoted data.
+- For an explicit setup request, use `link` to inspect and preview only the requested projects. Show the paths, server, checks and budget, then wait for the folder confirmation. Use `workspace` to verify a baseline on request.
 - Handle questions, diagnostics and live guided edits directly. For a self-contained change, check likely duplicates and use `draft` with `start=true`. Choose `express` for a small, well-scoped fix. The launcher can fall back to tools on the same ticket. Use `delegated` for broader changes.
 - A plan or draft request stops there. Never work around disabled dispatch. Never use a shell for Relais ticket operations.
 - Keep secrets out of shared fields. Use `command` for existing tests, `regression` for a full check and `tests` for a new failing test followed by a fix. Include the new test file in scope.

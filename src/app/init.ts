@@ -24,7 +24,7 @@ import { git, repo, ref } from '../local/git.js';
 import { sandboxAvailable } from '../local/gates.js';
 import { support, program } from '../local/model.js';
 import { type Options } from './options.js';
-const projectId = (name: string) =>
+export const projectId = (name: string) =>
   slug(
     name
       .toLowerCase()
@@ -127,7 +127,7 @@ export function identify(o: Options) {
   ensure(id, 400, ui('Open a linked project or add --project ID'));
   return slug(id);
 }
-export async function init(c: Client, o: Options) {
+export async function init(c: Client, o: Options, validateOnly = false) {
   const cwd = realpathSync(o.args[0] ?? process.cwd());
   const requested = o.many('space');
   if (o.has('space')) ensure(requested?.length, 400, ui('Enter a workspace name.'));
@@ -146,7 +146,7 @@ export async function init(c: Client, o: Options) {
         400,
         ui('Configure the checks on each project with init --project ID.'),
       );
-      const { path, name } = bindSpace(cwd, requested[0]!);
+      const { path, name } = bindSpace(cwd, requested[0]!, !validateOnly);
       return {
         space: name,
         path,
@@ -210,7 +210,7 @@ export async function init(c: Client, o: Options) {
     return { id, path, found, target, skip: false as const, isGit, name, file, next, r };
   });
   const rows = [];
-  if (discovery && requested && !preview) bindSpace(cwd, requested[0]!);
+  if (discovery && requested && !preview && !validateOnly) bindSpace(cwd, requested[0]!);
   for (const plan of plans) {
     const { id, path, found, target } = plan;
     if (plan.skip) {
@@ -225,10 +225,12 @@ export async function init(c: Client, o: Options) {
     }
     const { isGit, name, file, next, r } = plan;
     const inherited = spaceHere(path);
-    if (!found)
-      await c.admin('project', { project: id, name, spaces: target, summary: o.get('summary') ?? '' });
-    write(file, next);
-    bind(id, path);
+    if (!validateOnly) {
+      if (!found)
+        await c.admin('project', { project: id, name, spaces: target, summary: o.get('summary') ?? '' });
+      write(file, next);
+      bind(id, path);
+    }
     rows.push({
       id,
       path,
