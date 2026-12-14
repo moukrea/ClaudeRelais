@@ -1,6 +1,7 @@
 import { icon as i } from './icons.js';
 import {
   stateLabels,
+  intermediate,
   proofLabels,
   reasonLabels,
   roleLabels,
@@ -40,10 +41,13 @@ const val = (key: string) => new URLSearchParams(location.search).get(key) ?? ''
 let me: Me | undefined,
   requestNo = 0,
   detailNo = 0,
+  authNo = 0,
+  expiry = 0,
   timeout = 0,
   debounce = 0;
 function notify(text: string) {
-  const t = $('#toast');
+  const t = dialog.open ? $('#detail [role=status]') : $('#toast');
+  if (!t) return;
   t.hidden = false;
   t.textContent = text;
   clearTimeout(timeout);
@@ -72,6 +76,9 @@ async function api<T>(url: string, body?: object): Promise<T> {
   return res.json();
 }
 function login(warning = '') {
+  authNo++;
+  clearTimeout(expiry);
+  clearTimeout(debounce);
   requestNo++;
   detailNo++;
   dialog.close();
@@ -130,7 +137,7 @@ function projectTag(p?: Project) {
   return `<span class="project-badge hue${k}">${safe(p?.name[0]?.toUpperCase() ?? '–')}</span>${safe(p?.name ?? 'Projet')}`;
 }
 function badge(t: Ticket) {
-  return `<span class="status ${t.state}"><b>${t.state === 'delivered' ? i('check', 10) : ''}</b>${t.state === 'open' && t.blocked ? 'Bloqué' : t.ready ? 'Prêt' : stateLabels[t.state]}</span>`;
+  return `<span class="status ${t.state}"><b>${t.state === 'delivered' ? i('check', 10) : ''}</b>${t.state === 'open' && t.blocked ? 'Bloqué' : t.ready ? 'Prêt' : intermediate(t) && t.state === 'delivered' ? 'Assemblé' : stateLabels[t.state]}</span>`;
 }
 function owner(t: Ticket) {
   return safe(t.claim?.account ?? (t.assignee === '*' ? 'Non attribué' : t.assignee));
@@ -294,7 +301,7 @@ function fact(name: string, v: string) {
 async function openTicket(id: string) {
   const n = ++detailNo;
   if (!me) return;
-  const header = `<div class="drawerbar">${i('tickets')}<span class="mono">${safe(id)}</span>${button('Copier le lien', 'link', 'copy')}${button('Fermer', 'close', 'close')}</div>`;
+  const header = `<div class="drawerbar">${i('tickets')}<span class="mono">${safe(id)}</span>${button('Copier le lien', 'link', 'copy')}${button('Fermer', 'close', 'close')}</div><div role="status" class="toast" hidden></div>`;
   dialog.innerHTML = header + '<p class="pending" id="ticketTitle">Chargement…</p>';
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
@@ -320,6 +327,7 @@ async function openTicket(id: string) {
       : ''
   }
   <dl>${fact('Attribué à', owner(t) + (t.claim ? ' · ' + safe(t.claim.label) : ''))}${fact('Sujet', safe(t.topic))}
+  ${t.bundle ? fact('Chantier', `<button class="textlink" data-ticket="${t.bundle}">${t.bundle}</button> · étape ${t.step}/${t.steps}`) : ''}
   ${fact('Parcours', t.route === 'express' ? 'Express' : 'Confié')}${fact('Risque', t.risk === 'high' ? 'Haut' : 'Bas')}${fact('Priorité', 'P' + t.priority)}
   ${fact('Preuve', proofLabels[t.proof])}${fact('Ouverture', date(t.created) + ' · ' + safe(t.author))}
   ${t.external ? fact('Référence', safe(t.external)) : ''}${t.depends.length || t.hidden ? fact('Dépendances', links + (t.hidden ? ' ' + t.hidden + ' hors périmètre' : '') + ' · ' + t.blocked + ' à livrer') : ''}
@@ -363,11 +371,25 @@ async function openTicket(id: string) {
   }
 }
 async function load() {
+  const version = ++authNo;
   try {
-    me = await api<Me>('me');
+    const identity = await api<Me>('me');
+    if (version !== authNo) return;
+    me = identity;
+    clearTimeout(expiry);
+    expiry = window.setTimeout(
+      () => login('Connexion expirée. Générez un nouveau code.'),
+      Math.max(0, me.actor.expires - Date.now()),
+    );
+    if (dialog.open) {
+      detailNo++;
+      dialog.close();
+      dialog.replaceChildren();
+    }
     await render();
   } catch (e) {
-    login(e instanceof ApiError && e.status === 401 ? '' : 'Impossible de contacter le serveur.');
+    if (version === authNo)
+      login(e instanceof ApiError && e.status === 401 ? '' : 'Impossible de contacter le serveur.');
   }
 }
 function reset(changes: Record<string, string> = {}) {
@@ -458,6 +480,12 @@ document.addEventListener('keydown', (e) => {
 });
 window.addEventListener('popstate', () => {
   if (me) void render();
+});
+document.addEventListener('visibilitychange', () => {
+  if (me && document.visibilityState === 'visible') void load();
+});
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted && me) void load();
 });
 async function init() {
   const code = new URLSearchParams(location.hash.slice(1)).get('code');

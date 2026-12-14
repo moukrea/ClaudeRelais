@@ -50,7 +50,7 @@ export function dossier(
     dependencies: dependencies
       .filter((x) => x.evidence)
       .map((x) => [x.id, x.evidence!.summary.slice(0, 250)]),
-    base: w.base,
+    base: review ? (w.combinedBase ?? w.base) : w.base,
     head: at(w.path),
     red: w.red?.sha,
     gates: w.last?.gates,
@@ -65,7 +65,14 @@ export function dossier(
     notes.push(v);
   };
   if (at(w.path) !== w.base || review) {
-    const diff = git(w.path, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', w.base, '--']);
+    const diff = git(w.path, [
+      'diff',
+      '--no-ext-diff',
+      '--no-textconv',
+      '--no-color',
+      review ? (w.combinedBase ?? w.base) : w.base,
+      '--',
+    ]);
     add(
       'Diff local\n' +
         diff.slice(0, review ? remaining : Math.min(16000, remaining / 2)) +

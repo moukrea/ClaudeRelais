@@ -5,6 +5,8 @@ import {
   emptyUsage,
   highRiskPath,
   inScope,
+  intermediate,
+  finale,
   type Actor,
   type Claim,
   type Evidence,
@@ -49,12 +51,16 @@ export function specification(b: Data, a: Actor): TicketBody {
     ...(b.bundle ? { bundle: ticketId(b.bundle) } : {}),
   };
 }
-function proof(t: TicketBody, b: Data, now: number): Evidence {
+function proof(t: TicketBody, b: Data, now: number, previous: string[]): Evidence {
   const files = list(b.files, 500, 500),
     gates = list(b.gates, 16);
   ensure(files.length && gates.length, 409, 'Aucun changement ou preuve manquante');
-  if (b.high === true || files.some((file) => highRiskPath(file) || !inScope(file, t.scope)))
+  if (
+    b.high === true ||
+    files.some((file) => highRiskPath(file) || (!previous.includes(file) && !inScope(file, t.scope)))
+  )
     t.risk = 'high';
+  if (finale(t)) ensure(gates.includes('regression'), 409, 'Preuve d’ensemble requise');
   if (t.proof === 'tests') ensure(b.red, 409, 'Test rouge manquant');
   const commit = sha(b.sha),
     base = sha(b.base);
@@ -65,7 +71,7 @@ function proof(t: TicketBody, b: Data, now: number): Evidence {
     files,
     gates,
     complete: b.complete === true,
-    assumptions: list(b.assumptions ?? [], 8, 400),
+    assumptions: list(b.assumptions ?? [], finale(t) ? 96 : 8, 400),
     summary: str(b.summary, 2000),
     checkedAt: now,
     ...(b.red ? { red: sha(b.red) } : {}),
@@ -78,6 +84,7 @@ function verify(t: TicketBody) {
     return;
   }
   if (
+    !intermediate(t) &&
     !e.approval &&
     (t.risk === 'high' || e.assumptions.length || !e.complete || t.proof === 'visual')
   ) {
@@ -107,6 +114,7 @@ export function evolve(
   author: string,
   manager: boolean,
   now = Date.now(),
+  previous: string[] = [],
 ): string {
   const mine = t.claim?.device === a.device;
   const owns = manager || author === a.account || mine;
@@ -137,6 +145,7 @@ export function evolve(
       since: t.claim?.since ?? now,
     } satisfies Claim;
     t.session = session;
+    if (t.bundle) t.stageDevice = a.device;
     invalidate();
   };
   if (action === 'reopen') {
@@ -154,6 +163,16 @@ export function evolve(
       ensure(owns, 403);
       allowed('open', 'paused');
       const spec = specification({ ...t, ...b, origin: t.origin, bundle: t.bundle }, a);
+      if (t.bundle)
+        ensure(
+          spec.assignee === t.assignee &&
+            JSON.stringify(spec.depends) === JSON.stringify(t.depends) &&
+            spec.route === t.route &&
+            spec.design === t.design &&
+            spec.topic === t.topic,
+          409,
+          'L’ordre, la conception et le destinataire du chantier sont fixes',
+        );
       if (spec.assignee !== t.assignee)
         ensure(manager && !t.claim, 403, 'Réaffectation réservée au responsable avant prise');
       for (const k of [
@@ -230,6 +249,7 @@ export function evolve(
     case 'approve':
       ensure(owns, 403);
       allowed('approval');
+      ensure(t.point?.kind === 'delivery', 409, 'Livraison déjà publiée');
       ensure(t.evidence && t.evidence.sha === sha(b.sha), 409, 'Commit à relire');
       t.evidence.approval = a.account;
       delete t.point;
@@ -238,6 +258,7 @@ export function evolve(
     case 'correct': {
       ensure(owns, 403);
       allowed('approval');
+      ensure(t.point?.kind === 'delivery', 409, 'Livraison déjà publiée');
       t.lastAnswer = str(b.text, 1500);
       invalidate();
       return pause('pause', t.lastAnswer);
@@ -285,7 +306,7 @@ export function evolve(
       allowed('working');
       ensure(t.plan || t.route === 'express', 409, 'Plan requis');
       ensure(t.risk !== 'high' || t.planOK, 409, 'Plan à valider avant le travail');
-      t.evidence = proof(t, b, now);
+      t.evidence = proof(t, b, now, previous);
       verify(t);
       return t.evidence.summary;
     case 'review': {
@@ -303,6 +324,7 @@ export function evolve(
     }
     case 'published': {
       allowed('landing');
+      ensure(!intermediate(t) && t.evidence?.approval, 409, 'Accord de publication requis');
       ensure(t.evidence && sha(b.sha) === t.evidence.sha, 409, 'Commit modifié');
       const link = str(b.link, 500);
       ensure(/^https:\/\/[^ ]+$/.test(link));
@@ -323,7 +345,7 @@ export function evolve(
   }
   ensure(t.evidence && t.evidence.sha === sha(b.sha), 409, 'Livraison sans preuve sur ce commit');
   ensure(
-    t.risk !== 'high' || (t.evidence.review && t.evidence.approval),
+    t.risk !== 'high' || (t.evidence.review && (intermediate(t) || t.evidence.approval)),
     409,
     'Revue ou accord manquant',
   );

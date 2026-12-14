@@ -15,6 +15,7 @@ import {
   type Recipe,
   machine,
   profileName,
+  root,
 } from '../local/config.js';
 import { git, repo, ref } from '../local/git.js';
 import { sandboxAvailable } from '../local/gates.js';
@@ -55,6 +56,10 @@ export function patch(o: Options): Partial<Recipe> {
     timeout: 'timeoutSeconds',
     budget: 'budget',
     'max-chars': 'dossierChars',
+    'lead-window': 'leadWindow',
+    'worker-window': 'workerWindow',
+    'lead-output': 'leadOutput',
+    'worker-output': 'workerOutput',
   }))
     if (o.has(key)) changes[field] = o.num(key, 0);
   if (o.has('trusted')) {
@@ -69,7 +74,48 @@ export function patch(o: Options): Partial<Recipe> {
   if (o.has('auto-land')) changes.autoLand = true;
   if (o.has('review-all')) changes.autoLand = false;
   if (o.has('experimental')) changes.codeMode = true;
+  if (o.has('no-experimental')) changes.codeMode = false;
+  if (o.has('no-patch')) changes.expressPatch = false;
+  if (o.has('patch')) changes.expressPatch = true;
   return changes as Partial<Recipe>;
+}
+export function tune(o: Options) {
+  const global = patch(o);
+  const options = new Set([
+    'model',
+    'effort',
+    'sessionTTL',
+    'subagentTTL',
+    'maxTurns',
+    'budget',
+    'dossierChars',
+    'leadWindow',
+    'workerWindow',
+    'leadOutput',
+    'workerOutput',
+    'codeMode',
+    'expressPatch',
+    'keepPlugins',
+  ]);
+  ensure(
+    Object.keys(global).every((k) => options.has(k)),
+    400,
+    'Utiliser init pour les réglages propres au dépôt.',
+  );
+  const path = join(root(), 'defaults.json');
+  const previous = read<Partial<Recipe>>(path, {});
+  const updated = { ...previous, ...global };
+  if (Object.keys(global).length) write(path, updated);
+  try {
+    const r = recipe();
+    return {
+      profile: profileName(),
+      ...Object.fromEntries(Object.entries(r).filter(([k]) => options.has(k))),
+    };
+  } catch (e) {
+    write(path, previous);
+    throw e;
+  }
 }
 export function identify(o: Options) {
   const id = o.get('project') || projectHere();
@@ -175,6 +221,8 @@ export function doctor(o: Options) {
     sandbox: r.sandbox === 'linux' ? sandboxAvailable() : 'hors bac à sable',
     model: r.model,
     effort: r.effort,
+    sessionTTL: r.sessionTTL,
+    subagentTTL: r.subagentTTL,
     ...(id
       ? {
           project: id,

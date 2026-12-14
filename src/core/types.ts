@@ -87,6 +87,9 @@ export type TicketBody = {
   link?: string;
   session?: string;
   bundle?: string;
+  step?: number;
+  steps?: number;
+  stageDevice?: string;
   design?: string;
 };
 export type Ticket = TicketBody & {
@@ -112,6 +115,8 @@ export type EventRow = {
 export type Detail = { ticket: Ticket; events: EventRow[] };
 export type List = { tickets: Ticket[]; total: number; offset: number; counts: Record<string, number> };
 export const closed = (t: Pick<Ticket, 'state'>) => ['delivered', 'retired'].includes(t.state);
+export const intermediate = (t: Pick<TicketBody, 'step' | 'steps'>) => !!t.step && t.step !== t.steps;
+export const finale = (t: Pick<TicketBody, 'step' | 'steps'>) => !!t.step && t.step === t.steps;
 export const active = (t: Pick<Ticket, 'state'>) => ['working', 'review', 'landing'].includes(t.state);
 export const highRiskPath = (file: string) =>
   /(^|\/)(\.github|\.gitlab|\.circleci|\.claude|\.husky|\.vscode|\.devcontainer|ci|deploy(?:ments?)?|infra|terraform|k8s|migrations?|auth|secrets?|security)(\/|$)|(^|\/)(Dockerfile[^/]*|Jenkinsfile|Makefile|Procfile|\.gitlab-ci\.ya?ml|\.npmrc|\.gitattributes|package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.(toml|lock)|go\.(mod|sum)|pyproject\.toml|requirements[^/]*\.txt|wrangler\..+|.*\.(tf|pem|key))$/i.test(

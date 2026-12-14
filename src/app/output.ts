@@ -1,11 +1,25 @@
-import { stateLabels, reasonLabels, type Ticket, type Detail, type List } from '../core/types.js';
+import {
+  stateLabels,
+  reasonLabels,
+  intermediate,
+  type Ticket,
+  type Detail,
+  type List,
+} from '../core/types.js';
 import { type Options } from './options.js';
 const clean = (text: string) => text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '');
 export const line = (t: Ticket) =>
   [
     t.id,
     t.project,
-    t.ready ? 'Prêt' : t.blocked && t.state === 'open' ? 'Bloqué' : stateLabels[t.state],
+    t.ready
+      ? 'Prêt'
+      : t.blocked && t.state === 'open'
+        ? 'Bloqué'
+        : intermediate(t) && t.state === 'delivered'
+          ? 'Assemblé'
+          : stateLabels[t.state],
+    t.bundle ? 'Chantier ' + t.bundle + ' (' + t.step + '/' + t.steps + ')' : '',
     t.title,
     t.claim ? t.claim.account + ' sur ' + t.claim.label : '',
   ]

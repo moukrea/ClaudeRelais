@@ -1,5 +1,12 @@
-import { appendFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import {
+  appendFileSync,
+  existsSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+  lstatSync,
+} from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { obj, ensure } from '../core/foundation.js';
 import { contains, dir, read, root, write } from './config.js';
@@ -34,8 +41,14 @@ export function guard(data: Record<string, unknown>, base: string) {
     403,
     'Motif hors périmètre',
   );
-  let parent = path;
-  while (!existsSync(parent) && parent !== base) parent = dirname(parent);
+  let parent = base;
+  for (const name of rel.split('/')) {
+    const segment = join(parent, name);
+    const info = lstatSync(segment, { throwIfNoEntry: false });
+    if (!info) break;
+    ensure(!info.isSymbolicLink(), 403, 'Lien symbolique refusé');
+    parent = segment;
+  }
   ensure(
     realpathSync(parent) === parent && contains(base, realpathSync(parent)),
     403,

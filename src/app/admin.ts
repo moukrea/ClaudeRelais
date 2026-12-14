@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
-import { ensure, slug, str } from '../core/foundation.js';
+import { ensure, slug, str, Fault } from '../core/foundation.js';
 import { type Client, login } from '../local/client.js';
 import {
   configPath,
@@ -109,7 +109,11 @@ export function profiles(o: Options) {
 }
 export async function logout(c: Client) {
   ensure(c.profile.url, 400, 'Le profil local reste disponible. Utiliser profile use pour changer.');
-  await c.request('/api/auth/logout', {});
+  try {
+    await c.request('/api/auth/logout', {});
+  } catch (e) {
+    if (!(e instanceof Fault && e.status === 401)) throw e;
+  }
   rmSync(configPath(), { force: true });
   selectProfile('local');
   return 'Poste déconnecté et jeton révoqué.';

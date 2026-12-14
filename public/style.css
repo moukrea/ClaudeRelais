@@ -589,10 +589,9 @@ kbd {
 .row {
   display: grid;
   width: 100%;
-  grid-template-columns: minmax(214px, 2.4fr) minmax(120px, 1fr) minmax(114px, 0.85fr) minmax(
-      97px,
-      0.85fr
-    ) 95px 15px;
+  grid-template-columns:
+    minmax(214px, 2.4fr) minmax(120px, 1fr) minmax(114px, 0.85fr) minmax(97px, 0.85fr)
+    95px 15px;
   align-items: center;
   gap: 15px;
   text-align: left;
@@ -891,7 +890,8 @@ dt {
 .timeline small {
   margin: 3px 0 7px;
 }
-#toast {
+#toast,
+.toast {
   position: fixed;
   bottom: 22px;
   left: 50%;

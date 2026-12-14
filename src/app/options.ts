@@ -38,6 +38,9 @@ const boolean = new Set([
   'chrome',
   'global',
   'experimental',
+  'no-experimental',
+  'no-patch',
+  'patch',
   'exact',
   'debug',
 ]);
@@ -71,6 +74,10 @@ const values = new Set([
   'turns',
   'budget',
   'max-chars',
+  'lead-window',
+  'worker-window',
+  'lead-output',
+  'worker-output',
   'mcp',
   'plugins',
   'profile',
@@ -159,13 +166,15 @@ Démarrage
   claude-relais demo                     Voir un tableau de bord jetable
 
 Conversation
-  claude-relais [--name sujet] [-c] [--full] [--journal] [--delegate]
+  claude-relais [--name sujet] [-c] [--direct | --full] [--journal] [--delegate]
   claude-relais --dry-run                Voir les réglages sans lancer Claude
+  claude-relais tune [--ttl 1h] [--subagent-ttl 5m] [--lead-output 8000]
   claude-relais usage [--session UUID | --file chemin | --days 7]
 
 Tickets
   claude-relais quick "Titre" --scope fichier --criteria "Résultat attendu"
   claude-relais ticket "Titre" --scope src --criteria "..." --proof tests
+  claude-relais chantier fichier.json | ID [--start] [--budget USD]
   claude-relais status [--all] [--project id] [--space nom] [--json]
   claude-relais show ID | diff ID | inbox | triage
   claude-relais edit ID [--title ...] [--scope ...] [--depends ID,ID]

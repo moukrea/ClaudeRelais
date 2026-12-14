@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ensure, slug, str, ticketId } from '../core/foundation.js';
+import { ensure, slug, str, ticketId, obj } from '../core/foundation.js';
 import { type Ticket, type List } from '../core/types.js';
 import { type Client, type Params } from '../local/client.js';
 import { recipe, root } from '../local/config.js';
@@ -77,6 +77,38 @@ export async function create(c: Client, o: Options, quick: boolean) {
   };
   const t = await c.create(body);
   return (quick || o.has('start')) && !o.has('no-run') ? start(c, t, o) : t;
+}
+export async function chantier(c: Client, o: Options) {
+  const arg = o.need(0, 'fichier JSON ou numéro du chantier');
+  ensure(
+    !o.has('background') && !o.has('manual'),
+    400,
+    'Utiliser go ID --manual pour une étape manuelle',
+  );
+  let page: List;
+  if (/^R-[0-9a-f]{10}$/i.test(arg)) {
+    page = await c.list({ bundle: ticketId(arg) });
+    ensure(page.total, 404, 'Chantier introuvable. Utiliser le numéro du dernier ticket.');
+  } else {
+    const data = obj(JSON.parse(readFileSync(arg, 'utf8')));
+    page = await c.request<List>('/api/bundles', { ...data, project: identify(o) });
+  }
+  const bundle = page.tickets[0]!.bundle!;
+  if (!o.has('json')) console.error('Chantier · ' + bundle + ' · ' + page.total + ' tickets');
+  if (!o.has('start')) return page;
+  const limit = o.num('budget', recipe(page.tickets[0]!.project).budget, 0.01, 1000);
+  for (let n = 0; n < page.total; n++) {
+    const next = page.tickets.find((t) => t.state !== 'delivered');
+    if (!next || !['open', 'paused'].includes(next.state)) break;
+    const otherCosts = page.tickets.filter((t) => t.id !== next.id).reduce((s, t) => s + t.usage.usd, 0);
+    ensure(limit - otherCosts - next.usage.usd >= 0.01, 409, 'Budget du chantier épuisé');
+    if (!o.has('json')) console.error(next.id + ' · ' + next.title);
+    const runner = new Runner(c, next, { budget: limit - otherCosts, retry: o.has('retry') });
+    const done = await runner.run();
+    page = await c.list({ bundle });
+    if (done.state !== 'delivered') break;
+  }
+  return page;
 }
 export async function listing(c: Client, o: Options, inbox = false): Promise<List> {
   const id = o.get('project');
@@ -277,6 +309,12 @@ export async function onTicket(c: Client, cmd: string, o: Options) {
       return change('correct', { text: text() });
     case 'answer': {
       ensure(t.point?.kind === 'question' || t.point?.kind === 'plan', 409, 'Aucune question à traiter');
+      if (t.point.kind === 'plan')
+        ensure(
+          !/^[12]$/.test(text()),
+          400,
+          'Utiliser approve ID pour valider un plan, ou answer ID avec la correction souhaitée.',
+        );
       const value = text(),
         answer = /^[1-4]$/.test(value) ? (t.point.choices[Number(value) - 1] ?? value) : value;
       const next = await change('answer', { text: answer, approve: false });

@@ -1,5 +1,5 @@
 import { exchange, identity, manage, projects } from './access.js';
-import { change, detail, search } from './tickets.js';
+import { change, createBundle, detail, search } from './tickets.js';
 import { ensure, Fault, json, obj, type Store } from './foundation.js';
 export type Service = { db: Store; bootstrap?: string; assets?: (req: Request) => Promise<Response> };
 async function body(req: Request) {
@@ -63,6 +63,7 @@ async function route(req: Request, service: Service) {
   if (post && path === '/api/admin') return manage(db, req, a, 'admin', b);
   const ps = await projects(db, a);
   if (get && path === '/api/me') return json({ actor: a, projects: ps });
+  if (post && path === '/api/bundles') return json(await createBundle(db, ps, a, b), 201);
   if (path === '/api/tickets')
     return post
       ? json(await change(db, ps, a, 'create', b), 201)

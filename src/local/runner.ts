@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { existsSync, appendFileSync } from 'node:fs';
-import { active, inScope, type Ticket } from '../core/types.js';
+import { active, inScope, intermediate, finale, type Ticket } from '../core/types.js';
 import { ensure, list, str, ticketId } from '../core/foundation.js';
 import { type Client } from './client.js';
 import { type Recipe, recipe, root, write } from './config.js';
@@ -106,6 +106,12 @@ function validateRecipe(r: Recipe, t: Ticket) {
     'Recette sans vérification. Configurer --check ou --regression avec init.',
   );
   ensure(t.proof !== 'tests' || r.check, 400, 'Le parcours rouge puis vert exige une commande check');
+  ensure(
+    t.proof !== 'regression' || r.regression,
+    400,
+    'La non-régression exige une commande --regression',
+  );
+  ensure(!t.bundle || r.regression, 400, 'Définir --regression pour vérifier le chantier complet');
   ensure(r.sandbox !== 'linux' || sandboxAvailable(), 400, 'bubblewrap indisponible sur ce poste.');
 }
 function resultFile(t: Ticket) {
@@ -113,7 +119,7 @@ function resultFile(t: Ticket) {
 }
 export function localDiff(t: Ticket) {
   const w = checkedWork(t);
-  return git(w.path, ['diff', '--no-ext-diff', '--no-textconv', w.base, '--']);
+  return git(w.path, ['diff', '--no-ext-diff', '--no-textconv', w.combinedBase ?? w.base, '--']);
 }
 export async function recover(c: Client, t: Ticket) {
   unmark(t.id);
@@ -134,6 +140,7 @@ export class Runner {
   private signal!: AbortSignal;
   private followup = '';
   private abortWatch?: NodeJS.Timeout;
+  private executing = false;
   constructor(
     public c: Client,
     public t: Ticket,
@@ -158,7 +165,10 @@ export class Runner {
     const { t, w, r } = this;
     await this.ensureOwnership();
     const details = await this.c.get(t.id);
-    const parents = await Promise.all(t.depends.map(async (id) => (await this.c.get(id)).ticket));
+    const parents =
+      role === 'review' && finale(t)
+        ? (await this.c.list({ bundle: t.bundle })).tickets.filter((x) => x.id !== t.id)
+        : await Promise.all(t.depends.map(async (id) => (await this.c.get(id)).ticket));
     const pack = fast
       ? { content: fast.prompt, path: undefined }
       : dossier(details, w, r, parents, role === 'review');
@@ -294,14 +304,30 @@ export class Runner {
     const { w, t, r } = this;
     const last = w.last;
     const unchanged = last && !dirty(w.path) && at(w.path) === last.sha;
+    const full = !intermediate(t);
     const all =
       unchanged &&
       (!r.check || last.gates.includes('check') || r.check === r.regression) &&
-      (!r.regression || last.gates.includes('regression'));
-    const green = all ? last : await check(w, t, r, true, this.signal);
+      ((!full && t.proof !== 'regression') || !r.regression || last.gates.includes('regression'));
+    const green = all ? last : await check(w, t, r, full, this.signal);
     assertClean(w, green.sha);
     assertFrozen(w);
-    const files = changes(w.path, w.base);
+    const individual = changes(w.path, w.base);
+    const files = w.combinedBase ? changes(w.path, w.combinedBase) : individual;
+    if (t.bundle && t.step! > 1) {
+      for (const stage of (await this.c.list({ bundle: t.bundle })).tickets.filter(
+        (v) => v.step! < t.step! && v.evidence?.red,
+      )) {
+        const test = checkedWork(stage).red;
+        ensure(
+          test &&
+            test.sha === stage.evidence?.red &&
+            !git(w.path, ['diff', '--name-only', '-z', test.sha, '--', ...test.files]),
+          409,
+          'Test gelé d’une étape précédente modifié',
+        );
+      }
+    }
     const complete = !!(
       r.sensitive.length &&
       r.regression &&
@@ -310,12 +336,12 @@ export class Runner {
     );
     await this.set('submit', {
       ...green,
-      base: w.base,
+      base: w.combinedBase ?? w.base,
       summary,
       assumptions,
       files,
       complete,
-      high: sensitive(r, files) || files.some((f) => !inScope(f, t.scope)),
+      high: sensitive(r, files) || individual.some((f) => !inScope(f, t.scope)),
       red: w.red?.sha,
     });
   }
@@ -334,7 +360,7 @@ export class Runner {
     assertClean(w, sha);
     assertFrozen(w);
     ensure(w.last?.sha === sha, 409, 'Preuve locale introuvable. Reprendre le ticket.');
-    if (r.delivery === 'integration') {
+    if (intermediate(t) || r.delivery === 'integration') {
       integrate(w, sha);
       await this.set('land', { sha, delivery: w.target.slice(11) });
     } else {
@@ -371,13 +397,20 @@ export class Runner {
   }
   private async reserve() {
     const { t, r } = this;
+    ensure(
+      ['open', 'paused'].includes(t.state),
+      409,
+      'Ticket déjà pris ou fermé. Consulter show avant de reprendre.',
+    );
     validateRecipe(r, t);
-    const live = currentBase(t.project, r);
+    const live = currentBase(t.project, r, t);
     for (const id of t.depends) {
       const dep = (await this.c.get(id)).ticket;
       if (dep.project === t.project && dep.evidence && !dep.link) {
         ensure(
-          ancestor(live.repo, dep.evidence.sha, live.targetSha || live.main),
+          t.bundle && dep.bundle === t.bundle
+            ? live.stageHead === dep.evidence.sha
+            : ancestor(live.repo, dep.evidence.sha, live.start),
           409,
           'Changement de la dépendance absent de ce poste. Importer la branche partagée.',
         );
@@ -400,6 +433,7 @@ export class Runner {
       t.state === 'paused' && old && resumeHere(old.session, old.lastRequest, old.peak, r.sessionTTL);
     const session = resume ? old!.session! : randomUUID();
     await this.set(t.state === 'paused' ? 'resume' : 'claim', { session });
+    this.executing = true;
     this.w = prepareTree(this.t, r);
     if (this.opts.retry) {
       this.w.checks = 0;
@@ -453,6 +487,7 @@ export class Runner {
     return this.protect(async () => {
       this.w = checkedWork(this.t);
       await this.ensureOwnership();
+      this.executing = true;
       await this.submit(summary, assumptions);
       return this.verifyOrLand();
     });
@@ -467,6 +502,7 @@ export class Runner {
         409,
         'Attendre la validation de la livraison',
       );
+      this.executing = true;
       return this.verifyOrLand();
     });
   }
@@ -488,7 +524,7 @@ export class Runner {
         return await fn();
       } catch (e) {
         const msg = sanitize((e as Error).message);
-        if (this.t.claim?.device === this.c.profile.device && active(this.t)) {
+        if (this.executing && this.t.claim?.device === this.c.profile.device && active(this.t)) {
           try {
             if (this.w && dirty(this.w.path)) snapshot(this.w, 'Arrêt, non vérifié');
           } catch {

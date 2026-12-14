@@ -57,11 +57,12 @@ if (role === 'worker') {
     writeFileSync(file, 'module.exports = 41\n');
     await new Promise((r) => setTimeout(r, 120000));
   } else {
-    writeFileSync(file, 'module.exports = 42\n');
+    const next = mode === 'series' && readFileSync(file, 'utf8').includes('42');
+    writeFileSync(next ? 'notes.txt' : file, next ? '42\n' : 'module.exports = 42\n');
     result = {
       plan: 'Corriger puis tester',
       summary: 'Calcul corrigé',
-      assumptions: mode === 'assumption' ? ['Nombre entier'] : [],
+      assumptions: mode === 'assumption' || (mode === 'series' && !next) ? ['Nombre entier'] : [],
     };
   }
 }

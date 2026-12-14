@@ -170,3 +170,57 @@ test('Les réglages du poste dédié sont locaux et réversibles', (t) => {
   cli('setup', '--standard');
   assert.ok(!lead().args.includes('--dangerously-skip-permissions'));
 });
+test('Chantier · création atomique, une seule validation et un seul changement de la branche d’intégration', (t) => {
+  const { cwd, git, cli, run } = fixture(t, 'series');
+  const spec = {
+    topic: 'La réponse',
+    design: 'Livrer le calcul et sa note ensemble',
+    tasks: [
+      { title: 'Calcul', criteria: 'Retourner 42', scope: ['answer.cjs'] },
+      { title: 'Note', criteria: 'Écrire 42', scope: ['notes.txt'] },
+    ],
+  };
+  const json = join(cwd, 'chantier.json');
+  writeFileSync(json, JSON.stringify({ ...spec, tasks: [spec.tasks[0], { title: 'Pas de critères' }] }));
+  assert.notEqual(run('chantier', json).status, 0);
+  assert.equal(cli('status', '--all').total, 0);
+  writeFileSync(json, JSON.stringify(spec));
+  const created = cli('chantier', json);
+  assert.equal(created.total, 2);
+  const [a, b] = created.tickets;
+  assert.equal(a.bundle, b.id);
+  assert.deepEqual(b.depends, [a.id]);
+  assert.equal(b.blocked, 1);
+  assert.match(run('go', b.id).stderr, /Dépendance/i);
+  assert.match(
+    run('ticket', 'Autre', '--criteria', 'Vérifier', '--depends', a.id).stderr,
+    /numéro final/,
+  );
+  assert.match(run('edit', b.id, '--depends', b.id).stderr, /ordre/);
+  const next = cli('chantier', b.id, '--start', '--budget', '0.5');
+  const [first, final] = next.tickets;
+  assert.equal(first.state, 'delivered');
+  assert.match(first.delivery, /chantier/);
+  assert.equal(final.state, 'approval');
+  assert.equal(final.risk, 'low');
+  assert.ok(final.evidence.assumptions[0].includes('Nombre entier'));
+  assert.ok(final.evidence.gates.includes('regression'));
+  assert.deepEqual(final.evidence.files, ['answer.cjs', 'notes.txt']);
+  assert.ok(!git('branch', '--list', 'relais/demo/integration'));
+  const diff = cli('diff', b.id);
+  assert.match(diff, /notes.txt/);
+  assert.match(diff, /answer.cjs/);
+  cli('approve', b.id, '--commit', final.evidence.sha);
+  assert.equal(cli('land', b.id).state, 'delivered');
+  assert.equal(git('show', 'relais/demo/integration:answer.cjs'), 'module.exports = 42');
+  assert.equal(git('show', 'relais/demo/integration:notes.txt'), '42');
+  assert.equal(git('show', 'main:answer.cjs'), 'module.exports = 40');
+});
+test('Une commande en double ne prend pas la main sur le travail manuel', (t) => {
+  const { cli, run, draft } = fixture(t);
+  const ticket = draft();
+  cli('go', ticket.id, '--manual');
+  assert.notEqual(run('go', ticket.id).status, 0);
+  assert.notEqual(run('land', ticket.id).status, 0);
+  assert.equal(cli('show', ticket.id).ticket.state, 'working');
+});

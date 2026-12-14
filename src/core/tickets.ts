@@ -1,8 +1,21 @@
 import { access } from './access.js';
-import { codes, ensure, Fault, one, slug, ticketId, type Scalar, type Store } from './foundation.js';
+import {
+  codes,
+  ensure,
+  Fault,
+  one,
+  slug,
+  ticketId,
+  obj,
+  str,
+  type Scalar,
+  type Store,
+} from './foundation.js';
 import { evolve, specification } from './lifecycle.js';
 import {
   active,
+  finale,
+  intermediate,
   type Actor,
   type Detail,
   type EventRow,
@@ -89,7 +102,7 @@ export async function search(db: Store, ps: Project[], p: URLSearchParams): Prom
     );
     args.push(q);
   }
-  for (const field of ['topic', 'risk', 'route', 'assignee'] as const) {
+  for (const field of ['topic', 'risk', 'route', 'assignee', 'bundle'] as const) {
     if (p.get(field)) {
       where.push("json_extract(data,'$." + field + "')=?");
       args.push(p.get(field));
@@ -123,8 +136,11 @@ export async function search(db: Store, ps: Project[], p: URLSearchParams): Prom
   const offset = Math.max(0, Number.parseInt(p.get('offset') ?? '0', 10) || 0),
     limit = Math.max(1, Math.min(100, Number.parseInt(p.get('limit') ?? '40', 10) || 40));
   if (!total) return { tickets: [], offset, counts, total };
-  const order =
-    p.get('order') === 'priority' ? "json_extract(data,'$.priority'),created,id" : 'updated DESC,id';
+  const order = p.get('bundle')
+    ? "json_extract(data,'$.step')"
+    : p.get('order') === 'priority'
+      ? "json_extract(data,'$.priority'),created,id"
+      : 'updated DESC,id';
   const rows = await db.all<RecordRow & { blocked: number; busy: number }>(
     `SELECT ${fields},${computed} FROM tickets t WHERE ${where.join(' AND ')} AND ${stateExpr} IN (SELECT value FROM json_each(?)) ORDER BY ${order} LIMIT ? OFFSET ?`,
     ...args,
@@ -148,14 +164,19 @@ async function checkGraph(db: Store, ps: Project[], t: TicketBody, id: string, p
     );
   if (t.depends.length) {
     const dep = JSON.stringify(t.depends);
-    const links = await db.all<{ project: string }>(
-      'SELECT project FROM tickets WHERE id IN (SELECT value FROM json_each(?))',
+    const links = await db.all<{ project: string; bundle?: string; step?: number; steps?: number }>(
+      "SELECT project,json_extract(data,'$.bundle') AS bundle,json_extract(data,'$.step') AS step,json_extract(data,'$.steps') AS steps FROM tickets WHERE id IN (SELECT value FROM json_each(?))",
       dep,
     );
     ensure(
       links.length === t.depends.length && links.every((p) => canSee(ps, p.project)),
       404,
       'Dépendance inaccessible',
+    );
+    ensure(
+      links.every((p) => !intermediate(p) || p.bundle === t.bundle),
+      409,
+      'Utiliser le numéro final du chantier',
     );
     const cycle = await one(
       db,
@@ -166,6 +187,87 @@ async function checkGraph(db: Store, ps: Project[], t: TicketBody, id: string, p
     );
     ensure(!cycle, 409, 'Dépendance circulaire');
   }
+}
+// Each stage is a real ticket. A single INSERT creates the immutable chain or none of it.
+export async function createBundle(db: Store, ps: Project[], a: Actor, b: Data) {
+  ensure(a.kind === 'device', 403);
+  const project = slug(b.project);
+  access(ps, project, 'member');
+  const design = str(b.design, 4000),
+    topic = str(b.topic, 100),
+    now = Date.now();
+  ensure(
+    Array.isArray(b.tasks) && b.tasks.length >= 2 && b.tasks.length <= 12,
+    400,
+    'Un chantier contient de 2 à 12 tickets',
+  );
+  const ids = b.tasks.map(() => 'R-' + codes(5).toUpperCase()),
+    bundle = ids.at(-1)!;
+  const rows = b.tasks.map((v, i) => {
+    const task = obj(v);
+    ensure(
+      !task.depends && !task.assignee && !task.bundle && !task.route,
+      400,
+      'Les liens et le destinataire des étapes sont fixés par le chantier',
+    );
+    const t = specification(
+      {
+        proof: 'command',
+        ...task,
+        design,
+        topic,
+        bundle,
+        origin: 'chantier-' + bundle,
+        depends: i ? [ids[i - 1]] : b.depends,
+      },
+      a,
+    );
+    return { id: ids[i], data: { ...t, step: i + 1, steps: ids.length } };
+  });
+  const version = (await one<{ version: number }>(db, 'SELECT version FROM clock WHERE id=1'))!.version;
+  await checkGraph(db, ps, rows[0]!.data, ids[0]!, project);
+  const [count] = await db.batch([
+    [
+      `INSERT INTO tickets(id,project,author,created,updated,data,actor,device,action,detail)
+    SELECT json_extract(value,'$.id'),?,?,?,?,json_extract(value,'$.data'),?,?,'create',json_extract(value,'$.data.title')
+    FROM json_each(?) WHERE (SELECT version FROM clock WHERE id=1)=? AND ${roleCheck}`,
+      project,
+      a.account,
+      now,
+      now,
+      a.account,
+      a.label,
+      JSON.stringify(rows),
+      version,
+      a.device,
+      now,
+      project,
+    ],
+  ]);
+  ensure(count, 409, conflict);
+  return search(db, ps, new URLSearchParams({ bundle }));
+}
+async function attachSeriesProof(db: Store, t: TicketBody, b: Data) {
+  const rows = await db.all<{ id: string; data: string }>(
+    "SELECT id,data FROM tickets WHERE json_extract(data,'$.bundle')=? AND json_extract(data,'$.step')<? ORDER BY json_extract(data,'$.step')",
+    t.bundle!,
+    t.step!,
+  );
+  ensure(rows.length === t.steps! - 1, 409, 'Chantier incomplet');
+  const assumptions: string[] = [],
+    scope: string[] = [];
+  for (const row of rows) {
+    const stage = JSON.parse(row.data) as TicketBody;
+    ensure(stage.state === 'delivered' && stage.evidence, 409, 'Étape incomplète');
+    if (stage.risk === 'high') b.high = true;
+    if (stage.proof === 'visual' || !stage.evidence.complete) b.complete = false;
+    for (const note of stage.evidence.assumptions)
+      assumptions.push((row.id + ' · ' + note).slice(0, 400));
+    scope.push(...stage.evidence.files);
+  }
+  ensure(!b.assumptions || (Array.isArray(b.assumptions) && b.assumptions.length <= 8));
+  b.assumptions = [...assumptions, ...((b.assumptions ?? []) as unknown[])];
+  return scope;
 }
 export async function change(
   db: Store,
@@ -217,7 +319,8 @@ export async function change(
       const perm = access(ps, row.project, 'member');
       ensure(b.rev === row.rev, 409, conflict);
       const t: TicketBody = JSON.parse(row.data);
-      const detailText = evolve(t, action, b, a, row.author, perm.role === 'manager', now);
+      const prior = action === 'submit' && finale(t) ? await attachSeriesProof(db, t, b) : [];
+      const detailText = evolve(t, action, b, a, row.author, perm.role === 'manager', now, prior);
       if (action === 'edit') await checkGraph(db, ps, t, id, row.project);
       if (action === 'claim' || action === 'resume') {
         const block = await one<{ blocked: number }>(
@@ -226,6 +329,14 @@ export async function change(
           id,
         );
         ensure(!block?.blocked, 409, 'Dépendances à livrer');
+        if (t.bundle && t.step! > 1) {
+          const previous = await one<{ device: string }>(
+            db,
+            "SELECT json_extract(data,'$.stageDevice') AS device FROM tickets WHERE id=?",
+            t.depends[0]!,
+          );
+          ensure(previous?.device === a.device, 403, 'Poursuivre sur le poste qui détient le chantier');
+        }
       }
       if (active(t)) {
         const running = await one(

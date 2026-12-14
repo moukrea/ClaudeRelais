@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { ensure, slug, ticketId } from '../core/foundation.js';
-import { highRiskPath, inScope, type Ticket } from '../core/types.js';
+import { highRiskPath, inScope, intermediate, finale, type Ticket } from '../core/types.js';
 import { dir, projectPath, read, root, write, type Recipe } from './config.js';
 
 export function git(cwd: string, args: string[], allow = false, max = 8 * 1024 * 1024) {
@@ -79,6 +79,9 @@ export type Work = {
   base: string;
   target: string;
   targetSha: string;
+  combinedBase?: string;
+  bundle?: string;
+  stageHead?: string;
   red?: { sha: string; files: string[]; command: string };
   last?: { sha: string; gates: string[] };
   prepared?: boolean;
@@ -121,7 +124,9 @@ function verifyLocation(w: Work) {
   );
 }
 export const integration = (id: string) => 'relais/' + slug(id) + '/integration';
-export function currentBase(project: string, r: Recipe) {
+const branchOf = (project: string, bundle: string) =>
+  'refs/heads/relais/' + slug(project) + '/chantier/' + ticketId(bundle);
+export function currentBase(project: string, r: Recipe, t?: Ticket) {
   const directory = projectPath(project);
   ensure(repo(directory) === directory, 409, 'Il faut un dépôt Git pour confier un ticket');
   const branch = r.base || git(directory, ['branch', '--show-current']);
@@ -134,12 +139,19 @@ export function currentBase(project: string, r: Recipe) {
   );
   const baseRef = 'refs/heads/' + branch,
     main = at(directory, baseRef);
-  const target = r.delivery === 'integration' ? 'refs/heads/' + integration(project) : baseRef;
+  const normal = r.delivery === 'integration' ? 'refs/heads/' + integration(project) : baseRef;
+  const stage = t?.bundle ? branchOf(project, t.bundle) : undefined;
+  const target = t && intermediate(t) ? stage! : normal;
   const targetSha = ref(directory, target);
-  return { repo: directory, baseRef, main, target, targetSha };
+  const stageHead = stage && ref(directory, stage);
+  const initial = ref(directory, normal) || main;
+  const start = stageHead || initial;
+  return { repo: directory, baseRef, main, target, targetSha, start, stageHead, initial };
 }
 export function prepareTree(t: Ticket, r: Recipe) {
-  const s = currentBase(t.project, r);
+  const s = currentBase(t.project, r, t);
+  if (t.bundle)
+    ensure(t.step === 1 ? !s.stageHead : s.stageHead, 409, 'Branche de chantier incohérente');
   let w = readWork(t.id);
   const spec = JSON.stringify([
     t.criteria,
@@ -156,7 +168,11 @@ export function prepareTree(t: Ticket, r: Recipe) {
   if (w) {
     verifyLocation(w);
     ensure(
-      w.repo === s.repo && w.baseRef === s.baseRef && w.target === s.target,
+      w.repo === s.repo &&
+        w.baseRef === s.baseRef &&
+        w.target === s.target &&
+        w.bundle === t.bundle &&
+        w.stageHead === s.stageHead,
       409,
       'La recette de livraison ou le projet a changé.',
     );
@@ -175,7 +191,7 @@ export function prepareTree(t: Ticket, r: Recipe) {
       'Branche ou worktree orphelin. Examiner avant de reprendre.',
     );
     dir(dirname(path));
-    const base = s.targetSha || s.main;
+    const base = s.start;
     git(s.repo, ['worktree', 'add', '-b', branch, path, base]);
     w = {
       id: t.id,
@@ -188,10 +204,16 @@ export function prepareTree(t: Ticket, r: Recipe) {
       target: s.target,
       targetSha: s.targetSha,
       spec,
+      ...(t.bundle ? { bundle: t.bundle, stageHead: s.stageHead } : {}),
+      ...(finale(t) ? { combinedBase: s.initial } : {}),
     };
     saveWork(w);
   }
-  if (w.targetSha !== s.targetSha || !ancestor(w.path, s.main, at(w.path))) {
+  if (
+    w.targetSha !== s.targetSha ||
+    !ancestor(w.path, s.main, at(w.path)) ||
+    (s.targetSha && !ancestor(w.path, s.targetSha, at(w.path)))
+  ) {
     ensure(!dirty(w.path), 409, 'Sauvegarder le travail avant mise à jour de la base');
     for (const candidate of [s.targetSha, s.main]) {
       if (!candidate || ancestor(w.path, candidate, at(w.path))) continue;
@@ -207,8 +229,9 @@ export function prepareTree(t: Ticket, r: Recipe) {
       ]);
     }
     w.targetSha = s.targetSha;
-    w.base = s.targetSha || s.main;
-    if (s.targetSha && ancestor(w.path, s.targetSha, s.main)) w.base = s.main;
+    const newBase = s.targetSha && !ancestor(w.path, s.targetSha, s.main) ? s.targetSha : s.main;
+    if (finale(t)) w.combinedBase = newBase;
+    else w.base = newBase;
     delete w.last;
     saveWork(w);
   }
@@ -269,10 +292,17 @@ export function assertBase(w: Work) {
     409,
     'La base a avancé. Reprendre pour actualiser la branche et les preuves.',
   );
+  if (w.bundle)
+    ensure(
+      ref(w.repo, branchOf(w.project, w.bundle)) === (w.stageHead ?? ''),
+      409,
+      'Branche de chantier modifiée',
+    );
 }
 export function integrate(w: Work, sha: string) {
   ensure(
-    w.target === 'refs/heads/' + integration(w.project),
+    w.target === 'refs/heads/' + integration(w.project) ||
+      (w.bundle && !w.combinedBase && w.target === branchOf(w.project, w.bundle)),
     409,
     'Livraison locale interdite par la recette',
   );

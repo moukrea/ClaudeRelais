@@ -34,6 +34,7 @@ const commands = new Set([
   'init',
   'doctor',
   'setup',
+  'tune',
   'profile',
   'profiles',
   'login',
@@ -47,6 +48,7 @@ const commands = new Set([
   'dashboard',
   'web-code',
   'ticket',
+  'chantier',
   'quick',
   'inbox',
   'status',
@@ -83,6 +85,7 @@ export async function main(args: string[]) {
     const opts = {
       dry: take('--dry-run'),
       full: take('--full'),
+      direct: take('--direct'),
       delegate: take('--delegate'),
       fresh: take('--fresh'),
       journal: take('--journal'),
@@ -189,8 +192,9 @@ export async function main(args: string[]) {
   if (cmd === 'setup') return print(o, await configure(o));
   if (cmd === 'login') return print(o, await signIn(o));
   if (cmd === 'profiles' || cmd === 'profile') return print(o, profiles(o));
-  const { init, doctor } = await import('./init.js');
+  const { init, doctor, tune } = await import('./init.js');
   if (cmd === 'doctor') return print(o, doctor(o));
+  if (cmd === 'tune') return print(o, tune(o));
   const { connect } = await import('../local/client.js');
   const c = await connect();
   try {
@@ -209,7 +213,7 @@ export async function main(args: string[]) {
       const { store } = await import('./store.js');
       return print(o, await store(c, o));
     }
-    const { create, listing, onTicket, triage } = await import('./tickets.js');
+    const { create, chantier, listing, onTicket, triage } = await import('./tickets.js');
     if (actions.has(cmd)) return print(o, await onTicket(c, cmd, o));
     switch (cmd) {
       case 'init':
@@ -227,6 +231,8 @@ export async function main(args: string[]) {
       case 'ticket':
       case 'quick':
         return print(o, await create(c, o, cmd === 'quick'));
+      case 'chantier':
+        return print(o, await chantier(c, o));
       case 'status':
       case 'list':
       case 'inbox':

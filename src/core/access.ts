@@ -129,7 +129,7 @@ export async function exchange(db: Store, req: Request, path: string, b: Body, b
     expires = now + (login ? 8 * hour : 365 * day);
   const [count] = await db.batch([
     [
-      `UPDATE credentials SET id=?,kind=?,digest=?,label=?,created=?,expires=?
+      `UPDATE credentials SET id=?,kind=?,digest=?,label=?,created=?,expires=?,parent=CASE WHEN kind='invite' THEN NULL ELSE parent END
  WHERE digest=? AND kind=? AND expires>? AND (parent IS NULL OR EXISTS(
  SELECT 1 FROM credentials p WHERE p.id=credentials.parent AND p.kind='device' AND p.expires>?))`,
       id,
@@ -152,7 +152,18 @@ export async function exchange(db: Store, req: Request, path: string, b: Body, b
 export async function manage(db: Store, req: Request, a: Actor, path: string, b: Body) {
   const now = Date.now();
   if (path === 'logout') {
-    await db.batch([['DELETE FROM credentials WHERE id=?', a.device]]);
+    const [changed] = await db.batch([
+      [
+        `DELETE FROM credentials WHERE id=? AND (?=0 OR EXISTS(
+        SELECT 1 FROM credentials other WHERE other.account=? AND other.kind='device' AND other.id<>? AND other.expires>?))`,
+        a.device,
+        +(a.admin && a.kind === 'device'),
+        a.account,
+        a.device,
+        now,
+      ],
+    ]);
+    ensure(changed, 409, 'Dernier poste administrateur. Connecter un deuxième poste avant déconnexion.');
     return json({ ok: true }, 200, { 'Set-Cookie': cookie(req, '', 0) });
   }
   if (a.kind !== 'device') throw noAccess();
@@ -265,11 +276,12 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
     await db.batch([
       ['INSERT OR IGNORE INTO accounts VALUES(?,0,?)', account, now],
       [
-        "INSERT INTO credentials VALUES(?,?,?,'invite',?,NULL,?,?)",
+        "INSERT INTO credentials VALUES(?,?,?,'invite',?,?,?,?)",
         id,
         account,
         'Invitation',
         await digest(code),
+        a.device,
         now,
         now + 15 * 60000,
       ],

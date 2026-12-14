@@ -30,6 +30,7 @@ export async function contract(send, secret, origin = 'https://relais.test') {
     data: { token: a },
   } = await request('auth/bootstrap', bootstrap, null, 201);
   await request('auth/bootstrap', bootstrap, null, 409);
+  await request('auth/logout', {}, a, 409);
   const admin = async (action, body = {}, auth = a, status) =>
     (await request('admin', { action, ...body }, auth, status)).data;
   const invite = async (account, label) => {
@@ -52,6 +53,7 @@ export async function contract(send, secret, origin = 'https://relais.test') {
     ['engine'],
   );
   const loginCode = async (auth) => (await request('auth/code', {}, auth)).data.code;
+  const revokedInvite = await admin('invite', { account: 'bob' }, m);
   const webCode = await loginCode(m);
   const login = await request('auth/login', { code: webCode });
   assert.match(login.cookie, /HttpOnly/);
@@ -146,10 +148,49 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   assert.equal(d.state, 'delivered');
   const ready = await take(dep, m);
   assert.equal(ready.claim.account, 'bob');
+  const tasks = [
+    { title: 'Début', criteria: 'Un', scope: ['src'] },
+    { title: 'Fin', criteria: 'Deux', scope: ['src'] },
+  ];
+  const series = { project: 'private', topic: 'Dossier', design: 'Un tout', tasks };
+  await request('bundles', series, cookie, 403);
+  await request('bundles', series, r, 404);
+  await request('bundles', { ...series, tasks: [tasks[0], {}] }, a, 400);
+  const {
+    data: {
+      tickets: [one, two],
+    },
+  } = await request('bundles', series, a, 201);
+  assert.equal(two.blocked, 1);
+  assert.equal(one.bundle, two.id);
+  await create({ depends: [one.id] }, a, 409);
+  let step1 = await take(one);
+  step1 = await change(step1, 'plan', { text: 'Un' });
+  step1 = await change(step1, 'submit', {
+    ...evidence,
+    assumptions: ['Trier par nom'],
+    complete: false,
+  });
+  assert.equal(step1.state, 'landing');
+  await change(step1, 'published', { link: 'https://forge.test/15', sha }, a, 409);
+  await change(step1, 'land', { sha, delivery: 'étape' });
+  await take(two, b, 403);
+  let step2 = await take(two);
+  step2 = await change(step2, 'plan', { text: 'Deux' });
+  await change(step2, 'submit', { ...evidence, gates: ['check'] }, a, 409);
+  step2 = await change(step2, 'submit', evidence);
+  assert.equal(step2.state, 'approval');
+  assert.deepEqual(step2.evidence.assumptions, [one.id + ' · Trier par nom']);
+  step2 = await change(step2, 'approve', { sha });
+  step2 = await change(step2, 'published', { link: 'https://forge.test/15', sha });
+  await change(step2, 'approve', { sha }, a, 409);
+  await change(step2, 'correct', { text: 'Encore' }, a, 409);
+  await change(step2, 'merged', { sha, delivery: 'PR 15', link: 'https://forge.test/15' });
   await admin('revoke', { project: 'engine', account: 'bob' });
   await request('tickets/' + dep.id, null, m, 404);
   assert.equal((await request('tickets', null, cookie)).data.total, 0);
   await admin('revoke-device', { device: memberDevice });
+  await request('auth/enroll', { code: revokedInvite.code, label: 'Retard' }, null, 401);
   await request('me', null, m, 401);
   await request('me', null, cookie, 401);
   const code2 = await loginCode(r);

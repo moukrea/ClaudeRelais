@@ -55,6 +55,19 @@ function confined(path: string, command: string) {
     !nodeDir.startsWith('/opt/homebrew/')
   ) {
     args.push('--ro-bind', process.execPath, '/opt/relais/node');
+    const npm = join(nodeDir, '../lib/node_modules/npm');
+    if (existsSync(join(npm, 'bin/npm-cli.js'))) {
+      args.push(
+        '--ro-bind',
+        realpathSync(npm),
+        '/opt/npm',
+        '--symlink',
+        '/opt/npm/bin/npm-cli.js',
+        '/opt/relais/npm',
+      );
+      if (existsSync(join(npm, 'bin/npx-cli.js')))
+        args.push('--symlink', '/opt/npm/bin/npx-cli.js', '/opt/relais/npx');
+    }
     bins.push('/opt/relais');
   }
   bins.push(nodeDir, '/home/linuxbrew/.linuxbrew/bin', '/usr/local/bin', '/usr/bin', '/bin');

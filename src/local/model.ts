@@ -260,12 +260,25 @@ export async function runModel(o: RunOptions): Promise<RunResult> {
     const session = typeof raw.session_id === 'string' ? raw.session_id : o.session;
     const failed =
       output.status !== 0 || raw.is_error === true || (raw.subtype && raw.subtype !== 'success');
+    const limited =
+      failed &&
+      /hit your (?:weekly |daily |session )?limit|rate.limit|quota (?:has been )?exceeded|usage limit/i.test(
+        response,
+      );
+    if (limited && !u.input && !u.output && !u.read && !u.usd) u.requests = 0;
     return {
       session,
       response,
       usage: u,
       ...(failed
-        ? { error: 'Claude Code · ' + String(raw.subtype ?? output.status) + ' ' + response.slice(-350) }
+        ? {
+            error:
+              (limited
+                ? 'Quota Claude épuisé. Reprendre après réouverture. '
+                : 'Claude Code · ' +
+                  String(raw.subtype === 'success' ? 'échec' : (raw.subtype ?? output.status)) +
+                  ' ') + response.slice(-350),
+          }
         : {}),
     };
   } finally {

@@ -1,9 +1,10 @@
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
+import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 const tmp = mkdtempSync(join(tmpdir(), 'relais-probe-'));
@@ -16,6 +17,7 @@ try {
   const conf = join(tmp, 'config');
   mkdirSync(conf);
   const requested = [];
+  const messages = [];
   let used = 0;
   server = createServer(async (req, res) => {
     let body = '';
@@ -26,11 +28,13 @@ try {
       return;
     }
     const data = JSON.parse(body);
+    messages.push(data);
     const tools = data.tools?.map((t) => t.name) ?? [];
-    const tool = tools.find((t) => t.endsWith('__proof_probe'));
+    const echo = JSON.stringify(data.messages).includes('RELAIS_OUTPUT_PROBE');
+    const tool = echo ? tools.find((t) => t === 'Bash') : tools.find((t) => t.endsWith('__proof_probe'));
     requested.push(tools);
     const id = 'msg_' + randomUUID().replaceAll('-', ''),
-      call = tool && !used++;
+      call = tool && (echo ? !JSON.stringify(data.messages).includes('tool_result') : !used++);
     const start = {
       type: 'message',
       id,
@@ -41,11 +45,24 @@ try {
       stop_sequence: null,
       usage: { input_tokens: 100, output_tokens: 1 },
     };
+    const express = JSON.stringify(data.messages).includes('NOTE_SYNTHETIQUE_42');
     const result = call
       ? { type: 'tool_use', id: 'toolu_123456789', name: tool, input: {} }
-      : { type: 'text', text: '{"summary":"probe"}' };
+      : {
+          type: 'text',
+          text: express
+            ? JSON.stringify({
+                summary: 'La valeur est 43',
+                changes: [{ path: 'answer.txt', before: '42', after: '43' }],
+                assumptions: [],
+              })
+            : '{"summary":"probe"}',
+        };
     const delta = call
-      ? { type: 'input_json_delta', partial_json: '{}' }
+      ? {
+          type: 'input_json_delta',
+          partial_json: echo ? JSON.stringify({ command: 'cat fixture.log' }) : '{}',
+        }
       : { type: 'text_delta', text: result.text };
     const end = { stop_reason: call ? 'tool_use' : 'end_turn', stop_sequence: null };
     if (!data.stream) {
@@ -109,7 +126,7 @@ try {
       signal: AbortSignal.timeout(60000),
     };
     const res = await runModel(run);
-    console.log({ dedicated, requested, count, res });
+    console.log('Implémenteur · ' + (dedicated ? 'dédié' : 'standard') + ' · ' + count + ' appel MCP');
     assert.equal(res.error, undefined);
     assert.equal(count, 1);
     assert(!requested.flat().includes('Bash'));
@@ -118,6 +135,143 @@ try {
     assert.equal(after.session, run.session);
     assert.equal(after.error, undefined);
   }
+  const cli = async (...args) => {
+    const cmd = promisify(execFile)(process.execPath, [resolve('bin/claude-relais.mjs'), ...args], {
+      cwd,
+      encoding: 'utf8',
+      timeout: 60000,
+    });
+    cmd.child.stdin.end();
+    return JSON.parse((await cmd).stdout);
+  };
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  git('add', '.');
+  git('-c', 'user.name=Demo', '-c', 'user.email=demo@localhost', 'commit', '-qm', 'Initial');
+  await cli(
+    'init',
+    '--project',
+    'probe',
+    '--check',
+    'test "$(cat answer.txt)" = 43',
+    '--regression',
+    'test -s answer.txt',
+    '--sensitive',
+    'secret',
+    '--auto-land',
+    '--json',
+  );
+  const ticket = await cli(
+    'quick',
+    'NOTE_SYNTHETIQUE_42',
+    '--scope',
+    'answer.txt',
+    '--criteria',
+    'Remplacer 42 par 43',
+    '--budget',
+    '0.2',
+    '--json',
+  );
+  assert.equal(ticket.state, 'delivered');
+  assert.equal(git('show', 'relais/probe/integration:answer.txt'), '43');
+  assert.equal(readFileSync(join(cwd, 'answer.txt'), 'utf8'), '42\n');
+  const runs = await cli('runs', ticket.id, '--json');
+  assert.deepEqual(
+    runs.map((r) => r.role),
+    ['patch'],
+  );
+  const minimal = messages.find((q) => JSON.stringify(q.messages).includes('NOTE_SYNTHETIQUE_42'));
+  assert.ok(minimal);
+  assert.deepEqual(minimal.tools ?? [], []);
+  console.log('Ticket express, aucun outil, preuve, intégration et checkout propre');
+  requested.length = 0;
+  const lead = await cli(
+    '--name',
+    'Exemple',
+    '-p',
+    'Phrase témoin RELAIS_SYNTHETIC_01',
+    '--output-format',
+    'json',
+    '--max-budget-usd',
+    '0.2',
+  );
+  assert.ok(lead.session_id);
+  assert.equal(lead.is_error, false);
+  const exposed = requested.flat();
+  assert.ok(
+    exposed.some((x) => x.endsWith('__status')),
+    'MCP de conversation inaccessible',
+  );
+  assert.ok(!exposed.some((x) => x.endsWith('__dispatch')));
+  const same = await cli(
+    '-c',
+    '-p',
+    'Deuxième tour',
+    '--output-format',
+    'json',
+    '--max-budget-usd',
+    '0.2',
+  );
+  assert.equal(same.session_id, lead.session_id);
+  const { topicDir } = await import('../dist/local/hooks.js');
+  const prompts = readFileSync(join(topicDir('Exemple', cwd), 'messages.jsonl'), 'utf8');
+  assert.doesNotMatch(prompts, /RELAIS_SYNTHETIC|Deuxième tour/);
+  assert.equal(prompts.trim().split('\n').length, 2);
+  const original = messages.find((q) => JSON.stringify(q.messages).includes('RELAIS_SYNTHETIC_01'));
+  assert.ok(original);
+  assert.match(JSON.stringify(original.system), /Claude Relais/);
+  console.log('Conversation, outils Relais, journal sans texte, même session avec -c');
+  const lite = await cli(
+    '--direct',
+    '--name',
+    'Direct',
+    '-p',
+    'Phrase témoin RELAIS_SYNTHETIC_02',
+    '--output-format',
+    'json',
+    '--max-budget-usd',
+    '0.2',
+  );
+  assert.equal(lite.is_error, false);
+  const direct = messages.find((q) => JSON.stringify(q.messages).includes('RELAIS_SYNTHETIC_02'));
+  assert.ok(direct);
+  assert.ok(!direct.tools.some((t) => t.name.startsWith('mcp__relais__')));
+  const bytes = (q) => Buffer.byteLength(JSON.stringify([q.system, q.tools]));
+  assert.ok(bytes(direct) < bytes(original));
+  console.log('Instructions et définitions des outils en octets, sans facturation', {
+    normal: bytes(original),
+    direct: bytes(direct),
+    express: bytes(minimal),
+  });
+  writeFileSync(
+    join(cwd, 'fixture.log'),
+    Array.from({ length: 450 }, (_, n) => 'ligne ' + n + ' · abcdefghijklmnopqrstuvwxyz').join('\n'),
+  );
+  const toolBytes = async (cap) => {
+    await cli('tune', '--lead-output', String(cap), '--json');
+    const offset = messages.length;
+    await cli(
+      '--direct',
+      '--name',
+      'Sortie ' + cap,
+      '-p',
+      'RELAIS_OUTPUT_PROBE',
+      '--output-format',
+      'json',
+      '--max-budget-usd',
+      '0.2',
+    );
+    const blocks = messages
+      .slice(offset)
+      .flatMap((q) => q.messages)
+      .flatMap((m) => m.content)
+      .filter((x) => x.type === 'tool_result');
+    assert.ok(blocks.length && !blocks[0].is_error, 'Sortie Bash indisponible');
+    return Buffer.byteLength(JSON.stringify(blocks[0].content));
+  };
+  const originalBytes = await toolBytes(30000),
+    limitedBytes = await toolBytes(8000);
+  console.log('Réponse Bash simulée, octets sérialisés', { originalBytes, limitedBytes });
+  assert.ok(limitedBytes < originalBytes);
   console.log('CLI, MCP et reprise du binaire Claude Code validés en boucle locale');
 } finally {
   server?.closeAllConnections();
