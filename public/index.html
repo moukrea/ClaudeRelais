@@ -3,17 +3,22 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f7f8fa" />
-    <title>Tickets · Claude Relais</title>
+    <meta name="theme-color" content="#f1f1ef" />
+    <title>Claude Relais</title>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <link rel="preload" href="/fonts/Inter.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="apple-touch-icon" href="/icon-256.png" />
+    <link rel="preload" href="/fonts/sans-400.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/sans-600.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/style.css" />
     <script type="module" src="/app.js"></script>
   </head>
   <body>
-    <div id="root" aria-live="polite">Connexion à Claude Relais…</div>
+    <div id="root" aria-busy="true"><div class="pending">Claude Relais…</div></div>
     <dialog id="detail" aria-labelledby="ticketTitle"></dialog>
+    <dialog id="settings" aria-labelledby="settingsTitle"></dialog>
     <div role="status" id="toast" hidden></div>
-    <noscript>Activez JavaScript pour consulter les tickets.</noscript>
+    <noscript
+      >Activez JavaScript pour consulter les tickets. / Enable JavaScript to view tickets.</noscript
+    >
   </body>
 </html>

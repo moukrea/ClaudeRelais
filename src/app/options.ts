@@ -49,6 +49,7 @@ const boolean = new Set([
   'debug',
 ]);
 const values = new Set([
+  'lang',
   'commit',
   'project',
   'space',
@@ -171,7 +172,7 @@ Démarrage
   claude-relais init --discover          Repérer les dépôts du dossier parent
   claude-relais doctor                   Vérifier le poste et la recette
   claude-relais verify                   Tester la recette sur une copie de la base sans modèle
-  claude-relais demo                     Voir un tableau de bord jetable
+  claude-relais demo --open [--lang en]   Voir un tableau de bord jetable (exemples français ou anglais)
   claude-relais lab                      Vérifier un ticket sans modèle sur un dépôt jetable
 
 Conversation
@@ -186,6 +187,7 @@ Conversation
 
 Tickets
   claude-relais quick "Titre" --scope fichier --criteria "Résultat attendu"
+  Ajouter --dry-run pour simuler, --no-run pour enregistrer sans lancer Claude.
   claude-relais ticket "Titre" --scope src --criteria "..." --proof tests
   claude-relais chantier fichier.json | ID [--start] [--budget USD]
   claude-relais status [--all] [--project id] [--space nom] [--json]
@@ -195,7 +197,8 @@ Tickets
   claude-relais go [ID] [--background | --manual] [--budget USD]
   claude-relais launch ID | queue --project id --budget USD [--limit 3]
   claude-relais stop ID | recover ID | retire ID | release ID | reopen ID
-  claude-relais answer ID "Réponse" | approve ID | correct ID "Précision"
+  claude-relais answer ID "Réponse" | approve ID --start | correct ID "Précision"
+  claude-relais approve ID --commit SHA  Valider le résultat vérifié avant land
   claude-relais review ID | land ID | sync ID | recheck ID
   claude-relais review ID --manual --commit SHA [--summary accord | --reason refus]
   claude-relais red ID | check ID | finish ID "Résumé"  (mode manuel)
@@ -214,4 +217,4 @@ Tickets
   claude-relais store migrate --profile equipe --project ID [--apply]
 
 Les identifiants de profil et de projet sont en minuscules sans espaces.
-Le guide complet est dans README.md.`;
+Premiers pas dans README.fr.md, guide complet dans docs/guide.md.`;

@@ -4,6 +4,7 @@ import {
   mkdirSync,
   rmSync,
   readFileSync,
+  readdirSync,
   writeFileSync,
   mkdtempSync,
   renameSync,
@@ -24,22 +25,23 @@ try {
     stdio: 'inherit',
   });
   cpSync('public', web, { recursive: true });
+  for (const file of ['icon.svg', 'logo.svg', 'squircle.svg', 'icon-256.png'])
+    copyFileSync(join('assets', file), join(web, file));
   copyFileSync(join(dist, 'core/types.js'), join(web, 'types.js'));
   cpSync(join(dist, 'web'), web, { recursive: true });
   mkdirSync(join(web, 'fonts'), { recursive: true });
-  for (const [family, name] of [
-    ['inter', 'Inter'],
-    ['jetbrains-mono', 'Mono'],
-  ]) {
-    copyFileSync(
-      'node_modules/@fontsource-variable/' + family + '/files/' + family + '-latin-wght-normal.woff2',
-      join(web, 'fonts', name + '.woff2'),
-    );
+  for (const family of ['sans', 'mono']) {
+    const name = 'ibm-plex-' + family;
+    for (const weight of family === 'sans' ? [400, 500, 600, 700] : [400, 500])
+      copyFileSync(
+        join('node_modules/@fontsource', name, 'files', `${name}-latin-${weight}-normal.woff2`),
+        join(web, 'fonts', `${family}-${weight}.woff2`),
+      );
   }
-  writeFileSync(
-    join(web, 'app.js'),
-    readFileSync(join(web, 'app.js'), 'utf8').replace('../core/types.js', './types.js'),
-  );
+  for (const file of readdirSync(web).filter((name) => name.endsWith('.js'))) {
+    const path = join(web, file);
+    writeFileSync(path, readFileSync(path, 'utf8').replaceAll('../core/types.js', './types.js'));
+  }
   mkdirSync('build', { recursive: true });
   const moved = [];
   try {

@@ -1,6 +1,6 @@
 # Utiliser Claude Relais
 
-[Installation](../README.md) · [Droits et Cloudflare](cloudflare.md) · [Choix de conception](proposition.md) · [Lire les mesures](benchmarks/README.md)
+[Installation](../README.fr.md#installation) · [Premier ticket](../README.fr.md#premier-ticket) · [Droits et Cloudflare](cloudflare.md) · [Choix de conception](proposition.md) · [Lire les mesures](benchmarks/README.md)
 
 ## 1. Vérifier le poste sans consommer de quota
 
@@ -14,6 +14,21 @@ claude-relais demo --open
 `doctor` indique la version de Node, les binaires disponibles, l’isolation, le profil, les permissions et la recette du projet courant. La compatibilité du CLI ne préjuge pas du quota restant. `lab` exerce un vrai dépôt Git temporaire avec une correction écrite par le scénario, sans modèle. `demo` démarre un magasin jetable avec quatre projets et sept tickets fictifs. L’option `--open` utilise le navigateur par défaut. Sinon copier le code affiché à l’adresse indiquée. Ctrl+C ferme la démonstration.
 
 Pour voir de vraies données, utiliser `claude-relais dashboard --open`. En mode local le serveur écoute sur `127.0.0.1:8788`. Utiliser `--port 0` pour un port libre. Avec un profil Cloudflare, le navigateur ouvre le Worker du profil. Le tableau est en lecture seule. La touche `/` place le curseur dans la recherche. Échap ferme un ticket. Un lien de détail peut être partagé avec une personne déjà habilitée sur le même magasin.
+
+### Visiter le tableau de bord
+
+La démo démarre toujours dans un magasin temporaire. Elle ne modifie ni les données ni le profil de travail. Utiliser `claude-relais demo --lang en --open` pour charger les exemples en anglais. La langue des menus suit le navigateur au premier lancement. La roue dentée donne accès à la langue, au thème système, clair ou sombre, aux huit couleurs d’accent et à la déconnexion.
+
+1. Dans **Projets**, choisir l’espace **Atelier**. Il contient trois projets. La barre de chaque carte indique la part des tickets livrés ou assemblés parmi les tickets non retirés.
+2. Ouvrir **1 à traiter** sur **Courrier**, puis **Vérifier le lien de désinscription**. Examiner la demande de livraison, le commit et les contrôles. Avec un vrai ticket, la réponse et la validation se font [dans le terminal](#5-répondre-valider-et-livrer).
+3. Revenir aux **Tickets** et taper `/` puis `rappels`. Pour restreindre le résultat à un parcours ou un niveau de risque, ouvrir **Filtres**. Les compteurs du haut portent sur l’espace. Les compteurs d’état suivent les filtres de la liste.
+4. Dans **Consommation**, sélectionner **Prisme** et comparer les 7 et 30 derniers jours. La période porte sur la création des tickets. Choisir la ligne du parcours pour retrouver les tickets qui contribuent au total.
+
+![Les trois projets de l’espace Atelier dans la démo](screenshots/projects.png)
+
+[Voir la consommation](screenshots/usage.png) · [Voir la liste sur téléphone](screenshots/mobile.png)
+
+Pour retrouver un changement effectué dans le terminal, cliquer sur **Actualiser**. Le tableau recharge aussi les droits au retour dans l’onglet. Si le premier tableau réel est vide, vérifier le profil avec `claude-relais whoami` et les projets avec `claude-relais projects`. L’administrateur peut [déclarer un projet](#3-déclarer-le-projet-et-sa-preuve). Pour rejoindre un projet partagé, obtenir [un accès au bon compte](cloudflare.md#3-inviter-et-révoquer).
 
 ## 2. Travailler en direct
 

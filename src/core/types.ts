@@ -9,6 +9,19 @@ export type Actor = {
 };
 export type Project = { id: string; name: string; summary: string; spaces: string[]; role: Role };
 export type Me = { actor: Actor; projects: Project[] };
+export type Totals = {
+  total: number;
+  inbox: number;
+  delivered: number;
+  retired: number;
+  active: number;
+};
+export type ProjectSummary = Project & { counts: Totals };
+export type Dashboard = {
+  actor: Actor;
+  projects: ProjectSummary[];
+  source: 'local' | 'demo' | 'shared';
+};
 export type State =
   | 'open'
   | 'working'

@@ -1,0 +1,70 @@
+# Working on Claude Relais
+
+[Install](../README.md#install) · [Guide en français](guide.md) · [Deployment](cloudflare.md) · [Measurements](benchmarks/README.md)
+
+Use Linux with Node.js 22.19 or later, Git, npm and working unprivileged user namespaces for Bubblewrap.
+Run these commands from the repository root. The build prepares the CLI in `dist/` and the dashboard in
+`build/web/`. A symlink created by `install.sh` uses that build, so finish active jobs before replacing it.
+
+```sh
+npm ci --include=dev
+npm run check
+npm run test:https
+```
+
+The suite uses a system Chrome or Chromium under `/usr/bin`. Set `CHROME_BIN` to select another executable,
+or run `npx playwright install --only-shell chromium` when no system browser is available. The HTTPS
+test also uses OpenSSL and curl.
+
+| Command                         | What it exercises                                                                         |
+| ------------------------------- | ----------------------------------------------------------------------------------------- |
+| `npm run build`                 | TypeScript, local web assets, IBM Plex fonts and CLI                                      |
+| `npm test`                      | CLI, Git worktrees, project access and ticket lifecycle                                   |
+| `npm run test:ui`               | Playwright against disposable SQLite data and the interactive proposal                    |
+| `npm run test:cloud`            | Local Wrangler, D1, CLI clients and a deploy dry run                                      |
+| `npm run test:https`            | Browser sign-in through a local TLS Worker, asset types, membership checks and revocation |
+| `npm run check`                 | Formatting, Node tests, the cloud test and Playwright                                     |
+| `node scripts/probe-claude.mjs` | The installed Claude Code binary with a loopback provider and isolated settings           |
+
+These checks require no paid inference. The [live benchmark](benchmarks/README.md) is a separate,
+explicit opt-in. Never use a real codebase, credentials or customer data as benchmark fixtures.
+
+## Preview the dashboard
+
+```sh
+npm run build
+claude-relais demo --open
+```
+
+Use `node bin/claude-relais.mjs demo --open` without the symlink. The CLI serves a fresh demo on
+a free loopback port. Stop it with Ctrl+C. If your browser does not open, enter the URL and one-time
+code printed in the terminal. Use `--lang en` for English sample tickets. **Settings** changes the
+interface language separately from the contents of tickets.
+
+The local HTTP server and the Cloudflare Worker serve the same allowlisted build. Add new web modules
+and resources to `src/core/api.ts`, include any new media types in `src/local/client.ts`, and keep
+scripts, styles, icons and fonts on the same origin. The browser only reads tickets. It authenticates
+and signs out using the session endpoints.
+
+## Product assets
+
+`assets/logo.svg` is the monochrome ticket glyph. Its burst is cut through the ticket. The dashboard
+colours that mask and `assets/squircle.svg` with the selected accent and theme. The favicon, touch
+icon and README use the default coral. The [IBM Plex licences](licenses) cover the bundled font subsets.
+
+```sh
+npm run assets
+```
+
+This regenerates `assets/icon.svg` and `assets/icon-256.png`, builds the project and starts an isolated
+CLI demo per language. Playwright renders the two wordmarks and the four light and dark screenshots
+at twice the display resolution. The screenshots use a 1080 × 700 viewport with 60 pixels of transparent
+padding per side. The [French guide](guide.md) includes additional captures of the projects, mobile and
+usage views. New ticket identifiers and dates are expected. Check all images before committing them.
+Never take documentation screenshots from an actual local or team profile.
+
+## Cloudflare
+
+`npm run deploy -- --dry-run` checks the Worker package without publishing it. Read the
+[deployment guide](cloudflare.md) before creating resources, applying migrations or enrolling devices.
+Each person needs a separate account. Each machine needs its own device credential.

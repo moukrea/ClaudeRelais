@@ -7,39 +7,39 @@
     <style>
       :root {
         color-scheme: light dark;
-        --paper: #f5f7fb;
+        --paper: #f1f1ef;
         --card: #fff;
-        --ink: #131f37;
-        --muted: #4e6079;
-        --line: #d8dfeb;
-        --accent: #2a4bb8;
-        --soft: #eaf0ff;
-        --green: #08725a;
-        --greenwash: #dbf6ed;
-        --orange: #9a470d;
-        --bar: #8795b6;
-        --hero: #11203e;
-        --light: #f9fbff;
-        --pale: #c6d6f7;
-        --mint: #78f3cd;
-        --grid: #304268;
-        --mono: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+        --ink: #141414;
+        --muted: #5d5d59;
+        --line: #e6e6e3;
+        --accent: #b43e1d;
+        --soft: #fbeae6;
+        --green: #167342;
+        --greenwash: #e7f5ec;
+        --orange: #915802;
+        --bar: #94948e;
+        --hero: #19191b;
+        --light: #f2f2f0;
+        --pale: #c9c9c3;
+        --highlight: #ff8a65;
+        --grid: #47474a;
+        --brand: #e0532d;
+        --mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --paper: #0e1422;
-          --card: #151e30;
-          --ink: #f2f6ff;
-          --muted: #b4c1da;
-          --line: #32415f;
-          --accent: #a9bfff;
-          --soft: #21355e;
-          --green: #73eaca;
-          --greenwash: #123e36;
-          --orange: #ffb280;
-          --bar: #8194bf;
-          --hero: #17294c;
-          --grid: #3c507a;
+          --paper: #0f0f10;
+          --card: #1f1f22;
+          --ink: #f2f2f0;
+          --muted: #a8a8a3;
+          --line: #2c2c30;
+          --accent: #ff8a65;
+          --soft: #382920;
+          --green: #59cc8b;
+          --greenwash: #18301f;
+          --orange: #f0aa45;
+          --bar: #92928f;
+          --brand: #ff8a65;
         }
       }
       * {
@@ -50,7 +50,8 @@
         background: var(--paper);
         color: var(--ink);
         font:
-          16px/1.57 system-ui,
+          16px/1.57 'IBM Plex Sans',
+          system-ui,
           sans-serif;
       }
       main,
@@ -84,28 +85,26 @@
         flex-wrap: wrap;
       }
       header b {
-        font-size: 18px;
-        letter-spacing: -0.04em;
+        font-size: 16px;
+        letter-spacing: -0.02em;
+        font-weight: 600;
       }
       .brand {
-        background: var(--hero);
-        width: 38px;
-        height: 38px;
-        border-radius: 12px;
+        color: var(--card);
+        width: 34px;
+        height: 34px;
         display: grid;
         place-items: center;
       }
       .brand svg {
-        stroke: var(--mint);
-        fill: none;
-        stroke-width: 2.4;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-        width: 24px;
+        width: 100%;
       }
       nav {
         flex-wrap: wrap;
-        gap: 8px 18px;
+        gap: 2px;
+        border-radius: 999px;
+        padding: 4px;
+        background: var(--line);
         font-size: 14px;
         font-weight: 600;
       }
@@ -119,10 +118,15 @@
       }
       nav a {
         color: var(--muted);
+        padding-inline: 16px;
+        border-radius: 999px;
         text-decoration: none;
       }
-      a:hover,
       nav a:hover {
+        color: var(--ink);
+        background: var(--card);
+      }
+      a:hover {
         text-decoration: underline;
       }
       h1,
@@ -153,7 +157,7 @@
       }
       h1 em {
         font-style: normal;
-        color: var(--mint);
+        color: var(--highlight);
       }
       p {
         max-width: 76ch;
@@ -195,7 +199,7 @@
         color: var(--accent);
       }
       .hero .eyebrow {
-        color: var(--mint);
+        color: var(--highlight);
         margin-bottom: 20px;
       }
       .hero p {
@@ -218,7 +222,7 @@
         padding-bottom: 14px;
       }
       .stamp {
-        color: var(--mint);
+        color: var(--highlight);
         font-size: 11px;
       }
       .ticket ol {
@@ -242,7 +246,7 @@
         text-align: center;
         flex: none;
         color: var(--hero);
-        background: var(--mint);
+        background: var(--highlight);
         width: 22px;
         border-radius: 50%;
       }
@@ -276,8 +280,7 @@
       .box,
       details {
         background: var(--card);
-        border: 1px solid var(--line);
-        border-radius: 16px;
+        border-radius: 24px;
         min-width: 0;
       }
       .tile {
@@ -331,20 +334,22 @@
         padding: 9px 14px;
         background: var(--card);
         color: var(--ink);
-        border: 1px solid var(--line);
-        border-radius: 10px;
+        border: 0;
+        border-radius: 14px;
         cursor: pointer;
         font-size: 14px;
         font-weight: 600;
       }
       button:hover,
       select:hover {
-        border-color: var(--accent);
+        background: var(--line);
       }
       button[aria-pressed='true'] {
         color: var(--accent);
-        border-color: var(--accent);
         background: var(--soft);
+      }
+      .metric button {
+        border-radius: 999px;
       }
       :focus-visible {
         outline: 3px solid var(--accent);
@@ -577,14 +582,17 @@
           padding: 8px 10px;
         }
         header {
-          gap: 2px;
-          padding: 12px 0 6px;
+          gap: 12px;
+          padding: 14px 0;
         }
         nav {
-          gap: 0 14px;
+          gap: 0;
+          justify-content: space-around;
+          width: 100%;
         }
         nav a {
-          font-size: 13px;
+          font-size: 12px;
+          padding-inline: 4px;
         }
         .choices {
           gap: 6px;
@@ -605,8 +613,37 @@
     <header id="haut">
       <b
         ><span class="brand"
-          ><svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 7h12l-4-4M21 17H9l4 4M19 5l2 2-2 2M5 15l-2 2 2 2" /></svg></span
+          ><svg viewBox="0 0 100 100" aria-hidden="true">
+            <g>
+              <path
+                fill="var(--brand)"
+                d="M50 0C29.7 0 18.6 2 10.315 10.315S0 29.7 0 50s2 31.4 10.315 39.685S29.7 100 50 100s31.4-2 39.685-10.315S100 70.3 100 50s-2-31.4-10.315-39.685S70.3 0 50 0Z"
+              />
+              <g transform="translate(.7 2.6) scale(.96) rotate(-14 50 50)">
+                <path
+                  stroke="currentColor"
+                  stroke-width="6.3"
+                  stroke-linecap="round"
+                  d="M16 37H20 M10 50H22 M16 63H20"
+                />
+                <path
+                  fill="currentColor"
+                  fill-rule="evenodd"
+                  d="M37 24H78Q87 24 87 33V42C77 42 77 58 87 58V67Q87 76 78 76H37Q28 76 28 67V58C38 58 38 42 28 42V33Q28 24 37 24Z
+      M73.95 47.86 A2.30 2.14 0 0 1 73.95 52.14 L65.33 52.14
+      L72.58 56.47 A2.30 2.14 0 0 1 70.10 60.07 L62.85 55.74
+      L66.43 63.03 A2.30 2.14 0 0 1 62.24 64.80 L58.66 57.52
+      L57.44 65.45 A2.30 2.14 0 0 1 52.88 64.84 L54.11 56.91
+      L48.47 62.96 A2.30 2.14 0 0 1 44.99 60.16 L50.63 54.10
+      L42.36 56.36 A2.30 2.14 0 0 1 41.07 52.26 L49.34 50.00
+      L41.07 47.74 A2.30 2.14 0 0 1 42.36 43.64 L50.63 45.90
+      L44.99 39.84 A2.30 2.14 0 0 1 48.47 37.04 L54.11 43.09
+      L52.88 35.16 A2.30 2.14 0 0 1 57.44 34.55 L58.66 42.48
+      L62.24 35.20 A2.30 2.14 0 0 1 66.43 36.97 L62.85 44.26
+      L70.10 39.93 A2.30 2.14 0 0 1 72.58 43.53 L65.33 47.86Z"
+                />
+              </g>
+            </g></svg></span
         >Claude Relais <span class="small">v3</span></b
       >
       <nav aria-label="Sections">
@@ -987,7 +1024,7 @@ claude-relais stats --days 30</pre
           </div>
         </div>
         <p class="caption">
-          Depuis le dépôt, lire README.md puis docs/guide.md pour créer le premier projet. Tester sa
+          Depuis le dépôt, lire README.fr.md puis docs/guide.md pour créer le premier projet. Tester sa
           recette avec <code>claude-relais verify</code> dans un worktree jetable avant tout appel au
           modèle. Lire docs/cloudflare.md pour les comptes, les sauvegardes et le déploiement. Le guide
           du banc se trouve dans docs/benchmarks/README.md.

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Client } from './client.js';
-import { emptyUsage } from '../core/types.js';
+import { emptyUsage, type Ticket } from '../core/types.js';
+import { change } from '../core/tickets.js';
 import { serve } from '../core/api.js';
 import { ensure } from '../core/foundation.js';
 async function member(owner: Client, account: string, label: string, projects: string[]) {
@@ -19,57 +20,118 @@ async function member(owner: Client, account: string, label: string, projects: s
   for (const project of projects) await owner.admin('grant', { account, project, role: 'member' });
   return new Client(await res.json(), owner.db);
 }
-export async function examples(c: Client) {
+export async function examples(c: Client, language: 'fr' | 'en' = 'fr') {
   ensure(c.db, 400, 'Démonstration locale uniquement');
+  const db = c.db;
+  const text = (fr: string, en: string) => (language === 'en' ? en : fr);
   const projects = [
-    ['atlas', 'Atlas', 'Application web et parcours de navigation.'],
-    ['courrier', 'Courrier', 'Distribution des notifications de l’équipe.'],
-    ['prisme', 'Prisme', 'Bibliothèque de composants.'],
-    ['registre', 'Registre', 'Service de données.'],
+    [
+      'atlas',
+      'Atlas',
+      text('Application web et parcours de navigation.', 'Web application and navigation.'),
+    ],
+    [
+      'courrier',
+      text('Courrier', 'Courier'),
+      text('Distribution des notifications de l’équipe.', 'Team notification delivery.'),
+    ],
+    [
+      'prisme',
+      text('Prisme', 'Prism'),
+      text('Bibliothèque de composants.', 'Shared component library.'),
+    ],
+    ['registre', text('Registre', 'Registry'), text('Service de données.', 'Data service.')],
   ];
   for (const [id, name, summary] of projects)
     await c.admin('project', {
       project: id,
       name,
       summary,
-      spaces: id === 'registre' ? ['Services'] : ['Atelier'],
+      spaces: id === 'registre' ? ['Services'] : [text('Atelier', 'Studio')],
     });
-  const developer = await member(c, 'sacha', 'Portable', ['prisme', 'courrier']);
-  const lead = await member(c, 'ines', 'Bureau', ['registre', 'atlas']);
+  const developer = await member(c, 'sacha', text('Portable', 'Laptop'), ['prisme', 'courrier']);
+  const lead = await member(c, 'ines', text('Bureau', 'Desktop'), ['registre', 'atlas']);
+  const day = 1440;
   const items = [
-    ['prisme', 'Ajouter les variantes compactes du sélecteur', 'done'],
-    ['atlas', 'Adapter la navigation aux petits écrans', 'open'],
-    ['courrier', 'Rendre les rappels de lecture optionnels', 'open'],
-    ['registre', 'Dédupliquer les entrées importées', 'waiting'],
-    ['prisme', 'Aligner les états du champ de recherche', 'work'],
-    ['courrier', 'Vérifier le lien de désinscription', 'approval'],
-    ['atlas', 'Conserver les filtres à la réouverture', 'work'],
+    [
+      'prisme',
+      text('Ajouter les variantes compactes du sélecteur', 'Add compact variants to the picker'),
+      'done',
+      10 * day,
+    ],
+    [
+      'atlas',
+      text('Adapter la navigation aux petits écrans', 'Adapt navigation for small screens'),
+      'open',
+      3 * day,
+    ],
+    [
+      'courrier',
+      text('Rendre les rappels de lecture optionnels', 'Make reading reminders optional'),
+      'open',
+      19 * 60,
+    ],
+    [
+      'registre',
+      text('Dédupliquer les entrées importées', 'Remove duplicates from imported records'),
+      'waiting',
+      4 * 60,
+    ],
+    ['prisme', text('Aligner les états du champ de recherche', 'Align search field states'), 'work', 39],
+    [
+      'courrier',
+      text('Vérifier le lien de désinscription', 'Check the unsubscribe link'),
+      'approval',
+      12,
+    ],
+    [
+      'atlas',
+      text('Conserver les filtres à la réouverture', 'Keep filters when reopening a view'),
+      'work',
+      2,
+    ],
   ] as const;
-  for (const [project, title, kind] of items) {
+  for (const [project, title, kind, minutes] of items) {
     const user =
       kind === 'approval' || (project === 'atlas' && kind === 'work')
         ? c
         : project === 'registre' || project === 'atlas'
           ? lead
           : developer;
-    let t = await user.create({
+    const { actor, projects: visible } = await user.me();
+    let at = Date.now() - minutes * 60000 - 30000;
+    async function record(previous: Ticket | undefined, action: string, body: Record<string, unknown>) {
+      at += 5000;
+      return (
+        await change(db, visible, actor, action, { ...body, rev: previous?.rev }, previous?.id, at)
+      ).ticket;
+    }
+    let t = await record(undefined, 'create', {
       project,
       title,
       scope: ['src'],
       origin: 'demo',
-      criteria: title + '. Les tests existants restent verts et le cas est couvert.',
-      topic: 'Expérience utilisateur',
+      criteria:
+        title +
+        text(
+          '. Les tests existants restent verts et le cas est couvert.',
+          '. Add a test for this case and keep existing tests green.',
+        ),
+      topic: text('Expérience utilisateur', 'User experience'),
       proof: 'regression',
       route: kind === 'approval' ? 'express' : 'delegated',
     });
     if (kind === 'open') continue;
-    t = await user.change(t, 'claim', { session: randomUUID() });
-    t = await user.change(t, 'plan', {
-      text: 'Lire le comportement existant, couvrir le cas limite et vérifier les autres parcours.',
+    t = await record(t, 'claim', { session: randomUUID() });
+    t = await record(t, 'plan', {
+      text: text(
+        'Lire le comportement existant, couvrir le cas limite et vérifier les autres parcours.',
+        'Read the current implementation, cover the edge case and verify the other flows.',
+      ),
     });
     if (kind === 'work') {
       const scale = project === 'atlas' ? 1 : 3;
-      await user.change(t, 'usage', {
+      await record(t, 'usage', {
         role: 'worker',
         usage: {
           ...emptyUsage(),
@@ -85,14 +147,23 @@ export async function examples(c: Client) {
       continue;
     }
     if (kind === 'waiting') {
-      await user.change(t, 'ask', {
-        text: 'Quel enregistrement garder quand deux versions diffèrent ?',
-        choices: ['Le plus récent', 'Le premier importé'],
-        recommendation: 'Le plus récent, pour conserver les corrections.',
+      await record(t, 'ask', {
+        text: text(
+          'Quel enregistrement garder quand deux versions diffèrent ?',
+          'Which record should we keep if two versions differ?',
+        ),
+        choices: [
+          text('Le plus récent', 'The latest version'),
+          text('Le premier importé', 'The first import'),
+        ],
+        recommendation: text(
+          'Le plus récent, pour conserver les corrections.',
+          'Keep the latest version to preserve corrections.',
+        ),
       });
       continue;
     }
-    t = await user.change(t, 'usage', {
+    t = await record(t, 'usage', {
       role: kind === 'approval' ? 'patch' : 'worker',
       usage:
         kind === 'approval'
@@ -117,17 +188,33 @@ export async function examples(c: Client) {
               usd: 0.14,
             },
     });
-    t = await user.change(t, 'submit', {
-      sha: 'a'.repeat(40),
-      base: 'b'.repeat(40),
+    t = await record(t, 'submit', {
+      sha: 'aed42bc9097e3ca9c64fc7584d903d0f9e79c8f2',
+      base: 'ed8cfd274f33b2a7532758cb7a1ab5b15a74cde5',
       files: ['src/interface.ts'],
       gates: ['check', 'regression'],
-      findings: kind === 'approval' ? ['Le gabarit du second rappel omet la date limite.'] : [],
-      summary: 'Les contrôles de régression sont verts.',
-      assumptions: kind === 'approval' ? ['Le lien doit rester valable pendant une semaine.'] : [],
+      findings:
+        kind === 'approval'
+          ? [
+              text(
+                'Le gabarit du second rappel omet la date limite.',
+                'The second reminder template omits the deadline.',
+              ),
+            ]
+          : [],
+      summary: text('Les contrôles de régression sont verts.', 'Regression checks passed.'),
+      assumptions:
+        kind === 'approval'
+          ? [
+              text(
+                'Le lien doit rester valable pendant une semaine.',
+                'The link should stay valid for a week.',
+              ),
+            ]
+          : [],
       complete: true,
     });
     if (kind === 'done')
-      await user.change(t, 'land', { sha: t.evidence!.sha, delivery: 'relais/integration' });
+      await record(t, 'land', { sha: t.evidence!.sha, delivery: 'relais/' + project + '/integration' });
   }
 }

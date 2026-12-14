@@ -15,7 +15,7 @@ async function input(req: IncomingMessage) {
   }
   return Buffer.concat(chunks).toString('utf8');
 }
-export async function server(db: Store, port = 8788) {
+export async function server(db: Store, port = 8788, source: 'local' | 'demo' = 'local') {
   const instance = createServer({ requestTimeout: 30000 }, async (req, res) => {
     try {
       const host = req.headers.host;
@@ -33,7 +33,7 @@ export async function server(db: Store, port = 8788) {
         headers: req.headers as Record<string, string>,
         body: req.method === 'POST' ? await input(req) : undefined,
       });
-      const response = await serve(request, { db, assets });
+      const response = await serve(request, { db, assets, source });
       res.writeHead(response.status, Object.fromEntries(response.headers));
       res.end(Buffer.from(await response.arrayBuffer()));
     } catch {
@@ -47,8 +47,13 @@ export async function server(db: Store, port = 8788) {
   ensure(a && typeof a !== 'string');
   return { instance, url: 'http://127.0.0.1:' + a.port };
 }
-export async function dashboard(c: Client, port: number, auto: boolean) {
-  const local = c.db ? await server(c.db, port) : null;
+export async function dashboard(
+  c: Client,
+  port: number,
+  auto: boolean,
+  source: 'local' | 'demo' = 'local',
+) {
+  const local = c.db ? await server(c.db, port, source) : null;
   const url = local?.url ?? c.profile.url;
   try {
     const { code } = await c.request('/api/auth/code', {});

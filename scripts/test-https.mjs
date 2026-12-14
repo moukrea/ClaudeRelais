@@ -123,6 +123,7 @@ try {
   // The generated localhost certificate is trusted only by the synthetic CLI and curl.
   // The disposable browser receives a separate context, with all off-origin traffic blocked.
   const context = await browser.newContext({
+    locale: 'fr-FR',
     ignoreHTTPSErrors: true,
     viewport: { width: 1280, height: 840 },
   });
@@ -140,6 +141,20 @@ try {
   await expect(page.locator('button.row')).toHaveCount(1);
   await expect(page.getByText('Ticket visible')).toHaveCount(1);
   await expect(page.getByText('Ticket hidden')).toHaveCount(0);
+  await page.getByRole('navigation').getByRole('button', { name: 'Projets' }).click();
+  await expect(page.locator('.project')).toHaveCount(1);
+  await expect(page.locator('.project')).toContainText('Espace-visible');
+  await expect(page.locator('.project')).not.toContainText('Espace-hidden');
+  await page.locator('[data-project=visible]').click();
+  await expect(page.locator('button.row')).toHaveCount(1);
+  for (const [file, type] of [
+    ['icon.svg', 'image/svg+xml'],
+    ['icon-256.png', 'image/png'],
+    ['fonts/sans-600.woff2', 'font/woff2'],
+  ]) {
+    const response = await context.request.get(url + '/' + file);
+    assert.ok(response.ok() && response.headers()['content-type'].startsWith(type), file + ' MIME');
+  }
   assert.ok(!page.url().includes(code));
   const cookies = await context.cookies();
   const cookie = cookies.find((x) => x.name === '__Host-relais');
@@ -156,6 +171,7 @@ try {
   cli(['admin', 'revoke', 'lea', 'visible']);
   await page.getByRole('button', { name: 'Actualiser' }).click();
   await expect(page.locator('button.row')).toHaveCount(0);
+  await expect(page.getByText('Aucun projet accessible')).toBeVisible();
   assert.deepEqual(errors, []);
   assert.deepEqual(offsite, []);
   console.log(

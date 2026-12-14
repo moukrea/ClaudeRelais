@@ -1,6 +1,27 @@
-import type { Project, CostRow, Usage } from './types.js';
+import type { Project, CostRow, Usage, ProjectSummary, Totals } from './types.js';
 import { emptyUsage } from './types.js';
 import { ensure, type Store } from './foundation.js';
+
+// Scope the aggregate to the same membership snapshot as /me. The CLI and
+// model sessions do not need this extra query or its payload.
+export async function overview(db: Store, ps: Project[]): Promise<ProjectSummary[]> {
+  if (!ps.length) return [];
+  const rows = await db.all<Totals & { project: string }>(
+    `SELECT project, count(*) AS total,
+      sum(json_extract(data,'$.point') IS NOT NULL) AS inbox,
+      sum(json_extract(data,'$.state')='delivered') AS delivered,
+      sum(json_extract(data,'$.state')='retired') AS retired,
+      sum(json_extract(data,'$.state') IN ('working','review','landing')) AS active
+    FROM tickets WHERE project IN (SELECT value FROM json_each(?)) GROUP BY project`,
+    JSON.stringify(ps.map((p) => p.id)),
+  );
+  const counts = new Map(rows.map(({ project, ...values }) => [project, values]));
+  return ps.map((p) => ({
+    ...p,
+    counts: counts.get(p.id) ?? { total: 0, inbox: 0, delivered: 0, retired: 0, active: 0 },
+  }));
+}
+
 export async function costs(db: Store, ps: Project[], query: URLSearchParams): Promise<CostRow[]> {
   const days = Number(query.get('days') ?? 0);
   ensure(Number.isInteger(days) && days >= 0 && days <= 3650, 400, 'Période invalide');

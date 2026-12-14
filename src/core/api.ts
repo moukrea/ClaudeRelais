@@ -1,9 +1,14 @@
 import { exchange, identity, manage, projects } from './access.js';
 import { change, createBundle, detail, search, heartbeat } from './tickets.js';
 import { importHistory } from './history.js';
-import { costs } from './metrics.js';
+import { costs, overview } from './metrics.js';
 import { ensure, Fault, json, obj, type Store } from './foundation.js';
-export type Service = { db: Store; bootstrap?: string; assets?: (req: Request) => Promise<Response> };
+export type Service = {
+  db: Store;
+  bootstrap?: string;
+  assets?: (req: Request) => Promise<Response>;
+  source?: 'demo' | 'local';
+};
 async function body(req: Request) {
   ensure(req.headers.get('content-type')?.split(';')[0] === 'application/json', 415, 'JSON requis');
   const reader = req.body?.getReader();
@@ -41,11 +46,22 @@ async function route(req: Request, service: Service) {
           '/style.css',
           '/app.js',
           '/icons.js',
+          '/i18n.js',
+          '/ui.js',
+          '/screens.js',
+          '/ticket.js',
           '/stats.js',
           '/types.js',
           '/icon.svg',
-          '/fonts/Inter.woff2',
-          '/fonts/Mono.woff2',
+          '/logo.svg',
+          '/squircle.svg',
+          '/icon-256.png',
+          '/fonts/sans-400.woff2',
+          '/fonts/sans-500.woff2',
+          '/fonts/sans-600.woff2',
+          '/fonts/sans-700.woff2',
+          '/fonts/mono-400.woff2',
+          '/fonts/mono-500.woff2',
         ].includes(path),
       404,
       'Page introuvable',
@@ -67,7 +83,11 @@ async function route(req: Request, service: Service) {
   const ps = await projects(db, a);
   if (get && path === '/api/usage') return json(await costs(db, ps, u.searchParams));
   if (post && path === '/api/admin/import') return json(await importHistory(db, a, ps, b));
-  if (get && path === '/api/me') return json({ actor: a, projects: ps });
+  if (get && path === '/api/me') {
+    if (u.searchParams.get('overview') === '1')
+      return json({ actor: a, projects: await overview(db, ps), source: service.source ?? 'shared' });
+    return json({ actor: a, projects: ps });
+  }
   if (post && path === '/api/bundles') return json(await createBundle(db, ps, a, b), 201);
   if (path === '/api/tickets')
     return post

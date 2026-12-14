@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+test.use({ locale: 'fr-FR', colorScheme: 'light', reducedMotion: 'reduce' });
 let tmp, c, url, instance, reader;
 test.beforeAll(async () => {
   // Playwright also loads this file when listing tests, outside a worker.
@@ -12,12 +13,7 @@ test.beforeAll(async () => {
   const { connect, Client } = await import('../dist/local/client.js');
   const { server } = await import('../dist/local/dashboard.js');
   const { examples } = await import('../dist/local/demo.js');
-  const { LocalStore } = await import('../dist/local/store.js');
-  const { dbPath } = await import('../dist/local/config.js');
-  const store = new LocalStore(dbPath());
-  store.sql.prepare('INSERT INTO accounts VALUES(?,1,?)').run('camille', Date.now());
-  store.close();
-  c = await connect();
+  c = await connect('camille');
   await examples(c);
   const { code } = await c.admin('invite', { account: 'lea' });
   ({ url, instance } = await server(c.db, 0));
@@ -48,17 +44,26 @@ for (const [width, height] of [
     });
     await page.goto(url);
     await expect(page.getByRole('heading', { name: 'Accéder aux tickets' })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('login-' + width + '.png') });
     await page.locator('#code').fill((await c.request('/api/auth/code', {})).code);
     await page.getByText('Se connecter').click();
     await expect(page.locator('button.row')).toHaveCount(7);
     const overflow = () => page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
     expect(await overflow()).toBe(false);
     await page.evaluate(() => document.fonts.ready);
+    expect(
+      await page
+        .locator('.pills button')
+        .evaluateAll((elements) =>
+          elements.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.innerText),
+        ),
+    ).toEqual([]);
     await page.screenshot({ path: info.outputPath('board-' + width + '.png') });
     await page.getByText('Vérifier le lien de désinscription').click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(page.getByText('Consommation mesurée')).toBeVisible();
     await expect(page.getByText('Découvertes hors périmètre')).toBeVisible();
+    await expect(page.locator('.callout code')).toHaveText(/^claude-relais show R-[A-F0-9]{10}$/);
     await page.screenshot({ path: info.outputPath('detail-' + width + '.png') });
     expect(await overflow()).toBe(false);
     await page.keyboard.press('Escape');
@@ -66,12 +71,11 @@ for (const [width, height] of [
     await expect(page.locator('button.row')).toHaveCount(1);
     await page.locator('#search').fill('');
     await expect(page.locator('button.row')).toHaveCount(7);
-    if (width < 900) await page.getByRole('button', { name: 'Menu', exact: true }).click();
     await page.locator('#space').selectOption('Atelier');
     await expect(page.locator('button.row')).toHaveCount(6);
+    await page.getByRole('button', { name: 'Filtres', exact: true }).click();
     await page.locator('[data-filter=route]').selectOption('express');
     await expect(page.locator('button.row')).toHaveCount(1);
-    if (width < 900) await page.getByRole('button', { name: 'Menu', exact: true }).click();
     await page.getByRole('button', { name: 'Consommation', exact: true }).click();
     await expect(page.getByText('Répartition des tokens')).toBeVisible();
     await page.getByLabel('Période').selectOption('30');
@@ -82,21 +86,137 @@ for (const [width, height] of [
     await page.locator('button.costRow').filter({ hasText: 'Express' }).click();
     await expect(page.getByText('Créés depuis 30 jours', { exact: false })).toBeVisible();
     await expect(page.locator('button.row')).toHaveCount(1);
-    if (width < 900) await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await page.getByRole('button', { name: 'Réglages' }).click();
+    await page.screenshot({ path: info.outputPath('settings-' + width + '.png') });
     await page.getByRole('button', { name: 'Déconnexion' }).click();
     await expect(page.locator('#code')).toBeVisible();
     expect(errors).toEqual([]);
   });
 }
+test('Les compteurs, les cartes et la consommation suivent l’espace et le projet', async ({
+  page,
+}, info) => {
+  const code = (await c.request('/api/auth/code', {})).code;
+  await page.setViewportSize({ width: 1080, height: 790 });
+  await page.goto(url + '/#code=' + code);
+  const nav = (name) => page.getByRole('navigation').getByRole('button', { name });
+  await expect(nav('Tickets')).toContainText('7');
+  await expect(nav('À traiter')).toContainText('2');
+  await nav('Projets').click();
+  await expect(page.locator('.project')).toHaveCount(4);
+  await page.screenshot({ path: info.outputPath('projects.png'), fullPage: true });
+  await page.locator('#space').selectOption('Atelier');
+  await expect(page.locator('.project')).toHaveCount(3);
+  await expect(nav('Tickets')).toContainText('6');
+  await expect(nav('À traiter')).toContainText('1');
+  await expect(
+    page.locator('.project').filter({ hasText: 'Prisme' }).locator('progress'),
+  ).toHaveAttribute('value', '1');
+  await page.getByRole('button', { name: '1 à traiter' }).click();
+  await expect(page.locator('#project')).toHaveValue('courrier');
+  await expect(page.locator('button.row')).toHaveCount(1);
+  await expect(page.locator('button.row')).toContainText('À valider');
+  await nav('Consommation').click();
+  await expect(page.locator('button.costRow')).toHaveCount(2);
+  await page.locator('#project').selectOption('prisme');
+  await expect(page.locator('button.costRow')).toHaveCount(1);
+  await expect(page.locator('button.costRow')).toContainText('2 / 2');
+  await page.locator('#days').selectOption('7');
+  await expect(page.locator('button.costRow')).toContainText('1 / 1');
+  await page.locator('button.costRow').click();
+  await expect(page.locator('button.row')).toHaveCount(1);
+  await expect(page.locator('button.row')).toContainText('champ de recherche');
+  await page.locator('[data-action=period]').click();
+  await expect(page.locator('button.row')).toHaveCount(2);
+  await page.locator('[data-state=delivered]').click();
+  await expect(page.locator('button.row')).toHaveCount(1);
+  await expect(page.locator('button.row')).toContainText('Livré');
+  await page.keyboard.press('/');
+  await expect(page.locator('#search')).toBeFocused();
+  await page.locator('#search').fill('absent');
+  await expect(page.getByText('Aucun résultat')).toBeVisible();
+  await page.locator('.empty button').click();
+  await expect(page.locator('button.row')).toHaveCount(2);
+  await page.locator('[data-action=filters]').click();
+  await page.locator('#risk').selectOption('high');
+  await expect(page.getByText('Aucun résultat')).toBeVisible();
+});
+test('Le navigateur indique quand les tickets sont fictifs', async ({ page }) => {
+  const { server } = await import('../dist/local/dashboard.js');
+  const demo = await server(c.db, 0, 'demo');
+  try {
+    const code = (await c.request('/api/auth/code', {})).code;
+    await page.goto(demo.url + '/#code=' + code);
+    await expect(page.locator('.sub')).toContainText('Démo');
+    await page.getByText('Vérifier le lien de désinscription').click();
+    await expect(page.locator('.callout')).toContainText('Ticket fictif');
+    await expect(page.locator('.callout code')).toHaveCount(0);
+  } finally {
+    demo.instance.close();
+  }
+});
+test('Thème système, préférences locales, code à usage unique et langues', async ({ page }, info) => {
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const code = (await c.request('/api/auth/code', {})).code;
+  await page.setViewportSize({ width: 1080, height: 700 });
+  await page.goto(url);
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('data-theme', 'light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await page.locator('#code').fill(code);
+  await page.locator('[data-action=settings]').click();
+  await page.locator('[value=en]+span').click();
+  await expect(page.getByRole('dialog')).toContainText('Settings');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#code')).toHaveValue(code);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.locator('button.row')).toHaveCount(7);
+  await expect(page.locator('button.row').first()).toContainText('2 min ago');
+  await expect(page.locator('button.row').first()).toContainText('In progress');
+  await page.screenshot({ path: info.outputPath('dark-en.png') });
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.screenshot({ path: info.outputPath('settings-dark.png') });
+  await page.locator('[value=teal]+span').click();
+  await page.locator('[value=light]+span').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.mark')).toHaveCSS('background-color', 'rgb(13, 140, 156)');
+  await page.reload();
+  await expect(page.locator('button.row')).toHaveCount(7);
+  await expect(html).toHaveAttribute('lang', 'en');
+  await expect(html).toHaveAttribute('data-theme', 'light');
+  await expect(html).toHaveAttribute('data-accent', 'teal');
+  expect(await page.evaluate(() => ({ ...localStorage }))).toEqual({
+    'relais.lang': 'en',
+    'relais.theme': 'light',
+    'relais.accent': 'teal',
+  });
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.locator('#code').fill(code);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.locator('#loginerror')).toContainText('Invalid or expired code');
+  expect(errors).toEqual([]);
+});
 test('Un lecteur ne voit que son projet, même après révocation', async ({ page }) => {
   const code = (await reader.request('/api/auth/code', {})).code;
   await page.goto(url + '/#code=' + code);
   await expect(page.locator('button.row')).toHaveCount(2);
   expect(page.url()).not.toContain(code);
   await expect(page.getByText('Registre')).toHaveCount(0);
+  await page.locator('[data-action=projects]').click();
+  await expect(page.locator('.project')).toHaveCount(1);
+  await expect(page.locator('.project')).toContainText('Lecture');
+  await expect(page.locator('.project')).toContainText('2 tickets');
+  await page.locator('[data-project=atlas]').click();
+  await expect(page.locator('button.row')).toHaveCount(2);
   await c.admin('revoke', { account: 'lea', project: 'atlas' });
   await page.getByRole('button', { name: 'Actualiser' }).click();
   await expect(page.locator('button.row')).toHaveCount(0);
+  await expect(page.getByText('Aucun projet accessible')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('Atlas');
+  await expect(page.locator('body')).not.toContainText('claude-relais init');
 });
 test('Le navigateur efface les données à expiration et affiche le contenu partagé comme du texte', async ({
   page,

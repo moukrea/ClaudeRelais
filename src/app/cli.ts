@@ -362,10 +362,11 @@ export async function main(args: string[]) {
   }
   let demo: string | undefined;
   if (cmd === 'demo') {
+    ensure(['fr', 'en'].includes(o.get('lang') ?? 'fr'), 400, 'Choisir --lang fr ou --lang en.');
     demo = mkdtempSync(join(tmpdir(), 'relais-demo-'));
     process.env.RELAIS_HOME = demo;
     process.env.RELAIS_PROFILE = 'local';
-    process.env.RELAIS_DEVICE = 'Atelier';
+    process.env.RELAIS_DEVICE = o.get('lang') === 'en' ? 'Studio' : 'Atelier';
   }
   const { admin, configure, signIn, profiles, logout } = await import('./admin.js');
   if (cmd === 'setup') return print(o, await configure(o));
@@ -375,13 +376,14 @@ export async function main(args: string[]) {
   if (cmd === 'doctor') return print(o, doctor(o));
   if (cmd === 'tune') return print(o, tune(o));
   const { connect } = await import('../local/client.js');
-  const c = await connect();
+  const c = await connect(demo ? 'camille' : undefined);
   try {
     if (cmd === 'demo' || cmd === 'dashboard') {
-      if (demo) await (await import('../local/demo.js')).examples(c);
+      if (demo)
+        await (await import('../local/demo.js')).examples(c, o.get('lang') === 'en' ? 'en' : 'fr');
       await (
         await import('../local/dashboard.js')
-      ).dashboard(c, o.num('port', demo ? 0 : 8788, 0, 65535), o.has('open'));
+      ).dashboard(c, o.num('port', demo ? 0 : 8788, 0, 65535), o.has('open'), demo ? 'demo' : 'local');
       return;
     }
     if (cmd === 'store') {

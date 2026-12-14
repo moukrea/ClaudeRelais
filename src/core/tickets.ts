@@ -326,8 +326,11 @@ export async function change(
   action: string,
   b: Data,
   existing?: string,
+  at = Date.now(),
 ): Promise<Detail> {
   ensure(a.kind === 'device', 403, 'Le tableau de bord est en lecture seule');
+  // Only the local demo supplies an event time. Always evaluate credentials
+  // against the real clock, independently of the timeline being illustrated.
   const now = Date.now();
   const version = (await one<{ version: number }>(db, 'SELECT version FROM clock WHERE id=1'))!.version;
   // Only an explicit member action turns an observation into a draft. The
@@ -380,8 +383,8 @@ export async function change(
           id,
           project,
           a.account,
-          now,
-          now,
+          at,
+          at,
           JSON.stringify(t),
           a.account,
           a.label,
@@ -401,7 +404,7 @@ export async function change(
       ensure(b.rev === row.rev, 409, conflict);
       const t: TicketBody = JSON.parse(row.data);
       const prior = action === 'submit' && finale(t) ? await attachSeriesProof(db, t, b) : [];
-      const detailText = evolve(t, action, b, a, row.author, perm.role === 'manager', now, prior);
+      const detailText = evolve(t, action, b, a, row.author, perm.role === 'manager', at, prior);
       if (action === 'edit') await checkGraph(db, ps, t, id, row.project);
       if (action === 'claim' || action === 'resume') {
         const block = await one<{ blocked: number }>(
@@ -433,7 +436,7 @@ export async function change(
       [count] = await db.batch([
         [
           `UPDATE tickets SET updated=?,rev=rev+1,data=?,actor=?,device=?,action=?,detail=? WHERE id=? AND rev=? AND (?=0 OR (SELECT version FROM clock WHERE id=1)=?) AND ${roleCheck}`,
-          now,
+          at,
           JSON.stringify(t),
           a.account,
           a.label,

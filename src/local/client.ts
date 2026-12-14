@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Me, List, Detail, Ticket } from '../core/types.js';
 import { serve } from '../core/api.js';
-import { Fault, codes, ensure, ticketId } from '../core/foundation.js';
+import { Fault, codes, ensure, slug, ticketId } from '../core/foundation.js';
 import {
   configPath,
   dbPath,
@@ -20,6 +20,7 @@ export type Params = Record<string, unknown>;
 const mime: Record<string, string> = {
   html: 'text/html; charset=utf-8',
   svg: 'image/svg+xml',
+  png: 'image/png',
   css: 'text/css; charset=utf-8',
   js: 'text/javascript; charset=utf-8',
   woff2: 'font/woff2',
@@ -89,7 +90,7 @@ export class Client {
     this.db?.close();
   }
 }
-export async function connect() {
+export async function connect(initialAccount?: string) {
   // Keep the profile of an active run even if a different terminal switches profiles.
   process.env.RELAIS_PROFILE = profileName();
   protectHome();
@@ -104,7 +105,7 @@ export async function connect() {
     // A concurrent first invocation must not replace the first device.
     const p = { token: codes(), device: codes(12) };
     const hash = await import('../core/foundation.js').then((m) => m.digest(p.token));
-    const account = localUser(),
+    const account = initialAccount ? slug(initialAccount) : localUser(),
       now = Date.now();
     db.sql.exec('BEGIN IMMEDIATE');
     try {
