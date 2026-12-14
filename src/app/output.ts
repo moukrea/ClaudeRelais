@@ -1,4 +1,11 @@
+import { ui, language, serviceMessage } from '../local/i18n.js';
 import {
+  stateLabelsFr,
+  reasonLabelsFr,
+  decisionText,
+  eventText,
+  proofLabelsFr,
+  roleLabelsFr,
   stateLabels,
   reasonLabels,
   intermediate,
@@ -8,21 +15,48 @@ import {
 } from '../core/types.js';
 import { type Options } from './options.js';
 const clean = (text: string) => text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '');
+function display(key: string, value: unknown): unknown {
+  if (key === 'notice') return serviceMessage(String(value));
+  if (language() !== 'fr') return value;
+  if (typeof value === 'boolean') return value ? ui('yes') : ui('no');
+  if (typeof value === 'string') {
+    if (key === 'role' && Object.hasOwn(roleLabelsFr, value))
+      return roleLabelsFr[value as keyof typeof roleLabelsFr];
+    if (key === 'state' && Object.hasOwn(stateLabelsFr, value))
+      return stateLabelsFr[value as keyof typeof stateLabelsFr];
+    if (key === 'proof' && Object.hasOwn(proofLabelsFr, value))
+      return proofLabelsFr[value as keyof typeof proofLabelsFr];
+    if (key === 'risk' || key === 'effort') return serviceMessage(value);
+    if (key === 'kind' && value === 'device') return ui('device');
+    if (key === 'action') return eventText(value, '', 'fr').name;
+  }
+  if (
+    typeof value === 'number' &&
+    ['created', 'updated', 'expires', 'at', 'acceptedAt', 'noteAt'].includes(key) &&
+    value > 1e11
+  )
+    return new Date(value).toLocaleString('fr-FR');
+  return value;
+}
+function tableRow(row: unknown) {
+  if (!row || typeof row !== 'object' || language() === 'en') return row;
+  return Object.fromEntries(Object.entries(row).map(([k, v]) => [serviceMessage(k), display(k, v)]));
+}
 export const line = (t: Ticket) =>
   [
     t.id,
     t.project,
     t.ready
-      ? 'Prêt'
+      ? ui('Ready')
       : t.blocked && t.state === 'open'
-        ? 'Bloqué'
+        ? ui('Blocked')
         : intermediate(t) && t.state === 'delivered'
-          ? 'Assemblé'
-          : stateLabels[t.state],
-    t.bundle ? 'Chantier ' + t.bundle + ' (' + t.step + '/' + t.steps + ')' : '',
+          ? ui('Assembled')
+          : (language() === 'fr' ? stateLabelsFr : stateLabels)[t.state],
+    t.bundle ? ui('Bundle ') + t.bundle + ' (' + t.step + '/' + t.steps + ')' : '',
     t.title,
-    t.stale ? 'Poste sans signal depuis plus de 2 min' : '',
-    t.claim ? t.claim.account + ' sur ' + t.claim.label : '',
+    t.stale ? ui('No heartbeat from the device for over 2 min') : '',
+    t.claim ? t.claim.account + ui(' on ') + t.claim.label : '',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -41,14 +75,14 @@ export function print(o: Options, data: unknown) {
     return;
   }
   if (Array.isArray(data)) {
-    if (data.length === 0) console.log('Aucun résultat.');
+    if (data.length === 0) console.log(ui('No results.'));
     else if (data.every((x) => typeof x === 'string')) console.log(clean(data.join('\n')));
-    else console.table(data);
+    else console.table(data.map(tableRow));
     return;
   }
   if ('tickets' in data && Array.isArray(data.tickets)) {
     const list = data as List;
-    if (!list.total) console.log('Aucun ticket.');
+    if (!list.total) console.log(ui('No tickets.'));
     const groups = Map.groupBy(list.tickets, (t) => t.topic);
     for (const [name, ts] of groups) {
       console.log('\n' + clean(name));
@@ -58,14 +92,21 @@ export function print(o: Options, data: unknown) {
           for (const [k, item] of (t.findings ?? []).entries())
             console.log(clean('    ' + (k + 1) + ' · ' + item));
         if (t.point)
-          console.log(clean('    ' + reasonLabels[t.point.kind] + ' · ' + t.point.text.slice(0, 320)));
+          console.log(
+            clean(
+              '    ' +
+                (language() === 'fr' ? reasonLabelsFr : reasonLabels)[t.point.kind] +
+                ' · ' +
+                decisionText(t.point, language()).text.slice(0, 320),
+            ),
+          );
       }
     }
     if (list.total > list.tickets.length)
       console.log(
-        'Affichés ' +
+        ui('Showing ') +
           list.tickets.length +
-          ' sur ' +
+          ui(' of ') +
           list.total +
           ' · --offset ' +
           (list.offset + list.tickets.length),
@@ -76,54 +117,64 @@ export function print(o: Options, data: unknown) {
     const t = ('ticket' in data ? data.ticket : data) as Ticket;
     console.log(clean(line(t)));
     if (t.point) {
-      console.log(clean(reasonLabels[t.point.kind] + ' · ' + t.point.text));
-      for (const [k, x] of t.point.choices.entries()) console.log(k + 1, clean(x));
-      if (t.point.recommendation) console.log(clean('Recommandation · ' + t.point.recommendation));
+      console.log(
+        clean(
+          (language() === 'fr' ? reasonLabelsFr : reasonLabels)[t.point.kind] +
+            ' · ' +
+            decisionText(t.point, language()).text,
+        ),
+      );
+      for (const [k, x] of decisionText(t.point, language()).choices.entries())
+        console.log(k + 1, clean(x));
+      if (t.point.recommendation) console.log(clean(ui('Recommendation · ') + t.point.recommendation));
     }
     if ('ticket' in data) {
       const details = data as Detail;
       console.log(
         clean(
           [
-            'Périmètre · ' + t.scope.join(', '),
-            'Critères · ' + t.criteria,
-            'Preuve · ' + t.proof + ' · ' + t.risk,
+            ui('Scope · ') + t.scope.join(', '),
+            ui('Criteria · ') + t.criteria,
+            ui('Evidence · ') + display('proof', t.proof) + ' · ' + display('risk', t.risk),
             t.plan ? 'Plan · ' + t.plan : '',
             ...(t.findings ?? []).map(
               (s, k) =>
-                'Découverte ' +
+                ui('Finding ') +
                 (k + 1) +
                 ' · ' +
                 s +
                 (details.followups?.[k + 1] ? ' → ' + details.followups[k + 1] : ''),
             ),
-            t.evidence ? 'Résultat · ' + t.evidence.summary : '',
+            t.evidence ? ui('Result · ') + t.evidence.summary : '',
             t.evidence ? 'Commit · ' + t.evidence.sha : '',
-            t.evidence?.assumptions.length ? 'Hypothèses · ' + t.evidence.assumptions.join('\n') : '',
-            t.depends.length ? 'Dépendances · ' + t.depends.join(' ') : '',
-            t.hidden ? t.hidden + ' dépendance(s) masquée(s)' : '',
+            t.evidence?.assumptions.length
+              ? ui('Assumptions · ') + t.evidence.assumptions.join('\n')
+              : '',
+            t.depends.length ? ui('Dependencies · ') + t.depends.join(' ') : '',
+            t.hidden ? t.hidden + ui(' hidden dependency or dependencies') : '',
             t.link,
             t.delivery,
             t.usage.requests
-              ? 'Mesure · ' +
+              ? ui('Usage · ') +
                 t.usage.requests +
-                ' requêtes · ' +
+                ui(' requests · ') +
                 t.usage.usd.toFixed(4) +
-                ' $ équivalent API'
+                ui(' USD API equivalent')
               : '',
             t.calls?.patch
               ? t.calls.worker
-                ? 'Express · reprise avec outils'
-                : 'Express · correction directe tentée'
+                ? ui('Express · fallback with tools')
+                : ui('Express · direct patch attempted')
               : '',
             t.calls?.partial
-              ? 'Mesure incomplète · une session a été interrompue sans coût confirmé.'
+              ? ui('Incomplete usage · a session stopped before its cost was confirmed.')
               : '',
             ...details.events
               .filter((e) => e.action !== 'usage')
               .slice(0, 20)
-              .map(
-                (e) =>
+              .map((e) => {
+                const event = eventText(e.action, e.detail, language());
+                return (
                   '#' +
                   e.rev +
                   ' ' +
@@ -131,8 +182,9 @@ export function print(o: Options, data: unknown) {
                   ' / ' +
                   e.device +
                   ' · ' +
-                  (e.action === 'migrate' ? 'Historique importé' : e.action + ' · ' + e.detail),
-              ),
+                  (e.action === 'migrate' ? ui('Imported history') : event.name + ' · ' + event.detail)
+                );
+              }),
           ]
             .filter(Boolean)
             .join('\n'),
@@ -141,37 +193,41 @@ export function print(o: Options, data: unknown) {
     }
     if (t.state === 'approval' && t.point?.kind === 'delivery')
       console.log(
-        'Lire avec claude-relais diff ' +
+        ui('Read with claude-relais diff ') +
           t.id +
-          ' puis claude-relais approve ' +
+          ui(' then claude-relais approve ') +
           t.id +
           ' --commit ' +
           t.evidence?.sha,
       );
     if (t.state === 'waiting' && t.point?.kind === 'plan')
-      console.log('Valider avec claude-relais approve ' + t.id);
-    if (t.state === 'open') console.log('Lancer avec claude-relais go ' + t.id);
-    if (t.state === 'landing') console.log('Livrer avec claude-relais land ' + t.id);
+      console.log(ui('Approve with claude-relais approve ') + t.id);
+    if (t.state === 'open') console.log(ui('Start with claude-relais go ') + t.id);
+    if (t.state === 'landing') console.log(ui('Deliver with claude-relais land ') + t.id);
     if (t.state === 'delivered' && t.findings?.length && !('ticket' in data))
-      console.log('Découvertes à consulter avec claude-relais show ' + t.id);
+      console.log(ui('Read findings with claude-relais show ') + t.id);
     if (t.state === 'review')
       console.log(
         t.point?.kind === 'return'
-          ? 'Après lecture du diff · claude-relais review ' +
+          ? ui('After reviewing the diff · claude-relais review ') +
               t.id +
               ' --manual --commit ' +
               t.evidence?.sha +
-              ' --summary "Avis détaillé"'
-          : 'Relecture indépendante avec claude-relais review ' + t.id,
+              ui(' --summary "Detailed review"')
+          : ui('Independent review with claude-relais review ') + t.id,
       );
     if (t.state === 'paused' && t.point?.kind === 'machine' && t.evidence)
-      console.log('Rejouer les preuves avec claude-relais recheck ' + t.id);
+      console.log(ui('Rerun checks with claude-relais recheck ') + t.id);
     if (t.state === 'approval' && t.point?.kind === 'forge')
-      console.log('Vérifier la fusion avec claude-relais sync ' + t.id);
+      console.log(ui('Check the merge with claude-relais sync ') + t.id);
     return;
   }
   for (const [key, value] of Object.entries(data))
     console.log(
-      clean(key + ' · ' + (typeof value === 'object' ? JSON.stringify(value) : String(value))),
+      clean(
+        serviceMessage(key) +
+          ' · ' +
+          (typeof value === 'object' ? JSON.stringify(value) : String(display(key, value))),
+      ),
     );
 }

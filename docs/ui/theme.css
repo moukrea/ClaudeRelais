@@ -1,0 +1,132 @@
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('./fonts/sans-400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('./fonts/sans-500.woff2') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('./fonts/sans-600.woff2') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('./fonts/sans-700.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('./fonts/mono-400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('./fonts/mono-500.woff2') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+}
+
+/* Same palette and type as Bascule and Passerelle. In a browser the page
+   owns the scroll and controls, while the browser owns the window frame. */
+:root {
+  color-scheme: dark;
+  --bg: light-dark(#f1f1ef, #0f0f10);
+  --card: light-dark(#fff, #19191b);
+  --card-hi: light-dark(#fff, #1f1f22);
+  --soft: light-dark(#eeeeec, #232326);
+  --soft-2: light-dark(#e6e6e3, #2c2c30);
+  --hover: light-dark(#f7f7f6, #232326);
+  --ink: light-dark(#141414, #f2f2f0);
+  --ink-2: light-dark(#5d5d59, #a8a8a3);
+  --muted: light-dark(#696963, #a1a19b);
+  --quiet: light-dark(#94948e, #797973);
+  --on-ink: light-dark(#fff, #111112);
+  --track: light-dark(#ececea, #2a2a2e);
+  --go: light-dark(#2f9a5f, #59cc8b);
+  --go-ink: light-dark(#167342, #59cc8b);
+  --go-soft: light-dark(#e7f5ec, #18301f);
+  --warn: light-dark(#915802, #f0aa45);
+  --warn-soft: light-dark(#fbf1e1, #33281a);
+  --stop: light-dark(#ae382e, #ff8378);
+  --stop-soft: light-dark(#fceae8, #351d1b);
+  --accent: var(--coral);
+  --coral: light-dark(#e0532d, #ff8a65);
+  --amber: light-dark(#c27a0a, #f2b44f);
+  --rose: light-dark(#d83c79, #ff7fae);
+  --violet: light-dark(#7055f0, #a594ff);
+  --blue: light-dark(#3f63f0, #86a0ff);
+  --teal: light-dark(#0d8c9c, #43c8d6);
+  --emerald: light-dark(#11905e, #4fcf93);
+  --graphite: light-dark(#1d1d1f, #ededeb);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--card));
+  --accent-ink: color-mix(in srgb, var(--accent) 72%, var(--ink));
+  --action: color-mix(in srgb, var(--accent) 87%, var(--ink));
+  --shadow: 0 1px 3px #0001, 0 1px 5px #0001;
+  --lift: 0 1px 2px #1414140a, 0 6px 24px #1414140d;
+  --pop: 0 24px 60px #14141429, 0 4px 12px #1414140f;
+  --scrim: #14141447;
+  --sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --mono: 'IBM Plex Mono', monospace;
+  --pad: 28px;
+  --gap: 24px;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+  }
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='light'][data-accent='amber'] {
+  --action: color-mix(in srgb, var(--accent) 81%, var(--ink));
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --lift: none;
+  --pop: 0 30px 80px #0009;
+  --scrim: #0009;
+  --accent-soft: color-mix(in srgb, var(--accent) 17%, var(--card));
+  --accent-ink: var(--accent);
+  --action: var(--accent);
+}
+:root[data-accent='amber'],
+[value='amber'] + span {
+  --accent: var(--amber);
+}
+:root[data-accent='rose'],
+[value='rose'] + span {
+  --accent: var(--rose);
+}
+:root[data-accent='violet'],
+[value='violet'] + span {
+  --accent: var(--violet);
+}
+:root[data-accent='blue'],
+[value='blue'] + span {
+  --accent: var(--blue);
+}
+:root[data-accent='teal'],
+[value='teal'] + span {
+  --accent: var(--teal);
+}
+:root[data-accent='emerald'],
+[value='emerald'] + span {
+  --accent: var(--emerald);
+}
+:root[data-accent='graphite'],
+[value='graphite'] + span {
+  --accent: var(--graphite);
+}
+[value='coral'] + span {
+  --accent: var(--coral);
+}

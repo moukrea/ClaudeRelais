@@ -1,3 +1,4 @@
+import { ui } from './i18n.js';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
@@ -37,7 +38,7 @@ export function dependencyMounts(w: Tree, r: Recipe) {
     ensure(
       r.sandbox === 'linux' && (name === 'node_modules' || name === 'vendor'),
       400,
-      'Montage de dépendances non autorisé',
+      ui('Dependency mount denied'),
     );
     const source = join(w.repo, name),
       target = join(w.path, name);
@@ -45,7 +46,7 @@ export function dependencyMounts(w: Tree, r: Recipe) {
     ensure(
       !dest || (dest.isDirectory() && !readdirSync(target).length),
       409,
-      'Le répertoire du worktree doit être absent ou vide pour monter ' + name,
+      ui('The worktree directory must be empty or absent to mount ') + name,
     );
     ensure(
       lstatSync(source, { throwIfNoEntry: false })?.isDirectory() &&
@@ -61,7 +62,7 @@ export function dependencyMounts(w: Tree, r: Recipe) {
         ]) ===
           name + '/',
       409,
-      'Installer les dépendances dans un dossier ignoré et sans lien symbolique · ' + name,
+      ui('Install dependencies in an ignored directory without symlinks · ') + name,
     );
     const [manifest, ...locks] =
       name === 'node_modules'
@@ -77,7 +78,7 @@ export function dependencyMounts(w: Tree, r: Recipe) {
         : (['composer.json', 'composer.lock'] as const);
     const present = (f: string) => existsSync(join(w.repo, f)) || existsSync(join(w.path, f));
     const selected = locks.filter(present);
-    ensure(selected.length, 409, 'Un fichier de verrouillage est requis pour ' + name);
+    ensure(selected.length, 409, ui('A lock file is required for ') + name);
     for (const f of [manifest, ...selected]) {
       const a = join(w.repo, f),
         b = join(w.path, f);
@@ -87,7 +88,7 @@ export function dependencyMounts(w: Tree, r: Recipe) {
           git(w.path, ['ls-files', '--error-unmatch', '--', f], true) === f &&
           readFileSync(a).equals(readFileSync(b)),
         409,
-        'Dépendances incompatibles avec la preuve · vérifier ' + f,
+        ui('Dependencies do not match the check · verify ') + f,
       );
     }
     args.push('--ro-bind', source, '/work/' + name);
@@ -189,12 +190,12 @@ export async function execute(
   name: string,
   signal?: AbortSignal,
 ): Promise<Result> {
-  ensure(command.trim(), 400, 'Commande de preuve absente de la recette');
+  ensure(command.trim(), 400, ui('Check command missing from project settings'));
   const sandbox = r.sandbox === 'linux';
   ensure(
     !sandbox || sandboxAvailable(),
     409,
-    'bubblewrap indisponible. Installer bwrap et autoriser les espaces de noms Linux.',
+    ui('Bubblewrap unavailable. Install bwrap and enable Linux user namespaces.'),
   );
   const started = Date.now(),
     cwd = w.path;
@@ -232,7 +233,7 @@ export async function execute(
     p.on('close', (exit) => {
       clearTimeout(timer);
       signal?.removeEventListener('abort', stop);
-      if (expired) return reject(new Error('Vérification interrompue ou délai expiré'));
+      if (expired) return reject(new Error(ui('Check interrupted or timed out')));
       resolve({ ok: exit === 0, exit, tail, ms: Date.now() - started });
     });
   });
@@ -242,18 +243,14 @@ export async function execute(
   ensure(
     !/^bwrap:/m.test(output.tail) && ![126, 127].includes(output.exit ?? 0) && output.exit !== null,
     409,
-    'Commande de preuve indisponible · ' + msg,
+    ui('Check command unavailable · ') + msg,
   );
   return { ...output, tail: msg };
 }
 // Exercise the user's recipe on an independent, clean checkout. This has no
 // ticket, so no successful result can be used as evidence for a later change.
 export async function verifyRecipe(project: string, r: Recipe) {
-  ensure(
-    r.check || r.regression,
-    400,
-    'Aucune commande de contrôle. Préciser --check ou --regression avec init.',
-  );
+  ensure(r.check || r.regression, 400, ui('No check command. Use init with --check or --regression.'));
   const live = currentBase(project, r);
   const id = 'verify-' + randomUUID(),
     path = join(dir(join(root(), 'verify')), id);
@@ -273,12 +270,12 @@ export async function verifyRecipe(project: string, r: Recipe) {
       ensure(
         result.ok,
         409,
-        'Échec de la recette sur la base · ' + name + ' · journaux dans ' + logs + '\n' + result.tail,
+        ui('Base checks failed · ') + name + ui(' · logs in ') + logs + '\n' + result.tail,
       );
       ensure(
         at(path) === live.start && !dirty(path),
         409,
-        'La recette a modifié la copie de contrôle · ' + name,
+        ui('Project commands modified the verification checkout · ') + name,
       );
       controls.push({ name, ms: result.ms });
     }
@@ -301,8 +298,8 @@ export async function setup(w: Work, r: Recipe, signal?: AbortSignal) {
   dependencyMounts(w, r);
   if (r.prepare && !w.prepared) {
     const res = await execute(w, r, r.prepare, 'prepare', signal);
-    ensure(res.ok, 409, 'Préparation en échec · ' + res.tail);
-    ensure(!dirty(w.path), 409, 'La préparation a modifié des fichiers versionnés.');
+    ensure(res.ok, 409, ui('Preparation failed · ') + res.tail);
+    ensure(!dirty(w.path), 409, ui('Preparation modified tracked files.'));
     w.prepared = true;
     saveWork(w);
   }
@@ -310,44 +307,44 @@ export async function setup(w: Work, r: Recipe, signal?: AbortSignal) {
 export function assertFrozen(w: Work) {
   if (!w.red) return;
   const files = git(w.path, ['diff', '--name-only', '-z', w.red.sha, '--', ...w.red.files]);
-  ensure(!files, 409, 'Un test gelé a été modifié. Revenir au test initial ou réviser le ticket.');
+  ensure(!files, 409, ui('A frozen test changed. Restore it or revise the ticket.'));
 }
 export async function recordRed(w: Work, t: Ticket, r: Recipe, signal?: AbortSignal) {
-  ensure(t.proof === 'tests' && !w.red, 409, 'Étape rouge absente ou déjà effectuée');
-  ensure(r.check, 409, 'Définir check pour exécuter le test');
+  ensure(t.proof === 'tests' && !w.red, 409, ui('Failing test step missing or already done'));
+  ensure(r.check, 409, ui('Set check to run the test'));
   const files = stage(w.path);
   ensure(
     files.length && files.every((f) => isTest(f, r)),
     409,
-    'Seuls des tests modifiés sont acceptés à cette étape',
+    ui('Only test changes are allowed at this step'),
   );
   ensure(
     changes(w.path, w.base).every((f) => isTest(f, r)),
     409,
-    'Le code doit rester identique à la base avant le rouge',
+    ui('Keep the code identical to the base until the test fails'),
   );
   const tree = git(w.path, ['write-tree']);
   const res = await execute(w, r, r.check, 'red', signal);
-  ensure(!res.ok, 409, 'Test déjà vert. Rendre le défaut observable avant de modifier le code.');
+  ensure(!res.ok, 409, ui('Test already passes. Demonstrate the bug before changing code.'));
   stage(w.path);
-  ensure(git(w.path, ['write-tree']) === tree, 409, 'Preuve modifiée pendant le test');
-  const sha = snapshot(w, 'Test rouge');
+  ensure(git(w.path, ['write-tree']) === tree, 409, ui('Evidence changed while running tests'));
+  const sha = snapshot(w, 'Failing test');
   w.red = { sha, files, command: r.check };
   saveWork(w);
-  return 'Test rouge constaté sur ' + sha.slice(0, 12) + ' · ' + res.tail.slice(-600);
+  return ui('Confirmed failing test at ') + sha.slice(0, 12) + ' · ' + res.tail.slice(-600);
 }
 export async function check(w: Work, t: Ticket, r: Recipe, full: boolean, signal?: AbortSignal) {
   if (t.proof === 'tests')
-    ensure(w.red && w.red.command === r.check, 409, 'Passer par red avant l’implémentation');
+    ensure(w.red && w.red.command === r.check, 409, ui('Use red before implementing the fix'));
   const commands = new Map<string, string>();
   if (r.check) commands.set(r.check, 'check');
   if (r.regression && (full || !r.check || t.proof === 'regression'))
     commands.set(r.regression, 'regression');
-  ensure(commands.size, 409, 'Définir une preuve locale dans la recette');
-  ensure((w.checks ?? 0) < 8, 409, 'Huit vérifications rouges. Intervention requise.');
+  ensure(commands.size, 409, ui('Configure local checks for this project'));
+  ensure((w.checks ?? 0) < 8, 409, ui('Eight failed checks. Intervention required.'));
   assertFrozen(w);
-  const sha = snapshot(w, 'Travail à vérifier');
-  ensure(changes(w.path, w.base).length, 409, 'Aucun changement à vérifier');
+  const sha = snapshot(w, 'Work to verify');
+  ensure(changes(w.path, w.base).length, 409, ui('No changes to verify'));
   delete w.last;
   saveWork(w);
   const gates: string[] = [],
@@ -362,7 +359,7 @@ export async function check(w: Work, t: Ticket, r: Recipe, full: boolean, signal
   if (failures.length) {
     w.checks = (w.checks ?? 0) + 1;
     saveWork(w);
-    throw new Error('Preuve rouge (' + w.checks + '/8) · ' + failures.join('\n').slice(-2600));
+    throw new Error(ui('Failed check (') + w.checks + '/8) · ' + failures.join('\n').slice(-2600));
   }
   w.checks = 0;
   w.last = { sha, gates };

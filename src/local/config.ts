@@ -1,3 +1,4 @@
+import { ui } from './i18n.js';
 import {
   mkdirSync,
   writeFileSync,
@@ -44,7 +45,7 @@ export const configPath = () => join(root(), 'profile.json');
 export const dbPath = () => join(root(), 'store.sqlite');
 export function saveProfile(name: string, profile: Profile) {
   slug(name);
-  ensure(name !== 'local' || !profile.url, 400, 'Le profil local est réservé');
+  ensure(name !== 'local' || !profile.url, 400, ui('The local profile is reserved'));
   write(join(home, 'profiles', name, 'profile.json'), profile);
 }
 export function selectProfile(name: string) {
@@ -52,7 +53,7 @@ export function selectProfile(name: string) {
   ensure(
     name === 'local' || existsSync(join(home, 'profiles', name, 'profile.json')),
     404,
-    'Profil inconnu',
+    ui('Unknown profile'),
   );
   write(join(home, 'active.json'), { name });
 }
@@ -71,7 +72,7 @@ export function validateUrl(value: string) {
       !u.hash &&
       !u.search,
     400,
-    'Origine HTTPS requise (HTTP accepté sur localhost)',
+    ui('Use an HTTPS origin (HTTP allowed on localhost)'),
   );
   return u.origin;
 }
@@ -83,19 +84,25 @@ export function bindings() {
   const saved = read<Record<string, string>>(join(root(), 'projects.json'), {});
   return Object.assign(Object.create(null), saved) as Record<string, string>;
 }
-export function bind(id: string, path: string) {
+export function bind(id: string, path: string, apply = true) {
   const map = bindings();
   const real = realpathSync(path);
-  ensure(!contains(real, home) && !contains(home, real), 400, 'Le magasin doit être hors du projet');
+  ensure(!contains(real, home) && !contains(home, real), 400, ui('Store data outside the project'));
+  ensure(
+    !spaces().some((s) => contains(real, s.path)),
+    409,
+    ui('A project cannot contain a linked workspace.'),
+  );
   for (const [key, value] of Object.entries(map))
-    ensure(value !== real || key === id, 400, 'Ce dossier est déjà lié à ' + key);
+    ensure(value !== real || key === id, 400, ui('This folder is already linked to ') + key);
+  if (!apply) return;
   Object.defineProperty(map, slug(id), { value: real, enumerable: true, configurable: true });
   write(join(root(), 'projects.json'), map);
 }
 export function projectPath(id: string) {
   const map = bindings();
   const path = Object.hasOwn(map, id) && map[id];
-  ensure(path && existsSync(path), 404, 'Lier le projet avec claude-relais init --project ' + id);
+  ensure(path && existsSync(path), 404, ui('Link the project with claude-relais init --project ') + id);
   return realpathSync(path);
 }
 export function projectHere(cwd = process.cwd()) {
@@ -103,13 +110,55 @@ export function projectHere(cwd = process.cwd()) {
     .filter(([, v]) => contains(v, cwd))
     .sort((a, b) => b[1].length - a[1].length)[0]?.[0];
 }
-export function scopeHere(cwd = process.cwd()) {
-  const id = projectHere(cwd);
-  return id
-    ? [id]
-    : Object.entries(bindings())
-        .filter(([, v]) => contains(cwd, v))
-        .map(([k]) => k);
+export type Space = { name: string; path: string };
+const spacesFile = () => join(root(), 'spaces.json');
+export function spaces() {
+  return read<Space[]>(spacesFile(), []).sort((a, b) => b.path.length - a.path.length);
+}
+export function spaceHere(cwd = process.cwd(), roots = spaces()) {
+  return roots.find((s) => contains(s.path, cwd));
+}
+export function bindSpace(path: string, name: string, apply = true) {
+  const record = { name: str(name, 60), path: realpathSync(path) };
+  ensure(!/[,\r\n]/.test(record.name), 400, ui('Use a workspace name without commas or line breaks.'));
+  ensure(
+    !contains(record.path, home) && !contains(home, record.path),
+    400,
+    ui('Store data outside the workspace folder.'),
+  );
+  ensure(!projectHere(record.path), 409, ui('A linked project already contains this folder.'));
+  const all = spaces(),
+    current = all.find((s) => s.path === record.path);
+  ensure(
+    !current || current.name === record.name,
+    409,
+    ui('This folder is already bound to workspace ') +
+      current?.name +
+      ui('. Choose another folder or detach this root.'),
+  );
+  if (!current && apply) write(spacesFile(), [...all, record]);
+  return record;
+}
+export function detachSpace(name: string, apply: boolean) {
+  const all = spaces();
+  const target = all.find((s) => s.path === process.cwd() && s.name === name);
+  ensure(target, 404, ui('Open the workspace root and specify its exact name.'));
+  if (apply)
+    write(
+      spacesFile(),
+      all.filter((s) => s !== target),
+    );
+  return {
+    ...target,
+    detached: apply,
+    notice: apply
+      ? ui('Folder detached. Projects and tickets are preserved.')
+      : ui('Add --apply to detach this folder from the local profile.'),
+  };
+}
+export function topicRoot(cwd = process.cwd()) {
+  const project = projectHere(cwd);
+  return project ? projectPath(project) : (spaceHere(cwd)?.path ?? cwd);
 }
 export type Recipe = {
   base: string;
@@ -168,14 +217,14 @@ export const defaults: Recipe = {
   keepPlugins: [],
 };
 export const recipePath = (id: string) => join(root(), 'recipes', slug(id) + '.json');
-export function recipe(id?: string): Recipe {
+export function recipe(id?: string, proposed?: Partial<Recipe>): Recipe {
   const raw = {
     ...defaults,
     ...obj(read(join(root(), 'defaults.json'), {})),
-    ...obj(id ? read(recipePath(id), {}) : {}),
+    ...obj(proposed ?? (id ? read(recipePath(id), {}) : {})),
   };
   for (const key of Object.keys(raw))
-    ensure(Object.hasOwn(defaults, key), 400, 'Réglage inconnu ' + key);
+    ensure(Object.hasOwn(defaults, key), 400, ui('Unknown setting ') + key);
   for (const key of ['check', 'regression', 'prepare', 'mcpConfig', 'base'] as const)
     str(raw[key], 3000, 0);
   str(raw.model, 128);
@@ -193,7 +242,7 @@ export function recipe(id?: string): Recipe {
   ensure(
     !raw.deps.length || raw.sandbox === 'linux',
     400,
-    'Les dépendances en lecture seule exigent Bubblewrap. Utiliser --no-deps pour désactiver le montage.',
+    ui('Read-only dependencies require Bubblewrap. Use --no-deps to disable the mount.'),
   );
   number(raw.timeoutSeconds, 1, 7200);
   number(raw.maxTurns, 1, 500);

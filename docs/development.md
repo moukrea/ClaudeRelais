@@ -1,6 +1,6 @@
 # Working on Claude Relais
 
-[Install](../README.md#install) · [Guide en français](guide.md) · [Deployment](cloudflare.md) · [Measurements](benchmarks/README.md)
+[Install](../README.md#install) · [Français](development.fr.md) · [User guide](guide.md) · [Deployment](cloudflare.md) · [Measurements](benchmarks/README.md)
 
 Use Linux with Node.js 22.19 or later, Git, npm and working unprivileged user namespaces for Bubblewrap.
 Run these commands from the repository root. The build prepares the CLI in `dist/` and the dashboard in
@@ -31,11 +31,13 @@ RELAIS_UI_BROWSER=webkit npm run test:ui
 | ------------------------------- | ----------------------------------------------------------------------------------------- |
 | `npm run build`                 | TypeScript, local web assets, IBM Plex fonts and CLI                                      |
 | `npm test`                      | CLI, Git worktrees, project access and ticket lifecycle                                   |
-| `npm run test:ui`               | Playwright against disposable SQLite data and the interactive proposal                    |
+| `npm run test:ui`               | Playwright against disposable SQLite data, the guide and the interactive proposal         |
 | `npm run test:cloud`            | Local Wrangler, D1, CLI clients and a deploy dry run                                      |
 | `npm run test:https`            | Browser sign-in through a local TLS Worker, asset types, membership checks and revocation |
-| `npm run check`                 | Formatting, Node tests, the cloud test and Playwright                                     |
+| `npm run check`                 | Formatting, Node tests, the guide build check, the cloud test and Playwright              |
 | `node scripts/probe-claude.mjs` | The installed Claude Code binary with a loopback provider and isolated settings           |
+
+`npm run test:terminal` also opens the actual Claude Code terminal in a pseudo-terminal using Linux `script` or Python 3, a loopback provider, a synthetic Git repository and a temporary home. It runs `claude-relais` without arguments from a project subdirectory and a workspace, then checks the exact integration commit and clean base branch.
 
 These checks require no paid inference. The [live benchmark](benchmarks/README.md) is a separate,
 explicit opt-in. Never use a real codebase, credentials or customer data as benchmark fixtures.
@@ -57,6 +59,25 @@ and resources to `src/core/api.ts`, include any new media types in `src/local/cl
 scripts, styles, icons and fonts on the same origin. The browser only reads tickets. It authenticates
 and signs out using the session endpoints.
 
+## Preview the guide
+
+Edit the English and French copy together in `scripts/guide/`. Source for the shared layout and interactions lives in `docs/ui/`. Rebuild generated HTML, theme variables and local assets before committing.
+
+```sh
+npm run guide
+npm run guide:check
+npm run guide:preview
+```
+
+Open the printed URL. The preview mirrors the `/ClaudeRelais/` project path. The root follows the browser language. Explicit `en/` and `fr/` links can be shared. The theme follows the system with a dark fallback. Test keyboard navigation, reduced motion, narrow screens and both languages. GitHub Pages serves `/docs` on `main` with `.nojekyll`. It has no connection to the ticket database.
+
+```sh
+npx playwright test tests/guide.spec.mjs
+RELAIS_GUIDE_URL=https://moukrea.github.io/ClaudeRelais/ npx playwright test tests/guide.spec.mjs
+```
+
+The first command starts an isolated preview. The second runs the same browser checks against the published guide.
+
 ## Product assets
 
 `assets/logo.svg` is the monochrome ticket glyph. Its burst is cut through the ticket. The dashboard
@@ -70,8 +91,8 @@ npm run assets
 This regenerates `assets/icon.svg` and `assets/icon-256.png`, builds the project and starts an isolated
 CLI demo per language. Playwright renders the two wordmarks and the four light and dark screenshots
 at twice the display resolution. The screenshots use a 1080 × 700 viewport with 60 pixels of transparent
-padding per side. The [French guide](guide.md) includes additional captures of the projects, mobile and
-usage views. New ticket identifiers and dates are expected. Check all images before committing them.
+padding per side. The [user guide](guide.md) includes additional captures of the projects, mobile and
+usage views in both languages. New ticket identifiers and dates are expected. Check all images before committing them.
 Never take documentation screenshots from an actual local or team profile.
 
 ## Cloudflare

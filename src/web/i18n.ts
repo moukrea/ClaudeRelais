@@ -1,5 +1,9 @@
 import {
   proofLabels,
+  stateLabelsFr,
+  roleLabelsFr,
+  proofLabelsFr,
+  reasonLabelsFr,
   stateLabels,
   roleLabels,
   reasonLabels,
@@ -20,7 +24,7 @@ export const accents = [
   'graphite',
 ] as const;
 const themes = ['system', 'light', 'dark'] as const;
-const languages = ['fr', 'en'] as const;
+const languages = ['system', 'en', 'fr'] as const;
 
 function preference<T extends string>(key: string, choices: readonly T[], fallback: T): T {
   try {
@@ -30,17 +34,23 @@ function preference<T extends string>(key: string, choices: readonly T[], fallba
     return fallback;
   }
 }
-const browserLang = navigator.languages.find((l) => /^(fr|en)\b/i.test(l));
 export const prefs = {
-  lang: preference('lang', languages, /^fr/i.test(browserLang || '') ? 'fr' : 'en'),
+  lang: preference('lang', languages, 'system'),
   theme: preference('theme', themes, 'system'),
   accent: preference('accent', accents, 'coral'),
 };
-const dark = matchMedia('(prefers-color-scheme: dark)');
+// CLI overrides apply to this tab only. The login fragment is removed on startup.
+const requestedLanguage = new URLSearchParams(location.hash.slice(1)).get('lang');
+if (requestedLanguage === 'fr' || requestedLanguage === 'en' || requestedLanguage === 'system')
+  prefs.lang = requestedLanguage;
+export const language = () =>
+  prefs.lang !== 'system' ? prefs.lang : /^fr(?:$|[-_])/i.test(navigator.language ?? '') ? 'fr' : 'en';
+// An unsupported query never matches. Only an explicit light preference opts out of dark.
+const light = window.matchMedia?.('(prefers-color-scheme: light)');
 function apply() {
   const root = document.documentElement;
-  root.lang = prefs.lang;
-  const night = prefs.theme === 'dark' || (prefs.theme === 'system' && dark.matches);
+  root.lang = language();
+  const night = prefs.theme === 'dark' || (prefs.theme === 'system' && !light?.matches);
   root.dataset.theme = night ? 'dark' : 'light';
   root.dataset.accent = prefs.accent;
   document.querySelector<HTMLMetaElement>('meta[name=theme-color]')!.content = night
@@ -48,7 +58,8 @@ function apply() {
     : '#f1f1ef';
 }
 apply();
-dark.addEventListener('change', apply);
+light?.addEventListener?.('change', apply);
+window.addEventListener('languagechange', apply);
 export function choose(key: string, value: string) {
   function valid<T extends string>(v: string, list: readonly T[]): v is T {
     return list.some((x) => x === v);
@@ -66,7 +77,7 @@ export function choose(key: string, value: string) {
   apply();
 }
 
-export const tr = (fr: string, en: string) => (prefs.lang === 'fr' ? fr : en);
+export const tr = (fr: string, en: string) => (language() === 'fr' ? fr : en);
 const locale = () => tr('fr-FR', 'en-US');
 export const num = (n: number) => n.toLocaleString(locale(), { maximumFractionDigits: 2 });
 export const money = (usd: number) =>
@@ -95,37 +106,10 @@ export function qty(n: number, fr: string, en = fr, englishPlural = en + 's') {
   return num(n) + ' ' + tr(fr + (n > 1 ? 's' : ''), n === 1 ? en : englishPlural);
 }
 
-const states: Record<State, string> = {
-  open: 'Open',
-  working: 'In progress',
-  paused: 'Paused',
-  waiting: 'Needs a reply',
-  review: 'In review',
-  approval: 'Needs approval',
-  landing: 'Landing',
-  delivered: 'Delivered',
-  retired: 'Retired',
-};
-const roles: Record<Role, string> = { reader: 'Reader', member: 'Member', manager: 'Manager' };
-const proofs: Record<Proof, string> = {
-  command: 'Command',
-  tests: 'Red then green',
-  regression: 'Regression test',
-  visual: 'Visual check',
-};
-const reasons: Record<Reason, string> = {
-  plan: 'Plan',
-  question: 'Question',
-  machine: 'Incident',
-  return: 'Feedback',
-  delivery: 'Delivery',
-  pause: 'Paused',
-  forge: 'Merge',
-};
-export const stateName = (s: State) => tr(stateLabels[s], states[s]);
-export const roleName = (r: Role) => tr(roleLabels[r], roles[r]);
-export const proofName = (p: Proof) => tr(proofLabels[p], proofs[p]);
-export const reasonName = (r: Reason) => tr(reasonLabels[r], reasons[r]);
+export const stateName = (s: State) => tr(stateLabelsFr[s], stateLabels[s]);
+export const roleName = (r: Role) => tr(roleLabelsFr[r], roleLabels[r]);
+export const proofName = (p: Proof) => tr(proofLabelsFr[p], proofLabels[p]);
+export const reasonName = (r: Reason) => tr(reasonLabelsFr[r], reasonLabels[r]);
 export const routeName = (route: string) =>
   route === 'express' ? 'Express' : tr('Confié', 'Delegated');
 export const messages = {

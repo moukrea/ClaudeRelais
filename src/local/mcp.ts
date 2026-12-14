@@ -1,3 +1,4 @@
+import { ui } from './i18n.js';
 import { createServer, connect } from 'node:net';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
@@ -59,7 +60,7 @@ export async function dispatch(tools: Tool[], message: Args) {
     case 'tools/call': {
       try {
         const t = tools.find((x) => x.name === params.name);
-        ensure(t, 403, 'Outil hors du rôle');
+        ensure(t, 403, ui('Tool outside this role'));
         const data = await t.run(obj(params.arguments ?? {}));
         return { ...answer, result: result(typeof data === 'string' ? data : JSON.stringify(data)) };
       } catch (e) {
@@ -67,7 +68,7 @@ export async function dispatch(tools: Tool[], message: Args) {
       }
     }
     default:
-      return { ...answer, error: { code: -32601, message: 'Méthode MCP inconnue' } };
+      return { ...answer, error: { code: -32601, message: ui('Unknown MCP method') } };
   }
 }
 // Only the parent knows credentials and the current project. The short-lived stdio
@@ -86,7 +87,7 @@ export async function mcp(tools: Tool[]) {
     input.on('line', (line) => {
       pending = pending
         .then(async () => {
-          if (line.length > 120000) throw new Error('RPC trop long');
+          if (line.length > 120000) throw new Error(ui('RPC too large'));
           const response = await dispatch(tools, obj(JSON.parse(line)));
           if (response) socket.write(JSON.stringify(response) + '\n');
         })

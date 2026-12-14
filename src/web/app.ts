@@ -1,5 +1,5 @@
 import type { Dashboard, Detail, List, CostRow } from '../core/types.js';
-import { choose, messages as msg, tr } from './i18n.js';
+import { choose, messages as msg, prefs, tr } from './i18n.js';
 import { $, noProjects, safe, val } from './ui.js';
 import { cards, frame, settings, signIn, usage, view, visible } from './screens.js';
 import { detail, filters, rows, ticketHeader } from './ticket.js';
@@ -159,7 +159,7 @@ function paint(m: Dashboard, content: string) {
   if (
     previous &&
     previous.left !== next.left &&
-    !matchMedia('(prefers-reduced-motion: reduce)').matches
+    !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   ) {
     // Animate the background alone, leaving both labels still.
     tab.animate(
@@ -346,15 +346,23 @@ preferences.addEventListener('change', (e) => {
   const input = e.target as HTMLInputElement;
   choose(input.name, input.value);
   if (input.name !== 'lang') return;
-  preferences.innerHTML = settings(me);
-  $('#settings [name=lang]:checked').focus();
+  updateLanguage();
+});
+window.addEventListener('languagechange', () => {
+  if (prefs.lang === 'system') updateLanguage();
+});
+function updateLanguage() {
+  if (preferences.open) {
+    preferences.innerHTML = settings(me);
+    $('#settings [name=lang]:checked').focus();
+  }
   if (me) void render();
   else {
-    const code = $<HTMLInputElement>('#code').value;
+    const code = $<HTMLInputElement>('#code')?.value ?? '';
     drawLogin();
     $<HTMLInputElement>('#code').value = code;
   }
-});
+}
 document.addEventListener('change', (e) => {
   const target = e.target as HTMLSelectElement,
     k = target.dataset.filter;

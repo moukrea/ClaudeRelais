@@ -10,10 +10,10 @@ export type Scenario = {
 export const scenarios: Scenario[] = [
   {
     name: 'singular',
-    title: 'Corriger le libellé de la liste de fichiers',
+    title: 'Fix the file count label',
     scope: ['src/format.cjs'],
     criteria:
-      'Dans src/format.cjs, label(1) doit renvoyer "1 file". Tous les autres arguments entiers conservent le pluriel. Ne change ni les exports ni les tests.',
+      'In src/format.cjs, label(1) must return "1 file". Keep the plural for all other integers. Preserve the exports and tests.',
     files: { 'src/format.cjs': "exports.label = n => n + ' files'\\n".replace('\\n', '\n') },
     visible:
       "const {label}=require('../src/format.cjs'); assert.equal(label(2),'2 files'); assert.equal(label(1),'1 file')",
@@ -22,10 +22,10 @@ export const scenarios: Scenario[] = [
   },
   {
     name: 'routing',
-    title: 'Réconcilier deux vues du carnet de contacts',
+    title: 'Reconcile two address book views',
     scope: ['src/index.cjs', 'src/lookup.cjs', 'src/list.cjs', 'src/normalize.cjs'],
     criteria:
-      'Les deux fonctions exportées par src/index.cjs doivent comparer les emails sans casse et sans espaces périphériques. lookup rend le premier contact valide ou null. unique conserve le premier de chaque email valide dans l’ordre d’origine. Un email valide est ici une chaîne non vide après trim. Ignorer les contacts nuls ou sans email. Ne pas modifier les entrées, les tests ni l’API publique. Partager la normalisation.',
+      'Both exports of src/index.cjs must compare emails case-insensitively and ignore surrounding whitespace. lookup returns the first matching valid contact or null. unique keeps the first contact per valid email in original order. A valid email is a nonempty string after trimming. Ignore null contacts and missing addresses. Keep inputs, tests and public API unchanged. Share normalisation.',
     files: {
       'src/index.cjs':
         "exports.lookup = require('./lookup.cjs')\nexports.unique = require('./list.cjs')\n",
@@ -43,10 +43,10 @@ export const scenarios: Scenario[] = [
   },
   {
     name: 'limits',
-    title: 'Borner la pagination des résultats de recherche',
+    title: 'Bound search result pagination',
     scope: ['lib/page.cjs'],
     criteria:
-      'Dans lib/page.cjs, page(items, offset, limit) renvoie une copie de la tranche demandée. Utiliser 0 pour un offset non entier ou négatif, 20 pour une limite absente ou non entière, et borner une limite entière entre 0 et 100 inclus. Le tableau source reste intact. Préserver la signature, ne pas toucher aux tests.',
+      'In lib/page.cjs, page(items, offset, limit) must return a copy of the requested slice. Use 0 for negative or non-integer offsets, 20 for missing or non-integer limits and clamp integer limits to 0–100 inclusive. Preserve the source array, signature and tests.',
     files: {
       'lib/page.cjs': 'exports.page = (items, offset, limit) => items.splice(offset, limit || 20)\n',
     },

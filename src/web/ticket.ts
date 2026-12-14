@@ -1,3 +1,5 @@
+import { decisionText, eventText } from '../core/types.js';
+import { language } from './i18n.js';
 import type { Dashboard, Detail, List, Ticket } from '../core/types.js';
 import { icon as i } from './icons.js';
 import { tr, messages as msg, proofName, reasonName, routeName, num, qty, date, money } from './i18n.js';
@@ -126,31 +128,6 @@ export function rows(data: List, m: Dashboard) {
        : ''
    }`;
 }
-const events: Record<string, [string, string]> = {
-  migrate: ['Historique importé', 'History imported'],
-  create: ['Création', 'Created'],
-  launch: ['Lancement', 'Launched'],
-  claim: ['Prise', 'Claimed'],
-  edit: ['Modification', 'Edited'],
-  resume: ['Reprise', 'Resumed'],
-  retire: ['Retrait', 'Retired'],
-  stop: ['Arrêt', 'Stopped'],
-  plan: ['Plan', 'Plan'],
-  ask: ['Question', 'Question'],
-  answer: ['Réponse', 'Answer'],
-  review: ['Relecture', 'Review'],
-  submit: ['Preuve', 'Evidence'],
-  approve: ['Accord', 'Approved'],
-  correct: ['Correction', 'Correction'],
-  incident: ['Incident', 'Incident'],
-  usage: ['Consommation', 'Usage'],
-  published: ['Publication', 'Published'],
-  merged: ['Fusion', 'Merged'],
-  land: ['Livraison', 'Delivered'],
-  release: ['Prise rendue', 'Released'],
-  reopen: ['Réouverture', 'Reopened'],
-  note: ['Note', 'Note'],
-};
 function section(title: string, html: string) {
   return `<section class="block"><h3>${title}</h3>${html}</section>`;
 }
@@ -215,9 +192,15 @@ export function detail(d: Detail, m: Dashboard) {
     }
     ${
       t.point
-        ? `<section class="callout"><h3>${i('point')}${reasonName(t.point.kind)}</h3>${paragraph(t.point.text)}
+        ? `<section class="callout"><h3>${i('point')}${reasonName(t.point.kind)}</h3>${paragraph(decisionText(t.point, language()).text)}
        ${t.point.recommendation ? paragraph(t.point.recommendation) : ''}
-       ${t.point.choices.length ? `<ol>${t.point.choices.map((c) => `<li>${safe(c)}</li>`).join('')}</ol>` : ''}
+       ${
+         t.point.choices.length
+           ? `<ol>${decisionText(t.point, language())
+               .choices.map((c) => `<li>${safe(c)}</li>`)
+               .join('')}</ol>`
+           : ''
+       }
        ${
          m.source === 'demo'
            ? `<small>${tr('Ticket fictif. Sur un vrai projet, vous répondez depuis le terminal.', 'Sample ticket. On a real project, reply in the terminal.')}</small>`
@@ -274,9 +257,9 @@ export function detail(d: Detail, m: Dashboard) {
       `<ul class="timeline">${d.events
         .filter((ev) => ev.action !== 'usage')
         .map((ev) => {
-          const labels = events[ev.action];
-          return `<li><strong>${labels ? tr(...labels) : safe(ev.action)}</strong><small>${safe(ev.actor)} · ${safe(ev.device)} · ${date(ev.at)}</small>
-        ${paragraph(ev.action === 'migrate' ? tr('Copie du magasin local', 'Copied from local storage') : ev.detail)}</li>`;
+          const event = eventText(ev.action, ev.detail, language());
+          return `<li><strong>${safe(event.name)}</strong><small>${safe(ev.actor)} · ${safe(ev.device)} · ${date(ev.at)}</small>
+        ${paragraph(event.detail)}</li>`;
         })
         .join('')}</ul>`,
     )}

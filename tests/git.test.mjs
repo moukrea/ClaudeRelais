@@ -29,7 +29,7 @@ function fixture() {
     id: 'R-' + randomBytes(5).toString('hex').toUpperCase(),
     project: id,
     proof: 'tests',
-    criteria: 'répond correctement',
+    criteria: 'responds correctly',
     scope: ['answer.js', 'tests'],
   };
   const r = {
@@ -45,16 +45,16 @@ function fixture() {
   writeFileSync(file, "require('assert').equal(require('../answer'),42)");
   return { w, t, r, file, root };
 }
-test('Test rouge, preuve complète et intégration sans toucher au checkout', async () => {
+test('Red test, complete evidence and integration leave the checkout untouched', async () => {
   const { w, t, r, root, file } = fixture();
   const initial = at(root);
-  writeFileSync(join(root, 'answer.js'), 'notes non commitées');
+  writeFileSync(join(root, 'answer.js'), 'uncommitted notes');
   await recordRed(w, t, r);
   writeFileSync(join(w.path, 'answer.js'), 'module.exports = 42');
   const { sha, gates } = await check(w, t, r, true);
   assert.deepEqual(gates, ['check', 'regression']);
   writeFileSync(file, 'process.exit(0)');
-  await assert.rejects(check(w, t, r, true), /gelé/);
+  await assert.rejects(check(w, t, r, true), /frozen/);
   assert.throws(() => assertClean(w, sha));
   assert.throws(() => integrate(w, sha));
   git(w.path, ['restore', 'tests/answer.js']);
@@ -62,43 +62,39 @@ test('Test rouge, preuve complète et intégration sans toucher au checkout', as
   integrate(w, sha);
   assert.equal(at(root, integration(t.project)), sha);
   assert.equal(at(root), initial);
-  assert.equal(readFileSync(join(root, 'answer.js'), 'utf8'), 'notes non commitées');
+  assert.equal(readFileSync(join(root, 'answer.js'), 'utf8'), 'uncommitted notes');
 });
-test('Base avancée entre preuve et livraison', async () => {
+test('Base advanced between verification and delivery', async () => {
   const { w, t, r, root } = fixture();
   await recordRed(w, t, r);
   writeFileSync(join(w.path, 'answer.js'), 'module.exports = 42');
   const { sha } = await check(w, t, r, true);
-  git(root, ['commit', '--allow-empty', '-m', 'Modification simultanée']);
-  assert.throws(() => integrate(w, sha), /avancé/);
+  git(root, ['commit', '--allow-empty', '-m', 'Simultaneous change']);
+  assert.throws(() => integrate(w, sha), /advanced/);
   const fresh = prepareTree(t, r);
   const proof = await check(fresh, t, r, true);
   assert.notEqual(proof.sha, sha);
   integrate(fresh, proof.sha);
 });
-test('Un échec de démarrage et un test déjà vert ne sont pas un test rouge', async () => {
+test('Startup errors and passing tests do not count as failures', async () => {
   const { w, t, r } = fixture();
-  await assert.rejects(recordRed(w, t, { ...r, check: 'ceci-n-existe-pas' }), /indisponible/);
-  await assert.rejects(recordRed(w, t, { ...r, check: 'true' }), /déjà vert/);
+  await assert.rejects(recordRed(w, t, { ...r, check: 'this-command-does-not-exist' }), /unavailable/);
+  await assert.rejects(recordRed(w, t, { ...r, check: 'true' }), /already passes/);
   writeFileSync(join(w.path, 'answer.js'), 'module.exports = 42');
-  await assert.rejects(recordRed(w, t, r), /Seuls des tests/);
+  await assert.rejects(recordRed(w, t, r), /Only test changes/);
 });
-test(
-  'Le bac à sable ne donne accès ni au magasin, ni aux variables, ni à Git',
-  { skip: sandbox !== 'linux' },
-  async () => {
-    const { w, r } = fixture();
-    process.env.RELAIS_CREDENTIAL_TEST = 'private';
-    const result = await execute(
-      w,
-      r,
-      `test ! -e "${process.env.RELAIS_HOME}" && ! printenv RELAIS_CREDENTIAL_TEST && test ! -s .git && test ! -e /home/other && touch ok`,
-      'isolation',
-    );
-    assert.ok(result.ok, result.tail);
-  },
-);
-test('Les conventions parentes parviennent à la correction, au dossier et à la revue, même avec des chemins littéraux', async () => {
+test('The sandbox excludes the store, environment and Git', { skip: sandbox !== 'linux' }, async () => {
+  const { w, r } = fixture();
+  process.env.RELAIS_CREDENTIAL_TEST = 'private';
+  const result = await execute(
+    w,
+    r,
+    `test ! -e "${process.env.RELAIS_HOME}" && ! printenv RELAIS_CREDENTIAL_TEST && test ! -s .git && test ! -e /home/other && touch ok`,
+    'isolation',
+  );
+  assert.ok(result.ok, result.tail);
+});
+test('Parent conventions reach the patch, handoff and review, including literal paths', async () => {
   const { w, t, r } = fixture();
   const { dossier } = await import('../dist/local/dossier.js');
   const { packet, likelyPatch } = await import('../dist/local/express.js');
@@ -141,7 +137,7 @@ test('Les conventions parentes parviennent à la correction, au dossier et à la
   }
 });
 test(
-  'Les dépendances locales sont montées en lecture seule et refusées si un verrou diverge',
+  'Local dependencies are mounted read-only and rejected if lock files differ',
   { skip: sandbox !== 'linux' },
   async () => {
     const { w, r, root } = fixture();
@@ -149,7 +145,7 @@ test(
     for (const name of names) writeFileSync(join(w.path, name), '{}\n');
     writeFileSync(join(w.path, '.gitignore'), 'node_modules/\nvendor/\n');
     git(w.path, ['add', '.']);
-    git(w.path, ['commit', '-m', 'Manifestes']);
+    git(w.path, ['commit', '-m', 'Manifests']);
     git(root, ['merge', '--ff-only', w.branch]);
     mkdirSync(join(root, 'node_modules', 'mini'), { recursive: true });
     const lib = join(root, 'node_modules', 'mini', 'index.js');
@@ -177,14 +173,14 @@ test(
     assert.equal(readFileSync(lib, 'utf8'), 'module.exports = 2');
     assert.equal(git(root, ['status', '--porcelain']), '');
     writeFileSync(join(w.path, 'package-lock.json'), 'changed\n');
-    await assert.rejects(execute(w, recipe, 'true', 'deps'), /incompatibles/);
+    await assert.rejects(execute(w, recipe, 'true', 'deps'), /do not match/);
     writeFileSync(join(w.path, 'package-lock.json'), '{}\n');
     mkdirSync(join(w.path, 'vendor'), { recursive: true });
     writeFileSync(join(w.path, 'vendor', 'local.txt'), 'do not hide');
-    await assert.rejects(execute(w, recipe, 'true', 'deps'), /absent ou vide/);
+    await assert.rejects(execute(w, recipe, 'true', 'deps'), /empty or absent/);
   },
 );
-test('Le découpage de la revue transporte le diff entier, y compris les longues lignes et les suppressions', async () => {
+test('Review chunks contain the whole diff, including long lines and deletions', async () => {
   const { reviewDiff } = await import('../dist/local/dossier.js');
   const diff = '-ancienne\n+nouvelle\n'.repeat(700) + '📂'.repeat(10000) + '\n-fin\n';
   for (const room of [0, 1, 152, 8150, 15555, 70000]) {

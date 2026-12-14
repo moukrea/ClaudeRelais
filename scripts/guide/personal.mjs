@@ -1,0 +1,609 @@
+import { tree, tour, graph } from './scenes.mjs';
+import { gh } from './kit.mjs';
+export function personal(k, page) {
+  const { l, section, p, link, docs, terminal: sh, note, steps, choices, cards, details, say, list } = k;
+  page(
+    'start',
+    0,
+    'book',
+    l('Premiers pas', 'Start here'),
+    l('Parler à l’orchestrateur', 'Talk to the orchestrator'),
+    l(
+      'Dans un dossier initialisé, tape `claude-relais` et décris ce que tu veux faire. Relais reconnaît le projet ou l’espace à partir du chemin courant.',
+      'In a linked folder, type `claude-relais` and describe your goal. Relais finds the project or workspace from your current directory.',
+    ),
+    `<div class="overline"><h2>${l('Essaie un dossier', 'Pick a directory')}</h2><span>${l('Exemple interactif · sans quota', 'Interactive example · no quota')}</span></div>`,
+    tree(k),
+    `<div class="after">${link('#demo', l('Voir une correction en 5 étapes', 'Watch a fix in 5 steps'), 'play')}${link('#chat', l('Reprendre un sujet', 'Resume a topic'))}</div>`,
+    section(
+      l('Tu commences par où ?', 'Where do I start?'),
+      cards(
+        [
+          'install',
+          'download',
+          l('Installer Relais', 'Install Relais'),
+          l('Essayer sans quota', 'Try it without quota'),
+        ],
+        [
+          'space',
+          'layers',
+          l('Lier mes projets', 'Link my projects'),
+          l('Configurer un espace', 'Set up a workspace'),
+        ],
+        [
+          'access',
+          'people',
+          l('Rejoindre une équipe', 'Join a team'),
+          l('Accepter une invitation', 'Accept an invitation'),
+        ],
+      ),
+    ),
+  );
+
+  page(
+    'install',
+    0,
+    'download',
+    l('Installation', 'Installation'),
+    l('Installer sur Linux', 'Install on Linux'),
+    l(
+      'La démo et le laboratoire fonctionnent sans appel à Claude. Installe Claude Code et connecte-toi pour les conversations réelles.',
+      'The demo and lab require no model calls. Install Claude Code and sign in before starting real conversations.',
+    ),
+    steps(
+      [
+        l('Vérifie les prérequis', 'Check prerequisites'),
+        p(
+          l(
+            'Git, Node.js 22.19 ou plus récent, npm et Bubblewrap. Les tests isolés nécessitent les espaces de noms utilisateur.',
+            'Use Git, Node.js 22.19 or later, npm and Bubblewrap. Isolated checks require user namespaces.',
+          ),
+        ),
+        sh('git --version\nnode --version\nnpm --version\nbwrap --version'),
+      ],
+      [
+        l('Choisis un dossier pour le programme', 'Choose where to install the program'),
+        sh(
+          `git clone ${gh}.git\ncd ClaudeRelais\n./install.sh\nexport PATH="$HOME/.local/bin:$PATH"\nclaude-relais doctor`,
+        ),
+        note(
+          l(
+            'Sur une installation neuve, appuie sur **Entrée** pour les permissions normales. Le mode dédié contourne les permissions de toutes les sessions Relais. Réserve-le à un poste isolé de confiance.',
+            'On a new installation, press **Enter** for standard permissions. Dedicated mode bypasses prompts for all Relais sessions. Reserve it for an isolated, trusted machine.',
+          ),
+          true,
+        ),
+      ],
+      [
+        l('Teste sans utiliser de quota', 'Try it without spending quota'),
+        sh(
+          l(
+            'claude-relais lab\nclaude-relais demo --lang fr --open',
+            'claude-relais lab\nclaude-relais demo --lang en --open',
+          ),
+        ),
+        p(
+          l(
+            'Le laboratoire corrige un exemple jetable. Dans la démo, ouvre **À traiter**, puis un ticket. Ferme le serveur avec Ctrl+C dans le terminal.',
+            'The lab fixes a disposable example. In the demo, open **Inbox**, then a ticket. Press Ctrl+C in the terminal to stop the server.',
+          ),
+        ),
+      ],
+    ),
+    details(
+      l(
+        'Mettre à jour, désinstaller ou restaurer les permissions',
+        'Update, uninstall or restore permissions',
+      ),
+      p(
+        l(
+          'Termine les travaux en cours. Depuis le dépôt ClaudeRelais, mets à jour le programme.',
+          'Finish active jobs. Update from the ClaudeRelais repository.',
+        ),
+      ),
+      sh('git pull --ff-only\nnpm ci --include=dev'),
+      p(
+        l(
+          '`./install.sh --uninstall` retire le lien de commande et conserve les données. `claude-relais setup --standard` rétablit les permissions normales pour les futures sessions.',
+          '`./install.sh --uninstall` removes the command link and keeps data. `claude-relais setup --standard` restores normal permissions for future sessions.',
+        ),
+      ),
+    ),
+    link(
+      'https://code.claude.com/docs/en/setup',
+      l('Installer Claude Code', 'Install Claude Code'),
+      'external',
+    ),
+  );
+
+  page(
+    'space',
+    0,
+    'layers',
+    l('Espaces et projets', 'Spaces and projects'),
+    l('Créer un espace', 'Create a workspace'),
+    l(
+      'Un espace regroupe tes dépôts. Un projet relie un dépôt Git à ses tickets et à une commande de vérification locale.',
+      'A workspace groups repositories. Each project connects a Git repository, its tickets and a local check command.',
+    ),
+    choices(l('Point de départ', 'Starting point'), [
+      [
+        l('Plusieurs dépôts', 'Several repositories'),
+        p(
+          l(
+            'Exemple avec deux dépôts déjà clonés dans `~/Code/Studio`, nommés `boutique` et `api`. Le dossier Studio est un dossier ordinaire hors Git.',
+            'Start with two repositories already cloned under `~/Code/Studio`, named `shop` and `api`. Studio itself is a regular folder outside Git.',
+          ),
+        ),
+        sh('cd ~/Code/Studio\nclaude-relais init --space Studio\nclaude-relais init --discover'),
+        p(
+          l(
+            'Vérifie la liste. Si les deux dépôts utilisent `node --test`, tu peux les lier ensemble. Adapte les commandes avant de les lancer.',
+            'Check the list. If both repositories use `node --test`, link them together. Adjust the commands before running them.',
+          ),
+        ),
+        sh(
+          "claude-relais init --discover --apply --check 'node --test' --regression 'node --test' --budget 2\nclaude-relais where",
+        ),
+        p(
+          l(
+            'Tu dois voir **Espace Studio**, avec les projets `boutique` et `api`. Les contrôles diffèrent ? Entre dans chaque dépôt et fais son `init` séparément.',
+            'Expect **Workspace Studio**, with `shop` and `api`. Different checks? Run `init` separately in each repository.',
+          ),
+        ),
+      ],
+      [
+        l('Un dépôt', 'One repository'),
+        p(
+          l(
+            'Depuis la branche de départ d’un dépôt avec au moins un commit, choisis un identifiant en minuscules.',
+            'Start on the base branch of a repository with at least one commit. Choose a lowercase identifier.',
+          ),
+        ),
+        sh(
+          "cd ~/Code/Studio/boutique\nclaude-relais init --project boutique --space Studio --check 'node --test' --regression 'node --test' --budget 2\nclaude-relais where",
+        ),
+        p(
+          l(
+            'Si tu as déjà lié le dossier Studio, les nouveaux projets héritent de son nom d’espace. Tu peux alors omettre `--space Studio`.',
+            'New projects inherit their parent’s linked workspace. If Studio is already linked, omit `--space Studio`.',
+          ),
+        ),
+      ],
+      [
+        l('Projet partagé', 'Shared project'),
+        p(
+          l(
+            'Connecte ton poste au bon profil. Utilise l’identifiant du projet donné par l’administrateur, même si le dossier local porte un autre nom.',
+            'Connect this machine to the correct profile. Use the project ID assigned by the administrator, even when your local folder has another name.',
+          ),
+        ),
+        sh(
+          "claude-relais profile use equipe\nclaude-relais projects\ncd ~/Code/Studio\nclaude-relais init --space Studio\ncd boutique\nclaude-relais init --project boutique --check 'node --test' --regression 'node --test' --budget 2",
+        ),
+        link('#access', l('Je n’ai pas encore accès', 'I need access')),
+      ],
+    ]),
+    section(
+      l('Vérifie chaque projet une fois', 'Verify each project once'),
+      sh('cd ~/Code/Studio/boutique\nclaude-relais verify\nclaude-relais where'),
+      p(
+        l(
+          '`verify` rejoue les contrôles sur une copie de la base sans modèle ni réseau. Attends un résultat vert. Ensuite, lance `claude-relais` ici pour la boutique ou depuis Studio pour l’ensemble.',
+          '`verify` runs checks on a copy of the base without a model or network. Get a clean result. Then run `claude-relais` here for shop or from Studio for the workspace.',
+        ),
+      ),
+    ),
+    details(
+      l('Dépôts existants et dossiers imbriqués', 'Existing repositories and nested folders'),
+      p(
+        l(
+          'Le projet lié le plus proche l’emporte. Sinon Relais utilise l’espace parent lié le plus proche. Seuls ses projets liés sur ce poste et autorisés sont présentés. Pour les anciennes configurations, un parent direct peut être déduit si les projets partagent un seul espace. En cas d’ambiguïté, lie ce dossier explicitement.',
+          'The closest linked project wins. Otherwise Relais uses the closest linked workspace. Only authorised projects linked here are shown. For older setups a direct parent can be inferred when its projects share exactly one workspace. Bind the parent explicitly if ambiguous.',
+        ),
+      ),
+      p(
+        l(
+          '`claude-relais space list` liste les racines locales. À la racine, `claude-relais space detach Studio` affiche un aperçu et `--apply` retire la liaison explicite. Les tickets et les projets demeurent.',
+          '`claude-relais space list` lists local roots. At the root, `claude-relais space detach Studio` previews the action and `--apply` removes the explicit link. Projects and tickets remain.',
+        ),
+      ),
+    ),
+    details(
+      l('Changer le groupe d’un projet existant', 'Move an existing project to a group'),
+      p(
+        l(
+          'Un administrateur modifie le classement partagé. La liste remplace les espaces précédents. Les droits restent attribués par projet.',
+          'An administrator updates the shared grouping. The list replaces previous spaces. Permissions remain project-based.',
+        ),
+      ),
+      sh('claude-relais admin update-project boutique --space Studio,Web'),
+    ),
+    docs(
+      l('guide.md#3-déclarer-le-projet-et-sa-preuve', 'guide.md#3-link-a-project-and-define-its-checks'),
+      l(
+        'Configurer des dépendances et des chemins sensibles',
+        'Configure dependencies and sensitive paths',
+      ),
+    ),
+  );
+
+  page(
+    'chat',
+    1,
+    'chat',
+    l('Au quotidien', 'Daily use'),
+    l('Tout se passe dans la conversation', 'Work in one conversation'),
+    l(
+      'Ouvre ton terminal dans le projet ou dans l’espace déjà configuré. Tape une seule commande. Décris ensuite le résultat attendu dans tes mots.',
+      'Open a terminal in your linked project or workspace. Type one command, then describe what you need in your own words.',
+    ),
+    sh('claude-relais'),
+    section(
+      l('Que veux-tu faire ?', 'What do you need?'),
+      choices(l('Exemples de messages', 'Example prompts'), [
+        [
+          l('Corriger', 'Fix'),
+          say(
+            l(
+              'Corrige src/prix.cjs pour conserver zéro et renvoyer null si le prix est absent. Vérifie avec les tests existants sans les modifier.',
+              'Fix src/price.cjs to preserve zero and return null for a missing price. Run the existing tests without changing them.',
+            ),
+          ),
+          p(
+            l(
+              'Relais ouvre un ticket, exécute la correction dans une copie séparée, lance les contrôles et te montre le résultat. Tu peux demander une retouche ou valider dans le chat.',
+              'Relais opens a ticket, works in a separate checkout, runs checks and shows you the result. Ask for revisions or approve in the chat.',
+            ),
+          ),
+          link('#demo', l('Voir le parcours', 'Watch the walkthrough')),
+        ],
+        [
+          l('Comprendre', 'Understand'),
+          say(
+            l(
+              'Explique pourquoi un prix de zéro disparaît. Ne change rien.',
+              'Explain why a zero price disappears. Do not change anything.',
+            ),
+          ),
+          p(
+            l(
+              'L’orchestrateur examine le problème avec toi. Le diagnostic reste dans la conversation.',
+              'The orchestrator investigates with you. The diagnosis stays in the conversation.',
+            ),
+          ),
+        ],
+        [
+          l('Préparer', 'Plan'),
+          say(
+            l(
+              'Prépare seulement un ticket pour corriger le prix. Ne lance rien.',
+              'Only prepare a ticket for the price fix. Do not start it.',
+            ),
+          ),
+          p(
+            l(
+              'Le brouillon est enregistré. Quand tu es prêt, réponds simplement…',
+              'The draft is saved. When ready, just say…',
+            ),
+          ),
+          say(l('Lance-le et montre-moi le résultat.', 'Start it and show me the result.')),
+        ],
+        [
+          l('Coordonner', 'Coordinate'),
+          say(
+            l(
+              'Dans Studio, regarde les tickets de la boutique et de l’API. Relie ceux qui dépendent les uns des autres et dis-moi par quoi commencer.',
+              'In Studio, look at the shop and API tickets. Link dependent tickets and tell me where to start.',
+            ),
+          ),
+          p(
+            l(
+              'Depuis l’espace, Relais peut proposer un lot de deux ou trois projets indépendants. Vérifie les travaux et le budget total avant de confirmer. Dans un dépôt, plusieurs étapes peuvent partager une seule livraison.',
+              'From the workspace, Relais can propose parallel work in two or three independent projects. Check the tasks and total budget before confirming. In one repository, several steps can share one delivery.',
+            ),
+          ),
+        ],
+      ]),
+    ),
+    section(
+      l('Pendant le travail', 'While work runs'),
+      say(
+        l(
+          'Où en est la correction du prix ? Ouvre le tableau de bord.',
+          'How is the price fix going? Open the dashboard.',
+        ),
+      ),
+      p(
+        l(
+          'Relais retrouve les tickets à partir de leur sujet. Si plusieurs correspondent, il te demande lequel. Tu peux aussi lui demander de mettre le travail en pause, de reprendre ou de changer la priorité.',
+          'Relais finds tickets by subject. It asks which one if several match. You can also ask to pause work, resume it or change the priority.',
+        ),
+      ),
+      link('#review', l('Répondre et valider', 'Answer and approve')),
+    ),
+    section(
+      l('Revenir demain', 'Pick up tomorrow'),
+      say(
+        l(
+          'Garde une note de reprise sur le panier avec les choix, les tests et ce qui reste à faire.',
+          'Save a handoff note for the cart with the decisions, checks and remaining work.',
+        ),
+      ),
+      p(
+        l(
+          'La prochaine fois, ouvre le même dossier ou un de ses sous-dossiers et lance `claude-relais` comme d’habitude.',
+          'Next time, open the same folder or a subdirectory and run `claude-relais` as usual.',
+        ),
+      ),
+      say(
+        l(
+          'Reprends le sujet du panier à partir de la note et des tickets.',
+          'Pick up the cart topic from the note and tickets.',
+        ),
+      ),
+      p(
+        l(
+          'Une note courte évite de recharger une longue conversation. Les sujets sont locaux à chaque profil et à chaque projet ou espace.',
+          'A short note saves reloading a long conversation. Topics are local to the profile and project or workspace.',
+        ),
+      ),
+    ),
+    note(
+      l(
+        'Une demande de travail peut consommer le budget du projet. Les outils directs de Claude peuvent écrire dans ton dossier. Pour une modification suivie et vérifiée, demande un ticket.',
+        'A work request can use the project budget. Claude’s direct tools can change your checkout. Ask for a ticket when you want tracked, verified work.',
+      ),
+      true,
+    ),
+    details(
+      l('Options facultatives de lancement', 'Optional launch controls'),
+      list(
+        ['`-c`', l('Reprendre le transcript du dernier sujet.', 'Resume the last topic’s transcript.')],
+        [
+          '`--no-delegate`',
+          l(
+            'Désactiver les lancements par les outils de la conversation.',
+            'Disable execution through the conversation tools.',
+          ),
+        ],
+        ['`--direct`', l('Discuter sans les outils Relais.', 'Chat without Relais tools.')],
+        [
+          '`--full`',
+          l('Conserver tes intégrations Claude habituelles.', 'Keep your usual Claude integrations.'),
+        ],
+      ),
+      link('#commands', l('Référence des commandes', 'Command reference')),
+    ),
+  );
+
+  page(
+    'demo',
+    -1,
+    'play',
+    l('Démonstration', 'Walkthrough'),
+    l('Du message à la livraison', 'From a request to delivery'),
+    l(
+      'Rejoue une correction testée sur un dépôt fictif. Cette animation s’exécute dans ton navigateur, sans appeler Claude.',
+      'Replay a fix tested in a synthetic repository. The animation runs in your browser without calling Claude.',
+    ),
+    tour(k),
+  );
+
+  page(
+    'tickets',
+    1,
+    'tickets',
+    l('Suivre les tickets', 'Track tickets'),
+    l('Retrouver un travail en cours', 'Find work in progress'),
+    l(
+      'Dans la conversation, demande à Relais ce qui attend ta réponse. Pour parcourir les preuves, ouvre le tableau de bord.',
+      'Ask Relais what needs your input in the chat. Open the dashboard to inspect the evidence.',
+    ),
+    say(
+      l(
+        'Quels tickets de ce projet attendent ma réponse ? Montre-moi le premier.',
+        'Which tickets in this project need my input? Show the first one.',
+      ),
+    ),
+    say(l('Ouvre le tableau de bord de ce projet.', 'Open this project’s dashboard.')),
+    p(
+      l(
+        'Tu arrives sur les tickets du dossier courant. Depuis l’espace, la vue regroupe ses projets. Tu peux changer le filtre parmi les projets autorisés.',
+        'The dashboard starts with tickets from this folder. From a workspace it groups its projects. You can change filters across projects you have access to.',
+      ),
+    ),
+    `<figure><img loading="lazy" src="${k.prefix}screenshots/projects${l('-fr', '')}.png" alt="${l('Projets de démonstration regroupés dans l’espace Atelier', 'Demo projects in the Studio workspace')}"><figcaption>${l('Aperçu de la démo · les boutons ouvrent les tickets correspondants.', 'Demo preview · select a count to see the matching tickets.')}</figcaption></figure>`,
+    list(
+      [
+        l('Tickets', 'Tickets'),
+        l(
+          'Choisis un espace et un projet, puis utilise `/` pour chercher. Échap ferme la fiche.',
+          'Choose a workspace and project, then use `/` to search. Escape closes a ticket.',
+        ),
+      ],
+      [
+        l('À traiter', 'Inbox'),
+        l(
+          'Questions, validations, incidents ou blocages à résoudre.',
+          'Questions, approvals, incidents and blockers.',
+        ),
+      ],
+      [
+        l('Projets', 'Projects'),
+        l(
+          'Droits, progression et accès directs aux tickets.',
+          'Roles, progress and direct links to tickets.',
+        ),
+      ],
+      [
+        l('Consommation', 'Usage'),
+        l(
+          'Filtre par date de création, puis sélectionne une ligne pour voir les tickets comptés.',
+          'Filter by creation date, then select a row to inspect the tickets behind the total.',
+        ),
+      ],
+    ),
+    note(
+      l(
+        'Le navigateur est en lecture seule. La démo possède ses propres données. En local, garde le terminal ouvert. L’URL avec le code de connexion est privée.',
+        'The browser is read-only. The demo has separate data. Keep the terminal open for local use. Treat the URL containing the sign-in code as private.',
+      ),
+    ),
+    details(
+      l('Créer un ticket sans modèle', 'Create a ticket without inference'),
+      sh(
+        l(
+          'claude-relais quick "Garder zéro" --criteria "Rendre 0 si le prix vaut 0" --scope src/prix.cjs --no-run',
+          'claude-relais quick "Keep zero" --criteria "Return 0 for a zero price" --scope src/price.cjs --no-run',
+        ),
+      ),
+      p(
+        l(
+          'Sans `--no-run`, `quick` lance le travail. `--dry-run` prévisualise sans enregistrer.',
+          'Without `--no-run`, `quick` starts the job. `--dry-run` previews without saving.',
+        ),
+      ),
+    ),
+  );
+
+  page(
+    'review',
+    1,
+    'circle',
+    l('Répondre et livrer', 'Reply and deliver'),
+    l('Décider dans le chat', 'Decide in the chat'),
+    l(
+      'Relais attend ton avis quand un choix manque, qu’un plan est sensible ou qu’une livraison demande ton accord.',
+      'Relais pauses for missing details, a sensitive plan or a delivery that needs approval.',
+    ),
+    choices(l('Type de décision', 'Decision type'), [
+      [
+        l('Question', 'Question'),
+        p(
+          l(
+            'Choisis l’une des options proposées ou donne une réponse précise dans le message suivant. La réponse est enregistrée dans le ticket partagé.',
+            'Choose a proposed option or give a specific answer in the next message. The reply is saved in the shared ticket.',
+          ),
+        ),
+        say(
+          l(
+            'Pour un produit gratuit, garde le prix à zéro.',
+            'For a free item, keep the price at zero.',
+          ),
+        ),
+      ],
+      [
+        l('Plan sensible', 'Sensitive plan'),
+        p(
+          l(
+            'Relis le plan et les contrôles prévus. Réponds « oui » si tu veux lancer ce plan précis ou donne la correction nécessaire. Une revue indépendante suivra le travail.',
+            'Read the plan and proposed checks. Reply “yes” to start this exact plan or explain what to change. An independent review follows the work.',
+          ),
+        ),
+        say(l('Oui, je valide le plan.', 'Yes.')),
+      ],
+      [
+        l('Livraison', 'Delivery'),
+        p(
+          l(
+            'Lis le diff, les contrôles réussis et la destination. Si tout convient, « oui » intègre le commit présenté sur la branche locale. Pour une publication sur la forge configurée, confirme avec « publie ».',
+            'Review the diff, passed checks and destination. If satisfied, “yes” integrates the displayed commit into the local branch. To publish to a configured Git host, confirm with “publish”.',
+          ),
+        ),
+        say(l('Oui', 'Yes')),
+        p(
+          l(
+            'Par défaut, `main` reste intacte. La fusion finale t’appartient. Pour demander une correction, explique-la à la place de l’accord.',
+            'By default, `main` stays untouched. You choose the final merge. To request a correction, explain it instead of approving.',
+          ),
+        ),
+      ],
+    ]),
+    note(
+      l(
+        'La décision doit suivre la présentation d’un seul ticket dans cette session, sous 15 minutes. Si le ticket change, demande à Relais de le présenter à nouveau.',
+        'Reply immediately after a single ticket is presented in this session, within 15 minutes. If the ticket changes, ask Relais to show it again.',
+      ),
+    ),
+    section(
+      l('Changements volumineux ou binaires', 'Large or binary changes'),
+      say(l('Ouvre la revue complète de la correction.', 'Open the full review of this fix.')),
+      p(
+        l(
+          'Sur le poste qui exécute le ticket, Relais ouvre une page privée en lecture seule. Elle affiche le diff complet, les contrôles et le commit. Vérifie les fichiers binaires et le rendu dans la copie indiquée. Si tout convient, confirme dans la conversation.',
+          'On the working device, Relais opens a private read-only sheet with the full diff, checks and commit. Inspect binaries and visual changes in the listed checkout. If satisfied, confirm in the conversation.',
+        ),
+      ),
+      say(l('J’ai relu et je valide.', 'I reviewed and approve.')),
+      p(
+        l(
+          'Si une revue humaine a été demandée, ce message confirme la revue. L’accord de livraison vient séparément.',
+          'When a manual review is required, this records the review. Delivery approval is separate.',
+        ),
+      ),
+    ),
+    details(
+      l('Laisser passer les petits changements vérifiés', 'Allow verified low-risk changes through'),
+      p(
+        l(
+          'Option par projet. Depuis le dépôt, configure une non-régression et des chemins sensibles adaptés. L’intégration automatique reste limitée à la branche locale et aux travaux éligibles.',
+          'Optional per repository. Set a regression check and the right sensitive paths for this project. Automatic integration is limited to eligible jobs and the local branch.',
+        ),
+      ),
+      sh("claude-relais init --regression 'node --test' --sensitive 'infra,src/auth' --auto-land"),
+      sh(
+        'claude-relais init --review-all',
+        l('Revenir à la validation humaine', 'Restore manual approval'),
+      ),
+    ),
+  );
+
+  page(
+    'savings',
+    1,
+    'chart',
+    l('Mesurer les gains', 'Measure savings'),
+    l('Où sont les économies ?', 'Where do savings come from?'),
+    l(
+      'Pour une petite correction précise, Express transmet les fichiers utiles et demande un remplacement ciblé en un appel. Le lanceur vérifie le résultat.',
+      'For a small, well-defined fix, Express sends the necessary files and requests a targeted replacement in one call. Relais checks the result.',
+    ),
+    graph(k),
+    p(
+      l(
+        'Base 100 pour un implémenteur avec outils. Trois petits cas synthétiques, trois répétitions chacun. Les 36 exécutions du banc ont réussi les contrôles visibles et cachés.',
+        'The implementer with tools is indexed to 100. Three small synthetic tasks, each repeated three times. All 36 benchmark runs passed the visible and hidden checks.',
+      ),
+    ),
+    note(
+      l(
+        'Ces gains comparent les exécutants. La conversation avec l’orchestrateur et tes éventuelles reprises s’ajoutent. Le quota d’abonnement ne se déduit pas de ce graphique.',
+        'These figures compare execution paths. Your conversation with the orchestrator and any resumes add usage. This chart cannot predict your subscription quota.',
+      ),
+    ),
+    section(
+      l('Mesure ton propre usage', 'Measure your own usage'),
+      say(
+        l(
+          'Compare ma consommation des sept derniers jours par rôle. Combien de tickets express ont ensuite eu besoin des outils ?',
+          'Break down my usage by role over the past seven days. How many express tickets also needed tools?',
+        ),
+      ),
+      p(
+        l(
+          'Relais distingue les sessions terminées sur ce poste des tickets du magasin. Les deux mesures se recoupent, garde-les séparées.',
+          'Relais separates completed sessions on this device from ticket usage in the store. The measurements overlap. Keep them separate.',
+        ),
+      ),
+    ),
+    link(
+      k.prefix + l('proposal.fr.html#results', 'proposal.html?lang=en#results'),
+      l('Simuler une journée de travail', 'Simulate a working day'),
+    ),
+    docs(
+      'benchmarks/README.md',
+      l('Consulter le protocole et les résultats', 'Read the protocol and results'),
+    ),
+  );
+}

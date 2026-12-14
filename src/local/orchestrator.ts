@@ -1,0 +1,468 @@
+import { ensure, list, number, obj, pick, str } from '../core/foundation.js';
+import { stateLabels, type List, type Project, type Ticket, type CostRow } from '../core/types.js';
+import type { Client } from './client.js';
+import { recipe, bindings, topicRoot } from './config.js';
+import { actions, conversation } from './chat.js';
+import { keyFor } from './hooks.js';
+import { tool, strings, textField, type Tool, type Args } from './mcp.js';
+import { saveNote, topics } from './topics.js';
+import { type Scope } from './scope.js';
+import { conversationViews } from './views.js';
+import { memberTool } from './members.js';
+
+const summary = (t: Ticket) =>
+  [
+    t.id,
+    t.project,
+    stateLabels[t.state],
+    t.title,
+    t.point?.kind,
+    t.claim && t.claim.account + ' @ ' + t.claim.label,
+    !t.claim && t.assignee && '→ ' + t.assignee,
+    t.blocked && 'blocked',
+    t.priority && 'P' + t.priority,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+const flag = { type: 'boolean' };
+const integer = { type: 'integer' };
+const fields = {
+  title: textField,
+  criteria: textField,
+  scope: strings,
+  proof: {
+    type: 'string',
+    enum: ['command', 'tests', 'regression', 'visual'],
+    description:
+      'command runs existing checks. tests writes a new failing test first, include its path in scope.',
+  },
+  route: { type: 'string', enum: ['express', 'delegated'] },
+  depends: strings,
+  risk: { type: 'string', enum: ['low', 'high'] },
+  priority: { type: 'integer', minimum: 1, maximum: 3 },
+  assignee: textField,
+  external: textField,
+};
+const required = ['title', 'criteria', 'scope', 'proof'];
+const fieldsOf = (b: Args) =>
+  Object.fromEntries(Object.entries(b).filter(([k]) => Object.hasOwn(fields, k)));
+const sections = [
+  'projects',
+  'topics',
+  'dashboard',
+  'guide',
+  'usage',
+  'stats',
+  'triage',
+  'verify',
+  'members',
+] as const;
+
+export function orchestrator(
+  c: Client,
+  projects: Project[],
+  topic: string,
+  folder: string,
+  delegate: boolean,
+  session: string,
+  launch: Parameters<typeof conversation>[5],
+  scope?: Scope,
+  views = conversationViews(c),
+): Tool[] {
+  const chat = conversation(c, projects, topic, folder, session, launch);
+  function has(id: string, write = false) {
+    const p = projects.find((x) => x.id === id);
+    ensure(p, 403, "Project outside this lead's scope");
+    ensure(!write || p.role !== 'reader', 403, 'Read-only project.');
+    return p;
+  }
+  const projectId = (arg: unknown, write = false) => {
+    if (!arg)
+      ensure(projects.length === 1, 409, 'Choose the project that owns this work. Ask if ambiguous.');
+    return has(arg ? str(arg) : projects[0]!.id, write).id;
+  };
+  const ids = (b: Args) => (b.project ? [projectId(b.project)] : projects.map((p) => p.id));
+  const checkDependencies = async (b: Args) => {
+    if (b.depends) for (const id of list(b.depends, 16)) await chat.get(id);
+  };
+  const status = async (b: Args) => {
+    const selected = ids(b);
+    const lines: string[] = [];
+    const tickets: Ticket[] = [];
+    const offset = number(b.offset ?? 0, 0, 1e7);
+    let skipped = offset,
+      total = 0;
+    const mine = b.mine ? (await c.me()).actor.account : undefined;
+    for (let i = 0; i < selected.length; i += 60) {
+      const batch = selected.slice(i, i + 60);
+      const page = await c.list({
+        q: b.q,
+        project: batch.length === 1 ? batch[0] : batch,
+        inbox: b.inbox ? 1 : 0,
+        ready: b.ready ? 1 : 0,
+        mine,
+        findings: b.findings ? 1 : 0,
+        offset: skipped,
+        limit: 20,
+        state: b.state === 'all' ? '' : (b.state ?? 'active'),
+        order: b.ready ? 'priority' : undefined,
+      });
+      total += page.total;
+      tickets.push(...page.tickets.filter((t) => batch.includes(t.project)));
+      skipped = Math.max(0, skipped - page.total);
+      if (tickets.length >= 20 && i + 60 < selected.length) {
+        total++;
+        break;
+      }
+    }
+    for (const t of tickets.slice(0, 20)) {
+      const row = summary(t);
+      if (lines.join('\n').length + row.length > 5400) break;
+      lines.push(row);
+    }
+    if (delegate) {
+      // Status is read-only and remains available before the first prompt hook.
+      let turn;
+      try {
+        turn = chat.latest();
+      } catch {}
+      if (turn) chat.focus(total === 1 && tickets.length === 1 ? tickets[0] : undefined, turn);
+    }
+    if (offset + lines.length < total) lines.push('More · offset ' + (offset + lines.length));
+    return lines.join('\n') || 'No matching tickets';
+  };
+  async function workspace(b: Args) {
+    const section = pick(b.action, sections);
+    const selected = ids(b),
+      specific = b.project ? projectId(b.project) : scope?.project;
+    const days = number(b.days ?? 7, 1, 3650);
+    const offset = number(b.offset ?? 0, 0, 1e7);
+    ensure(Number.isInteger(days) && Number.isInteger(offset));
+    if (section === 'guide') return views.guide();
+    if (section === 'topics') {
+      if (!b.topic) return (topics() as { topic: string }[]).slice(offset, offset + 18);
+      const result = topics(str(b.topic, 100));
+      ensure(!Array.isArray(result));
+      return { topic: result.topic, note: result.note, noteAt: result.noteAt, latest: result.latest };
+    }
+    ensure(selected.length, 409, 'No linked projects in this folder.');
+    const current = await c.me();
+    const allowed = current.projects.filter((p) => selected.includes(p.id));
+    ensure(
+      allowed.length === selected.length,
+      403,
+      'Your project access changed. Reopen this conversation.',
+    );
+    switch (section) {
+      case 'projects': {
+        const paths = bindings();
+        return {
+          workspace: scope?.space,
+          project: scope?.project,
+          account: current.actor.account,
+          total: allowed.length,
+          projects: allowed.slice(offset, offset + 12).map((p) => {
+            const r = recipe(p.id);
+            return {
+              id: p.id,
+              name: p.name,
+              role: p.role,
+              path: paths[p.id],
+              summary: p.summary.slice(0, 100),
+              budget: r.budget,
+              checks: { check: !!r.check, regression: !!r.regression },
+              delivery: r.delivery,
+              automatic: r.autoLand,
+            };
+          }),
+        };
+      }
+      case 'dashboard':
+        return views.dashboard({ project: specific, space: scope?.space });
+      case 'members':
+        return c.admin('members', { project: projectId(b.project) });
+      case 'verify': {
+        const id = projectId(b.project, true);
+        ensure(delegate, 403, 'Execution disabled.');
+        return (await import('./gates.js')).verifyRecipe(id, recipe(id));
+      }
+      case 'usage': {
+        const { breakdown } = await import('./meter.js');
+        return breakdown(Date.now() - days * 86400000, undefined, {
+          ids: selected,
+          workspace: specific ? undefined : keyFor(scope?.root ?? topicRoot()),
+        });
+      }
+      case 'stats': {
+        const query = new URLSearchParams({ days: String(days) });
+        if (specific) query.set('project', specific);
+        else if (scope?.space) query.set('space', scope.space);
+        const rows = await c.request<CostRow[]>('/api/usage?' + query);
+        const { tokens } = await import('./usage.js');
+        const data = rows.filter((t) => selected.includes(t.project));
+        return {
+          days,
+          total: data.length,
+          rows: data.slice(offset, offset + 20).map((row) => ({
+            project: row.project,
+            route: row.route,
+            tickets: row.total,
+            tried: row.tried,
+            fallback: row.fallback,
+            single: row.single,
+            partial: row.partial,
+            tokens: tokens(row.usage),
+            usd: row.usage.usd,
+          })),
+        };
+      }
+      case 'triage': {
+        const { triage } = await import('../app/tickets.js');
+        const { Options } = await import('../app/options.js');
+        const opts = new Options([]);
+        return (await triage(c, opts, selected)).slice(offset, offset + 30);
+      }
+    }
+  }
+  const tools = [
+    tool(
+      'status',
+      'Find tickets by text, project, inbox, assignments or state (active by default, all includes history). Use offset for more results.',
+      {
+        project: textField,
+        q: textField,
+        inbox: flag,
+        ready: flag,
+        mine: flag,
+        findings: flag,
+        state: textField,
+        offset: integer,
+      },
+      [],
+      status,
+    ),
+    tool(
+      'ticket',
+      'Read one ticket. wait=true waits without restarting. openReview=true opens its full private local diff. Present a single decision, then wait for the user.',
+      { id: textField, wait: flag, openReview: flag },
+      ['id'],
+      async (b) => {
+        const id = str(b.id).toUpperCase();
+        if (delegate && b.wait === true) return chat.observe(id, chat.latest(), true);
+        const { ticket: t, events, followups } = await chat.get(id);
+        if (delegate) {
+          const turn = chat.latest();
+          if (
+            t.point &&
+            (['question', 'delivery', 'plan'].includes(t.point.kind) ||
+              (t.state === 'review' && t.point.kind === 'return'))
+          )
+            return chat.present(t, turn, b.openReview === true);
+          chat.focus(t, turn);
+        }
+        return {
+          id: t.id,
+          project: t.project,
+          title: t.title,
+          criteria: t.criteria,
+          scope: t.scope,
+          proof: t.proof,
+          risk: t.risk,
+          assignee: t.assignee,
+          priority: t.priority,
+          holder: t.claim?.label,
+          started: t.started,
+          state: t.state,
+          bundle: t.bundle,
+          step: t.step,
+          depends: t.depends,
+          blocked: t.blocked,
+          plan: t.plan,
+          findings: t.findings,
+          followups,
+          point: t.point,
+          summary: t.evidence?.summary,
+          sha: t.evidence?.sha,
+          checks: t.evidence?.gates,
+          delivery: t.delivery,
+          link: t.link,
+          usage: t.usage,
+          notes: events.filter((e) => e.action === 'note').slice(0, 3),
+        };
+      },
+    ),
+    tool(
+      'workspace',
+      'Inspect linked projects or notes, open dashboard or guide, check baseline, find duplicates (triage), local usage or ticket stats.',
+      {
+        action: { type: 'string', enum: sections },
+        project: textField,
+        topic: textField,
+        days: integer,
+        offset: integer,
+      },
+      ['action'],
+      workspace,
+    ),
+    tool(
+      'note',
+      'Save a short local handoff for this topic or a named subject.',
+      { text: textField, topic: textField },
+      ['text'],
+      async (b) => {
+        if (b.topic) topics(str(b.topic, 100), str(b.text, 3800));
+        else saveNote(folder, topic, b.text);
+        return 'Note saved';
+      },
+    ),
+  ];
+  if (!projects.some((p) => p.role !== 'reader')) return tools;
+  if (delegate && (c.profile.url || projects.some((p) => p.role === 'manager')))
+    tools.push(memberTool(c, projects, chat, views));
+
+  const runFields = delegate ? { start: flag, background: flag } : {};
+  tools.push(
+    tool(
+      'draft',
+      delegate
+        ? 'Create a ticket. For a concrete implementation request set start=true. Wait by default, background=true returns immediately. Omit start for a draft.'
+        : 'Save a draft without starting it.',
+      { ...fields, project: textField, ...runFields },
+      required,
+      async (b) => {
+        const project = projectId(b.project, true);
+        const last = chat.latest();
+        if (b.start === true) {
+          ensure(delegate && last.canStart, 403, 'This message does not authorise a run.');
+          chat.check(last);
+        }
+        await checkDependencies(b);
+        const t = await c.create({
+          ...fieldsOf(b),
+          project,
+          origin: 'prompt-' + last.hash,
+          topic,
+          proof: last.keepTests && b.proof === 'tests' ? 'command' : b.proof,
+          keepTests: last.keepTests,
+        });
+        chat.remember(t, last);
+        if (b.start === true) return chat.dispatch({ id: t.id, background: b.background });
+        return summary(t) + ' · Saved. Wait for the user to request a start in chat.';
+      },
+    ),
+    tool(
+      'edit',
+      'Refine an open or paused ticket including priority, assignment and dependencies.',
+      { id: textField, ...fields },
+      ['id'],
+      async (b) => {
+        const { ticket } = await chat.get(b.id);
+        has(ticket.project, true);
+        await checkDependencies(b);
+        const last = chat.latest();
+        const changes = fieldsOf(b);
+        if (last.keepTests || ticket.keepTests) {
+          changes.keepTests = true;
+          if ((changes.proof ?? ticket.proof) === 'tests') changes.proof = 'command';
+        }
+        const next = await c.change(ticket, 'edit', changes);
+        chat.focus(next, last);
+        return summary(next);
+      },
+    ),
+    tool(
+      'bundle',
+      'Create 2–12 ordered steps in one project for a single delivery, under one combined budget.',
+      {
+        project: textField,
+        design: textField,
+        depends: strings,
+        tasks: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              title: textField,
+              criteria: textField,
+              scope: strings,
+              proof: fields.proof,
+              risk: fields.risk,
+            },
+            required,
+            additionalProperties: false,
+          },
+        },
+        ...runFields,
+      },
+      ['tasks', 'design'],
+      async (b) => {
+        const project = projectId(b.project, true);
+        const turn = chat.latest();
+        if (b.start === true) {
+          ensure(delegate && turn.canStart, 403, 'This message does not authorise a run.');
+          chat.check(turn);
+        }
+        ensure(
+          Array.isArray(b.tasks) && recipe(project).regression,
+          409,
+          'A bundle requires ordered tasks and a configured regression check.',
+        );
+        await checkDependencies(b);
+        const tasks = b.tasks.map((value) => {
+          const { title, criteria, scope, proof, risk } = obj(value);
+          return {
+            title,
+            criteria,
+            scope,
+            risk,
+            proof: turn.keepTests && proof === 'tests' ? 'command' : proof,
+            keepTests: turn.keepTests,
+          };
+        });
+        const page = await c.request<List>('/api/bundles', {
+          project,
+          design: b.design,
+          depends: b.depends,
+          tasks,
+          topic,
+        });
+        const first = page.tickets[0]!;
+        chat.remember(first, turn);
+        if (b.start === true) return chat.dispatch({ id: first.id, background: b.background });
+        return { id: first.bundle, steps: page.tickets.map(summary) };
+      },
+    ),
+  );
+  if (delegate)
+    tools.push(
+      tool(
+        'dispatch',
+        'Run the selected draft or resume work. Resolve names with status. Use ids for an explicit group of 2–3 independent projects, then ask for confirmation.',
+        { id: textField, ids: strings, background: flag },
+        [],
+        (b) => (b.ids ? chat.group(b) : chat.dispatch(b)),
+      ),
+      tool(
+        'respond',
+        'Act on the one decision just presented. Only an explicit user approval needs id alone. Otherwise include the exact reply in text.',
+        { id: textField, text: textField },
+        ['id'],
+        chat.respond,
+      ),
+      tool(
+        'manage',
+        'Manage work here. Show any confirmation and wait for respond. recheck refreshes an advanced base and re-runs checks before fresh approval. text is a reason, question, comment or follow-up criteria. follow also takes a finding index and scope. sync checks the forge. revise requests changes.',
+        {
+          action: { type: 'string', enum: actions },
+          id: textField,
+          text: textField,
+          scope: strings,
+          index: integer,
+          proof: fields.proof,
+        },
+        ['action', 'id'],
+        chat.manage,
+      ),
+    );
+  return tools;
+}

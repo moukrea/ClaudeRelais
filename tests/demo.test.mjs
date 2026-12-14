@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 
 for (const signal of ['SIGINT', 'SIGTERM'])
   test(
-    'Fermeture de la démo et nettoyage du dossier temporaire · ' + signal,
+    'Demo shuts down and cleans up the temporary directory · ' + signal,
     { timeout: 15000 },
     async (t) => {
       const tmp = mkdtempSync(join(tmpdir(), 'relais-test-ui-'));
@@ -16,7 +16,7 @@ for (const signal of ['SIGINT', 'SIGTERM'])
       const english = signal === 'SIGTERM';
       const proc = spawn(
         process.execPath,
-        [resolve('bin/claude-relais.mjs'), 'demo', ...(english ? ['--lang', 'en'] : [])],
+        [resolve('bin/claude-relais.mjs'), 'demo', '--lang', english ? 'en' : 'fr'],
         {
           cwd: tmp,
           env: { ...process.env, TMPDIR: tmp, RELAIS_HOME: state },

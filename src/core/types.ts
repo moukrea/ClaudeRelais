@@ -87,6 +87,7 @@ export type TicketBody = {
   scope: string[];
   route: 'express' | 'delegated';
   proof: Proof;
+  keepTests?: true;
   risk: 'low' | 'high';
   depends: string[];
   assignee: string;
@@ -167,6 +168,38 @@ export function inScope(file: string, scope: string[]) {
   });
 }
 export const stateLabels: Record<State, string> = {
+  open: 'Open',
+  working: 'In progress',
+  paused: 'Paused',
+  waiting: 'Needs a reply',
+  review: 'In review',
+  approval: 'Needs approval',
+  landing: 'Landing',
+  delivered: 'Delivered',
+  retired: 'Retired',
+};
+export const roleLabels: Record<Role, string> = {
+  reader: 'Reader',
+  member: 'Member',
+  manager: 'Manager',
+};
+export const proofLabels: Record<Proof, string> = {
+  command: 'Command',
+  tests: 'Red then green',
+  regression: 'Regression test',
+  visual: 'Visual check',
+};
+export const reasonLabels: Record<Reason, string> = {
+  plan: 'Plan',
+  question: 'Question',
+  machine: 'Incident',
+  return: 'Feedback',
+  delivery: 'Delivery',
+  pause: 'Paused',
+  forge: 'Merge',
+};
+
+export const stateLabelsFr: Record<State, string> = {
   open: 'Ouvert',
   working: 'En cours',
   paused: 'En pause',
@@ -177,18 +210,18 @@ export const stateLabels: Record<State, string> = {
   delivered: 'Livré',
   retired: 'Retiré',
 };
-export const roleLabels: Record<Role, string> = {
+export const roleLabelsFr: Record<Role, string> = {
   reader: 'Lecture',
   member: 'Membre',
   manager: 'Responsable',
 };
-export const proofLabels: Record<Proof, string> = {
+export const proofLabelsFr: Record<Proof, string> = {
   command: 'Commande',
   tests: 'Test rouge puis vert',
   regression: 'Non-régression',
   visual: 'Constat visuel',
 };
-export const reasonLabels: Record<Reason, string> = {
+export const reasonLabelsFr: Record<Reason, string> = {
   plan: 'Plan',
   question: 'Question',
   machine: 'Incident',
@@ -197,3 +230,121 @@ export const reasonLabels: Record<Reason, string> = {
   pause: 'Pause',
   forge: 'Fusion',
 };
+
+/** Localise system decisions only. Free-form choices and notes belong to the author. */
+export function decisionText(p: Point, lang: 'fr' | 'en'): Point {
+  if (p.kind === 'question') return p;
+  const fr = lang === 'fr';
+  const choices: Record<Exclude<Reason, 'question'>, [string[], string[]]> = {
+    delivery: [
+      ['Approve', 'Correct'],
+      ['Approuver', 'Corriger'],
+    ],
+    plan: [
+      ['Confirm', 'Correct'],
+      ['Valider', 'Corriger'],
+    ],
+    machine: [
+      ['Resume', 'Retire'],
+      ['Reprendre', 'Retirer'],
+    ],
+    pause: [
+      ['Resume', 'Retire'],
+      ['Reprendre', 'Retirer'],
+    ],
+    return: [
+      ['Resume', 'Retire'],
+      ['Reprendre', 'Retirer'],
+    ],
+    forge: [['Check'], ['Vérifier']],
+  };
+  if (p.kind === 'return' && ['Manual review', 'Relecture humaine'].includes(p.choices[0] ?? ''))
+    choices.return = [
+      ['Manual review', 'Stop'],
+      ['Relecture humaine', 'Arrêter'],
+    ];
+  let text = p.text;
+  const sha = text.match(
+    /^(?:Approve commit |Valider le commit )([0-9a-f]{12}) (?:after reading the diff and the evidence|après lecture du diff et des preuves)\.$/,
+  )?.[1];
+  if (sha && p.kind === 'delivery')
+    text = fr
+      ? 'Valider le commit ' + sha + ' après lecture du diff et des preuves.'
+      : 'Approve commit ' + sha + ' after reading the diff and the evidence.';
+  if (p.kind === 'forge')
+    text = fr ? 'Vérifier la fusion sur la forge' : 'Check the merge on the Git host';
+  return { ...p, text, choices: choices[p.kind][fr ? 1 : 0] };
+}
+
+const events: Record<string, [string, string]> = {
+  migrate: ['Historique importé', 'History imported'],
+  create: ['Création', 'Created'],
+  launch: ['Lancement', 'Launched'],
+  claim: ['Prise', 'Claimed'],
+  edit: ['Modification', 'Edited'],
+  resume: ['Reprise', 'Resumed'],
+  retire: ['Retrait', 'Retired'],
+  stop: ['Arrêt', 'Stopped'],
+  plan: ['Plan', 'Plan'],
+  ask: ['Question', 'Question'],
+  answer: ['Réponse', 'Answer'],
+  review: ['Relecture', 'Review'],
+  submit: ['Preuve', 'Evidence'],
+  approve: ['Accord', 'Approved'],
+  correct: ['Correction', 'Correction'],
+  incident: ['Incident', 'Incident'],
+  refresh: ['Nouvelle vérification', 'Recheck'],
+  session: ['Session', 'Session'],
+  'pending-review': ['Relecture humaine', 'Manual review'],
+  revision: ['Modification demandée', 'Revision requested'],
+  usage: ['Consommation', 'Usage'],
+  published: ['Publication', 'Published'],
+  merged: ['Fusion', 'Merged'],
+  land: ['Livraison', 'Delivered'],
+  release: ['Prise rendue', 'Released'],
+  reopen: ['Réouverture', 'Reopened'],
+  note: ['Note', 'Note'],
+};
+
+// Localise known service-generated event descriptions. Keep application data,
+// notes, questions and other free-form responses exactly as written.
+export function eventText(action: string, raw: string, lang: 'en' | 'fr') {
+  const fr = lang === 'fr';
+  const name = Object.hasOwn(events, action) ? events[action]![fr ? 0 : 1] : action;
+  let detail = raw;
+  if (action === 'migrate') detail = fr ? 'Copie du magasin local' : 'Copied from local storage';
+  if (fr)
+    switch (action) {
+      case 'edit':
+        detail = 'Description mise à jour';
+        break;
+      case 'launch':
+        detail = 'Lancement demandé';
+        break;
+      case 'claim':
+        detail = raw.replace(/^Claimed on /, 'Pris sur ');
+        break;
+      case 'resume':
+        detail = raw.replace(/^Resumed on /, 'Repris sur ');
+        break;
+      case 'approve':
+        detail = raw.replace(/^Approval of /, 'Validation de ');
+        break;
+      case 'release':
+        detail = 'Prise libérée. Sauvegarder et transférer les changements locaux séparément.';
+        break;
+      case 'reopen':
+        detail = 'Retour dans la liste des tickets ouverts';
+        break;
+      case 'session':
+        detail = 'Nouvelle session de travail';
+        break;
+      case 'refresh':
+        detail = 'Mise à jour de la branche et des contrôles avant validation.';
+        break;
+      case 'review':
+        detail = raw.replace(/^Manual review · /, 'Relecture humaine · ');
+        break;
+    }
+  return { name, detail };
+}

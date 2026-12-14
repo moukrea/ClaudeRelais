@@ -1,3 +1,4 @@
+import { ui } from './i18n.js';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, realpathSync, statSync } from 'node:fs';
@@ -51,7 +52,7 @@ export function git(cwd: string, args: string[], allow = false, max = 8 * 1024 *
   if (r.error) throw r.error;
   if (r.status !== 0 && !allow)
     throw new Error(
-      'Git ' + args[0] + ' · ' + (r.stderr || r.stdout || 'opération refusée').trim().slice(-800),
+      'Git ' + args[0] + ' · ' + (r.stderr || r.stdout || ui('operation denied')).trim().slice(-800),
     );
   return r.status === 0 ? r.stdout.replace(/\n$/, '') : '';
 }
@@ -70,7 +71,7 @@ export const dirty = (cwd: string) =>
   git(cwd, ['status', '--porcelain=v1', '--untracked-files=all', '--ignore-submodules=none']) !== '';
 export const at = (path: string, rev = 'HEAD') => {
   const s = ref(path, rev);
-  ensure(s, 409, 'Commit introuvable. Vérifier la branche ' + rev);
+  ensure(s, 409, ui('Commit not found. Check the branch ') + rev);
   return s;
 };
 export const secretFile = (f: string) =>
@@ -84,7 +85,7 @@ export const changes = (cwd: string, base: string) =>
 export function sensitive(r: Recipe, files: string[]) {
   return files.some((f) => highRiskPath(f) || inScope(f, r.sensitive));
 }
-export function isTest(path: string, r: Recipe) {
+export function isTest(path: string, r: Pick<Recipe, 'tests'>) {
   return (
     inScope(path, r.tests) ||
     /(^|\/)(__tests__|tests?|spec)\/|[._-](test|spec)\.[^/]+$|(^|\/)test_[^/]+\.py$/.test(path)
@@ -138,7 +139,7 @@ export function checkedWork(t: Ticket) {
   ensure(
     w && w.project === t.project && w.repo === projectPath(t.project),
     409,
-    'Travail local introuvable sur ce poste.',
+    ui('Local work not found on this machine.'),
   );
   verifyLocation(w);
   return w;
@@ -148,34 +149,40 @@ function verifyLocation(w: Work) {
   ensure(
     w.path === path && realpathSync(w.path) === path && repo(path) === path,
     409,
-    'Worktree inattendu',
+    ui('Unexpected worktree'),
   );
   const common = (p: string) =>
     realpathSync(git(p, ['rev-parse', '--path-format=absolute', '--git-common-dir']));
   ensure(
     common(w.path) === common(w.repo) && git(path, ['branch', '--show-current']) === w.branch,
     409,
-    'Branche de travail modifiée',
+    ui('Work branch changed'),
   );
 }
 export const integration = (id: string) => 'relais/' + slug(id) + '/integration';
-const branchOf = (project: string, bundle: string) =>
-  'refs/heads/relais/' + slug(project) + '/chantier/' + ticketId(bundle);
+function branchOf(repo: string, project: string, bundle: string) {
+  // In-flight bundles from the French preview may already have a staging branch.
+  const prefix = 'refs/heads/relais/' + slug(project) + '/';
+  const suffix = ticketId(bundle);
+  const previous = prefix + 'chantier/' + suffix;
+  const current = prefix + 'bundle/' + suffix;
+  return ref(repo, current) || !ref(repo, previous) ? current : previous;
+}
 export function currentBase(project: string, r: Recipe, t?: Ticket) {
   const directory = projectPath(project);
-  ensure(repo(directory) === directory, 409, 'Il faut un dépôt Git pour confier un ticket');
+  ensure(repo(directory) === directory, 409, ui('Ticket delegation requires a Git repository'));
   const branch = r.base || git(directory, ['branch', '--show-current']);
   ensure(
     branch &&
       git(directory, ['check-ref-format', '--branch', branch], true) === branch &&
       !branch.startsWith('relais/'),
     409,
-    'Définir une branche de base normale dans la recette',
+    ui('Set a regular base branch in project settings'),
   );
   const baseRef = 'refs/heads/' + branch,
     main = at(directory, baseRef);
   const normal = r.delivery === 'integration' ? 'refs/heads/' + integration(project) : baseRef;
-  const stage = t?.bundle ? branchOf(project, t.bundle) : undefined;
+  const stage = t?.bundle ? branchOf(directory, project, t.bundle) : undefined;
   const target = t && intermediate(t) ? stage! : normal;
   const targetSha = ref(directory, target);
   const stageHead = stage && ref(directory, stage);
@@ -188,7 +195,7 @@ function scopeSignature(t: Ticket, r: Recipe, directory: string) {
     r.delivery === 'integration'
       ? null
       : git(directory, ['remote', 'get-url', '--push', 'origin'], true);
-  ensure(destination !== '', 409, 'Dépôt distant origin absent');
+  ensure(destination !== '', 409, ui('Missing origin remote'));
   return createHash('sha256')
     .update(
       JSON.stringify([
@@ -198,6 +205,7 @@ function scopeSignature(t: Ticket, r: Recipe, directory: string) {
         t.criteria,
         t.proof,
         t.scope,
+        ...(t.keepTests ? ['read-only-tests'] : []),
         r.check,
         r.regression,
         r.sensitive,
@@ -217,15 +225,14 @@ export function assertRecipe(w: Work, t: Ticket, r: Recipe) {
   ensure(
     w.spec === scopeSignature(t, r, w.repo),
     409,
-    'Recette, destination ou critères modifiés. Reprendre et vérifier le ticket.',
+    ui('Project commands, destination or criteria changed. Resume and verify the ticket.'),
   );
   const live = currentBase(t.project, r, t);
-  ensure(live.target === w.target && live.baseRef === w.baseRef, 409, 'Cible de livraison modifiée');
+  ensure(live.target === w.target && live.baseRef === w.baseRef, 409, ui('Delivery target changed'));
 }
 export function prepareTree(t: Ticket, r: Recipe) {
   const s = currentBase(t.project, r, t);
-  if (t.bundle)
-    ensure(t.step === 1 ? !s.stageHead : s.stageHead, 409, 'Branche de chantier incohérente');
+  if (t.bundle) ensure(t.step === 1 ? !s.stageHead : s.stageHead, 409, ui('Inconsistent bundle branch'));
   let w = readWork(t.id);
   const spec = scopeSignature(t, r, s.repo);
   if (w) {
@@ -237,7 +244,7 @@ export function prepareTree(t: Ticket, r: Recipe) {
         w.bundle === t.bundle &&
         w.stageHead === s.stageHead,
       409,
-      'La recette de livraison ou le projet a changé.',
+      ui('Delivery settings or project changed.'),
     );
     if (w.spec !== spec) {
       delete w.red;
@@ -254,7 +261,7 @@ export function prepareTree(t: Ticket, r: Recipe) {
     ensure(
       !existsSync(path) && !ref(s.repo, 'refs/heads/' + branch),
       409,
-      'Branche ou worktree orphelin. Examiner avant de reprendre.',
+      ui('Orphan branch or worktree. Inspect before resuming.'),
     );
     dir(dirname(path));
     const base = s.start;
@@ -280,7 +287,7 @@ export function prepareTree(t: Ticket, r: Recipe) {
     !ancestor(w.path, s.main, at(w.path)) ||
     (s.targetSha && !ancestor(w.path, s.targetSha, at(w.path)))
   ) {
-    ensure(!dirty(w.path), 409, 'Sauvegarder le travail avant mise à jour de la base');
+    ensure(!dirty(w.path), 409, ui('Save your work before updating the base'));
     for (const candidate of [s.targetSha, s.main]) {
       if (!candidate || ancestor(w.path, candidate, at(w.path))) continue;
       git(w.path, [
@@ -308,7 +315,7 @@ export function stage(cwd: string) {
     .split('\0')
     .filter(Boolean)
     .filter((f) => secretFile(f));
-  ensure(!unsafe.length, 409, 'Fichier potentiellement sensible. Le retirer manuellement du worktree.');
+  ensure(!unsafe.length, 409, ui('Potentially sensitive file. Remove it manually from the worktree.'));
   git(cwd, ['add', '-A', '--', '.']);
   const files = git(cwd, ['diff', '--no-renames', '--cached', '--name-only', '-z'])
     .split('\0')
@@ -316,13 +323,13 @@ export function stage(cwd: string) {
   ensure(
     files.every((f) => !secretFile(f) && !/[\x00-\x1f]/.test(f)),
     409,
-    'Nom sensible ou non imprimable dans le diff',
+    ui('Sensitive or non-printable file name in the diff'),
   );
   const modes = git(cwd, ['diff', '--cached', '--raw', '-z', '--no-renames']).split('\0');
   ensure(
     modes.every((s, k) => k % 2 || !/^:\d+ (120000|160000)/.test(s)),
     409,
-    'Lien symbolique ou sous-module à examiner manuellement',
+    ui('Review symlinks and submodules manually'),
   );
   return files;
 }
@@ -339,7 +346,7 @@ export function snapshot(w: Work, message: string) {
       w.id + ' · ' + message,
     ]);
   }
-  ensure(!dirty(w.path), 409, 'Modifications locales après sauvegarde');
+  ensure(!dirty(w.path), 409, ui('Local changes after saving'));
   return at(w.path);
 }
 export function assertClean(w: Work, sha: string) {
@@ -347,7 +354,7 @@ export function assertClean(w: Work, sha: string) {
   ensure(
     at(w.path) === sha && !dirty(w.path),
     409,
-    'Le contenu a changé depuis la preuve. Reprendre et vérifier.',
+    ui('Contents changed since verification. Resume and verify again.'),
   );
 }
 export function assertBase(w: Work) {
@@ -356,21 +363,21 @@ export function assertBase(w: Work) {
   ensure(
     target === w.targetSha && ancestor(w.repo, live, at(w.path)),
     409,
-    'La base a avancé. Reprendre pour actualiser la branche et les preuves.',
+    ui('The base advanced. Resume to refresh the branch and checks.'),
   );
   if (w.bundle)
     ensure(
-      ref(w.repo, branchOf(w.project, w.bundle)) === (w.stageHead ?? ''),
+      ref(w.repo, branchOf(w.repo, w.project, w.bundle)) === (w.stageHead ?? ''),
       409,
-      'Branche de chantier modifiée',
+      ui('Bundle branch changed'),
     );
 }
 export function integrate(w: Work, sha: string) {
   ensure(
     w.target === 'refs/heads/' + integration(w.project) ||
-      (w.bundle && !w.combinedBase && w.target === branchOf(w.project, w.bundle)),
+      (w.bundle && !w.combinedBase && w.target === branchOf(w.repo, w.project, w.bundle)),
     409,
-    'Livraison locale interdite par la recette',
+    ui('Project settings forbid local delivery'),
   );
   assertClean(w, sha);
   if (ref(w.repo, w.target) === sha) return;
@@ -380,9 +387,9 @@ export function integrate(w: Work, sha: string) {
       .split('\n')
       .includes('branch ' + w.target),
     409,
-    'La branche d’intégration est extraite. La libérer avant livraison.',
+    ui('Integration branch checked out. Free it before delivery.'),
   );
-  if (w.targetSha) ensure(ancestor(w.path, w.targetSha, sha), 409, 'Historique divergent');
+  if (w.targetSha) ensure(ancestor(w.path, w.targetSha, sha), 409, ui('Divergent history'));
   git(w.repo, [
     'update-ref',
     '-m',

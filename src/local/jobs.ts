@@ -1,3 +1,4 @@
+import { ui } from './i18n.js';
 import { existsSync, readFileSync, rmSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
@@ -54,7 +55,7 @@ function withSlots<T>(fn: (db: DatabaseSync) => T) {
 export function interrupt(id: string) {
   const r = running(id);
   if (!r) return false;
-  ensure(r.stamp && stamp(r.pid) === r.stamp, 409, 'Arrêter le processus depuis son terminal');
+  ensure(r.stamp && stamp(r.pid) === r.stamp, 409, ui('Stop the process in its terminal'));
   process.kill(r.pid, 'SIGTERM');
   return true;
 }
@@ -64,14 +65,16 @@ export async function locked<T>(id: string, project: string, run: (signal: Abort
     ensure(
       !existsSync(path),
       409,
-      running(id) ? 'Ce ticket est déjà en cours ici.' : 'Exécution interrompue. Utiliser recover ' + id,
+      running(id)
+        ? ui('This ticket is already running here.')
+        : ui('Execution interrupted. Use recover ') + id,
     );
     let active = 0;
     for (const row of db.prepare('SELECT path FROM slots').all()) {
       if (activeMarker(String(row.path))) active++;
       else db.prepare('DELETE FROM slots WHERE path=?').run(row.path!);
     }
-    ensure(active < 3, 409, 'Trois traitements déjà en cours sur le poste');
+    ensure(active < 3, 409, ui('Three jobs are already running on this machine'));
     db.prepare('INSERT INTO slots(path) VALUES(?)').run(path);
     write(path, { pid: process.pid, stamp: stamp(process.pid), project });
   });
@@ -92,7 +95,7 @@ export async function locked<T>(id: string, project: string, run: (signal: Abort
 }
 export function unmark(id: string) {
   withSlots((db) => {
-    ensure(!running(id), 409, 'Le travail est encore actif');
+    ensure(!running(id), 409, ui('The job is still active'));
     const path = marker(id);
     db.prepare('DELETE FROM slots WHERE path=?').run(path);
     rmSync(path, { force: true });

@@ -1,3 +1,4 @@
+import { ui } from './i18n.js';
 import { execFileSync } from 'node:child_process';
 import { ensure } from '../core/foundation.js';
 import { type Ticket } from '../core/types.js';
@@ -19,7 +20,7 @@ const sha = (t: Ticket) => t.evidence!.sha;
 export function publish(w: Work, t: Ticket, r: Recipe) {
   const base = w.baseRef.slice('refs/heads/'.length);
   const github = r.delivery === 'github';
-  ensure(github || r.delivery === 'gitlab', 409, 'Forge non configurée');
+  ensure(github || r.delivery === 'gitlab', 409, ui('Git host not configured'));
   const cli = github ? 'gh' : 'glab';
   const draft = t.risk === 'high' ? ['--draft'] : [];
   command(w, cli, ['--version']);
@@ -31,7 +32,7 @@ export function publish(w: Work, t: Ticket, r: Recipe) {
     ensure(
       existing.sha === sha(t) && existing.base === base,
       409,
-      'La demande existante ne correspond pas au commit ou à la base prévue.',
+      ui('The existing request does not match the expected commit or base.'),
     );
     return existing.url;
   }
@@ -64,7 +65,7 @@ export function publish(w: Work, t: Ticket, r: Recipe) {
         '--yes',
       ]);
   const link = result.match(/https:\/\/\S+\/(?:pull|merge_requests)\/[0-9]+/)?.[0];
-  ensure(link, 409, 'URL de la demande de fusion introuvable. Vérifier la forge.');
+  ensure(link, 409, ui('Pull or merge request URL unavailable. Check your Git host.'));
   return link;
 }
 export function forgeInfo(w: Work, r: Recipe) {

@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { leadTools } from '../dist/local/lead.js';
 import { dispatchOrder, keyFor, promptFile } from '../dist/local/hooks.js';
 import { write } from '../dist/local/config.js';
-test('La mention ou la négation de la délégation ne lance pas un worker', () => {
+test('Mentions and negative requests do not trigger dispatch', () => {
   for (const msg of [
     'ne confie rien',
     'Express est utile',
@@ -20,7 +20,7 @@ test('La mention ou la négation de la délégation ne lance pas un worker', () 
   for (const msg of ['délègue : corrige', 'CONFIE: adapte', '  express :\n  traite'])
     assert.equal(dispatchOrder(msg), true);
 });
-test('L’ordre vaut pour un seul nouveau brouillon de la même session du sujet', async (t) => {
+test('An order covers only one new draft in the same topic session', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'relais-orders-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const topic = 'test',
@@ -46,6 +46,7 @@ test('L’ordre vaut pour un seul nouveau brouillon de la même session du sujet
   const store = new Map(),
     launched = [];
   const client = {
+    profile: { device: 'sample' },
     create: async (data) => {
       const id = 'R-' + String(store.size).padStart(10, '0');
       const ticket = { ...data, id, rev: 1, state: 'open' };
@@ -72,7 +73,7 @@ test('L’ordre vaut pour un seul nouveau brouillon de la même session du sujet
     return text.split(' ')[0];
   };
   assert.equal(tools(session, false).dispatch, undefined);
-  await assert.rejects(draft(), /Aucun message/);
+  await assert.rejects(draft(), /No message/);
   const m = message(session, 'express : modifier la liste');
   assert.equal(m.text, undefined);
   const id = await draft(),

@@ -1,3 +1,4 @@
+import { ui } from '../local/i18n.js';
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -34,7 +35,7 @@ export async function input(text: string) {
 }
 async function secret() {
   if (!process.stdin.isTTY) return stdin();
-  process.stderr.write('Code ou secret (saisie masquée) · ');
+  process.stderr.write(ui('Code or secret (hidden) · '));
   const wasRaw = process.stdin.isRaw;
   process.stdin.setRawMode(true);
   process.stdin.resume();
@@ -45,7 +46,7 @@ async function secret() {
         for (const c of chunk.toString()) {
           if (c === '\x03' || c === '\x04') {
             process.stdin.off('data', onData);
-            reject(new Error('Connexion annulée'));
+            reject(new Error(ui('Sign-in cancelled')));
             return;
           }
           if (c === '\n' || c === '\r') {
@@ -72,35 +73,38 @@ export async function configure(o: Options) {
     return machine();
   }
   console.error(
-    'Sur un poste dédié uniquement. Toutes les sessions Relais démarreront avec --dangerously-skip-permissions. Claude peut modifier des fichiers et utiliser les accès du poste sans demander confirmation. Les vérifications Git ne constituent pas une isolation.',
+    ui(
+      'Dedicated machines only. Every Relais session will use --dangerously-skip-permissions. Claude can modify files and use this device’s credentials without asking. Git checks do not isolate the session.',
+    ),
   );
   const accept =
     (o.has('dedicated') && o.has('accept')) ||
     (process.stdin.isTTY &&
-      (await input('Écrire POSTE DÉDIÉ pour accepter, Entrée pour conserver le mode standard · ')) ===
-        'POSTE DÉDIÉ');
-  ensure(accept, 400, 'Aucun changement. Pour le mode standard, lancer setup --standard.');
+      (await input(
+        ui('Type DEDICATED MACHINE to accept, or press Enter to keep standard permissions · '),
+      )) === ui('DEDICATED MACHINE'));
+  ensure(accept, 400, ui('No changes made. Run setup --standard to use standard permissions.'));
   write(join(home, 'machine.json'), { dedicated: true, label, acceptedAt: new Date().toISOString() });
   return machine();
 }
 export async function signIn(o: Options) {
-  const url = validateUrl(o.need(0, 'URL du Worker')),
+  const url = validateUrl(o.need(0, ui('Worker URL'))),
     name = slug(o.get('profile') ?? 'cloud');
-  ensure(name !== 'local', 400, 'Nom de profil réservé');
+  ensure(name !== 'local', 400, ui('Reserved profile name'));
   const folder = join(home, 'profiles', name);
   const path = join(folder, 'profile.json'),
     binding = join(folder, 'identity.json');
-  ensure(!existsSync(path), 409, 'Profil déjà présent. Utiliser profile use ou un autre nom.');
+  ensure(!existsSync(path), 409, ui('Profile already exists. Use profile use or choose a new name.'));
   const expected = read<Binding | undefined>(binding, undefined);
   ensure(
     !expected || expected.url === url,
     409,
-    'Ce profil est lié à une autre URL. Choisir un autre nom de profil.',
+    ui('This profile uses a different URL. Choose another profile name.'),
   );
   ensure(
     expected || !existsSync(folder) || !readdirSync(folder).length,
     409,
-    'Ce profil contient déjà des données locales sans identité vérifiable. Choisir un autre nom de profil.',
+    ui('This profile has local data with no verifiable identity. Choose another profile name.'),
   );
   const code = str(await secret(), 256);
   const p = await login(url, code, o.has('bootstrap') ? slug(o.get('account')) : undefined, expected);
@@ -121,11 +125,11 @@ export function profiles(o: Options) {
     active: profileName() === name,
     url:
       read<Partial<Profile>>(join(folder, name, 'profile.json'), {}).url ??
-      (name === 'local' ? 'SQLite' : 'Déconnecté'),
+      (name === 'local' ? 'SQLite' : ui('Signed out')),
   }));
 }
 export async function logout(c: Client) {
-  ensure(c.profile.url, 400, 'Le profil local reste disponible. Utiliser profile use pour changer.');
+  ensure(c.profile.url, 400, ui('The local profile stays available. Switch with profile use.'));
   try {
     await c.request('/api/auth/logout', {});
   } catch (e) {
@@ -133,15 +137,18 @@ export async function logout(c: Client) {
   }
   rmSync(configPath(), { force: true });
   selectProfile('local');
-  return 'Poste déconnecté et jeton révoqué.';
+  return ui('Device signed out and token revoked.');
 }
 export async function admin(c: Client, o: Options) {
   const cmd = o.need(
     0,
-    'account, invite, web-code, grant, revoke, devices, accounts, members, project, revoke-device, log',
+    'account, invite, web-code, grant, revoke, devices, accounts, members, project, revoke-device, remove-account, log',
   );
-  const has = (n: number) => o.need(n, 'compte ou projet');
+  const has = (n: number) => o.need(n, ui('account or project'));
   switch (cmd) {
+    case 'remove-account':
+      ensure(o.args.length === 2, 400, ui('Specify just one account to remove.'));
+      return c.admin(cmd, { account: has(1), apply: o.has('apply') });
     case 'web-code':
     case 'account':
     case 'invite':
@@ -170,6 +177,6 @@ export async function admin(c: Client, o: Options) {
     case 'devices':
       return c.admin(cmd);
     default:
-      throw new Error('Commande admin inconnue');
+      throw new Error(ui('Unknown admin command'));
   }
 }

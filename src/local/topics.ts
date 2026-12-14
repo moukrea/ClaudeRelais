@@ -1,7 +1,8 @@
+import { ui } from './i18n.js';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { str, ensure } from '../core/foundation.js';
-import { root, read, write } from './config.js';
+import { root, read, write, topicRoot } from './config.js';
 import { keyFor, topicDir } from './hooks.js';
 
 export type LeadState = {
@@ -15,23 +16,24 @@ type Note = { topic?: string; text: string; at: number };
 export const noteIn = (folder: string) => read<Note>(join(folder, 'note.json'), { text: '', at: 0 });
 export function saveNote(folder: string, topic: string, value: unknown) {
   const text = str(value, 3800);
-  ensure(text.split('\n').length <= 60, 400, 'Note trop longue. Conserver au plus 60 lignes.');
+  ensure(text.split('\n').length <= 60, 400, ui('Note too long. Keep at most 60 lines.'));
   write(join(folder, 'note.json'), { topic, text, at: Date.now() });
 }
 export function archived(folder: string, topic: string, session: string) {
-  ensure(/^[0-9a-f-]{36}$/.test(session), 400, 'Identifiant de session invalide');
+  ensure(/^[0-9a-f-]{36}$/.test(session), 400, ui('Invalid session ID'));
   const last = read<LeadState | undefined>(join(folder, session + '.json'), undefined);
   ensure(
     last?.topic === topic && last.session === session,
     404,
-    'Cette session n’appartient pas à ce sujet dans ce dossier.',
+    ui('This session does not belong to this topic in this folder.'),
   );
   return last;
 }
 export function topics(name?: string, value?: string) {
-  const base = join(root(), 'topics');
+  const base = join(root(), 'topics'),
+    cwd = topicRoot();
   if (name === undefined) {
-    ensure(value === undefined, 400, 'Indiquer le nom du sujet');
+    ensure(value === undefined, 400, ui('Enter the topic name'));
     if (!existsSync(base)) return [];
     const out = [];
     for (const entry of readdirSync(base, { withFileTypes: true })) {
@@ -40,7 +42,7 @@ export function topics(name?: string, value?: string) {
       const state = read<LeadState | undefined>(join(folder, 'lead.json'), undefined);
       const note = noteIn(folder);
       const topic = state?.topic ?? note.topic;
-      if (!topic || keyFor(process.cwd() + '\n' + topic) !== entry.name) continue;
+      if (!topic || keyFor(cwd + '\n' + topic) !== entry.name) continue;
       out.push({
         topic,
         session: state?.session ?? null,
@@ -52,11 +54,11 @@ export function topics(name?: string, value?: string) {
     return out.sort((a, b) => b.updated - a.updated);
   }
   const topic = str(name, 100),
-    folder = topicDir(topic);
+    folder = topicDir(topic, cwd);
   if (value !== undefined) saveNote(folder, topic, value);
   const note = noteIn(folder);
   const latest = read<LeadState | undefined>(join(folder, 'lead.json'), undefined);
-  ensure(note.text || latest, 404, 'Sujet introuvable dans ce dossier.');
+  ensure(note.text || latest, 404, ui('Topic not found in this folder.'));
   const sessions = readdirSync(folder)
     .filter((file) => /^[0-9a-f-]{36}\.json$/.test(file))
     .map((file) => archived(folder, topic, file.slice(0, -5)));

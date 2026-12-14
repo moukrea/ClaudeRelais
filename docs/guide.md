@@ -1,79 +1,102 @@
-# Utiliser Claude Relais
+# Using Claude Relais
 
-[Installation](../README.fr.md#installation) · [Premier ticket](../README.fr.md#premier-ticket) · [Droits et Cloudflare](cloudflare.md) · [Choix de conception](proposition.md) · [Lire les mesures](benchmarks/README.md)
+[Français](guide.fr.md) · [Illustrated guide](https://moukrea.github.io/ClaudeRelais/en/) · [Install](../README.md#install) · [Teams](cloudflare.md) · [Design](proposal.md) · [Benchmarks](benchmarks/README.md)
 
-## 1. Vérifier le poste sans consommer de quota
+## 1. Check your installation without using quota
 
-```bash
+```sh
 claude-relais doctor
 claude-relais --dry-run
 claude-relais lab
-claude-relais demo --open
+claude-relais demo --lang en --open
 ```
 
-`doctor` indique la version de Node, les binaires disponibles, l’isolation, le profil, les permissions et la recette du projet courant. La compatibilité du CLI ne préjuge pas du quota restant. `lab` exerce un vrai dépôt Git temporaire avec une correction écrite par le scénario, sans modèle. `demo` démarre un magasin jetable avec quatre projets et sept tickets fictifs. L’option `--open` utilise le navigateur par défaut. Sinon copier le code affiché à l’adresse indiquée. Ctrl+C ferme la démonstration.
+- **Doctor** lists the installed tools, isolation, permissions, profile and project settings. Compatibility says nothing about your remaining Claude allowance.
+- **Dry run** previews the conversation without starting Claude.
+- **Lab** fixes and verifies a bug in a temporary Git repository. The fixture supplies the edit.
+- **Demo** starts a private, disposable store with four projects and seven tickets. If the browser does not open, enter the printed code at the printed address. Stop the server with Ctrl+C.
 
-Pour voir de vraies données, utiliser `claude-relais dashboard --open`. En mode local le serveur écoute sur `127.0.0.1:8788`. Utiliser `--port 0` pour un port libre. Avec un profil Cloudflare, le navigateur ouvre le Worker du profil. Le tableau est en lecture seule. La touche `/` place le curseur dans la recherche. Échap ferme un ticket. Un lien de détail peut être partagé avec une personne déjà habilitée sur le même magasin.
+### Visit the dashboard
 
-### Visiter le tableau de bord
+1. Open **Projects** and select **Studio**. Each progress bar counts delivered or assembled tickets among those still on record, excluding retired tickets.
+2. Open **Courier**, then **Check the unsubscribe link**. Look at the pending decision, checks and commit. You can [respond to real tickets](#5-answer-review-and-deliver) in the conversation or terminal.
+3. In **Tickets**, press `/` and type `reminders`. Open **Filters** for route and risk. Top counts cover the workspace. State counts follow the list filters. Escape closes a ticket.
+4. In **Usage**, select **Prism** and compare the last 7 and 30 days. The period is based on the ticket creation date. Open a row to see which tickets contributed.
 
-La démo démarre toujours dans un magasin temporaire. Elle ne modifie ni les données ni le profil de travail. Utiliser `claude-relais demo --lang en --open` pour charger les exemples en anglais. La langue des menus suit le navigateur au premier lancement. La roue dentée donne accès à la langue, au thème système, clair ou sombre, aux huit couleurs d’accent et à la déconnexion.
+![Three demo projects in Studio](screenshots/projects.png)
 
-1. Dans **Projets**, choisir l’espace **Atelier**. Il contient trois projets. La barre de chaque carte indique la part des tickets livrés ou assemblés parmi les tickets non retirés.
-2. Ouvrir **1 à traiter** sur **Courrier**, puis **Vérifier le lien de désinscription**. Examiner la demande de livraison, le commit et les contrôles. Avec un vrai ticket, la réponse et la validation se font [dans le terminal](#5-répondre-valider-et-livrer).
-3. Revenir aux **Tickets** et taper `/` puis `rappels`. Pour restreindre le résultat à un parcours ou un niveau de risque, ouvrir **Filtres**. Les compteurs du haut portent sur l’espace. Les compteurs d’état suivent les filtres de la liste.
-4. Dans **Consommation**, sélectionner **Prisme** et comparer les 7 et 30 derniers jours. La période porte sur la création des tickets. Choisir la ligne du parcours pour retrouver les tickets qui contribuent au total.
+[Usage view](screenshots/usage.png) · [Mobile list](screenshots/mobile.png)
 
-![Les trois projets de l’espace Atelier dans la démo](screenshots/projects.png)
+The demo leaves your real profile alone. To see your own store, run `claude-relais dashboard --open`. Locally it listens on `127.0.0.1:8788`. Use `--port 0` for a free port. A shared profile opens its Worker. Refresh after terminal changes. Access is also checked when you return to the tab. Share the ticket link with someone who already has access to that store. Never share a sign-in URL.
 
-[Voir la consommation](screenshots/usage.png) · [Voir la liste sur téléphone](screenshots/mobile.png)
+An empty dashboard can mean the profile is new, the wrong filter is selected or you lack access. Check `whoami`, `projects` and `where`. [Link a project](#3-link-a-project-and-define-its-checks) or [ask for a role](cloudflare.md#3-invite-and-revoke).
 
-Pour retrouver un changement effectué dans le terminal, cliquer sur **Actualiser**. Le tableau recharge aussi les droits au retour dans l’onglet. Si le premier tableau réel est vide, vérifier le profil avec `claude-relais whoami` et les projets avec `claude-relais projects`. L’administrateur peut [déclarer un projet](#3-déclarer-le-projet-et-sa-preuve). Pour rejoindre un projet partagé, obtenir [un accès au bon compte](cloudflare.md#3-inviter-et-révoquer).
+The CLI uses `LC_ALL`, then `LC_MESSAGES`, then `LANG`. French locales select French, all other or missing locales use English. Override with `--lang fr`, `--lang en` or `RELAIS_LANG`. Use `--lang system` to follow the system again. The web interfaces follow the browser language and system colour scheme, with English and dark as fallbacks. Settings also has eight accent colours and sign-out. Ticket text stays in the language its author used.
 
-## 2. Travailler en direct
+## 2. Daily use
 
-```bash
-cd /chemin/du/projet
-claude-relais --name recherche
-claude-relais -c --name recherche
-claude-relais --direct --name diagnostic
-claude-relais --full --chrome --name parcours
+From the workspace
+
+```sh
+cd ~/Code/Studio
+claude-relais
 ```
 
-| Mode         | Usage                                                                                                                                                                                                        |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Normal       | Conversation avec les outils Relais, le plugin du projet et le MCP explicitement configuré dans la recette. Les plugins utilisateur désactivables sont limités à la liste à conserver.                       |
-| `--direct`   | Conversation légère avec les réglages de contexte et les hooks de sujet. Les outils MCP et le plugin de Relais ne sont pas chargés. Pour un diagnostic, une discussion ou une suite de corrections pilotées. |
-| `--full`     | Conserver les intégrations Claude habituelles. Utile pour le navigateur, les connecteurs et les extensions spécifiques.                                                                                      |
-| `--delegate` | Rendre disponible le lancement d’un brouillon issu de la dernière demande explicite. Sans ce drapeau, le lead peut préparer un ticket et te proposer `go ID`.                                                |
-| `--journal`  | Garder aussi le texte des messages utilisateur dans le profil local. Le mode normal ne conserve dans ce journal que les empreintes et métadonnées. Claude Code gère indépendamment ses propres transcripts.  |
+> Which projects need a decision from me? Don't start anything.
 
-Choisir un nom par sujet. `-c` reprend le dernier sujet du dossier ou celui donné par `--name`. La conversation peut être reprise si le contexte est inférieur à 100 000 tokens ou si la dernière requête laisse présumer un cache chaud. Une reprise volumineuse à froid demande un choix. `--fresh` repart de la note disponible et `--resume-explicit` assume la reprise complète. Le cache réel reste géré par le fournisseur. En cas de fermeture brutale, vérifier que le transcript existe. Les sessions longues bénéficient d’une note de sujet à jour.
+From a project or a subdirectory
 
-Avec `--delegate`, commencer le message par `confie :`, `délègue :` ou `express :`, suivi de la demande. Exemple, `express : gère le pluriel dans src/label.js et teste zéro, un et deux articles`. L’outil de lancement accepte un seul brouillon neuf et inchangé, rédigé par cette session à partir de ce message, pendant quinze minutes au maximum. Un autre message annule cet ordre. Après modification d’un brouillon ou expiration de ce délai, lancer explicitement `go ID`. La dépense maximale de chaque travail en arrière-plan vient de la recette du projet.
+```sh
+cd ~/Code/Studio/shop/src
+claude-relais
+```
 
-**En conversation, le travail direct peut modifier le checkout courant.** Seuls les tickets exécutés par le lanceur disposent du worktree séparé et des contrôles de livraison. `--dangerously-skip-permissions` s’applique aussi aux conversations directes et complètes sur un poste dédié. `claude-relais setup --standard` désactive ce mode pour les futures sessions Relais de ce poste. Les commandes de preuve ont un réglage d’isolation distinct.
+> Fix src/price.js so a zero price stays zero and a missing price returns null. Run the existing tests without changing them.
 
-### Retrouver un sujet long
+The orchestrator can answer, save a draft or create and run a ticket. It interprets your request. The launcher also rejects common instructions to avoid starting work. Use `--no-delegate` to disable dispatch through conversation tools. No prefix or `--delegate` flag is required.
 
-```bash
+A message can start one job or confirm a group within 15 minutes. Its draft must be new, unchanged and created from that message in the same session. Say “Start it” after seeing a draft, or refer to its subject. For example, “Find the price fix and resume it.” Relais looks up the number. For independent projects, it can propose two or three parallel jobs with their combined budget for confirmation. The project budget covers its ticket work. The conversation costs extra.
+
+Ask Relais directly about work, usage or the dashboard. For example, “Save a handoff note for the cart” followed in a new conversation by “Pick up the cart from the note and tickets.” To ask a previous implementer a question, Relais proposes a separate consultation with its own budget.
+
+### Optional terminal controls
+
+| I want to…                                                   | Command                         |
+| ------------------------------------------------------------ | ------------------------------- |
+| Check the location, profile and roles for free               | `claude-relais where`           |
+| Start in this workspace or project                           | `claude-relais`                 |
+| Resume the most recent topic here                            | `claude-relais -c`              |
+| Name a conversation                                          | `claude-relais --name search`   |
+| Discuss and draft without launching through the ticket tools | `claude-relais --no-delegate`   |
+| Omit the Relais ticket tools and plugin                      | `claude-relais --direct`        |
+| Keep my usual integrations                                   | `claude-relais --full --chrome` |
+| Save prompt text in the local journal                        | `claude-relais --journal`       |
+| Open the illustrated guide                                   | `claude-relais guide --open`    |
+
+The default mode loads the Relais plugin, ticket tools and explicitly configured MCP servers. It limits user plugins that can be disabled to the configured keep list. The local journal normally records prompt hashes and metadata. Claude Code manages its own transcripts independently.
+
+**Direct tools can change the current checkout**, including with `--no-delegate`. Only runner-managed tickets get separate worktrees and delivery checks. On a dedicated device that opted in, every Relais session uses `--dangerously-skip-permissions`. Run `claude-relais setup --standard` to restore standard permissions for future sessions on this device. Test command isolation has its own setting.
+
+### Return to a long conversation
+
+```sh
 claude-relais topics
-claude-relais topics interface
-claude-relais --name interface -c --dry-run
-claude-relais topics interface --save "Le format UTC est validé. Voir src/date.js. Reste à tester le passage à l’heure d’été."
-claude-relais --name interface --fresh
+claude-relais topics search
+claude-relais --name search -c --dry-run
+claude-relais topics search --save "UTC approved. See src/date.js. Test the DST boundary next."
+claude-relais --name search --fresh
 ```
 
-Les quatre premières commandes sont locales. La dernière démarre une conversation avec la note. Pour écrire une note sans laisser son texte dans l’historique du shell, utiliser `claude-relais topics interface --stdin < note.txt`. La note appartient au **profil, au dossier courant et au sujet**. Elle accepte 3 800 caractères et 60 lignes. Elle remplace la précédente. Une bonne note garde les décisions, les endroits où vérifier, les numéros de tickets et ce qui manque. Ne pas y copier de secrets.
+Only the last command starts Claude. Use `claude-relais topics search --stdin < note.txt` to avoid recording the text in shell history. Each profile, project or workspace root and topic has its own note. Each save replaces the previous note. Keep it within 3,800 characters and 60 lines. Record decisions, files, ticket IDs and remaining work. Omit secrets.
 
-`-c --dry-run` affiche `hasNote` et `needsChoice`. Si le transcript demandé manque, la reprise s’arrête. Si le contexte est froid et sans note, la confirmation interactive propose de conserver la conversation complète. Pour récupérer une ancienne conversation de la liste de ce même sujet, remplacer `UUID` par son identifiant complet dans `claude-relais --name interface --from-session UUID`. Cette sélection explicite assume le coût d’une reprise à froid. Une note et un identifiant ne transportent pas le transcript entre postes.
+Resumes are offered under 100,000 tokens or while a warm cache seems likely. Cache availability depends on the provider. For a large cold transcript choose `--fresh` with a note or `--resume-explicit` for full context. `-c --dry-run` shows `hasNote` and `needsChoice`. A missing transcript stops the resume. `--name search --from-session UUID` selects a specific previous conversation with its full cost. A note or session ID does not move transcripts between devices.
 
-## 3. Déclarer le projet et sa preuve
+## 3. Link a project and define its checks
 
-Exemple pour un petit utilitaire Node sans dépendances externes. À adapter au dépôt. Lancer depuis sa racine sur la branche de base voulue, avec au moins un commit.
+Use a trusted repository with at least one commit. Start on its intended base branch. This example assumes a small Node project without external dependencies. Substitute commands that work in a fresh offline checkout.
 
-```bash
-claude-relais init --project catalogue --name Catalogue --space Produit \
+```sh
+claude-relais init --project catalog --name Catalog --space Product \
   --check 'node --test tests/*.test.js' \
   --regression 'node --test' \
   --sensitive 'src/auth,infra,migrations' \
@@ -83,104 +106,126 @@ claude-relais projects
 claude-relais verify
 ```
 
-Avant le premier ticket, `verify` exécute la préparation et les contrôles de la recette sur une copie détachée de la base d’intégration courante. Deux commandes de test identiques ne sont jouées qu’une fois. L’essai utilise le même environnement que les preuves, sans modèle. La copie jetable est retirée à la fin, les journaux restent sur le poste. Une commande rouge sur cette base signale un problème d’environnement ou un défaut déjà présent. Corriger la recette ou choisir une preuve de référence adaptée avant de payer un appel.
+`verify` creates a detached copy of the current integration base. It runs preparation and checks without calling a model, deduplicates identical commands, removes the copy and keeps local logs. Fix any red baseline before paying for a run.
 
-Le projet partagé a un identifiant stable en minuscules. La commande lie le chemin du clone local à cet identifiant. Le premier `init` retient la branche courante. `init --project catalogue --base main` la modifie. Répéter `init` complète la recette existante. Sur le service partagé, un administrateur crée le projet, puis les autres postes lient leur clone avec le même `--project`. Les commandes restent locales.
+The lowercase ID identifies the shared project. The path, commands and base branch live on this device. The first `init` records your current branch. Repeating it updates only the supplied settings, e.g. `init --project catalog --base main`. A shared store requires an administrator to create the project. Each member then uses the same `--project` ID in their clone.
 
-Un dossier parent peut contenir plusieurs dépôts. `init --discover` affiche une proposition sans inscrire les projets. Examiner la liste, puis `init --discover --apply --space Produit`. Les worktrees secondaires sont ignorés lors de cette inscription. Configurer ensuite les preuves dépôt par dépôt. Une conversation lancée depuis le parent peut consulter les projets liés du dossier. Pour une commande depuis un parent, préciser `--project catalogue`. Les regroupements par espace et les droits sont gérés dans le magasin.
+### Link multiple repositories
 
-Pour retrouver dans une conversation le résultat d’un ticket lancé depuis un autre terminal du même poste, lui donner le même sujet. Par exemple, ouvrir `claude-relais --name interface` puis préciser `--topic interface` à la création du ticket. Les livraisons et points d’intervention remontent au prochain message, y compris depuis un dossier parent lié à plusieurs dépôts. Les mises à jour sont regroupées par ticket et limitées à dix lignes. Les changements sur un autre poste se consultent via `status`, `inbox`, les outils de la conversation ou le tableau.
+Register a parent folder outside Git. When its repositories use the same commands, preview and apply discovery there.
 
-| Paramètre de `init`      | Comportement                                                                                                                                                     |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--check`                | Commande rapide. Obligatoire pour une preuve rouge puis verte.                                                                                                   |
-| `--regression`           | Vérification globale, obligatoire pour les chantiers et une livraison automatique.                                                                               |
-| `--prepare`              | Préparation du worktree. Elle doit réussir sans modifier de fichier suivi ni laisser de nouveau fichier non ignoré.                                              |
-| `--test-paths`           | Dossiers de tests supplémentaires selon le dépôt. Les conventions usuelles sont aussi détectées.                                                                 |
-| `--sensitive`            | Chemins à haut risque, séparés par des virgules. La CI, l’infrastructure et des manifestes de dépendances déclenchent déjà des contrôles.                        |
-| `--budget` et `--turns`  | Budget cumulé du ticket en équivalent API et nombre maximal de tours par appel Claude. Défauts 12 $ et 85. Réduire pour le pilote.                               |
-| `--timeout`              | Durée maximale en secondes pour chaque commande de preuve.                                                                                                       |
-| `--review-all`           | Conserver un accord humain de livraison, comportement par défaut.                                                                                                |
-| `--auto-land`            | Autoriser l’intégration locale automatique à bas risque si la recette contient une non-régression et des chemins sensibles, sans hypothèse ni exigence visuelle. |
-| `--delivery integration` | Branches locales dédiées. `github` et `gitlab` demandent une publication explicite après accord.                                                                 |
-| `--no-patch` / `--patch` | Désactiver ou réactiver la correction directe pour les tickets express.                                                                                          |
-| `--sandbox`              | Lancer les commandes de preuve via Bubblewrap. Les commandes s’exécutent sous `/work` sans réseau ni dossier personnel.                                          |
-| `--trusted --accept`     | Exception explicite qui exécute la recette hors du bac à sable. Réserver aux dépôts maîtrisés.                                                                   |
-
-Par défaut, un worktree neuf ne réutilise pas les dépendances ignorées du checkout principal. Bubblewrap ne donne pas accès au cache npm personnel. Prévoir des dépendances livrées avec le code ou une préparation hors ligne adaptée. Si l’environnement exige des identifiants de production, privilégier une session pilotée avec permissions normales.
-
-### Dépendances locales en lecture seule
-
-Sur un dépôt connu, installer les dépendances dans le checkout principal selon les instructions du projet, puis choisir explicitement les dossiers nécessaires aux tests. Pour un projet Node, par exemple.
-
-```bash
-claude-relais init --project catalogue --deps node_modules \
-  --check 'npm test' --regression 'npm test'
-claude-relais doctor
+```sh
+cd ~/Code/Studio
+claude-relais init --space Studio
+claude-relais init --discover
+# Check the paths, IDs and commands before applying.
+claude-relais init --discover --apply --check 'node --test' --regression 'node --test'
+claude-relais where
+claude-relais space list
 ```
 
-Sous Linux, `--deps node_modules`, `--deps vendor` pour Composer ou `--deps node_modules,vendor` ajoutent les répertoires à la recette locale. Le montage est limité aux commandes de préparation et de preuve dans Bubblewrap. Les dossiers doivent être ignorés par Git à la racine du clone, sans lien symbolique à leur racine et sans contenu à masquer dans le worktree. Les manifestes et au moins un fichier de verrouillage doivent être versionnés et identiques entre clone et worktree. Si un verrou change, la vérification s’arrête. `init --no-deps` retire les montages.
+Discovery looks at direct children and skips linked Git worktrees. For different commands or deeper repositories, run `init` in each clone. New projects inherit the nearest registered workspace. An existing shared project keeps its stored workspaces. An administrator can replace the list with `admin update-project catalog --space Product,Studio`.
 
-La lecture seule protège ces dossiers des écritures. Les scripts exécutés peuvent lire leur contenu. N’y stocker aucun secret. Le lanceur ne vérifie pas que les paquets déjà installés correspondent à leur verrou, ni les manifestes de chaque sous-projet. Adapter les recettes de monorepo et les caches qui écrivent dans `node_modules`. Les runtimes nécessaires doivent être présents dans le bac à sable. Toujours tester les commandes sur un checkout neuf.
+The closest root wins. A project conversation follows you into subdirectories. A workspace conversation sees accessible projects in this workspace linked under its folder, excluding nested workspaces. A legacy parent can be inferred when its directly linked children have exactly one workspace in common. Bind an ambiguous parent explicitly. Preview detaching a local root with `space detach Studio`, then use `space detach Studio --apply`. Projects and tickets are retained.
 
-## 4. Choisir le parcours
+`status`, `inbox`, `stats`, `triage` and `dashboard --open` filter by project or workspace. Add `--global` for the entire profile or `--project catalog` for a specific project. You can change filters in the dashboard. For a run without a ticket number from a workspace, specify the project.
 
-### Petite modification indépendante
+To bring a separate terminal's progress into an open conversation on the same device, start `claude-relais --name search` and create the ticket with `--topic search`. Updates appear on the next message, grouped by ticket and limited to ten lines. For other devices use `status`, `inbox`, the conversation tools or the dashboard.
 
-```bash
-claude-relais quick "Conserver le zéro" --scope src/valeur.js \
-  --criteria "Retourner 0 quand la valeur est 0 et null si elle est absente" \
+| Option for `init`        | Effect                                                                                                              |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `--check`                | Fast command, required for a failing test followed by a passing test                                                |
+| `--regression`           | Full check, required for bundles and automatic delivery                                                             |
+| `--prepare`              | Offline setup. Leave tracked files unchanged and create no unignored files                                          |
+| `--test-paths`           | Additional test directories, alongside common conventions                                                           |
+| `--sensitive`            | Comma-separated high-risk paths. CI, infrastructure and certain dependency files already trigger checks             |
+| `--budget` and `--turns` | Cumulative ticket budget in API-equivalent USD and turn limit per Claude call. Defaults are 12 and 85. Start lower  |
+| `--timeout`              | Seconds per check                                                                                                   |
+| `--review-all`           | Require human delivery approval, the default                                                                        |
+| `--auto-land`            | Permit low-risk local integration with regression checks, sensitive paths, no assumptions and no visual requirement |
+| `--delivery integration` | Local integration branch. Use `github` or `gitlab` for explicit publication after approval                          |
+| `--no-patch` / `--patch` | Disable or enable the one-request express attempt                                                                   |
+| `--sandbox`              | Run checks with Bubblewrap in `/work` without network or home access                                                |
+| `--trusted --accept`     | Run the recipe outside the sandbox. Reserve this for code you control                                               |
+
+### Read-only local dependencies
+
+A fresh worktree excludes ignored dependencies. Bubblewrap does not expose your personal npm cache. Provision dependencies in the main checkout first, then select the directories you trust.
+
+```sh
+claude-relais init --project catalog --deps node_modules \
+  --check 'npm test' --regression 'npm test'
+claude-relais verify
+```
+
+On Linux, `--deps node_modules`, `--deps vendor` for Composer or `--deps node_modules,vendor` mount ignored top-level directories for sandboxed preparation and checks only. Their roots cannot be symlinks. The mount cannot hide existing worktree content. Track manifests and at least one lockfile and keep them identical in both checkouts. A changed lockfile stops the check. `init --no-deps` removes mounts.
+
+Scripts can read the mounted contents. Keep secrets out. The runner does not check installed packages against the lockfile or inspect every subproject manifest. Adapt monorepo commands, runtimes and caches that write under `node_modules`. For work requiring production credentials, prefer a supervised session with standard permissions.
+
+## 4. Choose how work runs
+
+### A small independent fix
+
+```sh
+claude-relais quick "Keep zero" --scope src/value.js \
+  --criteria "Return 0 for zero and null for a missing value" \
   --budget 0.50 --dry-run
 ```
 
-La simulation indique le parcours probable et la preuve disponible. Elle ne crée ni ticket ni worktree. Retirer `--dry-run` pour créer et traiter le ticket, ou le remplacer par `--no-run` pour le garder ouvert. Donner un ou plusieurs fichiers précis. À défaut de `--criteria`, le titre sert de critère. Un simple libellé vague ne suffit pas pour garantir un bon résultat.
+The preview creates no ticket or worktree. Remove `--dry-run` to run, or use `--no-run` to save a draft. Give exact paths. Without `--criteria` the title becomes the acceptance criterion.
 
-Le chemin à une requête reçoit jusqu’à cinq fichiers courts suivis et leurs conventions. Un remplacement doit être unique et non ambigu. Si le contexte ou la réponse ne convient pas, l’implémenteur avec outils reprend le même ticket. Le budget, les preuves et les droits ne changent pas. `--proof tests` emploie directement l’implémenteur avec outils pour écrire un test.
+The one-request path receives up to five short tracked files and applicable conventions. Each replacement must match exactly once. If the input or response is unsuitable, the implementer with tools can take over the same ticket with its remaining budget and checks. `--proof tests` uses tools directly to write a failing test.
 
-### Travail autonome
+### A larger change
 
-```bash
-claude-relais ticket "Filtrer les résultats" \
-  --criteria "Une recherche vide conserve la liste et les accents sont ignorés" \
-  --scope src/recherche.js --scope tests/recherche.test.js \
-  --proof tests --topic Recherche --priority 1
+```sh
+claude-relais ticket "Filter results" \
+  --criteria "Keep the list on empty input and ignore accents" \
+  --scope src/search.js --scope tests/search.test.js \
+  --proof tests --topic Search --priority 1
 claude-relais go ID --dry-run
 claude-relais go ID --budget 2
 ```
 
-Remplacer `ID` par le numéro `R-…` renvoyé. Un ticket normal reste ouvert tant qu’il n’est pas pris. `--start` sur la création permet un lancement immédiat. `--background` rend la main et indique le journal de lancement. `--scope src/fichier.js:80-120` cible un extrait du dossier, sans créer de restriction Git ligne par ligne. Un dépassement de périmètre engage un contrôle de risque supplémentaire.
+Replace `ID` with the returned `R-…` number. Add `--start` at creation for immediate execution. `--background` returns control and prints the log location. `--scope src/file.js:80-120` selects an excerpt. It does not impose a line-level Git restriction. Scope expansion triggers additional risk checks.
 
-- `command` exige une preuve locale configurée. `regression` exige la commande de non-régression.
-- `tests` exige un test en échec avant la correction. Les fichiers concernés sont figés pour la suite.
-- `visual` conserve la preuve automatisée disponible et exige le constat humain. Relais ne certifie pas le rendu.
-- `--risk high` demande une validation de plan avant le travail, une revue indépendante et une validation du commit.
-- `--depends ID1,ID2` attend les livraisons. Sur un même dépôt, le commit d’une intégration locale doit être disponible. `--external` conserve une référence externe sans synchronisation.
-- `--assignee compte` permet à un responsable d’affecter un ticket. `--assignee '*'` l’ouvre à une prise volontaire par son numéro. `--priority 1` passe avant 2 puis 3.
+- `command` requires a configured local check. `regression` requires the regression command.
+- `tests` requires a failing test before the fix and freezes those test files for subsequent work.
+- `visual` keeps available automated evidence and requires human inspection.
+- `--risk high` requires plan approval, independent review and commit approval.
+- `--depends ID1,ID2` waits for deliveries. A same-project local integration must be available on this device. `--external` records a reference without syncing.
+- A manager can assign with `--assignee account` or offer the ticket for voluntary pickup by ID with `--assignee '*'`. Priority 1 precedes 2 and 3.
 
-### Plusieurs tickets
+### Multiple tickets
 
-```bash
+```sh
 claude-relais launch ID
 claude-relais status --ready
 claude-relais go
-claude-relais queue --project catalogue --limit 3 --budget 2
+claude-relais queue --project catalog --limit 3 --budget 2
 ```
 
-`launch` rend un ticket éligible. `go` sans ID choisit un ticket prêt affecté au compte. `queue` enchaîne les tickets lancés du projet dans l’ordre de priorité et d’ancienneté, avec un budget commun. Elle s’arrête au premier point d’intervention, à la limite du lot ou quand plus rien n’est prêt. Chaque démarche est explicite. Aucune file ne démarre sur une horloge.
+`launch` makes a ticket eligible. Without an ID, `go` selects a ready ticket assigned to you in the current or explicitly named project. `queue` processes launched tickets in priority and age order with a shared budget. It stops at a decision, the batch limit or an empty ready list. No timer starts a queue.
 
-Pour une livraison commune, partir de [l’exemple de chantier](../examples/chantier.json). Adapter les chemins et les critères à la recette. Garder la première exécution en simulation de travail humain si nécessaire, avec `go ID --manual` sur une étape.
+For a single delivery, adapt the [sample bundle](../examples/bundle.json) to your project, save it as `bundle.json` and run the following commands. You can use `go ID --manual` on an individual step.
 
-```bash
-claude-relais chantier ./chantier.json --project catalogue
-claude-relais chantier ID --start --budget 3
-claude-relais chantier ID
+```sh
+claude-relais bundle ./bundle.json --project catalog
+claude-relais bundle ID --start --budget 3
+claude-relais bundle ID
 ```
 
-Le numéro du chantier est celui de son dernier ticket. Deux à douze étapes sont créées ensemble. Elles avancent sur le même poste dans l’ordre, sur une branche de chantier locale. Une étape assemblée est disponible uniquement à la suivante. Seul le numéro final peut servir de dépendance externe. Le dernier ticket porte le diff complet, les hypothèses, la non-régression et la livraison du groupe. Reprendre avec `chantier ID --start` après avoir traité un point. Une livraison qui traverse des dépôts se représente par des tickets dépendants distincts.
+A bundle creates two to twelve tickets together. Its ID is the last ticket's number. Steps advance in order on one device and a local bundle branch. An assembled step is available to the next step. Only the final ticket can be an external dependency. It carries the complete diff, assumptions, regression check and delivery. Resume with `bundle ID --start` after a decision. Use dependent tickets across repositories.
 
-## 5. Répondre, valider et livrer
+## 5. Answer, review and deliver
 
-```bash
+**In chat**, ask to see the ticket. Answer a question with the option number or your exact reply. For a sensitive plan or a local delivery, read the single proposal and reply **yes**. For a delivery, review the complete diff, checks, commit and target. A remote request requires **publish**. A plan approval never approves delivery.
+
+Reply in the same session on the working device, on the next message and within 15 minutes. A revised ticket, moved base or another decision can invalidate the presentation. Ask to see it again. For large changes, ask “Open the full review.” Inspect the private read-only sheet, including the files in the listed checkout for any binary changes. Reply “I reviewed and approve” after inspection. When manual review is required, delivery approval follows separately.
+
+**At the terminal**, use the ticket number for `ID` and the full verified hash for `SHA`.
+
+```sh
 claude-relais status --mine
 claude-relais inbox
 claude-relais show ID
@@ -188,112 +233,112 @@ claude-relais runs ID
 claude-relais diff ID
 ```
 
-| Situation                     | Commande suivante                                                                                                                                                           |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Question avec choix           | `answer ID 2 --start` ou `answer ID "Conserver la saisie"` puis `go ID`                                                                                                     |
-| Plan en attente               | `approve ID --start` ou `answer ID "Modifier le plan sur ce point"`                                                                                                         |
-| Correction avant livraison    | `correct ID "Garder aussi les accents"` puis `go ID`                                                                                                                        |
-| Validation du résultat        | Lire les preuves et `diff ID` sur le poste du travail, puis `approve ID --commit SHA` avec le hash complet                                                                  |
-| Accord reçu                   | `land ID` sur le poste détenteur                                                                                                                                            |
-| Arrêt volontaire              | `stop ID` puis `go ID` après examen. `edit ID --criteria "…"` invalide la préparation devenue obsolète                                                                      |
-| Crash du processus            | `recover ID` sur le poste détenteur pour conserver les modifications non vérifiées et signaler l’incident. Relire, puis `go ID`                                             |
-| Base avancée pendant l’accord | Après l’arrêt, `recheck ID` pour mettre la base à jour et rejouer les contrôles sans modèle. Un conflit exige une résolution locale. Une nouvelle revue peut rester à faire |
-| Prise à rendre                | Une fois arrêté, `release ID`. Transférer les changements Git séparément. Ne pas s’approprier une prise qui pourrait encore être active                                     |
-| Demande abandonnée            | `retire ID --reason "…"`. `reopen ID` la rouvre sans démarrer de travail                                                                                                    |
-| Échecs répétés                | `show ID`, lire les logs locaux, corriger la recette ou les critères. `go ID --retry` remet à zéro le compteur des vérifications rouges. La dépense cumulée reste comptée   |
-| Quota épuisé                  | Attendre la réouverture annoncée par Claude. Vérifier le ticket, puis `go ID` au moment choisi                                                                              |
+| Situation         | Next step after `claude-relais`                                                                                                           |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Question          | `answer ID 2 --start` or `answer ID "Keep the input"` then `go ID`                                                                        |
+| Plan waiting      | `approve ID --start` or `answer ID "Keep the previous format"`                                                                            |
+| Correction needed | `correct ID "Keep accents too"` then `go ID`                                                                                              |
+| Delivery waiting  | Inspect evidence and `diff ID` on the working device, then `approve ID --commit SHA`                                                      |
+| Approved          | `land ID` on the device holding the claim                                                                                                 |
+| Pause             | `stop ID`, inspect, then `go ID`. `edit ID --criteria "…"` invalidates outdated work                                                      |
+| Process crashed   | `recover ID` on the holding device preserves unverified edits and records the incident. Inspect, then `go ID`                             |
+| Base moved        | After stopping, `recheck ID` updates the base and repeats checks without inference. Resolve conflicts locally. A new review may be needed |
+| Hand off          | Once stopped, `release ID`. Transfer Git changes separately. Check that the previous process has stopped                                  |
+| Cancelled         | `retire ID --reason "…"`. `reopen ID` restores it without starting work                                                                   |
+| Repeated failure  | Read `show ID` and local logs. Fix settings or criteria. `go ID --retry` resets the red check counter, keeping cumulative usage           |
+| Quota exhausted   | Check the ticket and run `go ID` after Claude reports that capacity is available                                                          |
 
-Une question laisse une prise nominative et libère le projet. À la troisième question, le ticket demande une reformulation. Deux refus de revue arrêtent la correction automatique. Après huit vérifications rouges, un retour humain est requis. À partir de cinq points en attente pour le compte, traiter la file avant de prendre un nouveau ticket. Un seul ticket est en exécution, revue ou livraison à la fois par projet. Sur le poste, trois exécutions de tickets peuvent tourner simultanément pour un même répertoire d’état, tous profils confondus. Un processus mort libère de la capacité sans transférer sa prise.
+A question releases the project while keeping the named claim. The third question requests a rewrite. Two failed reviews stop automatic correction. Eight red checks require human intervention. With five decisions pending for your account, clear the inbox before claiming another ticket. One ticket can execute, await review or deliver at a time per project. A state directory allows three simultaneous ticket runs across all profiles. Dead processes release capacity without transferring their claim.
 
-`consult ID "Pourquoi ce choix ?"` démarre une consultation locale en lecture seule. Elle est facturable séparément, avec un budget de 0,75 $ par défaut, au maximum 3 $. La consultation utilise une copie de la session si une reprise est possible, sinon la note et le code. `show`, `runs`, `diff` et `note ID "…"` ne lancent aucun modèle.
+`consult ID "Why this approach?"` starts a separately billed read-only consultation, $0.75 by default and $3 maximum. It uses a session fork when possible, otherwise the note and code. `show`, `runs`, `diff` and `note ID "…"` do not start a model.
 
-### Relecture d’un changement volumineux
+### Review a large change
 
-`review ID` lance le relecteur Claude en lecture seule sur le poste détenteur. Son dossier inclut le début du diff. Si nécessaire, un outil local fournit la suite par blocs de 5 500 caractères au plus. Une réponse favorable n’est acceptée qu’après transmission du dernier bloc. Cela vérifie la couverture du transport. La pertinence de l’avis reste à apprécier. Un fichier binaire ou un diff qui dépasse le nombre de tours possible impose une revue humaine sans démarrer le modèle. Un avis incomplet laisse aussi le ticket « En revue » dans `inbox`.
+`review ID` explicitly starts a read-only Claude reviewer. It receives the initial diff and can fetch chunks of up to 5,500 characters. A positive verdict is accepted only after the last chunk was sent. This checks coverage of the input, without guaranteeing the quality of the review. Binary or oversized changes require human review. An incomplete review stays in the inbox.
 
-Après revue complète du diff, des fichiers et des contrôles, choisir une seule des commandes suivantes sur le poste du travail. L’avis est inscrit dans l’historique. Faire vérifier le risque par une autre personne quand le dépôt l’exige.
+After checking all files, the full diff and the evidence, choose one command on the working device. The decision is logged. Ask another reviewer where the repository requires it.
 
-```bash
-claude-relais review ID --manual --commit SHA --summary "Suppression et compatibilité vérifiées sur les deux formats"
-claude-relais review ID --manual --commit SHA --reason "Le cas zéro est absent des tests"
+```sh
+claude-relais review ID --manual --commit SHA --summary "Checked compatibility with both formats"
+claude-relais review ID --manual --commit SHA --reason "Missing test for zero"
 ```
 
-L’avis humain ne consomme aucun quota. Un refus demande une correction. Pour une livraison sensible, l’accord de livraison sur le SHA reste nécessaire après un avis positif. Une étape intermédiaire de chantier peut être assemblée. Le projet reste occupé pendant la revue. `stop ID` permet de suspendre le travail si la revue doit attendre.
+Manual review uses no quota. A rejection asks for a correction. A sensitive change still needs delivery approval for its hash. An intermediate bundle step can be assembled. Use `stop ID` to release project capacity when the review must wait.
 
-### Intégration locale
+### Local integration
 
-Le changement validé arrive sur `relais/PROJET/integration`. La commande `land` laisse la branche de base et son checkout à leur place. Pour examiner le résultat depuis le dépôt, adapter les noms de branches.
+`land` advances `relais/PROJECT/integration`. It leaves the base branch and checkout in place. Adjust these branch names as needed.
 
-```bash
-git log --oneline main..relais/catalogue/integration
-git diff main...relais/catalogue/integration
+```sh
+git log --oneline main..relais/catalog/integration
+git diff main...relais/catalog/integration
 ```
 
-La décision de fusionner ensuite cette branche de travail selon les usages du dépôt t’appartient. Éviter de garder la branche d’intégration extraite, car Relais refuse alors de la déplacer. Sur un autre poste, le magasin ne remplace ni `git fetch` ni le transport des commits. Si les deux machines doivent enchaîner des changements sur la même branche, préférer une forge partagée.
+Merge according to your repository policy. Avoid checking out the integration branch because Relais will refuse to move it. Share Git commits separately between devices. Prefer a shared forge for dependent changes across machines.
 
-### Découvertes hors périmètre
+### Findings outside the scope
 
-L’implémenteur avec outils peut signaler une anomalie distincte en fin de travail. En mode manuel, répéter `--finding "Constat précis"` avec `finish`. Les constats sont visibles dans le détail du ticket et signalés à sa livraison. Un constat n’affecte ni la preuve ni la file de travail. Un problème qui empêche de satisfaire les critères du ticket reste bloquant.
+The implementer can report unrelated issues. In manual mode use repeated `--finding "Precise finding"` arguments with `finish`. Findings appear in ticket details and at delivery. Anything blocking acceptance still blocks the ticket.
 
-```bash
+```sh
 claude-relais status --findings
 claude-relais show ID
-claude-relais follow ID 1 --scope src --criteria "Afficher la date du second rappel"
+claude-relais follow ID 1 --scope src --criteria "Show the second reminder date"
 ```
 
-`follow` transforme une découverte d’un ticket livré en un unique brouillon du même projet. Dans un chantier, le nouveau travail dépend du ticket final. Préciser éventuellement `--title` et `--proof` puis utiliser `go` séparément.
+`follow` turns a delivered ticket's finding into one draft in the same project. A bundle follow-up depends on the final ticket. Optionally add `--title` or `--proof`. Start it separately.
 
-### Demande de fusion
+### Pull and merge requests
 
-Définir `init --project catalogue --delivery github` ou `--delivery gitlab`. Installer et connecter respectivement [GitHub CLI](https://cli.github.com/manual/gh_pr_create) ou [GitLab CLI](https://docs.gitlab.com/cli/mr/create/). Vérifier que le dépôt a un `origin` correct, que sa base locale est à jour et que le compte peut y publier une branche. Une approbation sur le commit est requise avant la publication.
+Set `init --project catalog --delivery github` or `--delivery gitlab`. Install and sign in to [GitHub CLI](https://cli.github.com/manual/gh_pr_create) or [GitLab CLI](https://docs.gitlab.com/cli/mr/create/). Check `origin`, the local base and your permission to push a branch. Approve the exact commit before publishing.
 
-`land ID` pousse la branche du ticket, ouvre une demande et garde son URL. Un changement sensible part en brouillon. `sync ID` consulte l’état de la demande à la demande. Si la forge indique une fusion du bon commit vers la bonne base, le ticket est livré. Relais ne fusionne aucune PR ou MR. Si le pipeline est rouge ou qu’une revue exige une modification, utiliser `sync ID --retry --reason "Correction attendue"` puis `go ID`. La correction repasse les contrôles et redemande une validation avant publication. Le suivi des pipelines n’est pas continu.
+`land ID` pushes the ticket branch, opens a request and records the URL. Sensitive changes start as drafts. `sync ID` checks for a merge of the correct commit into the intended base. Relais never merges requests. If CI or a reviewer needs a change, use `sync ID --retry --reason "Fix requested"` then `go ID`. The correction goes through checks and approval again. There is no continuous polling.
 
-### Mode manuel
+### Manual work
 
-```bash
+```sh
 claude-relais go ID --manual
-claude-relais plan ID "Reproduire le défaut puis le corriger"
-# Écrire le test dans le worktree indiqué par go.
+claude-relais plan ID "Reproduce and fix the bug"
+# Write the test in the worktree printed by go.
 claude-relais red ID
-# Modifier le code dans ce même worktree.
+# Edit the code in the same worktree.
 claude-relais check ID
-claude-relais finish ID "Correction et vérifications effectuées"
+claude-relais finish ID "Fix verified"
 ```
 
-`red` concerne les seuls tickets `tests`. Un plan haut risque passe par `approve ID` puis `go ID --manual`. Si le résultat passe à l’état « En revue », `review ID` lance **explicitement** le relecteur Claude. Les autres étapes ci-dessus ne nécessitent aucune inférence. Une commande de recette reste du code exécutable. Pour une démonstration automatique de cette séquence sur un dépôt éphémère, lancer `claude-relais lab`.
+Use `red` only with `tests`. For a sensitive plan run `approve ID` then `go ID --manual`. If a review is required, `review ID` explicitly starts Claude. The manual steps above require no inference. Recipe commands still execute code. Run `claude-relais lab` for a disposable example.
 
-## 6. Mesurer, adapter, sauvegarder
+## 6. Measure, tune and back up
 
-```bash
+```sh
 claude-relais usage --days 30
 claude-relais usage --audit --days 7
 claude-relais usage --audit --session UUID
 claude-relais usage --session UUID
 claude-relais usage ID
-claude-relais stats --space Produit --days 30
-claude-relais triage --project catalogue
+claude-relais usage --relais --days 7
+claude-relais stats --space Product --days 30
+claude-relais triage --project catalog
 claude-relais tune
 claude-relais tune --ttl 1h --subagent-ttl 5m --lead-output 8000
 claude-relais store backup ./relais-local.sqlite --profile local
 ```
 
-`usage --days` lit les transcripts disponibles localement et déduplique les identifiants de requête. Il sépare la conversation principale des sous-contextes et propose une durée de cache d’après les intervalles observés. `usage ID` se limite au ticket. `stats` regroupe les exécutions des tickets créés pendant la période. Les coûts sont les équivalents API transmis par Claude Code. Les données manquantes lors d’un arrêt brutal peuvent sous-estimer le total. Le plafond de lancement réduit le risque de dépassement sans constituer un verrou de facturation.
+Choose one view per question. Their scopes overlap.
 
-Avec `--audit`, le rapport donne la part du volume sur les requêtes d’au moins 100 000 tokens et le nombre de retours après une heure. Il classe les sorties textuelles par famille d’outils, signale les réponses de plus de 8 000 caractères et les répétitions exactes d’au moins 1 024 caractères par famille dans un même fichier de session. Les pièces non textuelles sont exclues de la taille. La comparaison utilise des empreintes en mémoire. Aucun texte, chemin, nom de serveur MCP ou contenu des commandes n’est affiché par ce classement ou envoyé au magasin. Les caractères observés dans le transcript peuvent différer du contenu réellement lu. Une seconde lecture peut être indispensable après une modification ou un compactage.
+- **`usage`** reads available local transcripts, deduplicates request IDs and separates the main conversation from subcontexts. `usage ID` limits it to a ticket.
+- **`usage --audit`** reports volume at or above 100,000 tokens, returns after an hour, tool families, text outputs above 8,000 characters and exact repeats of at least 1,024 characters per family and session file. It compares hashes in memory and excludes non-text parts. The ranking sends no contents, paths, server names or commands to the store. A reread may be necessary after changes or compaction.
+- **`usage --relais`** groups completed calls by start time on this device and profile. It includes conversations, direct sessions, subcontexts, express, plans, implementers, reviews and consultations. It reads conversation close counters and `runs.jsonl`. Resumes exclude earlier launches. Subcontexts follow their parent. Interrupted sessions or unconfirmed prices can be missing. A dash indicates missing cost. `--project catalog` excludes workspace conversations. Conversation counters stay local. `--json` excludes prompts.
+- **`stats`** groups ticket work by ticket creation date. Costs are API equivalents reported by Claude Code. A launch budget cannot guarantee the final billed amount.
 
-Le délai de cache proposé repose sur les intervalles entre deux réponses. Moins de trente intervalles donne un résultat insuffisant. Tester une heure si plus de 3 % des pauses dépassent cinq minutes sans dépasser une heure, cinq minutes sous 2 %. Une pause de plus d’une heure ne profite à aucune des deux durées. Ce repère ne modifie aucun réglage et ne prédit pas le coût.
+In `stats --json` and **Usage**, `tried` counts tickets with a patch attempt. `fallback` counts those that also needed tools, including retries. The rate is `fallback / tried`. `single` counts delivered tickets with one request and complete measurements. A ticket sent straight to tools does not count as a fallback. Compare periods with similar pending work.
 
-`claude-relais usage --relais --days 7` répond à une autre question. Sur ce poste et pour ce profil, quelle part du volume revient aux conversations, au mode direct, aux sous-contextes, à l’express, aux plans, aux implémenteurs, aux revues et aux consultations ? Le bilan regroupe les appels terminés par date de lancement. Il relit les compteurs produits à la fermeture de chaque conversation et le fichier `runs.jsonl` des tickets. La reprise d’une conversation ne recompte pas les requêtes des lancements précédents. Les sous-contextes sont regroupés sous leur session principale. Une conversation interrompue sans fermeture normale peut manquer. Une ligne marquée `—` n’a pas de prix confirmé. La somme des prix connus peut donc couvrir une fraction des requêtes.
+`partial` counts tickets missing a final cost report. Relais recovers available transcript counters and stops work when possible. A crash or network failure can also prevent that signal. Inspect `runs ID` and local logs before retrying. The server receives no transcripts or guessed missing costs.
 
-Ajouter `--project catalogue` pour les tickets de ce projet et les conversations ouvertes depuis ce dépôt lié. Les conversations ouvertes depuis un dossier parent restent dans le total du profil. Les compteurs de conversation ne sont pas envoyés au Worker. `--json` donne le détail sans le contenu des messages. Éviter d’additionner `usage`, `usage --relais` et `stats`, leurs périmètres se recouvrent.
+The cache suggestion uses intervals between responses. Fewer than 30 intervals are inconclusive. Try one hour if more than 3% of gaps exceed five minutes and stay within an hour. Try five minutes below 2%. Longer gaps benefit from neither. No settings change automatically.
 
-Dans `stats --json` et la page Consommation, `tried` compte les tickets pour lesquels une correction directe a été tentée. `fallback` compte ceux qui ont aussi demandé un implémenteur avec outils, y compris les reprises. Le taux de retour vaut `fallback / tried`. `single` se limite aux tickets déjà livrés en une requête avec une mesure complète. Un ticket express envoyé directement aux outils, par exemple pour écrire un test, ne compte pas comme un retour. La rubrique inclut les travaux en cours et en attente d’accord. Comparer les périodes à file d’attente comparable.
+`tune` applies to the selected profile. Project settings override it. Existing Claude environment variables can take precedence in chat. Check `--dry-run`. Try `--subagent-ttl 1h` for subagents that often wait over five minutes. Adjust `--lead-window`, `--worker-window`, `--worker-output` and `--max-chars` one at a time. See [Claude Code variables](https://code.claude.com/docs/en/env-vars) and the [CLI reference](https://code.claude.com/docs/en/cli-reference).
 
-`partial` compte les tickets affectés par une exécution dont le résumé de coût n’a pas été reçu. Relais récupère les compteurs disponibles du transcript et arrête le travail si possible. Une extinction brutale du processus ou une coupure réseau peut aussi empêcher ce signalement. Examiner `runs ID` et les journaux locaux avant de reprendre. Le serveur ne reçoit ni les transcripts ni une estimation inventée des montants manquants.
+Local state uses `$RELAIS_HOME` or `$XDG_STATE_HOME/claude-relais`, defaulting to `~/.local/state/claude-relais`. Under `profiles/NAME/` look for `recipes/`, `projects.json`, `spaces.json`, `topics/`, `jobs/ID/` and `trees/PROJECT/ID/`. Logs, diffs and worktrees can contain private code. Keep them out of source control. Worktrees remain for inspection. Check their state and commits before removing them.
 
-Les valeurs de `tune` s’appliquent au profil actif. Les réglages de `init` sur un projet les remplacent. Une variable Claude déjà exportée peut prévaloir dans la conversation. Contrôler `--dry-run`. À titre d’essai, `tune --subagent-ttl 1h` convient mieux aux sous-agents qui attendent régulièrement plus de cinq minutes. `--lead-window`, `--worker-window`, `--worker-output` et `--max-chars` ajustent les bornes. Évaluer un changement à la fois. [Variables Claude Code](https://code.claude.com/docs/en/env-vars) et [référence CLI](https://code.claude.com/docs/en/cli-reference).
-
-Le répertoire local est `$RELAIS_HOME`, ou `$XDG_STATE_HOME/claude-relais`, par défaut `~/.local/state/claude-relais`. Sous `profiles/NOM/` se trouvent `recipes/`, `projects.json`, `topics/`, `jobs/ID/` et `trees/PROJET/ID/`. Les dossiers de travail, diffs et journaux peuvent contenir du code confidentiel. Ne pas les versionner. Les worktrees persistent pour inspection après une livraison. Vérifier leur état et la présence de leurs commits avant toute suppression manuelle.
-
-La sauvegarde SQLite crée un fichier privé neuf et vérifie son intégrité. Elle contient aussi les empreintes des accès. Elle ne contient pas les branches Git, fichiers de recette ni les secrets locaux en clair. Conserver les sauvegardes chiffrées et à accès restreint. Restaurer d’abord dans un `RELAIS_HOME` distinct, dans `profiles/local/store.sqlite`, sans importer d’ancien fichier WAL. Vérifier avec `status --all`. Garder les processus arrêtés pendant une restauration. Pour la migration depuis SQLite vers une équipe, suivre le [guide Cloudflare](cloudflare.md).
+SQLite backup creates a new private file and checks integrity. It includes credential hashes. Git branches, recipes and plaintext local secrets are separate. Encrypt backups and restrict access. Stop processes for restoration. Test in a separate `RELAIS_HOME` at `profiles/local/store.sqlite` without an old WAL. Verify with `status --global --all`. For a team, see [copying local tickets](cloudflare.md#4-link-clones-and-copy-local-tickets).

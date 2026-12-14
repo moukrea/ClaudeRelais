@@ -24,7 +24,7 @@ export async function overview(db: Store, ps: Project[]): Promise<ProjectSummary
 
 export async function costs(db: Store, ps: Project[], query: URLSearchParams): Promise<CostRow[]> {
   const days = Number(query.get('days') ?? 0);
-  ensure(Number.isInteger(days) && days >= 0 && days <= 3650, 400, 'Période invalide');
+  ensure(Number.isInteger(days) && days >= 0 && days <= 3650, 400, 'Invalid date range');
   const visible = ps.filter(
     (p) =>
       (!query.get('project') || p.id === query.get('project')) &&

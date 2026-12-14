@@ -1,3 +1,4 @@
+import { ui, serviceMessage } from './i18n.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Me, List, Detail, Ticket } from '../core/types.js';
@@ -28,7 +29,7 @@ const mime: Record<string, string> = {
 export async function assets(req: Request) {
   const path = new URL(req.url).pathname;
   const file = join(installDir, 'build/web', path === '/' ? 'index.html' : path.slice(1));
-  if (!existsSync(file)) return new Response('Introuvable', { status: 404 });
+  if (!existsSync(file)) return new Response('Not found', { status: 404 });
   return new Response(new Uint8Array(readFileSync(file)), {
     headers: {
       'Content-Type': mime[file.split('.').pop()!] ?? 'application/octet-stream',
@@ -38,9 +39,13 @@ export async function assets(req: Request) {
 }
 export async function unpack<T>(res: Response): Promise<T> {
   const data = (await res.json().catch(() => {
-    throw new Fault(res.status, 'Réponse inattendue du serveur (' + res.status + ')');
+    throw new Fault(res.status, ui('Unexpected server response (') + res.status + ')');
   })) as { error?: string };
-  if (!res.ok) throw new Fault(res.status, data.error ?? 'Erreur HTTP ' + res.status);
+  if (!res.ok)
+    throw new Fault(
+      res.status,
+      data.error ? serviceMessage(data.error) : ui('HTTP error ') + res.status,
+    );
   return data as T;
 }
 export class Client {
@@ -71,7 +76,7 @@ export class Client {
         new URLSearchParams(
           Object.entries(query)
             .filter(([, v]) => v !== undefined && v !== '')
-            .map(([k, v]) => [k, String(v)]),
+            .flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((value) => [k, String(value)])),
         ),
     );
   }
@@ -96,7 +101,7 @@ export async function connect(initialAccount?: string) {
   protectHome();
   if (profileName() !== 'local') {
     const p = read<Profile | undefined>(configPath(), undefined);
-    ensure(p?.url, 401, 'Lancer login pour ce profil');
+    ensure(p?.url, 401, ui('Run login for this profile'));
     validateUrl(p.url);
     return new Client(p);
   }
@@ -155,7 +160,7 @@ export async function login(url: string, code: string, account?: string, expecte
       /^[a-f0-9]{32}$/.test(result.instance) &&
       (!expected || (result.account === expected.account && result.instance === expected.instance)),
     409,
-    'Identité de profil inattendue. Vérifier la version du Worker et le compte.',
+    ui('Unexpected profile identity. Check the Worker version and account.'),
   );
   return { ...result, url: origin };
 }

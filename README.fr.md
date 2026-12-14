@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="#installation">Installation</a> · <a href="#premiers-pas">Premiers pas</a> · <a href="docs/guide.md">Guide complet</a>
+  <a href="README.md">English</a> · <a href="https://moukrea.github.io/ClaudeRelais/fr/">Guide illustré</a> · <a href="https://moukrea.github.io/ClaudeRelais/fr/#demo">Démonstration</a> · <a href="#installation">Installation</a> · <a href="#premiers-pas">Premiers pas</a>
 </p>
 
 <p align="center">
@@ -22,23 +22,22 @@
   </picture>
 </p>
 
-Claude Relais aide à consommer moins de tokens dans Claude Code. Gardez la conversation pour
-explorer un problème. Dès qu’une modification peut être livrée seule, confiez-la à un **ticket**
-avec son périmètre et son test, puis vérifiez le résultat avant de l’intégrer.
+Dans un projet déjà lié, lance **`claude-relais`** et décris ce que tu veux faire.
+Relais choisit l’orchestrateur de l’espace ou du projet à partir du dossier courant. Tu peux
+poser une question, corriger un bug, suivre plusieurs dépôts et valider le résultat dans le chat.
 
-- **Petite correction.** Une seule requête peut suffire. Si la correction exige des outils,
-  l’implémenteur reprend le même ticket avec les mêmes contrôles et le même budget.
-- **Travail plus long.** Chaque ticket s’exécute dans un worktree Git séparé. Il conserve les
-  questions, les résultats des tests, la relecture et le commit vérifié.
-- **Tableau de bord.** Consultez les tickets, les décisions en attente et la consommation par
-  espace et par projet. Le tableau est en lecture seule, en français et en anglais, sur votre
-  poste ou en équipe.
+- **Petite correction.** Une seule requête peut suffire pour le correctif. S’il faut des outils,
+  l’implémenteur reprend le même ticket avec le budget restant.
+- **Travail autonome.** Chaque ticket s’exécute dans un worktree Git séparé. Il conserve son
+  périmètre, les questions, la preuve, la revue et le commit vérifié.
+- **Tableau de bord en lecture seule.** Retrouve les tickets, les décisions en attente et la
+  consommation par projet, en local ou à plusieurs.
 
 ## Installation
 
-Sous **Linux**, prévoyez Git, Node.js 22.19 ou ultérieur et npm. Les contrôles locaux utilisent
-Bubblewrap (`bwrap`) avec les espaces de noms utilisateur activés. Pour lancer un modèle, installez
-[Claude Code](https://docs.anthropic.com/claude-code) et connectez-vous.
+Sur **Linux**, installe Git, Node.js 22.19 ou plus récent, npm et Bubblewrap (`bwrap`) avec les
+espaces de noms utilisateur. Installe [Claude Code](https://code.claude.com/docs/en/setup) et
+connecte-toi pour les conversations réelles.
 
 ```sh
 git clone https://github.com/moukrea/ClaudeRelais.git
@@ -48,116 +47,101 @@ export PATH="$HOME/.local/bin:$PATH"
 claude-relais doctor
 ```
 
-Sur une installation neuve, appuyez sur **Entrée** pour garder les permissions normales.
-Réservez le contournement aux postes dédiés de confiance. Une fois accepté, il ajoute
-`--dangerously-skip-permissions` à **toutes les sessions Relais** de ce poste, y compris les
-conversations directes et les relectures. Les sessions `claude` ordinaires gardent leurs propres
-réglages. Pour le retirer, lancez `claude-relais setup --standard`.
+Sur une installation neuve, appuie sur **Entrée** pour les permissions normales. Réserve le
+contournement à un poste dédié de confiance. Il ajoute `--dangerously-skip-permissions` à
+**toutes** les sessions Relais du poste, y compris les discussions directes et les revues.
+Les lancements ordinaires de `claude` gardent leurs réglages. Pour désactiver le contournement,
+lance `claude-relais setup --standard`.
 
 ## Premiers pas
 
-1. Lancez `claude-relais demo --open`. Ouvrez **À traiter**, puis **Vérifier le lien de
-   désinscription**. Consultez les preuves et appuyez sur Échap. Dans **Consommation**, cliquez
-   sur une ligne pour retrouver les tickets qui expliquent le total. Ctrl+C ferme la démo.
-2. Lancez `claude-relais lab`. Ce scénario reproduit un défaut dans un dépôt Git temporaire,
-   le corrige, vérifie le résultat et laisse `main` intacte. **Ces deux commandes ne consomment
-   aucun quota Claude.**
-3. Depuis un dépôt de confiance, lancez `claude-relais --name recherche` pour travailler en
-   conversation. Reprenez avec `claude-relais -c --name recherche`. Cette session utilise Claude
-   et peut modifier votre dossier de travail courant.
+**Essayer sans quota Claude.** Lance `claude-relais demo --lang fr --open`, choisis **À traiter**
+et ouvre **Vérifier le lien de désinscription**. Arrête la démo avec Ctrl+C.
+Puis lance `claude-relais lab` pour reproduire un défaut, vérifier la correction et intégrer le
+commit exact dans un dépôt Git temporaire.
 
-La roue dentée ouvre les **Réglages** pour choisir la langue, le thème, la couleur d’accent
-ou se déconnecter. La démo possède ses propres données temporaires. Pour retrouver vos vrais
-tickets, lancez `claude-relais dashboard --open`.
+**Lier ton projet une fois.** Pars de la branche de base d’un clone de confiance qui contient
+au moins un commit. L’exemple prend un projet Node dans `~/Code/Studio`. Adapte le chemin et
+les contrôles à ton dépôt. Les tests doivent fonctionner hors ligne sur une copie propre.
+
+```sh
+cd ~/Code/Studio
+claude-relais init --space Studio
+cd boutique
+claude-relais init --check 'node --test' --regression 'node --test' --budget 2
+claude-relais verify
+```
+
+Pour un seul dépôt, tu peux commencer directement dans le clone avec `init`.
+[Ajouter des dépôts ou rejoindre un projet partagé](https://moukrea.github.io/ClaudeRelais/fr/#space).
 
 ## Premier ticket
 
-Placez-vous à la racine du dépôt, sur la branche de départ. L’exemple suppose un projet Node
-avec au moins un commit. Adaptez le fichier, le comportement attendu et les tests à votre
-projet. Les contrôles doivent fonctionner sur un checkout neuf sans réseau.
-
 ```sh
-claude-relais init --project boutique --space Studio \
-  --check 'node --test' --regression 'node --test' \
-  --sensitive 'src/auth,infra' --budget 2
-claude-relais verify
-claude-relais quick "Conserver un prix nul" --scope src/prix.js \
-  --criteria "Garder 0 et retourner null quand le prix est absent" --no-run
-claude-relais dashboard --open
+claude-relais
 ```
 
-Retrouvez **Conserver un prix nul** dans **Studio**. Remplacez `ID` par le numéro affiché
-par `quick`. Gardez le tableau ouvert et utilisez un deuxième terminal dans le même dépôt.
+> Corrige src/prix.js pour conserver un prix de zéro et renvoyer null si le prix est absent.
+> Vérifie avec les tests existants sans les modifier.
 
-- `--no-run` crée un vrai ticket sans appeler Claude. `--dry-run` simule le parcours sans rien
-  enregistrer. Sans ces options, `quick` lance immédiatement le travail.
-- `claude-relais go ID --dry-run` affiche le parcours proposé et les contrôles prévus. Si
-  `configured` vaut `false`, corrigez d’abord la configuration du projet.
-- `claude-relais go ID --budget 0.50` lance Claude. Les budgets sont en dollars équivalents API.
-  La dernière réponse du modèle peut faire dépasser le plafond.
+L’orchestrateur peut créer le ticket, le lancer et te présenter le résultat. Tu n’as besoin
+d’aucun préfixe ni d’option de lancement. Demande un brouillon si tu veux seulement préparer
+le travail. Une simple question reste dans la conversation.
 
-Quand la livraison attend votre accord, lancez `claude-relais show ID` et `claude-relais diff ID`
-sur le poste qui a traité le ticket. Examinez les preuves et les modifications. Si vous les acceptez,
-remplacez `SHA` par le hash complet de la ligne **Commit** de `show`.
+**Lis le diff, les contrôles et la destination.** Quand Relais te présente cette seule livraison
+locale, réponds **oui** pour intégrer le commit montré sur `relais/boutique/integration`.
+Un plan sensible a son propre accord. Pour un gros changement, demande à Relais d’ouvrir la revue complète sur ton poste.
+Tu décides quand fusionner dans `main`.
+[Voir les cinq étapes](https://moukrea.github.io/ClaudeRelais/fr/#demo).
 
-```sh
-claude-relais approve ID --commit SHA
-claude-relais land ID
-git diff HEAD...relais/boutique/integration
-```
+| Dossier de départ                          | Ce que `claude-relais` ouvre                                      |
+| ------------------------------------------ | ----------------------------------------------------------------- |
+| `~/Code/Studio`                            | L’orchestrateur de l’espace pour les projets accessibles liés ici |
+| `~/Code/Studio/boutique` ou `boutique/src` | L’orchestrateur de la boutique et ses sujets                      |
 
-Par défaut, `land` met à jour la branche d’intégration du projet. Vous décidez du moment de la
-fusion. Pour une modification sensible, lisez d’abord le plan et utilisez
-`claude-relais approve ID --start` si vous l’acceptez.
+Une fois la configuration terminée, la seule commande à taper est **`claude-relais`**. La suite se passe dans la conversation.
 
-## Quelle commande utiliser ?
+| Ce que tu peux dire                                                  | Ce que Relais fait                                       |
+| -------------------------------------------------------------------- | -------------------------------------------------------- |
+| « Reprends le panier à partir de la note et des tickets. »           | Retrouve le contexte conservé pour ce dossier            |
+| « Prépare la correction du prix. Ne lance rien. » Puis « Lance-la. » | Démarre le même ticket et lance les contrôles            |
+| « Montre-moi ce qui attend ma réponse. Ouvre le tableau. »           | Retrouve les points en attente et ouvre le tableau privé |
+| « Fais dépendre le travail du client de celui de l’API. »            | Enregistre la dépendance dans ton espace                 |
+| « Montre ma consommation par rôle sur sept jours. »                  | Distingue la conversation, l’implémentation et la revue  |
+| « Invite lea en lecture seule sur boutique. »                        | Présente les accès et demande de confirmer le compte     |
 
-| Je veux…                                           | Commande                                                                                                |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Discuter sans charger les outils de tickets Relais | `claude-relais --direct --name recherche`                                                               |
-| Conserver mes intégrations Claude Code habituelles | `claude-relais --full --name recherche`                                                                 |
-| Corriger un point précis                           | `claude-relais quick "…" --scope src/prix.js`                                                           |
-| Exiger un test qui échoue avant la correction      | `claude-relais ticket "…" --criteria "…" --scope src,tests --proof tests` puis `claude-relais go ID`    |
-| Livrer ensemble plusieurs étapes liées             | `claude-relais chantier examples/chantier.json` après adaptation de [l’exemple](examples/chantier.json) |
-| Voir les décisions en attente                      | `claude-relais inbox`                                                                                   |
-| Consulter le coût des tickets du mois écoulé       | `claude-relais stats --days 30`                                                                         |
+[Au quotidien](https://moukrea.github.io/ClaudeRelais/fr/#chat) · [Collaborer](https://moukrea.github.io/ClaudeRelais/fr/#team) · [Commandes facultatives](https://moukrea.github.io/ClaudeRelais/fr/#commands)
 
-## Partager le tableau de bord
+Les outils directs peuvent modifier ton dossier courant. Une demande de réalisation peut
+consommer le budget du projet. Ce budget en dollars équivalent API exclut la conversation et
+peut être dépassé au dernier tour.
+[Comprendre les accords](https://moukrea.github.io/ClaudeRelais/fr/#review).
 
-Chaque poste démarre avec une base SQLite locale. Pour consulter les mêmes tickets sur plusieurs
-postes, déployez le Worker et D1 avec Wrangler et enregistrez chaque poste séparément. Les droits
-de lecture, membre et responsable sont attribués par projet. Un code à usage unique valable cinq
-minutes ouvre la session du navigateur. Les branches Git et les recettes locales se synchronisent
-séparément.
+## Travailler à plusieurs
 
-[Guide pas à pas](docs/guide.md) · [Cloudflare et droits](docs/cloudflare.md) ·
-[Proposition de refonte](docs/proposition.md)
-
-## Mise à jour
-
-Terminez les travaux en cours. Dans le dossier d’installation, lancez `git pull --ff-only` puis
-`npm ci --include=dev`. La commande existante utilise la nouvelle version compilée.
-
-## Désinstallation
-
-Dans le dossier d’installation, lancez `./install.sh --uninstall`. La commande retire son lien.
-Les profils, bases et worktrees sont conservés.
+Commence en local avec SQLite. Pour retrouver les mêmes tickets sur plusieurs postes, déploie
+[un Worker Cloudflare et D1](https://moukrea.github.io/ClaudeRelais/fr/#cloud) avec Wrangler.
+[Invite les membres, attribue des rôles et retire les accès](https://moukrea.github.io/ClaudeRelais/fr/#access).
+Le navigateur se connecte avec un code à usage unique valable cinq minutes. Chaque poste garde
+son clone, ses réglages et ses conversations Claude.
 
 ## Questions
 
-- **Combien peut-on économiser ?** Sur [trois petits travaux synthétiques](docs/benchmarks/README.md),
-  la correction directe a réduit les tokens de **84,76 %** et le coût équivalent API de **64,07 %**
-  en médiane appariée face à l’implémenteur avec outils. Les 36 exécutions ont passé les tests visibles
-  et cachés. Le gain varie selon les tâches et le calcul du quota d’abonnement.
-- **Comment mesurer mon usage ?** `claude-relais usage --relais --days 7` analyse les sessions
-  Relais du poste. `claude-relais usage --audit --days 7` inclut aussi les autres sessions locales.
-  Le tableau de bord regroupe les exécutions mesurées des tickets.
-- **Le navigateur ne s’ouvre pas ?** Utilisez l’adresse et le code affichés par `dashboard`.
-  Un poste connecté peut générer un nouveau code avec `claude-relais web-code`. Gardez-le privé.
-- **Un contrôle échoue ?** Commencez par `claude-relais doctor` et `claude-relais verify`.
-  Les [dépendances locales](docs/guide.md#dépendances-locales-en-lecture-seule) peuvent être montées
-  en lecture seule.
-- **Vous développez Relais ?** Voir [les tests du dépôt](docs/development.md) et les
-  [licences des polices](docs/licenses).
+- **Combien puis-je économiser ?** Sur [trois petits cas synthétiques](docs/benchmarks/README.fr.md),
+  le correctif express a consommé **84,76 % de tokens en moins** et coûté **64,07 % de moins**
+  en équivalent API, en médianes appariées face à l’implémenteur avec outils. Les 36 essais ont
+  réussi les tests visibles et cachés. Ces chiffres concernent l’exécution seule. Les résultats
+  de tes projets et l’effet sur ton quota peuvent varier.
+- **Comment mesurer ma consommation ?** Demande à Relais de comparer les sessions locales et la consommation des tickets. [Explorer les mesures](https://moukrea.github.io/ClaudeRelais/fr/#savings).
+- **Comment changer la langue et le thème ?** Ils suivent le système. Les replis sont l’anglais
+  et le thème sombre. Utilise `--lang fr` ou `--lang en` dans le terminal et les sélecteurs sur le web.
+- **Un contrôle échoue.** Demande à Relais de vérifier le projet et ses contrôles. Tu peux monter des
+  [dépendances locales](docs/guide.fr.md#dépendances-locales-en-lecture-seule) en lecture seule.
+  [Dépannage](https://moukrea.github.io/ClaudeRelais/fr/#help).
+- **Comment mettre à jour ou désinstaller ?** Termine les travaux actifs. Depuis le dépôt
+  d’installation, lance `git pull --ff-only` puis `npm ci --include=dev`. Pour retirer la commande et
+  conserver les profils, les bases et les worktrees, lance `./install.sh --uninstall`.
 
-[Licence MIT](LICENSE).
+[Guide technique](docs/guide.fr.md) · [Exploitation Cloudflare](docs/cloudflare.fr.md) ·
+[Choix de conception](docs/proposal.fr.md) · [Développement et tests](docs/development.fr.md) ·
+[Licences des polices](docs/licenses) · [Licence MIT](LICENSE)

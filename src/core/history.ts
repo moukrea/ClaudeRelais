@@ -32,7 +32,7 @@ function normalize(raw: unknown, a: Actor, previous: string[]) {
   const created = number(x.created, 0, Number.MAX_SAFE_INTEGER);
   const updated = number(x.updated, created, Number.MAX_SAFE_INTEGER);
   const t: TicketBody = specification({ ...data, assignee: data.assignee === '*' ? '*' : a.account }, a);
-  ensure(!data.claim, 409, 'Terminer les prises avant la migration');
+  ensure(!data.claim, 409, 'Release all claims before migrating');
   t.state = pick(data.state, ['open', 'retired', 'delivered'] as const);
   if (t.bundle) {
     t.step = number(data.step, 1, 12);
@@ -61,14 +61,14 @@ function normalize(raw: unknown, a: Actor, previous: string[]) {
     ensure(
       t.risk !== 'high' || (t.evidence.review && (intermediate(t) || t.evidence.approval)),
       409,
-      'Revue historique manquante',
+      'Missing historical review',
     );
     ensure(
       intermediate(t) ||
         t.evidence.approval ||
         (t.evidence.complete && !t.evidence.assumptions.length && t.proof !== 'visual'),
       409,
-      'Validation historique manquante',
+      'Missing historical approval',
     );
     t.delivery = str(data.delivery, 500);
     if (data.link) {
@@ -79,7 +79,7 @@ function normalize(raw: unknown, a: Actor, previous: string[]) {
   ensure(
     Array.isArray(x.events) && x.events.length === x.rev && x.events.length > 0,
     400,
-    'Historique incomplet',
+    'Incomplete history',
   );
   const events = x.events.map((v, k): EventRow => {
     const row = obj(v);
@@ -96,7 +96,7 @@ function normalize(raw: unknown, a: Actor, previous: string[]) {
   return { id, t, created, updated, events };
 }
 export async function importHistory(db: Store, a: Actor, ps: Project[], body: Record<string, unknown>) {
-  ensure(a.admin && a.kind === 'device', 403, 'Migration réservée à l’administrateur');
+  ensure(a.admin && a.kind === 'device', 403, 'Only the administrator can migrate tickets');
   const project = slug(body.project);
   access(ps, project, 'manager');
   const rows = body.records;
@@ -121,13 +121,13 @@ export async function importHistory(db: Store, a: Actor, ps: Project[], body: Re
           t.design === first.t.design &&
           t.topic === first.t.topic,
         409,
-        'Chantier incomplet',
+        'Incomplete bundle',
       );
       if (k)
         ensure(
           t.depends.length === 1 && t.depends[0] === normalized[k - 1]!.id,
           409,
-          'Ordre de chantier corrompu',
+          'Invalid bundle order',
         );
     }
   } else ensure(rows.length === 1);
@@ -142,7 +142,7 @@ export async function importHistory(db: Store, a: Actor, ps: Project[], body: Re
     ensure(
       known.length === ids.length && known.every((r) => r.hash === fingerprint && r.project === project),
       409,
-      'Identifiant existant avec un historique différent. Aucun écrasement.',
+      'This ID already has a different history. No data was overwritten.',
     );
     return { imported: 0, skipped: known.length };
   }

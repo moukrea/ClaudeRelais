@@ -57,6 +57,7 @@ export function settings(m?: Dashboard) {
     ${accents.map((key, k) => choice('accent', key, names[k]!)).join('')}
   </div></fieldset>
   <fieldset><legend>${tr('Langue', 'Language')}</legend><div class="pills choices">
+    ${choice('lang', 'system', tr('Système', 'System'))}
     ${choice('lang', 'en', 'English')}${choice('lang', 'fr', 'Français')}
   </div></fieldset>
   ${
@@ -69,6 +70,7 @@ export function settings(m?: Dashboard) {
   </div>`
       : ''
   }
+  <a class="guideLink" href="https://moukrea.github.io/ClaudeRelais/${tr('fr', 'en')}/" target="_blank" rel="noopener noreferrer">${tr('Guide illustré', 'Illustrated guide')} ${i('arrow', 16)}</a>
   </div><div role="status" class="toast" hidden></div>`;
 }
 

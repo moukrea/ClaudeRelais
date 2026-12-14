@@ -10,7 +10,7 @@ export type Service = {
   source?: 'demo' | 'local';
 };
 async function body(req: Request) {
-  ensure(req.headers.get('content-type')?.split(';')[0] === 'application/json', 415, 'JSON requis');
+  ensure(req.headers.get('content-type')?.split(';')[0] === 'application/json', 415, 'JSON required');
   const reader = req.body?.getReader();
   ensure(reader);
   let len = 0,
@@ -20,13 +20,13 @@ async function body(req: Request) {
     const chunk = await reader.read();
     if (chunk.done) break;
     len += chunk.value.byteLength;
-    ensure(len <= 196608, 413, 'Requête trop longue');
+    ensure(len <= 196608, 413, 'Request too large');
     raw += decoder.decode(chunk.value, { stream: true });
   }
   try {
     return obj(JSON.parse(raw + decoder.decode()));
   } catch {
-    throw new Fault(400, 'JSON invalide');
+    throw new Fault(400, 'Invalid JSON');
   }
 }
 async function route(req: Request, service: Service) {
@@ -34,7 +34,7 @@ async function route(req: Request, service: Service) {
     u = new URL(req.url);
   const post = req.method === 'POST',
     get = req.method === 'GET';
-  ensure(post || get, 405, 'Méthode refusée');
+  ensure(post || get, 405, 'Method not allowed');
   const path = u.pathname;
   if (!path.startsWith('/api/')) {
     ensure(
@@ -64,12 +64,12 @@ async function route(req: Request, service: Service) {
           '/fonts/mono-500.woff2',
         ].includes(path),
       404,
-      'Page introuvable',
+      'Page not found',
     );
     return service.assets(req);
   }
   const origin = req.headers.get('origin');
-  if (origin) ensure(origin === u.origin, 403, 'Origine refusée');
+  if (origin) ensure(origin === u.origin, 403, 'Origin denied');
   const b = post ? await body(req) : {};
   if (path === '/api/health' && get) return json({ ok: true, version: 1 });
   if (post && ['/api/auth/bootstrap', '/api/auth/enroll', '/api/auth/login'].includes(path)) {
@@ -77,7 +77,7 @@ async function route(req: Request, service: Service) {
   }
   const a = await identity(db, req);
   if (post && path === '/api/auth/logout') return manage(db, req, a, 'logout', b);
-  ensure(!post || a.kind === 'device', 403, 'Le tableau de bord est en lecture seule');
+  ensure(!post || a.kind === 'device', 403, 'The dashboard is read-only');
   if (post && path === '/api/auth/code') return manage(db, req, a, 'code', b);
   if (post && path === '/api/admin') return manage(db, req, a, 'admin', b);
   const ps = await projects(db, a);
@@ -97,7 +97,7 @@ async function route(req: Request, service: Service) {
   if (m && get && !m[2]) return json(await detail(db, ps, m[1]!));
   if (m && post && m[2] === 'pulse') return json(await heartbeat(db, ps, a, m[1]!, b.session));
   if (m && post && m[2]) return json(await change(db, ps, a, m[2], b, m[1]));
-  throw new Fault(404, 'Route introuvable');
+  throw new Fault(404, 'Route not found');
 }
 export async function serve(req: Request, service: Service): Promise<Response> {
   let res: Response;
@@ -107,8 +107,8 @@ export async function serve(req: Request, service: Service): Promise<Response> {
     if (e instanceof Fault) res = json({ error: e.message }, e.status);
     else {
       const msg = String(e);
-      console.error('Erreur du service', msg.split('\n')[0]?.slice(0, 200));
-      res = json({ error: 'Erreur interne du service' }, 500);
+      console.error('Service error', msg.split('\n')[0]?.slice(0, 200));
+      res = json({ error: 'Internal service error' }, 500);
     }
   }
   const h = new Headers(res.headers);

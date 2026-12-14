@@ -1,3 +1,4 @@
+import { ui } from '../local/i18n.js';
 import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -5,7 +6,9 @@ import { ensure, slug } from '../core/foundation.js';
 import { type Client } from '../local/client.js';
 import {
   bind,
+  bindSpace,
   bindings,
+  spaceHere,
   projectHere,
   projectPath,
   read,
@@ -68,7 +71,7 @@ export function patch(o: Options): Partial<Recipe> {
     ensure(
       o.has('accept'),
       400,
-      '--trusted exécute la recette hors du bac à sable. Confirmer avec --accept.',
+      ui('--trusted runs checks outside the sandbox. Confirm with --accept.'),
     );
     changes.sandbox = 'trusted';
   }
@@ -102,7 +105,7 @@ export function tune(o: Options) {
   ensure(
     Object.keys(global).every((k) => options.has(k)),
     400,
-    'Utiliser init pour les réglages propres au dépôt.',
+    ui('Use init for repository-specific settings.'),
   );
   const path = join(root(), 'defaults.json');
   const previous = read<Partial<Recipe>>(path, {});
@@ -121,82 +124,131 @@ export function tune(o: Options) {
 }
 export function identify(o: Options) {
   const id = o.get('project') || projectHere();
-  ensure(id, 400, 'Se placer dans un projet lié ou ajouter --project IDENTIFIANT');
+  ensure(id, 400, ui('Open a linked project or add --project ID'));
   return slug(id);
 }
 export async function init(c: Client, o: Options) {
   const cwd = realpathSync(o.args[0] ?? process.cwd());
+  const requested = o.many('space');
+  if (o.has('space')) ensure(requested?.length, 400, ui('Enter a workspace name.'));
+  const discovery = o.has('discover');
+  ensure(
+    !discovery || !o.has('project'),
+    400,
+    ui('Choose --discover or use --project for a single repository.'),
+  );
+  const spaceRoot = !discovery && requested && !o.has('project') && !repo(cwd);
+  if (spaceRoot || (discovery && requested)) {
+    ensure(requested?.length === 1, 400, ui('A root folder maps to a single workspace.'));
+    if (spaceRoot) {
+      ensure(
+        !Object.keys(patch(o)).length,
+        400,
+        ui('Configure the checks on each project with init --project ID.'),
+      );
+      const { path, name } = bindSpace(cwd, requested[0]!);
+      return {
+        space: name,
+        path,
+        profile: profileName(),
+        next: ui('In each repository, run claude-relais init with its check command.'),
+      };
+    }
+    bindSpace(cwd, requested[0]!, false);
+  }
   const { projects, actor } = await c.me();
-  const list = o.has('discover')
+  const list = discovery
     ? readdirSync(cwd, { withFileTypes: true })
         .filter(
           (e) => e.isDirectory() && !e.name.startsWith('.') && existsSync(join(cwd, e.name, '.git')),
         )
         .map((e) => join(cwd, e.name))
     : [repo(cwd) ?? cwd];
-  ensure(list.length, 404, 'Aucun dépôt découvert');
-  const rows = [];
-  for (const path of list) {
+  ensure(list.length, 404, ui('No repositories found'));
+  const ids = new Set<string>();
+  const knownLinks = bindings();
+  const preview = discovery && !o.has('apply');
+  const configuration = patch(o);
+  // Validate the entire selection before persisting a root or creating projects.
+  // Linked Git worktrees are listed but never enrolled by discovery.
+  const plans = list.map((path) => {
     const isGit = repo(path) === path;
-    const id = slug((list.length === 1 && o.get('project')) || projectId(basename(path)));
-    const remote = isGit ? git(path, ['remote', 'get-url', 'origin'], true) : '';
-    const name = (list.length === 1 && o.get('name')) || basename(path);
-    const found = projects.find((p) => p.id === id);
     const isWorktree =
       isGit &&
       realpathSync(git(path, ['rev-parse', '--path-format=absolute', '--git-common-dir'])) !==
         join(path, '.git');
-    if (o.has('discover') && (!o.has('apply') || isWorktree)) {
-      rows.push({ id, path, linked: !!found, worktree: isWorktree });
-      continue;
-    }
-    const known = Object.entries(bindings()).find(([key, p]) => key === id || p === path);
+    const linked = Object.entries(knownLinks).find(([, v]) => v === path);
+    const id = slug(o.get('project') || linked?.[0] || projectId(basename(path)));
+    const found = projects.find((p) => p.id === id);
+    const inherited = spaceHere(path);
+    const target = requested ?? [inherited?.name ?? 'Main'];
+    if (discovery && isWorktree) return { id, path, found, target, skip: true as const, isWorktree };
     ensure(
-      !known || (known[0] === id && known[1] === path),
+      !ids.has(id),
       409,
-      'Association existante différente pour ' + id,
+      ui('Ambiguous ID · ') + id + ui('. Link each repository separately with --project.'),
     );
-    if (!found) {
-      ensure(actor.admin, 403, 'Un administrateur doit d’abord créer le projet ' + id);
-      await c.admin('project', {
-        project: id,
-        name,
-        spaces: o.many('space') ?? ['Principal'],
-        summary: o.get('summary') ?? '',
-      });
-    } else if (!known && c.profile.url && remote) {
+    ids.add(id);
+    if (preview) return { id, path, found, target, skip: true as const, isWorktree };
+    ensure(!knownLinks[id] || knownLinks[id] === path, 409, ui('Existing binding differs for ') + id);
+    bind(id, path, false);
+    if (!found) ensure(actor.admin, 403, ui('An administrator must first create project ') + id);
+    else if (!linked && c.profile.url && isGit && git(path, ['remote', 'get-url', 'origin'], true))
       ensure(
         o.has('project') || o.has('apply'),
         409,
-        'Liaison distante à confirmer avec --project ' + id,
+        ui('Confirm this remote binding with --project ') + id,
       );
-    }
+    const name = (list.length === 1 && o.get('name')) || basename(path);
     const file = recipePath(id);
     const before = read<Partial<Recipe>>(file, {});
     const base = isGit ? git(path, ['branch', '--show-current']) : '';
-    const next = { base, ...before, ...patch(o) };
-    write(file, next);
-    let r;
-    try {
-      r = recipe(id);
-      if (isGit && r.base)
-        ensure(ref(path, 'refs/heads/' + r.base) || !ref(path, 'HEAD'), 400, 'Branche de base inconnue');
-      bind(id, path);
-    } catch (e) {
-      write(file, before);
-      throw e;
+    const next = { base, ...before, ...configuration };
+    const r = recipe(id, next);
+    if (isGit && r.base)
+      ensure(ref(path, 'refs/heads/' + r.base) || !ref(path, 'HEAD'), 400, ui('Unknown base branch'));
+    return { id, path, found, target, skip: false as const, isGit, name, file, next, r };
+  });
+  const rows = [];
+  if (discovery && requested && !preview) bindSpace(cwd, requested[0]!);
+  for (const plan of plans) {
+    const { id, path, found, target } = plan;
+    if (plan.skip) {
+      rows.push({
+        id,
+        path,
+        spaces: found?.spaces ?? target,
+        linked: !!found,
+        worktree: plan.isWorktree,
+      });
+      continue;
     }
+    const { isGit, name, file, next, r } = plan;
+    const inherited = spaceHere(path);
+    if (!found)
+      await c.admin('project', { project: id, name, spaces: target, summary: o.get('summary') ?? '' });
+    write(file, next);
+    bind(id, path);
     rows.push({
       id,
       path,
+      spaces: found?.spaces ?? target,
+      ...(inherited && !(found?.spaces ?? target).includes(inherited.name)
+        ? {
+            notice:
+              ui('Outside workspace ') +
+              inherited.name +
+              ui('. Check workspaces with projects and admin update-project.'),
+          }
+        : {}),
       recipe: file,
       mode: !isGit
         ? 'direct'
         : !r.check && !r.regression
-          ? 'preuve à configurer'
+          ? ui('set a check command')
           : r.autoLand && r.regression && r.sensitive.length && r.delivery === 'integration'
-            ? 'intégration automatique à risque bas'
-            : 'accord humain',
+            ? ui('automatic integration for low-risk changes')
+            : ui('human approval'),
       sandbox: r.sandbox,
     });
   }
@@ -219,8 +271,8 @@ export function doctor(o: Options) {
     claude: version(program()) ?? 'absent',
     compatible,
     profile: profileName(),
-    permissions: machine().dedicated ? 'bypass sur poste dédié' : 'standard',
-    sandbox: r.sandbox === 'linux' ? sandboxAvailable() : 'hors bac à sable',
+    permissions: machine().dedicated ? ui('bypass on dedicated machine') : 'standard',
+    sandbox: r.sandbox === 'linux' ? sandboxAvailable() : ui('outside sandbox'),
     model: r.model,
     effort: r.effort,
     sessionTTL: r.sessionTTL,

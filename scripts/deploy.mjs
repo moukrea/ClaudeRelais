@@ -4,12 +4,22 @@ import { randomBytes } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir, homedir } from 'node:os';
+const { RELAIS_LANG, LC_ALL, LC_MESSAGES, LANG } = process.env;
+const french =
+  RELAIS_LANG === 'fr' ||
+  (RELAIS_LANG !== 'en' && /^fr(?:$|[-_.@])/i.test(LC_ALL || LC_MESSAGES || LANG || ''));
+const msg = (en, fr) => (french ? fr : en);
 process.umask(0o077);
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const wrangler = resolve('node_modules/.bin/wrangler');
 const args = process.argv.slice(2);
 if (args.some((x) => !['--bootstrap', '--dry-run'].includes(x)))
-  throw new Error('Drapeau de déploiement inconnu. Utiliser --dry-run pour une simulation.');
+  throw new Error(
+    msg(
+      'Unknown deployment flag. Use --dry-run to preview.',
+      'Option de déploiement inconnue. Utiliser --dry-run pour un aperçu.',
+    ),
+  );
 const dry = args.includes('--dry-run');
 const prod = 'wrangler.production.json';
 const existing = existsSync(prod);
@@ -18,20 +28,24 @@ const options = {
   stdio: 'inherit',
 };
 const run = (args, opts = {}) => execFileSync(wrangler, args, { ...options, ...opts });
-if (!existsSync(wrangler)) throw new Error('Dans le dépôt de Claude Relais, exécuter npm ci.');
+if (!existsSync(wrangler))
+  throw new Error(
+    msg('Run npm ci in the ClaudeRelais repository.', 'Lancer npm ci dans le dépôt ClaudeRelais.'),
+  );
 if (dry) {
   run(['deploy', '--dry-run', '--config', existing ? prod : 'wrangler.jsonc']);
   process.exit(0);
 }
 if (!existing) {
   const name = process.env.RELAIS_WORKER || 'claude-relais-' + randomBytes(4).toString('hex');
-  if (!/^[a-z][a-z0-9-]{2,52}$/.test(name)) throw new Error('Nom RELAIS_WORKER invalide');
+  if (!/^[a-z][a-z0-9-]{2,52}$/.test(name))
+    throw new Error(msg('Invalid RELAIS_WORKER name', 'Nom RELAIS_WORKER invalide'));
   const template = JSON.parse(readFileSync('wrangler.jsonc', 'utf8'));
   const db = template.d1_databases[0];
   template.name = name;
   db.database_name = process.env.RELAIS_DATABASE || name;
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(db.database_name))
-    throw new Error('Nom RELAIS_DATABASE invalide');
+    throw new Error(msg('Invalid RELAIS_DATABASE name', 'Nom RELAIS_DATABASE invalide'));
   let id = process.env.RELAIS_D1_ID;
   if (!id) {
     run([
@@ -51,12 +65,18 @@ if (!existing) {
     id = metadata?.uuid ?? metadata?.id;
   }
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id ?? ''))
-    throw new Error('Relancer avec RELAIS_D1_ID après consultation de wrangler d1 list.');
+    throw new Error(
+      msg(
+        'Check wrangler d1 list and retry with RELAIS_D1_ID.',
+        'Vérifier wrangler d1 list et réessayer avec RELAIS_D1_ID.',
+      ),
+    );
   db.database_id = id;
   writeFileSync(prod, JSON.stringify(template, null, 2) + '\n', { flag: 'wx' });
 }
 const { name } = JSON.parse(readFileSync(prod, 'utf8'));
-if (!/^[a-z][a-z0-9-]{2,52}$/.test(name)) throw new Error('Nom du Worker invalide');
+if (!/^[a-z][a-z0-9-]{2,52}$/.test(name))
+  throw new Error(msg('Invalid Worker name', 'Nom de Worker invalide'));
 const folder = join(
   process.env.RELAIS_HOME ??
     join(process.env.XDG_STATE_HOME || join(homedir(), '.local/state'), 'claude-relais'),
@@ -81,13 +101,24 @@ try {
   run(['d1', 'migrations', 'apply', 'DB', '--remote', '--config', prod]);
   run(['deploy', '--config', prod, ...extra]);
   if (extra.length) {
-    console.log('\nAprès publication, remplacer URL et compte dans la commande suivante.');
     console.log(
-      'claude-relais login URL --profile cloud --bootstrap --account compte < ' +
+      msg(
+        '\nAfter deployment replace URL and account in the following command.',
+        '\nAprès déploiement, remplacer URL et compte dans la commande suivante.',
+      ),
+    );
+    console.log(
+      'claude-relais login URL --profile cloud --bootstrap --account ' +
+        msg('account', 'compte') +
+        ' < ' +
         JSON.stringify(secretPath),
     );
     console.log(
-      'Après connexion, supprimer ce fichier et retirer le secret via wrangler secret delete RELAIS_BOOTSTRAP --config ' +
+      msg(
+        'After connecting, delete this file and remove the secret with ',
+        'Après connexion, supprimer ce fichier et retirer le secret avec ',
+      ) +
+        'wrangler secret delete RELAIS_BOOTSTRAP --config ' +
         prod +
         '.',
     );

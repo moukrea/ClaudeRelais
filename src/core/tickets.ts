@@ -36,8 +36,8 @@ type RecordRow = {
 };
 type Data = Record<string, unknown>;
 const fields = 'id,project,author,created,updated,rev,data';
-const conflict = 'État modifié entre-temps. Actualiser avant de réessayer.';
-const unique = 'Un ticket est déjà actif sur ce projet';
+const conflict = 'State changed. Refresh and retry.';
+const unique = 'Another ticket is already active in this project';
 const roleCheck = `EXISTS(SELECT 1 FROM credentials c JOIN accounts a ON c.account=a.id WHERE c.id=? AND c.expires>? AND c.kind='device'
  AND (a.admin=1 OR EXISTS(SELECT 1 FROM memberships m WHERE m.account=c.account AND m.project=? AND m.role=? AND m.role IN ('member','manager'))))`;
 const stateExpr = "json_extract(data,'$.state')";
@@ -50,7 +50,7 @@ export async function heartbeat(db: Store, ps: Project[], a: Actor, id: string, 
   const project = (
     await one<{ project: string }>(db, 'SELECT project FROM tickets WHERE id=?', ticketId(id))
   )?.project;
-  ensure(project, 404, 'Ticket introuvable');
+  ensure(project, 404, 'Ticket not found');
   const perm = access(ps, project, 'member');
   const now = Date.now();
   const [changed] = await db.batch([
@@ -70,7 +70,7 @@ export async function heartbeat(db: Store, ps: Project[], a: Actor, id: string, 
       perm.role,
     ],
   ]);
-  ensure(changed, 409, 'Prise ou session inactive');
+  ensure(changed, 409, 'Inactive claim or session');
   return { seen: now };
 }
 const canSee = (ps: Project[], p: string) => ps.some((v) => v.id === p);
@@ -108,7 +108,7 @@ export async function detail(db: Store, ps: Project[], id: string): Promise<Deta
     `SELECT ${fields}, ${computed} FROM tickets t WHERE id=?`,
     ticketId(id),
   );
-  ensure(rows[0] && canSee(ps, rows[0].project), 404, 'Ticket introuvable');
+  ensure(rows[0] && canSee(ps, rows[0].project), 404, 'Ticket not found');
   const ticket = (await visibleRows(db, ps, rows))[0]!;
   const events = await db.all<EventRow>(
     'SELECT rev,at,actor,device,action,detail FROM events WHERE ticket=? AND rev<=? ORDER BY rev DESC LIMIT 200',
@@ -129,10 +129,11 @@ export async function detail(db: Store, ps: Project[], id: string): Promise<Deta
   };
 }
 export async function search(db: Store, ps: Project[], p: URLSearchParams): Promise<List> {
+  const projectIds = new Set(p.getAll('project').filter(Boolean));
   const selected = ps.filter(
     (pr) =>
       (!p.get('space') || pr.spaces.includes(p.get('space')!)) &&
-      (!p.get('project') || pr.id === p.get('project')),
+      (!projectIds.size || projectIds.has(pr.id)),
   );
   const where = ['project IN (SELECT value FROM json_each(?))'],
     args: Scalar[] = [JSON.stringify(selected.map((pr) => pr.id))];
@@ -209,7 +210,7 @@ export async function checkGraph(db: Store, ps: Project[], t: TicketBody, id: st
         project,
       ),
       400,
-      'Destinataire sans droit de travail',
+      'The assignee lacks permission to work on this project',
     );
   if (t.depends.length) {
     const dep = JSON.stringify(t.depends);
@@ -220,12 +221,12 @@ export async function checkGraph(db: Store, ps: Project[], t: TicketBody, id: st
     ensure(
       links.length === t.depends.length && links.every((p) => canSee(ps, p.project)),
       404,
-      'Dépendance inaccessible',
+      'Inaccessible dependency',
     );
     ensure(
       links.every((p) => !intermediate(p) || p.bundle === t.bundle),
       409,
-      'Utiliser le numéro final du chantier',
+      'Use the final ticket ID of the bundle',
     );
     const cycle = await one(
       db,
@@ -234,7 +235,7 @@ export async function checkGraph(db: Store, ps: Project[], t: TicketBody, id: st
       dep,
       id,
     );
-    ensure(!cycle, 409, 'Dépendance circulaire');
+    ensure(!cycle, 409, 'Circular dependency');
   }
 }
 // Each stage is a real ticket. A single INSERT creates the immutable chain or none of it.
@@ -248,7 +249,7 @@ export async function createBundle(db: Store, ps: Project[], a: Actor, b: Data) 
   ensure(
     Array.isArray(b.tasks) && b.tasks.length >= 2 && b.tasks.length <= 12,
     400,
-    'Un chantier contient de 2 à 12 tickets',
+    'A bundle contains 2 to 12 tickets',
   );
   const ids = b.tasks.map(() => 'R-' + codes(5).toUpperCase()),
     bundle = ids.at(-1)!;
@@ -257,7 +258,7 @@ export async function createBundle(db: Store, ps: Project[], a: Actor, b: Data) 
     ensure(
       !task.depends && !task.assignee && !task.bundle && !task.route,
       400,
-      'Les liens et le destinataire des étapes sont fixés par le chantier',
+      'The bundle defines step dependencies and the assignee',
     );
     const t = specification(
       {
@@ -266,7 +267,7 @@ export async function createBundle(db: Store, ps: Project[], a: Actor, b: Data) 
         design,
         topic,
         bundle,
-        origin: 'chantier-' + bundle,
+        origin: 'bundle-' + bundle,
         depends: i ? [ids[i - 1]] : b.depends,
       },
       a,
@@ -303,12 +304,12 @@ async function attachSeriesProof(db: Store, t: TicketBody, b: Data) {
     t.bundle!,
     t.step!,
   );
-  ensure(rows.length === t.steps! - 1, 409, 'Chantier incomplet');
+  ensure(rows.length === t.steps! - 1, 409, 'Incomplete bundle');
   const assumptions: string[] = [],
     scope: string[] = [];
   for (const row of rows) {
     const stage = JSON.parse(row.data) as TicketBody;
-    ensure(stage.state === 'delivered' && stage.evidence, 409, 'Étape incomplète');
+    ensure(stage.state === 'delivered' && stage.evidence, 409, 'Incomplete step');
     if (stage.risk === 'high') b.high = true;
     if (stage.proof === 'visual' || !stage.evidence.complete) b.complete = false;
     for (const note of stage.evidence.assumptions)
@@ -328,7 +329,7 @@ export async function change(
   existing?: string,
   at = Date.now(),
 ): Promise<Detail> {
-  ensure(a.kind === 'device', 403, 'Le tableau de bord est en lecture seule');
+  ensure(a.kind === 'device', 403, 'The dashboard is read-only');
   // Only the local demo supplies an event time. Always evaluate credentials
   // against the real clock, independently of the timeline being illustrated.
   const now = Date.now();
@@ -343,13 +344,13 @@ export async function change(
     ensure(
       t.rev === b.rev && t.state === 'delivered',
       409,
-      'Livrer le ticket source avant de créer une suite.',
+      'Deliver the source ticket before opening a follow-up.',
     );
     const index = number(b.index, 1, 12);
     const item = t.findings?.[index - 1];
-    ensure(item && Number.isInteger(index), 404, 'Découverte introuvable');
+    ensure(item && Number.isInteger(index), 404, 'Finding not found');
     const linked = source.followups?.[index];
-    ensure(!linked, 409, 'Déjà suivie par ' + linked);
+    ensure(!linked, 409, 'Already tracked by ' + linked);
     b = {
       project: t.project,
       title: b.title ?? item.slice(0, 180),
@@ -369,12 +370,12 @@ export async function change(
       const project = slug(b.project);
       const perm = access(ps, project, 'member');
       const t = specification(b, a);
-      ensure(follow || !t.origin.startsWith('finding-'), 400, 'Utiliser follow pour une découverte');
-      ensure(!t.bundle, 400, 'Utiliser la commande chantier');
+      ensure(follow || !t.origin.startsWith('finding-'), 400, 'Use follow for a finding');
+      ensure(!t.bundle, 400, 'Use the bundle command');
       ensure(
         t.assignee === a.account || perm.role === 'manager',
         403,
-        'Affectation réservée au responsable',
+        'Only a manager can assign tickets',
       );
       await checkGraph(db, ps, t, id, project);
       [count] = await db.batch([
@@ -399,7 +400,7 @@ export async function change(
       ]);
     } else {
       const row = await one<RecordRow>(db, 'SELECT ' + fields + ' FROM tickets WHERE id=?', id);
-      ensure(row && canSee(ps, row.project), 404, 'Ticket introuvable');
+      ensure(row && canSee(ps, row.project), 404, 'Ticket not found');
       const perm = access(ps, row.project, 'member');
       ensure(b.rev === row.rev, 409, conflict);
       const t: TicketBody = JSON.parse(row.data);
@@ -412,14 +413,14 @@ export async function change(
           `SELECT ${blockedExpr} AS blocked FROM tickets t WHERE id=?`,
           id,
         );
-        ensure(!block?.blocked, 409, 'Dépendances à livrer');
+        ensure(!block?.blocked, 409, 'Dependencies must be delivered first');
         if (t.bundle && t.step! > 1) {
           const previous = await one<{ device: string }>(
             db,
             "SELECT json_extract(data,'$.stageDevice') AS device FROM tickets WHERE id=?",
             t.depends[0]!,
           );
-          ensure(previous?.device === a.device, 403, 'Poursuivre sur le poste qui détient le chantier');
+          ensure(previous?.device === a.device, 403, 'Continue on the device that owns the bundle');
         }
       }
       if (active(t)) {
@@ -431,11 +432,15 @@ export async function change(
         );
         ensure(!running, 409, unique);
       }
-      ensure(JSON.stringify(t).length < 120000, 400, 'Ticket trop long');
-      const guard = ['edit', 'claim', 'resume'].includes(action);
+      ensure(JSON.stringify(t).length < 120000, 400, 'Ticket too long');
+      // Only a graph edit needs an unchanged global snapshot. On claim/resume,
+      // the revision pins the ticket and its dependency list. Check the parents
+      // atomically with the write, so independent projects can start together.
+      const admission = action === 'claim' || action === 'resume';
+      const ready = admission ? ` AND ${blockedExpr}=0` : '';
       [count] = await db.batch([
         [
-          `UPDATE tickets SET updated=?,rev=rev+1,data=?,actor=?,device=?,action=?,detail=? WHERE id=? AND rev=? AND (?=0 OR (SELECT version FROM clock WHERE id=1)=?) AND ${roleCheck}`,
+          `UPDATE tickets AS t SET updated=?,rev=rev+1,data=?,actor=?,device=?,action=?,detail=? WHERE id=? AND rev=? AND (?=0 OR (SELECT version FROM clock WHERE id=1)=?) AND ${roleCheck}${ready}`,
           at,
           JSON.stringify(t),
           a.account,
@@ -444,7 +449,7 @@ export async function change(
           detailText,
           id,
           row.rev,
-          +guard,
+          +(action === 'edit'),
           version,
           a.device,
           now,

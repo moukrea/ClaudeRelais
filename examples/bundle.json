@@ -1,0 +1,18 @@
+{
+  "topic": "Contact export",
+  "design": "Ship contact serialisation with its documentation. The local project settings include a check for the entire bundle.",
+  "tasks": [
+    {
+      "title": "Export contacts as CSV",
+      "criteria": "Double embedded quotes, escape commas and keep the header when the list is empty.",
+      "scope": ["src/export.js", "tests/export.test.js"],
+      "proof": "tests"
+    },
+    {
+      "title": "Document the export format",
+      "criteria": "Describe the delimiter and show an example containing a comma.",
+      "scope": ["docs/export.md"],
+      "proof": "regression"
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { ui } from './i18n.js';
 import { appendFileSync, existsSync, readdirSync, createReadStream } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -10,12 +11,12 @@ import { tokens } from './usage.js';
 export const categories = {
   lead: 'Conversation',
   direct: 'Direct',
-  full: 'Avec intégrations',
-  sub: 'Sous-contextes de conversation',
-  patch: 'Correction directe',
+  full: ui('With integrations'),
+  sub: ui('Conversation subcontexts'),
+  patch: ui('Direct patch'),
   plan: 'Plan',
-  worker: 'Implémentation',
-  review: 'Revue',
+  worker: ui('Implementation'),
+  review: ui('Review'),
   consult: 'Consultation',
 };
 type Category = keyof typeof categories;
@@ -24,6 +25,7 @@ type Measurement = {
   role: Category;
   session: string;
   project?: string;
+  workspace?: string;
   usage: Usage;
   partial?: boolean;
   ok: boolean;
@@ -60,7 +62,11 @@ function result(g: ReturnType<typeof group>) {
     usage: { ...usage, usd: g.knownCosts ? usage.usd : null },
   };
 }
-export async function breakdown(since: number, project?: string) {
+export async function breakdown(
+  since: number,
+  project?: string,
+  scope?: { ids: string[]; workspace?: string },
+) {
   const table = new Map<Category, ReturnType<typeof group>>();
   const total = group();
   let unreadable = 0;
@@ -76,12 +82,20 @@ export async function breakdown(since: number, project?: string) {
         path = join(folder, name);
       if (!existsSync(path)) continue;
       const fallback =
-        project && kind === 'jobs' ? read(join(folder, 'work.json'), { project: '' }).project : '';
+        (project || scope) && kind === 'jobs'
+          ? read(join(folder, 'work.json'), { project: '' }).project
+          : '';
       for await (const line of createInterface({ input: createReadStream(path), crlfDelay: Infinity })) {
         try {
           const rec = obj(JSON.parse(line));
           if (number(rec.at, 0, Number.MAX_SAFE_INTEGER) < since) continue;
           if (project && (rec.project ?? fallback) !== slug(project)) continue;
+          if (
+            scope &&
+            !scope.ids.includes(String(rec.project ?? fallback)) &&
+            !(scope.workspace && !rec.project && scope.workspace === rec.workspace)
+          )
+            continue;
           const role = pick(rec.role, Object.keys(categories) as Category[]);
           ensure(typeof rec.session === 'string' && typeof rec.ok === 'boolean');
           const u = emptyUsage();

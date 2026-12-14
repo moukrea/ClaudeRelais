@@ -1,0 +1,668 @@
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, symlinkSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const home = mkdtempSync(join(tmpdir(), 'relais-chat-'));
+const bin = resolve('bin/claude-relais.mjs');
+Object.assign(process.env, {
+  RELAIS_HOME: join(home, 'state'),
+  RELAIS_PROFILE: 'local',
+  RELAIS_DEVICE: 'PC',
+  RELAIS_CLAUDE: resolve('tests/fixtures/fake-claude.mjs'),
+  CLAUDE_CONFIG_DIR: join(home, 'config'),
+});
+const { connect } = await import('../dist/local/client.js');
+const { leadTools, detached } = await import('../dist/local/lead.js');
+const { topicDir, turnIntent } = await import('../dist/local/hooks.js');
+const { resolveScope } = await import('../dist/local/scope.js');
+const client = await connect('camille');
+after(() => {
+  client.close();
+  rmSync(home, { recursive: true, force: true });
+});
+const cmd = (cwd, ...args) => spawnSync(bin, args, { cwd, encoding: 'utf8', timeout: 15000 });
+function run(cwd, ...args) {
+  const child = cmd(cwd, ...args);
+  assert.equal(child.status, 0, child.stderr + ' ' + args);
+  return JSON.parse(child.stdout);
+}
+const cli = (cwd, ...args) => run(cwd, ...args, '--json');
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+const sandbox = spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', '/bin/true']).status === 0;
+function repo(cwd, mode = 'normal') {
+  mkdirSync(join(cwd, 'src'), { recursive: true });
+  git(cwd, 'init', '--initial-branch=main', '-q');
+  writeFileSync(join(cwd, 'answer.cjs'), 'module.exports = 40\n');
+  writeFileSync(join(cwd, 'mode.txt'), mode);
+  git(cwd, 'add', '.');
+  git(
+    cwd,
+    '-c',
+    'user.name=Studio',
+    '-c',
+    'user.email=studio@example.invalid',
+    'commit',
+    '-qm',
+    'Initial',
+  );
+}
+const checks = [
+  '--check',
+  "node -e \"require('node:assert').equal(require('./answer.cjs'),42)\"",
+  '--regression',
+  'node --check answer.cjs',
+  '--sensitive',
+  'secret',
+  ...(sandbox ? [] : ['--trusted', '--accept']),
+];
+function conversation(projects, cwd, delegate = true) {
+  const session = randomUUID(),
+    topic = 'Tests',
+    folder = topicDir(topic, cwd);
+  const api = Object.fromEntries(
+    leadTools(client, projects, topic, folder, delegate, session, (t, _cwd, budget, options) =>
+      detached(t, cwd, budget, options),
+    ).map((t) => [t.name, t.run]),
+  );
+  const say = (prompt) =>
+    execFileSync(bin, ['__hook', 'prompt'], {
+      cwd,
+      input: JSON.stringify({ session_id: session, prompt }),
+      env: { ...process.env, RELAIS_TOPIC: topic, RELAIS_CWD: cwd, RELAIS_JOURNAL: '0' },
+    });
+  return { api, say, folder };
+}
+const draft = (project) => ({
+  project,
+  title: 'Fix the answer',
+  criteria: 'Return 42',
+  scope: ['answer.cjs'],
+  proof: 'command',
+  route: 'express',
+  start: true,
+});
+
+test('The directory selects one orchestrator per profile, including in subdirectories', async () => {
+  const studio = join(home, 'Studio'),
+    shop = join(studio, 'boutique'),
+    api = join(studio, 'api'),
+    other = join(home, 'Lab'),
+    secret = join(other, 'secret');
+  for (const path of [shop, api, secret]) repo(path);
+  assert.equal(cli(studio, 'init', '--space', 'Studio').space, 'Studio');
+  assert.equal(cli(studio, 'where').kind, 'space');
+  assert.equal(cli(studio, 'init', '--discover').length, 2);
+  assert.deepEqual(cli(studio, 'projects'), []);
+  cli(studio, 'init', '--discover', '--apply', ...checks);
+  cli(other, 'init', '--space', 'Lab', '--discover', '--apply');
+  assert.equal(cli(shop, 'where').space, 'Studio');
+  assert.equal(cli(studio, 'where').projects.length, 2);
+  assert.deepEqual(run(studio, '--dry-run').projects.sort(), ['api', 'boutique']);
+  assert.deepEqual(run(home, '--dry-run').projects, []);
+  assert.equal(run(join(shop, 'src'), '--dry-run').root, shop);
+  assert.equal(run(shop, '--dry-run').delegate, true);
+  assert.equal(run(shop, '--no-delegate', '--dry-run').delegate, false);
+  assert.equal(run(shop, '--direct', '--dry-run').delegate, false);
+  assert.deepEqual(run(shop, '--profile=local', '--dry-run').projects, ['boutique']);
+  const launched = run(join(shop, 'src'));
+  assert.ok(launched.args.includes('--mcp-config'));
+  assert.match(launched.args.join(' '), /orchestrate/);
+  assert.doesNotMatch(launched.args.join(' '), /secret manager|api manager/);
+  cli(join(shop, 'src'), 'topics', 'ecran', '--save', 'Project note');
+  assert.equal(cli(shop, 'topics', 'ecran').note, 'Project note');
+  assert.equal(cli(studio, 'topics').length, 0);
+  symlinkSync(shop, join(home, 'alias'));
+  assert.equal(cli(join(home, 'alias'), 'where').project, 'boutique');
+  assert.notEqual(cmd(studio, 'init', '--space', 'Other').status, 0);
+  assert.equal(cli(studio, 'space', 'detach', 'Studio').detached, false);
+  const nested = join(studio, 'Other');
+  repo(join(nested, 'service'));
+  cli(nested, 'init', '--discover', '--space', 'Other', '--apply');
+  assert.deepEqual(run(studio, '--dry-run').projects.sort(), ['api', 'boutique']);
+  assert.deepEqual(run(nested, '--dry-run').projects, ['service']);
+  await client.admin('update-project', { project: 'api', spaces: ['Internal'] });
+  assert.deepEqual(run(studio, '--dry-run').projects, ['boutique']);
+  assert.equal(cli(api, 'where').space, 'Internal');
+  assert.equal(cli(studio, 'space', 'detach', 'Studio', '--apply').detached, true);
+  assert.equal(cli(studio, 'where').kind, 'ambiguous');
+  assert.notEqual(cmd(studio).status, 0);
+  assert.deepEqual(run(studio, '--dry-run').projects, []);
+  await client.admin('update-project', { project: 'api', spaces: ['Studio'] });
+  assert.equal(cli(studio, 'where').inferred, true);
+  const { projects } = await resolveScope(client, shop);
+  const { api: tools } = conversation(projects, shop);
+  await assert.rejects(tools.status({ project: 'secret' }), /outside/);
+  assert.equal(conversation(projects, shop, false).api.dispatch, undefined);
+  assert.equal(conversation([{ id: 'boutique', role: 'reader' }], shop).api.draft, undefined);
+});
+test('One natural request dispatches one ticket. Chat approves the exact commit before integration', async () => {
+  const path = join(home, 'calcul');
+  repo(path);
+  cli(path, 'init', ...checks);
+  const { projects } = await resolveScope(client, path);
+  const { say, api, folder } = conversation(projects, path);
+  const request = draft('calcul');
+  for (const text of [
+    'Comment corriger ça ?',
+    'Ne lance rien',
+    'Prépare un brouillon sans le lancer',
+    'Explain this',
+    'lecture seule',
+    'non',
+  ]) {
+    say(text);
+    await assert.rejects(api.draft(request), /authorise/);
+  }
+  assert.equal((await client.list({ project: 'calcul' })).total, 0);
+  say(
+    'Corrige le résultat dans answer.cjs pour renvoyer 42. Vérifie avec les tests existants sans les modifier.',
+  );
+  const result = await api.draft({ ...request, proof: 'tests' });
+  const created = (await client.get(result.id)).ticket;
+  assert.equal(created.proof, 'command');
+  assert.equal(created.keepTests, true);
+  assert.equal(created.calls.patch, 1);
+  assert.equal(created.calls.worker, 0);
+  assert.equal(result.point.kind, 'delivery', JSON.stringify(result));
+  assert.match(result.evidence.diff, /\+module.exports = 42/);
+  const id = result.id;
+  await assert.rejects(api.draft(request), /already/);
+  await assert.rejects(api.respond({ id }));
+  assert.equal((await client.list({ project: 'calcul' })).total, 1);
+  assert.doesNotMatch(readFileSync(join(folder, 'messages.jsonl'), 'utf8'), /Corrige le résultat/);
+  say('Non');
+  await assert.rejects(api.respond({ id, text: 'Non' }));
+  say('yes');
+  await assert.rejects(api.respond({ id }));
+  say('Montre le changement');
+  await api.ticket({ id });
+  await client.change((await client.get(id)).ticket, 'note', { text: 'Attendre' });
+  say('Yes');
+  await assert.rejects(api.respond({ id }), /changed/);
+  say('Montre le ticket');
+  const confirmed = await api.ticket({ id });
+  assert.equal(confirmed.evidence.branch, 'relais/calcul/integration');
+  say('Oui, je valide le plan.');
+  await assert.rejects(api.respond({ id }));
+  assert.equal((await client.get(id)).ticket.state, 'approval');
+  say('Show me the diff again');
+  await api.ticket({ id });
+  const { checkedWork } = await import('../dist/local/git.js');
+  const tree = checkedWork((await client.get(id)).ticket).path;
+  const file = join(tree, 'answer.cjs'),
+    verified = readFileSync(file);
+  writeFileSync(file, 'module.exports = -1\n');
+  say('Yes');
+  await assert.rejects(api.respond({ id }), /changed since verification/);
+  await assert.rejects(api.ticket({ id }), /changed since verification/);
+  assert.equal((await client.get(id)).ticket.state, 'approval');
+  writeFileSync(file, verified);
+  say('Montre le ticket');
+  await api.ticket({ id });
+  say('Je valide.');
+  await api.ticket({ id });
+  const done = await api.respond({ id });
+  assert.equal(done.state, 'delivered');
+  assert.equal(git(path, 'rev-parse', 'relais/calcul/integration'), confirmed.evidence.sha);
+  assert.equal(git(path, 'show', 'main:answer.cjs'), 'module.exports = 40');
+  assert.equal(git(path, 'status', '--porcelain'), '');
+  await assert.rejects(api.respond({ id }));
+});
+test('Questions and sensitive plans can be resolved without leaving the conversation', async () => {
+  for (const mode of ['ask', 'sensitive']) {
+    const cwd = join(home, mode);
+    repo(cwd, mode);
+    cli(cwd, 'init', ...checks);
+    const { projects } = await resolveScope(client, cwd);
+    const { say, api } = conversation(projects, cwd);
+    say('Il faudrait que le résultat soit 42. Tu peux faire ça ?');
+    const { id, point } = await api.draft({
+      ...draft(mode),
+      route: 'delegated',
+      risk: mode === 'ask' ? 'low' : 'high',
+    });
+    assert.equal(point.kind, mode === 'ask' ? 'question' : 'plan');
+    if (mode === 'ask') {
+      say('Do not start this yet');
+      await assert.rejects(api.respond({ id, text: 'Do not start this yet' }));
+      say('Show me the choices');
+      await api.ticket({ id });
+    }
+    say(mode === 'ask' ? '1' : 'Oui, je valide le plan.');
+    if (mode === 'ask') await assert.rejects(api.respond({ id, text: '2' }), /verbatim/);
+    const approval = await api.respond({ id, text: mode === 'ask' ? '1' : undefined });
+    assert.equal(approval.point.kind, 'delivery');
+    if (mode === 'sensitive') assert.ok(approval.evidence.review);
+    const { ticket } = await client.get(id);
+    if (mode === 'ask') assert.equal(ticket.lastAnswer, 'Choice forty-two');
+    else assert.equal(ticket.planOK, true);
+    say('ok');
+    assert.equal((await api.respond({ id })).state, 'delivered');
+  }
+  assert.equal(turnIntent('Do not change any files').canStart, false);
+});
+
+test('Read-only test requests still allow a fix, unlike a read-only conversation', () => {
+  for (const prompt of [
+    'Fix the bug without changing the existing tests.',
+    'Patch the file. Do not edit the tests.',
+    'Corrige ce défaut sans toucher aux tests.',
+    'Répare le module. Ne modifie pas les tests.',
+    'Corrige la facture. Tests en lecture seule.',
+  ]) {
+    const intent = turnIntent(prompt);
+    assert.ok(intent.keepTests, prompt);
+    assert.ok(intent.canStart, prompt);
+  }
+  for (const prompt of [
+    'Keep the tests unchanged. Do not start anything.',
+    'Ne lance rien. Ne change pas les tests.',
+    'Draft only',
+    'Just explain why this fails.',
+    'Ne fais rien.',
+    'Annule',
+    'Pause',
+    'Oui !',
+    'Yes',
+    'Publie',
+    'How can I run it?',
+  ])
+    assert.equal(turnIntent(prompt).canStart, false, prompt);
+  assert.equal(turnIntent('D’accord.').decision, 'approve');
+  assert.equal(turnIntent('Yes, I approve the commit.').approvalFor, 'delivery');
+  assert.equal(turnIntent('Oui, je valide le plan.').approvalFor, 'plan');
+  assert.equal(turnIntent('Please explain how to publish').decision, undefined);
+  assert.equal(turnIntent('Yes, publish the PR.').decision, 'publish');
+});
+
+test('Discovery validates inputs before creating anything and skips linked worktrees', () => {
+  const base = join(home, 'CheckRoot');
+  const primary = join(base, 'check-this');
+  repo(primary);
+  git(primary, 'worktree', 'add', '--detach', join(base, 'check_this'));
+  const before = cli(base, 'projects');
+  assert.notEqual(cmd(base, 'init', '--discover', '--apply', '--project', 'forced').status, 0);
+  assert.notEqual(
+    cmd(base, 'init', '--space', 'Checked', '--discover', '--apply', '--base', 'missing').status,
+    0,
+  );
+  assert.deepEqual(cli(base, 'projects'), before);
+  assert.equal(cli(base, 'where').kind, 'unbound');
+  const rows = cli(base, 'init', '--discover', '--apply', '--space', 'Checked');
+  assert.equal(rows.filter((row) => row.worktree).length, 1);
+  assert.deepEqual(
+    cli(base, 'where').projects.map((p) => p.id),
+    ['check-this'],
+  );
+});
+
+test('Default lists and queue selection stay inside the current project', async () => {
+  const workspace = join(home, 'East');
+  const first = join(workspace, 'east-shop'),
+    second = join(workspace, 'east-api');
+  repo(first);
+  repo(second);
+  cli(workspace, 'init', '--space', 'East', '--discover', '--apply', ...checks);
+  for (const p of [first, second]) {
+    const t = cli(p, 'quick', 'A queued task', '--scope', 'answer.cjs', '--no-run');
+    cli(p, 'launch', t.id);
+  }
+  assert.equal(cli(join(second, 'src'), 'status').total, 1);
+  assert.equal(cli(workspace, 'status').total, 2);
+  assert.equal(cli(second, 'status', '--space', 'East').total, 2);
+  assert.ok(cli(second, 'status', '--global').total >= 2);
+  assert.equal(cli(second, 'stats').length, 1);
+  assert.equal(cli(second, 'go', '--dry-run').project, 'east-api');
+  assert.notEqual(cmd(workspace, 'go', '--dry-run').status, 0);
+  const { projects } = await resolveScope(client, workspace);
+  const { api } = conversation(projects, workspace);
+  const summary = await api.status({});
+  assert.match(summary, /east-api/);
+  assert.match(summary, /east-shop/);
+  assert.doesNotMatch(summary, /calcul/);
+  assert.equal(conversation(projects, workspace, false).api.respond, undefined);
+});
+
+test('A draft can be found by name, launched, reviewed and delivered without a command or typed ID', async () => {
+  const cwd = join(home, 'cart');
+  repo(cwd);
+  cli(cwd, 'init', ...checks);
+  const { projects } = await resolveScope(client, cwd);
+  const { say, api } = conversation(projects, cwd);
+  say('Prépare seulement un brouillon pour le panier, ne lance rien.');
+  const reply = await api.draft({
+    ...draft('cart'),
+    title: 'Keep zero in the cart',
+    proof: 'tests',
+    start: false,
+  });
+  assert.doesNotMatch(reply, /claude-relais go/);
+  const id = reply.split(' ')[0];
+  assert.equal((await client.get(id)).ticket.state, 'open');
+  say('Mets-le en priorité haute et ajoute une note sur la valeur zéro.');
+  await api.edit({ id, priority: 1 });
+  await api.manage({ id, action: 'comment', text: 'Value zero is intentional.' });
+  assert.equal((await client.get(id)).ticket.priority, 1);
+  say('Où en est le ticket du panier ?');
+  assert.match(await api.status({ q: 'cart' }), /Keep zero in the cart/);
+  say('Lance-le sans toucher aux tests.');
+  const result = await api.dispatch({ id });
+  const launched = (await client.get(id)).ticket;
+  assert.equal(launched.keepTests, true);
+  assert.equal(launched.proof, 'command');
+  assert.equal(result.point.kind, 'delivery');
+  assert.equal(result.project, 'cart');
+  say('Oui, pour la livraison.');
+  assert.equal((await api.respond({ id })).state, 'delivered');
+  say('Qu’est-ce qu’on a livré ?');
+  assert.match(await api.status({ state: 'delivered' }), /Keep zero/);
+  const stats = await api.workspace({ action: 'stats', days: 7 });
+  assert.equal(stats.rows[0].tickets, 1);
+  assert.equal(stats.rows[0].single, 1);
+  const meter = await api.workspace({ action: 'usage' });
+  assert.equal(meter.total.launches, 1);
+  assert.equal((await api.workspace({ action: 'projects' })).total, 1);
+  assert.deepEqual(await api.workspace({ action: 'triage' }), []);
+  await assert.rejects(api.workspace({ action: 'stats', project: 'secret' }), /outside/);
+});
+
+test('Ambiguous work requires an explicit chat choice with revision protection', async () => {
+  const cwd = join(home, 'many');
+  repo(cwd);
+  cli(cwd, 'init', ...checks);
+  const { projects } = await resolveScope(client, cwd);
+  const { say, api } = conversation(projects, cwd);
+  say('Draft a couple of tasks.');
+  const ids = [];
+  for (const suffix of ['A', 'B']) {
+    const text = await api.draft({
+      ...draft('many'),
+      title: 'Include a new value ' + suffix,
+      start: false,
+    });
+    ids.push(text.split(' ')[0]);
+  }
+  say('Launch the value change.');
+  assert.match(await api.status({ q: 'value' }), /value A/);
+  let proposal = await api.dispatch({ id: ids[1] });
+  assert.equal(proposal.action, 'start');
+  assert.equal((await client.get(ids[1])).ticket.state, 'open');
+  say('yes');
+  await assert.rejects(api.respond({ id: ids[0] }));
+  const last = (await client.get(ids[1])).ticket;
+  await client.change(last, 'note', { text: 'Changed in another terminal' });
+  await assert.rejects(api.respond({ id: ids[1] }), /changed/);
+  say('Retire the second draft.');
+  proposal = await api.manage({ id: ids[1], action: 'retire', text: 'Duplicate' });
+  assert.equal(proposal.action, 'retire');
+  say('yes');
+  assert.equal((await api.respond({ id: ids[1] })).state, 'retired');
+  say('Reopen the previous draft.');
+  await api.manage({ id: ids[1], action: 'reopen' });
+  say('confirm');
+  assert.equal((await api.respond({ id: ids[1] })).state, 'open');
+  const ref = (await client.get(ids[0])).ticket;
+  assert.equal(ref.state, 'open');
+  assert.equal(ref.usage.requests, 0);
+});
+
+test('A workspace can confirm a bounded group across repositories and inspect both outcomes', async () => {
+  const root = join(home, 'Group'),
+    names = ['left', 'right'];
+  for (const n of names) repo(join(root, n));
+  cli(root, 'init', '--discover', '--apply', '--space', 'Group', '--budget', '0.50', ...checks);
+  const { projects } = await resolveScope(client, root);
+  const { api, say } = conversation(projects, root);
+  say('Please prepare two independent fixes and run them together.');
+  const ids = [];
+  for (const n of names) ids.push((await api.draft({ ...draft(n), start: false })).split(' ')[0]);
+  const plan = await api.dispatch({ ids });
+  assert.equal(plan.totalLimit, 1);
+  assert.equal(plan.jobs.length, 2);
+  for (const id of ids) assert.equal((await client.get(id)).ticket.state, 'open');
+  say('Yes');
+  const running = await api.respond({ id: plan.id });
+  assert.ok(
+    running.every((v) => v.pending),
+    JSON.stringify(running),
+  );
+  await assert.rejects(api.respond({ id: plan.id }));
+  say('How did the work go?');
+  for (const id of ids) {
+    const t = await api.ticket({ id, wait: true });
+    if (t.point?.kind !== 'delivery')
+      assert.fail(
+        JSON.stringify(t) +
+          ' · ' +
+          readFileSync(join(home, 'state', 'profiles', 'local', 'jobs', id, 'launcher.log'), 'utf8'),
+      );
+  }
+  say('Yes');
+  await assert.rejects(api.respond({ id: ids[0] }));
+  for (const id of ids) {
+    say('Show this result first');
+    assert.match((await api.ticket({ id })).evidence.diff, /42/);
+    say('yes');
+    assert.equal((await api.respond({ id })).state, 'delivered');
+  }
+  assert.equal((await api.workspace({ action: 'stats' })).total, 2);
+});
+
+test('One chat request runs a whole bundle up to the single final delivery', async () => {
+  const cwd = join(home, 'series');
+  repo(cwd, 'series');
+  cli(cwd, 'init', ...checks);
+  const { projects } = await resolveScope(client, cwd);
+  const { say, api } = conversation(projects, cwd);
+  say('Change the calculation and update its note with a single delivery.');
+  const t = await api.bundle({
+    project: 'series',
+    design: 'Write the answer and its note',
+    start: true,
+    tasks: [
+      { title: 'Calculation', criteria: 'Return 42', scope: ['answer.cjs'], proof: 'command' },
+      { title: 'Note', criteria: 'Document 42', scope: ['notes.txt'], proof: 'regression' },
+    ],
+  });
+  assert.equal(t.step, 2, JSON.stringify(t));
+  assert.equal(t.point.kind, 'delivery');
+  assert.ok(t.evidence.gates.includes('regression'));
+  assert.match(t.evidence.diff, /answer.cjs/);
+  assert.match(t.evidence.diff, /notes.txt/);
+  say('yes');
+  assert.equal((await api.respond({ id: t.id })).state, 'delivered');
+  assert.equal(git(cwd, 'show', 'relais/series/integration:notes.txt'), '42');
+});
+
+test('A large delivery has a private, escaped, complete view and a human confirmation in chat', async () => {
+  const cwd = join(home, 'big');
+  repo(cwd, 'big');
+  cli(cwd, 'init', ...checks);
+  const { projects } = await resolveScope(client, cwd);
+  const { say, api } = conversation(projects, cwd);
+  say('Expand the fixture.');
+  const result = await api.draft({ ...draft('big'), route: 'delegated' });
+  assert.equal(result.point.kind, 'delivery');
+  assert.equal(result.evidence.diff, undefined);
+  const path = fileURLToPath(result.evidence.localReview);
+  assert.ok(path.startsWith(join(home, 'state')));
+  const doc = readFileSync(path, 'utf8');
+  assert.doesNotMatch(doc, /<script>/);
+  assert.equal(doc.match(/&lt;script&gt;/g).length, 220);
+  assert.ok(doc.includes(result.evidence.sha));
+  assert.ok(JSON.stringify(result).length < 3500);
+  const id = result.id;
+  say('yes');
+  await assert.rejects(api.respond({ id }), /recognised/);
+  say('Show me the changes again.');
+  await api.ticket({ id });
+  say('J’ai relu et je valide.');
+  assert.equal((await api.respond({ id })).state, 'delivered');
+  assert.equal(git(cwd, 'rev-parse', 'relais/big/integration'), result.evidence.sha);
+});
+
+test('Opening the dashboard in chat passes the one-use code only to the browser', async () => {
+  const { conversationViews } = await import('../dist/local/views.js');
+  const opened = [];
+  const view = conversationViews(client, async (url) => {
+    opened.push(url);
+    return true;
+  });
+  try {
+    const { projects } = await resolveScope(client, join(home, 'big'));
+    const tools = leadTools(
+      client,
+      projects,
+      'Views',
+      topicDir('Views', home),
+      true,
+      randomUUID(),
+      detached,
+      { project: 'big' },
+      view,
+    );
+    const workspace = tools.find((t) => t.name === 'workspace').run;
+    const result = await workspace({ action: 'dashboard' });
+    assert.equal(opened[0].searchParams.get('project'), 'big');
+    const code = new URLSearchParams(opened[0].hash.slice(1)).get('code');
+    assert.ok(code);
+    assert.ok(!JSON.stringify(result).includes(code));
+    assert.ok(!JSON.stringify(result).includes(client.profile.token));
+    const res = await fetch(result.dashboard);
+    assert.equal(res.status, 200);
+    await workspace({ action: 'dashboard' });
+    assert.equal(opened[0].origin, opened[1].origin);
+    assert.notEqual(opened[0].hash, opened[1].hash);
+    await workspace({ action: 'guide' });
+    assert.equal(opened[2].host, 'moukrea.github.io');
+  } finally {
+    view.close();
+  }
+});
+
+test('Review choices and test protection preserve explicit negative instructions', () => {
+  assert.equal(turnIntent('Oui pour le plan').approvalFor, 'plan');
+  assert.equal(turnIntent('Oui pour la livraison').approvalFor, 'delivery');
+  assert.equal(turnIntent('I reviewed and approve').reviewed, true);
+  assert.equal(turnIntent('J’ai relu et je valide.').reviewed, true);
+  for (const text of ['J’ai relu.', 'I reviewed the diff.', 'Oui, mais attends.', 'Thanks']) {
+    assert.equal(turnIntent(text).decision, undefined);
+    assert.equal(turnIntent(text).canStart, false);
+  }
+  assert.equal(turnIntent('Ne lance rien pour ces tests sans les modifier.').canStart, false);
+  assert.equal(turnIntent('Test: Do not start without changing them').canStart, false);
+  assert.equal(turnIntent('Stop the job').canStart, false);
+  assert.equal(turnIntent('Non, garde aussi les valeurs négatives.').canCorrect, true);
+});
+
+test('A stale approval can be rechecked in chat without another model call', async () => {
+  const cwd = join(home, 'refresh');
+  repo(cwd);
+  cli(cwd, 'init', ...checks);
+  const { projects } = await resolveScope(client, cwd);
+  const { say, api } = conversation(projects, cwd);
+  say('Fix the value.');
+  const result = await api.draft(draft('refresh'));
+  const id = result.id;
+  const before = (await client.get(id)).ticket;
+  writeFileSync(join(cwd, 'note.txt'), 'New information\n');
+  git(cwd, 'add', 'note.txt');
+  git(
+    cwd,
+    '-c',
+    'user.name=Studio',
+    '-c',
+    'user.email=studio@example.invalid',
+    'commit',
+    '-qm',
+    'New information',
+  );
+  say('oui');
+  await assert.rejects(api.respond({ id }), /base advanced/);
+  assert.equal((await client.get(id)).ticket.state, 'approval');
+  say('Actualise la base et rejoue les contrôles.');
+  const proposal = await api.manage({ id, action: 'recheck' });
+  assert.equal(proposal.action, 'recheck');
+  say('Oui');
+  const again = await api.respond({ id });
+  assert.equal(again.point.kind, 'delivery');
+  assert.notEqual(again.evidence.sha, before.evidence.sha);
+  assert.deepEqual((await client.get(id)).ticket.calls, before.calls);
+  assert.equal(git(cwd, 'branch', '--list', 'relais/refresh/integration'), '');
+  say('Je valide');
+  assert.equal((await api.respond({ id })).state, 'delivered');
+  assert.equal(git(cwd, 'show', 'relais/refresh/integration:note.txt'), 'New information');
+});
+
+test('A manual binary review in chat cannot serve as delivery approval', async () => {
+  const cwd = join(home, 'binary');
+  repo(cwd, 'binary');
+  cli(cwd, 'init', ...checks);
+  const { projects } = await resolveScope(client, cwd);
+  const { say, api } = conversation(projects, cwd);
+  say('Update the answer and sample together.');
+  const { id, point } = await api.draft({
+    ...draft('binary'),
+    route: 'delegated',
+    risk: 'high',
+    scope: ['answer.cjs', 'sample.bin'],
+  });
+  assert.equal(point.kind, 'plan');
+  say('I approve the plan');
+  const pending = await api.respond({ id });
+  assert.equal(pending.state, 'review');
+  assert.equal(pending.evidence.binary, true);
+  assert.equal(pending.point.kind, 'return');
+  assert.ok(pending.evidence.localReview);
+  say('I reviewed the files.');
+  await assert.rejects(api.respond({ id, text: 'I reviewed the files.' }), /recognised/);
+  assert.equal((await client.get(id)).ticket.state, 'review');
+  say('Show me the changes again.');
+  await api.ticket({ id });
+  say('I reviewed and approve');
+  const result = await api.respond({ id });
+  assert.equal(result.point.kind, 'delivery');
+  assert.equal(git(cwd, 'branch', '--list', 'relais/binary/integration'), '');
+  say('J’ai relu et je valide.');
+  assert.equal((await api.respond({ id })).state, 'delivered');
+  assert.equal(git(cwd, 'cat-file', '-s', 'relais/binary/integration:sample.bin'), '500');
+});
+
+test(
+  'Chat can stop an in-flight job and keep its work separate from the checkout',
+  { timeout: 30000 },
+  async () => {
+    const cwd = join(home, 'pause');
+    repo(cwd, 'wait');
+    cli(cwd, 'init', ...checks);
+    const { projects } = await resolveScope(client, cwd);
+    const { say, api } = conversation(projects, cwd);
+    say('Please update the calculation in the background.');
+    const { id } = await api.draft({ ...draft('pause'), route: 'delegated', background: true });
+    for (let n = 0; n < 120; n++) {
+      const tree = git(cwd, 'worktree', 'list', '--porcelain')
+        .split('\n')
+        .find((l) => l.startsWith('worktree ') && l.endsWith(id));
+      if (tree && readFileSync(join(tree.slice(9), 'answer.cjs'), 'utf8').includes('41')) break;
+      await delay(50);
+    }
+    say('Arrête le travail.');
+    await api.ticket({ id });
+    const result = await api.manage({ id, action: 'stop' });
+    assert.match(result, /Stop requested/);
+    const stopped = await api.ticket({ id, wait: true });
+    assert.equal(stopped.state, 'paused');
+    assert.equal(git(cwd, 'show', 'relais/pause/' + id + ':answer.cjs'), 'module.exports = 41');
+    assert.equal(git(cwd, 'show', 'main:answer.cjs'), 'module.exports = 40');
+    say('Libère le ticket pour une autre machine.');
+    assert.equal((await api.manage({ id, action: 'release' })).action, 'release');
+    say('oui');
+    assert.equal((await api.respond({ id })).state, 'open');
+  },
+);

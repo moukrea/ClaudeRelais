@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="README.fr.md">Français</a> · <a href="#install">Install</a> · <a href="#first-steps">First steps</a> · <a href="#your-first-ticket">Your first ticket</a>
+  <a href="README.fr.md">Français</a> · <a href="https://moukrea.github.io/ClaudeRelais/en/">Illustrated guide</a> · <a href="https://moukrea.github.io/ClaudeRelais/en/#demo">Walkthrough</a> · <a href="#install">Install</a> · <a href="#first-steps">First steps</a>
 </p>
 
 <p align="center">
@@ -22,22 +22,22 @@
   </picture>
 </p>
 
-Claude Relais helps you spend fewer tokens in Claude Code. Stay in the conversation while you
-explore a problem. When a change can ship on its own, give it a **ticket** with a scope and a
-test, then review the result before it lands.
+Open a terminal in a linked project, run **`claude-relais`** and tell Claude what you need.
+As you move between directories, Relais switches between the project and its workspace.
+You can ask a question, fix a bug, track work across repositories and review a verified change in
+the same conversation.
 
-- **Small fixes** can take one model request. If the patch needs tools, the implementer picks
-  up the same ticket with the same checks and budget.
-- **Longer jobs** run in a separate Git worktree. A ticket keeps its questions, test results,
-  review and exact commit together.
-- **One dashboard** shows tickets, pending decisions and measured usage by space and project.
-  Open it on your computer or share it with a team. It is read-only, in English and French.
+- **Small fixes** can use one model request for the patch. If it needs tools, an implementer
+  picks up the same ticket with its remaining budget.
+- **Independent work** runs in a separate Git worktree. The ticket keeps its scope, questions,
+  test results, review and exact commit together.
+- **One read-only dashboard** shows tickets, pending decisions and measured usage. Use it locally
+  or share it across devices with project roles.
 
 ## Install
 
-On **Linux**, you need Git, Node.js 22.19 or later and npm.
-Local checks use Bubblewrap (`bwrap`) with user namespaces.
-Install and sign in to [Claude Code](https://docs.anthropic.com/claude-code) to run a model.
+On **Linux** you need Git, Node.js 22.19 or later, npm and Bubblewrap (`bwrap`) with user namespaces.
+Install and sign in to [Claude Code](https://code.claude.com/docs/en/setup) for real conversations.
 
 ```sh
 git clone https://github.com/moukrea/ClaudeRelais.git
@@ -48,110 +48,93 @@ claude-relais doctor
 ```
 
 Press **Enter** for standard permissions on a new installation. Only opt in on a dedicated
-computer you trust. That choice adds `--dangerously-skip-permissions` to **every** Relais
-session on that computer, including direct chats and reviews. Ordinary `claude` sessions keep
-their own settings. Run `claude-relais setup --standard` to turn the bypass off.
+computer you trust. This adds `--dangerously-skip-permissions` to **every** Relais session on
+that computer, including direct chats and reviews. Ordinary `claude` keeps its own settings.
+Run `claude-relais setup --standard` to turn the bypass off.
 
 ## First steps
 
-1. Run `claude-relais demo --lang en --open`. Open **Inbox**, then **Check the unsubscribe
-   link**. Review the evidence and press Escape to return. Under **Usage**, select a row to
-   see the tickets behind its total. Press Ctrl+C in the terminal to stop the demo.
-2. Run `claude-relais lab`. It reproduces a bug in a temporary Git repository, fixes it, checks
-   the result and leaves `main` intact. **Both commands use zero Claude requests.**
-3. In a trusted repository, run `claude-relais --name search` to start a conversation. Resume it
-   with `claude-relais -c --name search`. This can edit your current checkout and uses Claude.
+**Try it without spending Claude quota.** Run `claude-relais demo --lang en --open`, select
+**Inbox** and open **Check the unsubscribe link**. Stop the demo with Ctrl+C. Run `claude-relais lab`
+to reproduce a bug, verify its fix and integrate the exact commit in a temporary Git repository.
 
-The gear opens **Settings** for language, theme, accent colour and sign-out. The terminal speaks
-French. The demo has its own temporary data. For your real tickets, run
-`claude-relais dashboard --open`.
+**Link your project once.** Start on your preferred base branch in a trusted clone with at least
+one commit. The following example assumes a Node project under `~/Code/Studio`. Change the
+directory and test command to suit your project. Checks run offline in a fresh checkout.
+
+```sh
+cd ~/Code/Studio
+claude-relais init --space Studio
+cd shop
+claude-relais init --check 'node --test' --regression 'node --test' --budget 2
+claude-relais verify
+```
+
+For a single repository, skip the parent directory and run `init` inside the clone.
+[Link more repositories or join a shared project](https://moukrea.github.io/ClaudeRelais/en/#space).
 
 ## Your first ticket
 
-Start at the root of a repository on the branch you want to build from. This example assumes a
-Node project with an existing commit. Adapt the file, expected behaviour and tests to your code.
-The tests must work in a fresh checkout without a network connection.
-
 ```sh
-claude-relais init --project shop --space Studio \
-  --check 'node --test' --regression 'node --test' \
-  --sensitive 'src/auth,infra' --budget 2
-claude-relais verify
-claude-relais quick "Keep a zero price" --scope src/price.js \
-  --criteria "Keep 0 and return null for a missing price" --no-run
-claude-relais dashboard --open
+claude-relais
 ```
 
-Look for **Keep a zero price** in **Studio**. Use the ticket number printed by `quick` in place
-of `ID` below. You can keep the dashboard running and use a second terminal in the same project.
+> Fix src/price.js so a zero price stays zero and a missing price returns null.
+> Run the existing tests without changing them.
 
-- `--no-run` saves a real ticket without calling Claude. `--dry-run` previews a route without
-  saving anything. Without either flag, `quick` starts the ticket immediately.
-- `claude-relais go ID --dry-run` shows the proposed route and checks. If `configured` is false,
-  fix the project commands first.
-- `claude-relais go ID --budget 0.50` starts Claude. Budgets are API-equivalent US dollars.
-  The last model response can take the total over the limit.
+The orchestrator can create the ticket, run it and show the result. No launch flag or special
+prefix is needed. Ask for a draft if you only want a plan on file. A question alone stays in chat.
 
-When a delivery needs your approval, run `claude-relais show ID` and `claude-relais diff ID`
-on the computer that ran the ticket. Review the tests and the diff. If you accept them, replace
-`SHA` with the full verified commit from `show`.
+**Read the diff, checks and target.** When asked about that one local delivery, reply **yes**
+to integrate the shown commit into `relais/shop/integration`. A sensitive plan has its own approval.
+For a large change, ask Relais to open the full local review. You decide when to merge into `main`.
+[Watch the five steps](https://moukrea.github.io/ClaudeRelais/en/#demo).
 
-```sh
-claude-relais approve ID --commit SHA
-claude-relais land ID
-git diff HEAD...relais/shop/integration
-```
+| Where you start                    | What `claude-relais` opens                                     |
+| ---------------------------------- | -------------------------------------------------------------- |
+| `~/Code/Studio`                    | The workspace orchestrator for accessible projects linked here |
+| `~/Code/Studio/shop` or `shop/src` | The shop orchestrator and its topics                           |
 
-By default, `land` updates the project's integration branch. You decide when to merge it.
-For a sensitive change, read the plan first and use `claude-relais approve ID --start` only
-if you accept it.
+Once setup is complete, the only command you need is **`claude-relais`**. Keep talking to it.
 
-## Which command should I use?
+| You can say                                                 | What Relais does                                    |
+| ----------------------------------------------------------- | --------------------------------------------------- |
+| “Pick up the cart topic from the handoff note and tickets.” | Retrieves the context saved for this folder         |
+| “Draft the price fix. Don’t start it yet.” Then “Start it.” | Keeps the same ticket and runs its checks           |
+| “Show me what needs a decision. Open the dashboard.”        | Finds pending items and opens the private dashboard |
+| “Link the API change to the client work.”                   | Records dependencies across your workspace          |
+| “Show my usage by role over the past week.”                 | Separates conversation, implementation and review   |
+| “Invite lea as a reader on shop.”                           | Previews access and asks for a named confirmation   |
 
-| I want to…                                                | Run                                                                                                  |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Discuss a problem without loading the Relais ticket tools | `claude-relais --direct --name search`                                                               |
-| Keep my usual Claude Code integrations                    | `claude-relais --full --name search`                                                                 |
-| Make a small, well-defined change                         | `claude-relais quick "…" --scope src/price.js`                                                       |
-| Require a failing test before the fix                     | `claude-relais ticket "…" --criteria "…" --scope src,tests --proof tests` then `claude-relais go ID` |
-| Deliver several dependent steps together                  | `claude-relais chantier examples/chantier.json` after adapting the [example](examples/chantier.json) |
-| See what needs a decision                                 | `claude-relais inbox`                                                                                |
-| Check ticket costs over the last month                    | `claude-relais stats --days 30`                                                                      |
+[Daily use](https://moukrea.github.io/ClaudeRelais/en/#chat) · [Collaborate](https://moukrea.github.io/ClaudeRelais/en/#team) · [Optional commands](https://moukrea.github.io/ClaudeRelais/en/#commands)
 
-## Share the dashboard (optional)
+Direct tools can edit your current checkout. A requested job can spend the project budget.
+Budgets use API-equivalent US dollars, exclude your conversation and can overshoot on the last
+response. [Review the controls](https://moukrea.github.io/ClaudeRelais/en/#review).
 
-Each computer starts with a local SQLite database. For one dashboard across devices, deploy
-the Worker and D1 with Wrangler and enrol each computer separately. Grant access per project
-as a reader, member or manager. Browsers sign in with a single-use code valid for five minutes.
-Keep Git branches and local test settings in sync separately.
+## Work together
 
-[Cloudflare setup and access](docs/cloudflare.md) · [Detailed guide](docs/guide.md) ·
-[Design decisions](docs/proposition.md) (in French)
-
-## Update
-
-Finish active tickets first. From the installation directory, run `git pull --ff-only` and
-`npm ci --include=dev`. The existing command picks up the new build.
-
-## Uninstall
-
-Run `./install.sh --uninstall` in the installation directory. This removes the command link.
-Your profiles, databases and worktrees stay on disk.
+Start with local SQLite. To see the same tickets on several computers, deploy a
+[Cloudflare Worker and D1](https://moukrea.github.io/ClaudeRelais/en/#cloud) with Wrangler.
+[Invite members, grant project roles or remove access](https://moukrea.github.io/ClaudeRelais/en/#access).
+Browsers sign in with a single-use code valid for five minutes. Each device keeps its own
+clone, settings and Claude conversations.
 
 ## Questions
 
-- **How much can I save?** On [three small synthetic tasks](docs/benchmarks/README.md), the
-  direct patch used **84.76% fewer tokens** and **64.07% less API-equivalent cost** in paired
-  medians versus the tool-using implementer. All 36 runs passed visible and hidden tests.
-  Savings on larger tasks and subscription quotas will vary.
-- **How do I measure my own work?** Run `claude-relais usage --relais --days 7` for local
-  Relais sessions. `claude-relais usage --audit --days 7` also examines other local sessions.
-  The dashboard covers measured ticket runs only.
-- **The browser did not open.** Use the URL and one-time code printed by `dashboard`. For a new
-  code on a connected device, run `claude-relais web-code`. Keep codes private.
-- **A check failed.** Start with `claude-relais doctor` and `claude-relais verify`.
-  [Local dependencies](docs/guide.md#dépendances-locales-en-lecture-seule) can be mounted read-only.
-- **Working on Relais itself?** See [development and tests](docs/development.md) and the
-  [bundled font licences](docs/licenses).
+- **How much can I save?** On [three small synthetic tasks](docs/benchmarks/README.md), the express
+  patch used **84.76% fewer tokens** and **64.07% less API-equivalent cost** in paired medians
+  versus the tool-using implementer. All 36 runs passed visible and hidden tests. These figures
+  cover execution only. Results on your projects and subscription will vary.
+- **How do I measure it?** Ask Relais to compare local sessions and ticket usage. [Explore the numbers](https://moukrea.github.io/ClaudeRelais/en/#savings).
+- **How do I change the language or theme?** By default the system decides. The fallbacks
+  are English and dark. Use `--lang fr` or `--lang en` in the CLI and the selectors on the web.
+- **A check failed.** Ask Relais to check the project settings and baseline. [Local dependencies](docs/guide.md#read-only-local-dependencies)
+  can be mounted read-only. [Troubleshooting](https://moukrea.github.io/ClaudeRelais/en/#help).
+- **How do I update or uninstall?** Finish active jobs. In the installation directory, run
+  `git pull --ff-only` then `npm ci --include=dev`. To remove the command link while keeping your
+  profiles, databases and worktrees, run `./install.sh --uninstall`.
 
-[MIT licence](LICENSE).
+[Technical guide](docs/guide.md) · [Cloudflare operations](docs/cloudflare.md) ·
+[Design decisions](docs/proposal.md) · [Development and tests](docs/development.md) ·
+[Font licences](docs/licenses) · [MIT licence](LICENSE)

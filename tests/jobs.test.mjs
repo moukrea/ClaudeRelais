@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { once } from 'node:events';
 test(
-  'Les lancements simultanés respectent trois places au total et récupèrent une place après arrêt brutal',
+  'Concurrent launches share three slots and reclaim a slot after abrupt termination',
   { timeout: 14000 },
   async (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'relais-slots-'));
@@ -50,7 +50,7 @@ test(
     const first = await Promise.all([0, 1, 2, 3, 4, 5].map(worker));
     const active = first.filter((c) => c.result === 'ready');
     assert.equal(active.length, 3, first.map((c) => c.result).join(' / '));
-    assert.equal(first.filter((c) => c.result.startsWith('Trois')).length, 3);
+    assert.equal(first.filter((c) => c.result.startsWith('Three')).length, 3);
     const dead = active.pop();
     dead.kill('SIGKILL');
     await dead.done;

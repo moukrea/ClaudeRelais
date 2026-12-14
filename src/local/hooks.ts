@@ -1,3 +1,6 @@
+import { dispatchOrder, turnIntent } from './intents.js';
+export { dispatchOrder, turnIntent };
+import { ui } from './i18n.js';
 import {
   appendFileSync,
   existsSync,
@@ -9,10 +12,11 @@ import {
   lstatSync,
 } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { obj, ensure } from '../core/foundation.js';
 import { contains, dir, read, root, write } from './config.js';
-import { secretFile } from './git.js';
+import { isTest, secretFile } from './git.js';
+import { inScope } from '../core/types.js';
 
 export const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
 export const keyFor = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 20);
@@ -20,9 +24,14 @@ export const topicDir = (topic: string, cwd = process.cwd()) =>
   dir(join(root(), 'topics', keyFor(cwd + '\n' + topic)));
 export const promptFile = (folder: string, session: string) =>
   join(folder, keyFor(session) + '.prompt.json');
-// A mention in a question or a pasted paragraph is not a dispatch instruction.
-export const dispatchOrder = (text: string) =>
-  /^\s*(?:confie|délègue|delegue|delegate|express)[ \t]*:\s*\S/iu.test(text);
+export type Turn = ReturnType<typeof turnIntent> & {
+  hash: string;
+  session: string;
+  at: number;
+  nonce: string;
+  previous?: string;
+  accessHash?: string;
+};
 export function drainUpdates(folder: string) {
   const pending = new Map<string, string>();
   const queue = join(folder, 'updates');
@@ -50,12 +59,12 @@ export function drainUpdates(folder: string) {
   }
   if (!pending.size) return '';
   return (
-    'Activité Relais (données) · ' +
+    'Relais activity (data) · ' +
     [...pending.values()]
       .slice(-10)
       .map((v) => v.slice(0, 160))
       .join('\n') +
-    (pending.size > 10 ? '\nAutres changements à consulter avec status.' : '')
+    (pending.size > 10 ? '\nCheck status for additional changes.' : '')
   );
 }
 export function guard(data: Record<string, unknown>, base: string) {
@@ -64,7 +73,7 @@ export function guard(data: Record<string, unknown>, base: string) {
   ensure(
     ['Read', 'Write', 'Edit', 'Glob', 'Grep'].includes(name),
     403,
-    'Outil non autorisé dans cette session',
+    ui('Tool unavailable in this session'),
   );
   const i = obj(data.tool_input);
   const file = String(i.file_path ?? i.path ?? '.');
@@ -75,34 +84,46 @@ export function guard(data: Record<string, unknown>, base: string) {
       !secretFile(rel) &&
       !rel.split('/').some((v) => ['.git', '.claude', '.codex', '.github-local'].includes(v)),
     403,
-    'Hors périmètre du worktree',
+    ui('Outside worktree scope'),
   );
   ensure(
     name !== 'Glob' ||
       (!String(i.pattern).startsWith('/') && !String(i.pattern).split('/').includes('..')),
     403,
-    'Motif hors périmètre',
+    ui('Pattern outside scope'),
   );
   let parent = base;
   for (const name of rel.split('/')) {
     const segment = join(parent, name);
     const info = lstatSync(segment, { throwIfNoEntry: false });
     if (!info) break;
-    ensure(!info.isSymbolicLink(), 403, 'Lien symbolique refusé');
+    ensure(!info.isSymbolicLink(), 403, ui('Symlink not allowed'));
     parent = segment;
   }
   ensure(
     realpathSync(parent) === parent && contains(base, realpathSync(parent)),
     403,
-    'Lien symbolique refusé',
+    ui('Symlink not allowed'),
   );
   if (['Edit', 'Write'].includes(name)) {
-    ensure(process.env.RELAIS_CHILD === 'worker', 403, 'Rôle en lecture seule');
+    ensure(process.env.RELAIS_CHILD === 'worker', 403, ui('Read-only role'));
+    const scope = JSON.parse(process.env.RELAIS_WRITE_SCOPE ?? '[]') as string[];
+    ensure(
+      !scope.length || inScope(rel, scope),
+      403,
+      ui('Write outside ticket scope. Report what you need instead of editing this file.'),
+    );
+    if (process.env.RELAIS_PROTECTED_TESTS)
+      ensure(
+        !isTest(rel, { tests: JSON.parse(process.env.RELAIS_PROTECTED_TESTS) }),
+        403,
+        ui('Tests are read-only for this ticket.'),
+      );
     const frozen = JSON.parse(process.env.RELAIS_FROZEN ?? '[]') as string[];
     if (process.env.RELAIS_RED_FILE && existsSync(process.env.RELAIS_RED_FILE)) {
       frozen.push(...read<string[]>(process.env.RELAIS_RED_FILE, []));
     }
-    ensure(!frozen.includes(rel), 403, 'Ce test a été gelé par red');
+    ensure(!frozen.includes(rel), 403, ui('This test was frozen by red'));
   }
 }
 export function hook(kind: string) {
@@ -121,7 +142,7 @@ export function hook(kind: string) {
   const topic = process.env.RELAIS_TOPIC;
   if (kind === 'precompact') {
     console.log(
-      'Conserver les critères, choix, hypothèses, pointeurs, tickets, tests et prochaines étapes. Éviter les extraits longs.',
+      'Keep acceptance criteria, decisions, assumptions, pointers, tickets, tests and next steps. Avoid long excerpts.',
     );
     return;
   }
@@ -129,7 +150,7 @@ export function hook(kind: string) {
     const p = process.env.RELAIS_CONTEXT;
     if (p && existsSync(p))
       console.log(
-        'État du ticket à retrouver après compactage\n' + readFileSync(p, 'utf8').slice(0, 3500),
+        'Ticket state to retrieve after compaction\n' + readFileSync(p, 'utf8').slice(0, 3500),
       );
     return;
   }
@@ -139,11 +160,19 @@ export function hook(kind: string) {
   const last = promptFile(path, session);
   if (kind === 'prompt') {
     const text = String(data.prompt ?? ''),
-      hash = keyFor(text);
+      hash = keyFor(text.trim());
     const record = {
       at: Date.now(),
       session,
       hash,
+      ...(/^(?:(?:je confirme pour|(?:i )?confirm for)|(?:supprime le compte|(?:delete|remove) account))\s+\S+$/iu.test(
+        text.trim(),
+      )
+        ? { accessHash: keyFor(text.trim().toLowerCase().replace(/\s+/g, ' ')) }
+        : {}),
+      nonce: randomUUID(),
+      previous: read<Partial<Turn>>(last, {}).nonce,
+      ...turnIntent(text),
       delegate: dispatchOrder(text),
       ...(process.env.RELAIS_JOURNAL === '1' ? { text } : {}),
     };
@@ -155,7 +184,7 @@ export function hook(kind: string) {
     const note = read(join(path, 'note.json'), { text: '' });
     const seen = read(last, { text: '' });
     console.log(
-      'Sujet Relais · ' +
+      'Relais topic · ' +
         topic +
         '\n' +
         note.text.slice(0, 3200) +

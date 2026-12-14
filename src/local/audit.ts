@@ -1,14 +1,15 @@
+import { ui } from './i18n.js';
 import { createHash } from 'node:crypto';
 
 // Keep only the kind of tool and a one-way digest of long textual results in memory.
 // This is an analysis of transcript contents, not a reconstruction of billed tokens.
 function group(name: unknown) {
-  if (typeof name !== 'string') return 'Inconnu';
+  if (typeof name !== 'string') return ui('Unknown');
   if (name.startsWith('mcp__')) return 'MCP';
   if (['Agent', 'Task'].includes(name)) return 'Agent';
   if (['Bash', 'Read', 'Glob', 'Grep', 'Edit', 'Write', 'WebSearch', 'WebFetch'].includes(name))
     return name;
-  return 'Autres';
+  return ui('Other');
 }
 const counters = () => ({
   calls: 0,
@@ -57,7 +58,7 @@ export class OutputAudit {
       this.results.add(id);
       if (!this.active) this.contexts++;
       this.active = true;
-      const name = this.kinds.get(id) ?? 'Inconnu';
+      const name = this.kinds.get(id) ?? ui('Unknown');
       const parts = blocks(item.content);
       const text =
         typeof item.content === 'string'
@@ -94,17 +95,20 @@ export class OutputAudit {
     const { over8000, repeated } = this.totals;
     if (repeated)
       tips.push(
-        'Des sorties longues sont revenues à l’identique dans un même contexte. Réutiliser les extraits tant que leurs sources restent inchangées.',
+        ui('Long outputs repeated in the same context. Reuse excerpts until their sources change.'),
       );
     if (over8000) {
       const tipsByTool: Record<string, string> = {
-        Bash: 'Filtrer les journaux à la source. Pour les tests de tickets, confier la commande à la recette puis relire le détail local en cas d’échec.',
-        Read: 'Cibler les plages utiles avec offset et limit. Pour un ticket, passer un périmètre comme --scope src/fichier.js:80-120.',
-        Grep: 'Limiter la recherche aux chemins et extensions utiles, puis lire les extraits pertinents.',
-        Glob: 'Cibler un sous-dossier et une extension avant de demander une arborescence entière.',
-        Agent:
-          'Limiter les retours des éclaireurs aux constats, chemins, lignes et courts extraits à vérifier.',
-        MCP: 'Réduire les champs et la taille des pages dans les requêtes aux outils MCP.',
+        Bash: ui(
+          'Filter logs at the source. Run ticket checks through project commands and open detailed logs only on failure.',
+        ),
+        Read: ui(
+          'Read only the relevant ranges with offset and limit. For tickets, use --scope src/file.js:80-120.',
+        ),
+        Grep: ui('Restrict searches to relevant paths and extensions, then read the matching excerpts.'),
+        Glob: ui('Try one directory and extension before listing the entire tree.'),
+        Agent: ui('Ask scouts for findings, paths, line numbers and short excerpts to verify.'),
+        MCP: ui('Reduce response fields and page sizes in MCP tool requests.'),
       };
       for (const large of tools.filter((t) => t.over8000 && tipsByTool[t.tool]).slice(0, 2))
         tips.push(tipsByTool[large.tool]!);

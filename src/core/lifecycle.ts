@@ -17,7 +17,7 @@ import {
 type Data = Record<string, unknown>;
 const sha = (v: unknown) => {
   const s = str(v, 64);
-  ensure(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(s), 400, 'Commit Git invalide');
+  ensure(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(s), 400, 'Invalid Git commit');
   return s;
 };
 const uuid = (v: unknown) => {
@@ -29,13 +29,19 @@ export function specification(b: Data, a: Actor): TicketBody {
   const scope = list(b.scope ?? [], 32, 300).map(pathSpec);
   const priority = Number(pick(String(b.priority ?? 2), ['1', '2', '3'])) as 1 | 2 | 3;
   const risk = pick(b.risk ?? 'low', ['high', 'low'] as const);
+  ensure(
+    !(b.keepTests === true && b.proof === 'tests'),
+    400,
+    'Choose command to run existing tests without changing them.',
+  );
   return {
     title: str(b.title, 180),
     criteria: str(b.criteria, 3000),
     origin: str(b.origin, 200),
-    topic: str(b.topic ?? 'Général', 100),
+    topic: str(b.topic ?? 'General', 100),
     route: pick(b.route ?? 'delegated', ['delegated', 'express'] as const),
     proof: pick(b.proof, ['tests', 'regression', 'command', 'visual'] as const),
+    ...(b.keepTests === true ? { keepTests: true as const } : {}),
     scope,
     risk: !scope.length || scope.some((s) => highRiskPath(s.split(':')[0]!)) ? 'high' : risk,
     depends: list(b.depends ?? [], 16).map(ticketId),
@@ -55,24 +61,25 @@ export function specification(b: Data, a: Actor): TicketBody {
 export function proof(t: TicketBody, b: Data, now: number, previous: string[]): Evidence {
   const files = list(b.files, 500, 500),
     gates = list(b.gates, 16);
-  ensure(files.length && gates.length, 409, 'Aucun changement ou preuve manquante');
+  ensure(files.length && gates.length, 409, 'No changes or missing evidence');
   ensure(
     gates.every((g) => g === 'check' || g === 'regression'),
     400,
-    'Preuve inconnue',
+    'Unknown check',
   );
   if (
     b.high === true ||
     files.some((file) => highRiskPath(file) || (!previous.includes(file) && !inScope(file, t.scope)))
   )
     t.risk = 'high';
-  if (finale(t)) ensure(gates.includes('regression'), 409, 'Preuve d’ensemble requise');
-  if (t.proof === 'regression') ensure(gates.includes('regression'), 409, 'Non-régression requise');
-  if (t.proof === 'tests') ensure(b.red, 409, 'Test rouge manquant');
+  if (finale(t)) ensure(gates.includes('regression'), 409, 'A bundle-wide check is required');
+  if (t.proof === 'regression') ensure(gates.includes('regression'), 409, 'Regression check required');
+  if (t.proof === 'tests') ensure(b.red, 409, 'Missing failing test');
   const commit = sha(b.sha),
     base = sha(b.base);
-  ensure(commit !== base, 409, 'Aucun changement à livrer');
-  if (b.red) ensure(b.red !== commit && b.red !== base, 409, 'Commit du test rouge distinct requis');
+  ensure(commit !== base, 409, 'No changes to deliver');
+  if (b.red)
+    ensure(b.red !== commit && b.red !== base, 409, 'A separate failing test commit is required');
   return {
     sha: commit,
     base,
@@ -99,8 +106,8 @@ function verify(t: TicketBody) {
     t.state = 'approval';
     t.point = {
       kind: 'delivery',
-      text: 'Valider le commit ' + e.sha.slice(0, 12) + ' après lecture du diff et des preuves.',
-      choices: ['Approuver', 'Corriger'],
+      text: 'Approve commit ' + e.sha.slice(0, 12) + ' after reading the diff and the evidence.',
+      choices: ['Approve', 'Correct'],
     };
     return;
   }
@@ -126,10 +133,10 @@ export function evolve(
 ): string {
   const mine = t.claim?.device === a.device;
   const owns = manager || author === a.account || mine;
-  const ready = () => ensure(t.state === 'open', 409, 'Ticket déjà pris ou fermé');
-  const owner = () => ensure(mine, 403, 'Prise détenue par un autre poste');
+  const ready = () => ensure(t.state === 'open', 409, 'Ticket already claimed or closed');
+  const owner = () => ensure(mine, 403, 'Another device owns this claim');
   const allowed = (...states: TicketBody['state'][]) =>
-    ensure(states.includes(t.state), 409, 'Action impossible dans cet état');
+    ensure(states.includes(t.state), 409, 'Action unavailable in this state');
   const invalidate = () => {
     delete t.evidence;
     delete t.point;
@@ -137,7 +144,7 @@ export function evolve(
   };
   const pause = (reason: 'return' | 'machine' | 'pause', text: string) => {
     t.state = 'paused';
-    t.point = { kind: reason, text, choices: ['Reprendre', 'Retirer'] };
+    t.point = { kind: reason, text, choices: ['Resume', 'Retire'] };
     return text;
   };
   const start = () => {
@@ -164,14 +171,17 @@ export function evolve(
     t.started = false;
     invalidate();
     delete t.planOK;
-    return 'Remis au backlog';
+    return 'Returned to the backlog';
   }
-  ensure(!closed(t), 409, 'Ticket fermé');
+  ensure(!closed(t), 409, 'Closed ticket');
   switch (action) {
     case 'edit': {
       ensure(owns, 403);
       allowed('open', 'paused');
-      const spec = specification({ ...t, ...b, origin: t.origin, bundle: t.bundle }, a);
+      const spec = specification(
+        { ...t, ...b, keepTests: t.keepTests || b.keepTests, origin: t.origin, bundle: t.bundle },
+        a,
+      );
       if (t.bundle)
         ensure(
           spec.assignee === t.assignee &&
@@ -180,16 +190,17 @@ export function evolve(
             spec.design === t.design &&
             spec.topic === t.topic,
           409,
-          'L’ordre, la conception et le destinataire du chantier sont fixes',
+          'The order, design and assignee of a bundle are fixed',
         );
       if (spec.assignee !== t.assignee)
-        ensure(manager && !t.claim, 403, 'Réaffectation réservée au responsable avant prise');
+        ensure(manager && !t.claim, 403, 'Only a manager may reassign an unclaimed ticket');
       for (const k of [
         'title',
         'criteria',
         'topic',
         'scope',
         'proof',
+        'keepTests',
         'risk',
         'depends',
         'priority',
@@ -204,27 +215,27 @@ export function evolve(
       delete t.planOK;
       delete t.evidence;
       delete t.link;
-      return 'Spécification mise à jour';
+      return 'Specification updated';
     }
     case 'launch':
       ensure(owns, 403);
       ready();
       t.started = true;
-      return 'Lancement demandé';
+      return 'Start requested';
     case 'claim':
       ready();
-      ensure(t.assignee === '*' || t.assignee === a.account, 403, 'Ticket réservé à un autre compte');
+      ensure(t.assignee === '*' || t.assignee === a.account, 403, 'Ticket assigned to another account');
       start();
-      return 'Prise sur ' + a.label;
+      return 'Claimed on ' + a.label;
     case 'resume':
       owner();
       allowed('paused');
       start();
-      return 'Reprise sur ' + a.label;
+      return 'Resumed on ' + a.label;
     case 'stop':
       ensure(mine || manager, 403);
-      ensure(active(t), 409, 'Ticket inactif');
-      return pause('pause', str(b.text ?? 'Pause demandée', 400));
+      ensure(active(t), 409, 'Ticket inactive');
+      return pause('pause', str(b.text ?? 'Pause requested', 400));
     case 'release':
       ensure(mine || manager, 403);
       allowed('paused', 'waiting', 'approval');
@@ -233,15 +244,15 @@ export function evolve(
       invalidate();
       delete t.planOK;
       t.started = false;
-      return 'Prise rendue. Conserver et transférer séparément les changements locaux.';
+      return 'Claim released. Save and transfer local changes separately.';
     case 'retire':
       ensure(owns, 403);
-      ensure(!active(t), 409, 'Arrêter le travail avant retrait');
+      ensure(!active(t), 409, 'Stop the job before retiring it');
       t.state = 'retired';
       delete t.point;
       delete t.claim;
       t.started = false;
-      return str(b.text ?? 'Retiré', 600);
+      return str(b.text ?? 'Retired', 600);
     case 'answer': {
       ensure(owns, 403);
       allowed('waiting');
@@ -258,16 +269,16 @@ export function evolve(
     case 'approve':
       ensure(owns, 403);
       allowed('approval');
-      ensure(t.point?.kind === 'delivery', 409, 'Livraison déjà publiée');
-      ensure(t.evidence && t.evidence.sha === sha(b.sha), 409, 'Commit à relire');
+      ensure(t.point?.kind === 'delivery', 409, 'Changes already published');
+      ensure(t.evidence && t.evidence.sha === sha(b.sha), 409, 'Review the commit again');
       t.evidence.approval = a.account;
       delete t.point;
       t.state = 'landing';
-      return 'Validation de ' + t.evidence.sha;
+      return 'Approval of ' + t.evidence.sha;
     case 'correct': {
       ensure(owns, 403);
       allowed('approval');
-      ensure(t.point?.kind === 'delivery', 409, 'Livraison déjà publiée');
+      ensure(t.point?.kind === 'delivery', 409, 'Changes already published');
       t.lastAnswer = str(b.text, 1500);
       invalidate();
       return pause('pause', t.lastAnswer);
@@ -282,7 +293,7 @@ export function evolve(
       allowed('working');
       t.session = uuid(b.session);
       t.claim!.session = t.session;
-      return 'Nouvelle session de travail';
+      return 'New work session';
     case 'usage':
       addUsage(t.usage, b.usage);
       if (b.role !== undefined) {
@@ -291,18 +302,22 @@ export function evolve(
         counts[role]++;
         if (b.partial === true) counts.partial++;
       }
-      return 'Mesure de session';
+      return 'Session usage';
+    case 'refresh':
+      allowed('approval', 'review');
+      ensure(!t.link && t.evidence?.sha === sha(b.sha) && !t.evidence.approval, 409, 'Commit changed');
+      return pause('machine', str(b.text, 1600));
     case 'incident':
       ensure(active(t), 409);
       return pause(b.reason === 'return' ? 'return' : 'machine', str(b.text, 1600));
     case 'plan': {
       allowed('working');
-      ensure(!t.planOK, 409, 'Plan déjà accepté');
+      ensure(!t.planOK, 409, 'Plan already approved');
       t.plan = str(b.text, 1600);
       if (t.risk === 'high' || b.high === true) {
         t.risk = 'high';
         t.state = 'waiting';
-        t.point = { kind: 'plan', text: t.plan, choices: ['Valider', 'Corriger'] };
+        t.point = { kind: 'plan', text: t.plan, choices: ['Confirm', 'Correct'] };
       }
       return t.plan;
     }
@@ -311,16 +326,16 @@ export function evolve(
       const text = str(b.text, 700),
         choices = list(b.choices, 4, 125),
         recommendation = str(b.recommendation, 250);
-      ensure(choices.length >= 2, 400, 'Au moins deux options requises');
-      if (++t.questions > 2) return pause('return', 'Troisième question. Préciser le ticket. ' + text);
+      ensure(choices.length >= 2, 400, 'Provide at least two options');
+      if (++t.questions > 2) return pause('return', 'Third question. Clarify the ticket. ' + text);
       t.state = 'waiting';
       t.point = { kind: 'question', text, choices, recommendation };
       return text;
     }
     case 'submit':
       allowed('working');
-      ensure(t.plan || t.route === 'express', 409, 'Plan requis');
-      ensure(t.risk !== 'high' || t.planOK, 409, 'Plan à valider avant le travail');
+      ensure(t.plan || t.route === 'express', 409, 'Plan required');
+      ensure(t.risk !== 'high' || t.planOK, 409, 'Approve the plan before starting');
       t.evidence = proof(t, b, now, previous);
       if (b.findings) {
         const items = list(b.findings, 5, 400);
@@ -330,19 +345,19 @@ export function evolve(
       return t.evidence.summary;
     case 'pending-review': {
       allowed('review');
-      ensure(t.evidence && sha(b.sha) === t.evidence.sha, 409, 'Commit modifié');
-      t.point = { kind: 'return', text: str(b.text, 700), choices: ['Relecture humaine', 'Arrêter'] };
+      ensure(t.evidence && sha(b.sha) === t.evidence.sha, 409, 'Commit changed');
+      t.point = { kind: 'return', text: str(b.text, 700), choices: ['Manual review', 'Stop'] };
       if (t.claim) delete t.claim.watched;
       return t.point.text;
     }
     case 'review': {
       allowed('review');
-      ensure(t.evidence && sha(b.sha) === t.evidence.sha, 409, 'Commit modifié');
+      ensure(t.evidence && sha(b.sha) === t.evidence.sha, 409, 'Commit changed');
       const text = str(b.text, 1600);
       if (b.ok !== true) {
         t.lastAnswer = text;
-        if (++t.reviews > 1) return pause('return', 'Deuxième refus de la revue. ' + text);
-        return pause('pause', 'Correction de revue demandée. ' + text);
+        if (++t.reviews > 1) return pause('return', 'Second review rejection. ' + text);
+        return pause('pause', 'Review changes requested. ' + text);
       }
       t.evidence.review = text;
       delete t.point;
@@ -351,13 +366,13 @@ export function evolve(
     }
     case 'published': {
       allowed('landing');
-      ensure(!intermediate(t) && t.evidence?.approval, 409, 'Accord de publication requis');
-      ensure(t.evidence && sha(b.sha) === t.evidence.sha, 409, 'Commit modifié');
+      ensure(!intermediate(t) && t.evidence?.approval, 409, 'Publication approval required');
+      ensure(t.evidence && sha(b.sha) === t.evidence.sha, 409, 'Commit changed');
       const link = str(b.link, 500);
       ensure(/^https:\/\/[^ ]+$/.test(link));
       t.link = link;
       t.state = 'approval';
-      t.point = { kind: 'forge', text: 'Vérifier la fusion sur la forge', choices: ['Vérifier'] };
+      t.point = { kind: 'forge', text: 'Check the merge on the Git host', choices: ['Check'] };
       return link;
     }
     case 'revision': {
@@ -365,7 +380,7 @@ export function evolve(
       ensure(
         t.point?.kind === 'forge' && t.link === b.link && t.evidence?.sha === sha(b.sha),
         409,
-        'Demande de fusion modifiée',
+        'Merge request changed',
       );
       const note = str(b.text, 1400);
       t.revisions = (t.revisions ?? 0) + 1;
@@ -381,13 +396,13 @@ export function evolve(
       allowed('landing');
       break;
     default:
-      throw new Fault(404, 'Action inconnue');
+      throw new Fault(404, 'Unknown action');
   }
-  ensure(t.evidence && t.evidence.sha === sha(b.sha), 409, 'Livraison sans preuve sur ce commit');
+  ensure(t.evidence && t.evidence.sha === sha(b.sha), 409, 'No evidence for this commit');
   ensure(
     t.risk !== 'high' || (t.evidence.review && (intermediate(t) || t.evidence.approval)),
     409,
-    'Revue ou accord manquant',
+    'Missing review or approval',
   );
   t.delivery = str(b.delivery, 500);
   t.state = 'delivered';

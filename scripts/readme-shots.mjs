@@ -114,22 +114,23 @@ async function shoot(browser, lang) {
       const path = `assets/screenshot-${theme}${lang === 'fr' ? '-fr' : ''}.png`;
       await frame(browser, await page.screenshot(), path, theme);
     }
-    if (lang === 'fr') {
+    {
+      const suffix = lang === 'fr' ? '-fr' : '';
       await page.emulateMedia({ colorScheme: 'light' });
       await page.setViewportSize({ width: 390, height: 844 });
-      await page.screenshot({ path: 'docs/screenshots/mobile.png' });
+      await page.screenshot({ path: 'docs/screenshots/mobile' + suffix + '.png' });
       await page.setViewportSize({ width: 1080, height: 770 });
       await page.locator('[data-action=projects]').click();
-      await page.locator('#space').selectOption('Atelier');
+      await page.locator('#space').selectOption(lang === 'fr' ? 'Atelier' : 'Studio');
       await expect(page.locator('.project')).toHaveCount(3);
       await page.mouse.move(0, 0);
       await page.setViewportSize({ width: 1080, height: 530 });
-      await page.screenshot({ path: 'docs/screenshots/projects.png', fullPage: true });
+      await page.screenshot({ path: 'docs/screenshots/projects' + suffix + '.png', fullPage: true });
       await page.setViewportSize({ width: 1080, height: 900 });
       await page.locator('[data-action=metrics]').click();
       await expect(page.locator('.expressStats')).toBeVisible();
       await page.mouse.move(0, 0);
-      await page.screenshot({ path: 'docs/screenshots/usage.png', fullPage: true });
+      await page.screenshot({ path: 'docs/screenshots/usage' + suffix + '.png', fullPage: true });
     }
     await page.close();
   } finally {

@@ -1,0 +1,286 @@
+import { createServer } from 'node:http';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { symlinkSync, mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
+// Exercise the installed Claude Code terminal client with a local synthetic
+// provider. No credentials, real project content or personal settings are used.
+const fromSpace = process.argv.includes('--workspace');
+const tmp = mkdtempSync(join(tmpdir(), 'relais-tty-'));
+const cwd = join(tmp, 'Studio', 'shop');
+const repo = resolve('.');
+const space = join(tmp, 'Studio');
+const bin = join(tmp, 'bin');
+const state = join(tmp, 'state');
+const conf = join(tmp, 'config');
+const hooks = [];
+let called = 0;
+const provider = createServer(async (req, res) => {
+  let body = '';
+  for await (const part of req) body += part;
+  if (!req.url.startsWith('/v1/messages') || req.url.startsWith('/v1/messages/count')) {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{"input_tokens":10}');
+    return;
+  }
+  const input = JSON.parse(body);
+  const names = (input.tools ?? []).map((t) => t.name);
+  const history = JSON.stringify(input.messages);
+  const chat = names.some((name) => name.endsWith('__draft'));
+  const results = input.messages.flatMap((m) => m.content).filter((x) => x.type === 'tool_result');
+  const owner = chat ? 'lead' : history.includes('RELAIS_INTERACTIVE_PRICE') ? 'patch' : 'ancillary';
+  const actions = names.filter((name) => name.startsWith('mcp__relais__'));
+  if (chat) hooks.push(actions);
+  let name,
+    payload,
+    reply =
+      owner === 'patch'
+        ? JSON.stringify({
+            summary: 'Keep zero',
+            changes: [{ path: 'price.cjs', before: 'value || null', after: 'value ?? null' }],
+            assumptions: [],
+          })
+        : 'ready';
+  if (chat) {
+    const turn = history.includes('Oui') || history.includes('I approve');
+    const result = results.find((r) => JSON.stringify(r.content).includes('RELAIS_INTERACTIVE_PRICE'));
+    const match = JSON.stringify(results).match(/R-[0-9A-F]{10}/);
+    if (turn && match && !history.includes('INTEGRATED_LEAD') && results.length === 1) {
+      name = actions.find((n) => n.endsWith('__respond'));
+      payload = { id: match[0] };
+    } else if (!turn && !results.length && history.includes('price.cjs')) {
+      name = actions.find((n) => n.endsWith('__draft'));
+      payload = {
+        project: 'shop',
+        scope: ['price.cjs'],
+        title: 'RELAIS_INTERACTIVE_PRICE',
+        criteria: 'Keep zero and handle undefined',
+        proof: 'command',
+        route: 'express',
+        start: true,
+      };
+    } else if (turn && results.length >= 2) reply = 'INTEGRATED_LEAD';
+    else if (result) reply = 'REVIEW_READY';
+  }
+  if (++called > 24) {
+    res.writeHead(400);
+    res.end('{"error":{"message":"too many test requests"}}');
+    return;
+  }
+
+  const id = 'msg_' + randomUUID().replaceAll('-', '');
+  const start = {
+    type: 'message',
+    id,
+    model: input.model,
+    role: 'assistant',
+    content: [],
+    stop_reason: null,
+    stop_sequence: null,
+    usage: { input_tokens: 100, output_tokens: 1 },
+  };
+  const end = { stop_reason: name ? 'tool_use' : 'end_turn', stop_sequence: null };
+  const block = name
+    ? { type: 'tool_use', id: 'toolu_' + randomUUID().replaceAll('-', ''), name, input: {} }
+    : { type: 'text', text: '' };
+  const delta = name
+    ? { type: 'input_json_delta', partial_json: JSON.stringify(payload) }
+    : { type: 'text_delta', text: reply };
+  if (!input.stream) {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        ...start,
+        content: [name ? { ...block, input: payload } : { type: 'text', text: reply }],
+        ...end,
+      }),
+    );
+    return;
+  }
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'request-id': 'req_' + randomUUID() });
+  const event = (type, v) =>
+    res.write('event: ' + type + '\ndata: ' + JSON.stringify({ type, ...v }) + '\n\n');
+  event('message_start', { message: start });
+  event('content_block_start', { index: 0, content_block: block });
+  event('content_block_delta', { index: 0, delta });
+  event('content_block_stop', { index: 0 });
+  event('message_delta', { delta: end, usage: { input_tokens: 100, output_tokens: 13 } });
+  event('message_stop', {});
+  res.end();
+});
+let child,
+  buffer = '',
+  clean = '',
+  sent = false,
+  answered = false;
+const send = async (word) => {
+  child.stdin.write(word);
+  await delay(240);
+  child.stdin.write('\r');
+};
+try {
+  provider.listen(0, '127.0.0.1');
+  await once(provider, 'listening');
+  mkdirSync(join(cwd, 'src'), { recursive: true });
+  mkdirSync(conf);
+  mkdirSync(bin);
+  symlinkSync(join(repo, 'bin/claude-relais.mjs'), join(bin, 'claude-relais'));
+  const env = {
+    PATH: bin + ':' + process.env.PATH,
+    HOME: tmp,
+    TERM: 'xterm-256color',
+    LANG: fromSpace ? 'en_US.UTF-8' : 'fr_FR.UTF-8',
+    USER: process.env.USER,
+    SHELL: '/bin/bash',
+    CLAUDE_CONFIG_DIR: conf,
+    ANTHROPIC_API_KEY: 'synthetic-local-only',
+    ANTHROPIC_BASE_URL: 'http://127.0.0.1:' + provider.address().port,
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    DISABLE_TELEMETRY: '1',
+    DISABLE_AUTOUPDATER: '1',
+    ENABLE_TOOL_SEARCH: 'false',
+    CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
+    RELAIS_HOME: state,
+  };
+  const git = (...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
+  git('init', '--initial-branch=main', '-q');
+  writeFileSync(join(cwd, 'price.cjs'), 'module.exports = value => value || null\n');
+  git('add', '.');
+  git('-c', 'user.name=Studio', '-c', 'user.email=demo@localhost', 'commit', '-qm', 'Initial');
+  writeFileSync(
+    join(conf, '.claude.json'),
+    JSON.stringify({
+      hasCompletedOnboarding: true,
+      theme: 'dark',
+      customApiKeyResponses: { approved: ['synthetic-local-only'], rejected: [] },
+      projects: { [cwd]: { hasTrustDialogAccepted: true }, [space]: { hasTrustDialogAccepted: true } },
+    }),
+  );
+  writeFileSync(
+    join(conf, 'settings.json'),
+    JSON.stringify({ skipDangerousModePermissionPrompt: true }),
+  );
+  mkdirSync(state);
+  writeFileSync(join(state, 'machine.json'), JSON.stringify({ dedicated: true }));
+  const cli = (...args) =>
+    JSON.parse(
+      execFileSync(process.execPath, [join(repo, 'bin/claude-relais.mjs'), ...args, '--json'], {
+        cwd,
+        env,
+        encoding: 'utf8',
+      }),
+    );
+  cli('init', space, '--space', 'Studio');
+  cli(
+    'init',
+    '--check',
+    "node -e \"require('node:assert/strict').equal(require('./price.cjs')(0),0)\"",
+    '--budget',
+    '0.5',
+  );
+  if (fromSpace) {
+    const api = join(space, 'api');
+    mkdirSync(api);
+    execFileSync('git', ['init', '-q', '--initial-branch=main'], { cwd: api, env });
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Studio',
+        '-c',
+        'user.email=demo@localhost',
+        'commit',
+        '-qm',
+        'Initial',
+        '--allow-empty',
+      ],
+      { cwd: api, env },
+    );
+    cli('init', api, '--check', 'true');
+  }
+  const command = 'stty cols 130 rows 48; exec claude-relais';
+  const script =
+    !process.argv.includes('--python') && spawnSync('script', ['--version'], { env }).status === 0;
+  const program = script ? 'script' : 'python3';
+  const ttyArgs = script
+    ? ['-qefc', command, '/dev/null']
+    : [
+        '-I',
+        '-c',
+        'import os,pty,sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(["/bin/bash","-c",sys.argv[1]])))',
+        command,
+      ];
+  assert.ok(
+    script || spawnSync('python3', ['--version'], { env }).status === 0,
+    'Install script (util-linux) or Python 3 to run the interactive test.',
+  );
+  child = spawn(program, ttyArgs, {
+    cwd: fromSpace ? space : join(cwd, 'src'),
+    env,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  child.stderr.on('data', (d) => console.log('stderr ' + String(d).slice(0, 100)));
+  child.stdout.on('data', (d) => {
+    buffer += d.toString();
+    clean = buffer
+      .replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*?(?:\x07|\x1b\\)|[()][a-zA-Z0-9])/g, '')
+      .replace(/[\x00-\x08\x0e-\x1f]/g, '')
+      .replace(/ {2,}/g, ' ');
+    if (d.includes('\x1b[6n')) child.stdin.write('\x1b[1;1R');
+  });
+
+  for (let i = 0; i < 220 && child.exitCode === null; i++) {
+    await delay(240);
+    if (!sent && i > 13 && clean.includes('Claude Code')) {
+      sent = true;
+      await send(
+        fromSpace
+          ? 'In the shop project fix price.cjs to keep zero and return null for missing prices. Run existing checks.'
+          : 'Corrige price.cjs pour garder un prix nul et renvoyer null si absent. Verifie avec les tests existants.',
+      );
+    } else if (sent && !answered && clean.includes('REVIEW_READY')) {
+      answered = true;
+      await delay(370);
+      await send(fromSpace ? 'I approve' : 'Oui');
+    }
+    if (clean.includes('INTEGRATED_LEAD')) break;
+  }
+  assert.ok(clean.includes(fromSpace ? 'Workspace Studio' : 'Projet shop'), 'Unexpected scope');
+  assert.ok(
+    sent && answered && clean.includes('INTEGRATED_LEAD'),
+    'An interactive conversation must finish the task',
+  );
+  const results = cli('status', '--all');
+  assert.equal(results.total, 1);
+  assert.equal(results.tickets[0].state, 'delivered');
+  assert.ok(hooks.length >= 3);
+  assert.equal(git('show', 'main:price.cjs'), 'module.exports = value => value || null');
+  assert.equal(
+    git('show', 'relais/shop/integration:price.cjs'),
+    'module.exports = value => value ?? null',
+  );
+  assert.equal(results.tickets[0].calls.patch, 1);
+  assert.equal(results.tickets[0].calls.worker, 0);
+  assert.equal(git('status', '--porcelain'), '');
+  console.log(
+    'Interactive claude-relais · ' +
+      (fromSpace ? 'workspace' : 'subfolder') +
+      ' · chat, ticket, checks and approval without CLI arguments, loopback only',
+  );
+} finally {
+  if (child?.exitCode === null) {
+    child.stdin.write('\x03');
+    await delay(500);
+    child.stdin.write('\x03');
+    await delay(850);
+    if (child.exitCode === null) child.kill('SIGTERM');
+    await Promise.race([once(child, 'exit'), delay(550)]);
+  }
+  provider.closeAllConnections();
+  provider.close();
+  rmSync(tmp, { recursive: true, force: true });
+}

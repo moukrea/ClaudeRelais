@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-test('Déploiement · génération de la configuration, droits du secret, nouvelle tentative, redéploiement et simulation sans réseau', (t) => {
+test('Deployment configuration, secret permissions, retry, redeployment and offline preview', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'relais deploy '));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'scripts'));

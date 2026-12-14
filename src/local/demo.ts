@@ -5,7 +5,7 @@ import { change } from '../core/tickets.js';
 import { serve } from '../core/api.js';
 import { ensure } from '../core/foundation.js';
 async function member(owner: Client, account: string, label: string, projects: string[]) {
-  ensure(owner.db, 400, 'Démonstration locale uniquement');
+  ensure(owner.db, 400, 'Local demo only');
   if ((await owner.me()).actor.account === account) return owner;
   const { code } = await owner.admin('invite', { account });
   const res = await serve(
@@ -21,7 +21,7 @@ async function member(owner: Client, account: string, label: string, projects: s
   return new Client(await res.json(), owner.db);
 }
 export async function examples(c: Client, language: 'fr' | 'en' = 'fr') {
-  ensure(c.db, 400, 'Démonstration locale uniquement');
+  ensure(c.db, 400, 'Local demo only');
   const db = c.db;
   const text = (fr: string, en: string) => (language === 'en' ? en : fr);
   const projects = [

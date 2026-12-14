@@ -1,0 +1,98 @@
+# Claude Relais · design decisions
+
+[Français](proposal.fr.md) · [Interactive proposal](https://moukrea.github.io/ClaudeRelais/proposal.html) · [Walkthrough](https://moukrea.github.io/ClaudeRelais/en/#demo) · [Benchmarks](benchmarks/README.md) · [User guide](guide.md) · [Team setup](cloudflare.md)
+
+Use conversation to steer the work. Make tickets inexpensive to execute. A question or several refinements to the same view benefit from the context already in the session. A change with a clear outcome, check and delivery deserves a ticket even if the implementation takes one line.
+
+## 1. One command in the right folder
+
+`claude-relais` opens the project orchestrator from the project or any subdirectory. At a workspace root it covers accessible projects linked here. A work request can create and start a ticket. `--no-delegate` disables that launch. Questions and approvals return to the conversation. Delivery approval is tied to the verified commit. Publishing requires an explicit instruction.
+
+Earlier designs already separated guided and delegated work. The gap was **small changes that still need a real ticket**. Starting a scoping model, a scout and an implementer for every edit adds context, instructions and rereads.
+
+The CLI validates the request, records the ticket, claims it and sets up the worktree without a coordination call. One number follows the patch, any fallback to tools, checks, questions, review and delivery.
+
+| Situation                                | First choice                                       | Cost avoided                                               | When to expand                                              |
+| ---------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------- |
+| Question, incident, iterative edits      | Conversation, or `--direct` without ticket tools   | Repeated launches and context                              | Separate a task once its contract is clear                  |
+| Independent testable fix                 | Express ticket in chat or `quick`                  | Another scoping model, tool definitions and repeated reads | Missing scope, ambiguous replacement or failed evidence     |
+| Larger autonomous change                 | Work request or `ticket` then `go`                 | Reading the entire conversation again                      | Ask one specific question if a product choice is missing    |
+| Interdependent changes with one delivery | `bundle` in one repository                         | Repeated framing and delivery approvals                    | Review sensitive steps and prove the combined result        |
+| Separate projects                        | Tickets linked by `--depends`                      | Continuous coordination across agents                      | Require delivery of prerequisites and checks per repository |
+| Tracking or sorting                      | `status`, `inbox`, `triage`, `stats` and dashboard | Starting a model just to read state                        | Open a conversation when reasoning is needed                |
+
+The one-request path accepts one to five explicitly selected tracked files, at most 7,200 characters including applicable conventions. It excludes dependencies, resumes, outstanding decisions, high risk, visual checks and a new failing test. It checks unique non-overlapping replacements, original content and commit before writing. The tool-based implementer can continue the same ticket in the same worktree. A passing result still follows the project's delivery policy.
+
+## 2. Split by deliverable
+
+The earlier estimate put the optimum near 40 requests, or 50 to 70 after handoff costs. For `N` requests split into lots of size `n` with fixed cost `F` per lot and marginal context growth `g`, one approximate cost is `N × (F / n + g × (n − 1) / 2)`. Its minimum is near `√(2F / g)`. A cold resume, review or failed check changes those constants.
+
+This model compares ways to divide work that can already be separated. A one-request fix is reasonable when the launcher absorbs the fixed cost. A 150-request feature can stay together if its pieces cannot be verified independently.
+
+**Split when the part has its own outcome, evidence, delivery point and stable interface.** Use a bundle when separate checks contribute to one delivery. Keep context for iterative edits. Only pay for a scout if there is a specific question worth investigating.
+
+## 3. What the early results support
+
+Each route passed nine runs across three synthetic tasks. Compared with R, X reduced tokens by 84.76% and cost by 64.07% in paired medians. Forced scoping V increased cost by 77.63%. The first X with tools reduced cost by 21.55% while increasing volume by 4.59%. [Results and limitations](benchmarks/README.md).
+
+For a rough daily estimate, take the **share of spend** eligible for express changes before optimization. Assume each fallback adds the cost of a full implementation. The simulated daily saving is `eligible share × (59.86% − fallback rate)`. With 20% eligible spend and 10% fallback, this is about 10% overall. Other work is assumed unchanged. The estimate can be negative. A full retry can cost more than the original.
+
+Replace this assumption with local measurements. Count the conversation, failed attempts, context length, resumes, blind quality checks and human review time. The dashboard adds observed usage, without crediting hypothetical savings. API equivalents do not measure changes in subscription allowance directly.
+
+## 4. Architecture and responsibilities
+
+```text
+Person ─── CLI / chat ───── local runner ─── Git, recipe, checks
+                │                │
+                │         bounded Claude sessions
+                │          model, files, MCP
+                └──────── authenticated client
+                                 │
+                        shared service rules
+                        ├─ local SQLite
+                        └─ Cloudflare Worker + D1
+                                 │
+                         read-only browser
+```
+
+- **Device.** Model configuration, recipes, commands, context, logs, worktrees and topic notes stay local. A process handles the requested run. No model watches a clock. A background job can continue after the terminal closes.
+- **Conversation.** Named topics retain a short note and session IDs. `topics` handles inspection and resume preparation without inference. The journal stores hashes by default. `--journal` adds prompt text locally. MCP tools restrict the project list to linked projects. A read-only scout can investigate a narrow question.
+- **Store.** SQLite and D1 share validation and transitions. Each revision has an event. A claim belongs to an account and device. Revision checks, dependencies and a unique index prevent duplicate work. Waiting frees execution capacity while retaining the claim. A lost heartbeat never transfers ownership.
+- **Implementer.** It receives criteria, selected excerpts, decisions and available evidence. It can ask for clarification. File tools work in the worktree. The local recipe supplies test commands. The runner controls publication.
+- **Reviewer.** At high risk a separate session reviews the diff against the criteria. A first rejection allows a correction. The next asks for human help. The launcher checks actual changes for risk, including deleted test lines. Incomplete diff transport or binary changes require human review pinned to the hash.
+- **Browser.** Workspaces group projects. Project roles control visibility. Even managers have read-only browser access. Administration remains in the CLI. Sharing a ticket URL confers no permissions.
+
+## 5. Evidence and trust
+
+1. A ticket records project, origin, observable outcome and evidence type. Missing scope implies high risk. Approve a sensitive plan before implementation. Risk discovered later requires review and delivery approval.
+2. Each ticket has a branch. Uncommitted changes in the main checkout stay in place. The runner checks the candidate commit before commands and verifies that the tree stays clean. A red test is frozen at its commit. A test that already passes cannot reproduce the bug.
+3. Low-risk automatic integration requires a regression command, sensitive paths and explicit opt-in. Visual work, assumptions, high risk, incomplete checks and forge publication require approval. Intermediate bundle steps stay on their private branch. Final approval covers the combined assumptions.
+4. Approval targets a full SHA. Before delivery the runner checks the commit, recipe, destination and base. Local integration uses an atomic comparison against the previous branch value. A moved base requires fresh evidence. Forge checks match the request, base and commit.
+5. Tests only establish what they cover. A red check can fail for unrelated reasons. Read the diff and logs for sensitive changes. Remote evidence is reported by the device. Require protected CI and external review if devices cannot be trusted.
+6. Dedicated-device consent applies to every Relais session. Permission bypass is powerful. Tool lists and hooks reduce exposure. Bubblewrap isolates check commands only. Keep standard permissions elsewhere. Avoid unknown repositories and production access on unrestricted sessions.
+
+## 6. Defaults and decisions to revisit
+
+| Choice         | Default or recommendation                                                                                                                   | When to reconsider                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Session limits | High effort, 300k chat window, 250k implementer window, Bash output limits of 8k and 20k characters                                         | When compaction costs more than avoided rereads                                               |
+| Cache          | One hour for chat, five minutes for short work and subagents, configurable per profile                                                      | Read 30 days of usage. Try 5 min below 2% long gaps and 1 h above 3%                          |
+| Evaluation     | Synthetic controls, then an opt-in real project                                                                                             | Agree budget and privacy first                                                                |
+| Dispatch       | Available from chat, one start or one confirmed group per work message                                                                      | Track unwanted starts, interruptions and total cost including chat                            |
+| Adoption       | Save at least 15%, twice estimated noise, lower token volume and keep all evidence passing                                                  | At 5–15%, weigh human time saved. Reject over 5% direct-work degradation or over 25% slowdown |
+| Waiting        | A process can wait on commands and report liveness. Questions, quotas and forge requests stop model calls                                   | Add external event handling only if manual resumes are costly                                 |
+| Resume         | No routine compaction. Resume while warm or below 100k tokens. Otherwise use a note and fresh context for workers, explicit choice for chat | When lost context harms results                                                               |
+| Review         | High risk and scope expansion                                                                                                               | Manually sample low-risk changes                                                              |
+| Delivery       | Local integration by default. Explicit PR or MR with CI for shared repositories. Human merge                                                | Consider automation only under repository-specific permissions, tests and deployment policy   |
+| Isolation      | Bubblewrap for recipes. Supervise sensitive operations                                                                                      | Strengthen isolation before delegating production access                                      |
+| Distribution   | Public MIT code. Local tickets by default                                                                                                   | Choose Cloudflare account, data location, owners and retention before sharing                 |
+| Code Mode      | Off, isolated experiments only                                                                                                              | Compare the same fixtures with and without it                                                 |
+| Integrations   | External reference field and event history                                                                                                  | Jira and Linear need stable IDs, conflict handling and idempotent sync                        |
+
+## 7. Pilot scope
+
+Shared tracking, local migration, dashboard, roles and single-repository bundles are included. Recipes stay local so a remote project cannot distribute shell commands. Link each clone and install its dependencies. Use a forge for dependent work across devices because the store never replicates branches.
+
+Stacked requests, automatic merging, automatic retries after quota resets, continuous pipeline polling, atomic cross-repository bundles and bidirectional sync remain outside this release. A ticket waits for dependency delivery. `sync` and `queue` are explicit. Launch limits can still overshoot on the final response.
+
+For a voluntary one-week evaluation, record the scope and evidence before work. Compare edits, autonomous jobs and resumes against separate baselines. Require zero lost work, equal or better quality and a manageable inbox. Stop the affected route after a hidden-test regression or costly context loss.

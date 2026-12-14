@@ -4,7 +4,7 @@ import { mkdtempSync, appendFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { emptyUsage } from '../dist/core/types.js';
-test('Le bilan du poste inclut les sous-contextes et consultations, distingue le coût partiel et filtre les dates et projets', async (t) => {
+test('Device reports include subcontexts and consultations, distinguish partial costs and filter by date and project', async (t) => {
   const tmp = mkdtempSync(join(tmpdir(), 'relais-measures-'));
   process.env.RELAIS_HOME = tmp;
   process.env.RELAIS_PROFILE = 'local';
@@ -17,7 +17,7 @@ test('Le bilan du poste inclut les sous-contextes et consultations, distingue le
   recordConversation(folder, basic);
   recordConversation(folder, { ...basic, at: 12, resume: true });
   recordConversation(folder, { ...basic, role: 'sub' });
-  recordConversation(folder, { ...basic, role: 'direct', project: 'autre', session: 'session2' });
+  recordConversation(folder, { ...basic, role: 'direct', project: 'other', session: 'session2' });
   recordConversation(folder, { ...basic, at: 3 });
   appendFileSync(join(folder, 'usage.jsonl'), 'broken\n');
   const run = { ...basic, usage: { ...usage, usd: 0.11 } };

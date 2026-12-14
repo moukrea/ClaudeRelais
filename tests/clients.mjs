@@ -52,8 +52,8 @@ export async function clients(tmp, url, { a, request }) {
   };
   const home = await make('Home', 'alice'),
     work = await make('Work', 'alice'),
-    guest = await make('Lecture', 'eve');
-  await home.cli('admin', 'project', 'tools', '--space', 'Labo,Atelier');
+    guest = await make('Reader', 'eve');
+  await home.cli('admin', 'project', 'tools', '--space', 'Lab,Studio');
   await home.cli('admin', 'grant', 'eve', 'tools', 'reader');
   for (const p of [home, work])
     await p.cli(
@@ -68,18 +68,10 @@ export async function clients(tmp, url, { a, request }) {
       'auth',
       '--auto-land',
     );
-  const draft = [
-    'quick',
-    'Corriger la réponse',
-    '--scope',
-    'answer.cjs',
-    '--project',
-    'tools',
-    '--no-run',
-  ];
-  await assert.rejects(guest.cli(...draft), /Droits insuffisants/);
+  const draft = ['quick', 'Fix the answer', '--scope', 'answer.cjs', '--project', 'tools', '--no-run'];
+  await assert.rejects(guest.cli(...draft), /Insufficient permissions/);
   const t = await home.cli(...draft);
-  assert.equal((await guest.cli('status', '--space', 'Atelier')).tickets[0].id, t.id);
+  assert.equal((await guest.cli('status', '--space', 'Studio')).tickets[0].id, t.id);
   assert.equal((await guest.cli('projects')).length, 1);
   const results = await Promise.allSettled([home, work].map((x) => x.cli('go', t.id, '--manual')));
   const winner = results.findIndex((r) => r.status === 'fulfilled');
@@ -88,19 +80,19 @@ export async function clients(tmp, url, { a, request }) {
     other = [work, home][winner];
   const { worktree } = results[winner].value;
   writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42\n');
-  const result = await owner.cli('finish', t.id, 'La réponse vaut 42');
+  const result = await owner.cli('finish', t.id, 'The answer is 42');
   assert.equal(result.state, 'delivered');
   assert.equal((await other.cli('show', t.id)).ticket.evidence.sha, result.evidence.sha);
   assert.equal(owner.git('show', 'main:answer.cjs'), 'module.exports = 40');
   assert.equal(owner.git('show', 'relais/tools/integration:answer.cjs'), 'module.exports = 42');
   const next = await other.cli(...draft, '--depends', t.id);
-  await assert.rejects(other.cli('go', next.id, '--manual'), /absent de ce poste/);
+  await assert.rejects(other.cli('go', next.id, '--manual'), /missing on this machine/);
   assert.equal((await other.cli('show', next.id)).ticket.state, 'open');
   const code = (await guest.cli('web-code')).code;
   const session = await request('auth/login', { code });
   const cookie = session.cookie.split(';')[0];
-  assert.equal((await request('tickets?space=Labo', null, cookie)).data.total, 2);
-  const metrics = (await request('usage?space=Labo', null, cookie)).data;
+  assert.equal((await request('tickets?space=Lab', null, cookie)).data.total, 2);
+  const metrics = (await request('usage?space=Lab', null, cookie)).data;
   assert.equal(metrics.length, 1);
   assert.equal(metrics[0].project, 'tools');
   assert.equal(metrics[0].total, 2);
@@ -113,7 +105,7 @@ export async function clients(tmp, url, { a, request }) {
     '--project',
     'archive',
     '--space',
-    'Historique',
+    'History',
     '--check',
     'node --check answer.cjs',
     '--regression',
@@ -122,37 +114,37 @@ export async function clients(tmp, url, { a, request }) {
     'secrets',
     '--auto-land',
   );
-  const parent = await local('quick', 'Premier calcul', '--scope', 'answer.cjs');
+  const parent = await local('quick', 'First calculation', '--scope', 'answer.cjs');
   assert.equal(parent.state, 'delivered');
   const child = await local(
     'ticket',
-    'Deuxième calcul',
+    'Second calculation',
     '--criteria',
-    'Garde le contrat',
+    'Keep the contract',
     '--scope',
     'answer.cjs',
     '--depends',
     parent.id,
   );
-  await local('note', child.id, 'Décision durable');
+  await local('note', child.id, 'Lasting decision');
   const series = join(tmp, 'series.json');
   writeFileSync(
     series,
     JSON.stringify({
-      topic: 'Série',
-      design: 'Livrer ensemble',
+      topic: 'Series',
+      design: 'Deliver together',
       depends: [child.id],
       tasks: [
-        { title: 'Gauche', criteria: 'Un', scope: ['a'] },
-        { title: 'Droite', criteria: 'Deux', scope: ['b'] },
+        { title: 'Left', criteria: 'One', scope: ['a'] },
+        { title: 'Right', criteria: 'Two', scope: ['b'] },
       ],
     }),
   );
-  const chain = await local('chantier', series);
+  const chain = await local('bundle', series);
   const backup = await local('store', 'backup', join(tmp, 'sauvegarde.sqlite'));
   assert.equal(backup.integrity, 'ok');
   assert.equal(statSync(backup.file).mode & 0o777, 0o600);
-  await assert.rejects(local('store', 'backup', backup.file), /existe/);
+  await assert.rejects(local('store', 'backup', backup.file), /already exists/);
   const migrate = ['store', 'migrate', '--project', 'archive'];
   assert.equal((await home.cli(...migrate)).preview, true);
   assert.ok(!(await home.cli('projects')).some((p) => p.id === 'archive'));
@@ -160,7 +152,7 @@ export async function clients(tmp, url, { a, request }) {
   assert.equal(imported.imported, 4);
   assert.equal((await home.cli(...migrate, '--apply')).skipped, 4);
   const mirror = await work.cli('show', parent.id);
-  const stats = await work.cli('stats', '--space', 'Historique');
+  const stats = await work.cli('stats', '--space', 'History');
   assert.equal(stats.find((row) => row.route === 'express').single, 1);
   assert.equal(
     stats.reduce((n, r) => n + r.total, 0),
@@ -170,7 +162,7 @@ export async function clients(tmp, url, { a, request }) {
     stats.reduce((n, r) => n + r.usage.usd, 0),
     parent.usage.usd,
   );
-  assert.deepEqual((await request('usage?space=Historique', null, cookie)).data, []);
+  assert.deepEqual((await request('usage?space=History', null, cookie)).data, []);
   assert.equal(mirror.ticket.evidence.sha, parent.evidence.sha);
   assert.equal(mirror.ticket.session, undefined);
   assert.equal(mirror.ticket.author, 'alice');
@@ -178,39 +170,39 @@ export async function clients(tmp, url, { a, request }) {
   assert.equal(mirror.events.length, mirror.ticket.rev);
   const nextTicket = await work.cli('show', child.id);
   assert.deepEqual(nextTicket.ticket.depends, [parent.id]);
-  assert.equal(nextTicket.events[1].detail, 'Décision durable');
-  assert.equal((await work.cli('chantier', chain.tickets[1].id)).total, 2);
-  await local('note', child.id, 'Nouvelle note');
-  await assert.rejects(home.cli(...migrate, '--apply'), /Aucun écrasement/);
+  assert.equal(nextTicket.events[1].detail, 'Lasting decision');
+  assert.equal((await work.cli('bundle', chain.tickets[1].id)).total, 2);
+  await local('note', child.id, 'New note');
+  await assert.rejects(home.cli(...migrate, '--apply'), /No data was overwritten/);
   assert.equal((await work.cli('show', child.id)).ticket.rev, nextTicket.ticket.rev);
-  console.log('Copie SQLite → D1 · secours, simulation, import, répétition et collision vérifiés');
+  console.log('SQLite to D1 backup, preview, import, repeat and collision verified');
   await work.cli('admin', 'revoke', 'eve', 'tools');
   assert.deepEqual((await request('usage', null, cookie)).data, []);
   assert.deepEqual(await guest.cli('projects'), []);
   await request('tickets/' + t.id, null, cookie, 404);
   await home.cli('admin', 'revoke-device', guest.device);
-  await assert.rejects(guest.cli('whoami'), /révoquée/);
+  await assert.rejects(guest.cli('whoami'), /revoked/);
   await request('me', null, cookie, 401);
   await guest.cli('logout');
   assert.equal((await guest.cli('profiles')).find((p) => p.active).name, 'local');
-  assert.equal((await guest.cli('profiles')).find((p) => p.name === 'collectif').url, 'Déconnecté');
+  assert.equal((await guest.cli('profiles')).find((p) => p.name === 'collectif').url, 'Signed out');
   const adminInvite = await request('admin', { action: 'invite', account: 'alice' }, a);
   await assert.rejects(
     guest.run(['login', url, '--profile', 'collectif'], adminInvite.data.code),
-    /autre compte/,
+    /different account/,
   );
   await assert.rejects(
     guest.run(['login', 'https://other.invalid', '--profile', 'collectif'], adminInvite.data.code),
-    /autre URL/,
+    /different URL/,
   );
-  await guest.run(['login', url, '--profile', 'autre'], adminInvite.data.code);
+  await guest.run(['login', url, '--profile', 'other'], adminInvite.data.code);
   assert.equal((await guest.cli('whoami')).account, 'alice');
   await guest.cli('logout');
   const replacement = await request('admin', { action: 'invite', account: 'eve' }, a);
   await guest.run(['login', url, '--profile', 'collectif'], replacement.data.code);
   assert.equal((await guest.cli('whoami')).account, 'eve');
-  console.log('Enrôlement · identité et magasin liés au profil, code erroné non consommé');
   console.log(
-    'CLI · deux installations, une prise, une lecture révoquée et un contrôle de dépendance Git OK',
+    'Enrolment binds identity and instance to the profile and preserves mismatched invitations',
   );
+  console.log('CLI · two installations, one claim, revoked access, Git dependency check passed');
 }

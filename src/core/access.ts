@@ -19,7 +19,7 @@ import type { Actor, Project, Role } from './types.js';
 const hour = 3600000,
   day = hour * 24;
 type Body = Record<string, unknown>;
-const denied = 'Code invalide, déjà utilisé ou expiré';
+const denied = 'Invalid, used or expired code';
 const cookie = (req: Request, value: string, ttl: number) => {
   const https = new URL(req.url).protocol === 'https:';
   return (
@@ -48,7 +48,7 @@ function token(req: Request) {
 }
 export async function identity(db: Store, req: Request): Promise<Actor> {
   const { kind, secret } = token(req);
-  ensure(secret && /^[a-f0-9]{64}$/.test(secret), 401, 'Connexion requise');
+  ensure(secret && /^[a-f0-9]{64}$/.test(secret), 401, 'Sign-in required');
   const row = await one<Actor>(
     db,
     `SELECT c.id AS device, c.label, c.account, c.expires, c.kind, a.admin
@@ -60,7 +60,7 @@ export async function identity(db: Store, req: Request): Promise<Actor> {
     Date.now(),
     Date.now(),
   );
-  ensure(row, 401, 'Session expirée ou révoquée');
+  ensure(row, 401, 'Session expired or revoked');
   return { ...row, admin: !!row.admin };
 }
 export async function projects(db: Store, a: Actor): Promise<Project[]> {
@@ -76,8 +76,12 @@ export async function projects(db: Store, a: Actor): Promise<Project[]> {
 }
 export function access(visible: Project[], id: string, level: Role = 'reader') {
   const p = visible.find((p) => p.id === id);
-  ensure(p, 404, 'Projet introuvable');
-  ensure(level === 'reader' || p.role === 'manager' || p.role === level, 403, 'Droits insuffisants');
+  ensure(p, 404, 'Project not found');
+  ensure(
+    level === 'reader' || p.role === 'manager' || p.role === level,
+    403,
+    'Insufficient permissions',
+  );
   return p;
 }
 
@@ -86,12 +90,12 @@ export async function exchange(db: Store, req: Request, path: string, b: Body, b
     secret = codes(),
     hash = await digest(secret);
   if (path === 'bootstrap') {
-    ensure(!b.expected, 409, 'Utiliser un profil neuf pour initialiser un magasin.');
+    ensure(!b.expected, 409, 'Use a new profile to initialise a store.');
     const candidate = str(b.code, 256, 32);
     ensure(
       bootstrap && bootstrap.length >= 32 && (await digest(bootstrap)) === (await digest(candidate)),
       403,
-      'Initialisation non autorisée',
+      'Initialisation denied',
     );
     const account = slug(b.account),
       label = str(b.label, 64),
@@ -117,7 +121,7 @@ export async function exchange(db: Store, req: Request, path: string, b: Body, b
         ],
       ]);
     } catch (e) {
-      if (String(e).includes('UNIQUE')) throw new Fault(409, 'Installation déjà initialisée');
+      if (String(e).includes('UNIQUE')) throw new Fault(409, 'Instance already initialised');
       throw e;
     }
     const instance = (await one<{ instance: string }>(
@@ -130,7 +134,7 @@ export async function exchange(db: Store, req: Request, path: string, b: Body, b
   ensure(login || path === 'enroll', 404);
   const input = str(b.code, 128);
   ensure(/^[a-f0-9]{48}$/.test(input), 401, denied);
-  const label = login ? 'Navigateur' : str(b.label, 64);
+  const label = login ? 'Browser' : str(b.label, 64);
   const expected = b.expected === undefined ? undefined : obj(b.expected);
   const id = codes(12),
     expires = now + (login ? 8 * hour : 365 * day);
@@ -159,7 +163,7 @@ export async function exchange(db: Store, req: Request, path: string, b: Body, b
     count === 1,
     401,
     expected
-      ? denied + ' ou destiné à un autre compte ou magasin. Changer de nom de profil si nécessaire.'
+      ? denied + ' or intended for a different account or store. Choose another profile name if needed.'
       : denied,
   );
   if (login) return json({ ok: true }, 200, { 'Set-Cookie': cookie(req, secret, 8 * 3600) });
@@ -186,7 +190,7 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
         now,
       ],
     ]);
-    ensure(changed, 409, 'Dernier poste administrateur. Connecter un deuxième poste avant déconnexion.');
+    ensure(changed, 409, 'Last administrator device. Connect a second device before signing out.');
     return json({ ok: true }, 200, { 'Set-Cookie': cookie(req, '', 0) });
   }
   if (a.kind !== 'device') throw noAccess();
@@ -208,6 +212,17 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
     return json({ code, expires: now + 300000 });
   }
   const action = str(b.action);
+  if (['web-code', 'invite', 'grant', 'revoke', 'account'].includes(action)) {
+    const account = slug(b.account);
+    if (action === 'grant' || action === 'revoke')
+      access(await projects(db, a), slug(b.project), 'manager');
+    else ensure(a.admin || (action === 'invite' && account === a.account), 403, 'Access denied');
+    ensure(
+      !(await one(db, 'SELECT 1 FROM departures WHERE account=?', account)),
+      409,
+      'Account removed. Use a new ID.',
+    );
+  }
   const activeAdmin = `EXISTS (SELECT 1 FROM credentials requester JOIN accounts owner ON owner.id=requester.account
     WHERE requester.id=? AND requester.kind='device' AND requester.expires>? AND owner.admin=1)`;
   const log = (detail: string): Stmt => [
@@ -218,12 +233,12 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
     detail,
   ];
   if (action === 'web-code') {
-    ensure(a.admin, 403, 'Réservé au compte administrateur');
+    ensure(a.admin, 403, 'Administrator access required');
     const account = slug(b.account);
     ensure(
       await one(db, 'SELECT 1 FROM accounts WHERE id=? AND admin=0', account),
       404,
-      'Compte membre introuvable',
+      'Member account not found',
     );
     const code = codes(24),
       id = codes(12),
@@ -256,7 +271,7 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
   }
   if (action === 'revoke-device') {
     const device = str(b.device);
-    ensure(device !== a.device, 409, 'Utilisez logout pour ce poste');
+    ensure(device !== a.device, 409, 'Use logout for this device');
     const [count] = await db.batch([
       [
         `DELETE FROM credentials WHERE id=? AND (account=? OR ${activeAdmin})
@@ -270,7 +285,7 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
       ],
       log(device),
     ]);
-    ensure(count, 404, 'Poste inconnu');
+    ensure(count, 404, 'Unknown device');
     return json({ ok: true });
   }
   if (action === 'members') {
@@ -283,11 +298,10 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
   if (action === 'grant' || action === 'revoke') {
     const account = slug(b.account),
       project = slug(b.project);
-    access(await projects(db, a), project, 'manager');
     ensure(
       await one(db, 'SELECT 1 FROM accounts WHERE id=? AND admin=0', account),
       404,
-      'Compte membre introuvable',
+      'Member account not found',
     );
     const role = action === 'grant' ? pick(b.role, ['reader', 'member', 'manager'] as const) : 'none';
     const canManage = `EXISTS(SELECT 1 FROM credentials c JOIN accounts actor ON actor.id=c.account
@@ -314,14 +328,14 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
           ],
       log(account + ' ' + project + ' ' + role),
     ]);
-    ensure(changed, 409, 'Droits modifiés ou accès déjà retiré');
+    ensure(changed, 409, 'Permissions changed or access already removed');
     return json({ ok: true });
   }
   if (action === 'invite') {
     const account = slug(b.account),
       code = codes(24),
       id = codes(12);
-    ensure(a.admin || account === a.account, 403, 'Invitation interdite');
+    ensure(a.admin || account === a.account, 403, 'Invitation denied');
     await db.batch([
       ['INSERT OR IGNORE INTO accounts VALUES(?,0,?)', account, now],
       [
@@ -339,13 +353,51 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
     return json({ id, account, code, expires: now + 15 * 60000 });
   }
   if (!a.admin) throw noAccess();
+  if (action === 'remove-account') {
+    const account = slug(b.account);
+    const state = await one<{ projects: number; credentials: number; claims: number }>(
+      db,
+      `SELECT (SELECT count(*) FROM memberships WHERE account=a.id) AS projects,
+       (SELECT count(*) FROM credentials WHERE account=a.id AND expires>?) AS credentials,
+       (SELECT count(*) FROM tickets WHERE json_extract(data,'$.claim.account')=a.id) AS claims
+       FROM accounts a WHERE a.id=? AND a.admin=0 AND NOT EXISTS(SELECT 1 FROM departures WHERE account=a.id)`,
+      now,
+      account,
+    );
+    ensure(state, 404, 'Member account not found. The administrator account is protected.');
+    if (b.apply !== true)
+      return json({
+        account,
+        ...state,
+        removed: false,
+        notice:
+          'Add --apply to revoke all access and permanently reserve this ID. Tickets and history will be preserved.',
+      });
+    const [removed] = await db.batch([
+      [
+        `INSERT OR IGNORE INTO departures SELECT id,? FROM accounts WHERE id=? AND admin=0 AND ${activeAdmin}`,
+        now,
+        account,
+        a.device,
+        now,
+      ],
+      log(account),
+    ]);
+    ensure(removed, 409, 'Account already removed or permissions changed.');
+    return json({
+      account,
+      removed: true,
+      claims: state.claims,
+      notice: 'Access revoked. Review outstanding claims and reassign remaining tickets.',
+    });
+  }
   if (action === 'account') {
     const account = slug(b.account);
     const [created] = await db.batch([
       [`INSERT OR IGNORE INTO accounts SELECT ?,0,? WHERE ${activeAdmin}`, account, now, a.device, now],
       log(account),
     ]);
-    ensure(created, 409, 'Compte existant ou droits modifiés.');
+    ensure(created, 409, 'Account already exists or permissions changed.');
     return json({ account });
   }
   if (action === 'project' || action === 'update-project') {
@@ -353,7 +405,7 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
       name = str(b.name ?? id, 100),
       summary = str(b.summary ?? '', 400, 0);
     const spaces = list(b.spaces ?? ['default'], 12, 60);
-    ensure(spaces.length, 400, 'Un espace est requis');
+    ensure(spaces.length, 400, 'A workspace is required');
     let changes;
     try {
       [changes] = await db.batch([
@@ -380,17 +432,21 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
         log(id),
       ]);
     } catch (e) {
-      if (String(e).includes('UNIQUE')) throw new Fault(409, 'Projet existant');
+      if (String(e).includes('UNIQUE')) throw new Fault(409, 'Project already exists');
       throw e;
     }
-    ensure(changes, 404, 'Projet introuvable');
+    ensure(changes, 404, 'Project not found');
     return json({ id });
   }
   if (action === 'accounts')
-    return json(await db.all('SELECT id,admin,created FROM accounts ORDER BY id'));
+    return json(
+      await db.all(
+        'SELECT id,admin,created FROM accounts WHERE NOT EXISTS(SELECT 1 FROM departures WHERE account=accounts.id) ORDER BY id',
+      ),
+    );
   if (action === 'log')
     return json(
       await db.all('SELECT at,actor,action,detail FROM access_log ORDER BY id DESC LIMIT 200'),
     );
-  throw new Fault(404, 'Opération inconnue');
+  throw new Fault(404, 'Unknown operation');
 }

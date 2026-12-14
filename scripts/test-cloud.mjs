@@ -45,7 +45,7 @@ try {
     { env, detached: true, stdio: 'inherit' },
   );
   for (let i = 0; i < 200; i++) {
-    if (proc.exitCode !== null) throw new Error('Démarrage Wrangler impossible');
+    if (proc.exitCode !== null) throw new Error('Could not start Wrangler');
     if (
       await fetch(url + '/api/health').then(
         (r) => r.ok,
@@ -62,7 +62,7 @@ try {
   assert.match(await page.text(), /Claude Relais/);
   assert.equal((await fetch(url + '/app.js')).status, 200);
   assert.equal((await fetch(url + '/.dev.vars')).status, 404);
-  console.log('Contrat Worker + D1 + assets OK');
+  console.log('Worker, D1 and asset contract passed');
   execFileSync(wrangler, ['deploy', '--dry-run', '--outdir', join(tmp, 'bundle')], {
     env,
     stdio: 'inherit',

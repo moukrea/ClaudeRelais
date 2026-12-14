@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "repository": "github:moukrea/ClaudeRelais",
-  "description": "Un lanceur Claude Code avec tickets, preuves et tableau de bord partagé.",
+  "description": "A directory-aware Claude Code launcher with verified ticket runs and a shared dashboard.",
   "type": "module",
   "engines": {
     "node": ">=22.19.0"
@@ -28,16 +28,20 @@
   ],
   "scripts": {
     "assets": "node scripts/readme-shots.mjs",
+    "guide": "npm run build && node scripts/guide/build.mjs",
+    "guide:check": "node scripts/guide/build.mjs --check",
+    "guide:preview": "node scripts/guide/preview.mjs",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
     "prepare": "npm run build",
-    "test": "npm run build && node --test tests/*.test.mjs",
+    "test": "npm run build && RELAIS_LANG=en node --test tests/*.test.mjs",
     "test:ui": "npm run build && playwright test",
     "test:cloud": "npm run build && node scripts/test-cloud.mjs",
+    "test:terminal": "npm run build && node scripts/test-terminal.mjs && node scripts/test-terminal.mjs --workspace",
     "test:https": "npm run build && node scripts/test-https.mjs",
     "dev": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev --local",
     "deploy": "npm run build && node scripts/deploy.mjs",
-    "check": "npm run format:check && npm test && node scripts/test-cloud.mjs && playwright test",
+    "check": "npm run format:check && npm test && npm run guide:check && node scripts/test-cloud.mjs && playwright test",
     "format": "prettier --write src tests scripts public docs README*.md bin examples plugin tsconfig.json package.json playwright.config.mjs",
     "format:check": "prettier --check src tests scripts public docs README*.md bin examples plugin tsconfig.json package.json playwright.config.mjs"
   },

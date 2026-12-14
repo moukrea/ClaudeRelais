@@ -1,3 +1,4 @@
+import { ui } from './i18n.js';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,7 +16,7 @@ export type Role = 'lead' | 'worker' | 'review' | 'plan' | 'consult' | 'patch';
 export function support() {
   const result = spawnSync(program(), ['--help'], { encoding: 'utf8', timeout: 12000 });
   if (result.error || result.status !== 0)
-    throw new Error('Claude Code introuvable. Installer claude puis vérifier claude --version.');
+    throw new Error(ui('Claude Code not found. Install claude and check claude --version.'));
   const missing = [
     '--restricted',
     '--max-budget-usd',
@@ -27,8 +28,7 @@ export function support() {
     '--tools',
     '--effort',
   ].filter((k) => !result.stdout.includes(k));
-  if (missing.length)
-    throw new Error('Mettre à jour Claude Code. Options absentes ' + missing.join(', '));
+  if (missing.length) throw new Error(ui('Update Claude Code. Missing options ') + missing.join(', '));
   return true;
 }
 export function environment(r: Recipe, role: Role) {
@@ -106,6 +106,8 @@ export type RunOptions = {
   maxTurns?: number;
   context?: string;
   frozen?: string[];
+  writeScope?: string[];
+  keepTests?: boolean;
   redFile?: string;
 };
 export type RunResult = {
@@ -123,7 +125,7 @@ export function parseAnswer(text: string) {
   try {
     return obj(JSON.parse(json));
   } catch {
-    throw new Error('Réponse non structurée. Voir la session locale et reprendre le ticket.');
+    throw new Error(ui('Unstructured response. Inspect the local session and resume the ticket.'));
   }
 }
 export function baseArgs(r: Recipe, role: Role) {
@@ -136,7 +138,7 @@ export async function runModel(o: RunOptions): Promise<RunResult> {
   const { role, r } = o,
     started = Date.now(),
     worker = role === 'worker';
-  ensure(o.budget >= 0.01, 409, 'Budget de session épuisé');
+  ensure(o.budget >= 0.01, 409, ui('Session budget exhausted'));
   const rpc = o.tools?.length ? await mcp(o.tools) : undefined;
   const allowed =
     role === 'patch'
@@ -197,6 +199,8 @@ export async function runModel(o: RunOptions): Promise<RunResult> {
   env.RELAIS_WORKDIR = o.cwd;
   env.RELAIS_CONTEXT = o.context;
   env.RELAIS_FROZEN = JSON.stringify(o.frozen ?? []);
+  env.RELAIS_WRITE_SCOPE = JSON.stringify(o.writeScope ?? []);
+  if (o.keepTests) env.RELAIS_PROTECTED_TESTS = JSON.stringify(r.tests);
   env.RELAIS_RED_FILE = o.redFile;
   try {
     const output = await new Promise<{
@@ -263,8 +267,8 @@ export async function runModel(o: RunOptions): Promise<RunResult> {
         partial: true,
         usage: { ...emptyUsage(), seconds: (Date.now() - started) / 1000 },
         error: output.killed
-          ? 'Session interrompue ou durée dépassée.'
-          : 'Échec Claude Code · ' + (output.stderr || output.stdout).slice(-400),
+          ? ui('Session interrupted or timed out.')
+          : ui('Claude Code failed · ') + (output.stderr || output.stdout).slice(-400),
       };
     }
     const u = raw.usage ? counts(raw.usage) : emptyUsage();
@@ -291,7 +295,7 @@ export async function runModel(o: RunOptions): Promise<RunResult> {
         response,
         usage: u,
         partial: true,
-        error: 'Coût Claude Code absent. Vérifier la session avant de reprendre.',
+        error: ui('Missing Claude Code cost. Check the session before resuming.'),
       };
     return {
       session,
@@ -301,9 +305,9 @@ export async function runModel(o: RunOptions): Promise<RunResult> {
         ? {
             error:
               (limited
-                ? 'Quota Claude épuisé. Reprendre après réouverture. '
+                ? ui('Claude quota exhausted. Resume once it resets. ')
                 : 'Claude Code · ' +
-                  String(raw.subtype === 'success' ? 'échec' : (raw.subtype ?? output.status)) +
+                  String(raw.subtype === 'success' ? ui('failure') : (raw.subtype ?? output.status)) +
                   ' ') + response.slice(-350),
           }
         : {}),

@@ -1,3 +1,4 @@
+import { ui } from './i18n.js';
 import { ensure, number, obj, pick, str } from '../core/foundation.js';
 import { emptyUsage } from '../core/types.js';
 import { tokens } from './usage.js';
@@ -13,21 +14,21 @@ const total = (values: number[]) => values.reduce((a, b) => a + b, 0);
 function parse(value: unknown) {
   const source = obj(value),
     seen = new Set<string>();
-  ensure(source.version === 1 && Array.isArray(source.results), 400, 'Format de banc inconnu');
+  ensure(source.version === 1 && Array.isArray(source.results), 400, ui('Unknown benchmark format'));
   const results: Trial[] = source.results.map((raw) => {
     const row = obj(raw);
     const arm = pick(row.arm, ['T', 'R', 'X', 'V'] as const);
     const scenario = str(row.scenario, 90),
       rep = number(row.rep, 1, 1000);
     const key = JSON.stringify([arm, scenario, rep]);
-    ensure(Number.isInteger(rep) && !seen.has(key), 400, 'Essai invalide ou dupliqué');
+    ensure(Number.isInteger(rep) && !seen.has(key), 400, ui('Invalid or duplicate trial'));
     seen.add(key);
     ensure(
       typeof row.passed === 'boolean' &&
         typeof row.autonomous === 'boolean' &&
         (row.passed || !row.autonomous),
       400,
-      'Verdict incohérent',
+      ui('Inconsistent verdict'),
     );
     const usage = emptyUsage(),
       data = obj(row.usage);
@@ -35,7 +36,7 @@ function parse(value: unknown) {
     return { arm, scenario, rep, usage, passed: row.passed, autonomous: row.autonomous };
   });
   const billed = total(results.map((r) => r.usage.usd));
-  ensure(Math.abs(number(source.spent, 0, 1e9) - billed) < 1e-6, 400, 'Coût total incohérent');
+  ensure(Math.abs(number(source.spent, 0, 1e9) - billed) < 1e-6, 400, ui('Inconsistent total cost'));
   return results;
 }
 export function report(source: unknown) {
@@ -82,18 +83,18 @@ export function report(source: unknown) {
       byToken !== null;
     const verdict =
       arm === 'R'
-        ? 'référence'
+        ? ui('baseline')
         : passed !== items.length
-          ? 'preuve en échec'
+          ? ui('check failed')
           : !enough
-            ? 'données insuffisantes'
+            ? ui('insufficient data')
             : unassisted !== items.length
-              ? 'intervention requise'
+              ? ui('intervention required')
               : slowest
-                ? 'ralentissement'
+                ? ui('slowdown')
                 : byCost >= Math.max(0.15, 2 * noise) && byToken > 0
-                  ? 'gain sur ce banc'
-                  : 'seuil non atteint';
+                  ? ui('savings in this benchmark')
+                  : ui('threshold not met');
     return [
       {
         arm,

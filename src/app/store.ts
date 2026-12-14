@@ -1,3 +1,4 @@
+import { ui } from '../local/i18n.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, chmodSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -28,14 +29,14 @@ type Unit = {
 type Import = { project: string; records: Unit[] };
 function snapshot(picked?: string) {
   const file = join(home, 'profiles', 'local', 'store.sqlite');
-  ensure(existsSync(file), 404, 'Aucun magasin local à copier');
+  ensure(existsSync(file), 404, ui('No local store to copy'));
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     db.exec('BEGIN');
     const projects = (
       db.prepare('SELECT id,name,spaces,summary FROM projects ORDER BY id').all() as ProjectRow[]
     ).filter((p) => !picked || p.id === picked);
-    ensure(projects.length, 404, 'Projet absent du magasin local');
+    ensure(projects.length, 404, ui('Project missing from the local store'));
     const rows = db.prepare(
       'SELECT id,project,rev,created,updated,data FROM tickets WHERE project=? ORDER BY created,id',
     );
@@ -50,7 +51,7 @@ function snapshot(picked?: string) {
         ensure(
           !data.claim && ['delivered', 'retired', 'open'].includes(data.state),
           409,
-          'Terminer ou rendre la prise de ' + id + ' avant migration',
+          ui('Finish or release the claim on ') + id + ui(' before migrating'),
         );
         delete data.stageDevice;
         delete data.session;
@@ -65,7 +66,7 @@ function snapshot(picked?: string) {
       visiting = new Set<string>();
     const visit = (key: string) => {
       if (done.has(key) || !packages.has(key)) return;
-      ensure(!visiting.has(key), 409, 'Cycle dans le magasin local');
+      ensure(!visiting.has(key), 409, ui('Cycle in the local store'));
       visiting.add(key);
       const group = packages.get(key)!;
       group.records.sort((a, b) => (a.data.step ?? 0) - (b.data.step ?? 0));
@@ -75,12 +76,12 @@ function snapshot(picked?: string) {
           group.records.length === first.steps &&
             group.records.every((r) => (r.data.state === 'delivered') === (first.state === 'delivered')),
           409,
-          'Finir le chantier ' + key + ' avant migration.',
+          ui('Complete bundle ') + key + ui(' before migrating.'),
         );
       ensure(
         Buffer.byteLength(JSON.stringify(group)) < 190000,
         413,
-        'Historique supérieur à 190 ko pour ' + key + '. Conserver une sauvegarde locale.',
+        ui('History exceeds 190 KB for ') + key + ui('. Keep a local backup.'),
       );
       first.depends.forEach(visit);
       ordered.push(group);
@@ -94,11 +95,11 @@ function snapshot(picked?: string) {
   }
 }
 async function migrate(c: Client, o: Options) {
-  ensure(c.profile.url, 400, 'Indiquer --profile avec le nom du magasin distant');
-  ensure((o.get('from') ?? 'local') === 'local', 400, 'La migration part du profil local');
-  ensure(o.has('project') !== o.has('all'), 400, 'Choisir --project ID ou --all');
+  ensure(c.profile.url, 400, ui('Set --profile to the name of the remote store'));
+  ensure((o.get('from') ?? 'local') === 'local', 400, ui('Migration starts from the local profile'));
+  ensure(o.has('project') !== o.has('all'), 400, ui('Choose --project ID or --all'));
   const identity = await c.me();
-  ensure(identity.actor.admin, 403, 'Un administrateur du magasin distant est requis');
+  ensure(identity.actor.admin, 403, ui('Destination store administrator required'));
   const { projects, ordered } = snapshot(o.has('project') ? slug(o.get('project')) : undefined);
   const known = new Set(identity.projects.map((p) => p.id));
   const result = {
@@ -118,7 +119,7 @@ async function migrate(c: Client, o: Options) {
           JSON.stringify(remote.spaces) === p.spaces &&
           remote.summary === p.summary),
       409,
-      'Définition distante différente pour ' + p.id,
+      ui('Remote definition differs for ') + p.id,
     );
   }
   const expected = new Set(ordered.flatMap((g) => g.records.map((t) => t.id)));
@@ -127,7 +128,7 @@ async function migrate(c: Client, o: Options) {
       if (!expected.has(dep)) await c.get(dep);
     }
   if (result.preview)
-    return { ...result, notice: 'Aucune écriture. Vérifier les champs partagés avant --apply.' };
+    return { ...result, notice: ui('No data written. Review shared fields before --apply.') };
   for (const p of projects)
     if (!known.has(p.id)) {
       await c.admin('project', {
@@ -149,9 +150,9 @@ export async function store(c: Client, o: Options) {
   const command = o.args[0];
   if (command === 'migrate') return migrate(c, o);
   if (command === 'backup') {
-    ensure(c.db, 400, 'Pour D1, utiliser wrangler d1 export. Choisir --profile local pour SQLite.');
-    const file = resolve(o.need(1, 'chemin de destination'));
-    ensure(!existsSync(file), 409, 'La destination existe déjà');
+    ensure(c.db, 400, ui('For D1, use wrangler d1 export. Select --profile local for SQLite.'));
+    const file = resolve(o.need(1, ui('destination path')));
+    ensure(!existsSync(file), 409, ui('Destination already exists'));
     c.db.sql.prepare('VACUUM INTO ?').run(file);
     chmodSync(file, 0o600);
     const copy = new DatabaseSync(file, { readOnly: true });
@@ -159,18 +160,18 @@ export async function store(c: Client, o: Options) {
       ensure(
         copy.prepare('PRAGMA integrity_check').get()?.integrity_check === 'ok',
         500,
-        'Copie à vérifier',
+        ui('Verify the backup'),
       );
     } finally {
       copy.close();
     }
     return { file, integrity: 'ok' };
   }
-  ensure(command === 'deploy', 400, 'Commande attendue · store deploy, backup ou migrate');
+  ensure(command === 'deploy', 400, ui('Expected store deploy, backup or migrate'));
   execFileSync(
     process.execPath,
     [resolve(installDir, 'scripts/deploy.mjs'), ...(o.has('dry-run') ? ['--dry-run'] : [])],
     { stdio: 'inherit', cwd: installDir },
   );
-  return 'Opération terminée.';
+  return ui('Operation completed.');
 }

@@ -20,7 +20,7 @@ export async function contract(send, secret, origin = 'https://relais.test') {
     );
     const data = await res.json();
     if (status !== null)
-      assert.equal(res.status, status, path + ' ' + JSON.stringify(data.error ?? 'réponse inattendue'));
+      assert.equal(res.status, status, path + ' ' + JSON.stringify(data.error ?? 'unexpected response'));
     return { data, status: res.status, cookie: res.headers.get('set-cookie') };
   };
   const bootstrap = { account: 'alice', label: 'Home', code: secret };
@@ -35,7 +35,7 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   const admin = async (action, body = {}, auth = a, status) =>
     (await request('admin', { action, ...body }, auth, status)).data;
   const replacement = await admin('invite', { account: 'other' });
-  const attempt = { code: replacement.code, label: 'Remplacement' };
+  const attempt = { code: replacement.code, label: 'Replacement' };
   await request(
     'auth/enroll',
     { ...attempt, expected: { account: 'other', instance: randomBytes(16).toString('hex') } },
@@ -66,6 +66,46 @@ export async function contract(send, secret, origin = 'https://relais.test') {
     'studio',
   ]);
   await admin('account', { account: 'webreader' }, m, 403);
+  const former = await invite('ancien', 'Former');
+  await admin('grant', { account: 'ancien', project: 'engine', role: 'member' });
+  const beforeExit = (
+    await request(
+      'tickets',
+      {
+        project: 'engine',
+        title: 'Preserved history',
+        criteria: 'A history',
+        scope: ['src'],
+        origin: 'test-depart',
+        proof: 'command',
+      },
+      former.token,
+      201,
+    )
+  ).data.ticket;
+  await request('tickets/' + beforeExit.id + '/retire', { rev: beforeExit.rev }, former.token);
+  const unusedInvite = await admin('invite', { account: 'ancien' });
+  const oldCode = await admin('web-code', { account: 'ancien' });
+  const oldSession = (await request('auth/login', { code: oldCode.code })).cookie.split(';')[0];
+  const newCode = await admin('web-code', { account: 'ancien' });
+  await admin('remove-account', { account: 'ancien', apply: true }, m, 403);
+  await admin('remove-account', { account: 'alice', apply: true }, a, 404);
+  const preview = await admin('remove-account', { account: 'ancien' });
+  assert.equal(preview.removed, false);
+  assert.equal(preview.projects, 1);
+  assert.equal(preview.credentials, 4);
+  await request('me', null, oldSession);
+  assert.equal((await admin('remove-account', { account: 'ancien', apply: true })).removed, true);
+  await request('me', null, former.token, 401);
+  await request('me', null, oldSession, 401);
+  await request('auth/login', { code: newCode.code }, null, 401);
+  await request('auth/enroll', { code: unusedInvite.code, label: 'Delay' }, null, 401);
+  assert.equal((await request('tickets/' + beforeExit.id, null, a)).data.ticket.author, 'ancien');
+  assert.ok(!(await admin('accounts')).some((r) => r.id === 'ancien'));
+  assert.ok(!(await admin('members', { project: 'engine' })).some((r) => r.account === 'ancien'));
+  for (const action of ['invite', 'web-code', 'account', 'grant'])
+    await admin(action, { account: 'ancien', project: 'engine', role: 'reader' }, a, 409);
+  assert.equal((await admin('log')).filter((row) => row.action === 'remove-account').length, 1);
   await admin('account', { account: 'webreader' });
   await admin('account', { account: 'webreader' }, a, 409);
   assert.equal(
@@ -111,8 +151,8 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   await request('me', null, webCode, 401);
   const draft = {
     project: 'engine',
-    title: 'Corriger la liste',
-    criteria: 'Liste exacte',
+    title: 'Fix the list',
+    criteria: 'Exact list',
     scope: ['src'],
     origin: 'demande-1',
     proof: 'command',
@@ -128,12 +168,12 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   await create({ criteria: '' }, a, 400);
   await create({}, r, 403);
   await create({ scope: ['../etc'] }, a, 400);
-  const priv = await create({ title: 'Confidentiel', project: 'private' });
+  const priv = await create({ title: 'Confidential', project: 'private' });
   await request('tickets/' + priv.id, null, m, 404);
-  assert.equal((await request('tickets?q=Confidentiel', null, cookie)).data.total, 0);
+  assert.equal((await request('tickets?q=Confidential', null, cookie)).data.total, 0);
   const dep = await create({ depends: [priv.id] });
   const hidden = JSON.stringify((await request('tickets/' + dep.id, null, m)).data);
-  assert.doesNotMatch(hidden, new RegExp(priv.id + '|private|Confidentiel'));
+  assert.doesNotMatch(hidden, new RegExp(priv.id + '|private|Confidential'));
   assert.equal(JSON.parse(hidden).ticket.hidden, 1);
   await take(dep, m, 409);
   await change(priv, 'edit', { depends: [dep.id] }, a, 409);
@@ -166,14 +206,14 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   t = await change(
     t,
     'ask',
-    { text: 'Quel tri ?', choices: ['Date', 'Nom'], recommendation: 'Nom, stable.' },
+    { text: 'Which sort?', choices: ['Date', 'Name'], recommendation: 'Stable by name.' },
     holder,
   );
   assert.equal(t.state, 'waiting');
   await request(pulse, { session: t.session }, holder, 409);
   assert.equal(t.lastSeen, undefined);
   let u = await take(second, m);
-  t = await change(t, 'answer', { text: 'Nom' }, a);
+  t = await change(t, 'answer', { text: 'Name' }, a);
   await change(t, 'resume', { session: randomUUID() }, holder, 409);
   u = await change(u, 'stop', {}, m);
   u = await change(u, 'retire', {}, a);
@@ -184,21 +224,21 @@ export async function contract(send, secret, origin = 'https://relais.test') {
     base,
     files: ['src/main.ts'],
     gates: ['check', 'regression'],
-    summary: 'Tri par nom',
+    summary: 'Sort by name',
     complete: true,
   };
   await change(t, 'submit', { ...evidence, red: base }, holder, 409);
-  await change(t, 'submit', { ...evidence, gates: ['non vérifié'] }, holder, 400);
+  await change(t, 'submit', { ...evidence, gates: ['unverified'] }, holder, 400);
   t = await change(
     t,
     'submit',
-    { ...evidence, findings: ['Une limite est absente'], files: ['.github/workflows/test.yml'] },
+    { ...evidence, findings: ['A limit is missing'], files: ['.github/workflows/test.yml'] },
     holder,
   );
   assert.equal(t.risk, 'high');
   assert.equal(t.state, 'review');
   await change(t, 'land', { sha, delivery: 'main' }, holder, 409);
-  t = await change(t, 'review', { sha, ok: true, text: 'Relecture validée' }, holder);
+  t = await change(t, 'review', { sha, ok: true, text: 'Review passed' }, holder);
   await change(t, 'approve', { sha: base }, a, 409);
   await change(t, 'approve', { sha }, r, 403);
   t = await change(t, 'approve', { sha }, a);
@@ -210,7 +250,7 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   const follow = {
     index: 1,
     scope: ['src'],
-    criteria: 'Couvrir le cas absent',
+    criteria: 'Cover the missing case',
     project: 'private',
     assignee: 'hidden',
   };
@@ -232,10 +272,10 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   const ready = await take(dep, m);
   assert.equal(ready.claim.account, 'bob');
   const tasks = [
-    { title: 'Début', criteria: 'Un', scope: ['src'] },
-    { title: 'Fin', criteria: 'Deux', scope: ['src'] },
+    { title: 'Start', criteria: 'One', scope: ['src'] },
+    { title: 'End', criteria: 'Two', scope: ['src'] },
   ];
-  const series = { project: 'private', topic: 'Dossier', design: 'Un tout', tasks };
+  const series = { project: 'private', topic: 'Folder', design: 'One unit', tasks };
   await request('bundles', series, cookie, 403);
   await request('bundles', series, r, 404);
   await request('bundles', { ...series, tasks: [tasks[0], {}] }, a, 400);
@@ -248,32 +288,32 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   assert.equal(one.bundle, two.id);
   await create({ depends: [one.id] }, a, 409);
   let step1 = await take(one);
-  step1 = await change(step1, 'plan', { text: 'Un' });
+  step1 = await change(step1, 'plan', { text: 'One' });
   step1 = await change(step1, 'submit', {
     ...evidence,
-    assumptions: ['Trier par nom'],
+    assumptions: ['Sort by name'],
     complete: false,
   });
   assert.equal(step1.state, 'landing');
   await change(step1, 'published', { link: 'https://forge.test/15', sha }, a, 409);
-  await change(step1, 'land', { sha, delivery: 'étape' });
+  await change(step1, 'land', { sha, delivery: 'step' });
   await take(two, b, 403);
   let step2 = await take(two);
-  step2 = await change(step2, 'plan', { text: 'Deux' });
+  step2 = await change(step2, 'plan', { text: 'Two' });
   await change(step2, 'submit', { ...evidence, gates: ['check'] }, a, 409);
   step2 = await change(step2, 'submit', evidence);
   assert.equal(step2.state, 'approval');
-  assert.deepEqual(step2.evidence.assumptions, [one.id + ' · Trier par nom']);
+  assert.deepEqual(step2.evidence.assumptions, [one.id + ' · Sort by name']);
   step2 = await change(step2, 'approve', { sha });
   step2 = await change(step2, 'published', { link: 'https://forge.test/15', sha });
   await change(step2, 'approve', { sha }, a, 409);
-  await change(step2, 'correct', { text: 'Encore' }, a, 409);
+  await change(step2, 'correct', { text: 'Again' }, a, 409);
   await change(step2, 'merged', { sha, delivery: 'PR 15', link: 'https://forge.test/15' });
   await admin('revoke', { project: 'engine', account: 'bob' });
   await request('tickets/' + dep.id, null, m, 404);
   assert.equal((await request('tickets', null, cookie)).data.total, 0);
   await admin('revoke-device', { device: memberDevice });
-  await request('auth/enroll', { code: revokedInvite.code, label: 'Retard' }, null, 401);
+  await request('auth/enroll', { code: revokedInvite.code, label: 'Delay' }, null, 401);
   await request('me', null, m, 401);
   await request('me', null, cookie, 401);
   const code2 = await loginCode(r);

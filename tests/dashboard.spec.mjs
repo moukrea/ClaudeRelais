@@ -26,7 +26,7 @@ test.beforeAll(async () => {
   const enroll = await fetch(url + '/api/auth/enroll', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ code, label: 'Portable' }),
+    body: JSON.stringify({ code, label: 'Laptop' }),
   });
   reader = new Client(await enroll.json(), c.db);
   await c.admin('grant', { account: 'lea', project: 'atlas', role: 'reader' });
@@ -41,7 +41,7 @@ for (const [width, height] of [
   [390, 844],
   [320, 760],
 ]) {
-  test('Navigation et connexion à ' + width, async ({ page }, info) => {
+  test('Navigation and sign-in at ' + width, async ({ page }, info) => {
     await page.setViewportSize({ width, height });
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
@@ -99,9 +99,7 @@ for (const [width, height] of [
     expect(errors).toEqual([]);
   });
 }
-test('Les compteurs, les cartes et la consommation suivent l’espace et le projet', async ({
-  page,
-}, info) => {
+test('Counts, cards and usage follow the workspace and project', async ({ page }, info) => {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -151,7 +149,7 @@ test('Les compteurs, les cartes et la consommation suivent l’espace et le proj
   await expect(page.getByText('Aucun résultat')).toBeVisible();
   expect(errors).toEqual([]);
 });
-test('Le navigateur indique quand les tickets sont fictifs', async ({ page }) => {
+test('The browser identifies demo tickets', async ({ page }) => {
   const { server } = await import('../dist/local/dashboard.js');
   const demo = await server(c.db, 0, 'demo');
   try {
@@ -165,7 +163,7 @@ test('Le navigateur indique quand les tickets sont fictifs', async ({ page }) =>
     demo.instance.close();
   }
 });
-test('Thème système, préférences locales, code à usage unique et langues', async ({ page }, info) => {
+test('System theme, local preferences, single-use codes and languages', async ({ page }, info) => {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const code = (await c.request('/api/auth/code', {})).code;
@@ -209,7 +207,25 @@ test('Thème système, préférences locales, code à usage unique et langues', 
   await expect(page.locator('#loginerror')).toContainText('Invalid or expired code');
   expect(errors).toEqual([]);
 });
-test('Un lecteur ne voit que son projet, même après révocation', async ({ page }) => {
+test('Unsupported system preferences fall back to English and dark', async ({ browser }) => {
+  const page = await browser.newPage({ locale: 'es-ES' });
+  await page.addInitScript(() => {
+    const real = window.matchMedia.bind(window);
+    window.matchMedia = (q) => real(q.includes('prefers-color-scheme') ? 'not all' : q);
+  });
+  await page.goto(url);
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('lang', 'en');
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await page.locator('[data-action=settings]').click();
+  await expect(page.locator('[name=lang][value=system]')).toBeChecked();
+  await page.locator('[value=fr]+span').click();
+  await expect(html).toHaveAttribute('lang', 'fr');
+  await page.locator('[name=lang][value=system]+span').click();
+  await expect(html).toHaveAttribute('lang', 'en');
+  await page.close();
+});
+test('Readers see only their own project and lose access on revocation', async ({ page }) => {
   const code = (await reader.request('/api/auth/code', {})).code;
   await page.goto(url + '/#code=' + code);
   await expect(page.locator('button.row')).toHaveCount(2);
@@ -228,10 +244,10 @@ test('Un lecteur ne voit que son projet, même après révocation', async ({ pag
   await expect(page.locator('body')).not.toContainText('Atlas');
   await expect(page.locator('body')).not.toContainText('claude-relais init');
 });
-test('Le navigateur efface les données à expiration et affiche le contenu partagé comme du texte', async ({
+test('The browser clears expired sessions and displays shared content as text', async ({
   page,
 }, info) => {
-  const title = '<img src=x onerror=alert(1)> & "titre"';
+  const title = '<img src=x onerror=alert(1)> & "title"';
   const ticket = await c.create({
     project: 'atlas',
     origin: 'ui',
@@ -254,7 +270,7 @@ test('Le navigateur efface les données à expiration et affiche le contenu part
   await expect(page.locator('#code')).toBeVisible();
   await expect(page.locator('body')).not.toContainText(title);
 });
-test('La pagination et l’historique conservent les filtres', async ({ page }) => {
+test('Pagination and history preserve filters', async ({ page }) => {
   for (let n = 0; n < 24; n++)
     await c.create({
       project: 'atlas',

@@ -16,7 +16,7 @@ export class Fault extends Error {
     super(message);
   }
 }
-export function ensure(ok: unknown, status = 400, message = 'Requête incorrecte'): asserts ok {
+export function ensure(ok: unknown, status = 400, message = 'Invalid request'): asserts ok {
   if (!ok) throw new Fault(status, message);
 }
 export function obj(value: unknown): Record<string, unknown> {
@@ -27,39 +27,39 @@ export function str(value: unknown, max = 180, min = 1): string {
   ensure(
     typeof value === 'string' && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value),
     400,
-    'Texte attendu',
+    'Expected text',
   );
   const s = value.trim();
   ensure(
     s.length >= min && s.length <= max,
     400,
-    'Texte attendu entre ' + min + ' et ' + max + ' caractères',
+    'Expected between ' + min + ' and ' + max + ' characters',
   );
   return s;
 }
 export function slug(value: unknown) {
   const s = str(value, 48);
-  ensure(/^[a-z0-9][a-z0-9._-]*$/.test(s), 400, 'Identifiant attendu en minuscules sans espace');
+  ensure(/^[a-z0-9][a-z0-9._-]*$/.test(s), 400, 'Use a lowercase ID without spaces');
   return s;
 }
 export function ticketId(value: unknown) {
   const id = str(value).toUpperCase();
-  ensure(/^R-[0-9A-F]{10}$/.test(id), 400, 'Numéro de ticket invalide');
+  ensure(/^R-[0-9A-F]{10}$/.test(id), 400, 'Invalid ticket ID');
   return id;
 }
 export function list(v: unknown, n = 24, size = 220) {
-  ensure(Array.isArray(v) && v.length <= n, 400, 'Liste invalide ou trop longue');
+  ensure(Array.isArray(v) && v.length <= n, 400, 'Invalid or excessively long list');
   return [...new Set(v.map((x) => str(x, size)))];
 }
 export function pick<T extends string>(v: unknown, choices: readonly T[]): T {
-  ensure(choices.includes(v as T), 400, 'Valeur attendue parmi ' + choices.join(', '));
+  ensure(choices.includes(v as T), 400, 'Choose a value from ' + choices.join(', '));
   return v as T;
 }
 export function number(v: unknown, min: number, max: number) {
   ensure(
     typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max,
     400,
-    'Nombre hors limites',
+    'Number out of range',
   );
   return v;
 }
@@ -73,7 +73,7 @@ export async function digest(value: string) {
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 }
-export const noAccess = () => new Fault(403, 'Droits insuffisants');
+export const noAccess = () => new Fault(403, 'Insufficient permissions');
 export function json(data: unknown, status = 200, extra: Record<string, string> = {}) {
   return new Response(JSON.stringify(data), {
     status,
@@ -94,7 +94,7 @@ export function pathSpec(v: unknown) {
       !path.split('/').some((s) => s === '..' || s === '.' || s === '.git') &&
       !/:/.test(path.replace(/:\d+(-\d+)?$/, '')),
     400,
-    'Chemin relatif attendu (ou fichier:ligne-fin)',
+    'Expected a relative path (or file:line-end)',
   );
   return path;
 }

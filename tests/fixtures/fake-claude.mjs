@@ -31,24 +31,25 @@ const role = process.env.RELAIS_CHILD;
 const file = join(process.cwd(), 'answer.cjs');
 const mode = existsSync('mode.txt') ? readFileSync('mode.txt', 'utf8').trim() : 'normal';
 let result;
-if (role === 'plan') result = { plan: 'Vérifier le calcul et corriger la réponse.' };
+if (role === 'consult') result = { answer: 'I checked the calculation.' };
+if (role === 'plan') result = { plan: 'Check the calculation and fix the answer.' };
 if (role === 'review')
   result = {
     ok: mode !== 'reject',
-    text: mode === 'reject' ? 'Cas à corriger' : 'Aucun défaut détecté',
+    text: mode === 'reject' ? 'Case to fix' : 'No defects found',
   };
 if (role === 'patch') {
   result =
     mode === 'fallback'
-      ? { changes: [{ path: '../unexpected', before: '40', after: '42' }], summary: 'Erreur' }
+      ? { changes: [{ path: '../unexpected', before: '40', after: '42' }], summary: 'Error' }
       : { changes: [{ path: 'answer.cjs', before: '40', after: '42' }], summary: '42', assumptions: [] };
 }
 if (role === 'worker') {
-  if (mode === 'ask' && !input.includes('Choix quarante-deux'))
+  if (mode === 'ask' && !input.includes('Choice forty-two'))
     result = {
-      question: 'Quelle valeur retenir ?',
-      choices: ['Choix quarante-deux', 'Zéro'],
-      recommendation: 'Choix quarante-deux',
+      question: 'Which value?',
+      choices: ['Choice forty-two', 'Zero'],
+      recommendation: 'Choice forty-two',
     };
   else if (mode === 'halt') {
     writeFileSync(file, 'module.exports = 41\n');
@@ -60,11 +61,14 @@ if (role === 'worker') {
     const next = mode === 'series' && readFileSync(file, 'utf8').includes('42');
     if (mode === 'queue') writeFileSync(input.match(/note[1-3]\.txt/)[0], 'OK\n');
     writeFileSync(next ? 'notes.txt' : file, next ? '42\n' : 'module.exports = 42\n');
+    if (mode === 'big')
+      writeFileSync(file, 'module.exports = 42\n' + '// <script>alert("unsafe")</script>\n'.repeat(220));
+    if (mode === 'binary') writeFileSync(join(process.cwd(), 'sample.bin'), Buffer.alloc(500, 0));
     result = {
-      plan: 'Corriger puis tester',
-      summary: 'Calcul corrigé',
-      ...(mode === 'finding' ? { findings: ['La notification omet la date limite.'] } : {}),
-      assumptions: mode === 'assumption' || (mode === 'series' && !next) ? ['Nombre entier'] : [],
+      plan: 'Fix then test',
+      summary: 'Calculation fixed',
+      ...(mode === 'finding' ? { findings: ['The notification omits the deadline.'] } : {}),
+      assumptions: mode === 'assumption' || (mode === 'series' && !next) ? ['Integer'] : [],
     };
   }
 }

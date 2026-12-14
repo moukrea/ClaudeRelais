@@ -1,3 +1,4 @@
+import { ui } from './i18n.js';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -61,13 +62,13 @@ export async function bench(params: {
   number(runs, 1, 10);
   ensure(Number.isInteger(runs));
   const destination = resolve(params.destination);
-  ensure(!existsSync(destination), 400, 'Choisir un nouveau fichier de résultats');
+  ensure(!existsSync(destination), 400, ui('Choose a new results file'));
   const subset = params.only ? scenarios.filter((x) => x.name === params.only) : scenarios;
-  ensure(subset.length, 400, 'Scénario inconnu');
+  ensure(subset.length, 400, ui('Unknown scenario'));
   const arms: Arm[] = (['T', 'R', 'X', 'V'] as const).filter(
     (a) => !params.arms || params.arms.includes(a),
   );
-  ensure(arms.length, 400, 'Choisir au moins un bras parmi T R X V');
+  ensure(arms.length, 400, ui('Choose at least one benchmark arm from T R X V'));
   const tmp = mkdtempSync(join(tmpdir(), 'relais-bench-'));
   process.env.RELAIS_HOME = join(tmp, 'state');
   process.env.RELAIS_PROFILE = 'local';
@@ -76,13 +77,13 @@ export async function bench(params: {
   const { LocalStore } = await import('./store.js');
   const { serve } = await import('../core/api.js');
   const { defaults, bind, recipePath, write, home } = await import('./config.js');
-  ensure(home === process.env.RELAIS_HOME, 500, 'Le banc doit être lancé dans un processus neuf.');
+  ensure(home === process.env.RELAIS_HOME, 500, ui('Start the benchmark in a new process.'));
   const { git, prepareTree, checkedWork } = await import('./git.js');
   const { execute, sandboxAvailable, check } = await import('./gates.js');
   const { runModel, support } = await import('./model.js');
   const { tool } = await import('./mcp.js');
   const { Runner } = await import('./runner.js');
-  ensure(sandboxAvailable(), 409, 'Le banc utilise bubblewrap sous Linux.');
+  ensure(sandboxAvailable(), 409, ui('The benchmark uses Bubblewrap on Linux.'));
   support();
   const rows: Trial[] = [];
   const start = new Date().toISOString();
@@ -139,7 +140,7 @@ export async function bench(params: {
         new Request('http://127.0.0.1/api/auth/bootstrap', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ account: 'bench', label: 'Synthétique', code: bootstrap }),
+          body: JSON.stringify({ account: 'bench', label: 'Synthetic', code: bootstrap }),
         }),
         { db, bootstrap },
       )
@@ -159,7 +160,7 @@ export async function bench(params: {
           role: 'plan',
           cwd: path,
           prompt:
-            'Prépare pour un seul implémenteur une indication concise de conception et de preuve, 60 mots maximum. Ne code rien. ' +
+            'Give one implementer a concise design and verification brief in at most 60 words. Do not write code. ' +
             user,
           signal,
           r,
@@ -169,7 +170,7 @@ export async function bench(params: {
         addUsage(usage, lead.usage);
         guidance = lead.response.slice(0, 800);
         if (lead.error || !lead.usage.usd)
-          throw new Error('Spécification en échec ou dépense inconnue. Arrêt du banc.');
+          throw new Error(ui('Specification failed or cost unavailable. Benchmark stopped.'));
       }
       const t = await c.create({
         project: key,
@@ -191,11 +192,11 @@ export async function bench(params: {
           if (!autonomous) error = done.state;
         } catch (e) {
           error = 'runner';
-          console.error('Interruption du lanceur · ' + (e as Error).message.slice(0, 200));
+          console.error(ui('Runner interrupted · ') + (e as Error).message.slice(0, 200));
         }
         const latest = (await c.get(t.id)).ticket;
         if (!latest.usage.usd || latest.calls?.partial)
-          throw new Error('Dépense inconnue. Arrêt du banc.');
+          throw new Error(ui('Cost unavailable. Benchmark stopped.'));
         addUsage(usage, latest.usage);
         w = checkedWork(latest);
       } else {
@@ -204,29 +205,29 @@ export async function bench(params: {
           session: randomUUID(),
           role: 'worker',
           cwd: w.path,
-          name: 'Implémentation',
+          name: 'Implementation',
           signal,
           r,
           baseline: arm === 'T',
           prompt:
             user +
-            ' Implémente le changement. Le lanceur vérifie à ta sortie. Utilise check seulement en cas de doute. Réponds uniquement en JSON {"summary":"résultat précis","assumptions":[]}.',
+            ' Implement the change. The runner verifies the result on exit. Use check only if uncertain. Return only JSON {"summary":"specific result","assumptions":[]}.',
           tools: [
             tool(
               'check',
-              'Vérifie le code courant avec la recette, retourne seulement les échecs.',
+              'Check the code with the project commands. Report only failures.',
               {},
               [],
               async () => {
                 await check(w, t, r, false, signal);
-                return 'Vert';
+                return ui('Passed');
               },
             ),
           ],
           budget: limit,
         });
         addUsage(usage, result.usage);
-        if (!usage.usd) throw new Error('Dépense inconnue. Arrêt du banc.');
+        if (!usage.usd) throw new Error(ui('Cost unavailable. Benchmark stopped.'));
         try {
           if (!result.error) await check(w, t, r, true, signal);
           ok = !result.error;
@@ -266,14 +267,14 @@ export async function bench(params: {
         arm,
         rep,
         s.name,
-        ok ? 'OK' : 'ÉCHEC',
+        ok ? 'OK' : ui('FAILED'),
         tokens(usage),
         'tokens',
         usage.usd.toFixed(4),
-        'USD · cumul',
+        ui('USD · running total'),
         total.toFixed(4),
       );
-      ensure(usage.usd <= limit + 0.12, 409, 'Dépassement du seuil de session. Arrêt du banc.');
+      ensure(usage.usd <= limit + 0.12, 409, ui('Session limit exceeded. Benchmark stopped.'));
     } finally {
       c.close();
     }
@@ -284,7 +285,7 @@ export async function bench(params: {
       for (const [k, s] of subset.entries()) {
         for (let i = 0; i < arms.length; i++) {
           if (total + 0.75 > budget) {
-            console.log('Plafond atteint. Aucune autre session lancée.');
+            console.log(ui('Limit reached. No additional sessions started.'));
             return;
           }
           const arm = arms[(i + rep + k - 1) % arms.length]!;

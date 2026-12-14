@@ -29,8 +29,8 @@ initial=$(git rev-parse main)
 claude-relais init --project smoke --model claude-opus-5-5 --timeout 60 --turns 16 --budget 0.55 \
   --check 'node --test tests/*.test.cjs' --sensitive security --auto-land \
   --regression "node -e 'const f=require(\"./first.cjs\"),a=require(\"node:assert/strict\");a.equal(f([false]),false);a.equal(f([0]),0);a.equal(f([\"\"]),\"\");a.equal(f([undefined]),null);a.equal(f([]),null)'" >/dev/null
-title="Conserver les valeurs falsy du premier élément"
-args=(--criteria "first renvoie le premier élément, y compris false, chaîne vide ou zéro. Si la liste est vide ou le premier élément est null ou undefined, renvoyer null." --scope first.cjs --json)
+title="Preserve falsy values in the first item"
+args=(--criteria "Return the first item including false, an empty string or zero. If the list is empty or the first item is null or undefined, return null." --scope first.cjs --json)
 if [[ "$2" == tests ]]; then
   job=(ticket "$title" "${args[@]}" --scope tests/fallback.test.cjs --proof tests --start)
 else

@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { serve } from '../dist/core/api.js';
 import { LocalStore } from '../dist/local/store.js';
 import { contract } from './contract.mjs';
-test('Même contrat pour les postes, le navigateur, les droits et la prise concurrente', async (t) => {
+test('Shared contract for devices, browser sessions, access and concurrent claims', async (t) => {
   const db = new LocalStore(':memory:');
   t.after(() => db.close());
   const bootstrap = randomBytes(32).toString('hex');
@@ -20,7 +20,7 @@ test('Même contrat pour les postes, le navigateur, les droits et la prise concu
     0,
   );
 });
-test('Deux postes administrateurs qui se révoquent en même temps en gardent un actif', async (t) => {
+test('Two administrators revoking devices concurrently keep at least one active', async (t) => {
   const db = new LocalStore(':memory:');
   t.after(() => db.close());
   const bootstrap = randomBytes(32).toString('hex');
@@ -38,9 +38,9 @@ test('Deux postes administrateurs qui se révoquent en même temps en gardent un
     );
     return { status: res.status, ...(await res.json()) };
   };
-  const a = await post('auth/bootstrap', { account: 'alice', label: 'Poste A', code: bootstrap });
+  const a = await post('auth/bootstrap', { account: 'alice', label: 'Device A', code: bootstrap });
   const invite = await post('admin', { action: 'invite', account: 'alice' }, a.token);
-  const b = await post('auth/enroll', { code: invite.code, label: 'Poste B' });
+  const b = await post('auth/enroll', { code: invite.code, label: 'Device B' });
   const out = await Promise.all([
     post('admin', { action: 'revoke-device', device: b.device }, a.token),
     post('admin', { action: 'revoke-device', device: a.device }, b.token),
@@ -50,7 +50,7 @@ test('Deux postes administrateurs qui se révoquent en même temps en gardent un
   assert.equal((await db.all("SELECT 1 FROM access_log WHERE action='revoke-device'")).length, 1);
 });
 
-test('Un responsable rétrogradé entre lecture et écriture ne peut plus affecter un ticket à un tiers', async (t) => {
+test('A manager demoted between read and write cannot assign tickets to other users', async (t) => {
   const db = new LocalStore(':memory:');
   t.after(() => db.close());
   const { change } = await import('../dist/core/tickets.js');
@@ -59,23 +59,23 @@ test('Un responsable rétrogradé entre lecture et écriture ne peut plus affect
     ["INSERT INTO accounts VALUES('bob',0,1)"],
     ["INSERT INTO accounts VALUES('lea',0,1)"],
     [
-      "INSERT INTO credentials VALUES('office','bob','Poste','device','digest',NULL,0,?)",
+      "INSERT INTO credentials VALUES('office','bob','Device','device','digest',NULL,0,?)",
       Date.now() + 60000,
     ],
-    ["INSERT INTO projects VALUES('engine','Moteur','[\"test\"]','',1)"],
+    ["INSERT INTO projects VALUES('engine','Engine','[\"test\"]','',1)"],
     ["INSERT INTO memberships VALUES('bob','engine','manager')"],
     ["INSERT INTO memberships VALUES('lea','engine','member')"],
   ]);
-  const actor = { kind: 'device', device: 'office', label: 'Poste', account: 'bob', admin: false };
+  const actor = { kind: 'device', device: 'office', label: 'Device', account: 'bob', admin: false };
   const ps = await projects(db, actor);
   await db.batch([["UPDATE memberships SET role='member' WHERE account='bob'"]]);
   await assert.rejects(
     change(db, ps, actor, 'create', {
       project: 'engine',
-      title: 'Corriger la liste',
-      criteria: 'Liste exacte',
+      title: 'Fix the list',
+      criteria: 'Exact list',
       scope: ['src'],
-      origin: 'demande-1',
+      origin: 'request-1',
       proof: 'command',
       route: 'express',
       assignee: 'lea',
@@ -83,4 +83,49 @@ test('Un responsable rétrogradé entre lecture et écriture ne peut plus affect
     { status: 409 },
   );
   assert.equal((await db.all('SELECT 1 FROM tickets')).length, 0);
+});
+
+test('Simultaneous claims admit independent projects while excluding another claim in the same project', async (t) => {
+  const db = new LocalStore(':memory:');
+  t.after(() => db.close());
+  const { change } = await import('../dist/core/tickets.js');
+  const { projects } = await import('../dist/core/access.js');
+  await db.batch([
+    ["INSERT INTO accounts VALUES('bob',1,1)"],
+    [
+      "INSERT INTO credentials VALUES('office','bob','Device','device','digest',NULL,0,?)",
+      Date.now() + 60000,
+    ],
+    ...['app', 'server', 'docs'].map((p) => [
+      "INSERT INTO projects VALUES(?,?,'[\"test\"]','',1)",
+      p,
+      p,
+    ]),
+  ]);
+  const actor = { kind: 'device', device: 'office', label: 'Device', account: 'bob', admin: true };
+  const ps = await projects(db, actor);
+  const items = [];
+  for (const project of ['app', 'app', 'server', 'docs']) {
+    const { ticket } = await change(db, ps, actor, 'create', {
+      project,
+      title: 'Fix the list',
+      criteria: 'Exact list',
+      scope: ['src'],
+      origin: randomUUID(),
+      proof: 'command',
+      route: 'express',
+    });
+    items.push(ticket);
+  }
+  const claims = await Promise.allSettled(
+    items.map((ticket) =>
+      change(db, ps, actor, 'claim', { session: randomUUID(), rev: ticket.rev }, ticket.id),
+    ),
+  );
+  const rejected = claims.filter((r) => r.status === 'rejected');
+  assert.equal(rejected.length, 1);
+  assert.equal(rejected[0].reason.status, 409);
+  assert.match(rejected[0].reason.message, /active/);
+  const admitted = claims.filter((r) => r.status === 'fulfilled').map((r) => r.value.ticket.project);
+  assert.deepEqual(admitted.sort(), ['app', 'docs', 'server']);
 });

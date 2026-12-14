@@ -1,6 +1,6 @@
+import { ui } from './i18n.js';
 import { createServer, type IncomingMessage } from 'node:http';
 import { once } from 'node:events';
-import { spawn } from 'node:child_process';
 import { serve } from '../core/api.js';
 import { ensure } from '../core/foundation.js';
 import { type Client, assets } from './client.js';
@@ -52,19 +52,19 @@ export async function dashboard(
   port: number,
   auto: boolean,
   source: 'local' | 'demo' = 'local',
+  filters: { project?: string; space?: string } = {},
 ) {
   const local = c.db ? await server(c.db, port, source) : null;
-  const url = local?.url ?? c.profile.url;
+  const url = new URL(local?.url ?? c.profile.url!);
+  for (const [key, value] of Object.entries(filters)) if (value) url.searchParams.set(key, value);
   try {
     const { code } = await c.request('/api/auth/code', {});
-    console.log('Tableau de bord · ' + url);
+    console.log(ui('Dashboard · ') + url);
     if (auto) {
-      const cmd = process.platform === 'darwin' ? 'open' : 'xdg-open';
-      const p = spawn(cmd, [url + '/#code=' + code], { stdio: 'ignore', detached: true });
-      p.on('error', () => console.error('Ouverture manuelle requise.'));
-      p.unref();
+      const { browser, signInURL } = await import('./views.js');
+      if (!(await browser(signInURL(url, String(code))))) console.error(ui('Open the link manually.'));
     }
-    console.log('Code à usage unique (5 min) · ' + code);
+    console.log(ui('Single-use code (5 min) · ') + code);
     if (local) {
       const shutdown = () => {
         local.instance.close();
@@ -73,7 +73,7 @@ export async function dashboard(
       process.once('SIGINT', shutdown);
       process.once('SIGTERM', shutdown);
       try {
-        console.log('Ctrl+C pour quitter.');
+        console.log(ui('Press Ctrl+C to stop.'));
         await once(local.instance, 'close');
       } finally {
         process.off('SIGINT', shutdown);

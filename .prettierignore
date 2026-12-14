@@ -5,3 +5,10 @@ test-results/
 node_modules/
 package-lock.json
 docs/benchmarks/*.json
+docs/index.html
+docs/en/index.html
+docs/fr/index.html
+docs/ui/theme.css
+
+docs/proposal.html
+docs/proposal.fr.html

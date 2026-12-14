@@ -99,7 +99,7 @@ try {
   );
   let listening = false;
   for (let i = 0; i < 100; i++) {
-    if (background.exitCode !== null) throw new Error('Démarrage Wrangler impossible');
+    if (background.exitCode !== null) throw new Error('Could not start Wrangler');
     try {
       execFileSync('curl', ['--max-time', '2', '--cacert', cert, '-fsS', url + '/api/health'], {
         stdio: 'ignore',
@@ -110,11 +110,11 @@ try {
       await delay(200);
     }
   }
-  assert.ok(listening, 'Wrangler HTTPS indisponible sur la boucle locale');
-  cli(['login', url, '--profile', 'essai', '--bootstrap', '--account', 'owner'], bootstrap);
+  assert.ok(listening, 'Wrangler HTTPS unavailable on loopback');
+  cli(['login', url, '--profile', 'trial', '--bootstrap', '--account', 'owner'], bootstrap);
   cli(['admin', 'account', 'lea']);
   for (const project of ['visible', 'hidden']) {
-    cli(['admin', 'project', project, '--space', 'Espace-' + project]);
+    cli(['admin', 'project', project, '--space', 'Workspace-' + project]);
     cli(['quick', 'Ticket ' + project, '--project', project, '--scope', 'src/item.ts', '--no-run']);
   }
   cli(['admin', 'grant', 'lea', 'visible', 'reader']);
@@ -143,8 +143,8 @@ try {
   await expect(page.getByText('Ticket hidden')).toHaveCount(0);
   await page.getByRole('navigation').getByRole('button', { name: 'Projets' }).click();
   await expect(page.locator('.project')).toHaveCount(1);
-  await expect(page.locator('.project')).toContainText('Espace-visible');
-  await expect(page.locator('.project')).not.toContainText('Espace-hidden');
+  await expect(page.locator('.project')).toContainText('Workspace-visible');
+  await expect(page.locator('.project')).not.toContainText('Workspace-hidden');
   await page.locator('[data-project=visible]').click();
   await expect(page.locator('button.row')).toHaveCount(1);
   for (const [file, type] of [
@@ -175,7 +175,7 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(offsite, []);
   console.log(
-    'Wrangler HTTPS + D1 + CLI + Chromium · connexion, cookie __Host-, lecture limitée, code unique, détail, refus d’écriture et révocation validés. Aucune requête hors origine.',
+    'Wrangler HTTPS, D1, CLI and Chromium passed · login, __Host- cookie, read-only access, single-use code, details, rejected writes and revocation. No cross-origin requests.',
   );
 } catch (e) {
   const redact = (raw) => raw.replace(/[0-9a-f]{48,}/gi, '…');

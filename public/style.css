@@ -38,7 +38,7 @@
 /* Same palette and type as Bascule and Passerelle. In a browser the page
    owns the scroll and controls, while the browser owns the window frame. */
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
   --bg: light-dark(#f1f1ef, #0f0f10);
   --card: light-dark(#fff, #19191b);
   --card-hi: light-dark(#fff, #1f1f22);
@@ -78,6 +78,11 @@
   --mono: 'IBM Plex Mono', monospace;
   --pad: 28px;
   --gap: 24px;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+  }
 }
 :root[data-theme='light'] {
   color-scheme: light;
@@ -128,6 +133,15 @@
 
 * {
   box-sizing: border-box;
+}
+.guideLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  color: var(--accent-ink);
+  width: fit-content;
+  text-underline-offset: 3px;
 }
 [hidden] {
   display: none !important;

@@ -1,170 +1,194 @@
-# Partager les tickets avec Cloudflare
+# Share tickets on Cloudflare
 
-Un Worker sert le tableau de bord et l’API. Une base D1 contient les comptes, les projets, les droits, les tickets et leurs événements. Le navigateur a une session en lecture seule. La CLI de chaque poste reçoit son propre accès. Les postes exécutent les travaux pour lesquels ils disposent d’un clone et d’une recette.
+[Français](cloudflare.fr.md) · [Illustrated guide](https://moukrea.github.io/ClaudeRelais/en/#cloud) · [Daily use](guide.md)
 
-**Décision avant une publication réelle.** Choisir le compte Cloudflare, l’administrateur initial, les données admissibles, l’emplacement de D1 et la durée de conservation. Utiliser un magasin séparé si deux organisations ont des politiques incompatibles. Les espaces organisent l’affichage. Un administrateur voit tous les projets du magasin. La démo et les tests locaux ne créent aucune ressource distante.
+A Worker serves both the dashboard and the API. D1 stores accounts, projects, roles, tickets and events. The browser has read-only access. Each CLI device has its own credential. Work runs on a device with a linked clone and local commands.
 
-## 1. Répéter en local
+**Before going live**, choose the Cloudflare account, initial administrator, acceptable data, D1 location and retention policy. Use separate stores for organizations with incompatible policies. Workspaces group projects. A store administrator sees all projects. The demo and local tests create no remote resources.
 
-Depuis le dépôt de Claude Relais installé, utiliser la version de Wrangler épinglée dans le fichier de verrouillage.
+## 1. Rehearse locally
 
-```bash
-npm ci
+Use the pinned Wrangler version from the Claude Relais installation.
+
+```sh
+npm ci --include=dev
 npm run test:cloud
 npm run deploy -- --dry-run
 ```
 
-Le test applique les [migrations D1](https://developers.cloudflare.com/d1/reference/migrations/) dans une base locale jetable. Il démarre le Worker sur la boucle locale, connecte deux postes fictifs et un lecteur, vérifie les droits et la prise concurrente, importe une sauvegarde logique et teste les ressources web. Le déploiement à blanc compile les fichiers. Il ne vérifie pas les droits de ton compte Cloudflare.
+The test applies [D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/) to a disposable database. It starts the Worker on loopback, connects synthetic devices and a reader, tests access and concurrent claims, imports tickets and checks web resources. A deployment dry run builds the package without testing permissions on your Cloudflare account.
 
-Pour garder une instance de développement, créer un fichier `.dev.vars` local privé. La commande refuse de remplacer un fichier existant.
+For a persistent developer instance, create a private `.dev.vars`. This command refuses to overwrite an existing file.
 
-```bash
+```sh
 node -e 'const fs=require("node:fs"), c=require("node:crypto"); fs.writeFileSync(".dev.vars", "RELAIS_BOOTSTRAP="+c.randomBytes(32).toString("hex")+"\n", {mode:0o600,flag:"wx"})'
 npm run dev
 ```
 
-Dans un second terminal au même endroit, remplacer le port si Wrangler en affiche un autre. Cette commande consomme le secret d’amorçage initial. À la prochaine ouverture, utiliser le profil existant.
+In a second terminal in the same folder, adjust the port to match Wrangler. This consumes the initial bootstrap secret. Reuse the resulting profile on subsequent visits.
 
-```bash
+```sh
 sed -n 's/^RELAIS_BOOTSTRAP=//p' .dev.vars | \
-  claude-relais login http://127.0.0.1:8787 --profile essai --bootstrap --account pilote
+  claude-relais login http://127.0.0.1:8787 --profile trial --bootstrap --account owner
 claude-relais whoami
-claude-relais admin project atelier --name Atelier --space Démo
+claude-relais admin project studio --name Studio --space Demo
 claude-relais dashboard --open
 claude-relais profile use local
 ```
 
-Le profil `essai` pointe vers cet émulateur seulement. Conserver un répertoire D1 distinct pour les tests. L’HTTP sans TLS est accepté uniquement sur une origine de boucle locale. Les profils distants nécessitent une origine HTTPS sans chemin, identifiant ni paramètre.
+The `trial` profile points to this emulator. Keep test D1 data separate. Plain HTTP is allowed only on loopback. A remote profile requires an HTTPS origin without a path, credentials or parameters.
 
-### Vérifier le parcours complet en HTTPS
+### Test HTTPS end to end
 
-Avec OpenSSL, curl et un navigateur Chromium compatible, exécuter `npm run test:https`. Le scénario crée une instance locale éphémère avec un certificat jetable. La CLI crée deux projets et un compte de lecture. Le navigateur vérifie la connexion par code dans le fragment de l’adresse, la suppression de ce code de l’historique courant, les attributs du cookie `__Host-relais`, la consultation du seul projet autorisé, le refus d’écriture et la révocation. Il bloque les requêtes vers une autre origine. La CLI vérifie le certificat local avec une autorité dédiée au processus. Le navigateur de test accepte le certificat auto-signé dans ce seul contexte jetable. Aucun certificat n’est installé sur la machine.
+With OpenSSL, curl and a compatible Chromium browser, run `npm run test:https`. This creates a disposable TLS Worker and checks sign-in via a URL fragment, removal of the code from the current history entry, `__Host-relais` cookie attributes, project membership, blocked writes and revocation. The browser blocks other origins. The CLI trusts a process-local CA. The test browser accepts the temporary certificate only in this isolated context. Nothing installs a system certificate.
 
-## 2. Créer une instance partagée
+## 2. Create a shared instance
 
-**Les commandes suivantes créent réellement des ressources Cloudflare.** Vérifier [les limites et la tarification D1](https://developers.cloudflare.com/d1/platform/pricing/) et [celles de Workers](https://developers.cloudflare.com/workers/platform/pricing/). Le compte doit pouvoir créer et administrer D1, les Workers et leurs secrets. Le script utilise `workers.dev` par défaut. La page de connexion y est accessible publiquement. Les données requièrent une session valide.
+**These commands create real Cloudflare resources.** Check [D1 pricing and limits](https://developers.cloudflare.com/d1/platform/pricing/) and [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/). The account needs permission to manage D1, Workers and secrets. By default the public sign-in page is on `workers.dev`. Ticket data requires authentication.
 
-```bash
+```sh
 npx wrangler login
 npx wrangler whoami
 npm run deploy
 ```
 
-Après compilation, `claude-relais store deploy` lance aussi le script depuis l’installation. Par défaut, il choisit un nom `claude-relais-XXXXXXXX`, crée D1 et enregistre `wrangler.production.json` dans le dépôt. Ce fichier est ignoré par Git. Il applique les migrations distantes puis publie le Worker, [les ressources statiques](https://developers.cloudflare.com/workers/static-assets/binding/) et le [secret d’amorçage](https://developers.cloudflare.com/workers/configuration/secrets/). Le secret est généré localement et transmis via un fichier temporaire privé.
+After building you can also use `claude-relais store deploy`. The script chooses a name such as `claude-relais-XXXXXXXX`, creates D1 and writes an ignored `wrangler.production.json` in the installation. It applies remote migrations and publishes the Worker, [static assets](https://developers.cloudflare.com/workers/static-assets/binding/) and a [bootstrap secret](https://developers.cloudflare.com/workers/configuration/secrets/). The secret is generated locally and transferred through a private temporary file.
 
-Pour personnaliser la première installation, exporter les variables souhaitées **avant** `npm run deploy`. Une configuration de production déjà présente est réutilisée.
+To customize the first deployment, export any settings **before** running `npm run deploy`. Later runs reuse the saved configuration.
 
-| Variable              | Rôle                                                                                                                                                                                                    |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RELAIS_WORKER`       | Nom unique du Worker, par exemple `relais-studio`                                                                                                                                                       |
-| `RELAIS_DATABASE`     | Nom de la base, par défaut celui du Worker                                                                                                                                                              |
-| `RELAIS_D1_ID`        | UUID d’une base existante. Évite de créer une autre base. Vérifier la correspondance avec le nom et le compte                                                                                           |
-| `RELAIS_JURISDICTION` | Option `--jurisdiction` de Wrangler à la création, par exemple `eu`. Lire la [documentation sur la localisation D1](https://developers.cloudflare.com/d1/configuration/data-location/) avant de choisir |
+| Variable              | Purpose                                                                                                                                                    |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RELAIS_WORKER`       | Unique Worker name such as `relais-studio`                                                                                                                 |
+| `RELAIS_DATABASE`     | Database name, defaults to the Worker name                                                                                                                 |
+| `RELAIS_D1_ID`        | UUID of an existing database. Check both name and account                                                                                                  |
+| `RELAIS_JURISDICTION` | Wrangler `--jurisdiction` value at creation, e.g. `eu`. Review [D1 data location](https://developers.cloudflare.com/d1/configuration/data-location/) first |
 
-Conserver une copie privée de `wrangler.production.json` pour les mises à jour. Si la création D1 a réussi puis le script s’est interrompu avant l’écriture de ce fichier, consulter `npx wrangler d1 list` et relancer avec le nom et l’UUID existants. Éviter de créer une instance différente depuis le second poste.
+Back up `wrangler.production.json` privately. If D1 creation succeeded but the script stopped before writing the file, check `npx wrangler d1 list`. Retry with the existing name and UUID. Deploy from one installation. Connect other devices to that instance.
 
-### Premier poste
+### First device
 
-Le script imprime une commande incluant le chemin exact du fichier de secret, sans afficher sa valeur. Utiliser l’URL renvoyée par Wrangler et remplacer le nom du compte. Exemple avec l’emplacement par défaut.
+Wrangler prints the URL. The script prints a command with the actual secret file path, keeping its contents private. Substitute your URL, account and file path.
 
-```bash
-claude-relais login https://relais-studio.exemple.workers.dev \
-  --profile equipe --bootstrap --account pilote \
+```sh
+claude-relais login https://relais-studio.example.workers.dev \
+  --profile team --bootstrap --account owner \
   < "$HOME/.local/state/claude-relais/bootstrap/relais-studio.txt"
 claude-relais whoami
 claude-relais admin devices
 claude-relais dashboard --open
 ```
 
-Une seule création de compte administrateur est autorisée. Après connexion et contrôle du second poste, retirer le secret du Worker avec `npx wrangler secret delete RELAIS_BOOTSTRAP --config wrangler.production.json`. Supprimer également **ce fichier de secret local précis** pour que le déploiement suivant ne le réintroduise pas. Si la première publication a échoué et qu’aucun compte n’existe, `npm run deploy -- --bootstrap` permet de préparer le secret manquant.
+Bootstrap creates the single administrator account once. After checking a second administrator device, remove the Worker secret with `npx wrangler secret delete RELAIS_BOOTSTRAP --config wrangler.production.json`. Delete **only the corresponding local bootstrap file** so a later deploy cannot restore it. If the first deployment failed and no account exists, `npm run deploy -- --bootstrap` can prepare a missing secret.
 
-### Deuxième poste du même compte
+### Second device for the same account
 
-Sur le premier poste, `claude-relais admin invite pilote` fournit un code d’enrôlement valable quinze minutes, utilisable une fois. Le transmettre par un canal privé. Sur l’autre machine, utiliser la même URL, puis saisir le code à l’invite masquée.
+On the first device, `claude-relais admin invite owner` produces a single-use invitation valid for 15 minutes. Send it privately. Use the same Worker address on the other device and enter the code at the masked prompt.
 
-```bash
-claude-relais login https://relais-studio.exemple.workers.dev --profile equipe
+```sh
+claude-relais login https://relais-studio.example.workers.dev --profile team
 claude-relais whoami
 claude-relais projects
 claude-relais dashboard --open
 ```
 
-Chaque poste a son identifiant, son jeton et ses recettes. Ne jamais copier le fichier `profile.json` entre machines. Une session de poste distant expire après un an. Avant expiration, enrôler un poste de remplacement depuis un accès valide. Un poste ne peut pas déconnecter le dernier accès administrateur valide via `logout`. Préserver deux accès administrateur distincts au **même compte**. Le secret initial ne réinitialise pas un compte qui existe déjà.
+Every device has its own ID, token and commands. Never copy `profile.json` between machines. Remote device credentials expire after one year. Enrol a replacement before expiry using a valid access. Keep two administrator devices for the **same account**. The last valid administrator device cannot log out. Bootstrap cannot reset an existing administrator account.
 
-### Reconnecter un poste
+### Reconnect a device
 
-`claude-relais logout` révoque le jeton du poste distant et revient au profil local. Un compte déjà révoqué peut se déconnecter localement. Les recettes, notes de sujet et dossiers de travail restent sur le disque. Avant de se déconnecter, terminer ou rendre les prises du poste. Une nouvelle connexion reçoit un identifiant de poste distinct.
+`claude-relais logout` revokes the remote device token and returns to the local profile. A revoked device can sign out locally. Recipes, topic notes and worktrees remain on disk. Finish or release claims first. A new login receives a new device ID.
 
-Sur un profil déjà utilisé, `login` vérifie l’URL, l’identifiant du magasin et le compte attendu. Seule une nouvelle invitation pour le même compte du même magasin permet de reprendre ce profil. Une invitation pour un autre membre reste utilisable avec un autre `--profile`. Une nouvelle base à la même adresse nécessite aussi un profil neuf. Les bases existantes reçoivent leur identifiant par la troisième migration. Les profils antérieurs sans identité enregistrée doivent utiliser un nom neuf à la prochaine connexion.
+Reusing a signed-out profile requires the same URL, store ID and account. A different member, a new database at the same URL or an old profile without a verifiable identity requires a new `--profile` name.
 
-## 3. Inviter et révoquer
+## 3. Invite and revoke
 
-```bash
-claude-relais admin project catalogue --name Catalogue --space Produit,Atelier
+After setup, start `claude-relais` in the linked folder. Ask “Invite lea as a reader on catalog.” Check the account and role. Reply **Confirm for lea** within five minutes. An administrator can create the account, set the role and issue the invitation together. For a guest, ask for **browser-only access**. Share the URL and one-time code privately. Do not paste the code into chat. A new device inherits all roles on the account.
+
+Try “Give lea member access”, “Which devices does lea use?” or “Revoke only catalog for lea”. Removing an account requires a separate preview followed by **Delete account lea**. One change can be approved per message. If a previous operation finished only partly, review the account and project before continuing.
+
+### Optional terminal controls
+
+```sh
+claude-relais admin project catalog --name Catalog --space Product,Studio
 claude-relais admin account lea
-claude-relais admin grant lea catalogue reader
-claude-relais admin members catalogue
+claude-relais admin grant lea catalog reader
+claude-relais admin members catalog
 claude-relais admin web-code lea
 ```
 
-Pour un lecteur exclusivement web, `admin account lea` crée un compte sans émettre d’invitation de poste. Après attribution des droits, transmettre en privé l’URL du Worker et le code de `admin web-code lea`. Il ouvre une session navigateur avec un seul usage du code. Pour annuler un code en attente, utiliser `admin revoke-device IDENTIFIANT` avec son identifiant ou celui listé par `admin devices`.
+For browser-only access use `admin account`, grant a role and send the Worker URL and web code privately. To withdraw a pending code, use `admin revoke-device DEVICE_ID` with its ID from creation or `admin devices`.
 
-Pour donner un accès CLI, utiliser `admin invite lea`. La commande crée le compte si besoin et émet un code à usage unique pour un poste. Les utilisateurs déjà enrôlés génèrent leur propre code navigateur avec `web-code` ou `dashboard --open`. L’opération `admin update-project catalogue --name "Nouveau nom"` met à jour les champs fournis et conserve les espaces si `--space` est omis.
+For CLI access, `admin invite lea` creates the account if needed and issues a single-use device invitation. Enrolled users can generate their own web code with `web-code` or `dashboard --open`. `admin update-project catalog --name "New name"` changes only the supplied fields and keeps the existing workspaces when `--space` is omitted.
 
-| Accès                             | Lire les projets accordés  | Créer et prendre des tickets         | Affecter et gérer les droits du projet | Créer des comptes et projets |
-| --------------------------------- | -------------------------- | ------------------------------------ | -------------------------------------- | ---------------------------- |
-| `reader`                          | Oui                        | Non                                  | Non                                    | Non                          |
-| `member`                          | Oui                        | Oui, selon la prise et l’affectation | Non                                    | Non                          |
-| `manager`                         | Oui                        | Oui                                  | Oui, sur ses projets                   | Non                          |
-| Administrateur du magasin         | Tous                       | Oui                                  | Oui                                    | Oui                          |
-| Navigateur, quel que soit le rôle | Selon les droits du compte | Non                                  | Non                                    | Non                          |
+| Access              | Read                | Create and claim tickets          | Assign and manage project access | Create accounts and projects |
+| ------------------- | ------------------- | --------------------------------- | -------------------------------- | ---------------------------- |
+| `reader`            | Granted projects    | No                                | No                               | No                           |
+| `member`            | Granted projects    | Within assignment and claim rules | No                               | No                           |
+| `manager`           | Granted projects    | Yes                               | Managed projects                 | No                           |
+| Store administrator | All                 | Yes                               | Yes                              | Yes                          |
+| Browser, any role   | Account permissions | No                                | No                               | No                           |
 
-Un responsable peut gérer les droits d’un compte existant sur son projet. Un membre peut générer un autre code pour son propre compte. Les prises actives sont nominatives, y compris si plusieurs appareils utilisent le même compte. Un administrateur peut gérer les accès ou demander un arrêt. Une autre machine ne possède pas pour autant le worktree à livrer.
+A manager grants access to existing accounts. Members can invite their own additional devices. Active claims belong to the account and device together. An administrator can request a stop, but only the working device has the worktree.
 
-```bash
-claude-relais admin grant lea catalogue member
-claude-relais admin grant lea catalogue manager
-claude-relais admin revoke lea catalogue
+Use the commands below individually as needed.
+
+```sh
+claude-relais admin grant lea catalog member
+claude-relais admin grant lea catalog manager
+claude-relais admin revoke lea catalog
 claude-relais admin devices
-claude-relais admin revoke-device IDENTIFIANT
+claude-relais admin revoke-device DEVICE_ID
 claude-relais admin log
 ```
 
-Un code web expire en cinq minutes et sert une fois. Une session navigateur dure huit heures au maximum. Le cookie est HttpOnly, SameSite Strict et Secure en HTTPS. Les jetons aléatoires sont comparés à leurs empreintes côté service. Les autorisations sont relues à chaque requête. La révocation du poste coupe ses sessions navigateur et les codes encore rattachés. Les autres postes déjà enrôlés sont indépendants. Pour retirer tous les accès d’une personne, révoquer ses droits et ses appareils. Contrôler ensuite les prises actives et les invitations.
+A web code works once within five minutes. A browser session lasts up to eight hours. Its cookie is HttpOnly, SameSite Strict and Secure over HTTPS. The service compares token hashes and reloads permissions on each request. Revoking a device invalidates attached browser sessions and unspent codes. Other enrolled devices are independent.
 
-## 4. Lier les clones et copier le magasin local
+### Remove a member
 
-Sur chaque machine, utiliser `claude-relais profiles` puis `claude-relais profile use equipe`. Lancer `init --project catalogue` dans le clone correspondant avec ses commandes de preuve. Le magasin partage des tickets et de l’historique. Il ne synchronise ni fichiers Git, ni secrets, ni commandes shell. `profile use local` revient au profil du poste. La plupart des commandes administratives acceptent aussi `--profile NOM`.
+Revoking a single project role leaves unrelated projects accessible. When someone leaves, an administrator can remove their access across the store. Review outstanding claims, arrange Git handoff and inspect the preview before applying.
 
-**Migration facultative, dans un seul sens.** Faire une sauvegarde puis contrôler les champs partagés avant transmission. Sur le poste source, avec une connexion administrateur distante active, utiliser par exemple les commandes suivantes.
-
-```bash
-claude-relais store backup /chemin/prive/magasin.sqlite --profile local
-claude-relais store migrate --profile equipe --project catalogue
-claude-relais store migrate --profile equipe --project catalogue --apply
-claude-relais status --profile equipe --project catalogue --all
+```sh
+claude-relais admin accounts
+claude-relais admin remove-account lea
+# Check the number of projects, credentials and claims before confirming.
+claude-relais admin remove-account lea --apply
+claude-relais admin log
 ```
 
-Sans `--apply`, le client présente la cible, les projets et le nombre de tickets. Utiliser `--all` à la place de `--project ID` pour inclure les projets dont les dépendances traversent plusieurs dépôts. Un projet existant doit avoir la même définition. Terminer ou rendre les prises. Finir les chantiers partiellement assemblés. Un ticket ou chantier dont la représentation dépasse 190 ko demande un traitement d’archive séparé.
+This revokes memberships, device access, invitations, codes and browser sessions for the account. Its ID is permanently reserved. Tickets, authors and history are retained. Check remaining claims and reassign work where needed. Local copies and personal information in history remain. You cannot remove the administrator account this way.
 
-Les tickets ouverts reviennent au backlog, les livraisons gardent leurs preuves et les événements antérieurs sont conservés. Les affectations nominatives locales sont rattachées au compte administrateur importateur. Réaffecter le travail à distribuer après contrôle. Les identifiants de session actifs et les comptes, jetons de poste et recettes locales ne sont pas importés. Les commentaires historiques peuvent citer des noms et des données sensibles. Les événements d’import sont identifiés.
+## 4. Link clones and copy local tickets
 
-Une transaction protège un ticket ou un chantier entier. Un problème sur une unité suivante ne défait pas les unités déjà importées. Relancer la même commande ignore les copies identiques. Une collision ou une modification de la source est refusée au lieu d’écraser la destination. Ne pas continuer à travailler en parallèle sur les deux copies. Le profil local reste intact.
+On each device run `claude-relais profiles` then `claude-relais profile use team`. In the non-Git parent folder use `init --space Product`. Run `init --project catalog` with your check commands in the matching clone. Ticket history is shared. Git files, secrets and shell commands remain local. Return with `profile use local`. Most admin commands also accept `--profile NAME`.
 
-## 5. Exploitation et sauvegardes
+**Optional one-way copy.** Back up the source and inspect all fields before sending them. From the source device with a remote administrator profile:
 
-- Vérifier `/api/health` et `whoami`, puis la connexion d’un lecteur sans droit sur un autre projet. `dashboard --open` utilise un code dans le fragment de l’URL, supprimé par l’application à l’ouverture. Pour un terminal partagé, préférer une saisie privée. Ne pas publier de capture d’un code valide.
-- Les champs envoyés à D1 incluent titres, critères, périmètres, dépendances, auteurs, étiquettes de poste, identifiants de session, notes, réponses, hypothèses, noms des fichiers modifiés, résumés, SHA, références et compteurs. Le lanceur ne téléverse pas le dépôt, le diff intégral ou le transcript. Les champs libres peuvent toutefois contenir du code ou des secrets. Relire avant envoi. Claude reçoit par ailleurs les données dont il a besoin pour travailler selon le chemin choisi.
-- Un appareil en exécution suivie signale son activité toutes les trente secondes. Au-delà de deux minutes sans signal, vérifier directement l’état du processus avant toute réattribution. Relais ne vole pas la prise. Une demande de `stop` distante peut mettre un intervalle à être observée. Ne jamais considérer l’arrêt distant comme la confirmation d’une sauvegarde Git.
-- Les migrations sont appliquées à chaque déploiement. Avant une mise à jour, sauvegarder la configuration et exporter D1 dans un emplacement protégé. Exemple avec un chemin neuf, hors du dépôt.
+```sh
+claude-relais store backup /private/path/store.sqlite --profile local
+claude-relais store migrate --profile team --project catalog
+claude-relais store migrate --profile team --project catalog --apply
+claude-relais status --profile team --project catalog --all
+```
 
-```bash
+Without `--apply` the command previews the destination, projects and ticket count. Use `--all` instead of `--project ID` for cross-project dependencies. An existing project must have the same definition. Finish or release claims and complete partially assembled bundles. A ticket or bundle larger than 190 KB requires separate archival handling.
+
+Open work returns to the backlog. Deliveries retain their evidence and past events. Named local assignments map to the importing administrator. Reassign work after checking it. Active session IDs, accounts, credentials and recipes are excluded. Historical text can contain names and sensitive data. Imports are marked in history.
+
+Each ticket or whole bundle is a transaction. A later failure leaves earlier units imported. Retry skips identical copies and rejects collisions or a changed source. Keep one working copy after migration. Local data remains intact.
+
+## 5. Operations and backups
+
+- Check `/api/health` and `whoami`, then test a reader with no role on a second project. `dashboard --open` places a code in the URL fragment. The application removes it on opening. Prefer private entry on a shared terminal.
+- D1 receives titles, criteria, scope, dependencies, authors, device labels, session IDs, notes, answers, assumptions, changed file names, summaries, hashes, references and counters. The runner does not upload the repository, full diff or transcript to the store. Free-text fields can still contain code or secrets. Claude separately receives context needed for its work.
+- A monitored run signals activity every 30 seconds. After two minutes without a signal, check the actual process before reassignment. Claims never transfer automatically. A remote `stop` can take one interval. Confirm Git state separately.
+- Before an update, back up configuration and export D1 to a new protected file outside the repository. Each deployment applies migrations.
+
+```sh
 umask 077
 npx wrangler d1 export DB --remote --config wrangler.production.json \
   --output "$HOME/relais-$(date +%Y%m%d-%H%M%S).sql"
 npx wrangler d1 time-travel info DB --config wrangler.production.json
 ```
 
-Pour une restauration, utiliser une base séparée pour valider l’export avant tout basculement. Pour revenir à un point précis, arrêter les écritures, conserver une sauvegarde de l’état courant et vérifier le point visé avec le propriétaire des données. Consulter [l’export D1](https://developers.cloudflare.com/d1/best-practices/import-export-data/) et [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/). Une restauration peut réactiver des accès précédemment révoqués. Auditer les appareils, les rôles et les prises après toute restauration.
+Test restores in a separate database. Before rolling back, stop writes, preserve the current state and verify the target with the data owner. See [D1 exports](https://developers.cloudflare.com/d1/best-practices/import-export-data/) and [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/). A restore can reactivate revoked access. Audit devices, roles and claims afterwards.
 
-Le pilote utilise des codes de connexion. Il n’inclut pas d’inscription publique, de SSO, de synchronisation Jira ou Linear, ni de suppression automatique des historiques. Pour une organisation, définir le contrôle d’accès réseau, les limites de requêtes, la rétention et la procédure de récupération administrateur avant la mise en service. Les postes autorisés restent responsables de la véracité des résultats remontés. Une CI indépendante demeure le contrôle de référence sur une branche protégée.
+This release uses sign-in codes. Public registration, SSO, Jira or Linear sync and automatic retention cleanup are outside its scope. Before organizational use, set network controls, request limits, retention and administrator recovery procedures. Authorized devices report their own evidence. Keep independent CI on protected branches.

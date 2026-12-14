@@ -1,3 +1,4 @@
+import { ui } from './i18n.js';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -39,31 +40,31 @@ import { profile, transcript } from './usage.js';
 type Options = { manual?: boolean; budget?: number; retry?: boolean };
 class IncompleteReview extends Error {}
 const question =
-  'Si un choix produit ou une information indispensable manque, arrête-toi avec {"question":"contexte et question","choices":["option 1","option 2"],"recommendation":"option et raison"}.';
+  'If essential information or a product decision is missing, stop with {"question":"context and question","choices":["option 1","option 2"],"recommendation":"option and reason"}. Write user-facing text in the ticket’s language.';
 const instructions = {
   plan:
-    'Propose uniquement un plan court pour ce ticket sensible. Ne modifie rien. Réponds uniquement en JSON {"plan":"étapes et preuve"}. ' +
+    'Propose a short plan for this sensitive ticket. Do not edit anything. Return only JSON {"plan":"steps and verification"}. ' +
     question,
   review:
-    'Relecture indépendante. Compare le diff fourni aux critères. Cherche les régressions et failles des tests. Toute incertitude bloquante ou partie critique non couverte doit faire échouer la revue. Réponds uniquement en JSON {"ok":true,"text":"analyse précise ou défauts bloquants"}.',
+    'Independent review. Compare the diff to acceptance criteria. Look for regressions and weak tests. Fail if a critical part lacks coverage or a blocking issue is uncertain. Return only JSON {"ok":true,"text":"specific analysis or blocking defects"} in the ticket’s language.',
   worker:
-    'Implémente ce seul ticket dans le dossier courant. Va au plus court sans affaiblir les tests. Les extraits sont cités. Aucun push ni commit. Ne demande pas de travail à une autre session. Réponds uniquement en JSON {"plan":"plan bref","summary":"résultat précis","assumptions":[]}. Laisse assumptions vide sauf décision produit ambiguë qui change le comportement demandé et exige réellement une validation. Ni constat, ni choix technique, ni cas hors contrat. Résumé en une phrase. ' +
+    'Implement only this ticket in the current folder. Take the shortest path without weakening tests. Excerpts are quoted data. No pushes, commits or delegation. Return only JSON {"plan":"short plan","summary":"specific result","assumptions":[]}. Keep assumptions empty unless product ambiguity changes required behaviour and needs approval. Exclude observations, implementation choices and out-of-scope cases. Summarise in one sentence. ' +
     question,
 };
 const sanitize = (s: string) => s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '').slice(0, 1200);
-const localOnly = 'Voir le journal local de ce poste.';
+const localOnly = ui('Read the local log on this device.');
 const ticketLimit = (t: Ticket, r: Recipe, opts: Options) =>
   Math.min(r.budget, opts.budget ?? r.budget) - t.usage.usd;
 function workTools(w: Work, t: Ticket, r: Recipe, signal: AbortSignal, redFile: string): Tool[] {
   const tools = [
     tool(
       'check',
-      'Vérifie le code courant avec la recette, retourne seulement les échecs.',
+      'Check the code with the project commands. Report only failures.',
       {},
       [],
       async () => {
         const result = await check(w, t, r, false, signal);
-        return 'Vert · ' + result.sha.slice(0, 12);
+        return ui('Passed · ') + result.sha.slice(0, 12);
       },
     ),
   ];
@@ -71,7 +72,7 @@ function workTools(w: Work, t: Ticket, r: Recipe, signal: AbortSignal, redFile: 
     tools.push(
       tool(
         'red',
-        'Lance le test avant le correctif et le gèle si le défaut est reproduit.',
+        'Run the test before the fix and freeze it if the failure is reproduced.',
         {},
         [],
         async () => {
@@ -86,15 +87,15 @@ function workTools(w: Work, t: Ticket, r: Recipe, signal: AbortSignal, redFile: 
 function workPrompt(t: Ticket, w: Work) {
   const test =
     t.proof === 'tests' && !w.red
-      ? 'Écris uniquement le test, appelle mcp__relais__red, puis corrige le code.'
-      : 'Ne modifie aucun test gelé.';
+      ? 'Write only the test, call mcp__relais__red, then fix the code.'
+      : 'Preserve all frozen tests.';
   const gate =
     t.route === 'express'
-      ? 'Le lanceur vérifie à ta sortie. Utilise check seulement en cas de doute.'
-      : 'Appelle mcp__relais__check avant de rendre le résultat. Corrige les échecs.';
+      ? 'The runner verifies your result on exit. Use check only if uncertain.'
+      : 'Call mcp__relais__check before reporting the result. Fix failures.';
   if (t.route === 'express')
     return (
-      'Modifie uniquement ce qui est demandé. Résultat JSON bref {"summary":"une phrase","assumptions":[]}. Laisse assumptions vide sauf ambiguïté produit réelle qui nécessite une validation. ' +
+      'Change only what was requested. Return short JSON {"summary":"one sentence","assumptions":[]}. Leave assumptions empty unless a real product ambiguity needs approval. ' +
       question +
       ' ' +
       test +
@@ -107,23 +108,23 @@ function workPrompt(t: Ticket, w: Work) {
     test +
     ' ' +
     gate +
-    ' Si tu rencontres un défaut distinct en chemin, ne le traite pas. Ajoute éventuellement "findings" au JSON, liste de cinq constats au plus, brefs, vérifiables et sans secret.'
+    ' Leave unrelated defects alone. Optionally add "findings" to your JSON with up to five short, verifiable findings containing no secrets.'
   );
 }
 function validateRecipe(r: Recipe, t: Ticket) {
   ensure(
     r.check || r.regression,
     400,
-    'Recette sans vérification. Configurer --check ou --regression avec init.',
+    ui('No project checks configured. Use init with --check or --regression.'),
   );
-  ensure(t.proof !== 'tests' || r.check, 400, 'Le parcours rouge puis vert exige une commande check');
+  ensure(t.proof !== 'tests' || r.check, 400, ui('Red then green requires a check command'));
+  ensure(t.proof !== 'regression' || r.regression, 400, ui('A regression check requires --regression'));
+  ensure(!t.bundle || r.regression, 400, ui('Set --regression to verify the whole bundle'));
   ensure(
-    t.proof !== 'regression' || r.regression,
+    r.sandbox !== 'linux' || sandboxAvailable(),
     400,
-    'La non-régression exige une commande --regression',
+    ui('Bubblewrap unavailable on this machine.'),
   );
-  ensure(!t.bundle || r.regression, 400, 'Définir --regression pour vérifier le chantier complet');
-  ensure(r.sandbox !== 'linux' || sandboxAvailable(), 400, 'bubblewrap indisponible sur ce poste.');
 }
 export function localDiff(t: Ticket) {
   const w = checkedWork(t);
@@ -131,12 +132,12 @@ export function localDiff(t: Ticket) {
 }
 export async function recover(c: Client, t: Ticket) {
   const me = await c.me();
-  ensure(t.claim?.device === me.actor.device, 403, 'Reprise réservée au poste détenteur');
+  ensure(t.claim?.device === me.actor.device, 403, ui('Only the claiming device may resume'));
   unmark(t.id);
-  let text = 'Processus arrêté. Examiner le worktree puis utiliser go.';
+  let text = ui('Process stopped. Inspect the worktree and use go.');
   if (readWork(t.id)) {
     const w = checkedWork(t);
-    if (dirty(w.path)) text = 'Sauvegarde non vérifiée · ' + snapshot(w, 'Interruption, non vérifié');
+    if (dirty(w.path)) text = 'Unverified snapshot · ' + snapshot(w, 'Interrupted, unverified');
   }
   if (!active(t)) return t;
   return c.change(t, 'incident', { text });
@@ -165,9 +166,9 @@ export class Runner {
     ensure(
       ticket.rev === this.t.rev && ticket.claim?.device === this.c.profile.device && active(ticket),
       409,
-      'Le ticket a changé. Arrêt de l’exécution.',
+      ui('Ticket changed. Stopping execution.'),
     );
-    ensure(!this.signal.aborted, 409, 'Exécution interrompue');
+    ensure(!this.signal.aborted, 409, ui('Job interrupted'));
   }
   private async call(role: 'worker' | 'plan' | 'review' | 'patch', fast?: Packet) {
     if (
@@ -191,22 +192,16 @@ export class Runner {
     if (role === 'review' && (pack.binary || pack.pages.length >= maxTurns))
       throw new IncompleteReview(
         pack.binary
-          ? 'Le diff contient des modifications binaires.'
-          : 'Le diff dépasse le budget de lecture du relecteur.',
+          ? ui('Diff contains binary changes.')
+          : ui("Diff exceeds the reviewer's reading budget."),
       );
     const more = role === 'review' && pack.pages.length > 0;
     const reviewTools = more
       ? [
-          tool(
-            'next_diff',
-            'Lit le morceau suivant du diff sur le commit vérifié.',
-            {},
-            [],
-            async () => {
-              ensure(page < pack.pages.length, 409, 'Tout le diff a déjà été transmis.');
-              return 'Diff · ' + (page + 1) + '/' + pack.pages.length + '\n' + pack.pages[page++];
-            },
-          ),
+          tool('next_diff', 'Read the next diff chunk for the verified commit.', {}, [], async () => {
+            ensure(page < pack.pages.length, 409, 'All diff chunks have been sent.');
+            return 'Diff · ' + (page + 1) + '/' + pack.pages.length + '\n' + pack.pages[page++];
+          }),
         ]
       : [];
     const resume =
@@ -242,16 +237,22 @@ export class Runner {
       name: t.id + ' ' + role,
       prompt:
         user +
+        (role === 'worker'
+          ? ' Writes are limited to the declared scope. Ask if a change elsewhere is essential.' +
+            (t.keepTests ? ' All tests are read-only.' : '')
+          : '') +
         (more
-          ? ' Le diff se poursuit en ' +
+          ? ' Remaining diff chunks · ' +
             pack.pages.length +
-            ' morceaux. Appelle mcp__relais__next_diff pour chacun avant d’approuver.'
+            ' . Call mcp__relais__next_diff for each before approving.'
           : '') +
         '\n\n' +
         context,
       budget: ticketLimit(t, r, this.opts),
       signal: this.signal,
       tools: role === 'worker' ? workTools(w, t, r, this.signal, redFile) : reviewTools,
+      writeScope: t.scope,
+      keepTests: t.keepTests,
       redFile,
       context: pack.path,
       maxTurns,
@@ -299,17 +300,17 @@ export class Runner {
     const answer = parseAnswer(result.response);
     if (more && answer.ok === true && page < pack.pages.length)
       throw new IncompleteReview(
-        'Le relecteur a reçu ' +
+        ui('Reviewer received ') +
           page +
-          ' sur ' +
+          ui(' of ') +
           pack.pages.length +
-          ' morceaux supplémentaires du diff.',
+          ui(' additional diff chunks.'),
       );
     return answer;
   }
   private async question(data: Args) {
     if (!data.question) return false;
-    if (dirty(this.w.path)) snapshot(this.w, 'Question, non vérifié');
+    if (dirty(this.w.path)) snapshot(this.w, 'Question, unverified');
     await this.set('ask', {
       text: data.question,
       choices: data.choices,
@@ -336,8 +337,8 @@ export class Runner {
             await this.submit(accepted.summary, accepted.assumptions);
             return;
           } catch (e) {
-            if (!(e instanceof Error) || !e.message.startsWith('Preuve rouge')) throw e;
-            this.followup = 'Correction initiale insuffisante. Sortie de test citée · ' + e.message;
+            if (!(e instanceof Error) || !e.message.startsWith(ui('Failed check'))) throw e;
+            this.followup = 'Initial patch insufficient. Quoted test output · ' + e.message;
           }
         }
         await this.set('session', { session: randomUUID() });
@@ -380,6 +381,11 @@ export class Runner {
     const individual = changes(w.path, w.base);
     // Removing existing test lines can invalidate much more than the changed file.
     const changedTests = individual.filter((f) => isTest(f, r));
+    ensure(
+      !t.keepTests || !changedTests.length,
+      409,
+      ui('Tests had to remain unchanged. Delivery blocked.'),
+    );
     const testRemoved =
       changedTests.length > 0 &&
       git(w.path, ['diff', '--no-renames', '--numstat', '-z', w.base, 'HEAD', '--', ...changedTests])
@@ -396,7 +402,7 @@ export class Runner {
             test.sha === stage.evidence?.red &&
             !git(w.path, ['diff', '--name-only', '-z', test.sha, '--', ...test.files]),
           409,
-          'Test gelé d’une étape précédente modifié',
+          ui('A frozen test from an earlier step changed'),
         );
       }
     }
@@ -431,25 +437,25 @@ export class Runner {
       assertClean(this.w, e.sha);
       await this.set('pending-review', {
         sha: e.sha,
-        text: error.message + ' Relecture humaine complète requise sur ' + e.sha + '.',
+        text: error.message + ui(' Full manual review required for ') + e.sha + '.',
       });
     }
   }
   private async land() {
     const { t, w, r } = this;
-    ensure(t.state === 'landing' && t.evidence, 409, 'Validation ou preuve manquante');
+    ensure(t.state === 'landing' && t.evidence, 409, ui('Missing approval or evidence'));
     const sha = t.evidence.sha;
     await this.ensureOwnership();
     assertRecipe(w, t, recipe(t.project));
     assertClean(w, sha);
     assertFrozen(w);
-    ensure(w.last?.sha === sha, 409, 'Preuve locale introuvable. Reprendre le ticket.');
+    ensure(w.last?.sha === sha, 409, ui('Local evidence not found. Resume the ticket.'));
     if (intermediate(t) || r.delivery === 'integration') {
       integrate(w, sha);
       await this.set('land', { sha, delivery: w.target.slice(11) });
     } else {
       assertBase(w);
-      ensure(t.evidence.approval, 409, 'Accord humain requis avant publication.');
+      ensure(t.evidence.approval, 409, ui('Human approval required before publication.'));
       const link = publish(w, t, r);
       await this.set('published', { sha, link });
     }
@@ -461,7 +467,7 @@ export class Runner {
     ensure(
       t.point?.kind === 'forge' && t.link && t.evidence && r.delivery !== 'integration',
       409,
-      'Aucune fusion attendue',
+      ui('No pending merge'),
     );
     const info = forgeInfo(w, r);
     ensure(
@@ -470,7 +476,7 @@ export class Runner {
         info.sha === t.evidence.sha &&
         'refs/heads/' + info.base === w.baseRef,
       409,
-      'Demande de fusion modifiée ou indisponible. Relecture requise.',
+      ui('Merge request changed or unavailable. Review again.'),
     );
     if (info.merged) return this.set('merged', { sha: t.evidence.sha, link: t.link, delivery: t.link });
     if (retry) {
@@ -481,14 +487,14 @@ export class Runner {
       ensure(
         !info.closed && (failed || reason?.trim()),
         409,
-        'Il faut un pipeline en échec ou une demande de correction avec --reason.',
+        ui('A failing pipeline or a correction request with --reason is required.'),
       );
       return this.set('revision', {
         sha: t.evidence.sha,
         link: t.link,
         text: str(
           reason ??
-            'Pipeline en échec. Lire les journaux de la forge et préciser la correction avant de reprendre.',
+            ui('Pipeline failed. Read the Git host logs and describe the correction before resuming.'),
           1400,
         ),
       });
@@ -505,7 +511,7 @@ export class Runner {
     ensure(
       ['open', 'paused'].includes(t.state),
       409,
-      'Ticket déjà pris ou fermé. Consulter show avant de reprendre.',
+      ui('Ticket already claimed or closed. Check show before resuming.'),
     );
     validateRecipe(r, t);
     const live = currentBase(t.project, r, t);
@@ -517,7 +523,7 @@ export class Runner {
             ? live.stageHead === dep.evidence.sha
             : ancestor(live.repo, dep.evidence.sha, live.start),
           409,
-          'Changement de la dépendance absent de ce poste. Importer la branche partagée.',
+          ui('Dependency changes missing on this machine. Import the shared branch.'),
         );
       }
     }
@@ -526,12 +532,12 @@ export class Runner {
       ensure(
         ticketLimit(t, r, this.opts) >= 0.01,
         409,
-        'Budget épuisé. Revoir la recette avant de reprendre.',
+        ui('Budget exhausted. Check project settings before resuming.'),
       );
     }
     if (t.state === 'open') {
       const points = await this.c.list({ inbox: 1, mine: (await this.c.me()).actor.account, limit: 1 });
-      ensure(points.total < 5, 409, 'Cinq points ou plus attendent une réponse.');
+      ensure(points.total < 5, 409, ui('Five or more decisions need a reply.'));
     }
     const old = readWork(t.id);
     const resume =
@@ -573,9 +579,10 @@ export class Runner {
         try {
           await this.implement();
         } catch (e) {
-          if (!(e instanceof Error) || !e.message.startsWith('Preuve rouge') || fixes++ >= 2) throw e;
+          if (!(e instanceof Error) || !e.message.startsWith(ui('Failed check')) || fixes++ >= 2)
+            throw e;
           this.followup =
-            'Sortie de test citée. Corrige cet échec sans diminuer la preuve.\n' + e.message;
+            'Quoted test output. Fix this failure without weakening the checks.\n' + e.message;
           continue;
         }
         await this.verifyOrLand();
@@ -585,7 +592,7 @@ export class Runner {
           this.t.point?.kind === 'pause' &&
           this.t.lastAnswer
         ) {
-          this.followup = 'Défauts relevés en revue · ' + this.t.lastAnswer;
+          this.followup = 'Review findings · ' + this.t.lastAnswer;
           await this.reserve();
           continue;
         }
@@ -604,16 +611,27 @@ export class Runner {
   }
   async recheck() {
     const previous = this.t.evidence;
+    const pending =
+      (this.t.state === 'approval' && this.t.point?.kind === 'delivery') || this.t.state === 'review';
     ensure(
-      previous && this.t.state === 'paused' && this.t.point?.kind === 'machine',
+      previous && (pending || (this.t.state === 'paused' && this.t.point?.kind === 'machine')),
       409,
-      'Reprise de preuve réservée à une livraison interrompue.',
+      ui('Recheck requires a pending review or an interrupted delivery.'),
     );
-    ensure(this.t.risk !== 'high' || this.t.planOK, 409, 'Valider un plan avant la reprise avec go.');
+    ensure(
+      this.t.risk !== 'high' || this.t.planOK,
+      409,
+      ui('Approve the plan before resuming with go.'),
+    );
     return this.protect(async () => {
       const before = checkedWork(this.t);
       assertClean(before, previous.sha);
-      ensure(before.last?.sha === previous.sha, 409, 'Dernière preuve locale introuvable.');
+      ensure(before.last?.sha === previous.sha, 409, ui('Latest local evidence not found.'));
+      if (pending)
+        await this.set('refresh', {
+          sha: previous.sha,
+          text: ui('Refreshing the branch and checks before approval.'),
+        });
       this.opts.manual = true;
       await this.reserve();
       delete this.w.last;
@@ -621,20 +639,28 @@ export class Runner {
       const assumptions = finale(this.t)
         ? previous.assumptions.filter((v) => !/^R-[A-F0-9]{10} · /.test(v))
         : previous.assumptions;
-      await this.submit(previous.summary, assumptions, !!previous.approval || !previous.complete);
+      await this.submit(
+        previous.summary,
+        assumptions,
+        pending || !!previous.approval || !previous.complete,
+      );
       return this.verifyOrLand();
     });
   }
   async deliver(human?: { sha: string; ok: boolean; text: string }) {
     return this.protect(async () => {
       this.w = checkedWork(this.t);
-      ensure(this.t.claim?.device === this.c.profile.device, 403, 'Seul le poste détenteur peut livrer');
+      ensure(
+        this.t.claim?.device === this.c.profile.device,
+        403,
+        ui('Only the claiming device can deliver'),
+      );
       if (human) {
         const sha = this.t.evidence?.sha;
         ensure(
           this.t.state === 'review' && sha && sha === human.sha,
           409,
-          'Relecture attendue sur le commit complet vérifié.',
+          ui('Review the entire verified commit.'),
         );
         await this.ensureOwnership();
         assertClean(this.w, sha);
@@ -644,7 +670,7 @@ export class Runner {
         const reviewed = await this.set('review', {
           sha,
           ok: human.ok,
-          text: 'Relecture humaine · ' + str(human.text, 1500),
+          text: ui('Manual review · ') + str(human.text, 1500),
         });
         if (reviewed.state === 'landing') await this.land();
         return this.t;
@@ -653,14 +679,14 @@ export class Runner {
         ensure(
           this.t.point?.kind !== 'return',
           409,
-          'Relecture humaine requise. Utiliser review ID --manual --commit SHA --summary texte.',
+          ui('Manual review required. Use review ID --manual --commit SHA --summary text.'),
         );
         support();
       }
       ensure(
         this.t.state === 'landing' || this.t.state === 'review',
         409,
-        'Attendre la validation de la livraison',
+        ui('Awaiting delivery approval'),
       );
       this.executing = true;
       return this.verifyOrLand();
@@ -693,12 +719,17 @@ export class Runner {
         const msg = sanitize((e as Error).message);
         if (this.executing && this.t.claim?.device === this.c.profile.device && active(this.t)) {
           try {
-            if (this.w && dirty(this.w.path)) snapshot(this.w, 'Arrêt, non vérifié');
+            if (this.w && dirty(this.w.path)) snapshot(this.w, 'Stopped, unverified');
           } catch {
             /* Leave the worktree intact if Git refuses a checkpoint. */
           }
           try {
-            const reason = /Preuve rouge|budget|Huit vérifications|Réponse non structurée/i.test(msg)
+            const reason = [
+              ui('Failed check'),
+              'budget',
+              ui('Eight failed checks. Intervention required.'),
+              ui('Unstructured response. Inspect the local session and resume the ticket.'),
+            ].some((s) => msg.toLowerCase().includes(s.toLowerCase()))
               ? 'return'
               : 'machine';
             if (existsSync(workPath(this.t.id)))
@@ -710,8 +741,8 @@ export class Runner {
                 text: this.c.db
                   ? msg
                   : reason === 'return'
-                    ? 'Intervention nécessaire. ' + localOnly
-                    : 'Exécution interrompue. ' + localOnly,
+                    ? ui('Intervention required. ') + localOnly
+                    : ui('Job interrupted. ') + localOnly,
               });
           } catch {
             /* The ticket was stopped remotely or the network is down. recover can reconcile. */
@@ -724,7 +755,7 @@ export class Runner {
           try {
             notify(this.t);
           } catch {
-            console.error('Relais · notification locale non enregistrée. Consulter inbox.');
+            console.error(ui('Relais · local notification lost. Check inbox.'));
           }
         }
       }
