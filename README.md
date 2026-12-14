@@ -40,8 +40,8 @@ Local checks use Bubblewrap (`bwrap`) with user namespaces.
 Install and sign in to [Claude Code](https://docs.anthropic.com/claude-code) to run a model.
 
 ```sh
-git clone https://github.com/moukrea/claude-relais.git
-cd claude-relais
+git clone https://github.com/moukrea/ClaudeRelais.git
+cd ClaudeRelais
 ./install.sh
 export PATH="$HOME/.local/bin:$PATH"
 claude-relais doctor

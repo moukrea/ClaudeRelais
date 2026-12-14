@@ -41,8 +41,8 @@ Bubblewrap (`bwrap`) avec les espaces de noms utilisateur activés. Pour lancer 
 [Claude Code](https://docs.anthropic.com/claude-code) et connectez-vous.
 
 ```sh
-git clone https://github.com/moukrea/claude-relais.git
-cd claude-relais
+git clone https://github.com/moukrea/ClaudeRelais.git
+cd ClaudeRelais
 ./install.sh
 export PATH="$HOME/.local/bin:$PATH"
 claude-relais doctor

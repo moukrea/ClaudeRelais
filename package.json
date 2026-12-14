@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
-  "repository": "github:moukrea/claude-relais",
+  "repository": "github:moukrea/ClaudeRelais",
   "description": "Un lanceur Claude Code avec tickets, preuves et tableau de bord partagé.",
   "type": "module",
   "engines": {
