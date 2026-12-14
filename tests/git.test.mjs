@@ -184,3 +184,17 @@ test(
     await assert.rejects(execute(w, recipe, 'true', 'deps'), /absent ou vide/);
   },
 );
+test('Le découpage de la revue transporte le diff entier, y compris les longues lignes et les suppressions', async () => {
+  const { reviewDiff } = await import('../dist/local/dossier.js');
+  const diff = '-ancienne\n+nouvelle\n'.repeat(700) + '📂'.repeat(10000) + '\n-fin\n';
+  for (const room of [0, 1, 152, 8150, 15555, 70000]) {
+    const { inline, pages } = reviewDiff(diff, room);
+    assert.ok(
+      pages.every(
+        (page) => page.length <= 5500 && page.length > 0 && Buffer.from(page).toString() === page,
+      ),
+    );
+    assert.equal(inline + pages.join(''), diff);
+    assert.ok(inline.length <= room);
+  }
+});

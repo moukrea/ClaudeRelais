@@ -443,16 +443,118 @@ test('La conversation du dossier parent reçoit une seule mise à jour du bon su
   assert.equal(launch('catalogue').status, 0);
   assert.equal(launch('indépendant').status, 0);
   const result = cli('quick', 'Choisir 42', '--scope', 'answer.cjs', '--topic', 'catalogue');
-  const prompt = (topic) =>
+  const prompt = (topic, direct = false) =>
     spawnSync(bin, ['__hook', 'prompt'], {
       cwd: parent,
-      env: { ...env, RELAIS_TOPIC: topic, RELAIS_CWD: parent },
+      env: { ...env, RELAIS_TOPIC: topic, RELAIS_CWD: parent, RELAIS_DIRECT: direct ? '1' : '0' },
       input: '{"session_id":"trial","prompt":"point rapide"}',
       encoding: 'utf8',
     }).stdout;
   assert.equal(prompt('indépendant'), '');
+  assert.equal(prompt('catalogue', true), '');
   const first = prompt('catalogue');
   assert.ok(first.includes(result.id));
   assert.match(first, /Livré/);
   assert.equal(prompt('catalogue'), '');
 });
+test('Sujets locaux · note, historique et reprise choisie sans mélange de conversations', (t) => {
+  const { run, cli, env, cwd } = fixture(t);
+  const topic = 'Échéances';
+  const note = 'Conserver la date UTC et valider le calendrier.';
+  assert.deepEqual(cli('topics'), []);
+  assert.match(run('-c', '--name', topic).stderr, /Aucune session/);
+  assert.equal(cli('topics', topic, '--save', note).note, note);
+  assert.equal(cli('topics')[0].hasNote, true);
+  const series = JSON.parse(run('--name', topic, '--fresh').stdout);
+  assert.ok(series.args.some((a) => a.includes(note)));
+  const first = cli('topics', topic).latest;
+  assert.match(run('--name', topic, '-c').stderr, /indisponible/);
+  const conf = join(env.CLAUDE_CONFIG_DIR, 'projects', 'example');
+  mkdirSync(conf, { recursive: true });
+  writeFileSync(join(conf, first + '.jsonl'), '');
+  const preview = JSON.parse(run('--name', topic, '-c', '--dry-run').stdout);
+  assert.equal(preview.needsChoice, true);
+  assert.equal(preview.hasNote, true);
+  assert.equal(run('--name', topic, '--fresh').status, 0);
+  assert.equal(cli('topics', topic).sessions.length, 2);
+  assert.notEqual(cli('topics', topic).latest, first);
+  const other = run('--name', 'Autre', '--from-session', first);
+  assert.notEqual(other.status, 0);
+  const chosen = JSON.parse(run('--name', topic, '--from-session', first).stdout).args;
+  assert.equal(chosen[chosen.indexOf('--resume') + 1], first);
+  assert.ok(!chosen.includes('--from-session'));
+  assert.equal(cli('topics', topic).latest, first);
+  const missing = spawnSync(bin, ['--name', topic, '--fresh'], {
+    cwd,
+    env: { ...env, RELAIS_CLAUDE: join(cwd, 'missing-claude') },
+    encoding: 'utf8',
+  });
+  assert.notEqual(missing.status, 0);
+  assert.equal(cli('topics', topic).latest, first);
+  assert.equal(cli('topics', topic).sessions.length, 2);
+  const elsewhere = spawnSync(bin, ['topics', '--json'], {
+    cwd: resolve(cwd, '..'),
+    env,
+    encoding: 'utf8',
+  });
+  assert.deepEqual(JSON.parse(elsewhere.stdout), []);
+  const text = spawnSync(bin, ['topics', topic, '--stdin', '--json'], {
+    cwd,
+    env,
+    input: 'Décision révisée',
+    encoding: 'utf8',
+  });
+  assert.equal(JSON.parse(text.stdout).note, 'Décision révisée');
+  assert.notEqual(run('topics', topic, '--save', 'ligne\n'.repeat(61)).status, 0);
+});
+for (const kind of ['binary', 'pages'])
+  test('Relecture complète liée au SHA lorsque le diff ne passe pas intégralement · ' + kind, (t) => {
+    const { cli, run } = fixture(t);
+    const { worktree, id } = cli('quick', 'Valeur', '--scope', 'answer.cjs', '--manual');
+    writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42\n');
+    writeFileSync(
+      join(worktree, 'unexpected'),
+      kind === 'binary' ? Buffer.from([0, 2, 3]) : 'ligne\n'.repeat(10000),
+    );
+    assert.equal(cli('finish', id, 'Valeur modifiée').state, 'review');
+    const pending = cli('review', id);
+    assert.equal(pending.state, 'review');
+    assert.equal(pending.point.kind, 'return');
+    assert.match(pending.point.text, kind === 'binary' ? /binaires/ : /morceaux/);
+    assert.equal(pending.evidence.review, undefined);
+    assert.equal(cli('inbox').tickets[0].id, id);
+    assert.notEqual(run('review', id).status, 0);
+    assert.notEqual(
+      run('review', id, '--manual', '--commit', 'a'.repeat(40), '--summary', 'Relu').status,
+      0,
+    );
+    assert.notEqual(run('approve', id, '--commit', pending.evidence.sha).status, 0);
+    if (kind === 'binary') {
+      const refused = cli(
+        'review',
+        id,
+        '--manual',
+        '--commit',
+        pending.evidence.sha,
+        '--reason',
+        'Fichier inutile',
+      );
+      assert.equal(refused.state, 'paused');
+      assert.equal(refused.reviews, 1);
+    } else {
+      const accepted = cli(
+        'review',
+        id,
+        '--manual',
+        '--commit',
+        pending.evidence.sha,
+        '--summary',
+        'Diff et ajouts relus',
+      );
+      assert.equal(accepted.state, 'approval');
+      assert.equal(accepted.point.kind, 'delivery');
+      assert.match(accepted.evidence.review, /humaine/);
+      assert.equal(accepted.evidence.approval, undefined);
+    }
+    assert.equal(cli('runs', id).length, kind === 'binary' ? 0 : 1);
+  });

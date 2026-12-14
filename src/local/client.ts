@@ -133,15 +133,28 @@ export async function connect() {
   ]);
   return new Client(profile, db);
 }
-export async function login(url: string, code: string, account?: string) {
+export type Binding = { account: string; instance: string; url: string };
+export async function login(url: string, code: string, account?: string, expected?: Binding) {
   const origin = validateUrl(url);
   const req = new Request(origin + '/api/auth/' + (account ? 'bootstrap' : 'enroll'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ account, code, label: label() }),
+    body: JSON.stringify({
+      account,
+      code,
+      label: label(),
+      expected: expected ? { account: expected.account, instance: expected.instance } : undefined,
+    }),
     redirect: 'error',
     signal: AbortSignal.timeout(20000),
   });
-  const result = await unpack<Profile>(await fetch(req));
+  const result = await unpack<Profile & Binding>(await fetch(req));
+  ensure(
+    result.account &&
+      /^[a-f0-9]{32}$/.test(result.instance) &&
+      (!expected || (result.account === expected.account && result.instance === expected.instance)),
+    409,
+    'Identité de profil inattendue. Vérifier la version du Worker et le compte.',
+  );
   return { ...result, url: origin };
 }

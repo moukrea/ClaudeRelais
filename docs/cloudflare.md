@@ -87,6 +87,12 @@ claude-relais dashboard --open
 
 Chaque poste a son identifiant, son jeton et ses recettes. Ne jamais copier le fichier `profile.json` entre machines. Une session de poste distant expire après un an. Avant expiration, enrôler un poste de remplacement depuis un accès valide. Un poste ne peut pas déconnecter le dernier accès administrateur valide via `logout`. Préserver deux accès administrateur distincts au **même compte**. Le secret initial ne réinitialise pas un compte qui existe déjà.
 
+### Reconnecter un poste
+
+`claude-relais logout` révoque le jeton du poste distant et revient au profil local. Un compte déjà révoqué peut se déconnecter localement. Les recettes, notes de sujet et dossiers de travail restent sur le disque. Avant de se déconnecter, terminer ou rendre les prises du poste. Une nouvelle connexion reçoit un identifiant de poste distinct.
+
+Sur un profil déjà utilisé, `login` vérifie l’URL, l’identifiant du magasin et le compte attendu. Seule une nouvelle invitation pour le même compte du même magasin permet de reprendre ce profil. Une invitation pour un autre membre reste utilisable avec un autre `--profile`. Une nouvelle base à la même adresse nécessite aussi un profil neuf. Les bases existantes reçoivent leur identifiant par la troisième migration. Les profils antérieurs sans identité enregistrée doivent utiliser un nom neuf à la prochaine connexion.
+
 ## 3. Inviter et révoquer
 
 ```bash

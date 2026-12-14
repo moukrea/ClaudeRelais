@@ -27,12 +27,28 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   await request('me', null, null, 401);
   await request('auth/bootstrap', { ...bootstrap, code: code() }, null, 403);
   const {
-    data: { token: a },
+    data: { token: a, instance },
   } = await request('auth/bootstrap', bootstrap, null, 201);
   await request('auth/bootstrap', bootstrap, null, 409);
+  assert.match(instance, /^[a-f0-9]{32}$/);
   await request('auth/logout', {}, a, 409);
   const admin = async (action, body = {}, auth = a, status) =>
     (await request('admin', { action, ...body }, auth, status)).data;
+  const replacement = await admin('invite', { account: 'other' });
+  const attempt = { code: replacement.code, label: 'Remplacement' };
+  await request(
+    'auth/enroll',
+    { ...attempt, expected: { account: 'other', instance: randomBytes(16).toString('hex') } },
+    null,
+    401,
+  );
+  await request('auth/enroll', { ...attempt, expected: { account: 'alice', instance } }, null, 401);
+  const activated = await request('auth/enroll', {
+    ...attempt,
+    expected: { account: 'other', instance },
+  });
+  assert.equal(activated.data.instance, instance);
+  assert.equal(activated.data.account, 'other');
   const invite = async (account, label) => {
     const { code } = await admin('invite', { account });
     const { data } = await request('auth/enroll', { code, label });

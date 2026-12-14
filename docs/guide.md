@@ -39,6 +39,20 @@ Avec `--delegate`, commencer le message par `confie :`, `délègue :` ou `expres
 
 **En conversation, le travail direct peut modifier le checkout courant.** Seuls les tickets exécutés par le lanceur disposent du worktree séparé et des contrôles de livraison. `--dangerously-skip-permissions` s’applique aussi aux conversations directes et complètes sur un poste dédié. `claude-relais setup --standard` désactive ce mode pour les futures sessions Relais de ce poste. Les commandes de preuve ont un réglage d’isolation distinct.
 
+### Retrouver un sujet long
+
+```bash
+claude-relais topics
+claude-relais topics interface
+claude-relais --name interface -c --dry-run
+claude-relais topics interface --save "Le format UTC est validé. Voir src/date.js. Reste à tester le passage à l’heure d’été."
+claude-relais --name interface --fresh
+```
+
+Les quatre premières commandes sont locales. La dernière démarre une conversation avec la note. Pour écrire une note sans laisser son texte dans l’historique du shell, utiliser `claude-relais topics interface --stdin < note.txt`. La note appartient au **profil, au dossier courant et au sujet**. Elle accepte 3 800 caractères et 60 lignes. Elle remplace la précédente. Une bonne note garde les décisions, les endroits où vérifier, les numéros de tickets et ce qui manque. Ne pas y copier de secrets.
+
+`-c --dry-run` affiche `hasNote` et `needsChoice`. Si le transcript demandé manque, la reprise s’arrête. Si le contexte est froid et sans note, la confirmation interactive propose de conserver la conversation complète. Pour récupérer une ancienne conversation de la liste de ce même sujet, remplacer `UUID` par son identifiant complet dans `claude-relais --name interface --from-session UUID`. Cette sélection explicite assume le coût d’une reprise à froid. Une note et un identifiant ne transportent pas le transcript entre postes.
+
 ## 3. Déclarer le projet et sa preuve
 
 Exemple pour un petit utilitaire Node sans dépendances externes. À adapter au dépôt. Lancer depuis sa racine sur la branche de base voulue, avec au moins un commit.
@@ -178,6 +192,19 @@ Une question laisse une prise nominative et libère le projet. À la troisième 
 
 `consult ID "Pourquoi ce choix ?"` démarre une consultation locale en lecture seule. Elle est facturable séparément, avec un budget de 0,75 $ par défaut, au maximum 3 $. La consultation utilise une copie de la session si une reprise est possible, sinon la note et le code. `show`, `runs`, `diff` et `note ID "…"` ne lancent aucun modèle.
 
+### Relecture d’un changement volumineux
+
+`review ID` lance le relecteur Claude en lecture seule sur le poste détenteur. Son dossier inclut le début du diff. Si nécessaire, un outil local fournit la suite par blocs de 5 500 caractères au plus. Une réponse favorable n’est acceptée qu’après transmission du dernier bloc. Cela vérifie la couverture du transport. La pertinence de l’avis reste à apprécier. Un fichier binaire ou un diff qui dépasse le nombre de tours possible impose une revue humaine sans démarrer le modèle. Un avis incomplet laisse aussi le ticket « En revue » dans `inbox`.
+
+Après revue complète du diff, des fichiers et des contrôles, choisir une seule des commandes suivantes sur le poste du travail. L’avis est inscrit dans l’historique. Faire vérifier le risque par une autre personne quand le dépôt l’exige.
+
+```bash
+claude-relais review ID --manual --commit SHA --summary "Suppression et compatibilité vérifiées sur les deux formats"
+claude-relais review ID --manual --commit SHA --reason "Le cas zéro est absent des tests"
+```
+
+L’avis humain ne consomme aucun quota. Un refus demande une correction. Pour une livraison sensible, l’accord de livraison sur le SHA reste nécessaire après un avis positif. Une étape intermédiaire de chantier peut être assemblée. Le projet reste occupé pendant la revue. `stop ID` permet de suspendre le travail si la revue doit attendre.
+
 ### Intégration locale
 
 Le changement validé arrive sur `relais/PROJET/integration`. La commande `land` laisse la branche de base et son checkout à leur place. Pour examiner le résultat depuis le dépôt, adapter les noms de branches.
@@ -225,6 +252,8 @@ claude-relais finish ID "Correction et vérifications effectuées"
 
 ```bash
 claude-relais usage --days 30
+claude-relais usage --audit --days 7
+claude-relais usage --audit --session UUID
 claude-relais usage --session UUID
 claude-relais usage ID
 claude-relais stats --space Produit --days 30
@@ -235,6 +264,10 @@ claude-relais store backup ./relais-local.sqlite --profile local
 ```
 
 `usage --days` lit les transcripts disponibles localement et déduplique les identifiants de requête. Il sépare la conversation principale des sous-contextes et propose une durée de cache d’après les intervalles observés. `usage ID` se limite au ticket. `stats` regroupe les exécutions des tickets créés pendant la période. Les coûts sont les équivalents API transmis par Claude Code. Les données manquantes lors d’un arrêt brutal peuvent sous-estimer le total. Le plafond de lancement réduit le risque de dépassement sans constituer un verrou de facturation.
+
+Avec `--audit`, le rapport donne la part du volume sur les requêtes d’au moins 100 000 tokens et le nombre de retours après une heure. Il classe les sorties textuelles par famille d’outils, signale les réponses de plus de 8 000 caractères et les répétitions exactes d’au moins 1 024 caractères par famille dans un même fichier de session. Les pièces non textuelles sont exclues de la taille. La comparaison utilise des empreintes en mémoire. Aucun texte, chemin, nom de serveur MCP ou contenu des commandes n’est affiché par ce classement ou envoyé au magasin. Les caractères observés dans le transcript peuvent différer du contenu réellement lu. Une seconde lecture peut être indispensable après une modification ou un compactage.
+
+Le délai de cache proposé repose sur les intervalles entre deux réponses. Moins de trente intervalles donne un résultat insuffisant. Tester une heure si plus de 3 % des pauses dépassent cinq minutes sans dépasser une heure, cinq minutes sous 2 %. Une pause de plus d’une heure ne profite à aucune des deux durées. Ce repère ne modifie aucun réglage et ne prédit pas le coût.
 
 `claude-relais usage --relais --days 7` répond à une autre question. Sur ce poste et pour ce profil, quelle part du volume revient aux conversations, au mode direct, aux sous-contextes, à l’express, aux plans, aux implémenteurs, aux revues et aux consultations ? Le bilan regroupe les appels terminés par date de lancement. Il relit les compteurs produits à la fermeture de chaque conversation et le fichier `runs.jsonl` des tickets. La reprise d’une conversation ne recompte pas les requêtes des lancements précédents. Les sous-contextes sont regroupés sous leur session principale. Une conversation interrompue sans fermeture normale peut manquer. Une ligne marquée `—` n’a pas de prix confirmé. La somme des prix connus peut donc couvrir une fraction des requêtes.
 

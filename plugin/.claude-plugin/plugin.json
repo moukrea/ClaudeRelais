@@ -1,5 +1,5 @@
 {
-"name":"relais",
-"description":"Dossiers courts, relecture ciblée et suivi des tickets de Claude Relais.",
-"version":"0.1.0"
+  "name": "relais",
+  "description": "Dossiers courts, relecture ciblée et suivi des tickets de Claude Relais.",
+  "version": "0.1.0"
 }

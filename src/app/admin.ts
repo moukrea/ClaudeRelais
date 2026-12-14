@@ -2,7 +2,7 @@ import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { ensure, slug, str, Fault } from '../core/foundation.js';
-import { type Client, login } from '../local/client.js';
+import { type Client, type Binding, login } from '../local/client.js';
 import {
   configPath,
   home,
@@ -11,6 +11,7 @@ import {
   read,
   saveProfile,
   selectProfile,
+  validateUrl,
   write,
   type Profile,
 } from '../local/config.js';
@@ -83,13 +84,27 @@ export async function configure(o: Options) {
   return machine();
 }
 export async function signIn(o: Options) {
-  const url = o.need(0, 'URL du Worker'),
+  const url = validateUrl(o.need(0, 'URL du Worker')),
     name = slug(o.get('profile') ?? 'cloud');
   ensure(name !== 'local', 400, 'Nom de profil réservé');
-  const path = join(home, 'profiles', name, 'profile.json');
+  const folder = join(home, 'profiles', name);
+  const path = join(folder, 'profile.json'),
+    binding = join(folder, 'identity.json');
   ensure(!existsSync(path), 409, 'Profil déjà présent. Utiliser profile use ou un autre nom.');
+  const expected = read<Binding | undefined>(binding, undefined);
+  ensure(
+    !expected || expected.url === url,
+    409,
+    'Ce profil est lié à une autre URL. Choisir un autre nom de profil.',
+  );
+  ensure(
+    expected || !existsSync(folder) || !readdirSync(folder).length,
+    409,
+    'Ce profil contient déjà des données locales sans identité vérifiable. Choisir un autre nom de profil.',
+  );
   const code = str(await secret(), 256);
-  const p = await login(url, code, o.has('bootstrap') ? slug(o.get('account')) : undefined);
+  const p = await login(url, code, o.has('bootstrap') ? slug(o.get('account')) : undefined, expected);
+  write(binding, { url, account: p.account, instance: p.instance });
   saveProfile(name, p);
   selectProfile(name);
   return { profile: name, url: p.url, device: p.device };
@@ -104,7 +119,9 @@ export function profiles(o: Options) {
   return Array.from(names).map((name) => ({
     name,
     active: profileName() === name,
-    url: read<Partial<Profile>>(join(folder, name, 'profile.json'), {}).url ?? 'SQLite',
+    url:
+      read<Partial<Profile>>(join(folder, name, 'profile.json'), {}).url ??
+      (name === 'local' ? 'SQLite' : 'Déconnecté'),
   }));
 }
 export async function logout(c: Client) {

@@ -43,6 +43,7 @@ const commands = new Set([
   'login',
   'logout',
   'usage',
+  'topics',
   'stats',
   'bench',
   'report',
@@ -109,7 +110,11 @@ export async function main(args: string[]) {
   const o = new Options(av);
   if (o.has('manual') || o.has('background')) {
     ensure(
-      ['go', 'quick', 'ticket', 'answer', 'approve'].includes(cmd) &&
+      (['go', 'quick', 'ticket', 'answer', 'approve'].includes(cmd) ||
+        (cmd === 'review' &&
+          o.has('manual') &&
+          o.has('commit') &&
+          o.has('summary') !== o.has('reason'))) &&
         (!['answer', 'approve'].includes(cmd) || o.has('start')) &&
         !(o.has('manual') && o.has('background')) &&
         !(o.has('background') && o.has('retry')),
@@ -117,6 +122,12 @@ export async function main(args: string[]) {
       'Le mode manuel ou en arrière-plan exige une commande de lancement compatible.',
     );
   }
+  if (cmd === 'review' && !o.has('manual'))
+    ensure(
+      !o.has('commit') && !o.has('summary') && !o.has('reason'),
+      400,
+      'Ajouter --manual pour transmettre un avis humain.',
+    );
   if (o.has('dry-run'))
     ensure(
       ['go', 'quick', 'ticket'].includes(cmd) || (cmd === 'store' && o.args[0] === 'deploy'),
@@ -137,6 +148,45 @@ export async function main(args: string[]) {
   );
   if (o.has('profile') && cmd !== 'login') process.env.RELAIS_PROFILE = o.get('profile');
   if (cmd === 'lab') return print(o, (await import('../local/lab.js')).lab());
+  if (cmd === 'topics') {
+    const { topics } = await import('../local/topics.js');
+    ensure(
+      o.args.length <= 1 && !(o.has('stdin') && o.has('save')),
+      400,
+      'Utiliser topics [sujet] [--save texte | --stdin]',
+    );
+    ensure(!o.has('stdin') || !process.stdin.isTTY, 400, 'Envoyer une note sur l’entrée standard.');
+    const result = topics(o.args[0], o.has('stdin') ? readFileSync(0, 'utf8') : o.get('save'));
+    if (o.has('json')) return print(o, result);
+    if (Array.isArray(result))
+      return print(
+        o,
+        result.map((row) => ({
+          sujet: row.topic,
+          session: row.session,
+          pic: row.peak,
+          note: row.hasNote ? 'oui' : '—',
+          activité: row.updated ? new Date(row.updated).toLocaleString('fr-FR') : '—',
+        })),
+      );
+    print(
+      o,
+      result.topic +
+        ' · ' +
+        (result.noteAt ? new Date(result.noteAt).toLocaleString('fr-FR') : 'Sans note'),
+    );
+    if (result.note) print(o, result.note);
+    return print(
+      o,
+      result.sessions.map((row) => ({
+        session: row.session,
+        courante: row.session === result.latest ? 'oui' : '',
+        pic: row.peak ?? '—',
+        activité:
+          row.last || row.started ? new Date(row.last ?? row.started!).toLocaleString('fr-FR') : '—',
+      })),
+    );
+  }
   if (cmd === 'report') {
     const { report } = await import('../local/report.js');
     return print(o, report(JSON.parse(readFileSync(o.need(0, 'fichier du banc'), 'utf8'))));
@@ -166,6 +216,16 @@ export async function main(args: string[]) {
     return;
   }
   if (cmd === 'usage') {
+    ensure(
+      !o.has('audit') || (!o.has('relais') && !o.args.length),
+      400,
+      '--audit nécessite les transcripts Claude. Choisir --days, --session ou --file.',
+    );
+    ensure(
+      [o.has('days'), o.has('file'), o.has('session'), !!o.args.length].filter(Boolean).length <= 1,
+      400,
+      'Choisir une période, un fichier, une session ou un ticket.',
+    );
     if (o.has('relais')) {
       ensure(
         !o.args.length && !o.has('session') && !o.has('file'),
@@ -221,6 +281,7 @@ export async function main(args: string[]) {
     const report = await profile(
       path,
       o.has('file') || o.has('session') ? 0 : Date.now() - o.num('days', 7, 1, 3650) * 86400000,
+      o.has('audit'),
     );
     if (o.has('json')) print(o, report);
     else {
@@ -253,6 +314,49 @@ export async function main(args: string[]) {
           report.ignored +
           ' lignes ignorées · aucun tarif appliqué',
       );
+      if (report.outputs) {
+        const x = report.total;
+        const percent = x.totalTokens ? ((100 * x.tokensFrom100k) / x.totalTokens).toFixed(1) : '0';
+        console.log(
+          'À partir de 100 000 tokens · ' +
+            x.requestsFrom100k +
+            ' requêtes · ' +
+            percent +
+            ' % du volume · ' +
+            x.returnsOver1hFrom100k +
+            ' retours après plus d’une heure',
+        );
+        console.log(
+          'Pauses de plus de 5 min à 1 h · ' +
+            x.gapsFrom5mTo1h +
+            ' sur ' +
+            x.gaps +
+            ' intervalles. Au-delà d’une heure · ' +
+            x.gapsOver1h,
+        );
+        if (x.returnsOver1hFrom100k)
+          console.log(
+            'Au retour sur un gros sujet froid, comparer la reprise complète à une note actualisée avec --fresh.',
+          );
+        if (report.outputs.tools.length) {
+          console.table(
+            report.outputs.tools.map((r) => ({
+              outil: r.tool,
+              résultats: r.calls,
+              erreurs: r.failed,
+              caractères: r.characters,
+              max: r.largest,
+              '> 8 000': r.over8000,
+              répétés: r.repeated,
+              caractèresRépétés: r.repeatedCharacters,
+            })),
+          );
+          console.log(
+            'Texte des outils dans les transcripts, hors médias. Répétitions exactes dès 1 024 caractères par outil dans un même contexte. Ces caractères ne mesurent ni les tokens ni un gain.',
+          );
+          for (const tip of report.outputs.tips) console.log('· ' + tip);
+        } else console.log('Aucun résultat d’outil lisible dans cette sélection.');
+      }
     }
     return;
   }

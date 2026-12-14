@@ -420,7 +420,15 @@ export async function onTicket(c: Client, cmd: string, o: Options) {
           ? 'Aucune relecture demandée.'
           : 'Attendre la validation. La revue nécessite la commande review.',
       );
-      return runner.deliver();
+      return runner.deliver(
+        o.has('manual')
+          ? {
+              sha: o.get('commit')!,
+              ok: o.has('summary'),
+              text: str(o.get('summary') ?? o.get('reason'), 1500),
+            }
+          : undefined,
+      );
     case 'sync':
       mine();
       return runner.sync(o.has('retry'), o.get('reason'));

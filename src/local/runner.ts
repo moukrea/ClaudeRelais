@@ -37,6 +37,7 @@ import { parseAnswer, resumeHere, runModel, support, type RunOptions } from './m
 import { profile, transcript } from './usage.js';
 
 type Options = { manual?: boolean; budget?: number; retry?: boolean };
+class IncompleteReview extends Error {}
 const question =
   'Si un choix produit ou une information indispensable manque, arrête-toi avec {"question":"contexte et question","choices":["option 1","option 2"],"recommendation":"option et raison"}.';
 const instructions = {
@@ -183,8 +184,31 @@ export class Runner {
         ? (await this.c.list({ bundle: t.bundle })).tickets.filter((x) => x.id !== t.id)
         : await Promise.all(t.depends.map(async (id) => (await this.c.get(id)).ticket));
     const pack = fast
-      ? { content: fast.prompt, path: undefined }
+      ? { content: fast.prompt, path: undefined, pages: [], binary: false }
       : dossier(details, w, r, parents, role === 'review');
+    let page = 0;
+    const maxTurns = role === 'patch' ? 2 : role === 'worker' ? r.maxTurns : Math.min(r.maxTurns, 15);
+    if (role === 'review' && (pack.binary || pack.pages.length >= maxTurns))
+      throw new IncompleteReview(
+        pack.binary
+          ? 'Le diff contient des modifications binaires.'
+          : 'Le diff dépasse le budget de lecture du relecteur.',
+      );
+    const more = role === 'review' && pack.pages.length > 0;
+    const reviewTools = more
+      ? [
+          tool(
+            'next_diff',
+            'Lit le morceau suivant du diff sur le commit vérifié.',
+            {},
+            [],
+            async () => {
+              ensure(page < pack.pages.length, 409, 'Tout le diff a déjà été transmis.');
+              return 'Diff · ' + (page + 1) + '/' + pack.pages.length + '\n' + pack.pages[page++];
+            },
+          ),
+        ]
+      : [];
     const resume =
       role === 'worker' &&
       t.session === w.session &&
@@ -216,13 +240,21 @@ export class Runner {
       resume,
       cwd: w.path,
       name: t.id + ' ' + role,
-      prompt: user + '\n\n' + context,
+      prompt:
+        user +
+        (more
+          ? ' Le diff se poursuit en ' +
+            pack.pages.length +
+            ' morceaux. Appelle mcp__relais__next_diff pour chacun avant d’approuver.'
+          : '') +
+        '\n\n' +
+        context,
       budget: ticketLimit(t, r, this.opts),
       signal: this.signal,
-      tools: role === 'worker' ? workTools(w, t, r, this.signal, redFile) : [],
+      tools: role === 'worker' ? workTools(w, t, r, this.signal, redFile) : reviewTools,
       redFile,
       context: pack.path,
-      maxTurns: role === 'patch' ? 2 : role === 'worker' ? r.maxTurns : Math.min(r.maxTurns, 15),
+      maxTurns,
     };
     const started = Date.now();
     const result = await runModel(options);
@@ -264,7 +296,16 @@ export class Runner {
         return { needWorker: true };
       }
     }
-    return parseAnswer(result.response);
+    const answer = parseAnswer(result.response);
+    if (more && answer.ok === true && page < pack.pages.length)
+      throw new IncompleteReview(
+        'Le relecteur a reçu ' +
+          page +
+          ' sur ' +
+          pack.pages.length +
+          ' morceaux supplémentaires du diff.',
+      );
+    return answer;
   }
   private async question(data: Args) {
     if (!data.question) return false;
@@ -381,9 +422,18 @@ export class Runner {
   private async review() {
     const e = this.t.evidence!;
     assertClean(this.w, e.sha);
-    const result = await this.call('review');
-    assertClean(this.w, e.sha);
-    await this.set('review', { sha: e.sha, ok: result.ok === true, text: str(result.text, 1600) });
+    try {
+      const result = await this.call('review');
+      assertClean(this.w, e.sha);
+      await this.set('review', { sha: e.sha, ok: result.ok === true, text: str(result.text, 1600) });
+    } catch (error) {
+      if (!(error instanceof IncompleteReview)) throw error;
+      assertClean(this.w, e.sha);
+      await this.set('pending-review', {
+        sha: e.sha,
+        text: error.message + ' Relecture humaine complète requise sur ' + e.sha + '.',
+      });
+    }
   }
   private async land() {
     const { t, w, r } = this;
@@ -575,11 +625,38 @@ export class Runner {
       return this.verifyOrLand();
     });
   }
-  async deliver() {
+  async deliver(human?: { sha: string; ok: boolean; text: string }) {
     return this.protect(async () => {
       this.w = checkedWork(this.t);
       ensure(this.t.claim?.device === this.c.profile.device, 403, 'Seul le poste détenteur peut livrer');
-      if (this.t.state === 'review') support();
+      if (human) {
+        const sha = this.t.evidence?.sha;
+        ensure(
+          this.t.state === 'review' && sha && sha === human.sha,
+          409,
+          'Relecture attendue sur le commit complet vérifié.',
+        );
+        await this.ensureOwnership();
+        assertClean(this.w, sha);
+        assertRecipe(this.w, this.t, recipe(this.t.project));
+        assertFrozen(this.w);
+        this.executing = true;
+        const reviewed = await this.set('review', {
+          sha,
+          ok: human.ok,
+          text: 'Relecture humaine · ' + str(human.text, 1500),
+        });
+        if (reviewed.state === 'landing') await this.land();
+        return this.t;
+      }
+      if (this.t.state === 'review') {
+        ensure(
+          this.t.point?.kind !== 'return',
+          409,
+          'Relecture humaine requise. Utiliser review ID --manual --commit SHA --summary texte.',
+        );
+        support();
+      }
       ensure(
         this.t.state === 'landing' || this.t.state === 'review',
         409,

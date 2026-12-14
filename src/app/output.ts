@@ -154,7 +154,16 @@ export function print(o: Options, data: unknown) {
     if (t.state === 'landing') console.log('Livrer avec claude-relais land ' + t.id);
     if (t.state === 'delivered' && t.findings?.length && !('ticket' in data))
       console.log('Découvertes à consulter avec claude-relais show ' + t.id);
-    if (t.state === 'review') console.log('Relecture indépendante avec claude-relais review ' + t.id);
+    if (t.state === 'review')
+      console.log(
+        t.point?.kind === 'return'
+          ? 'Après lecture du diff · claude-relais review ' +
+              t.id +
+              ' --manual --commit ' +
+              t.evidence?.sha +
+              ' --summary "Avis détaillé"'
+          : 'Relecture indépendante avec claude-relais review ' + t.id,
+      );
     if (t.state === 'paused' && t.point?.kind === 'machine' && t.evidence)
       console.log('Rejouer les preuves avec claude-relais recheck ' + t.id);
     if (t.state === 'approval' && t.point?.kind === 'forge')

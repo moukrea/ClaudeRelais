@@ -40,14 +40,21 @@ try {
     const guard = JSON.stringify(data.messages).includes('RELAIS_GUARD_PROBE');
     const results = data.messages.flatMap((m) => m.content).filter((x) => x.type === 'tool_result');
     const stage = guard ? guarded[results.length] : undefined;
-    const tool = guard
-      ? stage?.[0]
-      : echo
-        ? tools.find((t) => t === 'Bash')
-        : tools.find((t) => t.endsWith('__proof_probe'));
+    const review = tools.find((t) => t.endsWith('__next_diff'));
+    const tool =
+      review ??
+      (guard
+        ? stage?.[0]
+        : echo
+          ? tools.find((t) => t === 'Bash')
+          : tools.find((t) => t.endsWith('__proof_probe')));
     requested.push(tools);
     const id = 'msg_' + randomUUID().replaceAll('-', ''),
-      call = tool && (guard || (echo ? !results.length : !used++));
+      call =
+        tool &&
+        (review
+          ? !JSON.stringify(results).includes('END_OF_LARGE_DIFF')
+          : guard || (echo ? !results.length : !used++));
     const start = {
       type: 'message',
       id,
@@ -63,13 +70,15 @@ try {
       ? { type: 'tool_use', id: 'toolu_probe_' + results.length, name: tool, input: {} }
       : {
           type: 'text',
-          text: express
-            ? JSON.stringify({
-                summary: 'La valeur est 43',
-                changes: [{ path: 'answer.txt', before: '42', after: '43' }],
-                assumptions: [],
-              })
-            : '{"summary":"probe"}',
+          text: review
+            ? '{"ok":true,"text":"Diff reçu intégralement"}'
+            : express
+              ? JSON.stringify({
+                  summary: 'La valeur est 43',
+                  changes: [{ path: 'answer.txt', before: '42', after: '43' }],
+                  assumptions: [],
+                })
+              : '{"summary":"probe"}',
         };
     const delta = call
       ? {
@@ -226,6 +235,30 @@ try {
   assert.ok(minimal);
   assert.deepEqual(minimal.tools ?? [], []);
   console.log('Ticket express, aucun outil, preuve, intégration et checkout propre');
+  const manual = await cli('quick', 'Revue de contrôle', '--scope', 'answer.txt', '--manual', '--json');
+  writeFileSync(
+    join(manual.worktree, 'unexpected.txt'),
+    'details\n'.repeat(7800) + 'END_OF_LARGE_DIFF\n',
+  );
+  const handoff = await cli('finish', manual.id, 'Contenu vérifié', '--json');
+  assert.equal(handoff.state, 'review');
+  const signed = await cli('review', manual.id, '--json');
+  assert.equal(signed.state, 'approval');
+  assert.equal(signed.evidence.review, 'Diff reçu intégralement');
+  const pages = messages
+    .at(-1)
+    .messages.flatMap((m) => m.content)
+    .filter((x) => x.type === 'tool_result');
+  assert.ok(
+    pages.length >= 2 &&
+      pages.every((x) => !x.is_error) &&
+      JSON.stringify(pages.at(-1)).includes('END_OF_LARGE_DIFF'),
+  );
+  console.log(
+    'Avis sur un diff long · ' +
+      pages.length +
+      ' morceaux complémentaires reçus, attente de validation humaine',
+  );
   requested.length = 0;
   const lead = await cli(
     '--name',

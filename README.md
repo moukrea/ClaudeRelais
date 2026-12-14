@@ -85,7 +85,7 @@ Sur [trois petits travaux synthétiques](docs/benchmarks/README.md) répétés t
 
 ```bash
 claude-relais report docs/benchmarks/bench-v3.json
-claude-relais usage --days 7
+claude-relais usage --audit --days 7
 claude-relais usage --relais --days 7
 claude-relais stats --days 30
 ```
@@ -93,6 +93,8 @@ claude-relais stats --days 30
 Le rapport relit le banc sans consommer de quota. `usage` analyse les compteurs des transcripts locaux. `usage --relais` isole les lancements de ce profil sur le poste, y compris les conversations directes et les consultations. `stats` regroupe les exécutions des tickets. Le tableau distingue le volume, les caches et l’équivalent API. Il ne prédit pas le renouvellement du quota.
 
 ![Répartition des consommations des tickets fictifs par projet et parcours](docs/screenshots/usage.png)
+
+Pour les sujets longs, `claude-relais topics` liste les conversations ouvertes depuis le dossier courant. `claude-relais topics interface` affiche la note et les sessions du sujet. `claude-relais --name interface -c --dry-run` indique si une reprise exige un choix. Le [guide de reprise](docs/guide.md#retrouver-un-sujet-long) explique comment conserver les décisions sans recharger un ancien contexte complet.
 
 ## Développement et mise à jour
 

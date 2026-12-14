@@ -6,6 +6,7 @@ import {
   json,
   list,
   noAccess,
+  obj,
   one,
   pick,
   slug,
@@ -85,6 +86,7 @@ export async function exchange(db: Store, req: Request, path: string, b: Body, b
     secret = codes(),
     hash = await digest(secret);
   if (path === 'bootstrap') {
+    ensure(!b.expected, 409, 'Utiliser un profil neuf pour initialiser un magasin.');
     const candidate = str(b.code, 256, 32);
     ensure(
       bootstrap && bootstrap.length >= 32 && (await digest(bootstrap)) === (await digest(candidate)),
@@ -118,20 +120,26 @@ export async function exchange(db: Store, req: Request, path: string, b: Body, b
       if (String(e).includes('UNIQUE')) throw new Fault(409, 'Installation déjà initialisée');
       throw e;
     }
-    return json({ token: secret, device: id, account }, 201);
+    const instance = (await one<{ instance: string }>(
+      db,
+      'SELECT instance FROM installation WHERE id=1',
+    ))!.instance;
+    return json({ token: secret, device: id, account, instance }, 201);
   }
   const login = path === 'login';
   ensure(login || path === 'enroll', 404);
   const input = str(b.code, 128);
   ensure(/^[a-f0-9]{48}$/.test(input), 401, denied);
   const label = login ? 'Navigateur' : str(b.label, 64);
+  const expected = b.expected === undefined ? undefined : obj(b.expected);
   const id = codes(12),
     expires = now + (login ? 8 * hour : 365 * day);
   const [count] = await db.batch([
     [
       `UPDATE credentials SET id=?,kind=?,digest=?,label=?,created=?,expires=?,parent=CASE WHEN kind='invite' THEN NULL ELSE parent END
  WHERE digest=? AND kind=? AND expires>? AND (parent IS NULL OR EXISTS(
- SELECT 1 FROM credentials p WHERE p.id=credentials.parent AND p.kind='device' AND p.expires>?))`,
+ SELECT 1 FROM credentials p WHERE p.id=credentials.parent AND p.kind='device' AND p.expires>?))
+ AND (? IS NULL OR (account=? AND (SELECT instance FROM installation WHERE id=1)=?))`,
       id,
       login ? 'web' : 'device',
       hash,
@@ -142,11 +150,26 @@ export async function exchange(db: Store, req: Request, path: string, b: Body, b
       login ? 'code' : 'invite',
       now,
       now,
+      expected ? 1 : null,
+      expected ? slug(expected.account) : null,
+      expected ? str(expected.instance, 32, 32) : null,
     ],
   ]);
-  ensure(count === 1, 401, denied);
+  ensure(
+    count === 1,
+    401,
+    expected
+      ? denied + ' ou destiné à un autre compte ou magasin. Changer de nom de profil si nécessaire.'
+      : denied,
+  );
   if (login) return json({ ok: true }, 200, { 'Set-Cookie': cookie(req, secret, 8 * 3600) });
-  return json({ token: secret, device: id });
+  const identity = await one<{ account: string; instance: string }>(
+    db,
+    'SELECT c.account,i.instance FROM credentials c JOIN installation i ON i.id=1 WHERE c.id=?',
+    id,
+  );
+  ensure(identity, 401, denied);
+  return json({ token: secret, device: id, ...identity });
 }
 
 export async function manage(db: Store, req: Request, a: Actor, path: string, b: Body) {

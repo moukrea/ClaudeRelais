@@ -3,6 +3,29 @@ import { join, basename, dirname, extname } from 'node:path';
 import { type Detail, type Ticket } from '../core/types.js';
 import { dir, root, type Recipe } from './config.js';
 import { at, git, isTest, safeFile, secretFile, instructionPaths, type Work } from './git.js';
+import { ensure } from '../core/foundation.js';
+
+// Keep every hunk available to the independent reviewer, including deleted text.
+// Each page plus its position fits in the local MCP transport's 6 000 character limit.
+export function reviewDiff(diff: string, room: number) {
+  const first = Math.max(0, room - 150);
+  let at = 0;
+  const take = (limit: number) => {
+    const start = at;
+    let end = Math.min(diff.length, start + limit);
+    if (end < diff.length) {
+      const newline = start + diff.slice(start, end).lastIndexOf('\n') + 1;
+      if (newline > start + limit / 2) end = newline;
+      else if (end > start && /[\uD800-\uDBFF]/.test(diff.charAt(end - 1))) end--;
+    }
+    at = end;
+    return diff.slice(start, end);
+  };
+  const inline = take(first);
+  const pages: string[] = [];
+  while (at < diff.length) pages.push(take(5500));
+  return { inline, pages };
+}
 
 function snippet(path: string, file: string, spec: string, cap: number) {
   if (!safeFile(path, file)) return '';
@@ -68,6 +91,8 @@ export function dossier(
   });
   const cap = Math.min(r.dossierChars, t.route === 'express' && !review ? 13500 : 94000);
   const notes: string[] = [];
+  let pages: string[] = [];
+  let binary = false;
   let remaining = Math.max(0, cap - brief.length - 600);
   const add = (s: string) => {
     if (!s || remaining < 60) return;
@@ -88,21 +113,37 @@ export function dossier(
     }
   }
   if (at(w.path) !== w.base || review) {
+    const from = review ? (w.combinedBase ?? w.base) : w.base;
+    const changed = git(w.path, ['diff', '--no-renames', '--name-only', '-z', from, '--'])
+      .split('\0')
+      .filter(Boolean);
+    ensure(
+      !changed.some(secretFile),
+      409,
+      'Fichier potentiellement sensible dans le diff. Contrôle manuel nécessaire.',
+    );
     const diff = git(w.path, [
       'diff',
+      '--no-renames',
       '--no-ext-diff',
       '--no-textconv',
       '--no-color',
-      review ? (w.combinedBase ?? w.base) : w.base,
+      from,
       '--',
     ]);
-    add(
-      'Diff local\n' +
-        diff.slice(0, review ? remaining : Math.min(16000, remaining / 2)) +
-        (diff.length > (review ? remaining : Math.min(16000, remaining / 2))
-          ? '\n[diff tronqué, ouvrir les fichiers]'
-          : ''),
-    );
+    if (review) {
+      const view = reviewDiff(diff, remaining);
+      pages = view.pages;
+      binary = git(w.path, ['diff', '--no-ext-diff', '--no-textconv', '--numstat', '-z', from, '--'])
+        .split('\0')
+        .some((row) => row.startsWith('-\t-\t'));
+      if (view.inline) add('Diff local\n' + view.inline);
+    } else
+      add(
+        'Diff local\n' +
+          diff.slice(0, Math.min(16000, remaining / 2)) +
+          (diff.length > Math.min(16000, remaining / 2) ? '\n[diff tronqué, ouvrir les fichiers]' : ''),
+      );
   }
   if (!review) {
     const wanted = new Map<string, string>();
@@ -159,5 +200,5 @@ export function dossier(
     notes.join('\n');
   const path = join(dir(join(root(), 'jobs', t.id)), review ? 'review.txt' : 'dossier.txt');
   writeFileSync(path, content, { mode: 0o600 });
-  return { content, path, characters: content.length };
+  return { content, path, characters: content.length, pages, binary };
 }

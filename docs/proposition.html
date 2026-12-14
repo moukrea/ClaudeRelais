@@ -860,8 +860,8 @@
             <summary>02 · Durée de cache</summary>
             <p>
               Une heure pour la conversation. Cinq minutes pour les sous-agents courts par défaut.
-              Mesurer les pauses avec usage sur 30 jours. Tester une heure au-dessus de 3 % de longues
-              pauses et cinq minutes sous 2 %.
+              Mesurer les pauses avec usage sur 30 jours. Tester une heure si plus de 3 % des intervalles
+              durent entre cinq minutes et une heure, cinq minutes sous 2 %.
             </p>
           </details>
           <details>
@@ -876,8 +876,9 @@
             <summary>04 · Délégation à la demande</summary>
             <p>
               La conversation peut rédiger un ticket. L’envoi à l’implémenteur demande un ordre
-              explicite. Éviter la décision automatique tant que les économies ne sont pas établies sur
-              les cas longs.
+              explicite. Avec <code>--delegate</code>, commencer le message par <code>confie :</code> ou
+              <code>express :</code>. Un seul nouveau ticket peut partir sur cet ordre. Éviter la
+              décision automatique tant que les économies ne sont pas établies sur les cas longs.
             </p>
           </details>
           <details>
@@ -900,14 +901,16 @@
             <p>
               Pas de compactage systématique en fin de session. Reprendre à chaud ou sous 100 000 tokens.
               Au-delà, privilégier la note et le dossier frais. La conversation propose le choix.
+              <code>topics</code> retrouve les notes et les identifiants de session du dossier courant.
             </p>
           </details>
           <details>
             <summary>08 · Revue selon le risque</summary>
             <p>
               Plan préalable pour un risque élevé, puis relecteur indépendant. Une extension imprévue du
-              périmètre ou le retrait de lignes de tests existants déclenchent une revue. Auditer un
-              échantillon des changements courants.
+              périmètre ou le retrait de lignes de tests existants déclenchent une revue. Un diff
+              incomplet ou binaire exige un avis humain. Auditer aussi un échantillon des changements
+              courants.
             </p>
           </details>
           <details>
@@ -972,19 +975,22 @@ claude-relais demo --open</pre
             <pre>
 cd ~/Code/Personnal/claude-relais
 claude-relais report docs/benchmarks/bench-v3.json
-claude-relais usage --days 30
+claude-relais usage --audit --days 30
+claude-relais usage --relais --days 30
 claude-relais stats --days 30</pre
             >
             <p>
-              Le rapport contrôle les paires du banc. Les deux commandes suivantes lisent les compteurs
-              locaux des conversations et les exécutions du magasin sélectionné.
+              Le rapport contrôle les paires du banc. L’audit local repère les sorties volumineuses. Le
+              bilan Relais sépare les rôles. Les statistiques concernent les tickets du magasin
+              sélectionné. Les périmètres se recouvrent.
             </p>
           </div>
         </div>
         <p class="caption">
-          Depuis le dépôt, lire README.md puis docs/guide.md pour créer le premier projet et
-          docs/cloudflare.md pour les comptes, les sauvegardes et le déploiement. Le guide du banc se
-          trouve dans docs/benchmarks/README.md.
+          Depuis le dépôt, lire README.md puis docs/guide.md pour créer le premier projet. Tester sa
+          recette avec <code>claude-relais verify</code> dans un worktree jetable avant tout appel au
+          modèle. Lire docs/cloudflare.md pour les comptes, les sauvegardes et le déploiement. Le guide
+          du banc se trouve dans docs/benchmarks/README.md.
         </p>
       </section>
     </main>

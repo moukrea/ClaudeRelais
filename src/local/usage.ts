@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { emptyUsage, type Usage } from '../core/types.js';
 import { addUsage } from '../core/lifecycle.js';
+import { OutputAudit } from './audit.js';
 const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : 0);
 export const tokens = (u: Usage) => u.input + u.output + u.read + u.write5 + u.write60;
 export function counts(raw: unknown): Usage {
@@ -61,10 +62,24 @@ type Stats = {
   longGaps: number;
   growth: number[];
   cold: number;
+  heavy: number;
+  heavyVolume: number;
+  heavyCold: number;
   first: number[];
 };
 function stats(): Stats {
-  return { usage: emptyUsage(), contexts: 0, gaps: 0, longGaps: 0, growth: [], cold: 0, first: [] };
+  return {
+    usage: emptyUsage(),
+    contexts: 0,
+    gaps: 0,
+    longGaps: 0,
+    growth: [],
+    cold: 0,
+    first: [],
+    heavy: 0,
+    heavyVolume: 0,
+    heavyCold: 0,
+  };
 }
 type Sample = { u: Usage; ts: number; model: string };
 function analyze(s: Stats, series: Sample[]) {
@@ -74,6 +89,11 @@ function analyze(s: Stats, series: Sample[]) {
   let previous: Sample | undefined;
   for (const x of series) {
     addUsage(s.usage, x.u);
+    if (x.u.peak >= 100000) {
+      s.heavy++;
+      s.heavyVolume += tokens(x.u);
+      if (previous && x.ts - previous.ts > 3600000) s.heavyCold++;
+    }
     if (previous) {
       s.gaps++;
       if (x.ts - previous.ts > 300000) s.longGaps++;
@@ -85,7 +105,7 @@ function analyze(s: Stats, series: Sample[]) {
   }
 }
 function report(s: Stats) {
-  const longPercent = s.gaps ? (100 * s.longGaps) / s.gaps : 0;
+  const longPercent = s.gaps ? (100 * (s.longGaps - s.cold)) / s.gaps : 0;
   return {
     usage: s.usage,
     totalTokens: tokens(s.usage),
@@ -95,11 +115,16 @@ function report(s: Stats) {
     gaps: s.gaps,
     gapsOver5m: s.longGaps,
     gapsOver1h: s.cold,
+    gapsFrom5mTo1h: s.longGaps - s.cold,
+    requestsFrom100k: s.heavy,
+    tokensFrom100k: s.heavyVolume,
+    returnsOver1hFrom100k: s.heavyCold,
     suggestedTTL:
       s.gaps < 30 ? 'insufficient' : longPercent > 3 ? '1h' : longPercent < 2 ? '5m' : 'measure',
   };
 }
-export async function profile(path: string, since = 0) {
+export async function profile(path: string, since = 0, audit = false) {
+  const outputs = audit ? new OutputAudit() : undefined;
   const total = stats(),
     main = stats(),
     subs = stats(),
@@ -112,14 +137,20 @@ export async function profile(path: string, since = 0) {
     latest = 0;
   for (const file of files) {
     if (statSync(file).mtimeMs < since) continue;
+    outputs?.begin();
     const samples = new Map<string, Sample>();
     for await (const line of createInterface({ input: createReadStream(file), crlfDelay: Infinity })) {
-      if (!line.includes('"assistant"') || !line.includes('"usage"')) continue;
+      if (
+        (!line.includes('"assistant"') || !line.includes('"usage"')) &&
+        !(outputs && (line.includes('"tool_use"') || line.includes('"tool_result"')))
+      )
+        continue;
       try {
         const o = JSON.parse(line);
-        if (o.type !== 'assistant' || !o.message?.usage || o.message.model === '<synthetic>') continue;
         const ts = Date.parse(o.timestamp);
         if (!Number.isFinite(ts) || ts < since) continue;
+        outputs?.observe(o);
+        if (o.type !== 'assistant' || !o.message?.usage || o.message.model === '<synthetic>') continue;
         const key = o.requestId || o.message.id || o.uuid;
         if (typeof key !== 'string') {
           ignored++;
@@ -156,5 +187,6 @@ export async function profile(path: string, since = 0) {
     duplicates,
     ignored,
     latest,
+    ...(outputs ? { outputs: outputs.report() } : {}),
   };
 }

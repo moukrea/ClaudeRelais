@@ -97,3 +97,92 @@ test('Le garde des fichiers refuse un chemin extérieur, un secret, un test gel�
   assert.throws(() => tool('t.js', 'Edit'), /gelé/);
   tool('src/new.js', 'Write');
 });
+test('Audit local · volume porté, pauses récupérables, texte répété et absence de contenu publié', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'relais-audit-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'session.jsonl'),
+    sub = join(dir, 'session/subagents');
+  mkdirSync(sub, { recursive: true });
+  const data = 'fragments-prives-à-exclure '.repeat(400);
+  const turn = (id, name, content, minutes = 0) => {
+    const timestamp = new Date(Date.UTC(2026, 1, 1, 0, minutes)).toISOString();
+    return [
+      {
+        type: 'assistant',
+        requestId: id,
+        timestamp,
+        message: {
+          model: 'synthetic',
+          usage: { input_tokens: 100000, output_tokens: 1 },
+          content: [{ type: 'tool_use', name, id, input: { file_path: 'chemin-confidentiel' } }],
+        },
+      },
+      {
+        type: 'user',
+        timestamp,
+        message: { content: [{ type: 'tool_result', tool_use_id: id, content }] },
+      },
+    ]
+      .map((row) => JSON.stringify(row))
+      .join('\n');
+  };
+  writeFileSync(
+    file,
+    [
+      turn('x', 'Read', data),
+      turn('y', 'Read', data, 6),
+      turn('y', 'Read', data, 6),
+      turn(
+        'z',
+        'mcp__nomsecret__lecture',
+        [
+          { type: 'text', text: 'bonjour' },
+          { type: 'image', source: { data: 'pixels' } },
+        ],
+        80,
+      ),
+    ].join('\n'),
+  );
+  writeFileSync(join(sub, 'agent.jsonl'), turn('w', 'Read', data, 3));
+  const normal = await profile(file);
+  assert.ok(!normal.outputs);
+  const { outputs, ...base } = await profile(file, 0, true);
+  assert.deepEqual(normal, base);
+  assert.equal(base.total.requestsFrom100k, 4);
+  assert.equal(base.total.tokensFrom100k, 400004);
+  assert.equal(base.total.gapsFrom5mTo1h, 1);
+  assert.equal(base.total.returnsOver1hFrom100k, 1);
+  assert.equal(outputs.total.calls, 4);
+  assert.equal(outputs.total.characters, 3 * data.length + 7);
+  assert.equal(outputs.total.nonText, 1);
+  assert.equal(outputs.total.repeated, 1);
+  assert.equal(outputs.total.repeatedCharacters, data.length);
+  assert.equal(outputs.tools[0].tool, 'Read');
+  assert.equal(outputs.tools[1].tool, 'MCP');
+  assert.equal(outputs.total.over8000, 3);
+  assert.doesNotMatch(
+    JSON.stringify(outputs),
+    /fragments-prives|nomsecret|chemin-confidentiel|bonjour|pixels/,
+  );
+  const recent = await profile(file, Date.UTC(2026, 1, 1, 0, 5), true);
+  assert.equal(recent.outputs.total.calls, 2);
+  assert.equal(recent.outputs.total.repeated, 0);
+});
+test('Les intervalles au-delà d’une heure ne plaident pas pour un cache de 60 minutes', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'relais-ttl-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'ttl.jsonl');
+  const history = (minutes) =>
+    Array.from({ length: 31 }, (_, i) =>
+      JSON.stringify({
+        type: 'assistant',
+        requestId: 'a' + i,
+        timestamp: new Date(Date.UTC(2026, 1, 1, 0, minutes * i)).toISOString(),
+        message: { model: 'synthetic', usage: { input_tokens: 10 } },
+      }),
+    ).join('\n');
+  writeFileSync(file, history(70));
+  assert.equal((await profile(file)).total.suggestedTTL, '5m');
+  writeFileSync(file, history(8));
+  assert.equal((await profile(file)).total.suggestedTTL, '1h');
+});

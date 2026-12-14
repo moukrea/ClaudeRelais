@@ -328,6 +328,13 @@ export function evolve(
       }
       verify(t);
       return t.evidence.summary;
+    case 'pending-review': {
+      allowed('review');
+      ensure(t.evidence && sha(b.sha) === t.evidence.sha, 409, 'Commit modifié');
+      t.point = { kind: 'return', text: str(b.text, 700), choices: ['Relecture humaine', 'Arrêter'] };
+      if (t.claim) delete t.claim.watched;
+      return t.point.text;
+    }
     case 'review': {
       allowed('review');
       ensure(t.evidence && sha(b.sha) === t.evidence.sha, 409, 'Commit modifié');
@@ -338,6 +345,7 @@ export function evolve(
         return pause('pause', 'Correction de revue demandée. ' + text);
       }
       t.evidence.review = text;
+      delete t.point;
       verify(t);
       return text;
     }

@@ -5,6 +5,7 @@ const boolean = new Set([
   'manual',
   'findings',
   'relais',
+  'audit',
   'background',
   'retry',
   'auto-land',
@@ -96,6 +97,7 @@ const values = new Set([
   'order',
   'path',
   'session',
+  'save',
   'file',
   'days',
   'runs',
@@ -174,9 +176,11 @@ Démarrage
 
 Conversation
   claude-relais [--name sujet] [-c] [--direct | --full] [--journal] [--delegate]
+  claude-relais topics [sujet] [--save texte | --stdin]
+  claude-relais --name sujet [--fresh | --resume-explicit | --from-session UUID]
   claude-relais --dry-run                Voir les réglages sans lancer Claude
   claude-relais tune [--ttl 1h] [--subagent-ttl 5m] [--lead-output 8000]
-  claude-relais usage [--session UUID | --file chemin | --days 7]
+  claude-relais usage [--audit] [--session UUID | --file chemin | --days 7]
   claude-relais usage --relais [--project id] [--days 30]
   claude-relais stats [--project id] [--space nom] [--days 30]
 
@@ -193,6 +197,7 @@ Tickets
   claude-relais stop ID | recover ID | retire ID | release ID | reopen ID
   claude-relais answer ID "Réponse" | approve ID | correct ID "Précision"
   claude-relais review ID | land ID | sync ID | recheck ID
+  claude-relais review ID --manual --commit SHA [--summary accord | --reason refus]
   claude-relais red ID | check ID | finish ID "Résumé"  (mode manuel)
   claude-relais consult ID "Question"      Relecture bornée de session locale
 

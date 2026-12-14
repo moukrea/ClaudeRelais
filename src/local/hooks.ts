@@ -149,7 +149,7 @@ export function hook(kind: string) {
     };
     write(last, record);
     appendFileSync(join(path, 'messages.jsonl'), JSON.stringify(record) + '\n', { mode: 0o600 });
-    const pending = drainUpdates(path);
+    const pending = process.env.RELAIS_DIRECT === '1' ? '' : drainUpdates(path);
     if (pending) console.log(pending);
   } else if (kind === 'compact') {
     const note = read(join(path, 'note.json'), { text: '' });

@@ -48,7 +48,7 @@ export async function clients(tmp, url, { a, request }) {
       '-qm',
       'Initial',
     );
-    return { cli, device: login.device, cwd, git };
+    return { cli, run, device: login.device, cwd, git };
   };
   const home = await make('Home', 'alice'),
     work = await make('Work', 'alice'),
@@ -193,6 +193,23 @@ export async function clients(tmp, url, { a, request }) {
   await request('me', null, cookie, 401);
   await guest.cli('logout');
   assert.equal((await guest.cli('profiles')).find((p) => p.active).name, 'local');
+  assert.equal((await guest.cli('profiles')).find((p) => p.name === 'collectif').url, 'Déconnecté');
+  const adminInvite = await request('admin', { action: 'invite', account: 'alice' }, a);
+  await assert.rejects(
+    guest.run(['login', url, '--profile', 'collectif'], adminInvite.data.code),
+    /autre compte/,
+  );
+  await assert.rejects(
+    guest.run(['login', 'https://other.invalid', '--profile', 'collectif'], adminInvite.data.code),
+    /autre URL/,
+  );
+  await guest.run(['login', url, '--profile', 'autre'], adminInvite.data.code);
+  assert.equal((await guest.cli('whoami')).account, 'alice');
+  await guest.cli('logout');
+  const replacement = await request('admin', { action: 'invite', account: 'eve' }, a);
+  await guest.run(['login', url, '--profile', 'collectif'], replacement.data.code);
+  assert.equal((await guest.cli('whoami')).account, 'eve');
+  console.log('Enrôlement · identité et magasin liés au profil, code erroné non consommé');
   console.log(
     'CLI · deux installations, une prise, une lecture révoquée et un contrôle de dépendance Git OK',
   );
