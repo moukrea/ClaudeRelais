@@ -171,6 +171,8 @@ claude-relais status --profile team --project catalog --all
 
 Without `--apply` the command previews the destination, projects and ticket count. Use `--all` instead of `--project ID` for cross-project dependencies. An existing project must have the same definition. Finish or release claims and complete partially assembled bundles. A ticket or bundle larger than 190 KB requires separate archival handling.
 
+Use `--all` for workspace plans and shared interfaces. The preview lists each provider and consumer. Check the contents of every card and whether it accepts incoming requests before applying. An existing remote interface must match. A single-project migration never republishes a card. Finish each active step or release its claim before copying a plan. The receiving manager still has to accept a pending request.
+
 Open work returns to the backlog. Deliveries retain their evidence and past events. Named local assignments map to the importing administrator. Reassign work after checking it. Active session IDs, accounts, credentials and recipes are excluded. Historical text can contain names and sensitive data. Imports are marked in history.
 
 Each ticket or whole bundle is a transaction. A later failure leaves earlier units imported. Retry skips identical copies and rejects collisions or a changed source. Keep one working copy after migration. Local data remains intact.
@@ -179,6 +181,9 @@ Each ticket or whole bundle is a transaction. A later failure leaves earlier uni
 
 - Check `/api/health` and `whoami`, then test a reader with no role on a second project. `dashboard --open` places a code in the URL fragment. The application removes it on opening. Prefer private entry on a shared terminal.
 - D1 receives titles, criteria, scope, dependencies, authors, device labels, session IDs, notes, answers, assumptions, changed file names, summaries, hashes, references, counters and recognised check names such as `node --test`. Check names use an exact allowlist. Extra arguments, paths and custom scripts stay out of automatic evidence. The runner does not upload the repository, full diff or transcript to the store. Free-text fields can still contain code or secrets. Claude separately receives context needed for its work.
+- D1 also stores shared briefs, interface text and recipients, workspace plans, milestone references and commit IDs used for joint checks. Keep secrets out of those fields. Only local Git copies supply the files for a joint test.
+- Each open interactive client normally queries `/api/attention` every ten seconds. An open dashboard polls while visible. Unchanged responses contain a cursor. Dashboard credentials receive no alert payload. Budget for HTTP requests and database reads separately from model usage. A disconnected device catches up when it reconnects.
+
 - A monitored run signals activity every 30 seconds. After two minutes without a signal, check the actual process before reassignment. Claims never transfer automatically. A remote `stop` can take one interval. Confirm Git state separately.
 - Before an update, back up configuration and export D1 to a new protected file outside the repository. Each deployment applies migrations.
 

@@ -1,6 +1,7 @@
 import { tree, graph } from './scenes.mjs';
 import { film } from './film.mjs';
 import { questions } from './questions.mjs';
+import { cross } from './cross.mjs';
 import { gh } from './kit.mjs';
 export function personal(k, page) {
   const { l, section, p, link, docs, terminal: sh, note, steps, choices, cards, details, say, list } = k;
@@ -505,6 +506,7 @@ export function personal(k, page) {
   );
 
   questions(k, page);
+  cross(k, page);
   page(
     'review',
     1,
@@ -691,6 +693,37 @@ export function personal(k, page) {
     link(
       k.prefix + l('proposal.fr.html#results', 'proposal.html?lang=en#results'),
       l('Simuler une journée de travail', 'Simulate a working day'),
+    ),
+    section(
+      l('Combien coûtent les échanges entre agents ?', 'How much do agent messages cost?'),
+      say(
+        l(
+          'Sur les tickets créés cette semaine, combien de questions et de reprises ? Combien de tokens après réponse, dont les lectures du cache ?',
+          'For tickets created this week, how many questions and resumes were there? How many tokens did runs after a reply use, including cache reads?',
+        ),
+      ),
+      p(
+        l(
+          'Dans **Consommation → Questions et reprises**, tu vois la première exécution après chaque réponse. Cela inclut son travail sur le code. Ces tokens figurent déjà dans le total.',
+          'Under **Usage → Questions and resumes**, you see the first run after each reply, including the implementation work. Those tokens already count toward the total.',
+        ),
+      ),
+      p(
+        l(
+          'Une notification, le compteur et la vérification d’une dépendance ne font aucun appel à Claude. Lorsque tu reparles à l’orchestrateur, il reçoit au plus dix lignes sur les sujets suivis. La suite du travail consomme le budget du ticket.',
+          'Alerts, the counter and dependency checks make no Claude calls. When you next message the orchestrator, it receives up to ten lines about followed topics. Resuming work uses the ticket budget.',
+        ),
+      ),
+      p(
+        l(
+          'Sur tes anciennes sessions, compte les requêtes qui envoient un message et celles qui suivent sa réception. Une même requête peut aussi lire du code ou écrire un test. Ne compte pas tous ses tokens comme une économie.',
+          'In earlier sessions, count requests that send messages and those that follow receipt. The same request may also read code or write a test. Treating every token as a saving would overstate the benefit.',
+        ),
+      ),
+      docs(
+        l('development.md#mesure-locale-des-échanges', 'development.md#local-coordination-accounting'),
+        l('Mesurer sur mes propres journaux', 'Measure my own logs'),
+      ),
     ),
     docs(
       'benchmarks/README.md',

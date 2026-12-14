@@ -18,7 +18,7 @@ La refonte sépare le coût du modèle de la traçabilité. La CLI valide les cr
 | Correction isolée et testable              | Ticket express dans la conversation, ou `quick`                    | Cadrage par un autre modèle, liste d’outils et lectures successives | Si le périmètre manque, si un remplacement est ambigu ou si la preuve échoue |
 | Travail autonome plus large                | Demande de réalisation, ou `ticket` puis `go`                      | Relecture de la conversation complète                               | Question précise si un choix produit manque                                  |
 | Changements interdépendants, une livraison | `bundle` dans un dépôt                                             | Refaire le cadrage et demander plusieurs accords de livraison       | Revue des étapes sensibles et preuve d’ensemble                              |
-| Projets distincts                          | Tickets reliés par `--depends`                                     | Coordination permanente de plusieurs agents                         | Exiger la livraison des prérequis, conserver un contrôle par dépôt           |
+| Projets distincts                          | Lier les tickets dans le chat ou valider un chantier d’espace      | Coordination permanente de plusieurs agents                         | Prévoir une preuve commune pour un résultat partagé                          |
 | Suivi ou tri                               | `status`, `inbox`, `triage`, `stats` et navigateur                 | Modèle réveillé uniquement pour lire un état                        | Ouvrir une session seulement s’il faut raisonner                             |
 
 Si l’orchestrateur a déjà la solution complète sur un petit fichier, il joint le remplacement à la création du ticket. Le lanceur vérifie l’objet Git, l’extrait exact et le worktree avant les contrôles habituels. Le formulaire local peut recueillir un accord sans nouveau tour de conversation. Le ticket, la prise et la preuve restent en place.
@@ -65,6 +65,27 @@ Personne ── CLI / conversation ── lanceur local ── Git, recette, con
 - **Implémenteur** — Il reçoit la demande, les critères, les extraits utiles, les décisions et les preuves disponibles. Il peut demander une clarification. Les outils éditent les fichiers du worktree. Les commandes de test sont fournies par la recette locale. Le modèle ne choisit pas sa commande de publication.
 - **Relecteur** — Une session distincte intervient au risque haut, sur le diff et les critères. Un premier refus permet une correction, le suivant renvoie la décision à la personne. Le lanceur redétermine le risque à partir des fichiers réellement modifiés. Retirer des lignes de tests existants engage la revue. Le diff peut passer en plusieurs morceaux. Sa transmission incomplète ou une modification binaire impose une relecture humaine liée au SHA.
 - **Navigation** — Un compte ne voit que ses projets. Un espace est un filtre de regroupement, les droits sont portés par le projet. Même un responsable en session web consulte seulement. L’administration reste au terminal. Un lien partagé vers un ticket ne transporte aucun droit.
+
+### Qui est prévenu quand l’agent s’arrête ?
+
+L’agent sauvegarde sa progression et rend le projet disponible. La prise reste sur son poste. Relais conserve une question, deux à quatre options et une recommandation. Au troisième blocage, le ticket revient en clarification. Cinq décisions en attente suspendent les nouveaux départs.
+
+Le poste prévient la personne et actualise le compteur sans appeler Claude. Un même sujet peut traverser plusieurs projets. La file dépend des droits. Chaque message sur le sujet reçoit au plus dix lignes utiles. Plusieurs chats ouverts ne dupliquent pas l’alerte sur le bureau. Le tableau en lecture seule se met à jour indépendamment. Le titulaire répond aux questions techniques, le responsable aux choix produit. La reprise automatique reste sur le poste d’origine, dans le budget restant. Fermer tous les processus Relais suspend le suivi jusqu’au prochain lancement.
+
+[Voir les quatre parcours](https://moukrea.github.io/ClaudeRelais/fr/#questions) · [Essayer sur deux projets](https://moukrea.github.io/ClaudeRelais/fr/#cross-project)
+
+### Coordonner par le magasin
+
+| Lien              | Ce qui circule                                                                                | Ce qui démarre                                                                                                                                                                            |
+| ----------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dépendance        | Un ticket attendu et éventuellement une condition de fusion, de publication ou de déploiement | Le ticket devient éligible quand la condition est remplie. La synchronisation peut vérifier une fusion. Les autres étapes nécessitent une attestation du responsable sur le commit livré. |
+| Demande           | Un descriptif confirmé, le compte et le projet source                                         | Un responsable du projet destinataire trie un brouillon. Un refus bloque la source.                                                                                                       |
+| Interface         | Un contrat de 1 200 caractères au plus, publié pour un consommateur                           | Seuls les tickets qui la demandent chargent la fiche. Son retrait empêche de nouveaux lancements avec cette interface.                                                                    |
+| Chantier d’espace | Un sujet, une note courte et un ticket livré séparément par projet                            | Une séquence confirmée, chaque ticket avec son plafond. Le test final peut lire les versions livrées de tous les projets précédents.                                                      |
+
+Le code reste sur les postes. Les agents n’échangent pas de flux de messages entre sessions. S’il manque une décision historique, une consultation ciblée peut retrouver la réponse. Aucun appel périodique ne maintient le cache chaud. Un échec du test d’ensemble bloque la dernière livraison et laisse les précédentes en place.
+
+Pour mesurer le volume associé aux échanges, compter les envois et les premières requêtes après réception, dédupliquer leur union et isoler les lectures de cache. Une économie se vérifie séparément, sur des essais appariés avec les mêmes critères. [Reproduire le décompte](development.fr.md#mesure-locale-des-échanges).
 
 ## 5. Contrat de qualité et limites de confiance
 

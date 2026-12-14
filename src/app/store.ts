@@ -4,7 +4,7 @@ import { existsSync, chmodSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ensure, slug } from '../core/foundation.js';
-import type { TicketBody, EventRow } from '../core/types.js';
+import type { TicketBody, EventRow, InterfaceCard } from '../core/types.js';
 import { installDir } from '../local/store.js';
 import { home } from '../local/config.js';
 import type { Client } from '../local/client.js';
@@ -55,7 +55,7 @@ function snapshot(picked?: string) {
         );
         delete data.stageDevice;
         delete data.session;
-        delete data.point;
+        if (data.point?.kind !== 'request') delete data.point;
         const key = data.bundle ?? id;
         const group = packages.get(key) ?? { project: project.id, records: [] };
         group.records.push({ id, created, updated, rev, data, events: events.all(id) as EventRow[] });
@@ -89,7 +89,23 @@ function snapshot(picked?: string) {
       visiting.delete(key);
     };
     for (const key of packages.keys()) visit(key);
-    return { projects, ordered };
+    const cards: InterfaceCard[] =
+      !picked && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='interfaces'").get()
+        ? (
+            db
+              .prepare(
+                `SELECT provider,consumer,space,contract,requests,version FROM interfaces WHERE contract!='' ORDER BY provider,consumer`,
+              )
+              .all() as unknown as InterfaceCard[]
+          )
+            .filter((row) =>
+              [row.provider, row.consumer].every((id) =>
+                projects.some((p) => p.id === id && JSON.parse(p.spaces).includes(row.space)),
+              ),
+            )
+            .map((row) => ({ ...row, requests: !!row.requests }))
+        : [];
+    return { projects, ordered, cards };
   } finally {
     db.close();
   }
@@ -100,9 +116,10 @@ async function migrate(c: Client, o: Options) {
   ensure(o.has('project') !== o.has('all'), 400, ui('Choose --project ID or --all'));
   const identity = await c.me();
   ensure(identity.actor.admin, 403, ui('Destination store administrator required'));
-  const { projects, ordered } = snapshot(o.has('project') ? slug(o.get('project')) : undefined);
+  const { projects, ordered, cards } = snapshot(o.has('project') ? slug(o.get('project')) : undefined);
   const known = new Set(identity.projects.map((p) => p.id));
   const result = {
+    ...(cards.length ? { interfaces: cards.map((c) => c.provider + ' → ' + c.consumer) } : {}),
     target: c.profile.url,
     projects: projects.map((p) => p.id),
     tickets: ordered.reduce((n, x) => n + x.records.length, 0),
@@ -127,6 +144,26 @@ async function migrate(c: Client, o: Options) {
     for (const dep of group.records[0]!.data.depends) {
       if (!expected.has(dep)) await c.get(dep);
     }
+  const publish: InterfaceCard[] = [];
+  for (const card of cards) {
+    const { provider, consumer } = card;
+    if (known.has(provider)) {
+      const remote = await c.request<InterfaceCard>(
+        '/api/interfaces?' + new URLSearchParams({ provider, consumer, manage: '1' }),
+      );
+      if (remote.version) {
+        ensure(
+          card.space === remote.space &&
+            card.contract === remote.contract &&
+            card.requests === remote.requests,
+          409,
+          ui('Remote definition differs for ') + provider + ' → ' + consumer,
+        );
+        continue;
+      }
+    }
+    publish.push(card);
+  }
   if (result.preview)
     return { ...result, notice: ui('No data written. Review shared fields before --apply.') };
   for (const p of projects)
@@ -139,6 +176,7 @@ async function migrate(c: Client, o: Options) {
       });
       result.created++;
     }
+  for (const card of publish) await c.request('/api/interfaces', { ...card, version: 0 });
   for (const group of ordered) {
     const step = await c.request<{ imported: number; skipped: number }>('/api/admin/import', group);
     result.imported += step.imported;

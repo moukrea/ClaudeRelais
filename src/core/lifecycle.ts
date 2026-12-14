@@ -8,6 +8,9 @@ import {
   inScope,
   intermediate,
   finale,
+  joint,
+  stages,
+  type Condition,
   type Actor,
   type Claim,
   type Evidence,
@@ -30,6 +33,21 @@ export function specification(b: Data, a: Actor): TicketBody {
   const scope = list(b.scope ?? [], 32, 300).map(pathSpec);
   const priority = Number(pick(String(b.priority ?? 2), ['1', '2', '3'])) as 1 | 2 | 3;
   const risk = pick(b.risk ?? 'low', ['high', 'low'] as const);
+  const depends = list(b.depends ?? [], 16).map(ticketId);
+  const conditions: Condition[] = [];
+  if (b.conditions !== undefined) {
+    ensure(Array.isArray(b.conditions) && b.conditions.length <= 16);
+    for (const v of b.conditions) {
+      const { id, stage } = obj(v);
+      const parent = ticketId(id);
+      ensure(
+        depends.includes(parent) && !conditions.some((c) => c.id === parent),
+        400,
+        'Each condition must name a distinct dependency',
+      );
+      conditions.push({ id: parent, stage: pick(stage, stages) });
+    }
+  }
   ensure(
     !(b.keepTests === true && b.proof === 'tests'),
     400,
@@ -45,7 +63,9 @@ export function specification(b: Data, a: Actor): TicketBody {
     ...(b.keepTests === true ? { keepTests: true as const } : {}),
     scope,
     risk: !scope.length || scope.some((s) => highRiskPath(s.split(':')[0]!)) ? 'high' : risk,
-    depends: list(b.depends ?? [], 16).map(ticketId),
+    depends,
+    ...(conditions.length ? { conditions } : {}),
+    ...(b.uses !== undefined ? { uses: list(b.uses, 6).map(slug) } : {}),
     priority,
     assignee: b.assignee === '*' ? '*' : slug(b.assignee ?? a.account),
     external: str(b.external ?? '', 240, 0),
@@ -74,6 +94,7 @@ export function proof(t: TicketBody, b: Data, now: number, previous: string[]): 
   )
     t.risk = 'high';
   if (finale(t)) ensure(gates.includes('regression'), 409, 'A bundle-wide check is required');
+  if (joint(t)) ensure(gates.includes('regression'), 409, 'A joint regression check is required');
   if (t.proof === 'regression') ensure(gates.includes('regression'), 409, 'Regression check required');
   if (t.proof === 'tests') ensure(b.red, 409, 'Missing failing test');
   const commit = sha(b.sha),
@@ -97,6 +118,9 @@ export function proof(t: TicketBody, b: Data, now: number, previous: string[]): 
     assumptions: list(b.assumptions ?? [], finale(t) ? 96 : 8, 400),
     summary: str(b.summary, 2000),
     checkedAt: now,
+    ...(joint(t) && Array.isArray(b.peers)
+      ? { peers: b.peers.map((item) => ({ project: slug(obj(item).project), sha: sha(obj(item).sha) })) }
+      : {}),
     ...(b.red ? { red: sha(b.red) } : {}),
   };
 }
@@ -157,6 +181,7 @@ export function evolve(
   };
   const start = () => {
     const session = uuid(b.session);
+    delete t.resumeRequested;
     t.state = 'working';
     t.started = true;
     t.attempts++;
@@ -172,7 +197,40 @@ export function evolve(
     if (t.bundle) t.stageDevice = a.device;
     invalidate();
   };
+  if (action === 'attest') {
+    ensure(manager, 403, 'Only a project manager can attest a release');
+    ensure(
+      t.state === 'delivered' && !intermediate(t) && t.evidence?.sha === sha(b.sha),
+      409,
+      'Confirm the delivered commit',
+    );
+    const stage = pick(b.stage, stages);
+    const reference = str(b.reference, 100);
+    ensure(
+      /^[a-zA-Z0-9][a-zA-Z0-9./_+-]*$/.test(reference) && !reference.includes('..'),
+      400,
+      'Use a release tag, job ID or deployment ID',
+    );
+    ensure(
+      !t.milestones?.some((m) => m.stage === stage) && !(stage === 'merged' && t.link),
+      409,
+      'Milestone already recorded',
+    );
+    (t.milestones ??= []).push({ stage, reference, by: a.account, at: now });
+    return stage + ' · ' + reference + ' · ' + t.evidence.sha;
+  }
+  if (t.point?.kind === 'request') {
+    ensure(manager, 403, 'A receiving manager must triage the request');
+    ensure(action === 'accept' || action === 'decline', 409, 'Triage the request before starting');
+    delete t.point;
+    if (action === 'decline') {
+      t.state = 'retired';
+      t.declined = true;
+    }
+    return action === 'accept' ? 'Accepted' : 'Declined';
+  }
   if (action === 'reopen') {
+    ensure(!t.declined, 409, 'Submit a new request');
     ensure(owns, 403);
     allowed('retired');
     t.state = 'open';
@@ -186,16 +244,20 @@ export function evolve(
     case 'edit': {
       ensure(owns, 403);
       allowed('open', 'paused');
+      delete t.resumeRequested;
+      delete t.measureReply;
       const spec = specification(
         { ...t, ...b, keepTests: t.keepTests || b.keepTests, origin: t.origin, bundle: t.bundle },
         a,
       );
-      if (t.bundle)
+      if (t.bundle || t.workspacePlan)
         ensure(
           spec.assignee === t.assignee &&
             JSON.stringify(spec.depends) === JSON.stringify(t.depends) &&
+            JSON.stringify(spec.conditions) === JSON.stringify(t.conditions) &&
             spec.route === t.route &&
             spec.design === t.design &&
+            (!joint(t) || spec.proof === 'regression') &&
             spec.topic === t.topic,
           409,
           'The order, design and assignee of a bundle are fixed',
@@ -211,6 +273,8 @@ export function evolve(
         'keepTests',
         'risk',
         'depends',
+        'conditions',
+        'uses',
         'priority',
         'assignee',
         'external',
@@ -219,6 +283,7 @@ export function evolve(
       ] as const)
         Object.assign(t, { [k]: spec[k] });
       t.started = false;
+      if (!t.depends.length) delete t.waitingOnRequest;
       delete t.plan;
       delete t.planOK;
       delete t.evidence;
@@ -238,6 +303,7 @@ export function evolve(
     case 'resume':
       owner();
       allowed('paused');
+      delete t.waitingOnRequest;
       start();
       return 'Resumed on ' + a.label;
     case 'stop':
@@ -249,6 +315,9 @@ export function evolve(
       allowed('paused', 'waiting', 'approval');
       t.state = 'open';
       delete t.claim;
+      delete t.resumeRequested;
+      delete t.waitingOnRequest;
+      delete t.measureReply;
       invalidate();
       delete t.planOK;
       t.started = false;
@@ -259,10 +328,20 @@ export function evolve(
       t.state = 'retired';
       delete t.point;
       delete t.claim;
+      delete t.resumeRequested;
+      delete t.waitingOnRequest;
+      delete t.measureReply;
       t.started = false;
       return str(b.text ?? 'Retired', 600);
     case 'answer': {
-      ensure(owns, 403);
+      ensure(
+        t.point?.audience === 'manager'
+          ? manager
+          : t.point?.audience === 'holder'
+            ? t.claim?.account === a.account
+            : owns || t.claim?.account === a.account,
+        403,
+      );
       allowed('waiting');
       const text = str(b.text, 1500);
       if (t.point?.kind === 'plan') {
@@ -270,6 +349,13 @@ export function evolve(
         if (!t.planOK) delete t.plan;
       }
       t.lastAnswer = text;
+      if (t.point?.kind === 'question') t.measureReply = true;
+      if (
+        b.resume === true &&
+        (t.point?.kind === 'question' || (t.point?.kind === 'plan' && b.approve === true)) &&
+        t.claim?.account === a.account
+      )
+        t.resumeRequested = true;
       t.state = 'paused';
       delete t.point;
       return text;
@@ -309,6 +395,15 @@ export function evolve(
         const counts = (t.calls ??= runCounts());
         counts[role]++;
         if (b.partial === true) counts.partial++;
+        // This is a subset of recorded usage. A run can include multiple
+        // model requests and implementation work beyond the answer itself.
+        if (t.measureReply && role !== 'review' && t.state === 'working') {
+          const sample = (t.afterReply ??= { runs: 0, partial: 0, usage: emptyUsage() });
+          sample.runs++;
+          if (b.partial === true) sample.partial++;
+          addUsage(sample.usage, b.usage);
+          delete t.measureReply;
+        }
       }
       return 'Session usage';
     case 'refresh':
@@ -331,13 +426,20 @@ export function evolve(
     }
     case 'ask': {
       allowed('working');
+      delete t.measureReply;
       const text = str(b.text, 700),
         choices = list(b.choices, 4, 125),
         recommendation = str(b.recommendation, 250);
       ensure(choices.length >= 2, 400, 'Provide at least two options');
       if (++t.questions > 2) return pause('return', 'Third question. Clarify the ticket. ' + text);
       t.state = 'waiting';
-      t.point = { kind: 'question', text, choices, recommendation };
+      t.point = {
+        kind: 'question',
+        text,
+        choices,
+        recommendation,
+        ...(b.audience ? { audience: pick(b.audience, ['manager', 'holder'] as const) } : {}),
+      };
       return text;
     }
     case 'submit':

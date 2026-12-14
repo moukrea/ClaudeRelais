@@ -7,10 +7,12 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
+import xterm from '@xterm/headless';
 // Exercise the installed Claude Code terminal client with a local synthetic
 // provider. No credentials, real project content or personal settings are used.
 const fromSpace = process.argv.includes('--workspace');
 const firstRun = process.argv.includes('--first-run');
+const idleCheck = fromSpace && !firstRun;
 const setupMessage = fromSpace
   ? 'Link Studio and configure the shop and api projects. Show the proposed settings.'
   : 'Configure ce dépôt comme projet shop. Montre les réglages proposés.';
@@ -28,6 +30,16 @@ const bin = join(tmp, 'bin');
 const state = join(tmp, 'state');
 const conf = join(tmp, 'config');
 const hooks = [];
+// Claude Code redraws only the cells that changed. Stripping ANSI escapes
+// from the byte stream can drop unchanged letters inside a displayed diff.
+const tty = new xterm.Terminal({ rows: 48, cols: 130, allowProposedApi: true, scrollback: 100 });
+function screen() {
+  const active = tty.buffer.active;
+  return Array.from(
+    { length: tty.rows },
+    (_, i) => active.getLine(active.baseY + i)?.translateToString(true) ?? '',
+  ).join('\n');
+}
 let called = 0;
 const provider = createServer(async (req, res) => {
   let body = '';
@@ -187,6 +199,7 @@ try {
     DISABLE_AUTOUPDATER: '1',
     ENABLE_TOOL_SEARCH: 'false',
     CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
+    RELAIS_NOTIFY: 'terminal',
     RELAIS_HOME: state,
   };
   const git = (...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
@@ -205,7 +218,12 @@ try {
   );
   writeFileSync(
     join(conf, 'settings.json'),
-    JSON.stringify({ skipDangerousModePermissionPrompt: true }),
+    JSON.stringify({
+      skipDangerousModePermissionPrompt: true,
+      ...(idleCheck
+        ? { statusLine: { type: 'command', command: "printf 'STUDIO_STATUS\\n'", refreshInterval: 1 } }
+        : {}),
+    }),
   );
   mkdirSync(state);
   writeFileSync(join(state, 'machine.json'), JSON.stringify({ dedicated: true }));
@@ -264,6 +282,7 @@ try {
   });
   child.stderr.on('data', (d) => console.log('stderr ' + String(d).slice(0, 100)));
   child.stdout.on('data', (d) => {
+    tty.write(d);
     buffer += d.toString();
     clean = buffer
       .replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*?(?:\x07|\x1b\\)|[()][a-zA-Z0-9])/g, '')
@@ -272,6 +291,52 @@ try {
     if (d.includes('\x1b[6n')) child.stdin.write('\x1b[1;1R');
   });
 
+  if (idleCheck) {
+    // Nothing is typed. An independent API client commits a decision in
+    // the second project while the actual Claude Code terminal is idle.
+    const until = async (fn, diagnostic) => {
+      for (let n = 0; n < 75 && child.exitCode === null; n++) {
+        if (fn()) return;
+        await delay(200);
+      }
+      assert.fail(diagnostic + ' · ' + clean.slice(-450));
+    };
+    await until(() => screen().includes('STUDIO_STATUS'), 'The original status line must still run');
+    const leads = hooks.length;
+    const id = execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `
+      import {connect} from './dist/local/client.js';
+      import {randomUUID} from 'node:crypto';
+      const client=await connect();
+      const ticket=await client.create({project:'api',title:'API_EXPORT',topic:'Formats',criteria:'One format',scope:['src'],origin:'test',proof:'command',start:true});
+      const claim=await client.change(ticket,'claim',{session:randomUUID()});
+      await client.change(claim,'ask',{text:'Which format?',choices:['CSV','JSON'],recommendation:'CSV',audience:'holder'});
+      client.close();
+      process.stdout.write(ticket.id);
+    `,
+      ],
+      { cwd: repo, env: { ...env, RELAIS_NOTIFY: 'off' }, encoding: 'utf8' },
+    );
+    await until(
+      () => buffer.includes('\x1b]9;Claude Relais · Question · ' + id),
+      'No out-of-turn terminal alert',
+    );
+    await until(
+      () =>
+        screen()
+          .replace(/\s+/g, '')
+          .includes('Inbox1·Question·' + id),
+      'The idle account counter did not refresh',
+    );
+    assert.equal(hooks.length, leads, 'A decision must not wake the lead');
+    assert.equal(buffer.split('\x1b]9;Claude Relais · Question · ' + id).length, 2);
+    assert(!buffer.includes('Which format?'));
+    console.log('Idle workspace · one terminal alert and a refreshed counter, no lead prompt');
+  }
   for (let i = 0; i < 220 && child.exitCode === null; i++) {
     await delay(240);
     if (firstRun && !proposed && i > 13 && clean.includes('Claude Code')) {
@@ -299,14 +364,12 @@ try {
       }
       sent = true;
       await send(taskMessage);
-    } else if (!fromSpace && sent && !presented && clean.includes('Intégrer le commit')) {
+    } else if (!fromSpace && sent && !presented && screen().includes('Intégrer le commit')) {
       presented = true;
-      // The client uses cursor movements in place of spaces when redrawing.
-      // Check the rendered characters here, then check the full Git blob below.
-      const visible = clean.replace(/\s+/g, '');
+      const visible = screen().replace(/\s+/g, '');
       assert.ok(visible.includes('price.cjs:1·✓Contrôlesréussis→relais/shop/integration'));
       assert.ok(visible.includes('-module.exports=value=>value||null'));
-      assert.ok(visible.includes('+module.exports=value=>value??null'));
+      assert.ok(visible.includes('+module.exports=value=>value??null'), visible.slice(-600));
       assert.equal(cli('status', '--all').tickets[0].state, 'approval');
       if (!defer) {
         answered = true;
@@ -340,7 +403,7 @@ try {
     sent && answered && clean.includes('INTEGRATED_LEAD'),
     'An interactive conversation must finish the task',
   );
-  const results = cli('status', '--all');
+  const results = cli('status', '--all', '--project', 'shop');
   assert.equal(results.total, 1);
   assert.equal(results.tickets[0].state, 'delivered');
   if (!fromSpace) {
@@ -383,5 +446,6 @@ try {
   }
   provider.closeAllConnections();
   provider.close();
+  tty.dispose();
   rmSync(tmp, { recursive: true, force: true });
 }

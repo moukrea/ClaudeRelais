@@ -1,5 +1,53 @@
 // Terminal messages keyed by their English source. Never pass user or ticket text through this catalogue.
 export const french = {
+  'Invalid post-reply usage': 'Consommation après réponse invalide',
+  'Choose a different project for the request': 'Choisis un autre projet pour la demande',
+  'Each condition must name a distinct dependency':
+    'Chaque condition doit désigner une dépendance distincte',
+  'Only a project manager can attest a release': 'Seul un responsable peut attester une publication',
+  'Confirm the delivered commit': 'Confirme le commit livré',
+  'Use a release tag, job ID or deployment ID':
+    'Indique le tag de version ou l’identifiant du job ou du déploiement',
+  'Milestone already recorded': 'Étape déjà attestée',
+  'Incomplete workspace plan': 'Chantier d’espace incomplet',
+  'Invalid workspace plan': 'Chantier d’espace invalide',
+  'Question number or Enter to exit · ': 'Numéro de la question ou Entrée pour quitter · ',
+  'Answer to resume within the current budget, or Enter to exit · ':
+    'Réponse pour reprendre dans le budget prévu ou Entrée pour quitter · ',
+  'Answer for the holder, or Enter to exit · ': 'Réponse pour le titulaire ou Entrée pour quitter · ',
+  'Choose one of the displayed answers.': 'Choisis une des réponses proposées.',
+  'Reply saved. Work resumed on this device.': 'Réponse enregistrée. Reprise lancée sur ce poste.',
+  'Reply saved. Check the original device for resumption.':
+    'Réponse enregistrée. Vérifie la reprise sur le poste d’origine.',
+  'Reply received': 'Réponse reçue',
+  'Project request': 'Demande de projet',
+  'Inspect the joint check log on this device.':
+    'Consulte le journal de la vérification d’ensemble sur ce poste.',
+  'The joint regression must use RELAIS_PROJECTS.':
+    'Le test de non-régression d’ensemble doit utiliser RELAIS_PROJECTS.',
+  'Missing local dependency commit': 'Commit de dépendance absent du poste',
+  'Unsupported dependency path': 'Chemin de dépendance non pris en charge',
+  'Dependency snapshot missing or too large': 'Copie de la dépendance absente ou trop volumineuse',
+  'Dependency blob too large': 'Fichier de dépendance trop volumineux',
+  'Cannot read dependency snapshot': 'Lecture de la dépendance impossible',
+  'Invalid dependency snapshot': 'Copie de la dépendance invalide',
+  'A required interface is unavailable': 'Une fiche d’interface requise est indisponible',
+  'Deliver all workspace steps first': 'Livre d’abord toutes les étapes du chantier d’espace',
+  'A receiving manager must triage the request':
+    'Un responsable du projet destinataire doit trier la demande',
+  'Triage the request before starting': 'Accepte ou refuse la demande avant de démarrer',
+  'Submit a new request': 'Dépose une nouvelle demande',
+  'The final check requires access to every project in the plan':
+    'Le test final nécessite l’accès à tous les projets du chantier',
+  'A common workspace is required': 'Un espace commun est nécessaire',
+  'No request channel to this project': 'Ce projet n’accepte pas les demandes de ton projet',
+  'A joint regression check is required': 'Un test de non-régression d’ensemble est requis',
+  'Joint check revisions do not match the delivered commits':
+    'Les versions vérifiées ne correspondent pas aux commits livrés',
+  'Choose a draft or a ticket stopped on a question':
+    'Choisis un brouillon ou un ticket arrêté sur une question',
+  'A workspace plan needs 2 to 12 projects': 'Un chantier d’espace regroupe 2 à 12 projets',
+  'Choose one ticket per project': 'Choisis un ticket par projet',
   defaultProfile: 'profilParDéfaut',
   pinned: 'épinglé',
   pinnedAt: 'épingléDans',

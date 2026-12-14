@@ -48,7 +48,13 @@ export function reference(k, page) {
         ['claude-relais dashboard --open', l('Afficher le tableau privé', 'Open the private dashboard')],
         ['claude-relais dashboard --global --open', l('Voir tout le profil', 'Show the full profile')],
         ['claude-relais status --all', l('Inclure les tickets terminés', 'Include closed tickets')],
-        ['claude-relais inbox', l('Voir les décisions en attente', 'Show pending decisions')],
+        [
+          'claude-relais inbox',
+          l(
+            'Voir la file et répondre à une question sans modèle',
+            'View the queue and answer a question without a model',
+          ),
+        ],
         ['claude-relais show ID', l('Lire un ticket', 'Read a ticket')],
         ['claude-relais go ID --dry-run', l('Simuler un lancement', 'Preview a ticket run')],
         [

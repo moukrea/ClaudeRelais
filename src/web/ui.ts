@@ -38,22 +38,32 @@ export function projectTag(p?: Project) {
   return `${projectIcon(p)}<span class="ellipsis">${safe(p?.name ?? tr('Projet', 'Project'))}</span>`;
 }
 export function badge(t: Ticket) {
-  const state = t.stale
-    ? 'paused'
-    : t.state === 'open' && t.blocked
-      ? 'blocked'
-      : t.ready
-        ? 'ready'
-        : t.state;
-  const label = t.stale
-    ? tr('Sans signal', 'No signal')
-    : state === 'blocked'
-      ? tr('Bloqué', 'Blocked')
-      : state === 'ready'
-        ? tr('Prêt', 'Ready')
-        : state === 'delivered' && intermediate(t)
-          ? tr('Assemblé', 'Assembled')
-          : stateName(t.state);
+  const state =
+    t.point?.kind === 'request'
+      ? 'waiting'
+      : t.stale
+        ? 'paused'
+        : t.state === 'open' && t.blocked
+          ? 'blocked'
+          : t.ready
+            ? 'ready'
+            : t.state;
+  const label =
+    t.point?.kind === 'request'
+      ? tr('Demande', 'Request')
+      : t.state === 'paused' && !t.point && t.lastAnswer
+        ? tr('Répondu', 'Answered')
+        : t.needsAccess
+          ? tr('Accès requis', 'Needs access')
+          : t.stale
+            ? tr('Sans signal', 'No signal')
+            : state === 'blocked'
+              ? tr('Bloqué', 'Blocked')
+              : state === 'ready'
+                ? tr('Prêt', 'Ready')
+                : state === 'delivered' && intermediate(t)
+                  ? tr('Assemblé', 'Assembled')
+                  : stateName(t.state);
   return `<span class="status ${safe(state)}">${state === 'delivered' ? i('check', 13) : '<b></b>'}${safe(label)}</span>`;
 }
 export function owner(t: Ticket) {

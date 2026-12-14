@@ -16,6 +16,8 @@ let me: Dashboard | undefined,
   timeout = 0,
   debounce = 0,
   filtersOpen = false;
+let refreshTimer = 0,
+  failures = 0;
 
 function syncControls() {
   document.dispatchEvent(new Event('relais:paint'));
@@ -88,6 +90,7 @@ function closeDetail() {
   dialog.replaceChildren();
 }
 function login(warning = '') {
+  clearTimeout(refreshTimer);
   authNo++;
   requestNo++;
   clearTimeout(expiry);
@@ -134,7 +137,10 @@ function go(changes: Record<string, string>, replace = false) {
 }
 function reset(changes: Record<string, string> = {}) {
   filtersOpen = false;
+  if (val('ticket')) go({ ticket: '' }, true);
   go({
+    topic: '',
+    workspacePlan: '',
     project: '',
     inbox: '',
     metrics: '',
@@ -175,7 +181,7 @@ function paint(m: Dashboard, content: string) {
     state.parentElement!.scrollLeft = Math.max(0, state.offsetLeft - 16);
 }
 
-async function render() {
+async function render(quiet = false) {
   if (!me) return;
   clearTimeout(debounce);
   const m = me,
@@ -204,7 +210,7 @@ async function render() {
   if (!metrics) params.set('limit', '20');
   const selected = ['risk', 'route', 'order'].some(val);
   paint(m, metrics ? usage() : filters(filtersOpen || selected));
-  if (ticket) void openTicket(ticket);
+  if (ticket && !quiet) void openTicket(ticket);
   const section = metrics ? $('#metrics') : $('#rows');
   try {
     if (metrics) {
@@ -232,19 +238,99 @@ async function render() {
   }
 }
 
-async function load() {
-  const version = ++authNo;
+function schedule() {
+  clearTimeout(refreshTimer);
+  if (!me || document.visibilityState === 'hidden') return;
+  refreshTimer = window.setTimeout(
+    () => void observe(),
+    Math.min(60000, 10000 * 2 ** Math.min(3, failures)),
+  );
+}
+async function observe() {
+  const m = me;
+  if (!m || document.visibilityState === 'hidden') return;
   try {
-    const identity = await api<Dashboard>('me?overview=1');
+    const { cursor } = await api<{ cursor: string }>(
+      'attention?watch=1&cursor=' + encodeURIComponent(m.cursor ?? ''),
+    );
+    if (m !== me) return;
+    if (cursor !== m.cursor || failures) await load(true);
+    failures = 0;
+  } catch {
+    if (me && failures++ === 0)
+      notify(
+        tr(
+          'Actualisation suspendue. Nouvel essai automatique.',
+          'Updates paused. Retrying automatically.',
+        ),
+      );
+  } finally {
+    schedule();
+  }
+}
+async function load(quiet = false) {
+  const version = ++authNo;
+  clearTimeout(refreshTimer);
+  try {
+    const identity = await api<Dashboard>('me?overview=1&live=1');
     if (version !== authNo) return;
+    const previous = me;
+    const visibleBefore = previous?.projects.map((p) => [p.id, p.role, p.spaces]);
+    const rightsChanged =
+      JSON.stringify(visibleBefore) !==
+      JSON.stringify(identity.projects.map((p) => [p.id, p.role, p.spaces]));
+    // Defer cosmetic redraws while a user types or chooses a menu item.
+    // A revocation always takes effect, even inside a ticket dialog.
+    if (
+      quiet &&
+      !rightsChanged &&
+      (preferences.open ||
+        document.querySelector('[aria-haspopup="listbox"][aria-expanded="true"]') ||
+        (document.activeElement?.id === 'search' && $<HTMLInputElement>('#search').value !== val('q')))
+    )
+      return;
     me = identity;
     clearTimeout(expiry);
     expiry = window.setTimeout(() => login(msg.expired()), Math.max(0, me.actor.expires - Date.now()));
     if (preferences.open) preferences.innerHTML = settings(me);
-    if (dialog.open) closeDetail();
-    await render();
+    const keep = quiet && !rightsChanged;
+    if (dialog.open && !keep) closeDetail();
+    const selected = (document.activeElement as HTMLElement)?.dataset.ticket;
+    const scroll = window.scrollY;
+    const id = val('ticket'),
+      index = detailNo;
+    const current =
+      keep && id && dialog.open ? api<Detail>('tickets/' + id).catch(() => undefined) : undefined;
+    await render(keep);
+    if (keep && me === identity) {
+      if (current) {
+        const data = await current;
+        if (index === detailNo && dialog.open && val('ticket') === id && me === identity) {
+          const top = dialog.scrollTop;
+          const html = data ? ticketHeader(id) + detail(data, identity) : '';
+          if (!html) go({ ticket: '' }, true);
+          else if (html !== dialog.innerHTML) {
+            const opened = Array.from(dialog.querySelectorAll('details')).map((d) => d.open);
+            const focused = (document.activeElement as HTMLElement)?.dataset.action;
+            dialog.innerHTML = html;
+            dialog.querySelectorAll('details').forEach((el, k) => (el.open = !!opened[k]));
+            dialog.scrollTop = top;
+            dialog
+              .querySelector<HTMLElement>('[data-action="' + (focused || 'close') + '"]')
+              ?.focus({ preventScroll: true });
+          }
+        }
+      } else if (selected)
+        document
+          .querySelector<HTMLButtonElement>('[data-ticket="' + CSS.escape(selected) + '"]')
+          ?.focus({ preventScroll: true });
+      window.scrollTo(0, scroll);
+    }
   } catch (e) {
+    if (quiet && me) throw e;
     if (version === authNo) login(e instanceof ApiError && e.status === 401 ? '' : msg.offline());
+  } finally {
+    if (version === authNo) schedule();
   }
 }
 async function copy(value: string, success: string, manual: string) {
@@ -263,6 +349,8 @@ document.addEventListener('click', async (e) => {
   if (d.cost) reset({ project: d.cost, route: d.route ?? '', days: val('days') });
   if (d.project) reset({ project: d.project });
   if (d.inbox) reset({ project: d.inbox, inbox: '1' });
+  if (d.topic) reset({ topic: d.topic, inbox: val('inbox') });
+  if (d.workspacePlan) reset({ workspacePlan: d.workspacePlan });
   if (d.ticket) go({ ticket: d.ticket });
   if (d.state !== undefined) go({ state: d.state });
   const offset = Number(val('offset')) || 0;
@@ -310,6 +398,9 @@ document.addEventListener('click', async (e) => {
       break;
     case 'period':
       go({ days: '' });
+      break;
+    case 'unlink':
+      go({ topic: '', workspacePlan: '' });
       break;
     case 'next':
     case 'prev':
@@ -412,7 +503,8 @@ window.addEventListener('popstate', () => {
   if (me) void render();
 });
 document.addEventListener('visibilitychange', () => {
-  if (me && document.visibilityState === 'visible') void load();
+  if (me && document.visibilityState === 'visible') void observe();
+  else clearTimeout(refreshTimer);
 });
 window.addEventListener('pageshow', (e) => {
   if (e.persisted && me) void load();

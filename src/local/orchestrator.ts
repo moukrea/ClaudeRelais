@@ -1,5 +1,12 @@
 import { ensure, list, number, obj, pick, str } from '../core/foundation.js';
-import { stateLabels, type List, type Project, type Ticket, type CostRow } from '../core/types.js';
+import {
+  stateLabels,
+  stages,
+  type List,
+  type Project,
+  type Ticket,
+  type CostRow,
+} from '../core/types.js';
 import type { Client } from './client.js';
 import { recipe, bindings, topicRoot, pinPlan, applyPin, profileName } from './config.js';
 import { actions, conversation } from './chat.js';
@@ -11,11 +18,15 @@ import { type Scope } from './scope.js';
 import { conversationViews } from './views.js';
 import { memberTool } from './members.js';
 import { canLink, linkTool } from './link.js';
+import { coordination } from './coordinate.js';
+import { followTopic } from './alerts.js';
 
 const summary = (t: Ticket) =>
   [
     t.id,
     t.project,
+    t.topic !== 'General' && t.topic,
+    t.workspacePlan && t.workspacePlan.id + ' ' + t.workspacePlan.position + '/' + t.workspacePlan.size,
     stateLabels[t.state],
     t.title,
     t.point?.kind,
@@ -40,6 +51,17 @@ const fields = {
   },
   route: { type: 'string', enum: ['express', 'delegated'] },
   depends: strings,
+  conditions: {
+    type: 'array',
+    items: {
+      type: 'object',
+      properties: { id: textField, stage: { type: 'string', enum: stages } },
+      required: ['id', 'stage'],
+      additionalProperties: false,
+    },
+  },
+  uses: strings,
+  topic: textField,
   risk: { type: 'string', enum: ['low', 'high'] },
   priority: { type: 'integer', minimum: 1, maximum: 3 },
   assignee: textField,
@@ -54,6 +76,8 @@ const sections = [
   'unpin',
   'confirm-profile',
   'topics',
+  'follow',
+  'unfollow',
   'dashboard',
   'guide',
   'usage',
@@ -75,6 +99,8 @@ export function orchestrator(
   views = conversationViews(c),
 ): Tool[] {
   const chat = conversation(c, projects, topic, folder, session, launch);
+  const defaultSubject = (title: unknown) =>
+    topic === 'General' ? str(title, 180).slice(0, 100) : topic;
   function has(id: string, write = false) {
     const p = projects.find((x) => x.id === id);
     ensure(p, 403, "Project outside this lead's scope");
@@ -102,6 +128,8 @@ export function orchestrator(
       const batch = selected.slice(i, i + 60);
       const page = await c.list({
         q: b.q,
+        topic: b.topic,
+        workspacePlan: b.workspacePlan,
         project: batch.length === 1 ? batch[0] : batch,
         inbox: b.inbox ? 1 : 0,
         ready: b.ready ? 1 : 0,
@@ -195,6 +223,11 @@ export function orchestrator(
     const offset = number(b.offset ?? 0, 0, 1e7);
     ensure(Number.isInteger(days) && Number.isInteger(offset));
     if (section === 'guide') return views.guide();
+    if (section === 'follow' || section === 'unfollow') {
+      const current = chat.latest();
+      chat.check(current);
+      return { topic, following: followTopic(folder, str(b.topic, 100), section === 'follow', session) };
+    }
     if (section === 'topics') {
       if (!b.topic) return (topics() as { topic: string }[]).slice(offset, offset + 18);
       const result = topics(str(b.topic, 100));
@@ -275,6 +308,7 @@ export function orchestrator(
             partial: row.partial,
             tokens: tokens(row.usage),
             usd: row.usage.usd,
+            ...(row.coordination ? { delivered: row.delivered, coordination: row.coordination } : {}),
           })),
         };
       }
@@ -293,6 +327,8 @@ export function orchestrator(
       {
         project: textField,
         q: textField,
+        topic: textField,
+        workspacePlan: textField,
         inbox: flag,
         ready: flag,
         mine: flag,
@@ -316,7 +352,7 @@ export function orchestrator(
           const turn = chat.latest();
           if (
             t.point &&
-            (['question', 'delivery', 'plan'].includes(t.point.kind) ||
+            (['question', 'delivery', 'plan', 'request'].includes(t.point.kind) ||
               (t.state === 'review' && t.point.kind === 'return'))
           )
             return chat.present(t, turn, b.openReview === true);
@@ -338,6 +374,15 @@ export function orchestrator(
           bundle: t.bundle,
           step: t.step,
           depends: t.depends,
+          conditions: t.conditions,
+          milestones: t.milestones,
+          uses: t.uses,
+          topic: t.topic,
+          workspacePlan: t.workspacePlan,
+          design: t.design,
+          outside: t.outside,
+          needsAccess: t.needsAccess,
+          peers: t.evidence?.peers,
           blocked: t.blocked,
           plan: t.plan,
           findings: t.findings,
@@ -386,6 +431,8 @@ export function orchestrator(
       linkTool(c, scope, chat, topic, folder, scope.kind === 'unbound' ? scope.root : process.cwd()),
     );
   if (!projects.some((p) => p.role !== 'reader') && !setup) return tools;
+  if (delegate && scope && (scope.space || setup || projects.some((p) => p.spaces.length)))
+    tools.push(coordination(c, scope, projects, chat, folder, topic));
   if (delegate && (setup || c.profile.url || projects.some((p) => p.role === 'manager')))
     tools.push(memberTool(c, projects, chat, views));
 
@@ -427,10 +474,11 @@ export function orchestrator(
           ...(last.snapshot && b.before && !b.route ? { route: 'express' } : {}),
           project,
           origin: 'prompt-' + last.hash,
-          topic,
+          topic: b.topic ?? defaultSubject(b.title),
           proof: last.keepTests && b.proof === 'tests' ? 'command' : b.proof,
           keepTests: last.keepTests,
         });
+        if (t.topic !== topic) followTopic(folder, t.topic, true, session);
         chat.remember(t, last, b.start === true ? inlineEdit(t, last, b.before, b.after) : undefined);
         if (b.start === true) return chat.dispatch({ id: t.id, background: b.background }, ask);
         return summary(t) + ' · Saved. Wait for the user to request a start in chat.';
@@ -462,6 +510,7 @@ export function orchestrator(
       {
         project: textField,
         design: textField,
+        topic: textField,
         depends: strings,
         tasks: {
           type: 'array',
@@ -510,9 +559,10 @@ export function orchestrator(
           design: b.design,
           depends: b.depends,
           tasks,
-          topic,
+          topic: b.topic ?? defaultSubject(tasks[0]?.title),
         });
         const first = page.tickets[0]!;
+        if (first.topic !== topic) followTopic(folder, first.topic, true, session);
         chat.remember(first, turn);
         if (b.start === true) return chat.dispatch({ id: first.id, background: b.background });
         return { id: first.bundle, steps: page.tickets.map(summary) };
@@ -530,7 +580,7 @@ export function orchestrator(
       ),
       tool(
         'respond',
-        'Act on the one decision just presented. Only an explicit user approval needs id alone. Otherwise include the exact reply in text.',
+        'Answer one presented decision, or “reply 2 to the question about Exports” with one exact subject match. Pass verbatim text except for explicit approval.',
         { id: textField, text: textField },
         ['id'],
         chat.respond,

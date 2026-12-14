@@ -122,8 +122,8 @@ function head(m: Dashboard, projects: ProjectSummary[]) {
         project ? roleName(project.role) : qty(projects.length, 'projet', 'project'),
       ].join(' · '),
     inbox: tr(
-      'Questions et validations en attente d’une réponse.',
-      'Questions and approvals waiting for a response.',
+      'Questions, demandes et validations par sujet. Actualisation automatique.',
+      'Questions, requests and approvals by topic. Updates automatically.',
     ),
     metrics: m.deviceUsage
       ? tr(

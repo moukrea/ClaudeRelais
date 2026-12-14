@@ -138,7 +138,7 @@ The closest root wins. A project conversation follows you into subdirectories. A
 
 `status`, `inbox`, `stats`, `triage` and `dashboard --open` filter by project or workspace. Add `--global` for the entire profile or `--project catalog` for a specific project. You can change filters in the dashboard. For a run without a ticket number from a workspace, specify the project.
 
-To bring a separate terminal's progress into an open conversation on the same device, start `claude-relais --name search` and create the ticket with `--topic search`. Updates appear on the next message, grouped by ticket and limited to ten lines. For other devices use `status`, `inbox`, the conversation tools or the dashboard.
+A project session follows its own tickets. A workspace session can follow all accessible projects linked here. Ask “Follow the Exports topic too” to get those updates in this chat. For optional terminal control, use `--name Exports` for a conversation and `--topic Exports` for a ticket. On-screen alerts and model summaries are independent.
 
 | Option for `init`        | Effect                                                                                                              |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
@@ -229,9 +229,52 @@ claude-relais bundle ID
 
 A bundle creates two to twelve tickets together. Its ID is the last ticket's number. Steps advance in order on one device and a local bundle branch. An assembled step is available to the next step. Only the final ticket can be an external dependency. It carries the complete diff, assumptions, regression check and delivery. Resume with `bundle ID --start` after a decision. Use dependent tickets across repositories.
 
+### One topic across projects
+
+Open `claude-relais` at the workspace root. [Try the API and shop walkthrough](https://moukrea.github.io/ClaudeRelais/en/#cross-project).
+
+| What you need                      | What to say                                                                      |
+| ---------------------------------- | -------------------------------------------------------------------------------- |
+| Wait for delivery                  | “Make the client depend on the API ticket.”                                      |
+| Require a version                  | “Wait for the API deployment before the client.”                                 |
+| Ask for a change                   | “For this ticket, ask the API to return prices in cents. Resume after delivery.” |
+| Avoid rereading another repository | “Give the worker the API interface card.”                                        |
+| Test both together                 | “Plan and start the API change, then the shop. Test them together.”              |
+
+**Order.** Local delivery or a confirmed merge normally satisfies a dependency. Specify merge, release or deployment when you need that stage. An open pull request does not qualify. Relais can verify a merge on sync with the Git host. For an external step, a manager can say “Attest deployment of the API ticket with reference prod-142.” Check the commit and reference before confirming. This records a human attestation. It never publishes or deploys anything.
+
+**Interface.** A manager in the workspace can ask “Publish this API card for the shop and allow requests. GET /items returns price in cents. Zero is valid. null means unknown.” Check the recipient before confirming. The consumer may read the card of up to 1,200 characters. Only tickets requesting it receive it at startup. Say “Withdraw the API card shared with the shop” to revoke it. If either project leaves the workspace, sharing ends. Republish explicitly to restore it.
+
+**Request.** An authorised consumer can request work from a draft or a blocking question. Relais previews the public brief, source project and requester identity. A receiving manager accepts the draft or declines it. Acceptance does not spend quota. Declining flags the blocker. Without read access to the receiving project, you can only track the status of the link.
+
+**Workspace plan.** Two to twelve projects, each with a ticket, budget, checks and delivery. The topic and design note are shared. Review them before confirming the run. The next ticket starts after delivery if the checks, settings, starting revision and destination still match. After an interruption, ask “How is the workspace plan going?” on the original device.
+
+The final project needs all commits and a regression command that uses `RELAIS_PROJECTS`. For example, if `test/contract.cjs` checks the shop against the API directory passed as an argument, use this setup.
+
+```sh
+claude-relais init --regression 'npm test && if [ -n "${RELAIS_PROJECTS:-}" ]; then node test/contract.cjs "$RELAIS_PROJECTS/api"; fi'
+```
+
+The check receives temporary snapshots without Git metadata, symlinks, submodules or recognised sensitive files. Bubblewrap mounts the snapshots read-only. The trusted command must check actual compatibility. A failure blocks the final delivery and leaves prior deliveries intact. Each agent works inside its own repository.
+
 ## 5. Answer, review and deliver
 
-**An agent needs your input?** When [chat is waiting](https://moukrea.github.io/ClaudeRelais/en/#question-chat), Relais presents the choices. [Background work](https://moukrea.github.io/ClaudeRelais/en/#question-background) sends a summary with your next message on the same topic. The ticket stays in [Inbox](https://moukrea.github.io/ClaudeRelais/en/#question-inbox). If you reply from [another authorized device](https://moukrea.github.io/ClaudeRelais/en/#question-device), the answer is shared. Resume on the device that holds the ticket.
+**An agent needs your input?** When [chat is waiting](https://moukrea.github.io/ClaudeRelais/en/#question-chat), Relais presents the choices. In the background, the agent saves its work and stops. The project is free. The alert arrives before your next message.
+
+| Where                                                                                 | What you see                                                                                                                                      |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Desktop or terminal](https://moukrea.github.io/ClaudeRelais/en/#question-background) | An alert for each decision or delivery. On Linux, Relais tries `notify-send`, then a terminal signal if unavailable. Titles may appear on screen. |
+| Status line                                                                           | A count of items waiting on you, alongside your existing status line.                                                                             |
+| Chat                                                                                  | Up to ten lines of changes with your next message on that topic. An alert makes no Claude calls.                                                  |
+| [Inbox](https://moukrea.github.io/ClaudeRelais/en/#question-inbox)                    | Tickets grouped by topic. The read-only dashboard checks for changes every ten seconds while visible.                                             |
+
+Say “Show the question about exports” and reply **2** after reading it. If you already know the choice and the topic is unique, “Reply 2 to the question about Exports” works from another chat with access to that project. Technical questions go to the holder and product decisions to a manager. A third question calls for clarification of the ticket.
+
+**[On another device](https://moukrea.github.io/ClaudeRelais/en/#question-device)**, sign into the same shared store with the same account. Keep a project or workspace Relais conversation open on the original device, or reopen it there. It normally checks the shared store every ten seconds. An explicit answer can resume a chat or background job once, within its remaining budget, when the project is free and the claim, files and recipe still match. If someone else answers, the reply is saved and the holder chooses when to resume. Delivery checks still apply.
+
+**Without a model**, `claude-relais inbox` lets you select a question and reply by number in an interactive terminal. Press Enter to leave the question pending. Resuming the implementation may consume quota. `--json` never prompts.
+
+**Privacy.** `RELAIS_NOTIFY=terminal` limits alerts to terminal signals, `RELAIS_NOTIFY=off` mutes them and `RELAIS_STATUS_LINE=off` keeps your status line untouched. Display depends on terminal support, system preferences and Do Not Disturb. No service watches the store after all processes exit. When you reopen it on that device, Relais checks pending decisions and deliveries missed in the last seven days.
 
 **Compact approval.** For a low-risk single-line edit from chat, Claude Code can show both lines, the file, checks, destination and a switch for the exact commit. Press **Space**, move down to **Accept** and confirm. The default **No**, a declined form or a cancelled form leaves the ticket pending. No remote publication, sensitive plan or large change uses this shortcut. Relais checks the revision, commit, configuration and base again before integrating. To keep all decisions in chat, set `RELAIS_REVIEW=chat`. Claude Code elicitation hooks can answer forms. Use only a trusted configuration. See [MCP elicitation](https://code.claude.com/docs/en/mcp#respond-to-mcp-elicitation-requests).
 
@@ -325,6 +368,10 @@ claude-relais finish ID "Fix verified"
 Use `red` only with `tests`. For a sensitive plan run `approve ID` then `go ID --manual`. If a review is required, `review ID` explicitly starts Claude. The manual steps above require no inference. Recipe commands still execute code. Run `claude-relais lab` for a disposable example.
 
 ## 6. Measure, tune and back up
+
+Ask “How many tickets needed a reply this week? How many tokens did resumes use, including cache reads?” The dashboard under **Usage → Questions and resumes** counts blocking questions, third-question stops and tickets delivered after a question. Cross-project requests and workspace plan steps have separate counts.
+
+A measured resume is the first implementation or planning run after a reply to a blocking question. It can include several requests and work on the code. These tokens and the API equivalent are already included in the ticket total. Earlier runs have no retrospective resume measurement. Date filters use the ticket creation time.
 
 ```sh
 claude-relais usage --days 30

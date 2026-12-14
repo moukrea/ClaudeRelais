@@ -17,6 +17,7 @@ import {
   type Profile,
 } from './config.js';
 import { LocalStore, installDir } from './store.js';
+import { onChange } from './alerts.js';
 export type Params = Record<string, unknown>;
 const mime: Record<string, string> = {
   html: 'text/html; charset=utf-8',
@@ -87,9 +88,20 @@ export class Client {
     return (await this.request<Detail>('/api/tickets', params)).ticket;
   }
   async change(t: Pick<Ticket, 'id' | 'rev'>, action: string, b: Params = {}) {
-    return (
+    const changed = (
       await this.request<Detail>('/api/tickets/' + ticketId(t.id) + '/' + action, { ...b, rev: t.rev })
     ).ticket;
+    onChange(this, changed, action);
+    if (
+      process.env.RELAIS_MANAGED === '1' &&
+      changed.workspacePlan &&
+      changed.state === 'delivered' &&
+      (action === 'land' || action === 'merged')
+    ) {
+      const { advancePlan } = await import('./continuation.js');
+      await advancePlan(this, changed, (await import('./lead.js')).detached);
+    }
+    return changed;
   }
   close() {
     this.db?.close();

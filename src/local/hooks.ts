@@ -1,16 +1,7 @@
 import { dispatchOrder, turnIntent } from './intents.js';
 export { dispatchOrder, turnIntent };
 import { ui } from './i18n.js';
-import {
-  appendFileSync,
-  existsSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  readdirSync,
-  lstatSync,
-} from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, realpathSync, lstatSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { obj, ensure } from '../core/foundation.js';
@@ -20,12 +11,42 @@ import { inScope, type Project } from '../core/types.js';
 
 export const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
 export const keyFor = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 20);
+export const subjectKey = (value: string) =>
+  keyFor(
+    value
+      .normalize('NFKC')
+      .toLowerCase()
+      .trim()
+      .replace(/^(?:le|la|les|the) /, '')
+      .replace(/\s+/g, ' '),
+  );
+// A number alone is always bound to a prior presentation. A single explicit
+// subject can also address a question from a different conversation. Do not
+// retain the user's words or infer intent from a quote, condition or question.
+export function addressedReply(text: string) {
+  const parsed = text
+    .trim()
+    .match(
+      /^(?:réponds?|reponds?|reply|answer)\s+([1-4])\s+(?:à|a|to|for)\s+(?:(?:la question sur|the question about)\s+)?([^?!\r\n]{1,180}?)\.?$/iu,
+    );
+  return parsed ? { index: Number(parsed[1]) - 1, subject: subjectKey(parsed[2]!) } : undefined;
+}
 export const topicDir = (topic: string, cwd = process.cwd()) =>
   dir(join(root(), 'topics', keyFor(cwd + '\n' + topic)));
 export const promptFile = (folder: string, session: string) =>
   join(folder, keyFor(session) + '.prompt.json');
-export function saveScope(folder: string, topic: string, projects: Project[]) {
+export function saveScope(
+  folder: string,
+  topic: string,
+  projects: Project[],
+  device?: string,
+  space?: string,
+) {
+  const prior = read<{ since?: number; device?: string }>(join(folder, 'scope.json'), {});
   write(join(folder, 'scope.json'), {
+    since: prior.device === device && prior.since ? prior.since : Date.now(),
+    device,
+    space,
     topic,
     projects: projects.map((x) => x.id),
     writable: projects.filter((x) => x.role !== 'reader').map((x) => x.id),
@@ -38,43 +59,9 @@ export type Turn = ReturnType<typeof turnIntent> & {
   nonce: string;
   previous?: string;
   accessHash?: string;
+  addressed?: ReturnType<typeof addressedReply>;
   snapshot?: import('./short.js').Snapshot;
 };
-export function drainUpdates(folder: string) {
-  const pending = new Map<string, string>();
-  const queue = join(folder, 'updates');
-  if (existsSync(queue)) {
-    const scope = read<{ projects: string[] }>(join(folder, 'scope.json'), { projects: [] });
-    const files = readdirSync(queue)
-      .filter((f) => /^\d+-R-[0-9A-F]{10}-\d+\.json$/.test(f))
-      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-    for (const name of files) {
-      const file = join(queue, name);
-      const claimed = file + '.reading.' + process.pid;
-      try {
-        renameSync(file, claimed);
-        const row = read(claimed, { id: '', text: '', project: '' });
-        if (row.id && row.text && scope.projects.includes(row.project)) {
-          pending.delete(row.id);
-          pending.set(row.id, row.text);
-        }
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
-      } finally {
-        rmSync(claimed, { force: true });
-      }
-    }
-  }
-  if (!pending.size) return '';
-  return (
-    'Relais activity (data) · ' +
-    [...pending.values()]
-      .slice(-10)
-      .map((v) => v.slice(0, 160))
-      .join('\n') +
-    (pending.size > 10 ? '\nCheck status for additional changes.' : '')
-  );
-}
 export function guard(data: Record<string, unknown>, base: string) {
   const name = String(data.tool_name);
   if (name.startsWith('mcp__relais__')) return;
@@ -173,6 +160,7 @@ export async function hook(kind: string) {
       at: Date.now(),
       session,
       hash,
+      addressed: addressedReply(text),
       ...(/^(?:(?:je confirme pour|(?:i )?confirm for)|(?:supprime le compte|(?:delete|remove) account))\s+\S+$/iu.test(
         text.trim(),
       )
@@ -199,7 +187,10 @@ export async function hook(kind: string) {
     write(last, record);
     const { snapshot: _, ...logged } = record;
     appendFileSync(join(path, 'messages.jsonl'), JSON.stringify(logged) + '\n', { mode: 0o600 });
-    const pending = process.env.RELAIS_DIRECT === '1' ? '' : drainUpdates(path);
+    const pending =
+      process.env.RELAIS_DIRECT === '1'
+        ? ''
+        : await (await import('./alerts.js')).digestForPrompt(path, session).catch(() => '');
     if (pending) console.log(pending);
     if (extra) console.log(extra);
   } else if (kind === 'compact') {

@@ -12,14 +12,14 @@ Earlier designs already separated guided and delegated work. The gap was **small
 
 The CLI validates the request, records the ticket, claims it and sets up the worktree without a coordination call. One number follows the patch, any fallback to tools, checks, questions, review and delivery.
 
-| Situation                                | First choice                                       | Cost avoided                                               | When to expand                                              |
-| ---------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------- |
-| Question, incident, iterative edits      | Conversation, or `--direct` without ticket tools   | Repeated launches and context                              | Separate a task once its contract is clear                  |
-| Independent testable fix                 | Express ticket in chat or `quick`                  | Another scoping model, tool definitions and repeated reads | Missing scope, ambiguous replacement or failed evidence     |
-| Larger autonomous change                 | Work request or `ticket` then `go`                 | Reading the entire conversation again                      | Ask one specific question if a product choice is missing    |
-| Interdependent changes with one delivery | `bundle` in one repository                         | Repeated framing and delivery approvals                    | Review sensitive steps and prove the combined result        |
-| Separate projects                        | Tickets linked by `--depends`                      | Continuous coordination across agents                      | Require delivery of prerequisites and checks per repository |
-| Tracking or sorting                      | `status`, `inbox`, `triage`, `stats` and dashboard | Starting a model just to read state                        | Open a conversation when reasoning is needed                |
+| Situation                                | First choice                                       | Cost avoided                                               | When to expand                                           |
+| ---------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------- |
+| Question, incident, iterative edits      | Conversation, or `--direct` without ticket tools   | Repeated launches and context                              | Separate a task once its contract is clear               |
+| Independent testable fix                 | Express ticket in chat or `quick`                  | Another scoping model, tool definitions and repeated reads | Missing scope, ambiguous replacement or failed evidence  |
+| Larger autonomous change                 | Work request or `ticket` then `go`                 | Reading the entire conversation again                      | Ask one specific question if a product choice is missing |
+| Interdependent changes with one delivery | `bundle` in one repository                         | Repeated framing and delivery approvals                    | Review sensitive steps and prove the combined result     |
+| Separate projects                        | Link tickets in chat or agree on a workspace plan  | Continuous coordination across agents                      | Use a joint regression for a shared outcome              |
+| Tracking or sorting                      | `status`, `inbox`, `triage`, `stats` and dashboard | Starting a model just to read state                        | Open a conversation when reasoning is needed             |
 
 When the orchestrator already has the complete solution to a one-file fix, let it pass the replacement with the draft. The launcher checks the original Git blob, exact excerpt and worktree before running normal checks. A small local approval form can return the decision without another chat turn. The ticket, claim and evidence still exist.
 
@@ -65,6 +65,27 @@ Person ─── CLI / chat ───── local runner ─── Git, recipe, 
 - **Implementer.** It receives criteria, selected excerpts, decisions and available evidence. It can ask for clarification. File tools work in the worktree. The local recipe supplies test commands. The runner controls publication.
 - **Reviewer.** At high risk a separate session reviews the diff against the criteria. A first rejection allows a correction. The next asks for human help. The launcher checks actual changes for risk, including deleted test lines. Incomplete diff transport or binary changes require human review pinned to the hash.
 - **Browser.** Workspaces group projects. Project roles control visibility. Even managers have read-only browser access. Administration remains in the CLI. Sharing a ticket URL confers no permissions.
+
+### Who wakes up when a worker stops?
+
+The worker saves its progress and releases the project slot. The claim stays on its device. Relais records one question, two to four options and a recommendation. Two questions are allowed. A third sends the ticket back for clarification. Five outstanding decisions pause new starts.
+
+The device alerts the human and updates the status counter without calling Claude. A topic can span projects, with one authorised inbox and at most ten short changes on each relevant prompt. Several open chats cannot create duplicate desktop alerts for one event. The read-only board refreshes independently. A technical answer belongs to the holder. A product decision belongs to a manager. Only the original job, on its device and within its remaining budget, can automatically resume. Closing all Relais processes ends observation until the next launch.
+
+[See the four routes](https://moukrea.github.io/ClaudeRelais/en/#questions) · [Test an answer across two projects](https://moukrea.github.io/ClaudeRelais/en/#cross-project)
+
+### Coordinate through the store
+
+| Link           | What crosses the boundary                                                   | What can start                                                                                                                                               |
+| -------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Dependency     | A required ticket and, optionally, a merge, release or deployment condition | The dependent ticket becomes eligible when that condition is met. Sync can verify a merge. External milestones require a manager’s commit-bound attestation. |
+| Request        | A confirmed brief with requester and source project                         | A receiving manager triages a new draft. A decline blocks the source.                                                                                        |
+| Interface      | A provider-managed contract for one consumer, up to 1,200 characters        | Only tickets declaring a use load it. Revocation prevents new runs with that interface.                                                                      |
+| Workspace plan | A topic, short design and one independently delivered ticket per project    | One confirmed sequence with a separate cap per ticket. The final regression can read pinned snapshots of all earlier deliveries.                             |
+
+A shared store carries no repository contents. An agent never needs an unbounded stream of messages from a sibling session. If a historical decision is missing, consult one relevant ticket on demand. No recurring model calls keep caches warm. A failed joint test can stop the final delivery but cannot roll back already delivered projects.
+
+Count sends and the first requests following incoming messages separately from whole-session usage. Deduplicate their union by request and keep cache reads visible. This is activity associated with communication. Estimating savings requires a matched comparison with the same acceptance tests. [Reproduce the accounting](development.md#local-coordination-accounting).
 
 ## 5. Evidence and trust
 

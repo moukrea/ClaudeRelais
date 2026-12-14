@@ -164,8 +164,14 @@ for (const lang of ['en', 'fr']) {
     );
     expect(broken).toEqual([]);
     for (const width of [320, 390, 768, 881, 1240]) {
-      await page.setViewportSize({ width, height: 820 });
-      const overflow = await page.evaluate(() => {
+      // Exercise a fresh document at each width. WebKit limits the number
+      // of History API calls per page, including programmatic chapter changes.
+      const sample = await page.context().newPage();
+      sample.on('pageerror', (e) => errors.push(e.message));
+      await sample.setViewportSize({ width, height: 820 });
+      await sample.goto(host.url + lang + '/');
+      await sample.evaluate(() => document.fonts.ready);
+      const overflow = await sample.evaluate(() => {
         const issues = [];
         const check = (id) => {
           const root = document.documentElement;
@@ -177,6 +183,7 @@ for (const lang of ['en', 'fr']) {
         });
         for (const el of document.querySelectorAll('article')) {
           document.querySelector('a[href="#' + el.id + '"]').click();
+          if (el.hidden) issues.push([el.id, 'navigation failed']);
           check(el.id);
           for (const button of el.querySelectorAll('[data-index]')) {
             button.click();
@@ -185,6 +192,7 @@ for (const lang of ['en', 'fr']) {
         }
         return issues;
       });
+      await sample.close();
       expect(overflow, lang + ' ' + width).toEqual([]);
     }
     await page.setViewportSize({ width: 320, height: 710 });
@@ -233,13 +241,13 @@ test('The guide explains where a question goes and what actually resumes', async
     const data = fr
       ? [
           ['prix manque', 'même ticket'],
-          ['Aucune interruption', 'En attente'],
+          ['sans réveiller Claude', 'En attente'],
           ['fermes le chat', 'À traiter'],
           ['maison', 'bureau'],
         ]
       : [
           ['no price', 'same ticket'],
-          ['No interruption', 'Waiting'],
+          ['without waking Claude', 'Waiting'],
           ['close the chat', 'Inbox'],
           ['home', 'work'],
         ];
@@ -373,4 +381,50 @@ test('Menus and tooltips stay inside a phone viewport and support the keyboard',
   expect(await page.locator('#modes .rail-indicator').evaluate((el) => el.getAnimations().length)).toBe(
     0,
   );
+});
+
+test('The two-project walkthrough pauses at the alert, carries the answer and exposes a failing joint test', async ({
+  page,
+}) => {
+  for (const lang of ['fr', 'en']) {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(host.url + lang + '/#cross-project');
+    const card = page.locator('[data-cross]');
+    await expect(card).toBeVisible();
+    await expect(card).toHaveAttribute('data-step', '0');
+    await card.locator('[data-x-next]').click();
+    await expect(card.locator('.x-sample:visible')).toContainText('price: number | null');
+    await card.locator('[data-x-next]').click();
+    await expect(card.locator('.x-hold')).toBeVisible();
+    await expect(card.locator('[data-x-next]')).toBeDisabled();
+    await card.locator('[data-cross-choice="2"]').click();
+    await expect(card.locator('.x-sample:visible [data-picked]')).toHaveText('—');
+    await card.locator('[data-x-next]').click();
+    await expect(card.locator('.x-result:visible b')).toHaveText([
+      lang === 'fr' ? 'Gratuit' : 'Free',
+      '—',
+    ]);
+    await card.locator('[data-toggle-fail]').click();
+    await expect(card.locator('.x-result:visible b')).toHaveText(['—', '—']);
+    await expect(card.locator('.x-steps')).toContainText(
+      lang === 'fr' ? 'bloque la livraison' : 'blocks delivery',
+    );
+    await card.locator('[data-x-play]').click();
+    await expect(card).toHaveAttribute('data-step', '0');
+  }
+});
+test('Workspace routes move under normal motion and wait indefinitely for the human', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto(host.url + 'fr/#cross-project');
+  const card = page.locator('[data-cross]');
+  await expect(card.locator('[data-cargo="0"]')).toBeVisible();
+  await expect(card).toHaveAttribute('data-step', '2', { timeout: 11000 });
+  await expect(card).toHaveClass(/x-arrived/);
+  await page.waitForTimeout(600);
+  await expect(card).toHaveAttribute('data-step', '2');
+  await card.locator('[data-cross-choice="1"]').click();
+  await expect(card.locator('[data-cargo="1"]')).toBeVisible();
+  await expect(card).toHaveAttribute('data-step', '4');
 });

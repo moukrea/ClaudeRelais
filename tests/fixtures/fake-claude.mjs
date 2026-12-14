@@ -45,7 +45,10 @@ if (role === 'patch') {
       : { changes: [{ path: 'answer.cjs', before: '40', after: '42' }], summary: '42', assumptions: [] };
 }
 if (role === 'worker') {
-  if (mode === 'ask' && !input.includes('Choice forty-two'))
+  if (
+    (mode === 'ask' && !input.includes('Choice forty-two')) ||
+    (mode === 'dependent' && !input.includes('Calculation fixed'))
+  )
     result = {
       question: 'Which value?',
       choices: ['Choice forty-two', 'Zero'],

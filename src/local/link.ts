@@ -214,7 +214,13 @@ export function linkTool(
     delete scope.hint;
     delete scope.inferred;
     Object.assign(scope, location);
-    saveScope(folder, topic, scope.projects);
+    saveScope(
+      folder,
+      topic,
+      scope.projects,
+      c.profile.device,
+      scope.kind === 'space' ? scope.space : undefined,
+    );
   }
   async function configure(b: Args) {
     const turn = chat.latest();

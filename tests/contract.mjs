@@ -210,15 +210,46 @@ export async function contract(send, secret, origin = 'https://relais.test') {
     holder,
   );
   assert.equal(t.state, 'waiting');
+  const alerts = (await request('attention?space=studio', null, other)).data;
+  assert.equal(alerts.rows.find((x) => x.id === t.id)?.kind, 'question');
+  assert.doesNotMatch(JSON.stringify(alerts), /Which sort|Stable by name/);
+  assert.deepEqual((await request('attention?space=studio&cursor=' + alerts.cursor, null, other)).data, {
+    cursor: alerts.cursor,
+  });
+  assert.deepEqual((await request('attention', null, r)).data.rows, []);
+  assert.deepEqual(Object.keys((await request('attention', null, cookie)).data), ['cursor']);
+  assert.deepEqual((await request('attention?project=private', null, m)).data.projects, []);
+  await request('attention', null, null, 401);
   await request(pulse, { session: t.session }, holder, 409);
   assert.equal(t.lastSeen, undefined);
   let u = await take(second, m);
-  t = await change(t, 'answer', { text: 'Name' }, a);
+  t = await change(t, 'answer', { text: 'Name', resume: true }, other);
+  assert.equal(
+    (await request('attention', null, holder)).data.rows.find((x) => x.id === t.id).resume,
+    1,
+  );
+  assert.equal((await request('attention', null, other)).data.rows.find((x) => x.id === t.id).resume, 0);
   await change(t, 'resume', { session: randomUUID() }, holder, 409);
   u = await change(u, 'stop', {}, m);
   u = await change(u, 'retire', {}, a);
   await take(u, m, 409);
   t = await change(t, 'resume', { session: randomUUID() }, holder);
+  const measure = {
+    role: 'worker',
+    usage: { requests: 3, input: 13, read: 2000, write5: 21, output: 90, usd: 0.22 },
+  };
+  t = await change(t, 'usage', measure, holder);
+  t = await change(t, 'usage', measure, holder);
+  const answerCost = (await request('usage?project=engine', null, holder)).data.find(
+    (x) => x.coordination,
+  );
+  assert.equal(answerCost.usage.requests, 6);
+  assert.equal(answerCost.coordination.replyRuns, 1);
+  assert.equal(answerCost.coordination.replyTokens, 2124);
+  assert.equal(answerCost.coordination.replyRequests, 3);
+  assert.equal(answerCost.coordination.replyCacheReads, 2000);
+  assert.equal(answerCost.coordination.replyUsd, 0.22);
+  assert.equal(answerCost.coordination.waiting, 0);
   const evidence = {
     sha,
     base,
@@ -309,6 +340,151 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   await change(step2, 'approve', { sha }, a, 409);
   await change(step2, 'correct', { text: 'Again' }, a, 409);
   await change(step2, 'merged', { sha, delivery: 'PR 15', link: 'https://forge.test/15' });
+  // A published interface crosses this boundary, access to the producer does not.
+  await admin('project', { project: 'client', spaces: ['studio'] });
+  await admin('grant', { project: 'client', account: 'bob', role: 'member' });
+  const card = {
+    provider: 'private',
+    consumer: 'client',
+    space: 'studio',
+    version: 0,
+    requests: true,
+    contract: 'GET /v2/items returns a list',
+  };
+  await request('interfaces', card, m, 404);
+  await request('interfaces', card, cookie, 403);
+  await request('interfaces', card, a);
+  await request('interfaces', card, a, 409);
+  assert.equal((await request('interfaces?consumer=client', null, m)).data[0].contract, card.contract);
+  assert.deepEqual((await request('interfaces?consumer=engine', null, m)).data, []);
+  await create({ project: 'engine', uses: ['private'], assignee: 'bob' }, m, 409);
+  const src = await create(
+    {
+      project: 'client',
+      assignee: 'bob',
+      uses: ['private'],
+      topic: 'Hidden subject',
+      title: 'Private issue',
+    },
+    m,
+  );
+  const ask = {
+    project: 'private',
+    id: src.id,
+    rev: src.rev,
+    space: 'studio',
+    title: 'Expose labels',
+    criteria: 'An item has a label',
+    scope: ['src'],
+  };
+  await request('requests', ask, cookie, 403);
+  await request('requests', { ...ask, project: 'client' }, m, 400);
+  await request('requests', { ...ask, space: 'lab' }, m, 403);
+  const sent = (await request('requests', ask, m, 201)).data;
+  assert.equal(sent.target, undefined);
+  assert.deepEqual(sent.source.outside, ['pending']);
+  await request('requests', ask, m, 409);
+  const received = (await request('tickets?inbox=1&project=private&q=Expose', null, a)).data;
+  assert.equal(received.total, 1);
+  assert.doesNotMatch(
+    JSON.stringify(received),
+    new RegExp(src.id + '|Hidden subject|Private issue|Office'),
+  );
+  const incoming = received.tickets[0];
+  assert.equal(incoming.point.kind, 'request');
+  await take(incoming, a, 409);
+  await change(incoming, 'launch', {}, a, 409);
+  await request('tickets/' + incoming.id, null, m, 404);
+  const cursorPath = 'attention?project=client';
+  const before = (await request(cursorPath, null, m)).data.cursor;
+  const accepted = await change(incoming, 'accept');
+  assert.equal(accepted.started, false);
+  assert.deepEqual((await request('tickets/' + src.id, null, m)).data.ticket.outside, ['accepted']);
+  await take(src, m, 409);
+  const planned = async (ticket) => change(await take(ticket), 'plan', { text: 'Use the interface' });
+  await change(await change(await planned(accepted), 'submit', evidence), 'land', {
+    sha,
+    delivery: 'integration',
+  });
+  const signal = (await request(cursorPath + '&cursor=' + before, null, m)).data;
+  assert.equal(signal.rows.find((s) => s.id === src.id).kind, 'ready');
+  assert.doesNotMatch(JSON.stringify(signal), new RegExp(incoming.id + '|Expose labels'));
+  const src2 = await create({ project: 'client', assignee: 'bob' }, m);
+  await request('requests', { ...ask, id: src2.id, title: 'Decline this' }, m, 201);
+  const pending = (await request('tickets?project=private&inbox=1&q=Decline', null, a)).data.tickets[0];
+  const declined = await change(pending, 'decline');
+  await change(declined, 'reopen', {}, a, 409);
+  assert.equal(
+    (await request(cursorPath, null, m)).data.rows.find((s) => s.id === src2.id).kind,
+    'blocked',
+  );
+  const plan = {
+    space: 'studio',
+    topic: 'Labels',
+    design: 'Pass the label',
+    tasks: [
+      { ...tasks[0], project: 'private' },
+      { ...tasks[1], project: 'client', uses: ['private'] },
+    ],
+  };
+  await request('workspace-plans', plan, m, 404);
+  await request('workspace-plans', { ...plan, tasks: [plan.tasks[0], plan.tasks[0]] }, a, 400);
+  assert.equal((await request('tickets?topic=Labels', null, a)).data.total, 0);
+  const [producer, consumer] = (await request('workspace-plans', plan, a, 201)).data.tickets;
+  assert.equal(consumer.workspacePlan.id, producer.workspacePlan.id);
+  assert.equal(consumer.proof, 'regression');
+  await take(consumer, a, 409);
+  await change(consumer, 'edit', { depends: [] }, a, 409);
+  await change(await change(await planned(producer), 'submit', evidence), 'land', {
+    sha,
+    delivery: 'integration',
+  });
+  const partial = (await request('tickets?workspacePlan=' + producer.workspacePlan.id, null, m)).data;
+  assert.equal(partial.total, 1);
+  assert.equal(partial.tickets[0].needsAccess, true);
+  const verifying = await planned(consumer);
+  await change(verifying, 'submit', evidence, a, 409);
+  await change(verifying, 'submit', { ...evidence, peers: [{ project: 'private', sha: base }] }, a, 409);
+  const proof = await change(verifying, 'submit', { ...evidence, peers: [{ project: 'private', sha }] });
+  assert.deepEqual(proof.evidence.peers, [{ project: 'private', sha }]);
+  const signed = await change(proof, 'land', { sha, delivery: 'integration' });
+  const conditional = await create({
+    project: 'client',
+    depends: [signed.id],
+    conditions: [{ id: signed.id, stage: 'deployed' }],
+  });
+  assert.equal(conditional.blocked, 1);
+  const attestation = { sha, stage: 'deployed', reference: 'deploy-42' };
+  await change(signed, 'attest', attestation, m, 403);
+  await change(signed, 'attest', { ...attestation, sha: base }, a, 409);
+  await change(
+    signed,
+    'attest',
+    { ...attestation, reference: 'https://example.invalid/job?token=test' },
+    a,
+    400,
+  );
+  const released = await change(signed, 'attest', { ...attestation, stage: 'published' });
+  await take(conditional, a, 409);
+  assert.equal((await request('tickets/' + conditional.id, null, a)).data.ticket.blocked, 1);
+  const deployed = await change(released, 'attest', attestation);
+  await change(deployed, 'attest', attestation, a, 409);
+  assert.equal((await request('tickets/' + conditional.id, null, a)).data.ticket.blocked, 0);
+  assert.equal(
+    (await request('attention?project=client', null, a)).data.rows.find((s) => s.id === conditional.id)
+      .kind,
+    'ready',
+  );
+  assert.deepEqual((await request('tickets/' + consumer.id, null, m)).data.ticket.evidence.peers, []);
+  await request('interfaces', { ...card, version: 1, revoke: true }, a);
+  assert.deepEqual((await request('interfaces?consumer=client', null, m)).data, []);
+  await take((await request('tickets/' + src.id, null, m)).data.ticket, m, 409);
+  await request('interfaces', { ...card, version: 2 }, a);
+  await admin('update-project', { project: 'client', spaces: ['lab'] });
+  await admin('update-project', { project: 'client', spaces: ['studio'] });
+  assert.deepEqual((await request('interfaces?consumer=client', null, m)).data, []);
+  await request('interfaces', { ...card, version: 3 }, a, 409);
+  await admin('revoke', { project: 'client', account: 'bob' });
   await admin('revoke', { project: 'engine', account: 'bob' });
   await request('tickets/' + dep.id, null, m, 404);
   assert.equal((await request('tickets', null, cookie)).data.total, 0);

@@ -46,6 +46,10 @@ export const line = (t: Ticket) =>
   [
     t.id,
     t.project,
+    t.workspacePlan &&
+      t.workspacePlan.id + ' · ' + t.workspacePlan.position + '/' + t.workspacePlan.size,
+    t.point?.kind === 'request' && ui('Project request'),
+    t.state === 'paused' && !t.point && t.lastAnswer && ui('Reply received'),
     t.ready
       ? ui('Ready')
       : t.blocked && t.state === 'open'

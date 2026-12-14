@@ -163,6 +163,19 @@ export async function examples(c: Client, language: 'fr' | 'en' = 'fr') {
       });
       continue;
     }
+    if (kind === 'done') {
+      t = await record(t, 'ask', {
+        text: text('Quel format conserver sur mobile ?', 'Which size should mobile keep?'),
+        choices: [text('Compact', 'Compact'), text('Standard', 'Standard')],
+        recommendation: text(
+          'Compact, pour conserver les deux actions.',
+          'Compact, to keep both actions visible.',
+        ),
+        audience: 'holder',
+      });
+      t = await record(t, 'answer', { text: 'Compact' });
+      t = await record(t, 'resume', { session: randomUUID() });
+    }
     t = await record(t, 'usage', {
       role: kind === 'approval' ? 'patch' : 'worker',
       usage:

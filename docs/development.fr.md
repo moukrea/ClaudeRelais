@@ -30,9 +30,26 @@ RELAIS_UI_BROWSER=webkit npm run test:ui
 | `npm run check`                 | Format, tests Node, cohérence du guide, Cloudflare local et Playwright                        |
 | `node scripts/probe-claude.mjs` | Binaire Claude Code installé, fournisseur simulé sur la boucle locale et configuration isolée |
 
-Avec `npm run test:terminal`, le programme Linux `script` ou Python 3 ouvre aussi le vrai client Claude Code dans un pseudo-terminal avec un fournisseur simulé sur la boucle locale, un dépôt fictif et un dossier personnel temporaire. Le test démarre `claude-relais` sans argument, depuis un sous-dossier puis un espace, et vérifie le commit livré et la branche de base. Cinq essais couvrent la validation courte, le report suivi d’un accord dans le chat, le lancement depuis un espace et deux premières configurations. Dans un dépôt comme dans un espace à deux projets, le premier ticket démarre dans la même conversation. Un programme hôte peut demander les formulaires avec `RELAIS_REVIEW=form` et `--input-format stream-json --output-format stream-json --permission-prompts host` en gérant l’élicitation MCP. Ne pas automatiser l’approbation.
+Avec `npm run test:terminal`, le programme Linux `script` ou Python 3 ouvre aussi le vrai client Claude Code dans un pseudo-terminal avec un fournisseur simulé sur la boucle locale, un dépôt fictif et un dossier personnel temporaire. Le test démarre `claude-relais` sans argument, depuis un sous-dossier puis un espace, et vérifie le commit livré et la branche de base. Le test d’espace dépose une question pendant que le terminal est inactif. Il vérifie qu’une seule alerte arrive et que le compteur change sans appel à l’orchestrateur. Cinq essais couvrent la validation courte, le report suivi d’un accord dans le chat, le lancement depuis un espace et deux premières configurations. Dans un dépôt comme dans un espace à deux projets, le premier ticket démarre dans la même conversation. Un programme hôte peut demander les formulaires avec `RELAIS_REVIEW=form` et `--input-format stream-json --output-format stream-json --permission-prompts host` en gérant l’élicitation MCP. Ne pas automatiser l’approbation.
 
 Ces vérifications ne consomment pas de quota. Le [banc réel](benchmarks/README.fr.md) demande une action distincte. Ne jamais utiliser un dépôt réel, des identifiants ou des données client comme exemples de test.
+
+## Mesure locale des échanges
+
+Choisis les dossiers des journaux Claude Code des projets à mesurer. Ce script facultatif tourne sur ton poste, sans appel au modèle. Il affiche uniquement des totaux.
+
+```sh
+node scripts/measure-coordination.mjs \
+  --from 2026-01-01T00:00:00Z --to 2026-01-31T00:00:00Z \
+  /chemin/vers/le/dossier/de/journaux
+```
+
+- La période inclut le début et exclut la fin. Le script parcourt les fichiers `.jsonl` et leurs sous-dossiers, y compris les sous-agents. Il ignore les liens symboliques. Il retient le maximum de chaque compteur par identifiant de requête ou, à défaut, de message de l’assistant.
+- `send` compte les requêtes contenant `SendMessage`. Pour une autre messagerie, indique la fin du nom de l’outil et le préfixe des messages reçus, par exemple `--send-tool team_send --incoming-prefix "[team bridge]"`. `afterIncoming` retient la première requête de l’assistant après un message entrant reconnu dans le même journal. Un message humain interrompt cette attribution. `sendOrReceive` compte chaque requête une seule fois. `questions` couvre `AskUserQuestion` et, en option, une commande comme `--ask-command "team ask"`.
+- `invalidLines` compte les lignes candidates illisibles toutes dates confondues. `missingUsage` compte les entrées de l’assistant dans la période sans identifiant ou relevé exploitable. Des journaux incomplets ou des messages non reconnus peuvent faire baisser les chiffres.
+- Distingue entrée, sortie, lecture et écriture du cache. Une requête peut aussi faire avancer le travail. Son volume ne permet pas de déduire le coût du seul échange ni de prédire une économie. Compare les mêmes tâches avec et sans Relais en comptant la conversation et les contrôles. Vérifie que le résultat est équivalent.
+
+Garde les journaux bruts privés. Le script ne les envoie nulle part.
 
 ## Prévisualiser le tableau
 

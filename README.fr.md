@@ -24,8 +24,10 @@ Relais confie à chaque agent un ticket ciblé, sans lui renvoyer toute la conve
 
 - **Une petite correction** peut reprendre la ligne proposée dans le chat. Si des outils sont
   nécessaires, l’agent continue sur le même ticket avec le budget restant.
-- **Une question de l’agent** revient dans le chat. Pendant l’attente, l’agent s’arrête.
-  Retrouve aussi la décision dans **À traiter**.
+- **Une question de l’agent** déclenche une alerte sur le bureau ou dans le terminal.
+  Un compteur reste visible. L’agent s’arrête et l’attente ne consomme aucun token.
+- **Deux projets liés** peuvent échanger une fiche ou une demande et vérifier ensemble
+  les commits livrés. [Essaie la démo](https://moukrea.github.io/ClaudeRelais/fr/#cross-project).
 - **Un ticket autonome** s’exécute dans une copie Git séparée. Le diff, les tests et le commit
   restent associés au ticket.
 - **Le tableau de bord** affiche les tickets et la consommation par projet, en local ou à
@@ -86,8 +88,9 @@ L’orchestrateur peut créer le ticket, le lancer et te présenter le résultat
 d’aucun préfixe ni d’option de lancement. Demande un brouillon si tu veux seulement préparer
 le travail. Une simple question reste dans la conversation.
 
-**Si l’agent attend ton choix**, réponds dans le chat. En arrière-plan, le résumé arrive à ton
-prochain message. Tu peux aussi demander « Quels tickets attendent ma réponse ? ».
+**Si l’agent attend ton choix**, tu reçois l’alerte sans avoir à écrire.
+Demande « Qu’est-ce qui attend ma réponse ? » puis réponds dans le chat. Au prochain message
+sur ce sujet, tu reçois aussi un résumé. La vue **À traiter** se met à jour toute seule.
 [Voir les canaux de remontée](https://moukrea.github.io/ClaudeRelais/fr/#questions).
 
 **Lis le diff, les contrôles et la destination.** Pour une ligne, le terminal peut proposer
@@ -112,6 +115,8 @@ Une fois la configuration terminée, la seule commande à taper est **`claude-re
 | « Prépare la correction du prix. Ne lance rien. » Puis « Lance-la. » | Démarre le même ticket et lance les contrôles            |
 | « Montre-moi ce qui attend ma réponse. Ouvre le tableau. »           | Retrouve les points en attente et ouvre le tableau privé |
 | « Fais dépendre le travail du client de celui de l’API. »            | Enregistre la dépendance dans ton espace                 |
+| « Demande à l’API de renvoyer le prix en centimes. »                 | Prépare une demande pour un responsable de l’API         |
+| « Corrige l’API puis la boutique et vérifie-les ensemble. »          | Propose un chantier ordonné et son budget total          |
 | « Montre ma consommation par rôle sur sept jours. »                  | Distingue la conversation, l’implémentation et la revue  |
 | « Invite lea en lecture seule sur boutique. »                        | Présente les accès et demande de confirmer le compte     |
 

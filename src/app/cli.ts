@@ -513,8 +513,9 @@ export async function main(args: string[]) {
         return print(o, await queue(c, o));
       case 'status':
       case 'list':
+        return print(o, await listing(c, o));
       case 'inbox':
-        return print(o, await listing(c, o, cmd === 'inbox'));
+        return await (await import('./inbox.js')).inbox(c, o, await listing(c, o, true));
       case 'triage':
         return print(o, await triage(c, o));
       default:

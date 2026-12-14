@@ -1,7 +1,7 @@
 import { ui } from './i18n.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, basename, dirname, extname } from 'node:path';
-import { type Detail, type Ticket } from '../core/types.js';
+import { type Detail, type Ticket, type InterfaceCard } from '../core/types.js';
 import { dir, root, type Recipe } from './config.js';
 import { at, git, isTest, safeFile, secretFile, instructionPaths, type Work } from './git.js';
 import { ensure } from '../core/foundation.js';
@@ -53,6 +53,7 @@ export function dossier(
   r: Recipe,
   dependencies: Ticket[] = [],
   review = false,
+  cards: InterfaceCard[] = [],
 ) {
   const t = details.ticket;
   const files = git(w.path, ['ls-files', '-z'])
@@ -70,6 +71,7 @@ export function dossier(
     title: t.title,
     criteria: t.criteria,
     design: t.design,
+    ...(cards.length ? { interfaces: cards.map((c) => [c.provider, c.version, c.contract]) } : {}),
     proof: t.proof,
     risk: t.risk,
     scope: t.scope,
@@ -78,7 +80,7 @@ export function dossier(
     approved: t.planOK,
     answer: t.lastAnswer,
     prior: details.events
-      .filter((e) => ['note', 'ask', 'answer', 'correct', 'review'].includes(e.action))
+      .filter((e) => ['note', 'ask', 'answer', 'correct', 'review', 'request'].includes(e.action))
       .slice(0, 6)
       .reverse()
       .map((e) => [e.action, e.detail.slice(0, 500)]),

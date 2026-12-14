@@ -628,6 +628,36 @@ select option {
 .table {
   padding-block: 6px 10px;
 }
+.topic-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 12px;
+  color: var(--accent-ink);
+  font-size: 13px;
+  font-weight: 500;
+  background: var(--accent-soft);
+  padding: 8px 14px;
+  margin: 6px 0;
+  width: 100%;
+  text-align: left;
+}
+.topic-group strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.topic-group svg {
+  flex-shrink: 0;
+}
+.topic-group span {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.topic-group:hover {
+  background: color-mix(in srgb, var(--accent) 18%, var(--card));
+}
 .row,
 .costRow {
   display: grid;
@@ -1027,14 +1057,14 @@ progress::-moz-progress-bar {
   font-size: 13px;
   color: var(--muted);
 }
-.volumes .expressStats {
+.volumes :is(.expressStats, .replyStats) {
   background: var(--accent-soft);
   padding: 11px 16px;
   border-radius: 14px;
   color: var(--ink-2);
   line-height: 1.75;
 }
-.expressStats strong {
+:is(.expressStats, .replyStats) strong {
   display: inline-flex;
   align-items: center;
   gap: 5px;

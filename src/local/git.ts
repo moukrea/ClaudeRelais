@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { ensure, slug, ticketId } from '../core/foundation.js';
-import { highRiskPath, inScope, intermediate, finale, type Ticket } from '../core/types.js';
+import { highRiskPath, inScope, intermediate, finale, type Ticket, type Peer } from '../core/types.js';
 import { dir, projectPath, read, root, write, type Recipe } from './config.js';
 
 export function git(cwd: string, args: string[], allow = false, max = 8 * 1024 * 1024) {
@@ -119,7 +119,8 @@ export type Work = {
   bundle?: string;
   stageHead?: string;
   red?: { sha: string; files: string[]; command: string };
-  last?: { sha: string; gates: string[] };
+  peers?: Peer[];
+  last?: { sha: string; gates: string[]; peers?: Peer[] };
   prepared?: boolean;
   session?: string;
   lastRequest?: number;
@@ -202,6 +203,8 @@ function scopeSignature(t: Ticket, r: Recipe, directory: string) {
         t.title,
         t.design,
         t.depends,
+        ...(t.workspacePlan ? [t.workspacePlan] : []),
+        ...(t.uses?.length ? [t.uses] : []),
         t.criteria,
         t.proof,
         t.scope,

@@ -1,4 +1,4 @@
-import type { CostRow, DeviceUsage, Project, Usage } from '../core/types.js';
+import type { CoordinationCost, CostRow, DeviceUsage, Project, Usage } from '../core/types.js';
 import { icon as i } from './icons.js';
 import { money, num, qty, routeName, tr } from './i18n.js';
 import { projectTag, safe } from './ui.js';
@@ -33,6 +33,33 @@ export function deviceSummary(data: DeviceUsage | undefined) {
   <p>${data.live ? tr('Conversation en cours incluse.', 'Includes this chat in progress.') : tr('Sessions terminées.', 'Completed sessions.')} ${tr('Les sessions locales et les tickets peuvent se recouper. Évitez d’additionner les deux totaux.', 'Local sessions and ticket runs can overlap. Adding the totals can count the same work twice.')} ${data.partial ? tr('Mesure partielle.', 'Partial measurement.') : ''}</p>
   </section><h2>${tr('Exécution des tickets', 'Ticket runs')}</h2>`;
 }
+function coordination(rows: CostRow[], delivered: number) {
+  if (!rows.some((row) => row.coordination)) return '';
+  const total = (key: keyof CoordinationCost) => sum(rows, (x) => x.coordination?.[key] ?? 0);
+  const replies = total('replyRuns'),
+    steps = total('workspaceSteps'),
+    requests = total('projectRequests');
+  const values = [
+    [tr('Questions posées', 'Questions asked'), num(total('questions'))],
+    [tr('En attente', 'Waiting'), num(total('waiting'))],
+    [tr('Retour à la 3ᵉ question', 'Third-question stops'), num(total('returned'))],
+    [
+      tr('Livrés après question', 'Delivered after a question'),
+      num(total('deliveredWithQuestion')) + ' / ' + num(delivered),
+    ],
+  ];
+  return `<section class="card volumes coordination">
+    <h2>${tr('Questions et reprises', 'Questions and resumes')}</h2>
+    <ul>${values.map(([label, value], k) => `<li><b class="tone${k}"></b>${label}<strong>${value}</strong></li>`).join('')}</ul>
+    ${steps || requests ? `<p>${tr('Tickets de chantier d’espace', 'Workspace plan tickets')} <strong>${num(steps)}</strong> · ${tr('Demandes entre projets', 'Cross-project requests')} <strong>${num(requests)}</strong></p>` : ''}
+    ${
+      replies
+        ? `<p class="replyStats"><strong>${i('pulse', 15)} ${qty(replies, 'reprise', 'resume')}</strong> · ${qty(total('replyRequests'), 'requête', 'request')} · ${num(total('replyTokens'))} tokens (${tr('dont', 'including')} ${num(total('replyCacheReads'))} ${tr('relus en cache', 'from cache')}) · ${money(total('replyUsd'))}${total('replyPartial') ? ' · ' + tr('relevé partiel', 'partial data') : ''}</p>
+    <p>${tr('Première exécution après chaque réponse, travail effectué compris. Ces tokens figurent déjà dans le total. La veille et les alertes ne font aucun appel à Claude.', 'First run after each reply, including the work it did. These tokens are already in the total. Monitoring and alerts make no Claude calls.')}</p>`
+        : `<p>${tr('Aucune reprise mesurée. La veille et les alertes ne font aucun appel à Claude.', 'No resumes measured. Monitoring and alerts make no Claude calls.')}</p>`
+    }
+  </section>`;
+}
 export function measures(rows: CostRow[], projects: Project[]) {
   const tokens = sum(rows, (x) => count(x.usage)),
     usd = sum(rows, (x) => x.usage.usd),
@@ -62,7 +89,8 @@ export function measures(rows: CostRow[], projects: Project[]) {
     fallback = sum(rows, (x) => x.fallback ?? 0),
     single = sum(rows, (x) => x.single ?? 0),
     partial = sum(rows, (x) => x.partial ?? 0);
-  if (!rows.length || (!measured && !partial && !tried && !inline))
+  const activity = coordination(rows, delivered);
+  if (!rows.length || (!measured && !partial && !tried && !inline && !activity))
     return `<div class="empty"><span class="tile-icon">${i('pulse', 24)}</span><h2>${tr('Aucune consommation mesurée', 'No usage measured yet')}</h2><p>${tr('Les sessions liées à un ticket apparaîtront ici après leur première mesure.', 'Sessions attached to tickets will appear here after their first measurement.')}</p></div>`;
   const labels = [
     tr('Projet', 'Project'),
@@ -90,6 +118,7 @@ export function measures(rows: CostRow[], projects: Project[]) {
   ${inline ? `<p class="expressStats"><strong>${i('bolt', 15)} ${tr('Depuis la conversation', 'From chat')}</strong> · ${qty(inline, 'ticket')} · ${tr('Aucun appel distinct pour coder. La conversation est comptée sur le poste.', 'No separate implementation call. Chat usage is measured on the device.')}</p>` : ''}
   ${tried ? `<p class="expressStats"><strong>${i('bolt', 15)} ${tr('Correction directe', 'Direct patch')}</strong> · ${qty(tried, 'tentative', 'attempt')} · ${qty(fallback, 'reprise', 'retry', 'retries')} ${tr('avec outils', 'with tools')} (${num((fallback / tried) * 100)} %) · ${qty(single, 'livraison', 'delivery', 'deliveries')} ${tr('en une requête', 'in one request')}</p>` : ''}
   </section>
+  ${activity}
   <section class="by-project"><h2>${tr('Par projet et parcours', 'By project and route')}</h2>
   <div class="panel measures">
     <div class="costRow th">${labels.map((l) => `<span>${l}</span>`).join('')}</div>

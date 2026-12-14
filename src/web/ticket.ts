@@ -1,4 +1,4 @@
-import { decisionText, eventText } from '../core/types.js';
+import { decisionText, eventText, stageName } from '../core/types.js';
 import { language } from './i18n.js';
 import type { Dashboard, Detail, List, Ticket } from '../core/types.js';
 import { icon as i } from './icons.js';
@@ -26,6 +26,7 @@ const states = () =>
     ['retired', tr('Retirés', 'Retired')],
   ] as [string, string][];
 export function filters(open: boolean) {
+  const grouping = val('topic') || val('workspacePlan');
   const count = ['route', 'risk', 'order'].filter(val).length;
   const period = Number(val('days'));
   return `<div class="tools">
@@ -41,6 +42,7 @@ export function filters(open: boolean) {
       <input id="search" type="search" maxlength="299" aria-label="${tr('Rechercher', 'Search')}" placeholder="${tr('Rechercher un ticket…', 'Search tickets…')}" value="${safe(val('q'))}"><kbd>/</kbd>
     </label><button class="secondary" data-action="filters" aria-expanded="${open}" aria-controls="filters">${i('filter', 16)} ${tr('Filtres', 'Filters')}${count ? `<span class="n hot">${count}</span>` : ''}</button></div>
   </div>
+  ${grouping ? `<button class="textlink period" data-action="unlink">${tr('Effacer', 'Clear')} · ${safe(grouping)} ${i('close', 14)}</button>` : ''}
   <div id="filters" ${open ? '' : 'hidden'}>
     ${select('route', tr('Parcours', 'Route'), [
       ['', tr('Tous les parcours', 'All routes')],
@@ -70,7 +72,7 @@ function row(t: Ticket, m: Dashboard) {
   const project = m.projects.find((p) => p.id === t.project);
   return `<button class="row" data-ticket="${safe(t.id)}">
     <span class="ticketCol"><strong>${safe(t.title)}</strong>
-      <span class="meta"><span class="mono">${safe(t.id)}</span>${t.route === 'express' ? `<span class="express">${i('bolt', 12)} Express</span>` : ''}</span>
+      <span class="meta"><span class="mono">${safe(t.id)}</span>${t.workspacePlan ? `<span class="express">${i('layers', 12)} ${t.workspacePlan.position}/${t.workspacePlan.size}</span>` : t.route === 'express' ? `<span class="express">${i('bolt', 12)} Express</span>` : ''}</span>
     </span>
     <span class="projectCol">${projectTag(project)}</span>
     <span class="stateCol">${badge(t)}</span>
@@ -89,7 +91,9 @@ export function rows(data: List, m: Dashboard) {
   });
   const result = tr('sur', 'of') + ' ' + qty(data.total, 'ticket');
   if (!data.tickets.length) {
-    const filtered = ['q', 'route', 'state', 'risk', 'days', 'offset'].some(val);
+    const filtered = ['q', 'route', 'state', 'risk', 'days', 'offset', 'topic', 'workspacePlan'].some(
+      val,
+    );
     const inbox = val('inbox') === '1';
     return `<div class="empty"><span class="tile-icon">${i(inbox ? 'inbox' : 'tickets', 24)}</span>
       <h2>${filtered ? tr('Aucun résultat', 'No results') : inbox ? tr('Aucune réponse attendue', 'You’re all caught up') : tr('Aucun ticket à afficher', 'No tickets yet')}</h2>
@@ -118,9 +122,18 @@ export function rows(data: List, m: Dashboard) {
       }
     </div>`;
   }
+  const contents =
+    val('inbox') === '1' && !val('topic')
+      ? Array.from(
+          Map.groupBy(data.tickets, (t) => t.topic),
+          ([topic, items]) =>
+            `<button type="button" class="topic-group" data-topic="${safe(topic)}" data-tip="${tr('Filtrer ce sujet', 'Filter by topic')}">${i('layers', 15)} <strong>${safe(topic === 'General' ? tr('Général', 'General') : topic)}</strong><span>${num(items.length)}</span>${i('right', 13)}</button>` +
+            items.map((t) => row(t, m)).join(''),
+        ).join('')
+      : data.tickets.map((t) => row(t, m)).join('');
   return `<div class="panel table"><div class="row th" aria-hidden="true"><span>Ticket</span><span>${tr('Projet', 'Project')}</span>
     <span>${tr('État', 'Status')}</span><span>${tr('Attribué à', 'Assignee')}</span><span>${tr('Activité', 'Updated')}</span></div>
-   ${data.tickets.map((t) => row(t, m)).join('')}</div>
+   ${contents}</div>
    ${
      data.total > data.tickets.length
        ? `<div class="pages"><span>${num(data.offset + 1)}–${num(data.offset + data.tickets.length)} ${result}</span>
@@ -158,6 +171,10 @@ function proof(t: Ticket) {
           )
         : '') +
       `<code>${safe(e.sha)}</code>` +
+      (e.peers?.length
+        ? paragraph(tr('Preuve d’ensemble', 'Joint verification')) +
+          e.peers.map((p) => `<code>${safe(p.project)} · ${safe(p.sha)}</code>`).join(' ')
+        : '') +
       paragraph(
         [
           ...e.gates.map((g) =>
@@ -195,10 +212,21 @@ function consumption(t: Ticket) {
 export function detail(d: Detail, m: Dashboard) {
   const t = d.ticket;
   const project = m.projects.find((p) => p.id === t.project);
-  const links = t.depends.map(link).join(' ');
+  const links = t.depends
+    .map((id) => {
+      const condition = t.conditions?.find((c) => c.id === id);
+      return link(id) + (condition ? ' · ' + stageName(condition.stage, language() === 'fr') : '');
+    })
+    .join(' ');
   return `<div class="inside">
     <div class="tags">${badge(t)}<span class="projectCol">${projectTag(project)}</span></div>
     <h2 id="ticketTitle">${safe(t.title)}</h2>
+    ${
+      t.withdrawn || t.waitingOnRequest
+        ? `<section class="callout"><h3>${t.withdrawn ? tr('Dépendance retirée', 'Dependency retired') : t.blocked ? tr('Demande en attente', 'Request pending') : tr('Dépendance livrée', 'Dependency delivered')}</h3>
+    ${paragraph(t.withdrawn ? tr('Redéfinis le besoin avec Relais avant de reprendre.', 'Revise the requirement with Relais before resuming.') : t.blocked ? tr('Le projet destinataire doit livrer son ticket.', 'The receiving project must deliver its ticket.') : tr('La reprise peut avoir lieu sur le poste d’origine.', 'Work can resume on the original device.'))}</section>`
+        : ''
+    }
     ${
       t.stale
         ? `<section class="callout"><h3>${tr('Poste sans signal', 'No signal from device')}</h3>
@@ -208,6 +236,7 @@ export function detail(d: Detail, m: Dashboard) {
     ${
       t.point
         ? `<section class="callout"><h3>${i('point')}${reasonName(t.point.kind)}</h3>${paragraph(decisionText(t.point, language()).text)}
+       ${t.point.audience === 'manager' || t.point.kind === 'request' ? paragraph(tr('Décision d’un responsable du projet', 'For a project manager')) : t.point.audience === 'holder' ? paragraph(tr('Question technique pour ', 'Technical question for ') + (t.claim?.account ?? '')) : ''}
        ${t.point.recommendation ? paragraph(t.point.recommendation) : ''}
        ${
          t.point.choices.length
@@ -224,8 +253,15 @@ export function detail(d: Detail, m: Dashboard) {
        }</section>`
         : ''
     }
+    ${t.state === 'paused' && !t.point && t.lastAnswer ? `<section class="callout"><h3>${tr('Réponse reçue', 'Reply received')}</h3>${paragraph(t.lastAnswer)}<small>${tr('Reprise sur le poste de travail', 'Resume on the working device')} · ${safe(t.claim?.label)}</small></section>` : ''}
     <dl>${fact(tr('Attribué à', 'Assignee'), owner(t) + (t.claim ? ' · ' + safe(t.claim.label) : ''))}
-    ${fact(tr('Sujet', 'Topic'), safe(t.topic) || '—')}
+    ${fact(tr('Sujet', 'Topic'), `<button class="textlink" data-topic="${safe(t.topic)}">${safe(t.topic === 'General' ? tr('Général', 'General') : t.topic)}</button>`)}
+    ${t.workspacePlan ? fact(tr('Chantier d’espace', 'Workspace plan'), `<button class="textlink" data-workspace-plan="${safe(t.workspacePlan.id)}">${safe(t.workspacePlan.id)} · ${t.workspacePlan.position}/${t.workspacePlan.size}</button>`) : ''}
+    ${t.uses?.length ? fact(tr('Interfaces', 'Interfaces'), safe(t.uses.join(' · '))) : ''}
+    ${t.milestones?.map((m) => fact(stageName(m.stage, language() === 'fr'), safe(m.reference) + ' · ' + tr('Attesté par ', 'Attested by ') + safe(m.by))).join('') ?? ''}
+    ${t.point?.kind === 'request' ? fact(tr('Projet demandeur', 'Requesting project'), safe(t.origin.slice(8))) : ''}
+    ${t.needsAccess ? fact(tr('Test final', 'Final check'), tr('Accès à tous les projets requis', 'Access to every project required')) : ''}
+    ${t.outside?.length ? fact(tr('Suivi externe', 'External status'), t.outside.map((s) => ({ pending: tr('À trier', 'Pending review'), accepted: tr('En attente', 'Pending'), delivered: tr('Livré', 'Delivered'), withdrawn: tr('Retiré', 'Withdrawn') })[s]).join(' · ')) : ''}
     ${t.bundle ? fact(tr('Chantier', 'Bundle'), link(t.bundle) + tr(' · étape ', ' · step ') + t.step + '/' + t.steps) : ''}
     ${fact(tr('Parcours', 'Route'), routeName(t.route))}
     ${fact(tr('Risque', 'Risk'), t.risk === 'high' ? tr('Haut', 'High') : tr('Bas', 'Low'))}

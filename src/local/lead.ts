@@ -31,6 +31,8 @@ import { canLink } from './link.js';
 import { repo } from './git.js';
 import { conversationViews } from './views.js';
 import { running } from './jobs.js';
+import { statusLine, watch } from './alerts.js';
+import { continueReplies } from './continuation.js';
 import { type LeadState, archived, noteIn } from './topics.js';
 type LeadOpts = {
   full: boolean;
@@ -64,12 +66,15 @@ export function detached(
         ...(budget ? ['--budget', String(budget)] : []),
       ],
       {
-        stdio: [options?.edit ? 'pipe' : 'ignore', fd, fd],
+        stdio: [options?.edit ? 'pipe' : 'ignore', fd, fd, process.stderr.isTTY ? 2 : 'ignore'],
         detached: true,
         cwd,
         env: {
           ...process.env,
           RELAIS_CHILD: '',
+          RELAIS_MANAGED: '1',
+          RELAIS_ALERTS: process.stderr.isTTY ? '1' : process.env.RELAIS_ALERTS,
+          RELAIS_ALERT_TTY: process.stderr.isTTY ? '3' : undefined,
           RELAIS_INLINE_REV: options?.edit ? t.id + ':' + t.rev : undefined,
         },
       },
@@ -129,6 +134,7 @@ export function leadArgs(
   topic: string,
   context: string,
   config: string,
+  line?: string,
 ) {
   const rest = o.args.filter((arg) => !['--continue', '-c'].includes(arg));
   const skip = (key: string) => rest.includes(key);
@@ -147,6 +153,7 @@ export function leadArgs(
   if (!o.full) args.push('--strict-mcp-config');
   const settings = {
     hooks: hooks(),
+    ...(line ? { statusLine: statusLine(line) } : {}),
     ...(o.full ? {} : { enabledPlugins: mutedPlugins(r.keepPlugins) }),
   };
   args.push('--settings', JSON.stringify(settings));
@@ -294,11 +301,15 @@ export async function lead(c: Client, o: LeadOpts) {
             ? 'On an explicit setup request, use link to inspect this folder and preview only the selected checkouts, checks and budget. Wait for confirmation, then use link confirm. The updated projects are available immediately. Never register anything implicitly.'
             : '',
           canLaunch || setup
-            ? 'Handle questions, diagnostics and live guided edits directly. A question, quote or plan-only request never authorises execution. For implementation use draft(start=true). When Relais supplied clean source send exact before and after directly with express if clear. Otherwise check likely duplicates and delegate without reading files the implementer will already see. Use express for a small fix. Use command for existing tests, tests to write a new failing case. Split only independent deliverables. Use bundle for ordered steps, dispatch for existing tickets or a confirmed group. Wait with ticket(wait=true) until done or blocked unless asked for background work. Use manage for lifecycle actions. Present one question, plan or exact change with checks, commit and target. Offer openReview for long diffs. Use respond on the next explicit answer. Local delivery leaves the main branch alone. Respect all approval instructions.'
+            ? 'Handle questions, diagnostics and live guided edits directly. A question, quote or plan-only request never authorises execution. For implementation use draft(start=true). When Relais supplied clean source send exact before and after directly with express if clear. Otherwise check likely duplicates and delegate without reading files the implementer will already see. Use express for a small fix. Use command for existing tests, tests to write a new failing case. Split only independent deliverables. Use bundle for ordered steps, dispatch for existing tickets or a confirmed group. Wait once with ticket(wait=true) unless asked for background work. If still running, return to the user. Alerts are automatic. Never poll, send cross-session messages or keep a model awake. Use manage for lifecycle actions. Present one question, plan or exact change with checks, commit and target. Offer openReview for long diffs. Use respond on the next explicit answer. Local delivery leaves the main branch alone. Respect all approval instructions.'
             : projects.length
               ? 'Dispatch disabled. Only prepare requested drafts if authorised.'
               : '',
-          scope?.space ? 'Workspace · ' + scope.space : '',
+          scope?.space
+            ? 'Workspace · ' +
+              scope.space +
+              '. For a shared goal use coordinate plan from the workspace. Use coordinate request when a ticket needs another project. Load only named interfaces with uses. Preview sharing and wait for confirmation. Use workspace follow for named topics. Never wake another lead.'
+            : '',
           projects.length
             ? (projects.length > 24 ? 'Use workspace projects with offset for the full list. ' : '') +
               'Bound projects · ' +
@@ -311,7 +322,11 @@ export async function lead(c: Client, o: LeadOpts) {
         ]
           .filter(Boolean)
           .join('\n');
-    const args = leadArgs(o, r, session, resume, topic, context, config);
+    const line =
+      interactive && !o.direct && process.env.RELAIS_STATUS_LINE !== 'off'
+        ? join(folder, session + '.status')
+        : undefined;
+    const args = leadArgs(o, r, session, resume, topic, context, config, line);
     const env: NodeJS.ProcessEnv = {
       ...environment(r, 'lead'),
       RELAIS_TOPIC: topic,
@@ -382,11 +397,26 @@ export async function lead(c: Client, o: LeadOpts) {
         else if (last) write(log, last);
       };
       write(current, { topic, session });
-      if (!o.direct) saveScope(folder, topic, projects);
+      if (!o.direct)
+        saveScope(
+          folder,
+          topic,
+          projects,
+          c.profile.device,
+          scope?.kind === 'space' ? scope.space : undefined,
+        );
       started = Date.now();
       const currentState = { ...(resume ? last : {}), topic, session, started };
       write(path, currentState);
       write(log, currentState);
+      const monitor =
+        interactive && !o.direct
+          ? watch(c, projects, line ?? join(folder, session + '.status'), {
+              space: () => (scope?.kind === 'space' ? scope.space : undefined),
+              onRows:
+                canLaunch || setup ? async (rows) => continueReplies(c, rows, detached) : undefined,
+            })
+          : undefined;
       const result = await new Promise<number>((resolve, reject) => {
         if (scope && interactive && process.stderr.isTTY) {
           console.error(
@@ -407,10 +437,12 @@ export async function lead(c: Client, o: LeadOpts) {
         });
         child.on('error', reject);
         child.on('close', (code) => resolve(code ?? 1));
-      }).catch((e) => {
-        rollback();
-        throw e;
-      });
+      })
+        .finally(() => monitor?.close())
+        .catch((e) => {
+          rollback();
+          throw e;
+        });
       try {
         const file = transcript(session);
         if (result !== 0 && !file) rollback();

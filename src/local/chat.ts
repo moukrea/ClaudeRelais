@@ -5,10 +5,12 @@ import { ensure, list, number, pick, str, ticketId } from '../core/foundation.js
 import { type Project, type Ticket, intermediate } from '../core/types.js';
 import type { Client } from './client.js';
 import { read, recipe, write } from './config.js';
-import { keyFor, promptFile, type Turn } from './hooks.js';
+import { keyFor, promptFile, subjectKey, type Turn } from './hooks.js';
 import { reviewMessage, type InlineEdit } from './short.js';
 import type { Args, Ask } from './mcp.js';
-import { running } from './jobs.js';
+import { canLaunchHere, running } from './jobs.js';
+import { shown } from './alerts.js';
+import { advancePlan, continueReplies, replyBudget } from './continuation.js';
 import { assertBase, assertClean, assertRecipe, checkedWork, git } from './git.js';
 import { browser, reviewSheet } from './views.js';
 
@@ -67,6 +69,7 @@ const info = (t: Ticket) => ({
   project: t.project,
   title: t.title,
   state: t.state,
+  ...(t.workspacePlan ? { workspacePlan: t.workspacePlan } : {}),
   ...(t.bundle ? { bundle: t.bundle, step: t.step, steps: t.steps } : {}),
 });
 function compact(t: Ticket) {
@@ -77,6 +80,7 @@ function compact(t: Ticket) {
           verified: {
             sha: t.evidence.sha,
             passed: t.evidence.gates,
+            ...(t.evidence.peers ? { peers: t.evidence.peers } : {}),
             checkedAt: t.evidence.checkedAt,
             ...(t.evidence.commands?.length ? { commands: t.evidence.commands } : {}),
             ...(t.keepTests ? { testsUnchanged: true } : {}),
@@ -222,6 +226,29 @@ export function conversation(
     return true;
   }
   const conflict = 'Multiple decisions. Present just one separately before approval.';
+  function previewShare(turn: Turn, key: string) {
+    check(turn);
+    ensure(
+      announce({ id: key, rev: 0, turn: turn.nonce, kind: 'share', at: Date.now() }, turn),
+      409,
+      conflict,
+    );
+  }
+  function agreeShare(turn: Turn, key: string) {
+    const pending = read<Pending | undefined>(announced, undefined);
+    ensure(
+      pending?.kind === 'share' &&
+        pending.id === key &&
+        pending.turn === turn.previous &&
+        fresh(pending.at) &&
+        turn.decision === 'approve' &&
+        !turn.approvalFor &&
+        !turn.reviewed,
+      409,
+      'Present the proposed sharing first. Wait for one explicit yes in the next message.',
+    );
+    consume(turn, 'share-' + key);
+  }
   async function present(
     t: Ticket,
     turn: Turn,
@@ -229,11 +256,24 @@ export function conversation(
     ask?: Ask,
   ): Promise<Record<string, unknown>> {
     focus(t, turn);
+    shown(c, folder, t, session);
     const basic = compact(t);
     const point = t.point;
     const manualReview = t.state === 'review' && point?.kind === 'return';
-    if (!point || (!manualReview && !['plan', 'delivery', 'question'].includes(point.kind)))
+    if (!point || (!manualReview && !['plan', 'delivery', 'question', 'request'].includes(point.kind)))
       return basic;
+    if (point.kind === 'request' && !projects.some((p) => p.id === t.project && p.role === 'manager'))
+      return { ...basic, reply: 'A manager of the receiving project decides on this request.' };
+    if (
+      point.audience === 'manager' &&
+      !projects.some((p) => p.id === t.project && p.role === 'manager')
+    )
+      return {
+        ...basic,
+        reply: 'Waiting for a product decision from a project manager. Do not start another worker.',
+      };
+    if (point.audience === 'holder' && t.claim?.account !== (await c.me()).actor.account)
+      return { ...basic, reply: 'The person who holds this ticket must answer the technical question.' };
     const mine = t.claim?.device === c.profile.device;
     if (!mine && (manualReview || point.kind === 'delivery'))
       return {
@@ -331,17 +371,19 @@ export function conversation(
     }
     if (!announce(pending, turn)) return { ...basic, reply: conflict };
     const instruction =
-      kind === 'delivery'
-        ? pending.delivery === 'integration'
-          ? pending.manual
-            ? 'After the complete local review, require “I reviewed and approve” or “J’ai relu et je valide” to integrate this commit.'
-            : 'Show the diff, checks, SHA and target. “yes” or “oui” integrates this local commit.'
-          : 'Explicit “publish” or “publie” opens the remote pull or merge request after review.'
-        : manualReview
-          ? 'Require a human review of all files. “I reviewed and approve” or “J’ai relu et je valide” records only the manual review. Delivery approval is separate.'
-          : kind === 'plan'
-            ? 'Show the sensitive plan. “yes” or “oui” approves this plan.'
-            : 'Present the options and forward the verbatim reply or option number.';
+      kind === 'request'
+        ? 'Present the requested scope. Explicit yes accepts the draft, no declines it. Neither answer starts work.'
+        : kind === 'delivery'
+          ? pending.delivery === 'integration'
+            ? pending.manual
+              ? 'After the complete local review, require “I reviewed and approve” or “J’ai relu et je valide” to integrate this commit.'
+              : 'Show the diff, checks, SHA and target. “yes” or “oui” integrates this local commit.'
+            : 'Explicit “publish” or “publie” opens the remote pull or merge request after review.'
+          : manualReview
+            ? 'Require a human review of all files. “I reviewed and approve” or “J’ai relu et je valide” records only the manual review. Delivery approval is separate.'
+            : kind === 'plan'
+              ? 'Show the sensitive plan. “yes” or “oui” approves this plan.'
+              : 'Present the options and forward the verbatim reply or option number.';
     const reply =
       'Present only this decision. ' +
       (pending.manual
@@ -349,7 +391,12 @@ export function conversation(
         : '') +
       instruction +
       ' Wait for a new message before respond.';
-    const data = { ...basic, evidence, reply };
+    const data = {
+      ...basic,
+      evidence,
+      reply,
+      ...(kind === 'request' ? { scope: t.scope, source: t.origin.slice(8) } : {}),
+    };
     // Keep the approval instructions and hash available even for long reviews.
     if (JSON.stringify(data).length > 5950 && t.evidence)
       return {
@@ -401,13 +448,18 @@ export function conversation(
       return {
         ...data,
         pending: true,
-        notice: 'In progress. Use ticket with wait=true to wait without restarting.',
+        notice:
+          'Still running. Return control to the user. Relais will notify them. Do not poll, send messages to other sessions or start another job.',
       };
     return data;
   }
   function runnable(t: Ticket) {
     writable(t);
-    ensure(idle(t) && !t.blocked, 409, 'Ticket is not ready. Check its state and prerequisites.');
+    ensure(
+      idle(t) && t.point?.kind !== 'request' && !t.needsAccess && !t.blocked,
+      409,
+      'Ticket is not ready. Check its state and prerequisites.',
+    );
     ensure(!t.claim || t.claim.device === c.profile.device, 409, 'Another device holds the claim.');
     ensure(!running(t.id), 409, 'Already in progress. Wait for the result.');
   }
@@ -439,13 +491,14 @@ export function conversation(
     retry = false,
     keepTests = turn.keepTests,
     ask?: Ask,
+    budget?: number,
   ) {
     runnable(t);
     if (keepTests && (!t.keepTests || t.bundle)) t = await protectTests(t);
     const draft = drafts.get(t.id);
     const edit = draft?.nonce === turn.nonce && draft.rev === t.rev ? draft.edit : undefined;
     drafts.delete(t.id);
-    const task = launch(t, undefined, undefined, {
+    const task = launch(t, undefined, budget, {
       retry,
       bundle: !!t.bundle,
       ...(edit ? { edit } : {}),
@@ -491,7 +544,7 @@ export function conversation(
     const mine =
       current &&
       draft.rev === t.rev &&
-      t.topic === topic &&
+      (t.topic === topic || t.origin === 'prompt-' + turn.hash || !!t.bundle) &&
       t.state === 'open' &&
       (t.origin === 'prompt-' + turn.hash || t.origin.startsWith('finding-') || !!t.bundle);
     ensure(
@@ -600,9 +653,72 @@ export function conversation(
         : {}),
     };
   }
+  function resumeReply(t: Ticket, turn: Turn) {
+    let budget;
+    try {
+      budget = replyBudget(t);
+    } catch {
+      /* The answer is already on the ticket. */
+    }
+    if (!budget)
+      return {
+        ...info(t),
+        requested: false,
+        notice:
+          'Reply saved. No automatic start. Check the original job, its files, settings and remaining budget before offering to resume.',
+      };
+    return start(t, turn, false, false, turn.keepTests, undefined, budget);
+  }
   async function respond(b: Args) {
     const turn = latest();
     check(turn);
+    if (turn.addressed) {
+      const { index, subject } = turn.addressed;
+      const rows = await c.list({
+        project: projects.map((p) => p.id),
+        inbox: 1,
+        state: 'waiting',
+        limit: 100,
+      });
+      const matches = rows.tickets.filter(
+        (t) =>
+          t.point?.kind === 'question' &&
+          [t.id, t.topic, t.title].some((value) => subjectKey(value) === subject),
+      );
+      const target = matches[0];
+      ensure(
+        rows.total === rows.tickets.length &&
+          matches.length === 1 &&
+          target?.id === ticketId(b.id) &&
+          target.point?.choices[index] &&
+          target.updated <= turn.at,
+        409,
+        'Find one current question by exact title, subject or ticket. Ask for clarification if ambiguous.',
+      );
+      spend(turn, target);
+      const answered = await c.change(target, 'answer', {
+        text: target.point.choices[index],
+        resume: true,
+      });
+      const row = {
+        ...revision(answered),
+        topic: answered.topic,
+        project: answered.project,
+        title: answered.title,
+        revision: answered.rev,
+        updated: answered.updated,
+        kind: 'answered' as const,
+        resume: +!!answered.resumeRequested,
+      };
+      await continueReplies(c, [row], launch);
+      return {
+        ...info(answered),
+        answer: answered.lastAnswer,
+        resumeRequested: !!answered.resumeRequested,
+        reply:
+          'Reply saved. Only the original device can pick up an authorised job. No delivery was approved.',
+      };
+    }
     const pending = read<Pending | undefined>(announced, undefined);
     ensure(
       pending?.id &&
@@ -664,14 +780,30 @@ export function conversation(
       'The decision changed. Present the ticket again.',
     );
     const mine = t.claim?.device === c.profile.device;
+    if (kind === 'request') {
+      const decline =
+        typeof b.text === 'string' &&
+        keyFor(b.text) === turn.hash &&
+        /^(?:no|non|refuse|decline)\s*[!.]?$/i.test(b.text);
+      ensure((approve && !turn.reviewed) || decline, 409, 'Confirm acceptance or decline explicitly.');
+      spend(turn, t);
+      return compact(await c.change(t, decline ? 'decline' : 'accept'));
+    }
     if (delivery || review) ensure(mine, 403, 'The verified files belong to another device.');
     if (approve && (delivery || plan || review)) {
       ensure(!turn.reviewed || review || delivery, 409, 'Confirm the plan explicitly.');
       if (delivery || review) verifiedWork(t);
       spend(turn, t);
       if (plan) {
-        const next = await c.change(t, 'answer', { approve: true, text: ui('Plan approved') });
-        return mine ? start(next, turn) : { ...info(next), resumeOn: t.claim?.label };
+        const queued = !mine || t.busy || !canLaunchHere(t.id);
+        const next = await c.change(t, 'answer', {
+          approve: true,
+          text: ui('Plan approved'),
+          resume: queued,
+        });
+        return queued
+          ? { ...info(next), resumeOn: t.claim?.label, requested: !!next.resumeRequested }
+          : resumeReply(next, turn);
       }
       const { Runner } = await import('./runner.js');
       const next = review
@@ -681,7 +813,8 @@ export function conversation(
             text: 'Human review confirmed in conversation.',
           })
         : await new Runner(c, await c.change(t, 'approve', { sha: t.evidence!.sha }), {}).deliver();
-      return present(next, turn);
+      const advanced = await advancePlan(c, next, launch);
+      return { ...(await present(next, turn)), ...(advanced ? { next: advanced } : {}) };
     }
     ensure(
       (kind === 'question' && turn.canAnswer) || (!turn.decision && (turn.canStart || turn.canCorrect)),
@@ -705,10 +838,28 @@ export function conversation(
         await new Runner(c, t, {}).deliver({ ok: false, sha: t.evidence!.sha, text: answer }),
       );
     }
-    const next = await c.change(t, delivery ? 'correct' : 'answer', { text: answer, approve: false });
-    return mine ? start(next, turn) : { ...info(next), resumeOn: t.claim?.label };
+    const queued = kind === 'question' && (!mine || t.busy || !canLaunchHere(t.id));
+    const next = await c.change(t, delivery ? 'correct' : 'answer', {
+      text: answer,
+      approve: false,
+      resume: queued,
+    });
+    if (queued)
+      return {
+        ...info(next),
+        resumeOn: t.claim?.label,
+        requested: !!next.resumeRequested,
+        notice: next.resumeRequested
+          ? 'Saved. A matching interactive Relais session on the original device can pick up this reply if the original run still permits it. No delivery was approved.'
+          : 'Saved. Ask the holder to resume. No work was started.',
+      };
+    if (!mine) return { ...info(next), resumeOn: t.claim?.label };
+    return delivery ? start(next, turn) : resumeReply(next, turn);
   }
   return {
+    previewShare,
+    agreeShare,
+    start,
     latest,
     check,
     consume,

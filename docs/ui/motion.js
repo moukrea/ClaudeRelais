@@ -390,7 +390,7 @@
           ? original
           : mode === '0'
             ? l('En cours', 'In progress')
-            : l('À reprendre', 'Resume at work');
+            : l('Réponse transmise', 'Reply sent');
       draw = route(acted ? el.dataset.after : el.dataset.before);
       draw(0);
       run();
@@ -413,5 +413,158 @@
     }
     update();
   });
+
+  // Both tracks share a timeline. The clock stops at the human decision and
+  // whenever this article leaves the screen. No background playback.
+  const cross = one('[data-cross]');
+  if (cross) {
+    const stages = all('[data-cross-text]', cross),
+      samples = all('.x-sample', cross);
+    const paths = all('.trace', cross),
+      dots = all('.x-packet', cross),
+      bars = all('.x-progress i', cross);
+    const back = one('[data-x-prev]', cross),
+      next = one('[data-x-next]', cross),
+      play = one('[data-x-play]', cross);
+    const choice = one('.x-reply', cross),
+      outcome = one('.x-outcome', cross),
+      swap = one('[data-toggle-fail]', cross);
+    const duration = [3650, 3400, 1100, 2800, 1850, 1850];
+    let step = 0,
+      elapsed = 0,
+      last = 0,
+      raf = 0,
+      auto = !reduce?.matches;
+    const clampStep = () => Math.min(step, 4);
+    function projection() {
+      const fraction = clamp(elapsed / duration[step]);
+      const positions = [
+        step === 0 ? clamp(fraction * 1.35) : 1,
+        step < 1 ? 0 : step === 1 ? clamp(fraction * 1.35) : 1,
+        step < 2 ? 0 : step === 2 ? clamp(fraction) : 1,
+        step === 3 ? clamp(fraction * 1.1) : step > 3 ? 1 : 0,
+        step === 3 ? clamp((fraction - 0.11) * 1.3) : step > 3 ? 1 : 0,
+      ];
+      dots.forEach((d) => (d.hidden = true));
+      for (const [i, p] of paths.entries()) {
+        const f = ease(positions[i]);
+        p.style.opacity = f === 0 ? '0' : '1';
+        p.style.strokeDashoffset = String(1 - f);
+        if (f === 0 || f === 1) continue;
+        const pos = p.getPointAtLength(f * p.getTotalLength());
+        const dot = dots[+(i === 4)];
+        dot.style.left = pos.x / 6 + '%';
+        dot.style.top = pos.y / 1.64 + '%';
+        dot.style.transform =
+          'translate(-50%,-50%) scale(' +
+          clamp(Math.sin(positions[i] * Math.PI) * 3.2) +
+          ') rotate(' +
+          Math.sin(positions[i] * Math.PI) * -10 +
+          'deg)';
+        dot.hidden = false;
+      }
+      cross.classList.toggle('api-done', positions[0] === 1);
+      cross.classList.toggle('shop-done', step > 3 || (step === 3 && elapsed > 900));
+      cross.classList.toggle('x-arrived', step === 2 && elapsed > 660);
+      bars.forEach(
+        (bar, i) =>
+          (bar.style.transform =
+            'scaleX(' + (i < clampStep() ? 1 : i === clampStep() ? fraction : 0) + ')'),
+      );
+    }
+    function controls() {
+      const replay = step >= 4;
+      const label = replay ? l('Rejouer', 'Replay') : auto ? 'Pause' : l('Lire', 'Play');
+      play.dataset.tip = label;
+      play.setAttribute('aria-label', label);
+      play.innerHTML = one(replay ? '#replay' : auto ? '#pause' : '#play').content.querySelector(
+        'svg',
+      ).outerHTML;
+      play.disabled = step === 2;
+      back.disabled = step === 0;
+      next.disabled = step === 2 || step >= 4;
+    }
+    function tick(now) {
+      elapsed += Math.max(0, now - last);
+      last = now;
+      projection();
+      if (elapsed < duration[step]) raf = requestAnimationFrame(tick);
+      else if (step !== 2 && step < 4 && auto) move(step + 1);
+    }
+    function schedule() {
+      cancelAnimationFrame(raf);
+      if (reduce?.matches || (!auto && step !== 2 && step < 4)) {
+        elapsed = duration[step];
+        projection();
+        if (reduce?.matches) {
+          auto = false;
+          controls();
+        }
+        return;
+      }
+      if (inView(cross) && elapsed < duration[step]) {
+        last = performance.now();
+        raf = requestAnimationFrame(tick);
+      }
+    }
+    function move(i, focus = false) {
+      step = i;
+      elapsed = 0;
+      if (step === 2 || step >= 4) auto = false;
+      cross.dataset.step = String(i);
+      stages.forEach((el, n) => {
+        el.hidden = n !== step;
+        samples[n].hidden = el.hidden;
+      });
+      choice.hidden = step !== 2;
+      outcome.hidden = step < 4;
+      one('span', swap).textContent =
+        step === 5
+          ? l('Revenir au correctif testé', 'Return to the tested fix')
+          : l('Voir le cas incompatible', 'Try an incompatible build');
+      one('[data-x-count]', cross).textContent = String(clampStep() + 1);
+      controls();
+      projection();
+      schedule();
+      if (focus || (cross.contains(document.activeElement) && document.activeElement?.disabled))
+        (step === 2 ? one('button', choice) : step >= 4 ? swap : play).focus({ preventScroll: true });
+    }
+    next.onclick = () => {
+      auto = false;
+      move(step + 1, true);
+    };
+    back.onclick = () => {
+      auto = false;
+      move(clampStep() - 1, true);
+    };
+    play.onclick = () => {
+      if (step >= 4) {
+        auto = !reduce?.matches;
+        move(0, true);
+        return;
+      }
+      if (reduce?.matches) {
+        move(step + 1, true);
+        return;
+      }
+      auto = !auto;
+      if (auto && elapsed >= duration[step]) elapsed = 0;
+      controls();
+      if (auto) schedule();
+      else cancelAnimationFrame(raf);
+    };
+    swap.onclick = () => move(step === 4 ? 5 : 4, true);
+    for (const button of all('[data-cross-choice]', cross))
+      button.onclick = () => {
+        if (step !== 2) return;
+        for (const target of all('[data-picked]', cross))
+          target.textContent = button.dataset.crossChoice === '1' ? l('Sur demande', 'On request') : '—';
+        auto = !reduce?.matches;
+        move(3, true);
+      };
+    move(0);
+    watch(cross, schedule);
+  }
+
   root.dataset.scenes = 'ready';
 })();

@@ -13,10 +13,12 @@ import {
   type Store,
 } from './foundation.js';
 import { evolve, specification } from './lifecycle.js';
+import { inboxCondition, outstanding, planParents, validateUses } from './links.js';
 import {
   active,
   finale,
   intermediate,
+  joint,
   type Actor,
   type Detail,
   type EventRow,
@@ -41,8 +43,7 @@ const unique = 'Another ticket is already active in this project';
 const roleCheck = `EXISTS(SELECT 1 FROM credentials c JOIN accounts a ON c.account=a.id WHERE c.id=? AND c.expires>? AND c.kind='device'
  AND (a.admin=1 OR EXISTS(SELECT 1 FROM memberships m WHERE m.account=c.account AND m.project=? AND m.role=? AND m.role IN ('member','manager'))))`;
 const stateExpr = "json_extract(data,'$.state')";
-const blockedExpr = `(SELECT count(*) FROM json_each(t.data,'$.depends') d LEFT JOIN tickets parent ON d.value=parent.id
- WHERE parent.id IS NULL OR json_extract(parent.data,'$.state')!='delivered')`;
+const blockedExpr = `(SELECT count(*) ${outstanding})`;
 const busyExpr = `EXISTS(SELECT 1 FROM tickets x WHERE x.project=t.project AND x.id!=t.id AND json_extract(x.data,'$.state') IN ('working','review','landing'))`;
 const computed = `${blockedExpr} AS blocked, ${busyExpr} AS busy, (SELECT seen FROM activity a WHERE a.ticket=t.id AND a.device=json_extract(t.data,'$.claim.device') AND a.session=json_extract(t.data,'$.session')) AS pulse`;
 export async function heartbeat(db: Store, ps: Project[], a: Actor, id: string, session: unknown) {
@@ -81,24 +82,47 @@ async function visibleRows(
 ): Promise<Ticket[]> {
   const parsed = rows.map(({ data, ...r }) => ({ ...r, ...(JSON.parse(data) as TicketBody) }));
   const ids = [...new Set(parsed.flatMap((t) => t.depends))];
-  const hidden = new Set<string>();
+  const hidden = new Map<string, NonNullable<Ticket['outside']>[number]>();
+  const withdrawn = new Set<string>();
   if (ids.length) {
-    for (const d of await db.all<{ id: string; project: string }>(
-      'SELECT id,project FROM tickets WHERE id IN (SELECT value FROM json_each(?))',
+    for (const d of await db.all<{ id: string; project: string; state: string; point?: string }>(
+      "SELECT id,project,json_extract(data,'$.state') AS state,json_extract(data,'$.point.kind') AS point FROM tickets WHERE id IN (SELECT value FROM json_each(?))",
       JSON.stringify(ids),
     )) {
-      if (!canSee(ps, d.project)) hidden.add(d.id);
+      if (d.state === 'retired') withdrawn.add(d.id);
+      if (!canSee(ps, d.project))
+        hidden.set(
+          d.id,
+          d.state === 'retired'
+            ? 'withdrawn'
+            : d.state === 'delivered'
+              ? 'delivered'
+              : d.point === 'request'
+                ? 'pending'
+                : 'accepted',
+        );
     }
   }
   return parsed.map(({ pulse, ...t }) => {
     const depends = t.depends.filter((id) => !hidden.has(id));
+    const outside = t.depends.filter((id) => hidden.has(id)).map((id) => hidden.get(id)!);
+    if (t.evidence?.peers) t.evidence.peers = t.evidence.peers.filter((p) => canSee(ps, p.project));
     const lastSeen = t.claim?.watched && active(t) ? Math.max(pulse ?? 0, t.updated) : undefined;
     return {
       ...t,
       ...(lastSeen ? { lastSeen, stale: Date.now() - lastSeen > 120000 } : {}),
       busy: !!t.busy,
-      ready: t.state === 'open' && t.started && !t.busy && !t.blocked,
+      ready:
+        t.state === 'open' &&
+        !t.point &&
+        t.started &&
+        !t.busy &&
+        !t.blocked &&
+        !(joint(t) && outside.length),
+      ...(outside.length ? { outside, ...(joint(t) ? { needsAccess: true as const } : {}) } : {}),
       hidden: t.depends.length - depends.length,
+      ...(t.conditions ? { conditions: t.conditions.filter((c) => !hidden.has(c.id)) } : {}),
+      ...(t.depends.some((id) => withdrawn.has(id)) ? { withdrawn: true as const } : {}),
       depends,
     };
   });
@@ -151,9 +175,11 @@ export async function search(db: Store, ps: Project[], p: URLSearchParams): Prom
     );
     args.push(q);
   }
-  for (const field of ['topic', 'risk', 'route', 'assignee', 'bundle'] as const) {
+  for (const field of ['topic', 'risk', 'route', 'assignee', 'bundle', 'workspacePlan'] as const) {
     if (p.get(field)) {
-      where.push("json_extract(data,'$." + field + "')=?");
+      where.push(
+        "json_extract(data,'$." + (field === 'workspacePlan' ? 'workspacePlan.id' : field) + "')=?",
+      );
       args.push(p.get(field));
     }
   }
@@ -163,11 +189,11 @@ export async function search(db: Store, ps: Project[], p: URLSearchParams): Prom
     );
     args.push(p.get('mine'), p.get('mine'), p.get('mine'));
   }
-  if (p.get('inbox') === '1') where.push("json_extract(data,'$.point') IS NOT NULL");
+  if (p.get('inbox') === '1') where.push(inboxCondition);
   if (p.get('findings') === '1') where.push("json_array_length(data,'$.findings')>0");
   if (p.get('ready') === '1')
     where.push(
-      `${stateExpr}='open' AND json_extract(data,'$.started')=1 AND ${blockedExpr}=0 AND NOT ${busyExpr}`,
+      `${stateExpr}='open' AND json_extract(data,'$.point') IS NULL AND json_extract(data,'$.started')=1 AND ${blockedExpr}=0 AND NOT ${busyExpr}`,
     );
   const group = await db.all<{ state: string; count: number }>(
     `SELECT ${stateExpr} AS state,count(*) AS count FROM tickets t WHERE ${where.join(' AND ')} GROUP BY state`,
@@ -186,11 +212,13 @@ export async function search(db: Store, ps: Project[], p: URLSearchParams): Prom
   const offset = Math.max(0, Number.parseInt(p.get('offset') ?? '0', 10) || 0),
     limit = Math.max(1, Math.min(100, Number.parseInt(p.get('limit') ?? '40', 10) || 40));
   if (!total) return { tickets: [], offset, counts, total };
-  const order = p.get('bundle')
-    ? "json_extract(data,'$.step')"
-    : p.get('order') === 'priority'
-      ? "json_extract(data,'$.priority'),created,id"
-      : 'updated DESC,id';
+  const order = p.get('workspacePlan')
+    ? "json_extract(data,'$.workspacePlan.position')"
+    : p.get('bundle')
+      ? "json_extract(data,'$.step')"
+      : p.get('order') === 'priority'
+        ? "json_extract(data,'$.priority'),created,id"
+        : 'updated DESC,id';
   const rows = await db.all<RecordRow & { blocked: number; busy: number }>(
     `SELECT ${fields},${computed} FROM tickets t WHERE ${where.join(' AND ')} AND ${stateExpr} IN (SELECT value FROM json_each(?)) ORDER BY ${order} LIMIT ? OFFSET ?`,
     ...args,
@@ -201,6 +229,7 @@ export async function search(db: Store, ps: Project[], p: URLSearchParams): Prom
   return { tickets: await visibleRows(db, ps, rows), total, offset, counts };
 }
 export async function checkGraph(db: Store, ps: Project[], t: TicketBody, id: string, project: string) {
+  await validateUses(db, ps, t, project);
   if (t.assignee !== '*')
     ensure(
       await one(
@@ -256,7 +285,7 @@ export async function createBundle(db: Store, ps: Project[], a: Actor, b: Data) 
   const rows = b.tasks.map((v, i) => {
     const task = obj(v);
     ensure(
-      !task.depends && !task.assignee && !task.bundle && !task.route,
+      !task.depends && !task.conditions && !task.assignee && !task.bundle && !task.route,
       400,
       'The bundle defines step dependencies and the assignee',
     );
@@ -276,6 +305,7 @@ export async function createBundle(db: Store, ps: Project[], a: Actor, b: Data) 
   });
   const version = (await one<{ version: number }>(db, 'SELECT version FROM clock WHERE id=1'))!.version;
   await checkGraph(db, ps, rows[0]!.data, ids[0]!, project);
+  for (const row of rows.slice(1)) await validateUses(db, ps, row.data, project);
   const [count] = await db.batch([
     [
       `INSERT INTO tickets(id,project,author,created,updated,data,actor,device,action,detail)
@@ -406,8 +436,21 @@ export async function change(
       const t: TicketBody = JSON.parse(row.data);
       const prior = action === 'submit' && finale(t) ? await attachSeriesProof(db, t, b) : [];
       const detailText = evolve(t, action, b, a, row.author, perm.role === 'manager', at, prior);
+      if (
+        joint(t) &&
+        ['claim', 'resume', 'submit', 'approve', 'land', 'published', 'merged'].includes(action)
+      ) {
+        const peers = await planParents(db, ps, t, row.project);
+        if (action === 'submit')
+          ensure(
+            JSON.stringify(t.evidence?.peers) === JSON.stringify(peers),
+            409,
+            'Joint check revisions do not match the delivered commits',
+          );
+      }
       if (action === 'edit') await checkGraph(db, ps, t, id, row.project);
       if (action === 'claim' || action === 'resume') {
+        await validateUses(db, ps, t, row.project);
         const block = await one<{ blocked: number }>(
           db,
           `SELECT ${blockedExpr} AS blocked FROM tickets t WHERE id=?`,
@@ -449,7 +492,12 @@ export async function change(
           detailText,
           id,
           row.rev,
-          +(action === 'edit'),
+          +(
+            action === 'edit' ||
+            (admission && !!t.uses?.length) ||
+            (joint(t) &&
+              ['claim', 'resume', 'submit', 'approve', 'land', 'published', 'merged'].includes(action))
+          ),
           version,
           a.device,
           now,

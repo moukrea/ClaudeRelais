@@ -80,20 +80,20 @@ export function proposal(lang) {
       l('Dépendances · plusieurs projets', 'Dependencies · multiple projects'),
       l('Livrer chaque dépôt sur sa branche', 'Deliver each repository on its branch'),
       l(
-        'Chaque dépôt garde sa recette, sa preuve et sa revue. Attends la livraison des prérequis. Utilise une forge pour transporter les changements entre postes.',
-        'Each repository keeps its own commands, checks and review. Wait for prerequisites to ship. Use a forge to move changes between devices.',
+        'Ouvre l’espace et demande un ticket par projet. Vérifie le contrat commun, le plafond et le test final. Après ton accord, la livraison de l’API débloque le client.',
+        'Open the workspace and ask for one ticket per project. Review the shared contract, budget and final test. Once you approve the plan, delivering the API unlocks the client.',
       ),
       l(
-        'claude-relais ticket "Adapter le client" --project client --criteria "Lire le nouveau champ" --scope src --depends ID_API',
-        'claude-relais ticket "Update the client" --project client --criteria "Read the new field" --scope src --depends API_ID',
+        'claude-relais\n« Ajoute le prix à l’API, adapte le client puis vérifie les deux ensemble. »',
+        'claude-relais\n“Add the price field to the API, update the client and check them together.”',
       ),
       l(
-        'Remplace ID_API par le ticket requis. Les déploiements des dépôts restent indépendants.',
-        'Replace API_ID with the required ticket. The repositories still deploy independently.',
+        'Le test final doit utiliser RELAIS_PROJECTS. Pour une simple dépendance, précise le jalon attendu. Les déploiements restent indépendants.',
+        'The final test must use RELAIS_PROJECTS. For a simple dependency, specify the required milestone. Deployments remain independent.',
       ),
     ],
     read: [
-      l('Consultation · zéro appel Claude', 'Read only · no Claude calls'),
+      l('Suivi · zéro appel Claude', 'Monitoring · no Claude calls'),
       l('Interroger le magasin', 'Read the store'),
       l(
         'Cherche un ticket, consulte les décisions en attente et filtre les mesures par espace, projet ou période. Le navigateur utilise une session de lecture authentifiée.',
@@ -292,6 +292,9 @@ ${options.map(([id, fr, english]) => `<button data-mode="${id}" aria-pressed="${
 <div class="key" id="route"></div><h3 id="job"></h3><p id="reason"></p>
 <pre id="command"></pre><p class="hint" id="when"></p>
 </div></div>
+<h3>${l('L’agent attend une décision', 'An agent needs a decision')}</h3>
+${p(l('Le travail s’arrête, le projet se libère et tu reçois une alerte. Tu peux répondre dans une autre conversation autorisée. La réponse reste sur le ticket. Le compteur, l’alerte et le suivi ne font aucun appel à Claude. Le prochain message reçoit un résumé limité aux sujets suivis.', 'Work stops, the project becomes available and you get an alert. You can answer in another authorized chat. Your reply stays on the ticket. The counter, alerts and monitoring make no Claude calls. The next prompt receives a brief update about followed topics.'))}
+<p><a href="${lang}/#questions">${l('Qui reçoit quoi ?', 'Who gets notified?')}</a> · <a href="${lang}/#cross-project">${l('Essayer avec deux projets', 'Try it with two projects')}</a></p>
 <div class="tip">${p(l('**40, puis 50 à 70 requêtes.** L’ancien optimum comparait des découpages d’un travail déjà divisible. Les frais fixes poussaient vers des lots plus larges. Un livrable minuscule se traite dès qu’il est vérifiable. Un travail de 150 requêtes peut rester entier si aucun morceau ne se livre seul.', '**40, then 50 to 70 requests.** The previous estimate compared ways to split work that could already be divided. Fixed costs favoured larger batches. A tiny change is ready when it can be checked. A 150-request feature can stay together if no part ships independently.'))}</div>
 <details><summary>${l('Pourquoi la taille d’un ticket ne se décide pas au compteur', 'Why request counts do not set ticket size')}</summary>
 ${p(l('Avec un coût fixe F par ticket et une croissance de contexte g par tour, une approximation du surcoût par requête vaut F / n + g × (n − 1) / 2. Le minimum est proche de √(2F / g). Les pauses, le cache et le type de preuve changent ces valeurs. En express, le lanceur remplace plusieurs opérations de coordination.', 'With a fixed cost F per ticket and context growth g per turn, approximate overhead per request is F / n + g × (n − 1) / 2. Its minimum is near √(2F / g). Pauses, caching and checks change these values. The express launcher takes care of coordination.'))}

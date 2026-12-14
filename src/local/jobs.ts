@@ -1,10 +1,10 @@
 import { ui } from './i18n.js';
-import { existsSync, readFileSync, rmSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { ensure, ticketId } from '../core/foundation.js';
 import { dir, root, read, home, write } from './config.js';
-import { type Ticket, stateLabels } from '../core/types.js';
+
 type Pointer = { pid: number; stamp?: string; project: string };
 const marker = (id: string) => join(dir(join(root(), 'jobs', ticketId(id))), 'running.json');
 function stamp(pid: number) {
@@ -25,13 +25,15 @@ function activeMarker(path: string) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return;
     throw e;
   }
-  if (!record || !Number.isInteger(record.pid) || record.pid < 2) return;
+  return record && alive(record) ? record : undefined;
+}
+function alive(record: Pick<Pointer, 'pid' | 'stamp'>) {
+  if (!Number.isInteger(record.pid) || record.pid < 2) return false;
   try {
     process.kill(record.pid, 0);
-    if (record.stamp && stamp(record.pid) !== record.stamp) return;
-    return record;
+    return !record.stamp || stamp(record.pid) === record.stamp;
   } catch {
-    return;
+    return false;
   }
 }
 export function running(id: string) {
@@ -43,7 +45,7 @@ function withSlots<T>(fn: (db: DatabaseSync) => T) {
   const db = new DatabaseSync(join(dir(home), 'runtime.sqlite'));
   try {
     db.exec(
-      'PRAGMA busy_timeout=5000; BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS slots(path TEXT PRIMARY KEY NOT NULL);',
+      'PRAGMA busy_timeout=5000; BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS slots(path TEXT PRIMARY KEY NOT NULL); CREATE TABLE IF NOT EXISTS starting(path TEXT PRIMARY KEY NOT NULL,pid INTEGER NOT NULL,stamp TEXT);',
     );
     const result = fn(db);
     db.exec('COMMIT');
@@ -51,6 +53,42 @@ function withSlots<T>(fn: (db: DatabaseSync) => T) {
   } finally {
     db.close();
   }
+}
+// Reserve a slot while a detached process is starting. Several independent
+// chats may receive the same release at once. Defer before consuming a
+// single-use permission if the device has no capacity.
+function available(db: DatabaseSync, path: string) {
+  let active = 0,
+    other = false;
+  for (const row of db.prepare('SELECT path FROM slots').all()) {
+    if (activeMarker(String(row.path))) active++;
+    else db.prepare('DELETE FROM slots WHERE path=?').run(row.path!);
+  }
+  for (const row of db.prepare('SELECT path,pid,stamp FROM starting').all()) {
+    if (alive({ pid: Number(row.pid), stamp: row.stamp ? String(row.stamp) : undefined })) {
+      active++;
+      if (row.path === path) other = true;
+    } else db.prepare('DELETE FROM starting WHERE path=?').run(row.path!);
+  }
+  return !other && active < 3;
+}
+export function canLaunchHere(id: string) {
+  const path = marker(id);
+  return !existsSync(path) && withSlots((db) => available(db, path));
+}
+export function launchWhenFree<T extends { pid?: number }>(id: string, launch: () => T) {
+  const path = marker(id);
+  return withSlots((db) => {
+    if (existsSync(path) || !available(db, path)) return;
+    const task = launch();
+    if (task?.pid)
+      db.prepare('INSERT INTO starting(path,pid,stamp) VALUES(?,?,?)').run(
+        path,
+        task.pid,
+        stamp(task.pid) ?? null,
+      );
+    return task;
+  });
 }
 export function interrupt(id: string) {
   const r = running(id);
@@ -69,12 +107,8 @@ export async function locked<T>(id: string, project: string, run: (signal: Abort
         ? ui('This ticket is already running here.')
         : ui('Execution interrupted. Use recover ') + id,
     );
-    let active = 0;
-    for (const row of db.prepare('SELECT path FROM slots').all()) {
-      if (activeMarker(String(row.path))) active++;
-      else db.prepare('DELETE FROM slots WHERE path=?').run(row.path!);
-    }
-    ensure(active < 3, 409, ui('Three jobs are already running on this machine'));
+    db.prepare('DELETE FROM starting WHERE path=? AND pid=?').run(path, process.pid);
+    ensure(available(db, path), 409, ui('Three jobs are already running on this machine'));
     db.prepare('INSERT INTO slots(path) VALUES(?)').run(path);
     write(path, { pid: process.pid, stamp: stamp(process.pid), project });
   });
@@ -100,24 +134,4 @@ export function unmark(id: string) {
     db.prepare('DELETE FROM slots WHERE path=?').run(path);
     rmSync(path, { force: true });
   });
-}
-export function notify(t: Ticket) {
-  const text = [t.id, t.project, stateLabels[t.state], t.point?.kind, t.title.replace(/\s+/g, ' ')]
-    .filter(Boolean)
-    .join(' · ');
-  const base = join(root(), 'topics');
-  if (existsSync(base)) {
-    for (const entry of readdirSync(base, { withFileTypes: true })) {
-      if (!entry.isDirectory() || !/^[a-f0-9]{20}$/.test(entry.name)) continue;
-      const folder = join(base, entry.name);
-      const link = read<{ topic: string; projects: string[] } | null>(join(folder, 'scope.json'), null);
-      if (link?.topic !== t.topic || !link.projects.includes(t.project)) continue;
-      write(join(folder, 'updates', t.updated + '-' + t.id + '-' + t.rev + '.json'), {
-        id: t.id,
-        project: t.project,
-        text,
-      });
-    }
-  }
-  if (process.stderr.isTTY && process.env.RELAIS_BELL === '1') process.stderr.write('\u0007');
 }

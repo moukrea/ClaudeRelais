@@ -21,6 +21,7 @@
     "assets",
     "docs",
     "scripts/deploy.mjs",
+    "scripts/measure-coordination.mjs",
     "wrangler.jsonc",
     "src/core",
     "src/worker.ts",
@@ -50,6 +51,7 @@
     "@fontsource/ibm-plex-sans": "5.1.1",
     "@playwright/test": "1.66.0",
     "@types/node": "24.19.5",
+    "@xterm/headless": "6.0.0",
     "prettier": "3.6.2",
     "typescript": "5.9.3",
     "wrangler": "4.173.1"

@@ -14,8 +14,12 @@ import {
 } from './foundation.js';
 import { addUsage, proof, specification } from './lifecycle.js';
 import { checkGraph } from './tickets.js';
+import { planParents } from './links.js';
 import {
   intermediate,
+  emptyUsage,
+  joint,
+  stages,
   runCounts,
   type Actor,
   type Project,
@@ -34,6 +38,35 @@ function normalize(raw: unknown, a: Actor, previous: string[]) {
   const t: TicketBody = specification({ ...data, assignee: data.assignee === '*' ? '*' : a.account }, a);
   ensure(!data.claim, 409, 'Release all claims before migrating');
   t.state = pick(data.state, ['open', 'retired', 'delivered'] as const);
+  if (data.workspacePlan) {
+    const plan = obj(data.workspacePlan);
+    const id = str(plan.id, 12),
+      space = str(plan.space, 60),
+      size = number(plan.size, 2, 12),
+      position = number(plan.position, 1, size);
+    ensure(
+      /^W-[0-9A-F]{10}$/.test(id) &&
+        Number.isInteger(size) &&
+        Number.isInteger(position) &&
+        t.design &&
+        !t.bundle &&
+        t.origin === 'workspace-' + id,
+      409,
+      'Invalid workspace plan',
+    );
+    t.workspacePlan = { id, space, size, position };
+    ensure(!joint(t) || t.proof === 'regression', 409, 'A joint regression check is required');
+  }
+  if (data.point) {
+    ensure(
+      t.state === 'open' &&
+        t.origin.startsWith('request-') &&
+        obj(data.point).kind === 'request' &&
+        t.assignee === '*',
+    );
+    t.point = { kind: 'request', text: t.criteria, choices: ['Accept', 'Decline'] };
+  }
+  if (data.declined && t.origin.startsWith('request-') && t.state === 'retired') t.declined = true;
   if (t.bundle) {
     t.step = number(data.step, 1, 12);
     t.steps = number(data.steps, 2, 12);
@@ -41,6 +74,21 @@ function normalize(raw: unknown, a: Actor, previous: string[]) {
   for (const key of ['questions', 'attempts', 'reviews'] as const)
     t[key] = number(data[key] ?? 0, 0, 1e9);
   addUsage(t.usage, data.usage);
+  if (data.afterReply) {
+    const raw = obj(data.afterReply);
+    const runs = number(raw.runs, 1, Math.min(t.questions, 2)),
+      partial = number(raw.partial, 0, runs);
+    const usage = emptyUsage();
+    addUsage(usage, raw.usage);
+    ensure(
+      Number.isInteger(runs) &&
+        Number.isInteger(partial) &&
+        (Object.keys(usage) as (keyof typeof usage)[]).every((k) => usage[k] <= t.usage[k] + 1e-8),
+      400,
+      'Invalid post-reply usage',
+    );
+    t.afterReply = { runs, partial, usage };
+  }
   if (data.findings) t.findings = list(data.findings, 12, 400);
   if (data.calls) {
     const calls = obj(data.calls),
@@ -53,6 +101,18 @@ function normalize(raw: unknown, a: Actor, previous: string[]) {
   }
   if (data.lastAnswer) t.lastAnswer = str(data.lastAnswer, 1600);
   if (t.state === 'delivered') {
+    if (data.milestones) {
+      ensure(Array.isArray(data.milestones) && data.milestones.length <= 3 && !intermediate(t));
+      t.milestones = data.milestones.map((raw) => {
+        const m = obj(raw);
+        return {
+          stage: pick(m.stage, stages),
+          reference: str(m.reference, 100),
+          at: number(m.at, 0, updated),
+          by: slug(m.by),
+        };
+      });
+    }
     if (data.plan) t.plan = str(data.plan, 1600);
     const e = obj(data.evidence);
     t.evidence = proof(t, e, number(e.checkedAt, 0, Number.MAX_SAFE_INTEGER), previous);
@@ -146,7 +206,41 @@ export async function importHistory(db: Store, a: Actor, ps: Project[], body: Re
     );
     return { imported: 0, skipped: known.length };
   }
-  await checkGraph(db, ps, first.t, first.id, project);
+  const plan = first.t.workspacePlan;
+  if (plan) {
+    const previous = await db.all<{ project: string; id: string; data: string }>(
+      `SELECT project,id,data FROM tickets WHERE json_extract(data,'$.workspacePlan.id')=? ORDER BY json_extract(data,'$.workspacePlan.position')`,
+      plan.id,
+    );
+    const ids = previous.map((p) => p.id);
+    ensure(
+      access(ps, project).spaces.includes(plan.space) &&
+        previous.length === plan.position - 1 &&
+        previous.every((p, i) => {
+          const body: TicketBody = JSON.parse(p.data);
+          return (
+            p.project !== project &&
+            body.workspacePlan?.position === i + 1 &&
+            body.workspacePlan?.size === plan.size &&
+            body.workspacePlan.space === plan.space &&
+            body.topic === first.t.topic &&
+            body.design === first.t.design
+          );
+        }) &&
+        JSON.stringify(first.t.depends) === JSON.stringify(joint(first.t) ? ids : ids.slice(-1)),
+      409,
+      'Incomplete workspace plan',
+    );
+    if (joint(first.t) && first.t.state === 'delivered') {
+      const peers = await planParents(db, ps, first.t, project);
+      ensure(
+        JSON.stringify(peers) === JSON.stringify(first.t.evidence?.peers),
+        409,
+        'Joint check revisions do not match the delivered commits',
+      );
+    }
+  }
+  await checkGraph(db, ps, { ...first.t, uses: undefined }, first.id, project);
   const batch: Stmt[] = [],
     now = Date.now();
   for (const { id, t, created, events } of normalized) {

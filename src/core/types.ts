@@ -18,6 +18,7 @@ export type Totals = {
 };
 export type ProjectSummary = Project & { counts: Totals };
 export type Dashboard = {
+  cursor?: string;
   actor: Actor;
   projects: ProjectSummary[];
   source: 'local' | 'demo' | 'shared';
@@ -43,7 +44,37 @@ export type State =
   | 'landing'
   | 'delivered'
   | 'retired';
-export type Reason = 'plan' | 'question' | 'machine' | 'return' | 'delivery' | 'pause' | 'forge';
+export type Reason =
+  | 'plan'
+  | 'question'
+  | 'machine'
+  | 'return'
+  | 'delivery'
+  | 'pause'
+  | 'forge'
+  | 'request';
+export type WorkspacePlan = { id: string; space: string; position: number; size: number };
+export type InterfaceCard = {
+  provider: string;
+  consumer: string;
+  space: string;
+  contract: string;
+  requests: boolean;
+  version: number;
+};
+export type Peer = { project: string; sha: string };
+export const stages = ['merged', 'published', 'deployed'] as const;
+export type Stage = (typeof stages)[number];
+export type Condition = { id: string; stage: Stage };
+export type Milestone = { stage: Stage; reference: string; by: string; at: number };
+export const stageName = (stage: Stage, fr: boolean) =>
+  ({
+    merged: fr ? 'Fusion' : 'Merge',
+    published: fr ? 'Publication' : 'Release',
+    deployed: fr ? 'Déploiement' : 'Deployment',
+  })[stage];
+export const joint = (t: Pick<TicketBody, 'workspacePlan'>) =>
+  !!t.workspacePlan && t.workspacePlan.position === t.workspacePlan.size;
 export type Proof = 'command' | 'tests' | 'regression' | 'visual';
 export type Claim = {
   account: string;
@@ -53,7 +84,31 @@ export type Claim = {
   since: number;
   watched?: boolean;
 };
-export type Point = { kind: Reason; text: string; choices: string[]; recommendation?: string };
+export type Point = {
+  kind: Reason;
+  text: string;
+  choices: string[];
+  recommendation?: string;
+  audience?: 'manager' | 'holder';
+};
+export type Signal = {
+  id: string;
+  project: string;
+  topic: string;
+  title: string;
+  rev: number;
+  revision: number;
+  updated: number;
+  kind: Reason | 'ready' | 'blocked' | 'answered' | 'delivered';
+  resume: number;
+};
+export type Attention = {
+  cursor: string;
+  rows?: Signal[];
+  projects?: string[];
+  more?: boolean;
+  observedAt?: number;
+};
 export type Usage = {
   requests: number;
   input: number;
@@ -111,6 +166,7 @@ export type Evidence = {
   red?: string;
   review?: string;
   approval?: string;
+  peers?: Peer[];
 };
 export type TicketBody = {
   title: string;
@@ -123,6 +179,12 @@ export type TicketBody = {
   keepTests?: true;
   risk: 'low' | 'high';
   depends: string[];
+  conditions?: Condition[];
+  milestones?: Milestone[];
+  uses?: string[];
+  workspacePlan?: WorkspacePlan;
+  waitingOnRequest?: true;
+  declined?: true;
   assignee: string;
   external: string;
   priority: 1 | 2 | 3;
@@ -137,10 +199,13 @@ export type TicketBody = {
   evidence?: Evidence;
   usage: Usage;
   questions: number;
+  measureReply?: true;
+  afterReply?: { runs: number; partial: number; usage: Usage };
   attempts: number;
   reviews: number;
   revisions?: number;
   lastAnswer?: string;
+  resumeRequested?: true;
   delivery?: string;
   link?: string;
   session?: string;
@@ -160,6 +225,9 @@ export type Ticket = TicketBody & {
   ready: boolean;
   blocked: number;
   hidden: number;
+  outside?: ('pending' | 'accepted' | 'delivered' | 'withdrawn')[];
+  needsAccess?: true;
+  withdrawn?: true;
   busy: boolean;
   lastSeen?: number;
   stale?: boolean;
@@ -173,6 +241,20 @@ export type EventRow = {
   detail: string;
 };
 export type Detail = { ticket: Ticket; events: EventRow[]; followups?: Record<number, string> };
+export type CoordinationCost = {
+  questions: number;
+  waiting: number;
+  returned: number;
+  deliveredWithQuestion: number;
+  projectRequests: number;
+  workspaceSteps: number;
+  replyRuns: number;
+  replyPartial: number;
+  replyRequests: number;
+  replyTokens: number;
+  replyCacheReads: number;
+  replyUsd: number;
+};
 export type CostRow = {
   project: string;
   route: TicketBody['route'];
@@ -184,6 +266,7 @@ export type CostRow = {
   fallback: number;
   single: number;
   partial: number;
+  coordination?: CoordinationCost;
   usage: Usage;
 };
 export type List = { tickets: Ticket[]; total: number; offset: number; counts: Record<string, number> };
@@ -224,6 +307,7 @@ export const proofLabels: Record<Proof, string> = {
   visual: 'Visual check',
 };
 export const reasonLabels: Record<Reason, string> = {
+  request: 'Project request',
   plan: 'Plan',
   question: 'Question',
   machine: 'Incident',
@@ -256,6 +340,7 @@ export const proofLabelsFr: Record<Proof, string> = {
   visual: 'Constat visuel',
 };
 export const reasonLabelsFr: Record<Reason, string> = {
+  request: 'Demande de projet',
   plan: 'Plan',
   question: 'Question',
   machine: 'Incident',
@@ -270,6 +355,10 @@ export function decisionText(p: Point, lang: 'fr' | 'en'): Point {
   if (p.kind === 'question') return p;
   const fr = lang === 'fr';
   const choices: Record<Exclude<Reason, 'question'>, [string[], string[]]> = {
+    request: [
+      ['Accept', 'Decline'],
+      ['Accepter', 'Refuser'],
+    ],
     delivery: [
       ['Approve', 'Correct'],
       ['Approuver', 'Corriger'],
@@ -311,6 +400,10 @@ export function decisionText(p: Point, lang: 'fr' | 'en'): Point {
 }
 
 const events: Record<string, [string, string]> = {
+  accept: ['Demande acceptée', 'Request accepted'],
+  decline: ['Demande refusée', 'Request declined'],
+  request: ['Demande envoyée', 'Request sent'],
+  attest: ['Étape attestée', 'Milestone attested'],
   migrate: ['Historique importé', 'History imported'],
   create: ['Création', 'Created'],
   launch: ['Lancement', 'Launched'],

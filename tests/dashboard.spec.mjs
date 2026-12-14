@@ -160,8 +160,12 @@ test('Counts, cards and usage follow the workspace and project', async ({ page }
   await pick(page, 'project', 'Prisme');
   await expect(page.locator('button.costRow')).toHaveCount(1);
   await expect(page.locator('button.costRow')).toContainText('2 / 2');
+  await expect(page.locator('.coordination')).toContainText('1 reprise');
+  await expect(page.locator('.coordination')).toContainText('8 requêtes');
+  await expect(page.locator('.coordination')).toContainText('déjà dans le total');
   await pick(page, 'days', '7 derniers jours');
   await expect(page.locator('button.costRow')).toContainText('1 / 1');
+  await expect(page.locator('.coordination')).toHaveCount(0);
   await page.locator('button.costRow').click();
   await expect(page.locator('button.row')).toHaveCount(1);
   await expect(page.locator('button.row')).toContainText('champ de recherche');
@@ -409,4 +413,53 @@ test('Custom controls keep focus, slide the marker and respect reduced motion', 
     )
     .toBeLessThan(1.6);
   expect(issues).toEqual([]);
+});
+
+test('The read-only inbox follows incoming questions, updates a visible decision, then filters the subject across projects', async ({
+  page,
+}) => {
+  const { randomUUID } = await import('node:crypto');
+  const label = 'Exports & labels';
+  const userWrites = [];
+  await c.admin('project', { project: 'counter', spaces: ['Messenger'] });
+  let t = await c.create({
+    project: 'counter',
+    origin: 'chat',
+    topic: label,
+    title: 'Export rows',
+    criteria: 'One useful file',
+    scope: ['src'],
+    proof: 'command',
+  });
+  await page.clock.install();
+  const code = (await c.request('/api/auth/code', {})).code;
+  await page.goto(url + '/?project=counter&inbox=1#code=' + code);
+  await expect(page.getByText('Aucune réponse attendue')).toBeVisible();
+  page.on('request', (req) => {
+    if (req.method() !== 'GET') userWrites.push(req.url());
+  });
+  t = await c.change(t, 'claim', { session: randomUUID() });
+  t = await c.change(t, 'ask', {
+    text: 'Which format?',
+    choices: ['CSV', 'JSON'],
+    recommendation: 'CSV',
+    audience: 'manager',
+  });
+  await page.clock.fastForward(11000);
+  await expect(page.locator('.topic-group')).toContainText(label);
+  await page.locator('button.row').first().click();
+  await expect(page.getByRole('dialog')).toContainText('Which format?');
+  await expect(page.getByRole('dialog')).toContainText('responsable');
+  t = await c.change(t, 'answer', { text: 'CSV', resume: true });
+  await page.clock.fastForward(11000);
+  await expect(page.getByRole('dialog')).toContainText('Réponse reçue');
+  await page.locator('#detail [data-topic]').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.period')).toContainText(label);
+  await expect(page.locator('button.row')).toHaveCount(1);
+  expect(new URL(page.url()).searchParams.get('topic')).toBe(label);
+  await c.change(t, 'resume', { session: randomUUID() });
+  await page.clock.fastForward(11000);
+  await expect(page.locator('button.row')).toHaveCount(0);
+  expect(userWrites).toEqual([]);
 });

@@ -3,7 +3,18 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { recordRun } from './meter.js';
-import { active, inScope, intermediate, finale, reportableCheck, type Ticket } from '../core/types.js';
+import {
+  active,
+  inScope,
+  intermediate,
+  finale,
+  joint,
+  reportableCheck,
+  type Ticket,
+  type InterfaceCard,
+  type Peer,
+} from '../core/types.js';
+import { available, hasJointCheck } from './peers.js';
 import { ensure, list, str, ticketId } from '../core/foundation.js';
 import { type Client } from './client.js';
 import { type Recipe, recipe, root, write } from './config.js';
@@ -32,7 +43,8 @@ import {
 } from './git.js';
 import { assertFrozen, check, recordRed, sandboxAvailable, setup } from './gates.js';
 import { forgeInfo, publish } from './forge.js';
-import { locked, notify, unmark } from './jobs.js';
+import { locked, unmark } from './jobs.js';
+import { rememberWait } from './continuation.js';
 import { type Args, type Tool, tool } from './mcp.js';
 import { parseAnswer, resumeHere, runModel, support, type RunOptions } from './model.js';
 import { profile, transcript } from './usage.js';
@@ -45,7 +57,7 @@ type Options = {
 };
 class IncompleteReview extends Error {}
 const question =
-  'If essential information or a product decision is missing, stop with {"question":"context and question","choices":["option 1","option 2"],"recommendation":"option and reason"}. Write user-facing text in the ticket’s language.';
+  'If blocked, stop with {"question":"context and question","choices":["option and effect","alternative and effect"],"recommendation":"option and reason","audience":"holder"}. Use manager for product decisions, holder for technical ones. If another project must change, name the need here. Never message another session. Keep it under 250 tokens, in the ticket’s language.';
 const instructions = {
   plan:
     'Propose a short plan for this sensitive ticket. Do not edit anything. Return only JSON {"plan":"steps and verification"}. ' +
@@ -117,6 +129,12 @@ function workPrompt(t: Ticket, w: Work) {
   );
 }
 function validateRecipe(r: Recipe, t: Ticket) {
+  if (joint(t))
+    ensure(
+      !t.needsAccess && hasJointCheck(r.regression),
+      409,
+      ui('The joint regression must use RELAIS_PROJECTS.'),
+    );
   ensure(
     r.check || r.regression,
     400,
@@ -189,9 +207,15 @@ export class Runner {
       role === 'review' && finale(t)
         ? (await this.c.list({ bundle: t.bundle })).tickets.filter((x) => x.id !== t.id)
         : await Promise.all(t.depends.map(async (id) => (await this.c.get(id)).ticket));
+    const query = new URLSearchParams({ consumer: t.project });
+    for (const provider of t.uses ?? []) query.append('provider', provider);
+    const cards = t.uses?.length
+      ? await this.c.request<InterfaceCard[]>('/api/interfaces?' + query)
+      : [];
+    ensure(cards.length === (t.uses?.length ?? 0), 409, ui('A required interface is unavailable'));
     const pack = fast
       ? { content: fast.prompt, path: undefined, pages: [], binary: false }
-      : dossier(details, w, r, parents, role === 'review');
+      : dossier(details, w, r, parents, role === 'review', cards);
     let page = 0;
     const maxTurns = role === 'patch' ? 2 : role === 'worker' ? r.maxTurns : Math.min(r.maxTurns, 15);
     if (role === 'review' && (pack.binary || pack.pages.length >= maxTurns))
@@ -220,6 +244,10 @@ export class Runner {
           criteria: t.criteria,
           plan: t.plan,
           answer: t.lastAnswer,
+          ...(cards.length ? { interfaces: cards.map((c) => [c.provider, c.version, c.contract]) } : {}),
+          ...(parents.length
+            ? { dependencies: parents.map((p) => [p.id, p.evidence?.summary.slice(0, 250)]) }
+            : {}),
           retry: this.followup,
         })
       : pack.content + '\n' + this.followup;
@@ -320,7 +348,10 @@ export class Runner {
       text: data.question,
       choices: data.choices,
       recommendation: data.recommendation,
+      audience: data.audience === 'manager' ? 'manager' : 'holder',
     });
+    if (!this.opts.manual && process.env.RELAIS_MANAGED === '1' && this.t.state === 'waiting')
+      rememberWait(this.t, this.w, this.r, this.opts.budget);
     return true;
   }
   private async implement() {
@@ -388,6 +419,7 @@ export class Runner {
     const full = !intermediate(t);
     const all =
       unchanged &&
+      (!joint(t) || JSON.stringify(w.peers) === JSON.stringify(last.peers)) &&
       (!r.check || last.gates.includes('check') || r.check === r.regression) &&
       ((!full && t.proof !== 'regression') || !r.regression || last.gates.includes('regression'));
     const green = all ? last : await check(w, t, r, full, this.signal);
@@ -534,8 +566,19 @@ export class Runner {
     );
     validateRecipe(r, t);
     const live = currentBase(t.project, r, t);
+    const peers: Peer[] = [];
     for (const id of t.depends) {
       const dep = (await this.c.get(id)).ticket;
+      if (joint(t)) {
+        ensure(
+          dep.state === 'delivered' && dep.evidence && dep.workspacePlan?.id === t.workspacePlan!.id,
+          409,
+          ui('Deliver all workspace steps first'),
+        );
+        const peer = { project: dep.project, sha: dep.evidence.sha };
+        available(peer);
+        peers.push(peer);
+      }
       if (dep.project === t.project && dep.evidence && !dep.link) {
         ensure(
           t.bundle && dep.bundle === t.bundle
@@ -568,6 +611,10 @@ export class Runner {
     });
     this.executing = true;
     this.w = prepareTree(this.t, r);
+    if (joint(t)) {
+      this.w.peers = peers;
+      saveWork(this.w);
+    }
     if (resume && (!this.w.session || (!this.t.planOK && this.t.risk === 'high')))
       await this.set('session', { session: randomUUID() });
     if (this.opts.retry) {
@@ -591,8 +638,11 @@ export class Runner {
             ))
         ) {
           const answer = await this.call('plan');
-          if (!(await this.question(answer)))
+          if (!(await this.question(answer))) {
             await this.set('plan', { text: str(answer.plan, 1600), high: true });
+            if (process.env.RELAIS_MANAGED === '1')
+              rememberWait(this.t, this.w, this.r, this.opts.budget);
+          }
           return this.t;
         }
         try {
@@ -770,13 +820,6 @@ export class Runner {
         throw e;
       } finally {
         clearInterval(this.abortWatch);
-        if (this.t.point || this.t.state === 'delivered') {
-          try {
-            notify(this.t);
-          } catch {
-            console.error(ui('Relais · local notification lost. Check inbox.'));
-          }
-        }
       }
     });
   }

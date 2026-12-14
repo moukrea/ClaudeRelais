@@ -133,7 +133,7 @@ Au terminal, utiliser `claude-relais profile pin equipe` à la racine liée et `
 
 `status`, `inbox`, `triage`, `stats` et `dashboard --open` suivent le projet ou filtrent sur l’espace. Utiliser `--global` pour tout le profil, `--project catalogue` pour cibler un projet précis. Le tableau permet de changer de filtre entre les projets autorisés. Pour une commande d’exécution sans numéro depuis l’espace, préciser le projet.
 
-Pour retrouver dans une conversation le résultat d’un ticket lancé depuis un autre terminal du même poste, lui donner le même sujet. Par exemple, ouvrir `claude-relais --name interface` puis préciser `--topic interface` à la création du ticket. Les livraisons et points d’intervention remontent au prochain message, y compris depuis un dossier parent lié à plusieurs dépôts. Les mises à jour sont regroupées par ticket et limitées à dix lignes. Les changements sur un autre poste se consultent via `status`, `inbox`, les outils de la conversation ou le tableau.
+Une session de projet suit ses tickets. Depuis le dossier parent, elle peut suivre tous les projets accessibles de l’espace. Demande « Suis aussi le sujet Exports » pour recevoir ses changements dans ce chat. En option, `--name Exports` sur la conversation et `--topic Exports` sur un ticket permettent d’imposer le même nom. Les alertes à l’écran et les résumés envoyés au modèle sont indépendants.
 
 | Paramètre de `init`      | Comportement                                                                                                                                                     |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -226,9 +226,52 @@ claude-relais bundle ID
 
 Le numéro du chantier est celui de son dernier ticket. Deux à douze étapes sont créées ensemble. Elles avancent sur le même poste dans l’ordre, sur une branche de chantier locale. Une étape assemblée est disponible uniquement à la suivante. Seul le numéro final peut servir de dépendance externe. Le dernier ticket porte le diff complet, les hypothèses, la non-régression et la livraison du groupe. Reprendre avec `bundle ID --start` après avoir traité un point. Une livraison qui traverse des dépôts se représente par des tickets dépendants distincts.
 
+### Un sujet entre deux projets
+
+Ouvre `claude-relais` à la racine de l’espace. [Essaie le scénario API et boutique](https://moukrea.github.io/ClaudeRelais/fr/#cross-project).
+
+| Ton besoin                          | Ce que tu peux dire                                                                               |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Attendre une livraison              | « Fais dépendre le client du ticket de l’API. »                                                   |
+| Exiger une version                  | « Le client doit attendre le déploiement de l’API. »                                              |
+| Obtenir un changement               | « Pour ce ticket, demande à l’API de renvoyer le prix en centimes. Reprends après livraison. »    |
+| Éviter la relecture du dépôt voisin | « Donne à l’agent la fiche de l’API. »                                                            |
+| Tester les deux ensemble            | « Prépare et lance un chantier pour l’API puis la boutique. Vérifie les deux versions ensemble. » |
+
+**Ordre.** Par défaut, la livraison locale ou la fusion confirmée lève la dépendance. Pour exiger la fusion, une publication de version ou un déploiement, précise l’étape. Une demande de fusion ouverte ne suffit pas. Relais sait constater la fusion lors de la synchronisation avec la forge. Pour une étape externe, un responsable peut dire « Atteste le déploiement du ticket API avec la référence prod-142 ». Vérifie le commit et la référence avant de confirmer. Cette attestation humaine ne lance aucune publication ni aucun déploiement.
+
+**Fiche.** Depuis l’espace, un responsable peut demander « Publie la fiche de l’API pour la boutique et autorise ses demandes. GET /items renvoie price en centimes. Zéro est valide. null signifie prix inconnu. » Vérifie le destinataire avant de confirmer. La fiche de 1 200 caractères au plus devient lisible dans le projet consommateur. Les tickets qui la demandent la chargent au démarrage. Pour la retirer, demande « Retire la fiche de l’API partagée avec la boutique ». Si un des deux projets quitte l’espace, le partage cesse. Il faudra republier la fiche pour le rétablir.
+
+**Demande.** Un projet autorisé peut déposer un besoin depuis un brouillon ou une question bloquante. Relais présente le texte à partager avec le compte et le projet source. Le responsable destinataire accepte le brouillon ou le refuse. L’acceptation ne déclenche aucune dépense. Le refus signale le blocage. Sans droit de lecture sur le projet destinataire, tu vois l’état du lien uniquement.
+
+**Chantier d’espace.** Deux à douze projets, chacun avec son ticket, son budget, ses contrôles et sa livraison. Le sujet et la note commune sont partagés. Relis le tout avant de confirmer le lancement. Le prochain ticket démarre après livraison si sa recette, sa branche de départ et sa destination n’ont pas changé. En cas de suspension, demande « Où en est le chantier ? » sur le poste d’origine.
+
+Le dernier projet doit disposer des commits et d’une commande de non-régression utilisant `RELAIS_PROJECTS`. Exemple si `test/contract.cjs` vérifie réellement la boutique avec le dossier API indiqué en argument.
+
+```sh
+claude-relais init --regression 'npm test && if [ -n "${RELAIS_PROJECTS:-}" ]; then node test/contract.cjs "$RELAIS_PROJECTS/api"; fi'
+```
+
+Le test reçoit des copies temporaires, sans métadonnées Git, liens symboliques, sous-modules ou fichiers sensibles reconnus. Sous Bubblewrap, ces copies sont en lecture seule. La commande de confiance doit vérifier la compatibilité réelle. Une erreur bloque la dernière livraison et laisse les précédentes en place. Chaque agent travaille dans son propre dépôt.
+
 ## 5. Répondre, valider et livrer
 
-**Une question d’agent ?** Dans un [chat qui attend le résultat](https://moukrea.github.io/ClaudeRelais/fr/#question-chat), Relais présente les choix. En [arrière-plan](https://moukrea.github.io/ClaudeRelais/fr/#question-background), un résumé arrive au prochain message sur le même sujet. Retrouve la fiche dans [À traiter](https://moukrea.github.io/ClaudeRelais/fr/#question-inbox). Si tu réponds depuis [un autre poste autorisé](https://moukrea.github.io/ClaudeRelais/fr/#question-device), le choix est partagé. Demande la reprise sur le poste qui détient le ticket.
+**Une question d’agent ?** Si tu attends le résultat, [le chat](https://moukrea.github.io/ClaudeRelais/fr/#question-chat) présente les choix. En arrière-plan, le travail est sauvegardé et l’agent s’arrête. Le projet reste disponible. L’alerte arrive sans attendre ton prochain message.
+
+| Où                                                                                   | Ce que tu vois                                                                                                                                                           |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [Bureau ou terminal](https://moukrea.github.io/ClaudeRelais/fr/#question-background) | Une notification à chaque décision ou livraison. Sous Linux, Relais essaie `notify-send`. À défaut, il envoie un signal au terminal. Le titre peut apparaître à l’écran. |
+| Ligne d’état                                                                         | Le compteur des points qui t’attendent, à côté de ta ligne habituelle.                                                                                                   |
+| Conversation                                                                         | Au prochain message sur le sujet, jusqu’à dix lignes de changements. L’alerte ne déclenche aucun appel à Claude.                                                         |
+| [À traiter](https://moukrea.github.io/ClaudeRelais/fr/#question-inbox)               | Les tickets par sujet. Le tableau est en lecture seule et vérifie les changements toutes les dix secondes quand il est visible.                                          |
+
+Demande « Montre-moi la question sur les exports » et réponds **2** après lecture. Si tu connais déjà le choix et que le sujet est unique, « Réponds 2 à la question sur les exports » fonctionne depuis un autre chat qui a accès à ce projet. Une réponse technique revient au titulaire, un choix produit à un responsable. La troisième question nécessite une clarification du ticket.
+
+**[Depuis l’autre poste](https://moukrea.github.io/ClaudeRelais/fr/#question-device)**, utilise le même compte sur le même magasin partagé. Sur le poste d’origine, une conversation Relais du projet ou de l’espace doit rester ouverte ou être rouverte. Elle consulte le magasin partagé toutes les dix secondes en fonctionnement normal. Pour un travail confié depuis le chat ou lancé en arrière-plan, une réponse explicite peut relancer le ticket une fois, dans la limite du budget et si le projet est libre, la prise, les fichiers et la recette inchangés. Une réponse d’un autre compte est enregistrée. Le titulaire garde la main sur la reprise. La livraison exige toujours ses contrôles.
+
+**Sans modèle**, `claude-relais inbox` affiche les questions et permet de choisir dans un terminal interactif. Entrée laisse le ticket en attente. Seule la reprise de l’implémentation peut consommer du quota. `--json` ne pose aucune question.
+
+**Discrétion.** `RELAIS_NOTIFY=terminal` réserve le signal au terminal, `RELAIS_NOTIFY=off` coupe les notifications et `RELAIS_STATUS_LINE=off` laisse la ligne d’état intacte. La présentation dépend du terminal, des réglages système et du mode Ne pas déranger. Il n’y a pas de service de veille après fermeture des processus. À la réouverture, Relais retrouve les points en attente et les livraisons manquées des sept derniers jours sur ce poste.
 
 **Accord rapide.** Pour une ligne à faible risque proposée dans le chat, Claude Code peut montrer les deux versions de la ligne, le fichier, les contrôles, la cible et un choix pour ce commit précis. Appuyer sur **Espace**, descendre sur **Accept** et valider. La valeur initiale **No**, un refus ou une annulation laissent le ticket en attente. Les publications, plans sensibles et changements volumineux ont leur propre validation. Relais revérifie la version, le commit, la configuration et la base avant l’intégration. Pour garder tous les accords dans le chat, définir `RELAIS_REVIEW=chat`. Les hooks d’élicitation de Claude Code peuvent répondre aux formulaires. Utiliser une configuration de confiance. Voir [les formulaires MCP](https://code.claude.com/docs/en/mcp#respond-to-mcp-elicitation-requests).
 
@@ -322,6 +365,10 @@ claude-relais finish ID "Correction et vérifications effectuées"
 `red` concerne les seuls tickets `tests`. Un plan haut risque passe par `approve ID` puis `go ID --manual`. Si le résultat passe à l’état « En revue », `review ID` lance **explicitement** le relecteur Claude. Les autres étapes ci-dessus ne nécessitent aucune inférence. Une commande de recette reste du code exécutable. Pour une démonstration automatique de cette séquence sur un dépôt éphémère, lancer `claude-relais lab`.
 
 ## 6. Mesurer, adapter, sauvegarder
+
+Demande « Combien de tickets ont nécessité une réponse cette semaine ? Combien de tokens ont consommé les reprises, dont les lectures en cache ? » Le tableau **Consommation → Questions et reprises** compte les questions bloquantes, les retours à la troisième question et les tickets livrés après une question. Les demandes entre projets et les étapes d’un chantier sont comptées séparément.
+
+Une reprise mesurée correspond au premier lancement de l’implémenteur ou de la planification après une réponse à une question bloquante. Elle peut comprendre plusieurs requêtes et du travail sur le code. Les tokens et l’équivalent API sont déjà inclus dans le total du ticket. Les exécutions antérieures à l’ajout de ce compteur restent sans mesure de reprise. La période porte sur la création des tickets.
 
 ```bash
 claude-relais usage --days 30

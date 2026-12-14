@@ -471,6 +471,7 @@ export function team(k, page) {
             'The ticket waits for the first delivery. For work across repositories, start the conversation in their workspace.',
           ),
         ),
+        link('#cross-project', l('Relier deux projets', 'Connect two projects'), 'branch'),
       ],
       [
         l('Partager le code', 'Share the code'),

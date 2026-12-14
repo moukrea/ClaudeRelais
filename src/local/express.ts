@@ -26,6 +26,8 @@ export function eligible(t: TicketBody, r: Recipe) {
     t.scope.length > 0 &&
     t.scope.length <= 5 &&
     !t.depends.length &&
+    !(t as Ticket).hidden &&
+    !t.uses?.length &&
     !t.design &&
     !t.lastAnswer &&
     !t.plan &&

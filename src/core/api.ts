@@ -2,6 +2,9 @@ import { exchange, identity, manage, projects } from './access.js';
 import { change, createBundle, detail, search, heartbeat } from './tickets.js';
 import { importHistory } from './history.js';
 import { costs, overview } from './metrics.js';
+import { attention } from './attention.js';
+import { cards, interfaceFor, publishCard } from './links.js';
+import { createRequest, createWorkspacePlan } from './workspace.js';
 import { ensure, Fault, json, obj, one, type Store } from './foundation.js';
 import type { DeviceUsage, Project } from './types.js';
 export type Service = {
@@ -85,6 +88,7 @@ async function route(req: Request, service: Service) {
   if (post && path === '/api/auth/code') return manage(db, req, a, 'code', b);
   if (post && path === '/api/admin') return manage(db, req, a, 'admin', b);
   const ps = await projects(db, a);
+  if (get && path === '/api/attention') return json(await attention(db, ps, a, u.searchParams));
   if (get && path === '/api/usage') return json(await costs(db, ps, u.searchParams));
   // Only a browser signed in from the local owner's device can read totals.
   // No Worker, demo, second account or other device receives a meter.
@@ -108,6 +112,9 @@ async function route(req: Request, service: Service) {
   if (get && path === '/api/me') {
     if (u.searchParams.get('overview') === '1')
       return json({
+        ...(u.searchParams.get('live') === '1'
+          ? await attention(db, ps, a, new URLSearchParams({ watch: '1' }))
+          : {}),
         actor: a,
         projects: await overview(db, ps),
         source: service.source ?? 'shared',
@@ -116,6 +123,16 @@ async function route(req: Request, service: Service) {
     return json({ actor: a, projects: ps });
   }
   if (post && path === '/api/bundles') return json(await createBundle(db, ps, a, b), 201);
+  if (post && path === '/api/workspace-plans') return json(await createWorkspacePlan(db, ps, a, b), 201);
+  if (post && path === '/api/requests') return json(await createRequest(db, ps, a, b), 201);
+  if (post && path === '/api/interfaces') return json(await publishCard(db, ps, a, b));
+  if (get && path === '/api/interfaces') {
+    const consumer = u.searchParams.get('consumer') ?? '';
+    const providers = u.searchParams.getAll('provider');
+    if (u.searchParams.has('manage'))
+      return json(await interfaceFor(db, ps, providers[0] ?? '', consumer));
+    return json(await cards(db, ps, consumer, providers.length ? providers : undefined));
+  }
   if (path === '/api/tickets')
     return post
       ? json(await change(db, ps, a, 'create', b), 201)

@@ -12,7 +12,8 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { ensure } from '../core/foundation.js';
-import { type Ticket } from '../core/types.js';
+import { joint, type Ticket } from '../core/types.js';
+import { snapshots, hasJointCheck } from './peers.js';
 import { dir, root, type Recipe } from './config.js';
 import {
   assertClean,
@@ -95,7 +96,7 @@ export function dependencyMounts(w: Tree, r: Recipe) {
   }
   return args;
 }
-function confined(path: string, command: string, deps: string[]) {
+function confined(path: string, command: string, deps: string[], peers?: string) {
   const args = [
     '--die-with-parent',
     '--unshare-all',
@@ -170,6 +171,7 @@ function confined(path: string, command: string, deps: string[]) {
   );
   if (existsSync(join(path, '.git')) && statSync(join(path, '.git')).isFile())
     args.push('--ro-bind', '/dev/null', '/work/.git');
+  if (peers) args.push('--ro-bind', peers, '/relais', '--setenv', 'RELAIS_PROJECTS', '/relais');
   args.push(...deps, '/bin/sh', '-eu', '-c', command);
   return args;
 }
@@ -189,6 +191,7 @@ export async function execute(
   command: string,
   name: string,
   signal?: AbortSignal,
+  peers?: string,
 ): Promise<Result> {
   ensure(command.trim(), 400, ui('Check command missing from project settings'));
   const sandbox = r.sandbox === 'linux';
@@ -202,7 +205,7 @@ export async function execute(
   const output = await new Promise<Result>((resolve, reject) => {
     const p = spawn(
       sandbox ? 'bwrap' : '/bin/sh',
-      sandbox ? confined(cwd, command, dependencyMounts(w, r)) : ['-eu', '-c', command],
+      sandbox ? confined(cwd, command, dependencyMounts(w, r), peers) : ['-eu', '-c', command],
       {
         cwd,
         env: {
@@ -210,6 +213,7 @@ export async function execute(
           HOME: sandbox ? '/tmp' : process.env.HOME,
           CI: 'true',
           LANG: 'C.UTF-8',
+          ...(peers && !sandbox ? { RELAIS_PROJECTS: peers } : {}),
         },
         detached: true,
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -239,7 +243,9 @@ export async function execute(
   });
   const logs = dir(join(root(), 'jobs', w.id, 'logs'));
   writeFileSync(join(logs, started + '-' + name + '.log'), output.tail, { mode: 0o600 });
-  const msg = output.tail.trim().slice(-1600);
+  const msg = peers
+    ? ui('Inspect the joint check log on this device.')
+    : output.tail.trim().slice(-1600);
   ensure(
     !/^bwrap:/m.test(output.tail) && ![126, 127].includes(output.exit ?? 0) && output.exit !== null,
     409,
@@ -334,6 +340,13 @@ export async function recordRed(w: Work, t: Ticket, r: Recipe, signal?: AbortSig
   return ui('Confirmed failing test at ') + sha.slice(0, 12) + ' · ' + res.tail.slice(-600);
 }
 export async function check(w: Work, t: Ticket, r: Recipe, full: boolean, signal?: AbortSignal) {
+  const peers = joint(t) ? w.peers : undefined;
+  if (joint(t))
+    ensure(
+      peers?.length === t.workspacePlan!.size - 1 && hasJointCheck(r.regression),
+      409,
+      ui('The joint regression must use RELAIS_PROJECTS.'),
+    );
   if (t.proof === 'tests')
     ensure(w.red && w.red.command === r.check, 409, ui('Use red before implementing the fix'));
   const commands = new Map<string, string>();
@@ -350,7 +363,10 @@ export async function check(w: Work, t: Ticket, r: Recipe, full: boolean, signal
   const gates: string[] = [],
     failures: string[] = [];
   for (const [command, name] of commands) {
-    const result = await execute(w, r, command, name, signal);
+    const result =
+      peers && name === 'regression'
+        ? await snapshots(peers, (path) => execute(w, r, command, name, signal, path))
+        : await execute(w, r, command, name, signal);
     assertClean(w, sha);
     if (!result.ok) failures.push(name + ' (' + result.exit + ') · ' + result.tail);
     else gates.push(name);
@@ -362,7 +378,7 @@ export async function check(w: Work, t: Ticket, r: Recipe, full: boolean, signal
     throw new Error(ui('Failed check (') + w.checks + '/8) · ' + failures.join('\n').slice(-2600));
   }
   w.checks = 0;
-  w.last = { sha, gates };
+  w.last = { sha, gates, ...(peers ? { peers } : {}) };
   saveWork(w);
   return w.last;
 }

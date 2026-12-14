@@ -24,8 +24,10 @@ Relais gives each agent a focused ticket without forwarding the whole conversati
 
 - **Small fixes** can reuse an edit from chat. When a fix needs tools, an agent picks up
   the same ticket with the remaining budget.
-- **Agent questions** come back to your chat. The agent stops while it waits for an answer.
-  You can also find the decision in **Inbox**.
+- **Agent questions** trigger a desktop or terminal alert. A counter stays in view.
+  The agent stops and the orchestrator uses no tokens to wait.
+- **Linked projects** exchange a short contract or a request. Run a joint check against
+  the delivered commits. [Try the two-project demo](https://moukrea.github.io/ClaudeRelais/en/#cross-project).
 - **Independent work** runs in a separate Git worktree. The ticket keeps the diff, test
   results and exact commit together.
 - **One read-only dashboard** shows tickets and measured usage. Run it locally or share
@@ -82,8 +84,9 @@ Continue in the same conversation. On another day just run `claude-relais` again
 The orchestrator can create the ticket, run it and show the result. No launch flag or special
 prefix is needed. Ask for a draft if you only want a plan on file. A question alone stays in chat.
 
-**If the agent needs a decision**, reply in the conversation. For background work, look for a
-summary on your next message, or ask “Which tickets need my input?” The dashboard is read-only.
+**If the agent needs a decision**, the alert reaches you without another message.
+Ask “What needs my input?” and reply to the question in chat. Your next message on that topic
+also gets a short update. The read-only **Inbox** refreshes while you have it open.
 [See how questions reach you](https://moukrea.github.io/ClaudeRelais/en/#questions).
 
 **Read the diff, checks and target.** For a one-line fix you may see **Integrate commit** in the terminal.
@@ -107,6 +110,8 @@ Once setup is complete, the only command you need is **`claude-relais`**. Keep t
 | “Draft the price fix. Don’t start it yet.” Then “Start it.” | Keeps the same ticket and runs its checks           |
 | “Show me what needs a decision. Open the dashboard.”        | Finds pending items and opens the private dashboard |
 | “Link the API change to the client work.”                   | Records dependencies across your workspace          |
+| “Ask the API team to return prices in cents.”               | Previews a request for a project manager to triage  |
+| “Fix the API, then the shop. Test them together.”           | Proposes an ordered plan and its total budget       |
 | “Show my usage by role over the past week.”                 | Separates conversation, implementation and review   |
 | “Invite lea as a reader on shop.”                           | Previews access and asks for a named confirmation   |
 

@@ -287,5 +287,5 @@ export function film(k) {
       ),
     ],
   )}${k.note(l('En Express, Relais peut appliquer une ligne fournie par l’orchestrateur sans lancer un autre agent. Le ticket, les tests et l’accord restent les mêmes.', 'With Express, Relais can apply a line supplied by the orchestrator without another agent. The same ticket, checks and approval apply.'))}</div>
-  <div class="after">${link('#questions', l('Où arrive la question ?', 'Where does the question appear?'))}${link('#review', l('Comprendre les accords', 'Understand approvals'))}${link('#chat', l('Essayer dans mon projet', 'Try it in my project'))}</div>`;
+  <div class="after">${link('#questions', l('Où arrive la question ?', 'Where does the question appear?'))}${link('#cross-project', l('Démo sur deux projets', 'Two-project demo'), 'branch')}${link('#review', l('Comprendre les accords', 'Understand approvals'))}${link('#chat', l('Essayer dans mon projet', 'Try it in my project'))}</div>`;
 }
