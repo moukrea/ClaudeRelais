@@ -65,10 +65,12 @@ export function turnIntent(text: string) {
     ) &&
     !vetoes.some((rule) => rule.test(correction));
   const confirmFolder = /^(?:je confirme ce dossier|(?:i )?confirm this folder)$/.test(agree);
-  const canStart = !veto && !decision && !confirmFolder && !/^[1-4]$/.test(prompt);
+  const confirmProfile = /^(?:je confirme ce profil|(?:i )?confirm this profile)$/.test(agree);
+  const canStart = !veto && !decision && !confirmFolder && !confirmProfile && !/^[1-4]$/.test(prompt);
   return {
     decision,
     confirmFolder,
+    confirmProfile,
     reviewed,
     canCorrect,
     approvalFor: target
@@ -80,7 +82,7 @@ export function turnIntent(text: string) {
       : undefined,
     refs,
     keepTests: request !== norm,
-    canAnswer: !confirmFolder && (!veto || !!approval),
+    canAnswer: !confirmFolder && !confirmProfile && (!veto || !!approval),
     canStart: canStart && !stopRequest.test(request),
     resume: canStart && startRequest.test(request) && !stopRequest.test(request),
     stop:

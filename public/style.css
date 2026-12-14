@@ -1092,6 +1092,14 @@ button.costRow {
 .loginhelp {
   font-size: 13px;
 }
+.loginhelp details {
+  margin-top: 10px;
+}
+.loginhelp summary {
+  cursor: pointer;
+  font-weight: 500;
+  margin-bottom: 6px;
+}
 .command {
   background: var(--soft);
   border-radius: 14px;
@@ -1102,7 +1110,8 @@ button.costRow {
   text-align: left;
   color: var(--ink);
 }
-.command code {
+.command code,
+.chatline span {
   padding: 8px 0;
   user-select: all;
   min-width: 0;

@@ -19,7 +19,7 @@ claude-relais demo --lang en --open
 ### Visit the dashboard
 
 1. Open **Projects** and select **Studio**. Each progress bar counts delivered or assembled tickets among those still on record, excluding retired tickets.
-2. Open **Courier**, then **Check the unsubscribe link**. Look at the pending decision, checks and commit. You can [respond to real tickets](#5-answer-review-and-deliver) in the conversation or terminal.
+2. Open **Courier**, then **Check the unsubscribe link**. Look at the pending decision, checks and commit. On a real ticket with a pending decision, copy the suggested message from its detail page [into the project conversation](#5-answer-review-and-deliver).
 3. In **Tickets**, press `/` and type `reminders`. Open **Filters** for route and risk. Top counts cover the workspace. State counts follow the list filters. Escape closes a ticket.
 4. In **Usage**, select **Prism** and compare the last 7 and 30 days. The period is based on the ticket creation date. Open a row to see which tickets contributed.
 
@@ -27,7 +27,7 @@ claude-relais demo --lang en --open
 
 [Usage view](screenshots/usage.png) · [Mobile list](screenshots/mobile.png)
 
-The demo leaves your real profile alone. To see your own store, run `claude-relais dashboard --open`. Locally it listens on `127.0.0.1:8788`. Use `--port 0` for a free port. A shared profile opens its Worker. Refresh after terminal changes. Access is also checked when you return to the tab. Share the ticket link with someone who already has access to that store. Never share a sign-in URL.
+The demo leaves your real profile alone. Ask “Open the dashboard” in your project conversation, or use `claude-relais dashboard --open` separately. Locally it listens on `127.0.0.1:8788`. Use `--port 0` for a free port. A shared profile opens its Worker. Refresh after terminal changes. Access is also checked when you return to the tab. Share the ticket link with someone who already has access to that store. Never share a sign-in URL.
 
 An empty dashboard can mean the profile is new, the wrong filter is selected or you lack access. Check `whoami`, `projects` and `where`. [Link a project](#3-link-a-project-and-define-its-checks) or [ask for a role](cloudflare.md#3-invite-and-revoke).
 
@@ -96,6 +96,10 @@ Resumes are offered under 100,000 tokens or while a warm cache seems likely. Cac
 For guided setup, run `claude-relais` in the checkout or its parent. Ask “Set up the shop and api projects in Studio with a $2 budget per ticket.” You can specify different checks for each project. Review every proposed folder, branch, profile and command. On a shared store, an administrator can create missing projects. Reply **Confirm this folder** within five minutes and ask Relais to verify the baseline. You can start work in the same conversation.
 
 Guided setup uses the Linux sandbox and requires delivery approval. It can select up to twelve immediate child repositories per preview, ignoring linked worktrees and symlinks. It keeps existing check configurations. The terminal controls below also work offline on a local profile. Use them to change a configured recipe or link a custom layout.
+
+**Use a different profile in each folder.** In a linked project or registered workspace, ask “Remember this profile for this folder.” Verify the path, active profile and destination. Reply **Confirm this profile** within five minutes. Ask to forget the preference to reverse it. These choices are stored under `$RELAIS_HOME/folder-profiles` on this device. They do not travel with the repository or change open sessions.
+
+For terminal setup, use `claude-relais profile pin team` at the exact linked root and `claude-relais profile unpin` there to remove it. `--profile NAME` takes precedence over `RELAIS_PROFILE`, then the closest saved root, then the device default (`profile use NAME`). A signed-out pin needs a new login or explicit removal. `profiles` lists the effective profile, device default and matching root. [See the examples](https://moukrea.github.io/ClaudeRelais/en/#storage).
 
 Use a trusted repository with at least one commit. Start on its intended base branch. This example assumes a small Node project without external dependencies. Substitute commands that work in a fresh offline checkout.
 

@@ -56,6 +56,7 @@ Team and usage
   claude-relais admin accounts | remove-account account [--apply]
   claude-relais admin project id --space Studio | update-project id --space Studio
   claude-relais profile use name | profiles | whoami | projects
+  claude-relais profile pin [name] | profile unpin   Remember a profile at this linked root
   claude-relais store deploy | bench --real --budget USD [--runs 3]
   claude-relais report file.json         Compare results without paid inference
   claude-relais store backup file.sqlite --profile local

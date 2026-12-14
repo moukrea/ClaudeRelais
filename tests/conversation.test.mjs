@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { readFileSync, writeFileSync, symlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { setTimeout as delay } from 'node:timers/promises';
+import { waitForEdit } from './fixtures/worktree.mjs';
 import {
   home,
   client,
@@ -581,13 +581,7 @@ test(
     const { say, api } = conversation(projects, cwd);
     say('Please update the calculation in the background.');
     const { id } = await api.draft({ ...draft('pause'), route: 'delegated', background: true });
-    for (let n = 0; n < 120; n++) {
-      const tree = git(cwd, 'worktree', 'list', '--porcelain')
-        .split('\n')
-        .find((l) => l.startsWith('worktree ') && l.endsWith(id));
-      if (tree && readFileSync(join(tree.slice(9), 'answer.cjs'), 'utf8').includes('41')) break;
-      await delay(50);
-    }
+    await waitForEdit((...args) => git(cwd, ...args), id);
     say('Arrête le travail.');
     await api.ticket({ id });
     const result = await api.manage({ id, action: 'stop' });

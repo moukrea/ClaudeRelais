@@ -26,8 +26,10 @@ export function signIn(warning: string) {
     <div role="alert" id="loginerror">${safe(warning)}</div>
     <button class="primary" type="submit">${tr('Se connecter', 'Sign in')} ${i('arrow')}</button>
    </form>
-   <div class="loginhelp">${tr('Sur un poste déjà connecté, obtenez un code valable 5 minutes.', 'On a connected device, get a code valid for 5 minutes.')}
-     ${copyCommand('claude-relais web-code')}</div>
+   <div class="loginhelp">${tr('Déjà dans claude-relais ? Demandez « Ouvre le tableau de bord ».', 'Already in claude-relais? Ask “Open the dashboard.”')}
+     <details><summary>${tr('Obtenir un code depuis le terminal', 'Get a code from the terminal')}</summary>
+       ${tr('Sur un poste connecté, ce code est valable 5 minutes.', 'On a connected device this code is valid for 5 minutes.')}
+       ${copyCommand('claude-relais web-code')}</details></div>
   </div></main>${legal()}`;
 }
 

@@ -1,7 +1,7 @@
 import { ensure, list, number, obj, pick, str } from '../core/foundation.js';
 import { stateLabels, type List, type Project, type Ticket, type CostRow } from '../core/types.js';
 import type { Client } from './client.js';
-import { recipe, bindings, topicRoot } from './config.js';
+import { recipe, bindings, topicRoot, pinPlan, applyPin, profileName } from './config.js';
 import { actions, conversation } from './chat.js';
 import { inlineEdit } from './short.js';
 import { keyFor } from './hooks.js';
@@ -50,6 +50,9 @@ const fieldsOf = (b: Args) =>
   Object.fromEntries(Object.entries(b).filter(([k]) => Object.hasOwn(fields, k)));
 const sections = [
   'projects',
+  'pin',
+  'unpin',
+  'confirm-profile',
   'topics',
   'dashboard',
   'guide',
@@ -133,8 +136,59 @@ export function orchestrator(
     if (offset + lines.length < total) lines.push('More · offset ' + (offset + lines.length));
     return lines.join('\n') || 'No matching tickets';
   };
+  let pendingProfile: { plan: ReturnType<typeof pinPlan>; turn: string; at: number } | undefined;
+  function rememberProfile(action: 'pin' | 'unpin' | 'confirm-profile', b: Args) {
+    ensure(
+      delegate && scope && (scope.kind === 'space' || scope.kind === 'project') && !scope.inferred,
+      409,
+      'Use a registered workspace or project root.',
+    );
+    ensure(Object.keys(b).length === 1, 400, 'Only the current folder and profile are eligible.');
+    const turn = chat.latest();
+    chat.check(turn);
+    if (action === 'confirm-profile') {
+      const saved = pendingProfile;
+      ensure(
+        saved &&
+          saved.turn === turn.previous &&
+          turn.confirmProfile &&
+          saved.plan.path === scope.root &&
+          Date.now() >= saved.at &&
+          Date.now() - saved.at < 300000,
+        409,
+        'Preview this profile and ask for confirmation in the next message.',
+      );
+      chat.consume(turn, 'profile');
+      pendingProfile = undefined;
+      return { ...applyPin(saved.plan), reply: 'This applies to future sessions on this device only.' };
+    }
+    ensure(
+      !turn.confirmProfile && pendingProfile?.turn !== turn.nonce,
+      409,
+      'One profile preview per message.',
+    );
+    const plan = pinPlan(scope.root, action === 'pin' ? profileName() : undefined);
+    ensure(
+      action !== 'unpin' || plan.current?.profile === profileName(),
+      409,
+      'Only remove the pin for the active profile.',
+    );
+    pendingProfile = { plan, turn: turn.nonce, at: Date.now() };
+    return {
+      preview: action,
+      path: plan.path,
+      profile: profileName(),
+      server: c.profile.url ?? 'SQLite',
+      previousPin: plan.current?.profile,
+      effective: plan.effective,
+      reply:
+        'Show the exact folder and profile for future launches in this folder and its descendants. A closer pin or an explicit override takes precedence. Ask for “Confirm this profile” or “Je confirme ce profil”. Wait, then call workspace with action=confirm-profile alone.',
+    };
+  }
   async function workspace(b: Args) {
     const section = pick(b.action, sections);
+    if (section === 'pin' || section === 'unpin' || section === 'confirm-profile')
+      return rememberProfile(section, b);
     const selected = ids(b),
       specific = b.project ? projectId(b.project) : scope?.project;
     const days = number(b.days ?? 7, 1, 3650);
@@ -303,7 +357,7 @@ export function orchestrator(
     ),
     tool(
       'workspace',
-      'Inspect linked projects or notes, open dashboard or guide, check baseline, find duplicates (triage), local usage or ticket stats.',
+      'List projects or notes, open dashboard or guide, verify baseline, find duplicates (triage), read usage or stats. On request pin or unpin this profile for this folder.',
       {
         action: { type: 'string', enum: sections },
         project: textField,

@@ -156,7 +156,7 @@ L’application supprime les droits, les invitations, les codes ainsi que les se
 
 ## 4. Lier les clones et copier le magasin local
 
-Sur chaque machine, utiliser `claude-relais profiles` puis `claude-relais profile use equipe`. Depuis le dossier parent hors Git, lancer `init --space Produit`, puis `init --project catalogue` dans le clone correspondant avec ses commandes de preuve. Le magasin partage des tickets et de l’historique. Il ne synchronise ni fichiers Git, ni secrets, ni commandes shell. `profile use local` revient au profil du poste. La plupart des commandes administratives acceptent aussi `--profile NOM`.
+Sur chaque machine, utiliser `claude-relais profiles` puis `claude-relais profile use equipe`. Depuis le dossier parent hors Git, lancer `init --space Produit`, puis `init --project catalogue` dans le clone correspondant avec ses commandes de preuve. Le magasin partage des tickets et de l’historique. Il ne synchronise ni fichiers Git, ni secrets, ni commandes shell. Demander « Retiens ce profil pour ce dossier » puis répondre **Je confirme ce profil** après vérification. `profile use local` rétablit SQLite par défaut. Une préférence de dossier reste prioritaire. [Retenir un profil par dossier](https://moukrea.github.io/ClaudeRelais/fr/#storage). La plupart des commandes administratives acceptent aussi `--profile NOM`.
 
 **Migration facultative, dans un seul sens.** Faire une sauvegarde puis contrôler les champs partagés avant transmission. Sur le poste source, avec une connexion administrateur distante active, utiliser par exemple les commandes suivantes.
 

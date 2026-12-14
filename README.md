@@ -27,6 +27,8 @@ As you move between directories, Relais switches between the project and its wor
 You can ask a question, fix a bug, track work across repositories and review a verified change in
 the same conversation.
 
+If some folders use a shared server, ask **“Remember this profile for this folder.”** Review the destination and reply **Confirm this profile**. [Switch by folder](https://moukrea.github.io/ClaudeRelais/en/#storage).
+
 - **Small fixes** can reuse an edit from the conversation. When it needs help, an implementer
   picks up the same ticket with its remaining budget.
 - **Independent work** runs in a separate Git worktree. The ticket keeps its scope, questions,

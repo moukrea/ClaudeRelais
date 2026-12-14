@@ -6,8 +6,12 @@ import { ensure, slug, str, Fault } from '../core/foundation.js';
 import { type Client, type Binding, login } from '../local/client.js';
 import {
   configPath,
+  defaultProfile,
   home,
   machine,
+  pinnedProfile,
+  pinPlan,
+  applyPin,
   profileName,
   read,
   saveProfile,
@@ -114,15 +118,30 @@ export async function signIn(o: Options) {
   return { profile: name, url: p.url, device: p.device };
 }
 export function profiles(o: Options) {
+  if (o.args[0] === 'pin' || o.args[0] === 'unpin') {
+    const pin = o.args[0] === 'pin';
+    ensure(o.args.length <= (pin ? 2 : 1), 400, ui('Use profile pin [NAME] or profile unpin.'));
+    const name = pin ? slug(o.args[1] ?? profileName()) : undefined;
+    return applyPin(pinPlan(process.cwd(), name));
+  }
   if (o.args[0] === 'use') {
     selectProfile(slug(o.args[1]));
-    return { active: profileName() };
+    const active = profileName();
+    return {
+      active,
+      ...(active !== defaultProfile()
+        ? { defaultProfile: defaultProfile(), pinnedAt: pinnedProfile()?.path }
+        : {}),
+    };
   }
   const folder = join(home, 'profiles');
   const names = new Set(['local', ...(existsSync(folder) ? readdirSync(folder) : [])]);
+  const pin = pinnedProfile();
   return Array.from(names).map((name) => ({
     name,
     active: profileName() === name,
+    defaultProfile: defaultProfile() === name,
+    pinnedAt: pin?.profile === name ? pin.path : '',
     url:
       read<Partial<Profile>>(join(folder, name, 'profile.json'), {}).url ??
       (name === 'local' ? 'SQLite' : ui('Signed out')),

@@ -7,10 +7,11 @@ import {
   chmodSync,
   existsSync,
   realpathSync,
+  rmSync,
 } from 'node:fs';
 import { homedir, hostname, userInfo } from 'node:os';
 import { dirname, join, resolve, relative } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { slug, ensure, str, pick, number, list, obj } from '../core/foundation.js';
 export const home = resolve(
   process.env.RELAIS_HOME ??
@@ -38,8 +39,9 @@ export function write(path: string, data: unknown) {
   renameSync(tmp, path);
 }
 export type Profile = { url?: string; token: string; device: string };
+export const defaultProfile = () => slug(read(join(home, 'active.json'), { name: 'local' }).name);
 export const profileName = () =>
-  slug(process.env.RELAIS_PROFILE || read(join(home, 'active.json'), { name: 'local' }).name);
+  slug(process.env.RELAIS_PROFILE || pinnedProfile()?.profile || defaultProfile());
 export const root = () => join(home, 'profiles', profileName());
 export const configPath = () => join(root(), 'profile.json');
 export const dbPath = () => join(root(), 'store.sqlite');
@@ -79,6 +81,62 @@ export function validateUrl(value: string) {
 export function contains(base: string, path: string) {
   const r = relative(base, path);
   return !r.startsWith('../') && r !== '..' && !r.startsWith('/');
+}
+// A repository cannot select a server. Pins are explicit, local choices stored
+// outside the repository. Never contact an alternative server on a stale pin.
+type Pin = { path: string; profile: string; project?: string; space?: string };
+const pinDir = join(home, 'folder-profiles');
+const pinPath = (path: string) =>
+  join(pinDir, createHash('sha256').update(path).digest('hex') + '.json');
+function registered(path: string, name: string): Pin | undefined {
+  const profile = slug(name);
+  const base = join(home, 'profiles', profile);
+  const project = Object.entries(read<Record<string, string>>(join(base, 'projects.json'), {})).find(
+    ([, v]) => v === path,
+  )?.[0];
+  if (project) return { path, profile, project };
+  const space = read<Space[]>(join(base, 'spaces.json'), []).find((r) => r.path === path);
+  return space && { path, profile, space: space.name };
+}
+export function pinnedProfile(cwd = process.cwd()): Pin | undefined {
+  if (!existsSync(pinDir)) return;
+  for (let path = realpathSync(cwd); dirname(path) !== path; path = dirname(path)) {
+    const pin = read<Pin | undefined>(pinPath(path), undefined);
+    if (!pin) continue;
+    const bound = registered(path, pin.profile);
+    ensure(
+      bound && pin.path === path && bound.project === pin.project && bound.space === pin.space,
+      409,
+      ui('The saved profile no longer matches this folder. Run claude-relais profile unpin at ') + path,
+    );
+    return bound;
+  }
+}
+export function pinPlan(root: string, name?: string) {
+  const path = realpathSync(root);
+  const current = read<Pin | undefined>(pinPath(path), undefined);
+  const next = name ? registered(path, name) : undefined;
+  if (name) {
+    ensure(next, 409, ui('Choose a linked workspace or project root in this profile.'));
+    ensure(
+      name === 'local' || existsSync(join(home, 'profiles', name, 'profile.json')),
+      401,
+      ui('Run login for this profile'),
+    );
+  } else ensure(current, 404, ui('No profile is pinned to this exact folder.'));
+  const inherited = pinnedProfile(dirname(path))?.profile ?? defaultProfile();
+  return { path, current, next, effective: next?.profile ?? inherited };
+}
+export function applyPin(plan: ReturnType<typeof pinPlan>) {
+  const { path, next, effective } = plan;
+  ensure(
+    JSON.stringify(plan) === JSON.stringify(pinPlan(path, next?.profile)),
+    409,
+    ui('The folder or its saved profile changed. Review it again.'),
+  );
+  if (next) write(pinPath(path), next);
+  else rmSync(pinPath(path));
+  return { path, pinned: !!next, profile: effective };
 }
 export function bindings() {
   const saved = read<Record<string, string>>(join(root(), 'projects.json'), {});
@@ -143,11 +201,14 @@ export function detachSpace(name: string, apply: boolean) {
   const all = spaces();
   const target = all.find((s) => s.path === process.cwd() && s.name === name);
   ensure(target, 404, ui('Open the workspace root and specify its exact name.'));
-  if (apply)
+  if (apply) {
+    const file = pinPath(target.path);
+    if (read<Pin | undefined>(file, undefined)?.profile === profileName()) rmSync(file);
     write(
       spacesFile(),
       all.filter((s) => s !== target),
     );
+  }
   return {
     ...target,
     detached: apply,

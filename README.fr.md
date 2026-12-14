@@ -26,6 +26,8 @@ Dans un projet déjà lié, lance **`claude-relais`** et décris ce que tu veux 
 Relais choisit l’orchestrateur de l’espace ou du projet à partir du dossier courant. Tu peux
 poser une question, corriger un bug, suivre plusieurs dépôts et valider le résultat dans le chat.
 
+Si certains dossiers utilisent un serveur partagé, demande **« Retiens ce profil pour ce dossier. »** Vérifie la destination et réponds **Je confirme ce profil**. [Changer de profil selon le dossier](https://moukrea.github.io/ClaudeRelais/fr/#storage).
+
 - **Petite correction.** Relais peut réutiliser celle proposée dans le chat. S’il faut des outils,
   l’implémenteur reprend le même ticket avec le budget restant.
 - **Travail autonome.** Chaque ticket s’exécute dans un worktree Git séparé. Il conserve son

@@ -13,6 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { waitForEdit } from './fixtures/worktree.mjs';
 import { replacements } from '../dist/local/express.js';
 const bin = resolve('bin/claude-relais.mjs'),
   claude = resolve('tests/fixtures/fake-claude.mjs');
@@ -159,13 +160,7 @@ test(
     const { id } = draft();
     const task = cli('go', id, '--background');
     assert.ok(task.pid);
-    for (let n = 0; n < 100; n++) {
-      const tree = git('worktree', 'list', '--porcelain')
-        .split('\n')
-        .find((l) => l.startsWith('worktree ') && l.endsWith(id));
-      if (tree && readFileSync(join(tree.slice(9), 'answer.cjs'), 'utf8').includes('41')) break;
-      await delay(50);
-    }
+    await waitForEdit(git, id);
     cli('stop', id);
     for (let n = 0; n < 40; n++) {
       if (cli('show', id).ticket.state === 'paused') break;

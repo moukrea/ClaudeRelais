@@ -158,7 +158,7 @@ This revokes memberships, device access, invitations, codes and browser sessions
 
 ## 4. Link clones and copy local tickets
 
-On each device run `claude-relais profiles` then `claude-relais profile use team`. In the non-Git parent folder use `init --space Product`. Run `init --project catalog` with your check commands in the matching clone. Ticket history is shared. Git files, secrets and check configurations remain local. Return with `profile use local`. Most admin commands also accept `--profile NAME`.
+On each device run `claude-relais profiles` then `claude-relais profile use team`. In the non-Git parent folder use `init --space Product`. Run `init --project catalog` with your check commands in the matching clone. Ticket history is shared. Git files, secrets and check configurations remain local. Ask “Remember this profile for this folder” and reply **Confirm this profile** after checking the destination. `profile use local` restores SQLite as the device default. A folder preference still takes precedence. [Use a different profile in each folder](https://moukrea.github.io/ClaudeRelais/en/#storage). Most admin commands also accept `--profile NAME`.
 
 **Optional one-way copy.** Back up the source and inspect all fields before sending them. From the source device with a remote administrator profile:
 

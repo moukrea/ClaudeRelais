@@ -65,11 +65,17 @@ export function timestamp(n: number) {
 export function copyCommand(command: string) {
   return `<div class="command"><code>${safe(command)}</code>${button(tr('Copier la commande', 'Copy command'), 'copy', 'copyCommand')}</div>`;
 }
+export function copyMessage(message: string) {
+  return `<div class="command chatline"><span>${safe(message)}</span>${button(tr('Copier le message', 'Copy message'), 'copy', 'copyMessage')}</div>`;
+}
 export function noProjects(admin: boolean) {
   return `<section class="empty"><span class="tile-icon">${i('layers', 24)}</span><h2>${tr('Aucun projet accessible', 'No projects yet')}</h2>
   ${
     admin
-      ? `<p>${tr('Depuis un dépôt Git de confiance, enregistrez votre premier projet, puis actualisez cette page.', 'In a trusted Git repository, register your first project, then refresh this page.')}</p>${copyCommand('claude-relais init --space Studio')}<p>${tr('Pour explorer des tickets fictifs dans un espace temporaire, ouvrez la démo dans un autre terminal.', 'To explore sample tickets in a temporary workspace, open the demo in a separate terminal.')}</p>${copyCommand('claude-relais demo --open')}`
+      ? `<p>${tr('Ouvrez un terminal dans un dépôt de confiance ou le dossier parent de vos projets.', 'Open a terminal in a trusted repository or the parent folder of your projects.')}</p>
+        ${copyCommand('claude-relais')}
+        <p>${tr('Dans la conversation, demandez la configuration. Vérifiez la proposition avant de confirmer, puis actualisez cette page.', 'Ask for setup in the conversation. Review the proposal before confirming, then refresh this page.')}</p>
+        ${copyMessage(tr('Propose une configuration pour ce dossier avec les projets et leurs contrôles.', 'Suggest a setup for this folder with the projects and their checks.'))}`
       : `<p>${tr('Demandez à un responsable de vous accorder la lecture d’un projet, puis actualisez cette page.', 'Ask a project manager for read access, then refresh this page.')}</p>`
   }
   </section>`;

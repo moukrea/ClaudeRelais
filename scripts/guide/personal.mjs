@@ -458,8 +458,8 @@ export function personal(k, page) {
       [
         l('À traiter', 'Inbox'),
         l(
-          'Questions, validations, incidents ou blocages à résoudre.',
-          'Questions, approvals, incidents and blockers.',
+          'Sur un ticket réel, copie le message de la fiche dans la conversation du projet. Relais retrouve le ticket et te présente la décision.',
+          'On a real ticket, copy the message on its detail page into the project conversation. Relais finds the ticket and presents the decision.',
         ),
       ],
       [

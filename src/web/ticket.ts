@@ -6,7 +6,7 @@ import { tr, messages as msg, proofName, reasonName, routeName, num, qty, date, 
 import {
   badge,
   button,
-  copyCommand,
+  copyMessage,
   owner,
   pending,
   projectTag,
@@ -218,9 +218,9 @@ export function detail(d: Detail, m: Dashboard) {
        }
        ${
          m.source === 'demo'
-           ? `<small>${tr('Ticket fictif. Sur un vrai projet, vous répondez depuis le terminal.', 'Sample ticket. On a real project, reply in the terminal.')}</small>`
-           : `<small>${tr('Consultez les options dans le terminal du projet.', 'Check your options in the project terminal.')}</small>
-          ${copyCommand('claude-relais show ' + t.id)}`
+           ? `<small>${tr('Ticket fictif. Sur un vrai projet, vous répondez dans la conversation.', 'Sample ticket. On a real project, reply in the conversation.')}</small>`
+           : `<small>${tr('Dans la conversation claude-relais du projet, demandez', 'In the project’s claude-relais conversation, ask')}</small>
+          ${copyMessage(tr('Montre-moi la décision en attente sur ' + t.id + '.', 'Show me the pending decision on ' + t.id + '.'))}`
        }</section>`
         : ''
     }

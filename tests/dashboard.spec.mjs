@@ -85,7 +85,20 @@ for (const [width, height] of [
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(page.getByText('Consommation mesurée')).toBeVisible();
     await expect(page.getByText('Découvertes hors périmètre')).toBeVisible();
-    await expect(page.locator('.callout code')).toHaveText(/^claude-relais show R-[A-F0-9]{10}$/);
+    const message = page.locator('.callout .chatline span');
+    await expect(message).toHaveText(/^Montre-moi la décision en attente sur R-[A-F0-9]{10}\.$/);
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (s) => {
+            window.copiedMessage = s;
+          },
+        },
+      }),
+    );
+    await page.getByRole('button', { name: 'Copier le message' }).click();
+    expect(await page.evaluate(() => window.copiedMessage)).toEqual(await message.textContent());
     await capture(page, info, 'detail-' + width);
     expect(await overflow()).toBe(false);
     await page.keyboard.press('Escape');

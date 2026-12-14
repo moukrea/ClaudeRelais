@@ -1,5 +1,16 @@
 // Terminal messages keyed by their English source. Never pass user or ticket text through this catalogue.
 export const french = {
+  defaultProfile: 'profilParDéfaut',
+  pinned: 'épinglé',
+  pinnedAt: 'épingléDans',
+  'Use profile pin [NAME] or profile unpin.': 'Utilise profile pin [NOM] ou profile unpin.',
+  'No profile is pinned to this exact folder.': 'Aucun profil n’est épinglé à ce dossier précis.',
+  'Choose a linked workspace or project root in this profile.':
+    'Choisis la racine d’un projet ou d’un espace lié à ce profil.',
+  'The folder or its saved profile changed. Review it again.':
+    'Le dossier ou le profil enregistré a changé. Vérifie à nouveau.',
+  'The saved profile no longer matches this folder. Run claude-relais profile unpin at ':
+    'Le profil enregistré ne correspond plus à ce dossier. Lance claude-relais profile unpin dans ',
   'Integrate commit ': 'Intégrer le commit ',
   'Checks passed': 'Contrôles réussis',
   topic: 'sujet',

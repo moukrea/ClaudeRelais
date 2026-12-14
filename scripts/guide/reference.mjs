@@ -69,7 +69,18 @@ export function reference(k, page) {
         ['claude-relais whoami', l('Vérifier son identité', 'Check your identity')],
         ['claude-relais profiles', l('Lister les profils du poste', 'List device profiles')],
         ['claude-relais projects', l('Voir les projets accessibles', 'List accessible projects')],
-        ['claude-relais profile use local', l('Revenir au profil local', 'Return to the local profile')],
+        [
+          'claude-relais profile use local',
+          l('Choisir le profil local par défaut', 'Default to the local profile'),
+        ],
+        [
+          'claude-relais profile pin equipe',
+          l('Retenir le profil à cette racine liée', 'Remember a profile at this linked root'),
+        ],
+        [
+          'claude-relais profile unpin',
+          l('Oublier le choix de cette racine', 'Remove the preference for this root'),
+        ],
         ['claude-relais admin members boutique', l('Lister les rôles du projet', 'List project roles')],
         ['claude-relais admin accounts', l('Lister les comptes actifs', 'List active accounts')],
         ['claude-relais admin devices', l('Lister les accès actifs', 'List active credentials')],

@@ -13,19 +13,60 @@ export function team(k, page) {
     ),
     topology(k),
     section(
+      l('Changer de profil avec le dossier', 'Switch profiles by folder'),
+      p(
+        l(
+          'Tu utilises SQLite pour tes projets personnels et un serveur pour le travail ? Dans chaque espace déjà lié, ouvre `claude-relais` avec le bon profil une première fois.',
+          'Using SQLite for personal projects and a server at work? Once in each linked workspace, open `claude-relais` with the right profile.',
+        ),
+      ),
+      say(l('Retiens ce profil pour ce dossier.', 'Remember this profile for this folder.')),
+      p(
+        l(
+          'Vérifie le dossier et la destination. Réponds **Je confirme ce profil**. Désormais, lance simplement `claude-relais`. Le choix reste sur ce poste et s’applique aux sous-dossiers. Un projet peut avoir son propre choix.',
+          'Check the path and destination. Reply **Confirm this profile**. From now on, just run `claude-relais`. This device remembers the choice for all subfolders. A project can have its own preference.',
+        ),
+      ),
+      list(
+        ['~/Code/Studio', l('Profil équipe · tickets partagés', 'Team profile · shared tickets')],
+        [
+          '~/Code/Studio/api/src',
+          l('Même profil, projet api uniquement', 'Same profile, api project only'),
+        ],
+        [
+          '~/Code/Perso',
+          l('Profil local · tickets sur ce poste', 'Local profile · tickets on this device'),
+        ],
+      ),
+      details(
+        l('Retirer le choix ou passer outre', 'Remove or override a preference'),
+        p(
+          l(
+            'Demande « Oublie le profil épinglé à ce dossier ». Si le profil est déconnecté, reconnecte-le ou retire le choix à la racine concernée. Relais ne bascule pas silencieusement sur un autre serveur.',
+            'Ask “Forget the pinned profile for this folder.” If you signed out, sign in again or remove the preference from that root. Relais never silently falls back to another server.',
+          ),
+        ),
+        sh('claude-relais profile unpin', l('Retirer le choix local', 'Remove the folder preference')),
+        sh(
+          'claude-relais --profile local',
+          l('Choisir SQLite pour cette fois', 'Choose SQLite just this time'),
+        ),
+      ),
+    ),
+    section(
       l('Vérifier le profil actif', 'Check the active profile'),
       sh('claude-relais profiles\nclaude-relais whoami\nclaude-relais where'),
       p(
         l(
-          'Choisis le profil une fois sur chaque poste. Les chemins et les commandes de test sont propres à ce profil. Les sessions déjà ouvertes gardent le leur.',
-          'Choose a profile once on each machine. Paths and checks belong to that profile. Running sessions keep their own.',
+          'Le profil par défaut sert aux dossiers sans préférence. Les chemins et les contrôles sont propres à chaque profil. Les sessions ouvertes gardent le leur.',
+          'The default profile applies to folders without a preference. Paths and checks belong to each profile. Running sessions keep their own.',
         ),
       ),
       sh(
         'claude-relais profile use equipe',
-        l('Utiliser une équipe déjà connectée', 'Use an existing team connection'),
+        l('Équipe déjà connectée par défaut', 'Default to an existing team connection'),
       ),
-      sh('claude-relais profile use local', l('Revenir à SQLite', 'Switch back to SQLite')),
+      sh('claude-relais profile use local', l('SQLite par défaut', 'Default to SQLite')),
     ),
     details(
       l('Copier les tickets locaux vers une équipe', 'Copy local tickets to a team'),

@@ -48,7 +48,16 @@ export async function clients(tmp, url, { a, request }) {
       '-qm',
       'Initial',
     );
-    return { cli, run, device: login.device, cwd, git };
+    const launch = async (args = [], dir = cwd) => {
+      const { stdout } = await promisify(execFile)(cmd, args, {
+        encoding: 'utf8',
+        env,
+        cwd: dir,
+        timeout: 25000,
+      });
+      return JSON.parse(stdout);
+    };
+    return { cli, run, launch, device: login.device, cwd, git };
   };
   const home = await make('Home', 'alice'),
     work = await make('Work', 'alice'),
@@ -201,6 +210,30 @@ export async function clients(tmp, url, { a, request }) {
   const replacement = await request('admin', { action: 'invite', account: 'eve' }, a);
   await guest.run(['login', url, '--profile', 'collectif'], replacement.data.code);
   assert.equal((await guest.cli('whoami')).account, 'eve');
+  // The same checkout is registered as "tools" on D1 and "archive" on SQLite.
+  // The folder preference is independent of the default profile and is never
+  // inferred from a project file, even if a remote account is signed out.
+  const sub = join(home.cwd, 'src');
+  mkdirSync(sub, { recursive: true });
+  await home.cli('profile', 'pin', 'collectif');
+  const changed = await home.cli('profile', 'use', 'local');
+  assert.equal(changed.active, 'collectif');
+  assert.equal(changed.defaultProfile, 'local');
+  assert.equal(changed.pinnedAt, home.cwd);
+  assert.equal((await home.launch(['--dry-run'], sub)).profile, 'collectif');
+  assert.equal((await home.launch(['--dry-run'], join(home.cwd, '..'))).profile, 'local');
+  assert.match((await home.launch([], sub)).args.join(' '), /Bound projects · tools/);
+  assert.match((await home.launch(['--profile=local'], sub)).args.join(' '), /Bound projects · archive/);
+  assert.equal((await home.cli('where')).project, 'tools');
+  assert.equal((await home.cli('show', t.id)).ticket.id, t.id);
+  assert.equal((await local('where')).project, 'archive');
+  await home.cli('logout');
+  await assert.rejects(home.launch([], sub), /Run login/);
+  assert.equal((await home.cli('profile', 'unpin')).profile, 'local');
+  assert.match((await home.launch([], sub)).args.join(' '), /Bound projects · archive/);
+  console.log(
+    'Folder profile · remote and local in the same checkout, override, sign-out and removal verified',
+  );
   console.log(
     'Enrolment binds identity and instance to the profile and preserves mismatched invitations',
   );

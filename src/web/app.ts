@@ -344,6 +344,13 @@ document.addEventListener('click', async (e) => {
         tr('Sélectionnez et copiez la commande.', 'Select and copy the command.'),
       );
       break;
+    case 'copyMessage':
+      await copy(
+        el.parentElement!.querySelector('span')!.textContent!,
+        tr('Message copié', 'Message copied'),
+        tr('Sélectionnez et copiez le message.', 'Select and copy the message.'),
+      );
+      break;
   }
 });
 preferences.addEventListener('change', (e) => {

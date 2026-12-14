@@ -222,6 +222,7 @@ Tickets
   claude-relais admin accounts | remove-account compte [--apply]
   claude-relais admin project id --space Studio | update-project id --space Studio
   claude-relais profile use nom | profiles | whoami | projects
+  claude-relais profile pin [nom] | profile unpin   Retenir un profil pour cette racine liée
   claude-relais store deploy | bench --real --budget USD [--runs 3]
   claude-relais report fichier.json      Comparer les résultats sans appel payant
   claude-relais store backup fichier.sqlite --profile local
