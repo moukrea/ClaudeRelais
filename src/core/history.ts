@@ -1,6 +1,7 @@
 import { access } from './access.js';
 import {
   digest,
+  list,
   ensure,
   number,
   obj,
@@ -40,6 +41,7 @@ function normalize(raw: unknown, a: Actor, previous: string[]) {
   for (const key of ['questions', 'attempts', 'reviews'] as const)
     t[key] = number(data[key] ?? 0, 0, 1e9);
   addUsage(t.usage, data.usage);
+  if (data.findings) t.findings = list(data.findings, 12, 400);
   if (data.calls) {
     const calls = obj(data.calls),
       normalized = runCounts();

@@ -63,6 +63,7 @@ if (role === 'worker') {
     result = {
       plan: 'Corriger puis tester',
       summary: 'Calcul corrigé',
+      ...(mode === 'finding' ? { findings: ['La notification omet la date limite.'] } : {}),
       assumptions: mode === 'assumption' || (mode === 'series' && !next) ? ['Nombre entier'] : [],
     };
   }

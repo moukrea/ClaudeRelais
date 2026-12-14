@@ -122,6 +122,7 @@ export async function examples(c: Client) {
       base: 'b'.repeat(40),
       files: ['src/interface.ts'],
       gates: ['check', 'regression'],
+      findings: kind === 'approval' ? ['Le gabarit du second rappel omet la date limite.'] : [],
       summary: 'Les contrôles de régression sont verts.',
       assumptions: kind === 'approval' ? ['Le lien doit rester valable pendant une semaine.'] : [],
       complete: true,

@@ -3,6 +3,8 @@ const boolean = new Set([
   'help',
   'json',
   'manual',
+  'findings',
+  'relais',
   'background',
   'retry',
   'auto-land',
@@ -40,6 +42,7 @@ const boolean = new Set([
   'experimental',
   'no-experimental',
   'no-patch',
+  'no-deps',
   'patch',
   'exact',
   'debug',
@@ -55,6 +58,7 @@ const values = new Set([
   'proof',
   'priority',
   'depends',
+  'deps',
   'assignee',
   'external',
   'title',
@@ -105,6 +109,7 @@ const values = new Set([
   'branch',
   'test-paths',
   'assumptions',
+  'finding',
   'design',
   'mode',
 ]);
@@ -163,6 +168,7 @@ Démarrage
   claude-relais init --check 'npm test'  Lier le dépôt courant à un projet
   claude-relais init --discover          Repérer les dépôts du dossier parent
   claude-relais doctor                   Vérifier le poste et la recette
+  claude-relais verify                   Tester la recette sur une copie de la base sans modèle
   claude-relais demo                     Voir un tableau de bord jetable
   claude-relais lab                      Vérifier un ticket sans modèle sur un dépôt jetable
 
@@ -171,6 +177,7 @@ Conversation
   claude-relais --dry-run                Voir les réglages sans lancer Claude
   claude-relais tune [--ttl 1h] [--subagent-ttl 5m] [--lead-output 8000]
   claude-relais usage [--session UUID | --file chemin | --days 7]
+  claude-relais usage --relais [--project id] [--days 30]
   claude-relais stats [--project id] [--space nom] [--days 30]
 
 Tickets
@@ -179,6 +186,7 @@ Tickets
   claude-relais chantier fichier.json | ID [--start] [--budget USD]
   claude-relais status [--all] [--project id] [--space nom] [--json]
   claude-relais show ID | diff ID | inbox | triage
+  claude-relais status --findings | follow ID N --criteria "..." --scope src
   claude-relais edit ID [--title ...] [--scope ...] [--depends ID,ID]
   claude-relais go [ID] [--background | --manual] [--budget USD]
   claude-relais launch ID | queue --project id --budget USD [--limit 3]
@@ -192,6 +200,7 @@ Tickets
   claude-relais dashboard [--port 8788] [--open] | web-code
   claude-relais login https://… --profile equipe [--bootstrap --account nom]
   claude-relais admin invite compte | grant compte projet reader|member|manager
+  claude-relais admin account nom | web-code nom | members projet
   claude-relais admin revoke compte projet | devices | revoke-device identifiant
   claude-relais profile use nom | profiles | whoami | projects
   claude-relais store deploy | bench --real --budget USD [--runs 3]

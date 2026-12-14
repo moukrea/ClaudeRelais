@@ -47,12 +47,13 @@ claude-relais init --project vitrine --space Studio \
   --check 'node --test' --regression 'node --test' \
   --sensitive 'src/auth,infra' --budget 2
 
+claude-relais verify
 claude-relais quick "Gérer la liste vide" \
   --criteria "Retourner [] si la collection est vide" \
   --scope src/liste.js --budget 0.50 --dry-run
 ```
 
-Vérifier la simulation. Retirer `--dry-run` pour exécuter. `--no-run` conserve le brouillon pour plus tard. Le budget est exprimé en équivalent API. Il est appliqué au lancement et peut être dépassé par la dernière réponse du fournisseur.
+`verify` exécute la recette dans un worktree jetable, sans lancer Claude. Si les tests requièrent des paquets locaux, voir [le montage en lecture seule](docs/guide.md#dépendances-locales-en-lecture-seule). Vérifier la simulation. Retirer `--dry-run` pour exécuter. `--no-run` conserve le brouillon pour plus tard. Le budget est exprimé en équivalent API. Il est appliqué au lancement et peut être dépassé par la dernière réponse du fournisseur.
 
 Par défaut la livraison attend une validation humaine. Remplacer `ID` par le numéro de ticket affiché et `SHA` par le commit vérifié.
 
@@ -85,10 +86,11 @@ Sur [trois petits travaux synthétiques](docs/benchmarks/README.md) répétés t
 ```bash
 claude-relais report docs/benchmarks/bench-v3.json
 claude-relais usage --days 7
+claude-relais usage --relais --days 7
 claude-relais stats --days 30
 ```
 
-Le rapport relit le banc sans consommer de quota. `usage` analyse les compteurs des transcripts locaux. `stats` regroupe les exécutions des tickets. Le tableau distingue le volume, les caches et l’équivalent API. Il ne prédit pas le renouvellement du quota.
+Le rapport relit le banc sans consommer de quota. `usage` analyse les compteurs des transcripts locaux. `usage --relais` isole les lancements de ce profil sur le poste, y compris les conversations directes et les consultations. `stats` regroupe les exécutions des tickets. Le tableau distingue le volume, les caches et l’équivalent API. Il ne prédit pas le renouvellement du quota.
 
 ![Répartition des consommations des tickets fictifs par projet et parcours](docs/screenshots/usage.png)
 

@@ -208,6 +208,7 @@ function scopeSignature(t: Ticket, r: Recipe, directory: string) {
         r.base,
         r.delivery,
         destination,
+        ...(r.deps.length ? [r.deps] : []),
       ]),
     )
     .digest('hex');

@@ -322,6 +322,10 @@ export function evolve(
       ensure(t.plan || t.route === 'express', 409, 'Plan requis');
       ensure(t.risk !== 'high' || t.planOK, 409, 'Plan à valider avant le travail');
       t.evidence = proof(t, b, now, previous);
+      if (b.findings) {
+        const items = list(b.findings, 5, 400);
+        if (items.length) t.findings = [...new Set([...(t.findings ?? []), ...items])].slice(0, 12);
+      }
       verify(t);
       return t.evidence.summary;
     case 'review': {

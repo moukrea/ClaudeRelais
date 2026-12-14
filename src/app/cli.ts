@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir, homedir } from 'node:os';
-import { ensure } from '../core/foundation.js';
+import { ensure, slug } from '../core/foundation.js';
 import { help, Options } from './options.js';
 import { print } from './output.js';
 const actions = new Set([
@@ -23,6 +23,7 @@ const actions = new Set([
   'red',
   'check',
   'finish',
+  'follow',
   'review',
   'land',
   'sync',
@@ -34,6 +35,7 @@ const commands = new Set([
   ...actions,
   'init',
   'doctor',
+  'verify',
   'setup',
   'tune',
   'profile',
@@ -164,6 +166,41 @@ export async function main(args: string[]) {
     return;
   }
   if (cmd === 'usage') {
+    if (o.has('relais')) {
+      ensure(
+        !o.args.length && !o.has('session') && !o.has('file'),
+        400,
+        'Choisir le bilan Relais ou une session en particulier.',
+      );
+      const { breakdown } = await import('../local/meter.js');
+      const data = await breakdown(
+        Date.now() - o.num('days', 7, 1, 3650) * 86400000,
+        o.has('project') ? slug(o.get('project')) : undefined,
+      );
+      if (o.has('json')) return print(o, data);
+      if (!data.rows.length)
+        console.log('Aucune exécution Relais enregistrée dans ce profil sur cette période.');
+      else
+        console.table(
+          [...data.rows, { label: 'Total', ...data.total }].map((m) => ({
+            source: m.label,
+            sessions: m.sessions,
+            reprises: m.resumes,
+            requêtes: m.usage.requests,
+            tokens: m.tokens,
+            cacheRelu: m.usage.read,
+            pic: m.usage.peak || '—',
+            échecs: m.failed,
+            incomplets: m.partial,
+            USDconnus: m.usage.usd?.toFixed(5) ?? '—',
+          })),
+        );
+      console.log(
+        'Mesures locales par date de lancement. Les montants connus excluent les conversations et les appels sans coût retourné.',
+      );
+      if (data.unreadable) console.log(data.unreadable + ' ligne(s) illisible(s) ignorée(s).');
+      return;
+    }
     const { claudeDir, transcript, profile } = await import('../local/usage.js');
     if (o.args[0]) {
       const { connect } = await import('../local/client.js'),
@@ -238,13 +275,9 @@ export async function main(args: string[]) {
   try {
     if (cmd === 'demo' || cmd === 'dashboard') {
       if (demo) await (await import('../local/demo.js')).examples(c);
-      try {
-        await (
-          await import('../local/dashboard.js')
-        ).dashboard(c, o.num('port', demo ? 0 : 8788, 0, 65535), o.has('open'));
-      } finally {
-        if (demo) rmSync(demo, { recursive: true, force: true });
-      }
+      await (
+        await import('../local/dashboard.js')
+      ).dashboard(c, o.num('port', demo ? 0 : 8788, 0, 65535), o.has('open'));
       return;
     }
     if (cmd === 'store') {
@@ -256,6 +289,17 @@ export async function main(args: string[]) {
     switch (cmd) {
       case 'init':
         return print(o, await init(c, o));
+      case 'verify': {
+        const { identify } = await import('./init.js'),
+          { recipe } = await import('../local/config.js');
+        const id = identify(o);
+        ensure(
+          (await c.me()).projects.some((p) => p.id === id),
+          404,
+          'Projet introuvable',
+        );
+        return print(o, await (await import('../local/gates.js')).verifyRecipe(id, recipe(id)));
+      }
       case 'whoami':
         return print(o, (await c.me()).actor);
       case 'stats': {
@@ -311,5 +355,6 @@ export async function main(args: string[]) {
     }
   } finally {
     c.close();
+    if (demo) rmSync(demo, { recursive: true, force: true });
   }
 }

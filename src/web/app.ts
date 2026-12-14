@@ -374,6 +374,24 @@ async function openTicket(id: string) {
   ${t.scope.length ? section('Périmètre', t.scope.map((f) => `<code>${safe(f)}</code>`).join(' ')) : ''}
   ${t.plan ? section('Plan', paragraph(t.plan)) : ''}
   ${
+    t.findings?.length
+      ? section(
+          'Découvertes hors périmètre',
+          t.findings
+            .map((item, k) => {
+              const linked = d.followups?.[k + 1];
+              return (
+                paragraph(k + 1 + ' · ' + item) +
+                (linked
+                  ? `<button class="textlink" data-ticket="${linked}">Suivi dans ${linked}</button>`
+                  : '')
+              );
+            })
+            .join(''),
+        )
+      : ''
+  }
+  ${
     e
       ? section(
           'Vérification',

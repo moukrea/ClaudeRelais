@@ -25,7 +25,7 @@ case "${1:-}" in
 esac
 cd "$project"
 node -e 'const [major,minor]=process.versions.node.split(".").map(Number);if(major<22||(major===22&&minor<19)){console.error("Node 22.19 ou supérieur requis");process.exit(1)}'
-npm ci --no-fund --no-audit
+npm ci --include=dev --no-fund --no-audit
 mkdir -p "$bin_dir"
 if [[ ! -L "$target" ]]; then ln -s "$source_file" "$target"; fi
 printf '\nClaude Relais installé dans %s\n' "$target"

@@ -1,5 +1,14 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import {
+  existsSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+  readFileSync,
+  readdirSync,
+  lstatSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { ensure } from '../core/foundation.js';
 import { type Ticket } from '../core/types.js';
@@ -7,6 +16,8 @@ import { dir, root, type Recipe } from './config.js';
 import {
   assertClean,
   changes,
+  at,
+  currentBase,
   dirty,
   git,
   isTest,
@@ -17,7 +28,73 @@ import {
 } from './git.js';
 
 type Result = { ok: boolean; exit: number | null; tail: string; ms: number };
-function confined(path: string, command: string) {
+type Tree = Pick<Work, 'path' | 'repo' | 'id'>;
+// Only explicitly selected, ignored packages from the corresponding checkout
+// may be mounted. Never share credentials, the personal package cache or Git.
+export function dependencyMounts(w: Tree, r: Recipe) {
+  const args: string[] = [];
+  for (const name of r.deps) {
+    ensure(
+      r.sandbox === 'linux' && (name === 'node_modules' || name === 'vendor'),
+      400,
+      'Montage de dépendances non autorisé',
+    );
+    const source = join(w.repo, name),
+      target = join(w.path, name);
+    const dest = lstatSync(target, { throwIfNoEntry: false });
+    ensure(
+      !dest || (dest.isDirectory() && !readdirSync(target).length),
+      409,
+      'Le répertoire du worktree doit être absent ou vide pour monter ' + name,
+    );
+    ensure(
+      lstatSync(source, { throwIfNoEntry: false })?.isDirectory() &&
+        realpathSync(source) === source &&
+        git(w.repo, [
+          'ls-files',
+          '--others',
+          '--ignored',
+          '--exclude-standard',
+          '--directory',
+          '--',
+          name + '/',
+        ]) ===
+          name + '/',
+      409,
+      'Installer les dépendances dans un dossier ignoré et sans lien symbolique · ' + name,
+    );
+    const [manifest, ...locks] =
+      name === 'node_modules'
+        ? ([
+            'package.json',
+            'package-lock.json',
+            'npm-shrinkwrap.json',
+            'pnpm-lock.yaml',
+            'yarn.lock',
+            'bun.lock',
+            'bun.lockb',
+          ] as const)
+        : (['composer.json', 'composer.lock'] as const);
+    const present = (f: string) => existsSync(join(w.repo, f)) || existsSync(join(w.path, f));
+    const selected = locks.filter(present);
+    ensure(selected.length, 409, 'Un fichier de verrouillage est requis pour ' + name);
+    for (const f of [manifest, ...selected]) {
+      const a = join(w.repo, f),
+        b = join(w.path, f);
+      ensure(
+        lstatSync(a, { throwIfNoEntry: false })?.isFile() &&
+          lstatSync(b, { throwIfNoEntry: false })?.isFile() &&
+          git(w.path, ['ls-files', '--error-unmatch', '--', f], true) === f &&
+          readFileSync(a).equals(readFileSync(b)),
+        409,
+        'Dépendances incompatibles avec la preuve · vérifier ' + f,
+      );
+    }
+    args.push('--ro-bind', source, '/work/' + name);
+  }
+  return args;
+}
+function confined(path: string, command: string, deps: string[]) {
   const args = [
     '--die-with-parent',
     '--unshare-all',
@@ -92,7 +169,7 @@ function confined(path: string, command: string) {
   );
   if (existsSync(join(path, '.git')) && statSync(join(path, '.git')).isFile())
     args.push('--ro-bind', '/dev/null', '/work/.git');
-  args.push('/bin/sh', '-eu', '-c', command);
+  args.push(...deps, '/bin/sh', '-eu', '-c', command);
   return args;
 }
 export function sandboxAvailable() {
@@ -106,7 +183,7 @@ export function sandboxAvailable() {
   );
 }
 export async function execute(
-  w: Work,
+  w: Tree,
   r: Recipe,
   command: string,
   name: string,
@@ -124,7 +201,7 @@ export async function execute(
   const output = await new Promise<Result>((resolve, reject) => {
     const p = spawn(
       sandbox ? 'bwrap' : '/bin/sh',
-      sandbox ? confined(cwd, command) : ['-eu', '-c', command],
+      sandbox ? confined(cwd, command, dependencyMounts(w, r)) : ['-eu', '-c', command],
       {
         cwd,
         env: {
@@ -169,7 +246,59 @@ export async function execute(
   );
   return { ...output, tail: msg };
 }
+// Exercise the user's recipe on an independent, clean checkout. This has no
+// ticket, so no successful result can be used as evidence for a later change.
+export async function verifyRecipe(project: string, r: Recipe) {
+  ensure(
+    r.check || r.regression,
+    400,
+    'Aucune commande de contrôle. Préciser --check ou --regression avec init.',
+  );
+  const live = currentBase(project, r);
+  const id = 'verify-' + randomUUID(),
+    path = join(dir(join(root(), 'verify')), id);
+  const logs = join(root(), 'jobs', id, 'logs');
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  const controls: { name: string; ms: number }[] = [];
+  git(live.repo, ['worktree', 'add', '--detach', path, live.start]);
+  process.on('SIGINT', cancel);
+  process.on('SIGTERM', cancel);
+  try {
+    const tested = new Set<string>();
+    for (const name of ['prepare', 'check', 'regression'] as const) {
+      if (!r[name] || tested.has(r[name])) continue;
+      if (name !== 'prepare') tested.add(r[name]);
+      const result = await execute({ id, path, repo: live.repo }, r, r[name], name, controller.signal);
+      ensure(
+        result.ok,
+        409,
+        'Échec de la recette sur la base · ' + name + ' · journaux dans ' + logs + '\n' + result.tail,
+      );
+      ensure(
+        at(path) === live.start && !dirty(path),
+        409,
+        'La recette a modifié la copie de contrôle · ' + name,
+      );
+      controls.push({ name, ms: result.ms });
+    }
+    return {
+      project,
+      base: live.start,
+      controls,
+      logs,
+      dependencies: r.deps,
+      sandbox: r.sandbox,
+      modelRequests: 0,
+    };
+  } finally {
+    process.off('SIGINT', cancel);
+    process.off('SIGTERM', cancel);
+    git(live.repo, ['worktree', 'remove', '--force', path]);
+  }
+}
 export async function setup(w: Work, r: Recipe, signal?: AbortSignal) {
+  dependencyMounts(w, r);
   if (r.prepare && !w.prepared) {
     const res = await execute(w, r, r.prepare, 'prepare', signal);
     ensure(res.ok, 409, 'Préparation en échec · ' + res.tail);

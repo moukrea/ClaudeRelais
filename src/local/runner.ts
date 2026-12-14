@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { existsSync, appendFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { recordRun } from './meter.js';
 import { active, inScope, intermediate, finale, type Ticket } from '../core/types.js';
 import { ensure, list, str, ticketId } from '../core/foundation.js';
 import { type Client } from './client.js';
@@ -99,7 +100,14 @@ function workPrompt(t: Ticket, w: Work) {
       ' ' +
       gate
     );
-  return instructions.worker + '\n' + test + ' ' + gate;
+  return (
+    instructions.worker +
+    '\n' +
+    test +
+    ' ' +
+    gate +
+    ' Si tu rencontres un défaut distinct en chemin, ne le traite pas. Ajoute éventuellement "findings" au JSON, liste de cinq constats au plus, brefs, vérifiables et sans secret.'
+  );
 }
 function validateRecipe(r: Recipe, t: Ticket) {
   ensure(
@@ -115,9 +123,6 @@ function validateRecipe(r: Recipe, t: Ticket) {
   );
   ensure(!t.bundle || r.regression, 400, 'Définir --regression pour vérifier le chantier complet');
   ensure(r.sandbox !== 'linux' || sandboxAvailable(), 400, 'bubblewrap indisponible sur ce poste.');
-}
-function resultFile(t: Ticket) {
-  return join(root(), 'jobs', t.id, 'runs.jsonl');
 }
 export function localDiff(t: Ticket) {
   const w = checkedWork(t);
@@ -233,20 +238,17 @@ export class Runner {
         /* Usage from CLI remains available if the transcript format changes. */
       }
     }
-    appendFileSync(
-      resultFile(t),
-      JSON.stringify({
-        at: started,
-        role,
-        session: result.session,
-        resume,
-        characters: options.prompt.length,
-        usage: result.usage,
-        partial: !!result.partial,
-        ok: !result.error,
-      }) + '\n',
-      { mode: 0o600 },
-    );
+    recordRun(t.id, {
+      at: started,
+      project: t.project,
+      role,
+      session: result.session,
+      resume,
+      characters: options.prompt.length,
+      usage: result.usage,
+      partial: !!result.partial,
+      ok: !result.error,
+    });
     await this.set('usage', { usage: result.usage, role, partial: !!result.partial });
     if (role === 'worker' && !result.partial) {
       w.session = result.session;
@@ -307,9 +309,21 @@ export class Runner {
     const summary = str(data.summary, 2000),
       assumptions = list(data.assumptions ?? [], 8, 400);
     await this.ensureOwnership();
-    await this.submit(summary, assumptions);
+    const findings = Array.isArray(data.findings)
+      ? data.findings
+          .filter((x): x is string => typeof x === 'string' && !!x.trim())
+          .slice(0, 5)
+          .map((x) => sanitize(x).trim().slice(0, 400))
+          .filter(Boolean)
+      : [];
+    await this.submit(summary, assumptions, false, findings);
   }
-  private async submit(summary: string, assumptions: string[], forceApproval = false) {
+  private async submit(
+    summary: string,
+    assumptions: string[],
+    forceApproval = false,
+    findings: string[] = [],
+  ) {
     const { w, t, r } = this;
     assertRecipe(w, t, recipe(t.project));
     const last = w.last;
@@ -357,6 +371,7 @@ export class Runner {
       base: w.combinedBase ?? w.base,
       summary,
       assumptions,
+      findings,
       files,
       complete,
       high: testRemoved || sensitive(r, files) || individual.some((f) => !inScope(f, t.scope)),
@@ -528,12 +543,12 @@ export class Runner {
       }
     });
   }
-  async finish(summary: string, assumptions: string[] = []) {
+  async finish(summary: string, assumptions: string[] = [], findings: string[] = []) {
     return this.protect(async () => {
       this.w = checkedWork(this.t);
       await this.ensureOwnership();
       this.executing = true;
-      await this.submit(summary, assumptions);
+      await this.submit(summary, assumptions, false, list(findings, 5, 400));
       return this.verifyOrLand();
     });
   }
@@ -628,7 +643,13 @@ export class Runner {
         throw e;
       } finally {
         clearInterval(this.abortWatch);
-        if (this.t.point || this.t.state === 'delivered') notify(this.t);
+        if (this.t.point || this.t.state === 'delivered') {
+          try {
+            notify(this.t);
+          } catch {
+            console.error('Relais · notification locale non enregistrée. Consulter inbox.');
+          }
+        }
       }
     });
   }

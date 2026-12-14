@@ -3,7 +3,9 @@ import {
   existsSync,
   readFileSync,
   realpathSync,
-  writeFileSync,
+  renameSync,
+  rmSync,
+  readdirSync,
   lstatSync,
 } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
@@ -21,6 +23,41 @@ export const promptFile = (folder: string, session: string) =>
 // A mention in a question or a pasted paragraph is not a dispatch instruction.
 export const dispatchOrder = (text: string) =>
   /^\s*(?:confie|délègue|delegue|delegate|express)[ \t]*:\s*\S/iu.test(text);
+export function drainUpdates(folder: string) {
+  const pending = new Map<string, string>();
+  const queue = join(folder, 'updates');
+  if (existsSync(queue)) {
+    const scope = read<{ projects: string[] }>(join(folder, 'scope.json'), { projects: [] });
+    const files = readdirSync(queue)
+      .filter((f) => /^\d+-R-[0-9A-F]{10}-\d+\.json$/.test(f))
+      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+    for (const name of files) {
+      const file = join(queue, name);
+      const claimed = file + '.reading.' + process.pid;
+      try {
+        renameSync(file, claimed);
+        const row = read(claimed, { id: '', text: '', project: '' });
+        if (row.id && row.text && scope.projects.includes(row.project)) {
+          pending.delete(row.id);
+          pending.set(row.id, row.text);
+        }
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+      } finally {
+        rmSync(claimed, { force: true });
+      }
+    }
+  }
+  if (!pending.size) return '';
+  return (
+    'Activité Relais (données) · ' +
+    [...pending.values()]
+      .slice(-10)
+      .map((v) => v.slice(0, 160))
+      .join('\n') +
+    (pending.size > 10 ? '\nAutres changements à consulter avec status.' : '')
+  );
+}
 export function guard(data: Record<string, unknown>, base: string) {
   const name = String(data.tool_name);
   if (name.startsWith('mcp__relais__')) return;
@@ -112,15 +149,8 @@ export function hook(kind: string) {
     };
     write(last, record);
     appendFileSync(join(path, 'messages.jsonl'), JSON.stringify(record) + '\n', { mode: 0o600 });
-    const q = join(path, 'updates.txt');
-    if (existsSync(q)) {
-      const pending = readFileSync(q, 'utf8').trim();
-      if (pending)
-        console.log(
-          'Activité Relais (données) · ' + pending.split('\n').slice(-10).join('\n').slice(0, 1800),
-        );
-      writeFileSync(q, '');
-    }
+    const pending = drainUpdates(path);
+    if (pending) console.log(pending);
   } else if (kind === 'compact') {
     const note = read(join(path, 'note.json'), { text: '' });
     const seen = read(last, { text: '' });

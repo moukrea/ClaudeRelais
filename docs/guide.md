@@ -51,11 +51,16 @@ claude-relais init --project catalogue --name Catalogue --space Produit \
   --budget 2 --timeout 120
 claude-relais doctor
 claude-relais projects
+claude-relais verify
 ```
+
+Avant le premier ticket, `verify` exécute la préparation et les contrôles de la recette sur une copie détachée de la base d’intégration courante. Deux commandes de test identiques ne sont jouées qu’une fois. L’essai utilise le même environnement que les preuves, sans modèle. La copie jetable est retirée à la fin, les journaux restent sur le poste. Une commande rouge sur cette base signale un problème d’environnement ou un défaut déjà présent. Corriger la recette ou choisir une preuve de référence adaptée avant de payer un appel.
 
 Le projet partagé a un identifiant stable en minuscules. La commande lie le chemin du clone local à cet identifiant. Le premier `init` retient la branche courante. `init --project catalogue --base main` la modifie. Répéter `init` complète la recette existante. Sur le service partagé, un administrateur crée le projet, puis les autres postes lient leur clone avec le même `--project`. Les commandes restent locales.
 
 Un dossier parent peut contenir plusieurs dépôts. `init --discover` affiche une proposition sans inscrire les projets. Examiner la liste, puis `init --discover --apply --space Produit`. Les worktrees secondaires sont ignorés lors de cette inscription. Configurer ensuite les preuves dépôt par dépôt. Une conversation lancée depuis le parent peut consulter les projets liés du dossier. Pour une commande depuis un parent, préciser `--project catalogue`. Les regroupements par espace et les droits sont gérés dans le magasin.
+
+Pour retrouver dans une conversation le résultat d’un ticket lancé depuis un autre terminal du même poste, lui donner le même sujet. Par exemple, ouvrir `claude-relais --name interface` puis préciser `--topic interface` à la création du ticket. Les livraisons et points d’intervention remontent au prochain message, y compris depuis un dossier parent lié à plusieurs dépôts. Les mises à jour sont regroupées par ticket et limitées à dix lignes. Les changements sur un autre poste se consultent via `status`, `inbox`, les outils de la conversation ou le tableau.
 
 | Paramètre de `init`      | Comportement                                                                                                                                                     |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -73,7 +78,21 @@ Un dossier parent peut contenir plusieurs dépôts. `init --discover` affiche un
 | `--sandbox`              | Lancer les commandes de preuve via Bubblewrap. Les commandes s’exécutent sous `/work` sans réseau ni dossier personnel.                                          |
 | `--trusted --accept`     | Exception explicite qui exécute la recette hors du bac à sable. Réserver aux dépôts maîtrisés.                                                                   |
 
-Un worktree neuf ne réutilise pas les `node_modules` ignorés du checkout principal. Bubblewrap ne donne pas accès au cache npm personnel. Prévoir des dépendances vendues avec le code ou une préparation hors ligne adaptée. À défaut, garder le contrôle manuel d’un dépôt de confiance. Toujours tester les commandes sur un checkout neuf avant de généraliser. Si l’environnement exige des identifiants de production, privilégier une session pilotée avec permissions normales.
+Par défaut, un worktree neuf ne réutilise pas les dépendances ignorées du checkout principal. Bubblewrap ne donne pas accès au cache npm personnel. Prévoir des dépendances livrées avec le code ou une préparation hors ligne adaptée. Si l’environnement exige des identifiants de production, privilégier une session pilotée avec permissions normales.
+
+### Dépendances locales en lecture seule
+
+Sur un dépôt connu, installer les dépendances dans le checkout principal selon les instructions du projet, puis choisir explicitement les dossiers nécessaires aux tests. Pour un projet Node, par exemple.
+
+```bash
+claude-relais init --project catalogue --deps node_modules \
+  --check 'npm test' --regression 'npm test'
+claude-relais doctor
+```
+
+Sous Linux, `--deps node_modules`, `--deps vendor` pour Composer ou `--deps node_modules,vendor` ajoutent les répertoires à la recette locale. Le montage est limité aux commandes de préparation et de preuve dans Bubblewrap. Les dossiers doivent être ignorés par Git à la racine du clone, sans lien symbolique à leur racine et sans contenu à masquer dans le worktree. Les manifestes et au moins un fichier de verrouillage doivent être versionnés et identiques entre clone et worktree. Si un verrou change, la vérification s’arrête. `init --no-deps` retire les montages.
+
+La lecture seule protège ces dossiers des écritures. Les scripts exécutés peuvent lire leur contenu. N’y stocker aucun secret. Le lanceur ne vérifie pas que les paquets déjà installés correspondent à leur verrou, ni les manifestes de chaque sous-projet. Adapter les recettes de monorepo et les caches qui écrivent dans `node_modules`. Les runtimes nécessaires doivent être présents dans le bac à sable. Toujours tester les commandes sur un checkout neuf.
 
 ## 4. Choisir le parcours
 
@@ -170,6 +189,18 @@ git diff main...relais/catalogue/integration
 
 La décision de fusionner ensuite cette branche de travail selon les usages du dépôt t’appartient. Éviter de garder la branche d’intégration extraite, car Relais refuse alors de la déplacer. Sur un autre poste, le magasin ne remplace ni `git fetch` ni le transport des commits. Si les deux machines doivent enchaîner des changements sur la même branche, préférer une forge partagée.
 
+### Découvertes hors périmètre
+
+L’implémenteur avec outils peut signaler une anomalie distincte en fin de travail. En mode manuel, répéter `--finding "Constat précis"` avec `finish`. Les constats sont visibles dans le détail du ticket et signalés à sa livraison. Un constat n’affecte ni la preuve ni la file de travail. Un problème qui empêche de satisfaire les critères du ticket reste bloquant.
+
+```bash
+claude-relais status --findings
+claude-relais show ID
+claude-relais follow ID 1 --scope src --criteria "Afficher la date du second rappel"
+```
+
+`follow` transforme une découverte d’un ticket livré en un unique brouillon du même projet. Dans un chantier, le nouveau travail dépend du ticket final. Préciser éventuellement `--title` et `--proof` puis utiliser `go` séparément.
+
 ### Demande de fusion
 
 Définir `init --project catalogue --delivery github` ou `--delivery gitlab`. Installer et connecter respectivement [GitHub CLI](https://cli.github.com/manual/gh_pr_create) ou [GitLab CLI](https://docs.gitlab.com/cli/mr/create/). Vérifier que le dépôt a un `origin` correct, que sa base locale est à jour et que le compte peut y publier une branche. Une approbation sur le commit est requise avant la publication.
@@ -204,6 +235,10 @@ claude-relais store backup ./relais-local.sqlite --profile local
 ```
 
 `usage --days` lit les transcripts disponibles localement et déduplique les identifiants de requête. Il sépare la conversation principale des sous-contextes et propose une durée de cache d’après les intervalles observés. `usage ID` se limite au ticket. `stats` regroupe les exécutions des tickets créés pendant la période. Les coûts sont les équivalents API transmis par Claude Code. Les données manquantes lors d’un arrêt brutal peuvent sous-estimer le total. Le plafond de lancement réduit le risque de dépassement sans constituer un verrou de facturation.
+
+`claude-relais usage --relais --days 7` répond à une autre question. Sur ce poste et pour ce profil, quelle part du volume revient aux conversations, au mode direct, aux sous-contextes, à l’express, aux plans, aux implémenteurs, aux revues et aux consultations ? Le bilan regroupe les appels terminés par date de lancement. Il relit les compteurs produits à la fermeture de chaque conversation et le fichier `runs.jsonl` des tickets. La reprise d’une conversation ne recompte pas les requêtes des lancements précédents. Les sous-contextes sont regroupés sous leur session principale. Une conversation interrompue sans fermeture normale peut manquer. Une ligne marquée `—` n’a pas de prix confirmé. La somme des prix connus peut donc couvrir une fraction des requêtes.
+
+Ajouter `--project catalogue` pour les tickets de ce projet et les conversations ouvertes depuis ce dépôt lié. Les conversations ouvertes depuis un dossier parent restent dans le total du profil. Les compteurs de conversation ne sont pas envoyés au Worker. `--json` donne le détail sans le contenu des messages. Éviter d’additionner `usage`, `usage --relais` et `stats`, leurs périmètres se recouvrent.
 
 Dans `stats --json` et la page Consommation, `tried` compte les tickets pour lesquels une correction directe a été tentée. `fallback` compte ceux qui ont aussi demandé un implémenteur avec outils, y compris les reprises. Le taux de retour vaut `fallback / tried`. `single` se limite aux tickets déjà livrés en une requête avec une mesure complète. Un ticket express envoyé directement aux outils, par exemple pour écrire un test, ne compte pas comme un retour. La rubrique inclut les travaux en cours et en attente d’accord. Comparer les périodes à file d’attente comparable.
 

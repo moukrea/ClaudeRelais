@@ -391,3 +391,68 @@ test('Une option incompatible ne provoque aucun appel ni création de ticket', (
   }
   assert.equal(cli('status', '--all').total, 0);
 });
+test('La recette se valide sur la base propre sans ticket, sans modèle et sans toucher au checkout', (t) => {
+  const { git, cwd, cli, run } = fixture(t);
+  const before = git('worktree', 'list', '--porcelain');
+  writeFileSync(join(cwd, 'answer.cjs'), 'module.exports = 42\n');
+  const red = run('verify');
+  assert.equal(red.status, 1);
+  assert.match(red.stderr, /recette sur la base/);
+  assert.equal(git('worktree', 'list', '--porcelain'), before);
+  cli(
+    'init',
+    '--project',
+    'demo',
+    '--check',
+    'node --check answer.cjs',
+    '--regression',
+    'node --check answer.cjs',
+  );
+  const green = cli('verify');
+  assert.equal(green.modelRequests, 0);
+  assert.equal(green.controls.length, 1);
+  assert.equal(green.base, git('rev-parse', 'main'));
+  assert.equal(git('worktree', 'list', '--porcelain'), before);
+  assert.equal(readFileSync(join(cwd, 'answer.cjs'), 'utf8'), 'module.exports = 42\n');
+  assert.equal(cli('status', '--all').total, 0);
+});
+test('Une découverte reste séparée et ne produit un brouillon unique que sur demande', (t) => {
+  const { cli, run, draft } = fixture(t, 'finding');
+  const t1 = draft();
+  const done = cli('go', t1.id);
+  assert.equal(done.state, 'delivered');
+  assert.equal(done.findings.length, 1);
+  assert.equal(cli('status', '--all').total, 1);
+  assert.equal(cli('status', '--findings').tickets[0].id, t1.id);
+  const args = ['follow', t1.id, '1', '--scope', 'src', '--criteria', 'Afficher la date'];
+  const next = cli(...args);
+  assert.equal(next.state, 'open');
+  assert.equal(next.started, false);
+  assert.equal(next.usage.requests, 0);
+  assert.equal(next.title, done.findings[0]);
+  assert.deepEqual(next.depends, [t1.id]);
+  assert.equal(cli('show', t1.id).followups['1'], next.id);
+  assert.equal(run(...args).status, 1);
+  assert.equal(cli('status', '--all').total, 2);
+  assert.equal(cli('status', '--ready').total, 0);
+});
+test('La conversation du dossier parent reçoit une seule mise à jour du bon sujet au prochain message', (t) => {
+  const { cli, env, cwd } = fixture(t);
+  const parent = resolve(cwd, '..');
+  const launch = (topic) => spawnSync(bin, ['--name', topic], { cwd: parent, env, encoding: 'utf8' });
+  assert.equal(launch('catalogue').status, 0);
+  assert.equal(launch('indépendant').status, 0);
+  const result = cli('quick', 'Choisir 42', '--scope', 'answer.cjs', '--topic', 'catalogue');
+  const prompt = (topic) =>
+    spawnSync(bin, ['__hook', 'prompt'], {
+      cwd: parent,
+      env: { ...env, RELAIS_TOPIC: topic, RELAIS_CWD: parent },
+      input: '{"session_id":"trial","prompt":"point rapide"}',
+      encoding: 'utf8',
+    }).stdout;
+  assert.equal(prompt('indépendant'), '');
+  const first = prompt('catalogue');
+  assert.ok(first.includes(result.id));
+  assert.match(first, /Livré/);
+  assert.equal(prompt('catalogue'), '');
+});

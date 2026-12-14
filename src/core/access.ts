@@ -185,8 +185,10 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
     return json({ code, expires: now + 300000 });
   }
   const action = str(b.action);
+  const activeAdmin = `EXISTS (SELECT 1 FROM credentials requester JOIN accounts owner ON owner.id=requester.account
+    WHERE requester.id=? AND requester.kind='device' AND requester.expires>? AND owner.admin=1)`;
   const log = (detail: string): Stmt => [
-    'INSERT INTO access_log(at,actor,action,detail) VALUES(?,?,?,?)',
+    'INSERT INTO access_log(at,actor,action,detail) SELECT ?,?,?,? WHERE changes()>0',
     now,
     a.account,
     action,
@@ -201,11 +203,12 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
       'Compte membre introuvable',
     );
     const code = codes(24),
+      id = codes(12),
       expires = now + 300000;
     await db.batch([
       [
         "INSERT INTO credentials VALUES(?,?,?,'code',?,?,?,?)",
-        codes(12),
+        id,
         account,
         'Web',
         await digest(code),
@@ -215,13 +218,13 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
       ],
       log(account),
     ]);
-    return json({ account, code, expires });
+    return json({ id, account, code, expires });
   }
   if (action === 'devices') {
     return json(
       await db.all(
         `SELECT id,account,label,kind,created,expires FROM credentials
-    WHERE (?=1 OR account=?) AND kind IN ('device','web','invite') AND expires>? ORDER BY created`,
+    WHERE (?=1 OR account=?) AND expires>? ORDER BY created`,
         +a.admin,
         a.account,
         now,
@@ -232,7 +235,16 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
     const device = str(b.device);
     ensure(device !== a.device, 409, 'Utilisez logout pour ce poste');
     const [count] = await db.batch([
-      ['DELETE FROM credentials WHERE id=? AND (?=1 OR account=?)', device, +a.admin, a.account],
+      [
+        `DELETE FROM credentials WHERE id=? AND (account=? OR ${activeAdmin})
+        AND EXISTS(SELECT 1 FROM credentials c WHERE c.id=? AND c.kind='device' AND c.expires>?)`,
+        device,
+        a.account,
+        a.device,
+        now,
+        a.device,
+        now,
+      ],
       log(device),
     ]);
     ensure(count, 404, 'Poste inconnu');
@@ -255,17 +267,31 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
       'Compte membre introuvable',
     );
     const role = action === 'grant' ? pick(b.role, ['reader', 'member', 'manager'] as const) : 'none';
-    await db.batch([
+    const canManage = `EXISTS(SELECT 1 FROM credentials c JOIN accounts actor ON actor.id=c.account
+      WHERE c.id=? AND c.kind='device' AND c.expires>? AND
+      (actor.admin=1 OR EXISTS(SELECT 1 FROM memberships m WHERE m.account=actor.id AND m.project=? AND m.role='manager')))`;
+    const [changed] = await db.batch([
       action === 'grant'
         ? [
-            'INSERT INTO memberships VALUES(?,?,?) ON CONFLICT(account,project) DO UPDATE SET role=excluded.role',
+            `INSERT INTO memberships SELECT ?,?,? WHERE ${canManage} ON CONFLICT(account,project) DO UPDATE SET role=excluded.role`,
             account,
             project,
             role,
+            a.device,
+            now,
+            project,
           ]
-        : ['DELETE FROM memberships WHERE account=? AND project=?', account, project],
+        : [
+            `DELETE FROM memberships WHERE account=? AND project=? AND ${canManage}`,
+            account,
+            project,
+            a.device,
+            now,
+            project,
+          ],
       log(account + ' ' + project + ' ' + role),
     ]);
+    ensure(changed, 409, 'Droits modifiés ou accès déjà retiré');
     return json({ ok: true });
   }
   if (action === 'invite') {
@@ -290,6 +316,15 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
     return json({ id, account, code, expires: now + 15 * 60000 });
   }
   if (!a.admin) throw noAccess();
+  if (action === 'account') {
+    const account = slug(b.account);
+    const [created] = await db.batch([
+      [`INSERT OR IGNORE INTO accounts SELECT ?,0,? WHERE ${activeAdmin}`, account, now, a.device, now],
+      log(account),
+    ]);
+    ensure(created, 409, 'Compte existant ou droits modifiés.');
+    return json({ account });
+  }
   if (action === 'project' || action === 'update-project') {
     const id = slug(b.project),
       name = str(b.name ?? id, 100),
@@ -300,13 +335,24 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
     try {
       [changes] = await db.batch([
         action === 'project'
-          ? ['INSERT INTO projects VALUES(?,?,?,?,?)', id, name, JSON.stringify(spaces), summary, now]
-          : [
-              'UPDATE projects SET name=?,spaces=?,summary=? WHERE id=?',
+          ? [
+              `INSERT INTO projects SELECT ?,?,?,?,? WHERE ${activeAdmin}`,
+              id,
               name,
               JSON.stringify(spaces),
               summary,
+              now,
+              a.device,
+              now,
+            ]
+          : [
+              `UPDATE projects SET name=coalesce(?,name),spaces=coalesce(?,spaces),summary=coalesce(?,summary) WHERE id=? AND ${activeAdmin}`,
+              b.name === undefined ? null : name,
+              b.spaces === undefined ? null : JSON.stringify(spaces),
+              b.summary === undefined ? null : summary,
               id,
+              a.device,
+              now,
             ],
         log(id),
       ]);

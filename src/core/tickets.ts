@@ -1,6 +1,7 @@
 import { access } from './access.js';
 import {
   codes,
+  number,
   ensure,
   Fault,
   one,
@@ -38,7 +39,7 @@ const fields = 'id,project,author,created,updated,rev,data';
 const conflict = 'État modifié entre-temps. Actualiser avant de réessayer.';
 const unique = 'Un ticket est déjà actif sur ce projet';
 const roleCheck = `EXISTS(SELECT 1 FROM credentials c JOIN accounts a ON c.account=a.id WHERE c.id=? AND c.expires>? AND c.kind='device'
- AND (a.admin=1 OR EXISTS(SELECT 1 FROM memberships m WHERE m.account=c.account AND m.project=? AND m.role IN ('member','manager'))))`;
+ AND (a.admin=1 OR EXISTS(SELECT 1 FROM memberships m WHERE m.account=c.account AND m.project=? AND m.role=? AND m.role IN ('member','manager'))))`;
 const stateExpr = "json_extract(data,'$.state')";
 const blockedExpr = `(SELECT count(*) FROM json_each(t.data,'$.depends') d LEFT JOIN tickets parent ON d.value=parent.id
  WHERE parent.id IS NULL OR json_extract(parent.data,'$.state')!='delivered')`;
@@ -50,7 +51,7 @@ export async function heartbeat(db: Store, ps: Project[], a: Actor, id: string, 
     await one<{ project: string }>(db, 'SELECT project FROM tickets WHERE id=?', ticketId(id))
   )?.project;
   ensure(project, 404, 'Ticket introuvable');
-  access(ps, project, 'member');
+  const perm = access(ps, project, 'member');
   const now = Date.now();
   const [changed] = await db.batch([
     [
@@ -66,6 +67,7 @@ export async function heartbeat(db: Store, ps: Project[], a: Actor, id: string, 
       a.device,
       now,
       project,
+      perm.role,
     ],
   ]);
   ensure(changed, 409, 'Prise ou session inactive');
@@ -113,7 +115,18 @@ export async function detail(db: Store, ps: Project[], id: string): Promise<Deta
     id,
     ticket.rev,
   );
-  return { ticket, events };
+  if (!ticket.findings?.length) return { ticket, events };
+  const keys = ticket.findings.map((_, k) => 'finding-' + ticket.id + '-' + (k + 1));
+  const links = await db.all<{ id: string; origin: string }>(
+    "SELECT id,json_extract(data,'$.origin') AS origin FROM tickets WHERE project=? AND json_extract(data,'$.origin') IN (SELECT value FROM json_each(?))",
+    ticket.project,
+    JSON.stringify(keys),
+  );
+  return {
+    ticket,
+    events,
+    followups: Object.fromEntries(links.map((x) => [keys.indexOf(x.origin) + 1, x.id])),
+  };
 }
 export async function search(db: Store, ps: Project[], p: URLSearchParams): Promise<List> {
   const selected = ps.filter(
@@ -150,6 +163,7 @@ export async function search(db: Store, ps: Project[], p: URLSearchParams): Prom
     args.push(p.get('mine'), p.get('mine'), p.get('mine'));
   }
   if (p.get('inbox') === '1') where.push("json_extract(data,'$.point') IS NOT NULL");
+  if (p.get('findings') === '1') where.push("json_array_length(data,'$.findings')>0");
   if (p.get('ready') === '1')
     where.push(
       `${stateExpr}='open' AND json_extract(data,'$.started')=1 AND ${blockedExpr}=0 AND NOT ${busyExpr}`,
@@ -227,7 +241,7 @@ export async function checkGraph(db: Store, ps: Project[], t: TicketBody, id: st
 export async function createBundle(db: Store, ps: Project[], a: Actor, b: Data) {
   ensure(a.kind === 'device', 403);
   const project = slug(b.project);
-  access(ps, project, 'member');
+  const perm = access(ps, project, 'member');
   const design = str(b.design, 4000),
     topic = str(b.topic, 100),
     now = Date.now();
@@ -277,6 +291,7 @@ export async function createBundle(db: Store, ps: Project[], a: Actor, b: Data) 
       a.device,
       now,
       project,
+      perm.role,
     ],
   ]);
   ensure(count, 409, conflict);
@@ -313,15 +328,45 @@ export async function change(
   existing?: string,
 ): Promise<Detail> {
   ensure(a.kind === 'device', 403, 'Le tableau de bord est en lecture seule');
-  const now = Date.now(),
-    id = existing ? ticketId(existing) : 'R-' + codes(5).toUpperCase();
+  const now = Date.now();
   const version = (await one<{ version: number }>(db, 'SELECT version FROM clock WHERE id=1'))!.version;
+  // Only an explicit member action turns an observation into a draft. The
+  // clock guard below also serializes two simultaneous conversions.
+  const follow = action === 'follow' && existing;
+  if (follow) {
+    const source = await detail(db, ps, follow);
+    const t = source.ticket;
+    access(ps, t.project, 'member');
+    ensure(
+      t.rev === b.rev && t.state === 'delivered',
+      409,
+      'Livrer le ticket source avant de créer une suite.',
+    );
+    const index = number(b.index, 1, 12);
+    const item = t.findings?.[index - 1];
+    ensure(item && Number.isInteger(index), 404, 'Découverte introuvable');
+    const linked = source.followups?.[index];
+    ensure(!linked, 409, 'Déjà suivie par ' + linked);
+    b = {
+      project: t.project,
+      title: b.title ?? item.slice(0, 180),
+      criteria: b.criteria,
+      proof: b.proof ?? 'command',
+      scope: b.scope,
+      topic: t.topic,
+      origin: 'finding-' + t.id + '-' + index,
+      depends: [t.bundle ?? t.id],
+    };
+    existing = undefined;
+  }
+  const id = existing ? ticketId(existing) : 'R-' + codes(5).toUpperCase();
   let count: number | undefined;
   try {
     if (!existing) {
       const project = slug(b.project);
       const perm = access(ps, project, 'member');
       const t = specification(b, a);
+      ensure(follow || !t.origin.startsWith('finding-'), 400, 'Utiliser follow pour une découverte');
       ensure(!t.bundle, 400, 'Utiliser la commande chantier');
       ensure(
         t.assignee === a.account || perm.role === 'manager',
@@ -346,6 +391,7 @@ export async function change(
           a.device,
           now,
           project,
+          perm.role,
         ],
       ]);
     } else {
@@ -400,6 +446,7 @@ export async function change(
           a.device,
           now,
           row.project,
+          perm.role,
         ],
       ]);
     }

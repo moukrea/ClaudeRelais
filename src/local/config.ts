@@ -118,6 +118,7 @@ export type Recipe = {
   check: string;
   regression: string;
   prepare: string;
+  deps: string[];
   sensitive: string[];
   tests: string[];
   timeoutSeconds: number;
@@ -145,6 +146,7 @@ export const defaults: Recipe = {
   check: '',
   regression: '',
   prepare: '',
+  deps: [],
   sensitive: [],
   tests: ['test', 'tests', '__tests__', 'spec'],
   timeoutSeconds: 600,
@@ -187,6 +189,12 @@ export function recipe(id?: string): Recipe {
       typeof raw.expressPatch === 'boolean',
   );
   for (const k of ['sensitive', 'tests', 'keepPlugins'] as const) list(raw[k], 100, 300);
+  for (const name of list(raw.deps, 2, 20)) pick(name, ['node_modules', 'vendor']);
+  ensure(
+    !raw.deps.length || raw.sandbox === 'linux',
+    400,
+    'Les dépendances en lecture seule exigent Bubblewrap. Utiliser --no-deps pour désactiver le montage.',
+  );
   number(raw.timeoutSeconds, 1, 7200);
   number(raw.maxTurns, 1, 500);
   number(raw.budget, 0.01, 1000);

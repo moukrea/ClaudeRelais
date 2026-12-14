@@ -61,10 +61,21 @@ export async function dashboard(c: Client, port: number, auto: boolean) {
     }
     console.log('Code à usage unique (5 min) · ' + code);
     if (local) {
-      console.log('Ctrl+C pour quitter.');
-      await once(local.instance, 'close');
+      const shutdown = () => {
+        local.instance.close();
+        local.instance.closeAllConnections();
+      };
+      process.once('SIGINT', shutdown);
+      process.once('SIGTERM', shutdown);
+      try {
+        console.log('Ctrl+C pour quitter.');
+        await once(local.instance, 'close');
+      } finally {
+        process.off('SIGINT', shutdown);
+        process.off('SIGTERM', shutdown);
+      }
     }
   } finally {
-    local?.instance.close();
+    if (local?.instance.listening) local.instance.close();
   }
 }

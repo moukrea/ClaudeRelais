@@ -14,6 +14,7 @@ import { checkedWork, dirty, snapshot, currentBase, sensitive } from '../local/g
 import { detached } from '../local/lead.js';
 import { runModel, resumeHere } from '../local/model.js';
 import { transcript } from '../local/usage.js';
+import { recordRun } from '../local/meter.js';
 import { type Options } from './options.js';
 import { identify } from './init.js';
 export function common(o: Options) {
@@ -154,10 +155,11 @@ export async function listing(c: Client, o: Options, inbox = false): Promise<Lis
     space: o.get('space'),
     topic: o.get('topic'),
     q: o.get('q'),
-    state: o.get('state') ?? (o.has('all') ? '' : 'active'),
+    state: o.get('state') ?? (o.has('all') || o.has('findings') ? '' : 'active'),
     route: o.get('route'),
     risk: o.get('risk'),
     inbox: inbox ? 1 : 0,
+    findings: o.has('findings') ? 1 : 0,
     ready: o.has('ready') ? 1 : 0,
     order: o.get('order'),
     offset: o.num('offset', 0),
@@ -250,6 +252,7 @@ async function consult(t: Ticket, o: Options) {
     summary: t.evidence?.summary,
     answer: t.lastAnswer,
   });
+  const started = Date.now();
   const res = await runModel({
     session: original ? w.session! : randomUUID(),
     fork: !!original,
@@ -266,6 +269,16 @@ async function consult(t: Ticket, o: Options) {
     budget: o.num('budget', 0.75, 0.01, 3),
     maxTurns: 8,
     signal: AbortSignal.timeout(180000),
+  });
+  recordRun(t.id, {
+    at: started,
+    project: t.project,
+    role: 'consult',
+    session: res.session,
+    resume: false,
+    usage: res.usage,
+    ok: !res.error,
+    partial: !!res.partial,
   });
   if (res.error) throw new Error(res.error);
   return {
@@ -381,7 +394,22 @@ export async function onTicket(c: Client, cmd: string, o: Options) {
     }
     case 'finish':
       manual();
-      return runner.finish(text(), o.many('assumptions'));
+      return runner.finish(text(), o.many('assumptions'), o.opts.get('finding'));
+    case 'follow': {
+      const index = Number(o.need(1, 'numéro de la découverte'));
+      ensure(
+        Number.isInteger(index) && index > 0 && o.get('criteria') && o.many('scope')?.length,
+        400,
+        'Indiquer le numéro de la découverte, --criteria et --scope',
+      );
+      return change('follow', {
+        index,
+        title: o.get('title'),
+        criteria: o.get('criteria'),
+        scope: o.many('scope'),
+        proof: o.get('proof'),
+      });
+    }
     case 'review':
     case 'land':
       mine();

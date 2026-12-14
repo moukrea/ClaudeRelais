@@ -49,8 +49,10 @@ export function patch(o: Options): Partial<Recipe> {
     sensitive: 'sensitive',
     'test-paths': 'tests',
     plugins: 'keepPlugins',
+    deps: 'deps',
   }))
     if (o.has(key)) changes[field] = o.many(key);
+  if (o.has('no-deps')) changes.deps = [];
   for (const [key, field] of Object.entries({
     turns: 'maxTurns',
     timeout: 'timeoutSeconds',
@@ -229,6 +231,7 @@ export function doctor(o: Options) {
           path: projectPath(id),
           recipe: recipePath(id),
           proof: !!(r.check || r.regression),
+          dependencies: r.deps,
           delivery: r.delivery,
           automatic: !!(
             r.autoLand &&

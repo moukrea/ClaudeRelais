@@ -1,9 +1,8 @@
-import { existsSync, readFileSync, rmSync, appendFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { ensure, ticketId } from '../core/foundation.js';
-import { dir, root, read, bindings, home, write } from './config.js';
-import { topicDir } from './hooks.js';
+import { dir, root, read, home, write } from './config.js';
 import { type Ticket, stateLabels } from '../core/types.js';
 type Pointer = { pid: number; stamp?: string; project: string };
 const marker = (id: string) => join(dir(join(root(), 'jobs', ticketId(id))), 'running.json');
@@ -100,9 +99,22 @@ export function unmark(id: string) {
   });
 }
 export function notify(t: Ticket) {
-  const message = t.id + ' · ' + stateLabels[t.state] + ' · ' + t.title.replace(/\s+/g, ' ');
-  const path = bindings()[t.project];
-  if (path)
-    appendFileSync(join(topicDir(t.topic, path), 'updates.txt'), message + '\n', { mode: 0o600 });
+  const text = [t.id, t.project, stateLabels[t.state], t.point?.kind, t.title.replace(/\s+/g, ' ')]
+    .filter(Boolean)
+    .join(' · ');
+  const base = join(root(), 'topics');
+  if (existsSync(base)) {
+    for (const entry of readdirSync(base, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !/^[a-f0-9]{20}$/.test(entry.name)) continue;
+      const folder = join(base, entry.name);
+      const link = read<{ topic: string; projects: string[] } | null>(join(folder, 'scope.json'), null);
+      if (link?.topic !== t.topic || !link.projects.includes(t.project)) continue;
+      write(join(folder, 'updates', t.updated + '-' + t.id + '-' + t.rev + '.json'), {
+        id: t.id,
+        project: t.project,
+        text,
+      });
+    }
+  }
   if (process.stderr.isTTY && process.env.RELAIS_BELL === '1') process.stderr.write('\u0007');
 }

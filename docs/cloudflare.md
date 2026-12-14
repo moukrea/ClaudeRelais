@@ -91,13 +91,15 @@ Chaque poste a son identifiant, son jeton et ses recettes. Ne jamais copier le f
 
 ```bash
 claude-relais admin project catalogue --name Catalogue --space Produit,Atelier
-claude-relais admin invite lea
+claude-relais admin account lea
 claude-relais admin grant lea catalogue reader
 claude-relais admin members catalogue
 claude-relais admin web-code lea
 ```
 
-La commande `invite` crée le compte si besoin. Chaque nouveau code d’enrôlement permet une connexion de poste. La personne peut aussi consulter le tableau sans installation locale avec un code navigateur temporaire créé par l’administrateur. Pour un lecteur exclusivement web, ne pas distribuer le code d’enrôlement. Délivrer uniquement le code de `admin web-code lea`. Les utilisateurs déjà enrôlés génèrent le leur avec `web-code` ou `dashboard --open`.
+Pour un lecteur exclusivement web, `admin account lea` crée un compte sans émettre d’invitation de poste. Après attribution des droits, transmettre en privé l’URL du Worker et le code de `admin web-code lea`. Il ouvre une session navigateur avec un seul usage du code. Pour annuler un code en attente, utiliser `admin revoke-device IDENTIFIANT` avec son identifiant ou celui listé par `admin devices`.
+
+Pour donner un accès CLI, utiliser `admin invite lea`. La commande crée le compte si besoin et émet un code à usage unique pour un poste. Les utilisateurs déjà enrôlés génèrent leur propre code navigateur avec `web-code` ou `dashboard --open`. L’opération `admin update-project catalogue --name "Nouveau nom"` met à jour les champs fournis et conserve les espaces si `--space` est omis.
 
 | Accès                             | Lire les projets accordés  | Créer et prendre des tickets         | Affecter et gérer les droits du projet | Créer des comptes et projets |
 | --------------------------------- | -------------------------- | ------------------------------------ | -------------------------------------- | ---------------------------- |

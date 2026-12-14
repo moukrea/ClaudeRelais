@@ -84,6 +84,7 @@ export type TicketBody = {
   calls?: ReturnType<typeof runCounts>;
   plan?: string;
   planOK?: boolean;
+  findings?: string[];
   claim?: Claim;
   point?: Point;
   evidence?: Evidence;
@@ -124,7 +125,7 @@ export type EventRow = {
   action: string;
   detail: string;
 };
-export type Detail = { ticket: Ticket; events: EventRow[] };
+export type Detail = { ticket: Ticket; events: EventRow[]; followups?: Record<number, string> };
 export type CostRow = {
   project: string;
   route: TicketBody['route'];

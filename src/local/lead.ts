@@ -4,7 +4,7 @@ import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } 
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { ensure, obj, str, ticketId } from '../core/foundation.js';
-import { stateLabels, type Project, type Ticket } from '../core/types.js';
+import { stateLabels, emptyUsage, type Project, type Ticket } from '../core/types.js';
 import { type Client } from './client.js';
 import { dir, projectHere, read, recipe, root, scopeHere, write, type Recipe } from './config.js';
 import { keyFor, promptFile, quote, topicDir } from './hooks.js';
@@ -12,6 +12,7 @@ import { mcp, strings, textField, tool, type Tool } from './mcp.js';
 import { baseArgs, bin, canResume, environment, mutedPlugins, program } from './model.js';
 import { installDir } from './store.js';
 import { profile, transcript } from './usage.js';
+import { recordConversation } from './meter.js';
 import { running } from './jobs.js';
 type LeadState = { topic: string; session: string; peak?: number; last?: number };
 type LeadOpts = {
@@ -115,6 +116,7 @@ export function leadTools(
         state: t.state,
         depends: t.depends,
         plan: t.plan,
+        findings: t.findings,
         point: t.point,
         summary: t.evidence?.summary,
         notes: events.filter((e) => e.action === 'note').slice(0, 3),
@@ -287,7 +289,8 @@ async function shouldResume(last: LeadState, r: Recipe) {
   }
 }
 export async function lead(c: Client, o: LeadOpts) {
-  const r = recipe(projectHere());
+  const project = projectHere(),
+    r = recipe(project);
   ensure(
     !o.direct || (!o.full && !o.delegate),
     400,
@@ -394,18 +397,42 @@ export async function lead(c: Client, o: LeadOpts) {
     writeFileSync(lock, String(process.pid), { flag: 'wx' });
     try {
       write(current, { topic });
+      write(join(folder, 'scope.json'), { topic, projects: projects.map((x) => x.id) });
       write(path, { topic, session });
+      const started = Date.now();
       const result = await new Promise<number>((resolve, reject) => {
         const child = spawn(program(), args, { env, stdio: 'inherit' });
         child.on('error', reject);
         child.on('close', (code) => resolve(code ?? 1));
       });
-      const file = transcript(session);
-      if (file) {
-        const p = await profile(file);
-        const state = { topic, session, peak: p.main.usage.peak, last: p.latest };
-        if (read(path, { session: '' }).session === session) write(path, state);
-        write(join(folder, session + '.json'), state);
+      try {
+        const file = transcript(session);
+        const p = file ? await profile(file, started) : undefined;
+        const info = { at: started, session, project, resume, ok: result === 0 };
+        const usage = p?.main.usage ?? emptyUsage();
+        recordConversation(folder, {
+          ...info,
+          role: o.direct ? 'direct' : o.full ? 'full' : 'lead',
+          usage: { ...usage, seconds: (Date.now() - started) / 1000 },
+          partial: !usage.requests,
+        });
+        if (p?.subagents.usage.requests)
+          recordConversation(folder, { ...info, role: 'sub', usage: p.subagents.usage });
+        if (file) {
+          const state = {
+            topic,
+            session,
+            peak: Math.max(resume ? (last?.peak ?? 0) : 0, usage.peak),
+            last: p?.latest || (resume ? last?.last : undefined),
+          };
+          if (read(path, { session: '' }).session === session) write(path, state);
+          write(join(folder, session + '.json'), state);
+        }
+      } catch {
+        console.error(
+          'Relais · mesure locale incomplète. Le transcript peut être relu avec usage --session ' +
+            session,
+        );
       }
       process.exitCode = result;
     } finally {

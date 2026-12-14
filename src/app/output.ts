@@ -54,6 +54,9 @@ export function print(o: Options, data: unknown) {
       console.log('\n' + clean(name));
       for (const t of ts) {
         console.log(clean('  ' + line(t)));
+        if (o.has('findings'))
+          for (const [k, item] of (t.findings ?? []).entries())
+            console.log(clean('    ' + (k + 1) + ' · ' + item));
         if (t.point)
           console.log(clean('    ' + reasonLabels[t.point.kind] + ' · ' + t.point.text.slice(0, 320)));
       }
@@ -86,6 +89,14 @@ export function print(o: Options, data: unknown) {
             'Critères · ' + t.criteria,
             'Preuve · ' + t.proof + ' · ' + t.risk,
             t.plan ? 'Plan · ' + t.plan : '',
+            ...(t.findings ?? []).map(
+              (s, k) =>
+                'Découverte ' +
+                (k + 1) +
+                ' · ' +
+                s +
+                (details.followups?.[k + 1] ? ' → ' + details.followups[k + 1] : ''),
+            ),
             t.evidence ? 'Résultat · ' + t.evidence.summary : '',
             t.evidence ? 'Commit · ' + t.evidence.sha : '',
             t.evidence?.assumptions.length ? 'Hypothèses · ' + t.evidence.assumptions.join('\n') : '',
@@ -141,6 +152,8 @@ export function print(o: Options, data: unknown) {
       console.log('Valider avec claude-relais approve ' + t.id);
     if (t.state === 'open') console.log('Lancer avec claude-relais go ' + t.id);
     if (t.state === 'landing') console.log('Livrer avec claude-relais land ' + t.id);
+    if (t.state === 'delivered' && t.findings?.length && !('ticket' in data))
+      console.log('Découvertes à consulter avec claude-relais show ' + t.id);
     if (t.state === 'review') console.log('Relecture indépendante avec claude-relais review ' + t.id);
     if (t.state === 'paused' && t.point?.kind === 'machine' && t.evidence)
       console.log('Rejouer les preuves avec claude-relais recheck ' + t.id);

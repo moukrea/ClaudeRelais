@@ -140,3 +140,47 @@ test('Les conventions parentes parviennent à la correction, au dossier et à la
     assert.doesNotMatch(body, /other-rule/);
   }
 });
+test(
+  'Les dépendances locales sont montées en lecture seule et refusées si un verrou diverge',
+  { skip: sandbox !== 'linux' },
+  async () => {
+    const { w, r, root } = fixture();
+    const names = ['package.json', 'package-lock.json', 'composer.json', 'composer.lock'];
+    for (const name of names) writeFileSync(join(w.path, name), '{}\n');
+    writeFileSync(join(w.path, '.gitignore'), 'node_modules/\nvendor/\n');
+    git(w.path, ['add', '.']);
+    git(w.path, ['commit', '-m', 'Manifestes']);
+    git(root, ['merge', '--ff-only', w.branch]);
+    mkdirSync(join(root, 'node_modules', 'mini'), { recursive: true });
+    const lib = join(root, 'node_modules', 'mini', 'index.js');
+    writeFileSync(lib, 'module.exports = 2');
+    mkdirSync(join(root, 'vendor'));
+    writeFileSync(join(root, 'vendor', 'test.txt'), 'test');
+    const invisible = await execute(
+      w,
+      r,
+      'test ! -e node_modules/mini/index.js && test ! -e vendor/test.txt',
+      'private',
+    );
+    assert.ok(invisible.ok);
+    const recipe = { ...r, deps: ['node_modules', 'vendor'] };
+    const control = await execute(
+      w,
+      recipe,
+      `node -e "require('assert').equal(require('mini')+require('./answer'),42)"
+    test "$(cat vendor/test.txt)" = test
+    ! touch vendor/unexpected
+    ! touch node_modules/mini/index.js`,
+      'deps',
+    );
+    assert.ok(control.ok, control.tail);
+    assert.equal(readFileSync(lib, 'utf8'), 'module.exports = 2');
+    assert.equal(git(root, ['status', '--porcelain']), '');
+    writeFileSync(join(w.path, 'package-lock.json'), 'changed\n');
+    await assert.rejects(execute(w, recipe, 'true', 'deps'), /incompatibles/);
+    writeFileSync(join(w.path, 'package-lock.json'), '{}\n');
+    mkdirSync(join(w.path, 'vendor'), { recursive: true });
+    writeFileSync(join(w.path, 'vendor', 'local.txt'), 'do not hide');
+    await assert.rejects(execute(w, recipe, 'true', 'deps'), /absent ou vide/);
+  },
+);

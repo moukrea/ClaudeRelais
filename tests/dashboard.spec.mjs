@@ -57,6 +57,7 @@ for (const [width, height] of [
     await page.getByText('Vérifier le lien de désinscription').click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(page.getByText('Consommation mesurée')).toBeVisible();
+    await expect(page.getByText('Découvertes hors périmètre')).toBeVisible();
     await page.screenshot({ path: info.outputPath('detail-' + width + '.png') });
     expect(await overflow()).toBe(false);
     await page.keyboard.press('Escape');

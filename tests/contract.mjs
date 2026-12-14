@@ -44,6 +44,33 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   let { token: r } = await invite('caro', 'Desktop');
   await admin('project', { project: 'engine', spaces: ['lab', 'studio'] });
   await admin('project', { project: 'private', spaces: ['studio'] });
+  await admin('update-project', { project: 'engine', name: 'Engine' });
+  assert.deepEqual((await request('me', null, a)).data.projects.find((p) => p.id === 'engine').spaces, [
+    'lab',
+    'studio',
+  ]);
+  await admin('account', { account: 'webreader' }, m, 403);
+  await admin('account', { account: 'webreader' });
+  await admin('account', { account: 'webreader' }, a, 409);
+  assert.equal(
+    (await admin('log')).filter((row) => row.action === 'account' && row.detail === 'webreader').length,
+    1,
+  );
+  assert.ok(!(await admin('devices')).some((row) => row.account === 'webreader'));
+  await admin('grant', { account: 'webreader', project: 'engine', role: 'reader' });
+  const unused = await admin('web-code', { account: 'webreader' });
+  await admin('revoke-device', { device: unused.id });
+  await request('auth/login', { code: unused.code }, null, 401);
+  const browserOnly = await admin('web-code', { account: 'webreader' });
+  await request('auth/enroll', { code: browserOnly.code, label: 'unused' }, null, 401);
+  const sessionOnly = (await request('auth/login', { code: browserOnly.code })).cookie.split(';')[0];
+  assert.deepEqual(
+    (await request('me', null, sessionOnly)).data.projects.map((p) => [p.id, p.role]),
+    [['engine', 'reader']],
+  );
+  await request('admin', { action: 'invite', account: 'webreader' }, sessionOnly, 403);
+  await admin('revoke', { account: 'webreader', project: 'engine' });
+  assert.equal((await request('me', null, sessionOnly)).data.projects.length, 0);
   await admin('grant', { account: 'bob', project: 'engine', role: 'member' });
   await admin('grant', { account: 'caro', project: 'engine', role: 'reader' });
   await admin('grant', { account: 'bob', project: 'engine', role: 'manager' }, m, 403);
@@ -146,7 +173,12 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   };
   await change(t, 'submit', { ...evidence, red: base }, holder, 409);
   await change(t, 'submit', { ...evidence, gates: ['non vérifié'] }, holder, 400);
-  t = await change(t, 'submit', { ...evidence, files: ['.github/workflows/test.yml'] }, holder);
+  t = await change(
+    t,
+    'submit',
+    { ...evidence, findings: ['Une limite est absente'], files: ['.github/workflows/test.yml'] },
+    holder,
+  );
   assert.equal(t.risk, 'high');
   assert.equal(t.state, 'review');
   await change(t, 'land', { sha, delivery: 'main' }, holder, 409);
@@ -159,6 +191,24 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   assert.equal(t.state, 'delivered');
   assert.equal(t.claim, undefined);
   assert.equal((await request('tickets/' + t.id, null, r)).data.events.length, t.rev);
+  const follow = {
+    index: 1,
+    scope: ['src'],
+    criteria: 'Couvrir le cas absent',
+    project: 'private',
+    assignee: 'hidden',
+  };
+  await change(t, 'follow', follow, r, 403);
+  await change(t, 'follow', { ...follow, index: 3 }, a, 404);
+  const followup = await change(t, 'follow', follow, a);
+  assert.equal(followup.state, 'open');
+  assert.equal(followup.started, false);
+  assert.equal(followup.project, t.project);
+  assert.equal(followup.assignee, 'alice');
+  assert.equal((await request('tickets/' + t.id, null, r)).data.followups['1'], followup.id);
+  await change(t, 'follow', follow, a, 409);
+  await create({ origin: 'finding-' + t.id + '-1' }, a, 400);
+  assert.equal((await request('tickets?findings=1', null, r)).data.total, 1);
   let d = await take(priv);
   d = await change(d, 'submit', evidence);
   d = await change(d, 'land', { sha, delivery: 'integration' });

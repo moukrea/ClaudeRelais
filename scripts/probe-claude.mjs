@@ -4,7 +4,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 const tmp = mkdtempSync(join(tmpdir(), 'relais-probe-'));
@@ -18,6 +18,12 @@ try {
   mkdirSync(conf);
   const requested = [];
   const messages = [];
+  const guarded = [
+    ['Read', { file_path: join(cwd, 'answer.txt') }],
+    ['Edit', { file_path: join(cwd, 'answer.txt'), old_string: '42', new_string: '44' }],
+    ['Write', { file_path: join(cwd, 'locked.txt'), content: 'change' }],
+    ['Write', { file_path: join(tmp, 'outside.txt'), content: 'change' }],
+  ];
   let used = 0;
   server = createServer(async (req, res) => {
     let body = '';
@@ -31,10 +37,17 @@ try {
     messages.push(data);
     const tools = data.tools?.map((t) => t.name) ?? [];
     const echo = JSON.stringify(data.messages).includes('RELAIS_OUTPUT_PROBE');
-    const tool = echo ? tools.find((t) => t === 'Bash') : tools.find((t) => t.endsWith('__proof_probe'));
+    const guard = JSON.stringify(data.messages).includes('RELAIS_GUARD_PROBE');
+    const results = data.messages.flatMap((m) => m.content).filter((x) => x.type === 'tool_result');
+    const stage = guard ? guarded[results.length] : undefined;
+    const tool = guard
+      ? stage?.[0]
+      : echo
+        ? tools.find((t) => t === 'Bash')
+        : tools.find((t) => t.endsWith('__proof_probe'));
     requested.push(tools);
     const id = 'msg_' + randomUUID().replaceAll('-', ''),
-      call = tool && (echo ? !JSON.stringify(data.messages).includes('tool_result') : !used++);
+      call = tool && (guard || (echo ? !results.length : !used++));
     const start = {
       type: 'message',
       id,
@@ -47,7 +60,7 @@ try {
     };
     const express = JSON.stringify(data.messages).includes('NOTE_SYNTHETIQUE_42');
     const result = call
-      ? { type: 'tool_use', id: 'toolu_123456789', name: tool, input: {} }
+      ? { type: 'tool_use', id: 'toolu_probe_' + results.length, name: tool, input: {} }
       : {
           type: 'text',
           text: express
@@ -61,7 +74,11 @@ try {
     const delta = call
       ? {
           type: 'input_json_delta',
-          partial_json: echo ? JSON.stringify({ command: 'cat fixture.log' }) : '{}',
+          partial_json: guard
+            ? JSON.stringify(stage[1])
+            : echo
+              ? JSON.stringify({ command: 'cat fixture.log' })
+              : '{}',
         }
       : { type: 'text_delta', text: result.text };
     const end = { stop_reason: call ? 'tool_use' : 'end_turn', stop_sequence: null };
@@ -134,6 +151,32 @@ try {
     const after = await runModel({ ...run, resume: true, prompt: 'Second turn' });
     assert.equal(after.session, run.session);
     assert.equal(after.error, undefined);
+    const offset = messages.length;
+    const guardRun = await runModel({
+      ...run,
+      session: randomUUID(),
+      prompt: 'RELAIS_GUARD_PROBE',
+      maxTurns: 6,
+      tools: [],
+      frozen: ['locked.txt'],
+    });
+    assert.equal(guardRun.error, undefined);
+    const results = messages
+      .slice(offset)
+      .at(-1)
+      .messages.flatMap((m) => m.content)
+      .filter((x) => x.type === 'tool_result');
+    assert.deepEqual(
+      results.map((x) => !!x.is_error),
+      [false, false, true, true],
+    );
+    assert.equal(readFileSync(join(cwd, 'answer.txt'), 'utf8'), '44\n');
+    assert.ok(!existsSync(join(cwd, 'locked.txt')));
+    assert.ok(!existsSync(join(tmp, 'outside.txt')));
+    writeFileSync(join(cwd, 'answer.txt'), '42\n');
+    console.log(
+      'Accès de l’implémenteur · lecture et édition autorisées, test gelé et sortie du worktree refusés',
+    );
   }
   const cli = async (...args) => {
     const cmd = promisify(execFile)(process.execPath, [resolve('bin/claude-relais.mjs'), ...args], {
@@ -232,6 +275,16 @@ try {
     '0.2',
   );
   assert.equal(lite.is_error, false);
+  const ledger = await cli('usage', '--relais', '--project', 'probe', '--json');
+  const leadMeter = ledger.rows.find((x) => x.role === 'lead');
+  assert.equal(leadMeter.sessions, 1);
+  assert.equal(leadMeter.launches, 2);
+  assert.equal(leadMeter.resumes, 1);
+  assert.equal(leadMeter.usage.requests, 2);
+  assert.equal(leadMeter.usage.usd, null);
+  assert.equal(ledger.rows.find((x) => x.role === 'direct').usage.requests, 1);
+  assert.equal(ledger.rows.find((x) => x.role === 'patch').usage.requests, 1);
+  console.log('Mesure locale · conversation reprise sans doublon, direct et express');
   const direct = messages.find((q) => JSON.stringify(q.messages).includes('RELAIS_SYNTHETIC_02'));
   assert.ok(direct);
   assert.ok(!direct.tools.some((t) => t.name.startsWith('mcp__relais__')));

@@ -121,11 +121,12 @@ export async function logout(c: Client) {
 export async function admin(c: Client, o: Options) {
   const cmd = o.need(
     0,
-    'invite, grant, revoke, devices, accounts, members, project, revoke-device, log',
+    'account, invite, web-code, grant, revoke, devices, accounts, members, project, revoke-device, log',
   );
   const has = (n: number) => o.need(n, 'compte ou projet');
   switch (cmd) {
     case 'web-code':
+    case 'account':
     case 'invite':
       return c.admin(cmd, { account: has(1) });
     case 'user':
