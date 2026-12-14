@@ -98,3 +98,45 @@ test(
     assert.ok(result.ok, result.tail);
   },
 );
+test('Les conventions parentes parviennent à la correction, au dossier et à la revue, même avec des chemins littéraux', async () => {
+  const { w, t, r } = fixture();
+  const { dossier } = await import('../dist/local/dossier.js');
+  const { packet, likelyPatch } = await import('../dist/local/express.js');
+  const path = 'ui/[id]/label.js';
+  mkdirSync(join(w.path, 'ui', '[id]'), { recursive: true });
+  mkdirSync(join(w.path, 'unrelated'));
+  for (const [file, text] of [
+    ['AGENTS.md', 'root-rule'],
+    ['ui/AGENTS.md', 'ui-rule'],
+    ['ui/[id]/CLAUDE.md', 'nested-rule'],
+    ['unrelated/AGENTS.md', 'other-rule'],
+    [path, 'const label = 5'],
+  ]) {
+    writeFileSync(join(w.path, file), text);
+  }
+  git(w.path, ['add', '.']);
+  git(w.path, ['commit', '-m', 'Conventions']);
+  w.base = at(w.path);
+  const ticket = {
+    ...t,
+    route: 'express',
+    scope: [path],
+    risk: 'low',
+    proof: 'command',
+    attempts: 1,
+    depends: [],
+  };
+  const fast = packet(ticket, w, r);
+  assert.ok(likelyPatch({ ...ticket, attempts: 0 }, r, w.path, w.base));
+  assert.ok(fast);
+  for (const body of [
+    fast.prompt,
+    dossier({ ticket, events: [] }, w, r).content,
+    dossier({ ticket: { ...ticket, scope: ['ui/[id]'] }, events: [] }, w, r, [], true).content,
+  ]) {
+    assert.match(body, /root-rule/);
+    assert.match(body, /ui-rule/);
+    assert.match(body, /nested-rule/);
+    assert.doesNotMatch(body, /other-rule/);
+  }
+});

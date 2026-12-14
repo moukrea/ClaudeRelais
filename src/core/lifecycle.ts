@@ -3,6 +3,7 @@ import {
   active,
   closed,
   emptyUsage,
+  runCounts,
   highRiskPath,
   inScope,
   intermediate,
@@ -55,16 +56,23 @@ export function proof(t: TicketBody, b: Data, now: number, previous: string[]): 
   const files = list(b.files, 500, 500),
     gates = list(b.gates, 16);
   ensure(files.length && gates.length, 409, 'Aucun changement ou preuve manquante');
+  ensure(
+    gates.every((g) => g === 'check' || g === 'regression'),
+    400,
+    'Preuve inconnue',
+  );
   if (
     b.high === true ||
     files.some((file) => highRiskPath(file) || (!previous.includes(file) && !inScope(file, t.scope)))
   )
     t.risk = 'high';
   if (finale(t)) ensure(gates.includes('regression'), 409, 'Preuve d’ensemble requise');
+  if (t.proof === 'regression') ensure(gates.includes('regression'), 409, 'Non-régression requise');
   if (t.proof === 'tests') ensure(b.red, 409, 'Test rouge manquant');
   const commit = sha(b.sha),
     base = sha(b.base);
   ensure(commit !== base, 409, 'Aucun changement à livrer');
+  if (b.red) ensure(b.red !== commit && b.red !== base, 409, 'Commit du test rouge distinct requis');
   return {
     sha: commit,
     base,
@@ -277,6 +285,12 @@ export function evolve(
       return 'Nouvelle session de travail';
     case 'usage':
       addUsage(t.usage, b.usage);
+      if (b.role !== undefined) {
+        const role = pick(b.role, ['patch', 'worker', 'plan', 'review'] as const);
+        const counts = (t.calls ??= runCounts());
+        counts[role]++;
+        if (b.partial === true) counts.partial++;
+      }
       return 'Mesure de session';
     case 'incident':
       ensure(active(t), 409);

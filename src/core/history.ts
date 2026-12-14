@@ -13,7 +13,14 @@ import {
 } from './foundation.js';
 import { addUsage, proof, specification } from './lifecycle.js';
 import { checkGraph } from './tickets.js';
-import { intermediate, type Actor, type Project, type EventRow, type TicketBody } from './types.js';
+import {
+  intermediate,
+  runCounts,
+  type Actor,
+  type Project,
+  type EventRow,
+  type TicketBody,
+} from './types.js';
 
 // The only importable unit is a single inactive ticket or a whole, inactive chain.
 // Reconstruct the public fields rather than accepting a database row from a client.
@@ -33,6 +40,15 @@ function normalize(raw: unknown, a: Actor, previous: string[]) {
   for (const key of ['questions', 'attempts', 'reviews'] as const)
     t[key] = number(data[key] ?? 0, 0, 1e9);
   addUsage(t.usage, data.usage);
+  if (data.calls) {
+    const calls = obj(data.calls),
+      normalized = runCounts();
+    for (const k of Object.keys(normalized) as (keyof typeof normalized)[]) {
+      normalized[k] = number(calls[k] ?? 0, 0, 1e9);
+      ensure(Number.isInteger(normalized[k]));
+    }
+    t.calls = normalized;
+  }
   if (data.lastAnswer) t.lastAnswer = str(data.lastAnswer, 1600);
   if (t.state === 'delivered') {
     if (data.plan) t.plan = str(data.plan, 1600);

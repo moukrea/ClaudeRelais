@@ -144,6 +144,8 @@ export async function contract(send, secret, origin = 'https://relais.test') {
     summary: 'Tri par nom',
     complete: true,
   };
+  await change(t, 'submit', { ...evidence, red: base }, holder, 409);
+  await change(t, 'submit', { ...evidence, gates: ['non vérifié'] }, holder, 400);
   t = await change(t, 'submit', { ...evidence, files: ['.github/workflows/test.yml'] }, holder);
   assert.equal(t.risk, 'high');
   assert.equal(t.state, 'review');

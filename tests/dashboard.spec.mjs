@@ -74,6 +74,7 @@ for (const [width, height] of [
     await expect(page.getByText('Répartition des tokens')).toBeVisible();
     await page.getByLabel('Période').selectOption('30');
     await expect(page.locator('button.costRow').first()).toBeVisible();
+    await expect(page.locator('.expressStats')).toContainText('1 tentative');
     await page.screenshot({ path: info.outputPath('usage-' + width + '.png') });
     expect(await overflow()).toBe(false);
     await page.locator('button.costRow').filter({ hasText: 'Express' }).click();

@@ -108,7 +108,13 @@ export type RunOptions = {
   frozen?: string[];
   redFile?: string;
 };
-export type RunResult = { response: string; session: string; usage: Usage; error?: string };
+export type RunResult = {
+  response: string;
+  session: string;
+  usage: Usage;
+  error?: string;
+  partial?: boolean;
+};
 export function parseAnswer(text: string) {
   const json = text
     .trim()
@@ -193,63 +199,73 @@ export async function runModel(o: RunOptions): Promise<RunResult> {
   env.RELAIS_FROZEN = JSON.stringify(o.frozen ?? []);
   env.RELAIS_RED_FILE = o.redFile;
   try {
-    const output = await new Promise<{ stdout: string; stderr: string; status: number | null }>(
-      (resolve, reject) => {
-        const child = spawn(program(), args, {
-          cwd: o.cwd,
-          env,
-          stdio: ['pipe', 'pipe', 'pipe'],
-          detached: true,
-        });
-        let stdout = '',
-          stderr = '',
-          killed = false,
-          force: NodeJS.Timeout | undefined;
-        const stop = () => {
-          if (!child.pid || killed) return;
-          killed = true;
+    const output = await new Promise<{
+      stdout: string;
+      stderr: string;
+      status: number | null;
+      killed: boolean;
+    }>((resolve, reject) => {
+      const child = spawn(program(), args, {
+        cwd: o.cwd,
+        env,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        detached: true,
+      });
+      let stdout = '',
+        stderr = '',
+        killed = false,
+        force: NodeJS.Timeout | undefined;
+      const stop = () => {
+        if (!child.pid || killed) return;
+        killed = true;
+        try {
+          process.kill(-child.pid, 'SIGTERM');
+        } catch {
+          /* process already exited */
+        }
+        force = setTimeout(() => {
           try {
-            process.kill(-child.pid, 'SIGTERM');
+            if (child.pid) process.kill(-child.pid, 'SIGKILL');
           } catch {
-            /* process already exited */
+            /* done */
           }
-          force = setTimeout(() => {
-            try {
-              if (child.pid) process.kill(-child.pid, 'SIGKILL');
-            } catch {
-              /* done */
-            }
-          }, 4000);
-        };
-        const timer = setTimeout(stop, Math.max(300000, r.timeoutSeconds * 3000));
-        o.signal.addEventListener('abort', stop, { once: true });
-        if (o.signal.aborted) stop();
-        child.stdout.setEncoding('utf8');
-        child.stderr.setEncoding('utf8');
-        child.stdout.on('data', (x) => {
-          stdout += x;
-          if (stdout.length > 4000000) stop();
-        });
-        child.stderr.on('data', (x) => {
-          stderr = (stderr + x).slice(-2000);
-        });
-        child.stdin.on('error', () => {});
-        child.on('error', reject);
-        child.on('close', (status) => {
-          clearTimeout(timer);
-          clearTimeout(force);
-          o.signal.removeEventListener('abort', stop);
-          if (killed) return reject(new Error('Session interrompue ou durée dépassée.'));
-          resolve({ stdout, stderr, status });
-        });
-        child.stdin.end(o.prompt);
-      },
-    );
+        }, 4000);
+      };
+      const timer = setTimeout(stop, Math.max(300000, r.timeoutSeconds * 3000));
+      o.signal.addEventListener('abort', stop, { once: true });
+      if (o.signal.aborted) stop();
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
+      child.stdout.on('data', (x) => {
+        stdout += x;
+        if (stdout.length > 4000000) stop();
+      });
+      child.stderr.on('data', (x) => {
+        stderr = (stderr + x).slice(-2000);
+      });
+      child.stdin.on('error', () => {});
+      child.on('error', reject);
+      child.on('close', (status) => {
+        clearTimeout(timer);
+        clearTimeout(force);
+        o.signal.removeEventListener('abort', stop);
+        resolve({ stdout, stderr, status, killed });
+      });
+      child.stdin.end(o.prompt);
+    });
     let raw: Args;
     try {
       raw = obj(JSON.parse(output.stdout));
     } catch {
-      throw new Error('Échec Claude Code · ' + (output.stderr || output.stdout).slice(-400));
+      return {
+        session: o.session,
+        response: '',
+        partial: true,
+        usage: { ...emptyUsage(), seconds: (Date.now() - started) / 1000 },
+        error: output.killed
+          ? 'Session interrompue ou durée dépassée.'
+          : 'Échec Claude Code · ' + (output.stderr || output.stdout).slice(-400),
+      };
     }
     const u = raw.usage ? counts(raw.usage) : emptyUsage();
     u.requests = typeof raw.num_turns === 'number' ? raw.num_turns : 1;
@@ -259,13 +275,24 @@ export async function runModel(o: RunOptions): Promise<RunResult> {
     const response = typeof raw.result === 'string' ? raw.result : '';
     const session = typeof raw.session_id === 'string' ? raw.session_id : o.session;
     const failed =
-      output.status !== 0 || raw.is_error === true || (raw.subtype && raw.subtype !== 'success');
+      output.killed ||
+      output.status !== 0 ||
+      raw.is_error === true ||
+      (raw.subtype && raw.subtype !== 'success');
     const limited =
       failed &&
       /hit your (?:weekly |daily |session )?limit|rate.limit|quota (?:has been )?exceeded|usage limit/i.test(
         response,
       );
     if (limited && !u.input && !u.output && !u.read && !u.usd) u.requests = 0;
+    if (typeof raw.total_cost_usd !== 'number' && !limited)
+      return {
+        session,
+        response,
+        usage: u,
+        partial: true,
+        error: 'Coût Claude Code absent. Vérifier la session avant de reprendre.',
+      };
     return {
       session,
       response,

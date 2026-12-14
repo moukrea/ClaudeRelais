@@ -16,6 +16,11 @@ export const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
 export const keyFor = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 20);
 export const topicDir = (topic: string, cwd = process.cwd()) =>
   dir(join(root(), 'topics', keyFor(cwd + '\n' + topic)));
+export const promptFile = (folder: string, session: string) =>
+  join(folder, keyFor(session) + '.prompt.json');
+// A mention in a question or a pasted paragraph is not a dispatch instruction.
+export const dispatchOrder = (text: string) =>
+  /^\s*(?:confie|délègue|delegue|delegate|express)[ \t]*:\s*\S/iu.test(text);
 export function guard(data: Record<string, unknown>, base: string) {
   const name = String(data.tool_name);
   if (name.startsWith('mcp__relais__')) return;
@@ -93,15 +98,16 @@ export function hook(kind: string) {
   }
   if (!topic) return;
   const path = topicDir(topic, process.env.RELAIS_CWD ?? process.cwd());
-  const last = join(path, 'last.json');
+  const session = String(data.session_id ?? '');
+  const last = promptFile(path, session);
   if (kind === 'prompt') {
     const text = String(data.prompt ?? ''),
       hash = keyFor(text);
     const record = {
       at: Date.now(),
-      session: String(data.session_id ?? ''),
+      session,
       hash,
-      delegate: /\b(confie|délègue|delegate|express)\b/i.test(text),
+      delegate: dispatchOrder(text),
       ...(process.env.RELAIS_JOURNAL === '1' ? { text } : {}),
     };
     write(last, record);

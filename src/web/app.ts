@@ -1,5 +1,5 @@
 import { icon as i } from './icons.js';
-import { measures } from './stats.js';
+import { measures, money } from './stats.js';
 import {
   stateLabels,
   intermediate,
@@ -388,7 +388,16 @@ async function openTicket(id: string) {
         )
       : ''
   }
-  ${u.requests || u.usd ? section('Consommation mesurée', `<dl>${fact('Requêtes', num(u.requests))}${fact('Entrée et sortie', num(u.input) + ' / ' + num(u.output))}${fact('Cache relu', num(u.read))}${fact('Cache écrit', num(u.write5 + u.write60))}${fact('Pic de contexte', num(u.peak))}${fact('Équivalent API', num(u.usd) + ' $')}</dl>`) : ''}
+  ${
+    u.requests || u.usd || t.calls?.partial
+      ? section(
+          'Consommation mesurée',
+          `<dl>
+  ${t.calls?.patch ? fact('Correction directe', t.calls.worker ? 'Reprise avec outils' : 'Tentée') : ''}
+  ${fact('Requêtes', num(u.requests))}${fact('Entrée et sortie', num(u.input) + ' / ' + num(u.output))}${fact('Cache relu', num(u.read))}${fact('Cache écrit', num(u.write5 + u.write60))}${fact('Pic de contexte', u.peak ? num(u.peak) : '—')}${fact('Équivalent API', money(u.usd))}</dl>${t.calls?.partial ? paragraph('Mesure incomplète. Au moins une session est sans coût confirmé.') : ''}`,
+        )
+      : ''
+  }
   ${section(
     'Activité',
     `<ul class="timeline">${d.events

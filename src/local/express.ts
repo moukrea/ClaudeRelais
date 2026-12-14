@@ -1,9 +1,9 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join } from 'node:path';
 import { ensure, list, obj, str } from '../core/foundation.js';
 import { type Ticket, type TicketBody } from '../core/types.js';
 import { type Recipe } from './config.js';
-import { at, dirty, git, safeFile, sensitive, secretFile, type Work } from './git.js';
+import { at, dirty, git, safeFile, sensitive, secretFile, instructionPaths, type Work } from './git.js';
 
 export type Packet = { sha: string; files: Record<string, string>; prompt: string };
 export function eligible(t: TicketBody, r: Recipe) {
@@ -24,21 +24,9 @@ export function eligible(t: TicketBody, r: Recipe) {
     )
   );
 }
-function instructions(scope: string[]) {
-  const paths = new Set<string>();
-  for (const file of scope) {
-    let dir = dirname(file);
-    for (;;) {
-      for (const name of ['AGENTS.md', 'CLAUDE.md']) paths.add(join(dir, name));
-      if (dir === '.' || dirname(dir) === dir) break;
-      dir = dirname(dir);
-    }
-  }
-  return [...paths];
-}
 export function likelyPatch(t: TicketBody, r: Recipe, path: string, base: string) {
   if (!eligible(t, r) || t.attempts > 0) return false;
-  const rows = git(path, ['ls-tree', '-zl', base, '--', ...t.scope, ...instructions(t.scope)])
+  const rows = git(path, ['ls-tree', '-zl', base, '--', ...t.scope, ...instructionPaths(t.scope)])
     .split('\0')
     .filter(Boolean);
   let bytes = 0;
@@ -66,7 +54,7 @@ export function packet(t: Ticket, w: Work, r: Recipe): Packet | undefined {
     files[file] = content;
   }
   const rules: Record<string, string> = Object.create(null);
-  const candidates = instructions(t.scope);
+  const candidates = instructionPaths(t.scope);
   for (const file of git(w.path, ['ls-files', '-z', '--', ...candidates])
     .split('\0')
     .filter(Boolean)) {

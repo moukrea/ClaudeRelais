@@ -105,6 +105,16 @@ export async function main(args: string[]) {
     }
   }
   const o = new Options(av);
+  if (o.has('manual') || o.has('background')) {
+    ensure(
+      ['go', 'quick', 'ticket', 'answer', 'approve'].includes(cmd) &&
+        (!['answer', 'approve'].includes(cmd) || o.has('start')) &&
+        !(o.has('manual') && o.has('background')) &&
+        !(o.has('background') && o.has('retry')),
+      400,
+      'Le mode manuel ou en arrière-plan exige une commande de lancement compatible.',
+    );
+  }
   if (o.has('dry-run'))
     ensure(
       ['go', 'quick', 'ticket'].includes(cmd) || (cmd === 'store' && o.args[0] === 'deploy'),
@@ -265,6 +275,10 @@ export async function main(args: string[]) {
                 parcours: x.route,
                 tickets: x.total,
                 mesurés: x.measured,
+                essaisExpress: x.tried,
+                reprisAvecOutils: x.fallback,
+                livrésEnUnAppel: x.single,
+                incomplets: x.partial,
                 requêtes: x.usage.requests,
                 tokens: tokens(x.usage),
                 USD: x.usage.usd.toFixed(5),

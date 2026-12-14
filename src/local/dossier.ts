@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join, basename, dirname, extname } from 'node:path';
 import { type Detail, type Ticket } from '../core/types.js';
 import { dir, root, type Recipe } from './config.js';
-import { at, git, isTest, safeFile, secretFile, type Work } from './git.js';
+import { at, git, isTest, safeFile, secretFile, instructionPaths, type Work } from './git.js';
 
 function snippet(path: string, file: string, spec: string, cap: number) {
   if (!safeFile(path, file)) return '';
@@ -31,6 +31,16 @@ export function dossier(
   review = false,
 ) {
   const t = details.ticket;
+  const files = git(w.path, ['ls-files', '-z'])
+    .split('\0')
+    .filter(
+      (f) => f && !secretFile(f) && !/(^|\/)(node_modules|dist|build|vendor|coverage|\.next)\//.test(f),
+    );
+  const tracked = new Set(files);
+  const conventions = [
+    ...instructionPaths([...t.scope, ...(review ? (t.evidence?.files ?? []) : [])], tracked),
+    'CONTRIBUTING.md',
+  ].filter((file) => tracked.has(file));
   const brief = JSON.stringify({
     id: t.id,
     title: t.title,
@@ -39,6 +49,7 @@ export function dossier(
     proof: t.proof,
     risk: t.risk,
     scope: t.scope,
+    ...(conventions.length ? { conventions: conventions.slice(0, 32) } : {}),
     plan: t.plan,
     approved: t.planOK,
     answer: t.lastAnswer,
@@ -64,6 +75,18 @@ export function dossier(
     remaining -= v.length + 1;
     notes.push(v);
   };
+  if (conventions.length) {
+    add(
+      'Respecter les conventions applicables. Ouvrir les fichiers cités si les extraits sont incomplets.',
+    );
+    const allowance = Math.floor(remaining / 3);
+    const before = remaining;
+    for (const file of conventions) {
+      const limit = Math.min(2500, allowance - (before - remaining));
+      if (limit < 150) break;
+      add(snippet(w.path, file, file, limit));
+    }
+  }
   if (at(w.path) !== w.base || review) {
     const diff = git(w.path, [
       'diff',
@@ -82,21 +105,13 @@ export function dossier(
     );
   }
   if (!review) {
-    const files = git(w.path, ['ls-files', '-z'])
-      .split('\0')
-      .filter(
-        (f) =>
-          f && !secretFile(f) && !/(^|\/)(node_modules|dist|build|vendor|coverage|\.next)\//.test(f),
-      );
     const wanted = new Map<string, string>();
     const names = new Set<string>();
     for (const scope of t.scope) {
       const file = scope.replace(/:\d+(-\d+)?$/, '');
       names.add(basename(file, extname(file)).toLowerCase());
-      if (files.includes(file)) wanted.set(file, scope);
+      if (tracked.has(file) && !conventions.includes(file)) wanted.set(file, scope);
     }
-    for (const convention of ['AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md'])
-      if (files.includes(convention)) wanted.set(convention, convention);
     for (const file of files) {
       if (wanted.size >= 32) break;
       if (
@@ -119,7 +134,7 @@ export function dossier(
         for (const word of basename(f).toLowerCase().split(/[._-]/)) if (keywords.has(word)) score += 4;
         return { f, score };
       })
-      .filter((x) => x.score > 0 && !wanted.has(x.f))
+      .filter((x) => x.score > 0 && !wanted.has(x.f) && !conventions.includes(x.f))
       .sort((a, b) => b.score - a.score);
     if (candidates.length)
       add(

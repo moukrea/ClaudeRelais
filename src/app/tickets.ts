@@ -8,7 +8,7 @@ import { likelyPatch } from '../local/express.js';
 import { type Client, type Params } from '../local/client.js';
 import { recipe, root } from '../local/config.js';
 import { Runner, recover, localDiff } from '../local/runner.js';
-import { running, interrupt } from '../local/jobs.js';
+import { running, interrupt, locked } from '../local/jobs.js';
 import { check, recordRed } from '../local/gates.js';
 import { checkedWork, dirty, snapshot, currentBase, sensitive } from '../local/git.js';
 import { detached } from '../local/lead.js';
@@ -371,10 +371,14 @@ export async function onTicket(c: Client, cmd: string, o: Options) {
     case 'plan':
       manual();
       return change('plan', { text: text() });
-    case 'red':
-      return recordRed(manual(), t, recipe(t.project));
-    case 'check':
-      return check(manual(), t, recipe(t.project), true);
+    case 'red': {
+      const w = manual();
+      return locked(id, t.project, (signal) => recordRed(w, t, recipe(t.project), signal));
+    }
+    case 'check': {
+      const w = manual();
+      return locked(id, t.project, (signal) => check(w, t, recipe(t.project), true, signal));
+    }
     case 'finish':
       manual();
       return runner.finish(text(), o.many('assumptions'));

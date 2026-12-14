@@ -1,7 +1,8 @@
-import { existsSync, readFileSync, rmSync, writeFileSync, appendFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, appendFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { ensure, ticketId } from '../core/foundation.js';
-import { dir, root, read, bindings } from './config.js';
+import { dir, root, read, bindings, home, write } from './config.js';
 import { topicDir } from './hooks.js';
 import { type Ticket, stateLabels } from '../core/types.js';
 type Pointer = { pid: number; stamp?: string; project: string };
@@ -16,8 +17,14 @@ function stamp(pid: number) {
     return;
   }
 }
-export function running(id: string) {
-  const record = read<Pointer | undefined>(marker(id), undefined);
+function activeMarker(path: string) {
+  let record: Pointer | undefined;
+  try {
+    record = read<Pointer | undefined>(path, undefined);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw e;
+  }
   if (!record || !Number.isInteger(record.pid) || record.pid < 2) return;
   try {
     process.kill(record.pid, 0);
@@ -25,6 +32,24 @@ export function running(id: string) {
     return record;
   } catch {
     return;
+  }
+}
+export function running(id: string) {
+  return activeMarker(marker(id));
+}
+// Serialize admissions across profiles and CLI processes. A dead process is
+// removed from the capacity counter, but its ticket still requires recover.
+function withSlots<T>(fn: (db: DatabaseSync) => T) {
+  const db = new DatabaseSync(join(dir(home), 'runtime.sqlite'));
+  try {
+    db.exec(
+      'PRAGMA busy_timeout=5000; BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS slots(path TEXT PRIMARY KEY NOT NULL);',
+    );
+    const result = fn(db);
+    db.exec('COMMIT');
+    return result;
+  } finally {
+    db.close();
   }
 }
 export function interrupt(id: string) {
@@ -36,18 +61,20 @@ export function interrupt(id: string) {
 }
 export async function locked<T>(id: string, project: string, run: (signal: AbortSignal) => Promise<T>) {
   const path = marker(id);
-  ensure(
-    !existsSync(path),
-    409,
-    running(id) ? 'Ce ticket est déjà en cours ici.' : 'Exécution interrompue. Utiliser recover ' + id,
-  );
-  const jobs = readdirSync(join(root(), 'jobs'), { withFileTypes: true }).filter(
-    (f) => f.isDirectory() && /^R-[A-F0-9]{10}$/.test(f.name) && running(f.name),
-  );
-  ensure(jobs.length < 3, 409, 'Trois traitements déjà en cours sur le poste');
-  writeFileSync(path, JSON.stringify({ pid: process.pid, stamp: stamp(process.pid), project }), {
-    flag: 'wx',
-    mode: 0o600,
+  withSlots((db) => {
+    ensure(
+      !existsSync(path),
+      409,
+      running(id) ? 'Ce ticket est déjà en cours ici.' : 'Exécution interrompue. Utiliser recover ' + id,
+    );
+    let active = 0;
+    for (const row of db.prepare('SELECT path FROM slots').all()) {
+      if (activeMarker(String(row.path))) active++;
+      else db.prepare('DELETE FROM slots WHERE path=?').run(row.path!);
+    }
+    ensure(active < 3, 409, 'Trois traitements déjà en cours sur le poste');
+    db.prepare('INSERT INTO slots(path) VALUES(?)').run(path);
+    write(path, { pid: process.pid, stamp: stamp(process.pid), project });
   });
   const ctrl = new AbortController();
   const cancel = () => ctrl.abort();
@@ -58,12 +85,19 @@ export async function locked<T>(id: string, project: string, run: (signal: Abort
   } finally {
     process.off('SIGINT', cancel);
     process.off('SIGTERM', cancel);
-    rmSync(path, { force: true });
+    withSlots((db) => {
+      db.prepare('DELETE FROM slots WHERE path=?').run(path);
+      rmSync(path, { force: true });
+    });
   }
 }
 export function unmark(id: string) {
-  ensure(!running(id), 409, 'Le travail est encore actif');
-  rmSync(marker(id), { force: true });
+  withSlots((db) => {
+    ensure(!running(id), 409, 'Le travail est encore actif');
+    const path = marker(id);
+    db.prepare('DELETE FROM slots WHERE path=?').run(path);
+    rmSync(path, { force: true });
+  });
 }
 export function notify(t: Ticket) {
   const message = t.id + ' · ' + stateLabels[t.state] + ' · ' + t.title.replace(/\s+/g, ' ');

@@ -7,7 +7,12 @@ import { highRiskPath, inScope, intermediate, finale, type Ticket } from '../cor
 import { dir, projectPath, read, root, write, type Recipe } from './config.js';
 
 export function git(cwd: string, args: string[], allow = false, max = 8 * 1024 * 1024) {
-  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } as NodeJS.ProcessEnv;
+  const env = {
+    ...process.env,
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_OPTIONAL_LOCKS: '0',
+    GIT_LITERAL_PATHSPECS: '1',
+  } as NodeJS.ProcessEnv;
   for (const name of [
     'GIT_DIR',
     'GIT_WORK_TREE',
@@ -17,6 +22,9 @@ export function git(cwd: string, args: string[], allow = false, max = 8 * 1024 *
     'GIT_ALTERNATE_OBJECT_DIRECTORIES',
     'GIT_NAMESPACE',
     'GIT_QUARANTINE_PATH',
+    'GIT_GLOB_PATHSPECS',
+    'GIT_NOGLOB_PATHSPECS',
+    'GIT_ICASE_PATHSPECS',
   ])
     delete env[name];
   const r = spawnSync(
@@ -81,6 +89,20 @@ export function isTest(path: string, r: Recipe) {
     inScope(path, r.tests) ||
     /(^|\/)(__tests__|tests?|spec)\/|[._-](test|spec)\.[^/]+$|(^|\/)test_[^/]+\.py$/.test(path)
   );
+}
+export function instructionPaths(scope: string[], tracked?: Set<string>) {
+  const directories = new Set<string>(['.']);
+  for (const spec of scope) {
+    const file = spec.replace(/:\d+(-\d+)?$/, '').replace(/\/+$/, '');
+    let dir = tracked && !tracked.has(file) ? file : dirname(file);
+    while (dir && dir !== '.' && dirname(dir) !== dir) {
+      directories.add(dir);
+      dir = dirname(dir);
+    }
+  }
+  return [...directories]
+    .sort((a, b) => a.length - b.length)
+    .flatMap((dir) => ['AGENTS.md', 'CLAUDE.md'].map((name) => join(dir, name)));
 }
 export type Work = {
   project: string;

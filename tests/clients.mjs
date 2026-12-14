@@ -161,6 +161,7 @@ export async function clients(tmp, url, { a, request }) {
   assert.equal((await home.cli(...migrate, '--apply')).skipped, 4);
   const mirror = await work.cli('show', parent.id);
   const stats = await work.cli('stats', '--space', 'Historique');
+  assert.equal(stats.find((row) => row.route === 'express').single, 1);
   assert.equal(
     stats.reduce((n, r) => n + r.total, 0),
     4,

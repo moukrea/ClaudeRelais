@@ -22,17 +22,29 @@ export async function costs(db: Store, ps: Project[], query: URLSearchParams): P
   const rows = await db.all<Omit<CostRow, 'usage'> & Usage>(
     `SELECT project,json_extract(data,'$.route') AS route,count(*) AS total,
     sum(json_extract(data,'$.usage.requests')>0 OR json_extract(data,'$.usage.usd')>0) AS measured,
+    sum(coalesce(json_extract(data,'$.calls.patch'),0)>0) AS tried,
+    sum(coalesce(json_extract(data,'$.calls.patch'),0)>0 AND coalesce(json_extract(data,'$.calls.worker'),0)>0) AS fallback,
+    sum(coalesce(json_extract(data,'$.calls.partial'),0)>0) AS partial,
+    sum(json_extract(data,'$.state')='delivered' AND coalesce(json_extract(data,'$.calls.patch'),0)=1
+      AND coalesce(json_extract(data,'$.calls.worker'),0)=0 AND coalesce(json_extract(data,'$.calls.partial'),0)=0
+      AND json_extract(data,'$.usage.requests')=1) AS single,
     sum(json_extract(data,'$.state')='delivered') AS delivered,${metrics.join(',')}
     FROM tickets WHERE project IN (SELECT value FROM json_each(?)) AND created>=? GROUP BY project,route ORDER BY usd DESC,project,route`,
     JSON.stringify(visible.map((p) => p.id)),
     days ? Date.now() - days * 86400000 : 0,
   );
-  return rows.map(({ project, route, measured, total, delivered, ...usage }) => ({
-    project,
-    route,
-    measured,
-    total,
-    delivered,
-    usage,
-  }));
+  return rows.map(
+    ({ project, route, measured, total, delivered, tried, fallback, partial, single, ...usage }) => ({
+      project,
+      route,
+      measured,
+      total,
+      delivered,
+      tried,
+      fallback,
+      partial,
+      single,
+      usage,
+    }),
+  );
 }

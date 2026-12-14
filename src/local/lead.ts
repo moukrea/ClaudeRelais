@@ -7,7 +7,7 @@ import { ensure, obj, str, ticketId } from '../core/foundation.js';
 import { stateLabels, type Project, type Ticket } from '../core/types.js';
 import { type Client } from './client.js';
 import { dir, projectHere, read, recipe, root, scopeHere, write, type Recipe } from './config.js';
-import { keyFor, quote, topicDir } from './hooks.js';
+import { keyFor, promptFile, quote, topicDir } from './hooks.js';
 import { mcp, strings, textField, tool, type Tool } from './mcp.js';
 import { baseArgs, bin, canResume, environment, mutedPlugins, program } from './model.js';
 import { installDir } from './store.js';
@@ -55,7 +55,20 @@ export function leadTools(
   topic: string,
   folder: string,
   delegate: boolean,
+  session: string,
+  launch: typeof detached = detached,
 ): Tool[] {
+  const drafts = new Map<string, { at: number; rev: number }>();
+  const latest = () => {
+    const last = read(promptFile(folder, session), {
+      hash: '',
+      delegate: false,
+      at: 0,
+      session: '',
+    });
+    ensure(last.hash && last.session === session, 409, 'Aucun message de cette session disponible');
+    return last;
+  };
   const has = (p: string) =>
     ensure(
       projects.find((x) => x.id === p),
@@ -140,8 +153,7 @@ export function leadTools(
         async (b) => {
           const project = str(b.project);
           has(project);
-          const last = read(join(folder, 'last.json'), { hash: '' });
-          ensure(last.hash, 409, 'Aucun message utilisateur disponible');
+          const last = latest();
           const t = await c.create({
             project,
             origin: 'prompt-' + last.hash,
@@ -155,6 +167,7 @@ export function leadTools(
             depends: b.depends,
             external: b.external,
           });
+          drafts.set(t.id, { at: last.at, rev: t.rev });
           return summary(t) + ' · claude-relais go ' + t.id;
         },
       ),
@@ -178,22 +191,30 @@ export function leadTools(
       tools.push(
         tool(
           'dispatch',
-          'Confie un seul brouillon issu de la dernière demande explicite.',
+          'Confie un seul nouveau brouillon si la dernière demande commence par « confie : », « délègue : » ou « express : ».',
           { id: textField },
           ['id'],
           async (b) => {
             const { ticket } = await get(b.id);
-            const last = read(join(folder, 'last.json'), { hash: '', delegate: false, at: 0 });
+            const last = latest(),
+              draft = drafts.get(ticket.id),
+              age = Date.now() - last.at;
             ensure(
               last.delegate &&
+                draft?.at === last.at &&
+                draft.rev === ticket.rev &&
+                age >= 0 &&
+                age < 15 * 60 * 1000 &&
                 ticket.origin === 'prompt-' + last.hash &&
                 ticket.state === 'open' &&
                 ticket.topic === topic,
               403,
-              'Un ordre explicite de la personne est requis',
+              'Ordre récent requis en début de message et brouillon inchangé de cette session seulement',
             );
-            writeFileSync(join(folder, 'grant-' + last.at), ticket.id, { flag: 'wx' });
-            return detached(ticket);
+            const grant = join(folder, 'grant-' + keyFor(session + ':' + last.at));
+            ensure(!existsSync(grant), 409, 'Cet ordre a déjà servi.');
+            writeFileSync(grant, ticket.id, { flag: 'wx', mode: 0o600 });
+            return launch(ticket);
           },
         ),
       );
@@ -306,7 +327,9 @@ export async function lead(c: Client, o: LeadOpts) {
     projects =
       o.direct || !local.length ? [] : (await c.me()).projects.filter((p) => local.includes(p.id));
   const note = read(join(folder, 'note.json'), { text: '' }).text;
-  const rpc = o.direct ? undefined : await mcp(leadTools(c, projects, topic, folder, o.delegate));
+  const rpc = o.direct
+    ? undefined
+    : await mcp(leadTools(c, projects, topic, folder, o.delegate, session));
   try {
     const mcpConfig =
       r.mcpConfig && !o.direct ? obj(JSON.parse(readFileSync(r.mcpConfig, 'utf8')).mcpServers) : {};

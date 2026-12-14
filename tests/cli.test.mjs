@@ -67,6 +67,10 @@ test('Le parcours express appelle uniquement le modèle de correction et préser
   assert.equal(ticket.usage.requests, 1);
   assert.equal(ticket.state, 'delivered');
   assert.equal(cli('runs', ticket.id)[0].role, 'patch');
+  const metrics = cli('stats')[0];
+  assert.equal(metrics.tried, 1);
+  assert.equal(metrics.fallback, 0);
+  assert.equal(metrics.single, 1);
   assert.equal(git('rev-parse', 'main'), initial);
   assert.equal(git('show', 'relais/demo/integration:answer.cjs'), 'module.exports = 42');
   assert.equal(git('status', '--porcelain'), '');
@@ -82,6 +86,8 @@ test('Si la correction est hors périmètre, un implémenteur reprend le même t
   );
   assert.equal(cli('status', '--all').total, 1);
   assert.equal(ticket.usage.requests, 2);
+  assert.equal(cli('stats')[0].fallback, 1);
+  assert.equal(cli('stats')[0].single, 0);
 });
 test('Un remplacement ambigu, hors dossier ou sur des plages recouvrantes est refusé', () => {
   assert.throws(
@@ -139,6 +145,8 @@ test('Une panne conserve un commit non vérifié, le retrait ne relance rien', (
   assert.notEqual(run('go', id).status, 0);
   const parked = cli('show', id).ticket;
   assert.equal(parked.point.kind, 'machine');
+  assert.equal(parked.calls.partial, 1);
+  assert.equal(cli('stats')[0].partial, 1);
   assert.equal(git('show', 'relais/demo/' + id + ':answer.cjs'), 'module.exports = 41');
   assert.equal(cli('retire', id).state, 'retired');
   assert.notEqual(run('go', id).status, 0);
@@ -367,4 +375,19 @@ test('La file ne prend que les tickets lancés, dans l’ordre, et s’arrête a
   assert.equal(cli('queue', '--budget', '0.5').total, 0);
   for (let n = 1; n <= 3; n++)
     assert.equal(git('show', 'relais/demo/integration:note' + n + '.txt'), 'OK');
+});
+test('Une option incompatible ne provoque aucun appel ni création de ticket', (t) => {
+  const { run, cli } = fixture(t);
+  for (const args of [
+    ['review', 'R-1234567890', '--manual'],
+    ['consult', 'R-1234567890', '--manual'],
+    ['quick', 'test', '--scope', 'answer.cjs', '--manual', '--background'],
+    ['queue', '--dry-run', '--budget', '1'],
+    ['bench', '--manual', '--real', '--budget', '1'],
+  ]) {
+    const result = run(...args);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /commande de lancement compatible|Simulation indisponible/);
+  }
+  assert.equal(cli('status', '--all').total, 0);
 });

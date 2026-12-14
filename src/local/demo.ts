@@ -70,6 +70,7 @@ export async function examples(c: Client) {
     if (kind === 'work') {
       const scale = project === 'atlas' ? 1 : 3;
       await user.change(t, 'usage', {
+        role: 'worker',
         usage: {
           ...emptyUsage(),
           requests: 5 * scale,
@@ -92,6 +93,7 @@ export async function examples(c: Client) {
       continue;
     }
     t = await user.change(t, 'usage', {
+      role: kind === 'approval' ? 'patch' : 'worker',
       usage:
         kind === 'approval'
           ? {

@@ -52,6 +52,7 @@ export const emptyUsage = (): Usage => ({
   usd: 0,
   seconds: 0,
 });
+export const runCounts = () => ({ patch: 0, worker: 0, plan: 0, review: 0, partial: 0 });
 export type Evidence = {
   sha: string;
   base: string;
@@ -80,6 +81,7 @@ export type TicketBody = {
   priority: 1 | 2 | 3;
   state: State;
   started: boolean;
+  calls?: ReturnType<typeof runCounts>;
   plan?: string;
   planOK?: boolean;
   claim?: Claim;
@@ -129,6 +131,10 @@ export type CostRow = {
   total: number;
   measured: number;
   delivered: number;
+  tried: number;
+  fallback: number;
+  single: number;
+  partial: number;
   usage: Usage;
 };
 export type List = { tickets: Ticket[]; total: number; offset: number; counts: Record<string, number> };

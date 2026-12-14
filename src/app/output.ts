@@ -100,6 +100,14 @@ export function print(o: Options, data: unknown) {
                 t.usage.usd.toFixed(4) +
                 ' $ équivalent API'
               : '',
+            t.calls?.patch
+              ? t.calls.worker
+                ? 'Express · reprise avec outils'
+                : 'Express · correction directe tentée'
+              : '',
+            t.calls?.partial
+              ? 'Mesure incomplète · une session a été interrompue sans coût confirmé.'
+              : '',
             ...details.events
               .filter((e) => e.action !== 'usage')
               .slice(0, 20)

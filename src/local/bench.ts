@@ -194,7 +194,8 @@ export async function bench(params: {
           console.error('Interruption du lanceur · ' + (e as Error).message.slice(0, 200));
         }
         const latest = (await c.get(t.id)).ticket;
-        if (!latest.usage.usd) throw new Error('Dépense inconnue. Arrêt du banc.');
+        if (!latest.usage.usd || latest.calls?.partial)
+          throw new Error('Dépense inconnue. Arrêt du banc.');
         addUsage(usage, latest.usage);
         w = checkedWork(latest);
       } else {

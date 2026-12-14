@@ -124,9 +124,9 @@ export function localDiff(t: Ticket) {
   return git(w.path, ['diff', '--no-ext-diff', '--no-textconv', w.combinedBase ?? w.base, '--']);
 }
 export async function recover(c: Client, t: Ticket) {
-  unmark(t.id);
   const me = await c.me();
   ensure(t.claim?.device === me.actor.device, 403, 'Reprise réservée au poste détenteur');
+  unmark(t.id);
   let text = 'Processus arrêté. Examiner le worktree puis utiliser go.';
   if (readWork(t.id)) {
     const w = checkedWork(t);
@@ -224,7 +224,7 @@ export class Runner {
     const file = transcript(result.session);
     if (file) {
       try {
-        const stats = await profile(file, started - 300);
+        const stats = await profile(file, started);
         if (stats.total.usage.requests) {
           const { usage } = stats.total;
           result.usage = { ...usage, usd: result.usage.usd, seconds: result.usage.seconds };
@@ -242,12 +242,13 @@ export class Runner {
         resume,
         characters: options.prompt.length,
         usage: result.usage,
+        partial: !!result.partial,
         ok: !result.error,
       }) + '\n',
       { mode: 0o600 },
     );
-    await this.set('usage', { usage: result.usage });
-    if (role === 'worker') {
+    await this.set('usage', { usage: result.usage, role, partial: !!result.partial });
+    if (role === 'worker' && !result.partial) {
       w.session = result.session;
       w.lastRequest = Date.now();
       w.peak = result.usage.peak;

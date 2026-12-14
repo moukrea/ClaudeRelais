@@ -35,6 +35,8 @@ claude-relais --full --chrome --name parcours
 
 Choisir un nom par sujet. `-c` reprend le dernier sujet du dossier ou celui donné par `--name`. La conversation peut être reprise si le contexte est inférieur à 100 000 tokens ou si la dernière requête laisse présumer un cache chaud. Une reprise volumineuse à froid demande un choix. `--fresh` repart de la note disponible et `--resume-explicit` assume la reprise complète. Le cache réel reste géré par le fournisseur. En cas de fermeture brutale, vérifier que le transcript existe. Les sessions longues bénéficient d’une note de sujet à jour.
 
+Avec `--delegate`, commencer le message par `confie :`, `délègue :` ou `express :`, suivi de la demande. Exemple, `express : gère le pluriel dans src/label.js et teste zéro, un et deux articles`. L’outil de lancement accepte un seul brouillon neuf et inchangé, rédigé par cette session à partir de ce message, pendant quinze minutes au maximum. Un autre message annule cet ordre. Après modification d’un brouillon ou expiration de ce délai, lancer explicitement `go ID`. La dépense maximale de chaque travail en arrière-plan vient de la recette du projet.
+
 **En conversation, le travail direct peut modifier le checkout courant.** Seuls les tickets exécutés par le lanceur disposent du worktree séparé et des contrôles de livraison. `--dangerously-skip-permissions` s’applique aussi aux conversations directes et complètes sur un poste dédié. `claude-relais setup --standard` désactive ce mode pour les futures sessions Relais de ce poste. Les commandes de preuve ont un réglage d’isolation distinct.
 
 ## 3. Déclarer le projet et sa preuve
@@ -153,7 +155,7 @@ claude-relais diff ID
 | Échecs répétés                | `show ID`, lire les logs locaux, corriger la recette ou les critères. `go ID --retry` remet à zéro le compteur des vérifications rouges. La dépense cumulée reste comptée   |
 | Quota épuisé                  | Attendre la réouverture annoncée par Claude. Vérifier le ticket, puis `go ID` au moment choisi                                                                              |
 
-Une question laisse une prise nominative et libère le projet. À la troisième question, le ticket demande une reformulation. Deux refus de revue arrêtent la correction automatique. Après huit vérifications rouges, un retour humain est requis. À partir de cinq points en attente pour le compte, traiter la file avant de prendre un nouveau ticket. Un seul ticket est en exécution, revue ou livraison à la fois par projet.
+Une question laisse une prise nominative et libère le projet. À la troisième question, le ticket demande une reformulation. Deux refus de revue arrêtent la correction automatique. Après huit vérifications rouges, un retour humain est requis. À partir de cinq points en attente pour le compte, traiter la file avant de prendre un nouveau ticket. Un seul ticket est en exécution, revue ou livraison à la fois par projet. Sur le poste, trois exécutions de tickets peuvent tourner simultanément pour un même répertoire d’état, tous profils confondus. Un processus mort libère de la capacité sans transférer sa prise.
 
 `consult ID "Pourquoi ce choix ?"` démarre une consultation locale en lecture seule. Elle est facturable séparément, avec un budget de 0,75 $ par défaut, au maximum 3 $. La consultation utilise une copie de la session si une reprise est possible, sinon la note et le code. `show`, `runs`, `diff` et `note ID "…"` ne lancent aucun modèle.
 
@@ -202,6 +204,10 @@ claude-relais store backup ./relais-local.sqlite --profile local
 ```
 
 `usage --days` lit les transcripts disponibles localement et déduplique les identifiants de requête. Il sépare la conversation principale des sous-contextes et propose une durée de cache d’après les intervalles observés. `usage ID` se limite au ticket. `stats` regroupe les exécutions des tickets créés pendant la période. Les coûts sont les équivalents API transmis par Claude Code. Les données manquantes lors d’un arrêt brutal peuvent sous-estimer le total. Le plafond de lancement réduit le risque de dépassement sans constituer un verrou de facturation.
+
+Dans `stats --json` et la page Consommation, `tried` compte les tickets pour lesquels une correction directe a été tentée. `fallback` compte ceux qui ont aussi demandé un implémenteur avec outils, y compris les reprises. Le taux de retour vaut `fallback / tried`. `single` se limite aux tickets déjà livrés en une requête avec une mesure complète. Un ticket express envoyé directement aux outils, par exemple pour écrire un test, ne compte pas comme un retour. La rubrique inclut les travaux en cours et en attente d’accord. Comparer les périodes à file d’attente comparable.
+
+`partial` compte les tickets affectés par une exécution dont le résumé de coût n’a pas été reçu. Relais récupère les compteurs disponibles du transcript et arrête le travail si possible. Une extinction brutale du processus ou une coupure réseau peut aussi empêcher ce signalement. Examiner `runs ID` et les journaux locaux avant de reprendre. Le serveur ne reçoit ni les transcripts ni une estimation inventée des montants manquants.
 
 Les valeurs de `tune` s’appliquent au profil actif. Les réglages de `init` sur un projet les remplacent. Une variable Claude déjà exportée peut prévaloir dans la conversation. Contrôler `--dry-run`. À titre d’essai, `tune --subagent-ttl 1h` convient mieux aux sous-agents qui attendent régulièrement plus de cinq minutes. `--lead-window`, `--worker-window`, `--worker-output` et `--max-chars` ajustent les bornes. Évaluer un changement à la fois. [Variables Claude Code](https://code.claude.com/docs/en/env-vars) et [référence CLI](https://code.claude.com/docs/en/cli-reference).
 
