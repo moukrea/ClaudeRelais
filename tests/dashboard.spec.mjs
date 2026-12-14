@@ -2,15 +2,16 @@ import { test, expect } from '@playwright/test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-const tmp = mkdtempSync(join(tmpdir(), 'relais-ui-'));
-process.env.RELAIS_HOME = tmp;
-process.env.RELAIS_DEVICE = 'Atelier';
-process.env.RELAIS_PROFILE = 'local';
-const { connect, Client } = await import('../dist/local/client.js');
-const { server } = await import('../dist/local/dashboard.js');
-const { examples } = await import('../dist/local/demo.js');
-let c, url, instance, reader;
+let tmp, c, url, instance, reader;
 test.beforeAll(async () => {
+  // Playwright also loads this file when listing tests, outside a worker.
+  tmp = mkdtempSync(join(tmpdir(), 'relais-ui-'));
+  process.env.RELAIS_HOME = tmp;
+  process.env.RELAIS_DEVICE = 'Atelier';
+  process.env.RELAIS_PROFILE = 'local';
+  const { connect, Client } = await import('../dist/local/client.js');
+  const { server } = await import('../dist/local/dashboard.js');
+  const { examples } = await import('../dist/local/demo.js');
   const { LocalStore } = await import('../dist/local/store.js');
   const { dbPath } = await import('../dist/local/config.js');
   const store = new LocalStore(dbPath());
@@ -31,7 +32,7 @@ test.beforeAll(async () => {
 test.afterAll(() => {
   instance?.close();
   c?.close();
-  rmSync(tmp, { force: true, recursive: true });
+  if (tmp) rmSync(tmp, { force: true, recursive: true });
 });
 for (const [width, height] of [
   [1440, 930],
