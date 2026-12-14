@@ -145,20 +145,24 @@ export async function alert(device: string, rows: Signal[], send: SendAlert = se
     process.env.RELAIS_ALERTS !== '1'
   )
     return;
-  const fresh = take(device, 'desktop', rows);
+  // Keep each subject actionable, even when a remote poll found multiple
+  // decisions at once. Drain a large catch-up in bounded waves.
+  const limit = 5;
+  const fresh = take(device, 'desktop', rows, limit);
   if (!fresh.length) return;
-  const item = fresh[0]!;
-  const title =
-    'Claude Relais · ' +
-    (fresh.length > 1
-      ? fresh.length + label(' changements', ' updates')
-      : signalLabel(item.kind) + ' · ' + item.id);
-  const body =
-    fresh.length > 1
-      ? [...new Set(fresh.map((s) => clean(s.project, 48)))].slice(0, 4).join(' · ') +
-        label(' · Ouvre À traiter', ' · Open Inbox')
-      : description(item);
-  if (!(await send(title, body).catch(() => false))) undo(device, fresh);
+  const delivered = await Promise.all(
+    fresh.map(async (item) => {
+      try {
+        const title = 'Claude Relais · ' + signalLabel(item.kind) + ' · ' + item.id;
+        return await send(title, description(item));
+      } catch {
+        return false;
+      }
+    }),
+  );
+  const failed = fresh.filter((_, n) => !delivered[n]);
+  if (failed.length) undo(device, failed);
+  return { failed: failed.length, more: fresh.length === limit && rows.length > limit };
 }
 export function eventFor(t: Ticket): Signal | undefined {
   const kind = t.point?.kind ?? (t.state === 'delivered' ? 'delivered' : undefined);
@@ -325,9 +329,7 @@ export function lineFor(rows: Signal[], more = false) {
   if (!s) return '';
   return (
     'Relais · ' +
-    label('À traiter ', 'Inbox ') +
-    count +
-    ' · ' +
+    (todo.length ? label('À traiter ', 'Inbox ') + count + ' · ' : '') +
     signalLabel(s.kind) +
     ' · ' +
     s.id +
@@ -362,6 +364,8 @@ export function watch(
   };
   let fails = 0,
     scoped = '',
+    alertFailures = 0,
+    retryAt = Infinity,
     lastCheck = 0;
   async function poll() {
     try {
@@ -370,6 +374,9 @@ export function watch(
         cursor = '';
         scoped = current;
         since.clear();
+        rows = [];
+        retryAt = Infinity;
+        alertFailures = 0;
       }
       const requested = Date.now();
       const snapshot = await feed(c, cursor, 4000, {
@@ -390,11 +397,22 @@ export function watch(
             for (const [p, start] of observedSince(c.profile.device, newlyVisible, at))
               since.set(p, start);
         }
+        cursor = snapshot.cursor;
+      }
+      // Reuse a snapshot only after the server confirmed its scoped cursor.
+      // If the desktop is unavailable, retry without resending successful
+      // alerts, reviving stale questions or waiting for another ticket edit.
+      if (snapshot.rows || Date.now() >= retryAt) {
         const recent = rows.filter(
           (s) => pending(s) || s.updated >= (since.get(s.project) ?? requested),
         );
-        await alert(c.profile.device, recent, options.send);
-        cursor = snapshot.cursor;
+        const result = await alert(c.profile.device, recent, options.send);
+        alertFailures = result?.failed ? alertFailures + 1 : 0;
+        retryAt = alertFailures
+          ? Date.now() + Math.min(60000, (options.interval ?? 2500) * 2 ** Math.min(5, alertFailures))
+          : result?.more
+            ? 0
+            : Infinity;
       }
       if (
         !stopped &&

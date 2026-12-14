@@ -327,6 +327,90 @@ test('The digest only carries subscribed topics once, coalesces revisions and fi
   await alert('demo', [rows[0]], sendTo(events));
   assert.equal(events.length, 1);
 });
+test('Simultaneous questions keep their own subjects. Only a failed alert retries on an unchanged store', async (t) => {
+  const rows = Array.from({ length: 8 }, (_, i) => ({
+    id: 'R-' + String(i).padStart(10, '0'),
+    project: i % 2 ? 'shop' : 'api',
+    topic: 'Subject ' + i,
+    title: 'Review ' + i,
+    kind: 'question',
+    revision: 1,
+    updated: Date.now(),
+  }));
+  const cursor = 'same';
+  const events = [],
+    sent = [];
+  const readonly = {
+    profile: { device: randomUUID() },
+    async request(path) {
+      return new URL(path, 'https://store.test').searchParams.get('cursor') === cursor
+        ? { cursor }
+        : { rows, cursor };
+    },
+  };
+  const file = join(home, 'multiple.status');
+  const monitor = watch(readonly, [{ id: 'api' }, { id: 'shop' }], file, {
+    interval: 30,
+    send: async (title, body) => {
+      events.push(title);
+      if (events.length === 2) throw Error('Temporary notification failure');
+      sent.push([title, body]);
+      return true;
+    },
+  });
+  t.after(() => monitor.close());
+  await monitor.ready;
+  assert.equal(events.length, 5);
+  assert.match(readFileSync(file, 'utf8'), /Inbox 8/);
+  await until(() => sent.length >= rows.length);
+  await pause(120);
+  assert.equal(events.length, rows.length + 1);
+  for (const row of rows)
+    assert.deepEqual(
+      sent.filter(([title]) => title.endsWith(row.id)).map(([, body]) => body),
+      [[row.project, row.topic, row.title].join(' · ')],
+    );
+  const ready = lineFor([{ ...rows[0], kind: 'ready' }]);
+  assert.doesNotMatch(ready, /Inbox 0/);
+  assert.match(ready, /Dependencies delivered/);
+});
+test('A pending retry disappears with its access before the next notification', async (t) => {
+  let polls = 0,
+    attempts = 0;
+  const store = {
+    profile: { device: randomUUID() },
+    async request() {
+      if (++polls === 1)
+        return {
+          cursor: 'first',
+          rows: [
+            {
+              id: 'R-0123456789',
+              project: 'api',
+              topic: 'Only',
+              title: 'Blocked',
+              revision: 1,
+              kind: 'question',
+            },
+          ],
+        };
+      return polls === 2 ? { cursor: 'revoked', rows: [] } : { cursor: 'revoked' };
+    },
+  };
+  const file = join(home, 'revoked.status');
+  const monitor = watch(store, [{ id: 'api' }], file, {
+    interval: 20,
+    send: async () => {
+      attempts++;
+      return false;
+    },
+  });
+  t.after(() => monitor.close());
+  await monitor.ready;
+  await until(() => polls >= 6);
+  assert.equal(attempts, 1);
+  assert.equal(readFileSync(file, 'utf8'), '');
+});
 test('The previous status provider still receives stdin and a notification cannot inject terminal control sequences or commands', async (t) => {
   const config = process.env.CLAUDE_CONFIG_DIR;
   mkdirSync(config, { recursive: true });

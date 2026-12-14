@@ -274,6 +274,8 @@ Say “Show the question about exports” and reply **2** after reading it. If y
 
 **Without a model**, `claude-relais inbox` lets you select a question and reply by number in an interactive terminal. Press Enter to leave the question pending. Resuming the implementation may consume quota. `--json` never prompts.
 
+Questions that arrive together get separate alerts with the ticket number, project and topic. Relais sends up to five at a time. If delivery fails, it retries while the item remains visible and Relais is running. Your system may accept an alert without displaying it.
+
 **Privacy.** `RELAIS_NOTIFY=terminal` limits alerts to terminal signals, `RELAIS_NOTIFY=off` mutes them and `RELAIS_STATUS_LINE=off` keeps your status line untouched. Display depends on terminal support, system preferences and Do Not Disturb. No service watches the store after all processes exit. When you reopen it on that device, Relais checks pending decisions and deliveries missed in the last seven days.
 
 **Compact approval.** For a low-risk single-line edit from chat, Claude Code can show both lines, the file, checks, destination and a switch for the exact commit. Press **Space**, move down to **Accept** and confirm. The default **No**, a declined form or a cancelled form leaves the ticket pending. No remote publication, sensitive plan or large change uses this shortcut. Relais checks the revision, commit, configuration and base again before integrating. To keep all decisions in chat, set `RELAIS_REVIEW=chat`. Claude Code elicitation hooks can answer forms. Use only a trusted configuration. See [MCP elicitation](https://code.claude.com/docs/en/mcp#respond-to-mcp-elicitation-requests).

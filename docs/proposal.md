@@ -116,8 +116,8 @@ Count sends and the first requests following incoming messages separately from w
 
 ## 7. Pilot scope
 
-Shared tracking, local migration, dashboard, roles and single-repository bundles are included. Recipes stay local so a remote project cannot distribute shell commands. Link each clone and install its dependencies. Use a forge for dependent work across devices because the store never replicates branches.
+The pilot includes shared tracking, local migration, a dashboard, roles and alerts. A single-repository bundle ships in one delivery. A workspace plan delivers each project separately. A failed joint check blocks the last delivery and leaves the earlier ones in place. Recipes stay local so a remote project cannot distribute shell commands. Link each clone and install its dependencies. Use a forge for dependent work across devices because the store never replicates branches.
 
-Stacked requests, automatic merging, automatic retries after quota resets, continuous pipeline polling, atomic cross-repository bundles and bidirectional sync remain outside this release. A ticket waits for dependency delivery. `sync` and `queue` are explicit. Launch limits can still overshoot on the final response.
+Stacked requests, automatic merging, automatic retries after quota resets, continuous pipeline polling, atomic cross-repository bundles and bidirectional sync remain outside this release. Each dependency waits for the selected milestone, from local delivery to an attested deployment. `sync` and `queue` are explicit. Launch limits can still overshoot on the final response.
 
 For a voluntary one-week evaluation, record the scope and evidence before work. Compare edits, autonomous jobs and resumes against separate baselines. Require zero lost work, equal or better quality and a manageable inbox. Stop the affected route after a hidden-test regression or costly context loss.
