@@ -74,10 +74,11 @@ Un profil local s’appuie sur SQLite et appartient à un seul poste. Pour un m�
 
 ```bash
 npm run test:cloud
+npm run test:https
 npm run deploy -- --dry-run
 ```
 
-Ces commandes vérifient l’émulateur et le paquet sans publier. [Suivre le guide Cloudflare pour le déploiement réel](docs/cloudflare.md).
+Ces commandes vérifient l’émulateur et le paquet sans publier. Le test HTTPS facultatif nécessite OpenSSL, curl et Chromium. Il relie le Worker local, D1, la CLI et le navigateur dans le même scénario. [Suivre le guide Cloudflare pour le déploiement réel](docs/cloudflare.md).
 
 ## Mesurer les gains
 

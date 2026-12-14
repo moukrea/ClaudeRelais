@@ -30,6 +30,7 @@
     "test": "npm run build && node --test tests/*.test.mjs",
     "test:ui": "npm run build && playwright test",
     "test:cloud": "npm run build && node scripts/test-cloud.mjs",
+    "test:https": "npm run build && node scripts/test-https.mjs",
     "dev": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev --local",
     "deploy": "npm run build && node scripts/deploy.mjs",
     "check": "npm run format:check && npm test && node scripts/test-cloud.mjs && playwright test",

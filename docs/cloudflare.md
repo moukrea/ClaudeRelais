@@ -36,6 +36,10 @@ claude-relais profile use local
 
 Le profil `essai` pointe vers cet émulateur seulement. Conserver un répertoire D1 distinct pour les tests. L’HTTP sans TLS est accepté uniquement sur une origine de boucle locale. Les profils distants nécessitent une origine HTTPS sans chemin, identifiant ni paramètre.
 
+### Vérifier le parcours complet en HTTPS
+
+Avec OpenSSL, curl et un navigateur Chromium compatible, exécuter `npm run test:https`. Le scénario crée une instance locale éphémère avec un certificat jetable. La CLI crée deux projets et un compte de lecture. Le navigateur vérifie la connexion par code dans le fragment de l’adresse, la suppression de ce code de l’historique courant, les attributs du cookie `__Host-relais`, la consultation du seul projet autorisé, le refus d’écriture et la révocation. Il bloque les requêtes vers une autre origine. La CLI vérifie le certificat local avec une autorité dédiée au processus. Le navigateur de test accepte le certificat auto-signé dans ce seul contexte jetable. Aucun certificat n’est installé sur la machine.
+
 ## 2. Créer une instance partagée
 
 **Les commandes suivantes créent réellement des ressources Cloudflare.** Vérifier [les limites et la tarification D1](https://developers.cloudflare.com/d1/platform/pricing/) et [celles de Workers](https://developers.cloudflare.com/workers/platform/pricing/). Le compte doit pouvoir créer et administrer D1, les Workers et leurs secrets. Le script utilise `workers.dev` par défaut. La page de connexion y est accessible publiquement. Les données requièrent une session valide.
