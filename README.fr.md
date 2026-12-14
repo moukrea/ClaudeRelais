@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <b>Claude Relais est un outil indépendant. Anthropic ne le développe pas,<br>
+  <b>Claude Relais est un outil libre, gratuit et indépendant. Anthropic ne le développe pas,<br>
   ne lui est pas affilié et ne le soutient ni ne le parraine.</b><br>
   <sub>Claude et Claude Code sont des marques d’Anthropic.</sub>
 </p>
@@ -36,15 +36,12 @@ avec son périmètre et son test, puis vérifiez le résultat avant de l’inté
 
 ## Installation
 
-Sous **Linux**, prévoyez Git, Node.js 22.19 ou ultérieur, npm et l’accès au dépôt avec
-[GitHub CLI](https://cli.github.com/). Les contrôles locaux utilisent Bubblewrap (`bwrap`) avec
-les espaces de noms utilisateur activés. Pour lancer un modèle, installez
+Sous **Linux**, prévoyez Git, Node.js 22.19 ou ultérieur et npm. Les contrôles locaux utilisent
+Bubblewrap (`bwrap`) avec les espaces de noms utilisateur activés. Pour lancer un modèle, installez
 [Claude Code](https://docs.anthropic.com/claude-code) et connectez-vous.
 
 ```sh
-mkdir -p ~/Code/Personnal
-cd ~/Code/Personnal
-gh repo clone moukrea/claude-relais
+git clone https://github.com/moukrea/claude-relais.git
 cd claude-relais
 ./install.sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -162,3 +159,5 @@ Les profils, bases et worktrees sont conservés.
   en lecture seule.
 - **Vous développez Relais ?** Voir [les tests du dépôt](docs/development.md) et les
   [licences des polices](docs/licenses).
+
+[Licence MIT](LICENSE).

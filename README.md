@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <b>Claude Relais is an independent tool. Anthropic does not make, sponsor or endorse it.<br>
-  Claude Relais is unaffiliated with Anthropic.</b><br>
+  <b>Claude Relais is an independent, free and open-source tool. It is not made by Anthropic,<br>
+  not affiliated with Anthropic, and not endorsed or sponsored by Anthropic.</b><br>
   <sub>Claude and Claude Code are trademarks of Anthropic.</sub>
 </p>
 
@@ -35,14 +35,12 @@ test, then review the result before it lands.
 
 ## Install
 
-On **Linux**, you need Git, Node.js 22.19 or later, npm and access to this repository through
-[GitHub CLI](https://cli.github.com/). Local checks use Bubblewrap (`bwrap`) with user namespaces.
+On **Linux**, you need Git, Node.js 22.19 or later and npm.
+Local checks use Bubblewrap (`bwrap`) with user namespaces.
 Install and sign in to [Claude Code](https://docs.anthropic.com/claude-code) to run a model.
 
 ```sh
-mkdir -p ~/Code/Personnal
-cd ~/Code/Personnal
-gh repo clone moukrea/claude-relais
+git clone https://github.com/moukrea/claude-relais.git
 cd claude-relais
 ./install.sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -155,3 +153,5 @@ Your profiles, databases and worktrees stay on disk.
   [Local dependencies](docs/guide.md#dépendances-locales-en-lecture-seule) can be mounted read-only.
 - **Working on Relais itself?** See [development and tests](docs/development.md) and the
   [bundled font licences](docs/licenses).
+
+[MIT licence](LICENSE).
