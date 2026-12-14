@@ -17,10 +17,11 @@ export async function clients(tmp, url, { a, request }) {
       RELAIS_CLAUDE: resolve('tests/fixtures/fake-claude.mjs'),
     };
     delete env.RELAIS_PROFILE;
-    const run = async (args, input = '') => {
+    // Keep literal assertions independent of the test host's locale.
+    const run = async (args, input = '', language = 'en') => {
       const proc = promisify(execFile)(cmd, [...args, '--json'], {
         encoding: 'utf8',
-        env,
+        env: { ...env, RELAIS_LANG: language },
         cwd,
         timeout: 25000,
       });
@@ -48,10 +49,10 @@ export async function clients(tmp, url, { a, request }) {
       '-qm',
       'Initial',
     );
-    const launch = async (args = [], dir = cwd) => {
+    const launch = async (args = [], dir = cwd, language = 'en') => {
       const { stdout } = await promisify(execFile)(cmd, args, {
         encoding: 'utf8',
-        env,
+        env: { ...env, RELAIS_LANG: language },
         cwd: dir,
         timeout: 25000,
       });
@@ -79,6 +80,7 @@ export async function clients(tmp, url, { a, request }) {
     );
   const draft = ['quick', 'Fix the answer', '--scope', 'answer.cjs', '--project', 'tools', '--no-run'];
   await assert.rejects(guest.cli(...draft), /Insufficient permissions/);
+  await assert.rejects(guest.run(draft, '', 'fr'), /Droits insuffisants/);
   const t = await home.cli(...draft);
   assert.equal((await guest.cli('status', '--space', 'Studio')).tickets[0].id, t.id);
   assert.equal((await guest.cli('projects')).length, 1);
@@ -229,6 +231,7 @@ export async function clients(tmp, url, { a, request }) {
   assert.equal((await local('where')).project, 'archive');
   await home.cli('logout');
   await assert.rejects(home.launch([], sub), /Run login/);
+  await assert.rejects(home.launch([], sub, 'fr'), /Lancer login/);
   assert.equal((await home.cli('profile', 'unpin')).profile, 'local');
   assert.match((await home.launch([], sub)).args.join(' '), /Bound projects · archive/);
   console.log(
