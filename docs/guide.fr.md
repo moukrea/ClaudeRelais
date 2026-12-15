@@ -22,6 +22,8 @@ Le terminal et le navigateur suivent la langue du système. Si le français est 
 
 ## 2. Travailler au quotidien
 
+[Compare le même correctif dans deux dossiers](https://moukrea.github.io/ClaudeRelais/fr/#start), [suis le ticket de Léa](https://moukrea.github.io/ClaudeRelais/fr/#demo) ou [regarde le plan et la revue](https://moukrea.github.io/ClaudeRelais/fr/#protected). Les réponses défilent toutes seules. **Précédent** et **Suivant** affichent une étape complète. Déplace la barre de lecture pour revoir le passage d’un agent à l’autre.
+
 Ouvrir un terminal dans le dossier voulu. Un seul lancement suffit. Les deux exemples ci-dessous montrent deux points de départ.
 
 ```bash

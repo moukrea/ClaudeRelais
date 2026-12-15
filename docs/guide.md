@@ -22,6 +22,8 @@ The terminal and browser follow your system language with an English fallback. T
 
 ## 2. Daily use
 
+[Compare the same change in two checkouts](https://moukrea.github.io/ClaudeRelais/en/#start), [follow Léa’s ticket](https://moukrea.github.io/ClaudeRelais/en/#demo) or [see planning and review](https://moukrea.github.io/ClaudeRelais/en/#protected). The examples play through every reply automatically. Use **Previous** and **Next** to see a complete step, or drag the timeline to replay the handoff.
+
 From the workspace
 
 ```sh

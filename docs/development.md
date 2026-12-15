@@ -93,7 +93,7 @@ Edit English and French together in `scripts/guide/`. Rebuild the generated page
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Menus, tooltips and sliding selections   | `public/controls.css` and `public/controls.js`. The guide copies them and the offline proposal embeds them. |
 | Navigation, search and directory picker  | `docs/ui/site.js` and `docs/ui/site.css`                                                                    |
-| Walkthrough, question routes and artwork | `scripts/guide/film.mjs`, `questions.mjs` and `illustrations.mjs`                                           |
+| Walkthrough, question routes and artwork | `scripts/guide/story.mjs`, `film.mjs`, `questions.mjs` and `illustrations.mjs`                              |
 | Motion and scene timing                  | `docs/ui/motion.css` and `docs/ui/motion.js`                                                                |
 
 Use `data-picker` around a labelled select, `data-rail` on a selection group and `data-tip` for short hints. Dispatch `relais:paint` when replacing controls. A stable rail name preserves the indicator's position across a dashboard redraw.
@@ -113,7 +113,9 @@ RELAIS_GUIDE_URL=https://moukrea.github.io/ClaudeRelais/ npx playwright test tes
 
 The first command starts an isolated preview. The second runs the same browser checks against the published guide.
 
-Visit `#demo`, `#express`, `#questions` and `#cross-project`. The illustrated example should loop through decisions, checks and delivery without input. Verify the complete ordered text with reduced motion and with JavaScript disabled.
+Visit `#start`, `#demo`, `#protected`, `#express`, `#questions` and `#cross-project`. Each example loops without input. Pause, jump to a step and drag the timeline back before a reply. The question must be visible and the reply hidden. Check the ordered text with reduced motion and with JavaScript disabled.
+
+After changing any dialogue, run `node --test tests/walkthrough.test.mjs` on a fresh build. The test replays the guide’s messages against the native CLI with scripted agent replies. It applies the same patch in two real Git worktrees and runs the tests with and without the unfinished home page.
 
 ## Product assets
 
