@@ -12,8 +12,8 @@ export function personal(k, page) {
     l('Premiers pas', 'Start here'),
     l('Parler à l’orchestrateur', 'Talk to the orchestrator'),
     l(
-      'Tape `claude-relais` et décris ce que tu veux faire. Relais reconnaît le projet ou l’espace depuis le dossier courant. La première fois, demande-lui de le configurer.',
-      'Type `claude-relais` and describe your goal. The current directory selects the project or workspace. On first use, ask Relais to set it up.',
+      'Tape `claude-relais` dans ton projet et parle comme dans Claude Code. Pour économiser des tokens, l’orchestrateur ne transmet aux agents que le contexte utile.',
+      'Run `claude-relais` in your project and talk just as you would in Claude Code. To save tokens, the orchestrator shares only the context each agent needs.',
     ),
 
     relay(k, 'overview'),
@@ -428,8 +428,8 @@ export function personal(k, page) {
     l('Démonstration', 'Walkthrough'),
     l('Du message à la livraison', 'From a request to delivery'),
     l(
-      'Suis le ticket de Léa. Ici, le calcul du prix est sensible. Il faut valider le plan avant de toucher au code.',
-      'Follow Lea’s ticket. This shop treats pricing as sensitive, so the plan needs approval before any edits.',
+      'Un seul ticket suit la modification du panier. Cet exemple inclut un consultant, un plan et une relecture parce que la boutique protège son paiement.',
+      'One ticket tracks a change to the cart. This example includes a consultation, a plan and a review because the shop treats checkout as sensitive.',
     ),
     film(k),
   );
@@ -638,7 +638,7 @@ export function personal(k, page) {
       'Name a small file and the orchestrator can supply the edit with the ticket. Relais checks the code. Approving in the terminal can save two more model calls.',
     ),
     graph(k, true),
-    link('#express', l('Rejouer le cas mesuré en Express', 'Replay the Express example'), 'play'),
+    link('#express', l('Voir un exemple Express', 'Watch an Express edit'), 'play'),
     p(
       l(
         'Même correction de prix, même modèle, cache chaud. Les six versions ont produit le même code et passé les contrôles. Chaque paire compare Relais à Claude Code seul, en base 100.',

@@ -1,5 +1,5 @@
 import { icon } from './kit.mjs';
-import { reel } from './film.mjs';
+import { relay } from './film.mjs';
 
 export function questions(k, page) {
   const { l, link, details, list, p, section, say } = k;
@@ -15,53 +15,7 @@ export function questions(k, page) {
       'Une alerte arrive dès que l’agent a besoin de toi. Il enregistre son travail et s’arrête. L’attente ne consomme aucun token.',
       'An alert arrives when an agent needs you. It saves its work and stops. Waiting uses no tokens.',
     ),
-    reel(
-      k,
-      'questions',
-      l('Prix manquant', 'Missing price'),
-      l('Boutique · R-8C47A02B1E', 'Shop · R-8C47A02B1E'),
-      [
-        [
-          'ask',
-          'agent',
-          'point',
-          l('Question', 'Question'),
-          null,
-          l(
-            '« Que faut-il afficher si le prix manque ? »',
-            '“What should we show when a price is missing?”',
-          ),
-          l('**1** Sur demande  ·  **2** Un tiret', '**1** On request  ·  **2** A dash'),
-        ],
-        [
-          'answer',
-          'terminal',
-          'chat',
-          l('Ta réponse', 'Your reply'),
-          null,
-          l(
-            'Léa suit le conseil de l’agent. Relais enregistre son choix sur le ticket.',
-            'Lea follows the agent’s recommendation. Relais records her choice on the ticket.',
-          ),
-          l('**Léa**  →  « Sur demande »', '**Lea**  →  “On request”'),
-        ],
-        [
-          'resume',
-          'agent',
-          'refresh',
-          l('Reprise', 'Resume'),
-          null,
-          l(
-            'Le poste d’origine vérifie le budget et les fichiers avant de reprendre ce travail.',
-            'The original device checks the budget and files before resuming that job.',
-          ),
-          l(
-            '**1** reprise  ·  **0** appel pendant l’attente',
-            '**1** restart  ·  **0** calls while waiting',
-          ),
-        ],
-      ],
-    ),
+    relay(k, 'questions'),
     section(
       l('Où la retrouver ?', 'Where do I see it?'),
       channel(

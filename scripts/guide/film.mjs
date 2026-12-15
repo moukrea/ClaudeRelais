@@ -1,301 +1,465 @@
 import { icon, esc } from './kit.mjs';
+import { draw, mark } from './illustrations.mjs';
 
-import { activity, assignment, mark } from './illustrations.mjs';
-
-// Each scene has an illustrated sequence and a concise text equivalent.
-export function reel(k, kind, heading, tag, beats, columns = 3, anchor = '') {
-  const count = String(beats.length).padStart(2, '0');
-  return `<section class="reel reel-${kind}" data-reel="${kind}" aria-label="${esc(heading)}" ${anchor ? `id="${anchor}" data-guide-anchor` : ''}>
-    <div class="reel-title"><strong>${mark} ${esc(heading)}</strong>
-   <div class="stage-command" aria-hidden="true">${icon('folder', 15)}<span>~/Studio${kind === 'cross' ? '' : k.l('/boutique', '/shop')}</span><b>❯</b> <code>claude-relais</code></div><span>${esc(tag)}</span></div>
-    ${assignment(k, kind)}
-    <div class="storyboard">
-    <div class="atlas cols-${columns}" aria-hidden="true">
-      <svg class="routes" fill="none" focusable="false"></svg>
-      ${beats
-        .map(
-          ([id, art, glyph, title, sub]) => `<div class="hub hub-${id}" data-node="${id}">
-        <div class="model">${art === 'relais' ? mark : icon(glyph, 16)}</div>
-        <span class="who">${esc(title)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}
-      </div>`,
-        )
-        .join('')}
-      <span class="signal" hidden></span>
-    </div>
-    <ol class="beats">
-    ${beats
-      .map(
-        (
-          [id, , glyph, title, sub, text, example],
-          i,
-        ) => `<li data-beat="${id}" data-ms="${['ask', 'approve', 'done', 'plan', 'fix', 'consult', 'resume', 'review'].includes(id) ? 9200 : 8100}">
-      <div class="beat-head">${icon(glyph, 16)}<b>${esc(title)}</b>${sub ? `<small>· ${esc(sub)}</small>` : ''}<span>${String(i + 1).padStart(2, '0')} / ${count}</span></div>
-      ${activity(k, kind, id)}
-      <div class="plain"><p>${k.text(text)}</p><div class="trace">${k.text(example)}</div></div>
-    </li>`,
-      )
-      .join('')}
-    </ol>
-    </div><div class="playline" aria-hidden="true"></div>
-  </section>`;
-}
-export function relay(k, kind = 'team') {
-  const { l } = k;
-  const cart = l('Boutique', 'Shop');
-  const beats = [
-    [
-      'request',
-      'terminal',
-      'chat',
-      l('Ton message', 'Your message'),
-      null,
-      l(
-        '« Affiche 0,00 € pour les stickers gratuits et teste le cas des produits sans prix. »',
-        '“Show $0.00 for free stickers and test the case where a price is missing.”',
-      ),
-      l('`~/Studio/boutique`  ›  `claude-relais`', '`~/Studio/shop`  ›  `claude-relais`'),
-    ],
-    [
-      'lead',
-      'relais',
-      'layers',
-      l('Orchestrateur', 'Orchestrator'),
-      null,
-      l(
-        'Depuis le dossier courant, Relais retrouve le projet, les droits et les tests.',
-        'Relais uses your folder to find the project, permissions and checks.',
-      ),
-      l('Espace Studio  →  **Boutique**', 'Studio workspace  →  **Shop**'),
-    ],
-    [
-      'brief',
-      'inbox',
-      'tickets',
-      l('Ticket', 'Ticket'),
-      null,
-      l(
-        'L’agent reçoit les critères et les fichiers utiles. Ton historique reste dans le chat.',
-        'The agent gets the criteria and relevant files. Your chat history stays in the chat.',
-      ),
-      l(
-        '`prix.cjs`  ·  `prix.test.cjs`  ·  **2 cas limites**',
-        '`price.cjs`  ·  `price.test.cjs`  ·  **2 edge cases**',
-      ),
-    ],
-    [
-      'consult',
-      'agent',
-      'search',
-      l('Consultant', 'Consultant'),
-      l('Sur demande', 'On request'),
-      l(
-        'Une consultation en lecture seule retrouve la règle de prix du précédent ticket.',
-        'A read-only consultation finds the pricing rule from an earlier ticket.',
-      ),
-      l(
-        '`0`  →  **gratuit**    ·    `null`  →  prix inconnu',
-        '`0`  →  **free**    ·    `null`  →  unknown price',
-      ),
-    ],
-    [
-      'plan',
-      'agent',
-      'lock',
-      l('Planificateur', 'Planner'),
-      l('Si sensible', 'If sensitive'),
-      l(
-        'Ici, le calcul du prix est sensible. Tu valides le plan avant la première modification.',
-        'Pricing is marked sensitive here. You approve the plan before the first edit.',
-      ),
-      l(
-        'Tests de prix  →  affichage  →  **plan accepté**',
-        'Price tests  →  display  →  **plan approved**',
-      ),
-      3600,
-    ],
-    [
-      'worker',
-      'agent',
-      'terminal',
-      l('Implémenteur', 'Implementer'),
-      null,
-      l(
-        'Il reproduit le défaut dans une copie Git isolée et cherche ce qui manque.',
-        'It reproduces the defect in an isolated Git checkout and spots a missing rule.',
-      ),
-      l('`0`  →  `—`    ·    attendu **0,00 €**', '`0`  →  `—`    ·    expected **$0.00**'),
-    ],
-    [
-      'ask',
-      'inbox',
-      'point',
-      'Questions',
-      l('Si besoin', 'If needed'),
-      l(
-        '« Quel texte afficher si le prix manque ? » La question arrive toute seule.',
-        '“What should we show when a price is missing?” The question appears automatically.',
-      ),
-      l('Conseil de l’agent  ·  **Sur demande**', 'Agent recommendation  ·  **On request**'),
-    ],
-    [
-      'resume',
-      'agent',
-      'refresh',
-      l('Reprise', 'Resume'),
-      null,
-      l(
-        'Dans cet exemple, Léa répond « Sur demande ». Seul l’agent bloqué reprend.',
-        'In this example, Lea replies “On request”. Only the waiting agent resumes.',
-      ),
-      l(
-        'Même ticket  ·  même poste  ·  **budget restant**',
-        'Same ticket  ·  same device  ·  **remaining budget**',
-      ),
-    ],
-    [
-      'checks',
-      'checks',
-      'check',
-      'Tests',
-      null,
-      l(
-        'Relais exécute les tests du dépôt. En cas d’échec, il transmet l’erreur à l’implémenteur.',
-        'Relais runs the repository checks. If one fails, it sends the failure back to the implementer.',
-      ),
-      l(
-        '`0` → **0,00 €**   ·   `null` → **Sur demande**   ·   **3/3**',
-        '`0` → **$0.00**   ·   `null` → **On request**   ·   **3/3**',
-      ),
-    ],
-    [
-      'review',
-      'agent',
-      'eye',
-      l('Relecteur', 'Reviewer'),
-      l('Selon le risque', 'By risk'),
-      l(
-        'Une session indépendante vérifie le diff et les cas limites. Un défaut renvoie le ticket en correction.',
-        'A separate session checks the diff and edge cases. A defect sends the ticket back for correction.',
-      ),
-      l('`a9c280b`  ·  **revue favorable**', '`a9c280b`  ·  **review passed**'),
-    ],
-    [
-      'approve',
-      'board',
-      'people',
-      l('Ton accord', 'Approval'),
-      null,
-      l(
-        'Léa examine les changements et valide ce commit précis dans la conversation.',
-        'Lea inspects the changes and approves this exact commit in the conversation.',
-      ),
-      l('« Oui, j’ai relu et je valide. »  ·  `a9c280b`', '“I reviewed and approve.”  ·  `a9c280b`'),
-    ],
-    [
-      'done',
-      'delivery',
-      'branch',
-      l('Livraison', 'Delivery'),
-      null,
-      l(
-        'Relais intègre le commit sur la branche locale prévue et conserve la preuve sur le ticket.',
-        'Relais integrates the commit on the agreed local branch and saves the evidence on the ticket.',
-      ),
-      l(
-        '`relais/boutique/integration`  ·  **main intacte**',
-        '`relais/shop/integration`  ·  **main unchanged**',
-      ),
-      3900,
-    ],
+// A sequence is the single source for the film, the step list and the
+// accessible transcript. The same order is used at every viewport width.
+function story({ l }, kind) {
+  const request = l(
+    'Dans ma boutique, la livraison coûte 5 €. Offre-la dès 50 € d’achats et teste la limite.',
+    'My shop charges $5 for shipping. Make it free for orders of $50 or more and test the cutoff.',
+  );
+  const you = l('Ta demande', 'Your request');
+  const lead = l('Orchestrateur', 'Orchestrator');
+  const dev = l('Implémenteur', 'Implementer');
+  const checks = l('Tests', 'Tests');
+  const approval = l('Ton accord', 'Your approval');
+  const delivered = l('Intégration', 'Integration');
+  const intro = [
+    'request',
+    'chat',
+    you,
+    l('Aujourd’hui, un panier de 50 € revient à 55 €.', 'Today, a $50 order costs the customer $55.'),
+    'before',
+    l(
+      'Le client paie 5 € de port. Tu veux ramener le total à 50 €.',
+      'The customer pays $5 for shipping. You want the total to come down to $50.',
+    ),
   ];
-  if (kind === 'overview') {
-    const order = ['request', 'brief', 'worker', 'ask', 'resume', 'checks', 'review', 'done'];
-    const titles = [
-      l('Demande', 'Request'),
-      l('Ticket', 'Ticket'),
-      l('Code', 'Code'),
-      l('Question', 'Question'),
-      l('Correctif', 'Fix'),
-      'Tests',
-      l('Revue', 'Review'),
-      l('Livraison', 'Delivery'),
-    ];
-    const short = order.map((name, i) => {
-      const beat = beats.find(([id]) => name === id).slice();
-      if (name === 'request') beat[0] = 'launch';
-      if (name === 'review')
-        beat[5] = l(
-          'Le relecteur vérifie le changement. Léa relit puis valide le commit.',
-          'The reviewer checks the fix. Lea reads the changes and approves the commit.',
-        );
-      beat[3] = titles[i];
-      beat[4] = null;
-      return beat;
-    });
-    return reel(k, kind, 'Claude Relais', cart + ' · R-8C47A02B1E', short, 8);
-  }
-  return reel(k, kind, l('Articles gratuits', 'Free items'), cart + ' · R-8C47A02B1E', beats, 6);
-}
-export function film(k) {
-  const { l, link } = k;
-  return (
-    `<span id="demo-question" data-guide-anchor></span>` +
-    relay(k) +
-    `<div class="after">${link('#questions', l('Recevoir les questions', 'Receive questions'))}${link('#cross-project', l('Voir deux projets travailler ensemble', 'See two projects work together'), 'branch')}</div>` +
-    k.section(
-      l('Et pour une petite correction ?', 'What about a small fix?'),
-      k.p(
-        l(
-          'Quand le changement est précis et peu risqué, Express peut utiliser directement la correction du chat. Si elle ne suffit pas, un implémenteur prend le même ticket.',
-          'For a precise, low-risk change, Express can use the edit from your chat directly. If it falls short, an implementer picks up the same ticket.',
-        ),
-      ),
-    ) +
-    reel(
-      k,
-      'express',
-      'Express',
-      l('Un fichier · même ticket', 'One file · same ticket'),
+  const ticket = [
+    'lead',
+    'brand',
+    lead,
+    l(
+      'L’orchestrateur résume ta demande en un ticket.',
+      'The orchestrator turns your request into one ticket.',
+    ),
+    'ticket',
+    l(
+      'Un ticket résume la règle de livraison et les tests à faire. Les échanges sur le logo et les traductions restent dans ton chat.',
+      'One ticket contains the shipping rule and the tests to run. The logo and translation discussions stay in your chat.',
+    ),
+  ];
+  const ask = [
+    'ask',
+    'point',
+    dev,
+    l(
+      'Une remise change le montant. L’agent te demande de trancher.',
+      'A discount changes the total. The agent asks you to decide.',
+    ),
+    'question',
+    l(
+      'La fenêtre Questions s’ouvre. Un panier de 52 € passe à 48 € après remise. Le port est-il offert ? Tu réponds de compter le montant après remise.',
+      'The Questions window opens. A coupon brings a $52 order down to $48. Does it ship free? You say to use the discounted amount.',
+    ),
+  ];
+  const work = [
+    'resume',
+    'refresh',
+    l('Reprise', 'Resume'),
+    l('Ta réponse réveille uniquement l’implémenteur.', 'Your reply wakes only the implementer.'),
+    'edit',
+    l(
+      'L’agent reprend le même ticket. Le calcul du port utilise le total après remise. Il travaille sur une copie du projet.',
+      'The agent resumes the same ticket. It uses the discounted total to calculate shipping in an isolated copy of the project.',
+    ),
+  ];
+  const tests = [
+    'checks',
+    'check',
+    checks,
+    l(
+      'Relais vérifie le seuil avec les tests du projet.',
+      'Relais runs the project tests at the cutoff.',
+    ),
+    'tests',
+    l(
+      'À 49 €, le port coûte 5 €. Dès 50 €, il est offert. Un panier ramené de 52 € à 48 € garde ses 5 € de port.',
+      'Shipping costs $5 at $49 and is free at $50. An order discounted from $52 to $48 still costs $5 to ship.',
+    ),
+  ];
+  const approve = [
+    'approve',
+    'eye',
+    approval,
+    l(
+      'Tu relis le changement avant de donner ton accord.',
+      'You review the change before approving it.',
+    ),
+    'approval',
+    l(
+      'Le diff, les tests et la version a9c280b sont réunis dans le chat. Tu valides cette version.',
+      'The chat shows the diff, test results and revision a9c280b together. You approve this revision.',
+    ),
+  ];
+  const result = [
+    'done',
+    'branch',
+    delivered,
+    l(
+      'Le client paie désormais 50 €, livraison comprise.',
+      'The customer now pays $50, shipping included.',
+    ),
+    'after',
+    l(
+      'Le port passe de 5 € à 0 €. La version validée rejoint la branche relais/boutique/integration. La branche main reste intacte.',
+      'Shipping drops from $5 to $0. The approved change lands on relais/shop/integration. The main branch stays untouched.',
+    ),
+  ];
+  if (kind === 'overview')
+    return [
+      request,
       [
+        intro,
+        ticket,
         [
-          'brief',
-          'relais',
-          'bolt',
-          l('Correction', 'Edit'),
-          null,
+          'worker',
+          'terminal',
+          dev,
           l(
-            'L’orchestrateur donne la modification exacte.',
-            'The orchestrator supplies the exact edit.',
+            'L’agent modifie le calcul des frais de port.',
+            'The agent changes how shipping is calculated.',
           ),
-          l('`prix.cjs`  ·  `prix ?? null`', '`price.cjs`  ·  `price ?? null`'),
+          'simple-edit',
+          l(
+            'L’implémenteur remplace les frais fixes par une règle qui offre la livraison dès 50 €. Ta branche reste intacte.',
+            'The implementer replaces the flat fee with a rule that makes shipping free at $50. Your branch stays untouched.',
+          ),
         ],
         [
           'checks',
-          'checks',
           'check',
-          'Tests',
-          null,
+          checks,
+          tests[3],
+          'simple-tests',
           l(
-            'Relais vérifie le contenu initial et teste le changement.',
-            'Relais checks the original content and tests the change.',
+            'Relais lance les tests localement. Les frais sont de 5 € pour 49 € d’achats et de 0 € pour 50 €.',
+            'Relais runs the tests locally. Shipping costs $5 on a $49 order and $0 on a $50 order.',
           ),
-          l('`node --test`  ·  **3/3 réussis**', '`node --test`  ·  **3/3 passed**'),
+        ],
+        [
+          'approve',
+          'eye',
+          approval,
+          approve[3],
+          'simple-approval',
+          approve[5].replace('a9c280b', 'e6f4a13'),
+        ],
+        result,
+      ],
+    ];
+  if (kind === 'team')
+    return [
+      request,
+      [
+        intro,
+        ticket,
+        [
+          'consult',
+          'search',
+          l('Consultant', 'Consultant'),
+          l(
+            'Le consultant retrouve le calcul des 5 € de port.',
+            'The consultant locates the shipping calculation.',
+          ),
+          'locate',
+          l(
+            'Le consultant indique les deux fichiers utiles. Il ne modifie aucun fichier.',
+            'The consultant identifies two relevant files and makes no edits.',
+          ),
+        ],
+        [
+          'plan',
+          'lock',
+          l('Planificateur', 'Planner'),
+          l(
+            'Le calcul touche au paiement. Tu valides le plan.',
+            'The change affects checkout. You approve the plan.',
+          ),
+          'plan',
+          l(
+            'Le projet protège le paiement. Le planificateur propose de modifier le calcul du port et de tester la limite. Tu acceptes ce plan avant toute modification.',
+            'Checkout is protected in this project. The planner proposes changing the shipping rule and testing the cutoff. You agree before any edits.',
+          ),
+        ],
+        ask,
+        work,
+        tests,
+        [
+          'review',
+          'eye',
+          l('Relecteur', 'Reviewer'),
+          l(
+            'Un autre agent contrôle le calcul après remise.',
+            'A second agent reviews how discounts affect shipping.',
+          ),
+          'review',
+          l(
+            'Le relecteur compare la règle au code et aux tests. Il confirme que le seuil s’applique après remise.',
+            'The reviewer compares the rule, the code and the tests. The threshold is applied after discounts.',
+          ),
+        ],
+        approve,
+        result,
+      ],
+    ];
+  if (kind === 'questions')
+    return [
+      request,
+      [
+        [
+          'ask',
+          'point',
+          l('Alerte', 'Alert'),
+          l('Une question arrive pendant que tu travailles.', 'A question arrives while you work.'),
+          'alert',
+          l(
+            'L’implémenteur enregistre son travail et t’envoie une question sur les codes promo. La fenêtre s’ouvre toute seule.',
+            'The implementer saves its work and sends a question about discounts. The window opens automatically.',
+          ),
+        ],
+        [
+          'pause',
+          'pause',
+          l('Attente', 'Waiting'),
+          l('Le ticket attend. Claude ne tourne plus.', 'The ticket waits. Claude stops running.'),
+          'pause',
+          l(
+            'Le poste écoute les changements du ticket. Même après dix minutes, cette attente a coûté zéro appel à Claude.',
+            'Your device listens for ticket changes. Ten minutes of waiting costs zero Claude calls.',
+          ),
+        ],
+        [
+          'answer',
+          'chat',
+          l('Ta réponse', 'Your reply'),
+          l('Ta réponse rejoint le bon ticket.', 'Your answer goes to the right ticket.'),
+          'question',
+          ask[5],
+        ],
+        [
+          'resume',
+          'refresh',
+          l('Reprise', 'Resume'),
+          work[3],
+          'resume',
+          l(
+            'Le poste d’origine vérifie les fichiers et le budget restant. L’agent reprend avec ta réponse. La livraison demandera ton accord.',
+            'The original device checks the files and remaining budget. The agent resumes with your answer. Delivery still requires approval.',
+          ),
+        ],
+      ],
+    ];
+  if (kind === 'cross')
+    return [
+      l(
+        'Dès 50 € d’achats, offre la livraison dans l’API et affiche-la dans la boutique. Teste les deux ensemble.',
+        'Make shipping free from $50 in the API and show it in the shop. Test them together.',
+      ),
+      [
+        [
+          'lead',
+          'brand',
+          lead,
+          l('Tu valides un plan pour les deux projets.', 'You approve a plan for both projects.'),
+          'scope',
+          l(
+            'L’orchestrateur de l’espace crée un ticket par dépôt. La boutique attend la livraison de l’API.',
+            'The workspace orchestrator creates a ticket in each repository. The shop waits for the API change to land.',
+          ),
+        ],
+        [
+          'api',
+          'box',
+          'API',
+          l(
+            'L’API calcule le port. Tu valides sa version.',
+            'The API calculates shipping. You approve its revision.',
+          ),
+          'api',
+          l(
+            'Le premier agent fait passer le port à 0 € dès 50 €. Les tests passent et tu valides f2ad3e6.',
+            'The first agent changes the fee to $0 at $50. Tests pass and you approve f2ad3e6.',
+          ),
+        ],
+        [
+          'contract',
+          'link',
+          l('Transmission', 'Handoff'),
+          l(
+            'La boutique reçoit la règle et la version de l’API.',
+            'The shop receives the API rule and revision.',
+          ),
+          'contract',
+          l(
+            'La fiche partagée indique que zéro signifie gratuit. La conversation de l’API reste dans ce projet.',
+            'The shared note says that zero means free. The API chat stays in its own project.',
+          ),
+        ],
+        [
+          'worker',
+          'terminal',
+          l('Boutique', 'Shop'),
+          l(
+            'La boutique affiche « Offerte » pour un port à zéro.',
+            'The shop displays “Free” when shipping costs $0.',
+          ),
+          'shop',
+          l(
+            'L’agent de la boutique adapte le récapitulatif du panier à la nouvelle réponse de l’API.',
+            'The shop agent updates the order summary to match the new API response.',
+          ),
+        ],
+        [
+          'fix',
+          'check',
+          l('Test commun', 'Joint test'),
+          l('Relais vérifie les deux versions ensemble.', 'Relais tests both revisions together.'),
+          'joint',
+          l(
+            'Relais teste la boutique avec la version livrée de l’API. Un échec bloquerait la livraison.',
+            'Relais tests the shop against the delivered API revision. A failing check would block delivery.',
+          ),
         ],
         [
           'done',
-          'delivery',
           'branch',
-          l('Livraison', 'Delivery'),
-          null,
+          delivered,
           l(
-            'Dans cet exemple, Léa valide le diff. La preuve reste attachée au ticket.',
-            'In this example, Lea approves the diff. The evidence stays on the ticket.',
+            'Tu valides la boutique. Les deux tickets sont livrés.',
+            'You approve the shop. Both tickets are delivered.',
           ),
-          l('`8c7d67e`  ·  **branche d’intégration**', '`8c7d67e`  ·  **integration branch**'),
+          'cross-end',
+          l(
+            'Le client voit 50 € d’achats et la livraison offerte. Chaque dépôt garde son propre historique.',
+            'The customer sees $50 of items and free shipping. Each repository keeps its own history.',
+          ),
         ],
       ],
-      3,
-      'express',
-    )
+    ];
+  return [
+    l(
+      'Dans libelles.js, corrige « Livraion » en « Livraison ».',
+      'In labels.js, change “Shiping” to “Shipping”.',
+    ),
+    [
+      [
+        'brief',
+        'bolt',
+        'Express',
+        l('L’orchestrateur fournit la correction exacte.', 'The orchestrator supplies the exact edit.'),
+        'typo',
+        l(
+          'Relais ouvre un ticket. La correction est assez précise pour éviter un appel à un autre agent.',
+          'Relais opens a ticket. The edit is precise enough to skip another agent call.',
+        ),
+      ],
+      [
+        'checks',
+        'check',
+        checks,
+        l(
+          'Relais vérifie le fichier et exécute les tests.',
+          'Relais verifies the file and runs the tests.',
+        ),
+        'typo-tests',
+        l(
+          'Le texte d’origine est unique et les tests passent. Si le remplacement échouait, un implémenteur reprendrait ce ticket.',
+          'The original text occurs once and tests pass. If the edit failed, an implementer would pick up this ticket.',
+        ),
+      ],
+      [
+        'done',
+        'chat',
+        approval,
+        l('Tu confirmes la correction dans le chat.', 'You confirm the edit in chat.'),
+        'typo-end',
+        l(
+          'Le ticket conserve le résultat et les contrôles. Aucun agent supplémentaire n’a été nécessaire.',
+          'The ticket contains the result and checks. No extra agent was needed.',
+        ),
+      ],
+    ],
+  ];
+}
+
+export function relay(k, kind = 'team') {
+  const { l } = k;
+  const [prompt, steps] = story(k, kind);
+  const number = (n) => String(n).padStart(2, '0');
+  const duration = (headline, art) => {
+    // Give each beat a full reading hold AFTER the last change. Never rely
+    // on a tiny footer or ask the reader to press anything to continue.
+    const words = (headline + ' ' + art.replace(/<[^>]+>/g, ' ')).trim().split(/\s+/).length;
+    const final = Math.max(0, ...[...art.matchAll(/data-at="(\d+)"/g)].map((m) => Number(m[1])));
+    return Math.max(14000, final + 11200, Math.ceil(words / 2.5) * 1000 + 4000);
+  };
+  const path = '~/Studio' + (kind === 'cross' ? '' : l('/boutique', '/shop'));
+  const glyph = (shape) => (shape === 'brand' ? mark : icon(shape, 17));
+  return `<section class="reel reel-${kind}" data-reel="${kind}" aria-label="${l('Exemple animé', 'Animated example')}" ${kind === 'express' ? 'id="express" data-guide-anchor' : ''}>
+    <div class="reel-head"><div class="stage-command">${mark}<span>${path}</span><b>❯</b><code>claude-relais</code></div>
+    <div class="film-label">${l('Exemple animé', 'Animated example')}</div></div>
+    <div class="assignment"><b>${l('Toi', 'You')}</b><span>${esc(prompt).replaceAll(/(\d+) €/g, '$1 €')}</span></div>
+    <div class="storyboard"><div class="atlas" aria-hidden="true">
+      <div class="route-thread"><div></div><i></i></div>
+      ${steps.map(([id, shape, actor]) => `<div class="hub" data-node="${id}"><span class="model">${glyph(shape)}<i>${icon('check', 14)}</i></span><span class="who">${esc(actor)}</span></div>`).join('')}
+    </div>
+    <ol class="beats">
+    ${steps
+      .map(([id, shape, actor, headline, scene, description], i) => {
+        const art = draw(k, scene).replaceAll(/(\d+) €/g, '$1 €');
+        return `<li data-beat="${id}" data-ms="${duration(headline, art)}">
+       <div class="beat-head"><span>${glyph(shape)}${esc(actor)}</span><small>${number(i + 1)} / ${number(steps.length)}</small></div>
+       <div class="work-scene" aria-hidden="true"><div class="voice">${esc(headline).replaceAll(/(\d+) €/g, '$1 €')}</div>${art}</div>
+       <div class="plain">${esc(description)}</div>
+      </li>`;
+      })
+      .join('')}
+    </ol></div><div class="playline" aria-hidden="true"></div>
+  </section>`;
+}
+export function film(k) {
+  const { l, link, section, p } = k;
+  return (
+    `<span id="demo-question" data-guide-anchor></span>` +
+    relay(k) +
+    `<div class="after">${link('#questions', l('Suivre une question', 'Follow a question'))}${link('#cross-project', l('Voir deux projets travailler ensemble', 'See two projects work together'), 'branch')}</div>` +
+    section(
+      l('Où sont les économies de tokens ?', 'Where does this save tokens?'),
+      k.list(
+        [
+          l('Au départ', 'At handoff'),
+          l(
+            'Chaque agent reçoit le ticket et les extraits utiles. Les anciens échanges sur le logo ou la traduction restent dans le chat.',
+            'Agents get the ticket and relevant excerpts. Earlier discussions about logos and translations stay in chat.',
+          ),
+        ],
+        [
+          l('En attente', 'While waiting'),
+          l(
+            'Le poste reçoit un événement quand tu réponds. Aucun modèle ne vérifie périodiquement tes messages.',
+            'Your device receives an event when you reply. No model checks for messages on a timer.',
+          ),
+        ],
+        [
+          l('Aux tests', 'During checks'),
+          l(
+            'Le poste exécute les commandes. Seuls les résultats utiles remontent dans la conversation.',
+            'The device runs the commands. Only relevant results go back to your chat.',
+          ),
+        ],
+      ),
+      link('#savings', l('Voir les mesures et leurs limites', 'See measurements and limits'), 'chart'),
+    ) +
+    section(
+      l('Et pour une faute de frappe ?', 'What about a typo?'),
+      p(
+        l(
+          'Une demande précise peut suffire à corriger un petit fichier. Si le changement échoue, un implémenteur reprend le même ticket.',
+          'A precise request can be enough to fix a small file. If the edit fails, an implementer picks up the same ticket.',
+        ),
+      ),
+    ) +
+    relay(k, 'express')
   );
 }

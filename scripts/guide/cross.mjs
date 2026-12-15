@@ -1,91 +1,4 @@
-import { reel } from './film.mjs';
-
-function example(k) {
-  const { l } = k;
-  return reel(
-    k,
-    'cross',
-    l('Espace Studio', 'Studio workspace'),
-    l('2 projets · 1 sujet', '2 projects · 1 topic'),
-    [
-      [
-        'lead',
-        'relais',
-        'layers',
-        l('Orchestrateur', 'Orchestrator'),
-        null,
-        l(
-          'Léa confirme le plan commun. Relais crée deux tickets et lie leur livraison.',
-          'Lea confirms the shared plan. Relais creates two tickets and links their deliveries.',
-        ),
-        l('**01** API   →   **02** Boutique', '**01** API   →   **02** Shop'),
-      ],
-      [
-        'api',
-        'agent',
-        'terminal',
-        'API',
-        null,
-        l(
-          'L’implémenteur corrige la réponse API. Léa valide la livraison après les tests.',
-          'The implementer fixes the API response. Lea approves delivery after the tests.',
-        ),
-        l('`price: 0`  ·  **livré**   `f2ad3e6`', '`price: 0`  ·  **delivered**   `f2ad3e6`'),
-      ],
-      [
-        'contract',
-        'inbox',
-        'link',
-        l('Contrat', 'Contract'),
-        null,
-        l(
-          'La boutique reçoit le contrat et une note de livraison. L’historique API reste dans son projet.',
-          'The shop receives the contract and a delivery note. The API history stays in its project.',
-        ),
-        l('`0`  →  gratuit   ·   `null`  →  inconnu', '`0`  →  free   ·   `null`  →  unknown'),
-      ],
-      [
-        'worker',
-        'agent',
-        'point',
-        l('Boutique', 'Shop'),
-        null,
-        l(
-          'Le second agent demande comment afficher un prix absent. La réponse de Léa réveille ce ticket.',
-          'The second agent asks how to show a missing price. Lea’s answer wakes this ticket.',
-        ),
-        l('**Léa**  →  « Sur demande »', '**Lea**  →  “On request”'),
-      ],
-      [
-        'fix',
-        'checks',
-        'refresh',
-        l('Test commun', 'Joint test'),
-        null,
-        l(
-          'Le test commun détecte que zéro reste masqué. La livraison de la boutique est bloquée.',
-          'The joint test finds that zero is still hidden. Delivery of the shop is blocked.',
-        ),
-        l('`0` → `—`  ·  **retour à l’implémenteur**', '`0` → `—`  ·  **back to the implementer**'),
-      ],
-      [
-        'done',
-        'delivery',
-        'branch',
-        l('Livraison', 'Delivery'),
-        null,
-        l(
-          'Après correction, le test réussit sur les deux versions. Léa valide la boutique.',
-          'The fix passes the checks across both revisions. Lea approves the shop.',
-        ),
-        l(
-          'API `f2ad3e6`  +  boutique `a9c280b`   ·   **test réussi**',
-          'API `f2ad3e6`  +  shop `a9c280b`   ·   **passed**',
-        ),
-      ],
-    ],
-  );
-}
+import { relay } from './film.mjs';
 export function cross(k, page) {
   const { l, say, details, section, link, p, list, terminal } = k;
   page(
@@ -98,13 +11,13 @@ export function cross(k, page) {
       'Ouvre `claude-relais` à la racine de l’espace. Décris le résultat voulu et les projets concernés. Relais demande ton accord avant de partager le travail.',
       'Open `claude-relais` at the workspace root. Describe the outcome and name the projects involved. Relais asks before sharing work.',
     ),
-    example(k),
+    relay(k, 'cross'),
     section(
       l('Que dire à Relais ?', 'What do I say?'),
       say(
         l(
-          'Gère les prix à zéro dans l’API puis dans la boutique. Utilise la fiche de l’API, vérifie les deux versions ensemble et lance le chantier après mon accord.',
-          'Handle zero prices in the API, then the shop. Use the API contract, check both revisions together and start the plan after I confirm.',
+          'Offre la livraison dès 50 € dans l’API, puis affiche-la dans la boutique. Utilise la fiche de l’API et teste les deux versions ensemble. Attends mon accord pour démarrer.',
+          'Make shipping free from $50 in the API, then display it in the shop. Use the API contract and test both revisions together. Wait for my approval to start.',
         ),
       ),
       p(
