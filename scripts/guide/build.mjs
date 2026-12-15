@@ -1,6 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { createHash } from 'node:crypto';
 import { esc, gh, icon, kit } from './kit.mjs';
 import { personal } from './personal.mjs';
 import { proposal } from './proposal.mjs';
@@ -37,17 +36,14 @@ const theme = web('style.css').toString().split('\n* {')[0].replaceAll("url('/fo
 if (!theme.includes('--accent:') || theme.includes('main {'))
   throw new Error('Review the shared dashboard theme');
 emit('ui/theme.css', theme);
-const rev = createHash('sha256')
-  .update(theme)
-  .update(web('controls.css'))
-  .update(web('controls.js'))
-  .update(readFileSync('docs/ui/site.css'))
-  .update(readFileSync('docs/ui/site.js'))
-  .update(readFileSync('docs/ui/motion.css'))
-  .update(readFileSync('docs/ui/motion.js'))
-  .update(readFileSync('docs/ui/preferences.js'))
-  .digest('hex')
-  .slice(0, 10);
+// Keep the player, layout and controls in the same response as the scenes.
+// Without its CSS the player measures the entire transcript as a single frame
+// and can pause when a reader clicks Next. Fonts and screenshots are optional.
+const ui = (name) => readFileSync('docs/ui/' + name, 'utf8');
+const site = ui('site.css').replace(
+  /url\('\.\/(squircle|logo)\.svg'\)/g,
+  (_, name) => `url("data:image/svg+xml,${encodeURIComponent(web(name + '.svg').toString())}")`,
+);
 
 function render(lang, auto = false) {
   const prefix = auto ? './' : '../';
@@ -101,7 +97,7 @@ function render(lang, auto = false) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
-<script src="${prefix}ui/preferences.js?v=${rev}"></script>
+<script>${ui('preferences.js')}</script>
 <meta name="referrer" content="no-referrer">
 <title>${title}</title>
 <meta name="description" content="${l('Installe Claude Relais, lance l’orchestrateur depuis un projet, suis tes tickets et collabore en local ou sur Cloudflare.', 'Install Claude Relais, start the orchestrator in your repository, track tickets and collaborate locally or on Cloudflare.')}">
@@ -112,13 +108,10 @@ function render(lang, auto = false) {
 <link rel="apple-touch-icon" href="${prefix}ui/icon-256.png">
 <link rel="preload" href="${prefix}ui/fonts/sans-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="${prefix}ui/fonts/sans-600.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="${prefix}ui/theme.css?v=${rev}">
-<link rel="stylesheet" href="${prefix}ui/site.css?v=${rev}">
-<link rel="stylesheet" href="${prefix}ui/controls.css?v=${rev}">
-<link rel="stylesheet" href="${prefix}ui/motion.css?v=${rev}">
-<script src="${prefix}ui/controls.js?v=${rev}" defer></script>
-<script src="${prefix}ui/site.js?v=${rev}" defer></script>
-<script src="${prefix}ui/motion.js?v=${rev}" defer></script>
+<style>${theme.replaceAll("url('./fonts/", `url('${prefix}ui/fonts/`)}
+${site}
+${web('controls.css')}
+${ui('motion.css')}</style>
 </head>
 <body>
 <a class="skip" href="#content">${l('Aller au contenu', 'Skip to content')}</a>
@@ -158,6 +151,9 @@ ${pages.map(renderPage).join('\n')}
 <div id="results"></div>
 </dialog><div class="toast" id="toast" role="status"></div>
 <template id="replay">${icon('refresh', 16)} ${l('Revoir', 'Replay')}</template><template id="pause">${icon('pause')} Pause</template><template id="play">${icon('play')} ${l('Lire', 'Play')}</template>
+<script>${web('controls.js')}</script>
+<script>${ui('site.js')}</script>
+<script>${ui('motion.js')}</script>
 </body>
 </html>
 `;

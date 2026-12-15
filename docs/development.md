@@ -87,14 +87,14 @@ Keep the dashboard allowlists in `crates/relais/src/web.rs` and `src/core/api.ts
 
 ## Preview the guide
 
-Edit English and French together in `scripts/guide/`. Rebuild the generated pages, theme and local assets before committing.
+Edit English and French together in `scripts/guide/`. Rebuild the generated pages, theme and local assets before committing. Each guide page includes its own styles, navigation and player. Only the fonts, screenshots and browser icons need separate downloads.
 
-| What you want to change                  | Where to edit                                                                                               |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Menus, tooltips and sliding selections   | `public/controls.css` and `public/controls.js`. The guide copies them and the offline proposal embeds them. |
-| Navigation, search and directory picker  | `docs/ui/site.js` and `docs/ui/site.css`                                                                    |
-| Walkthrough, question routes and artwork | `scripts/guide/story.mjs`, `film.mjs`, `questions.mjs` and `illustrations.mjs`                              |
-| Motion and scene timing                  | `docs/ui/motion.css` and `docs/ui/motion.js`                                                                |
+| What you want to change                  | Where to edit                                                                               |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Menus, tooltips and sliding selections   | `public/controls.css` and `public/controls.js`. Both the guide and the proposal embed them. |
+| Navigation, search and directory picker  | `docs/ui/site.js` and `docs/ui/site.css`                                                    |
+| Walkthrough, question routes and artwork | `scripts/guide/story.mjs`, `film.mjs`, `questions.mjs` and `illustrations.mjs`              |
+| Motion and scene timing                  | `docs/ui/motion.css` and `docs/ui/motion.js`                                                |
 
 Use `data-picker` around a labelled select, `data-rail` on a selection group and `data-tip` for short hints. Dispatch `relais:paint` when replacing controls. A stable rail name preserves the indicator's position across a dashboard redraw.
 

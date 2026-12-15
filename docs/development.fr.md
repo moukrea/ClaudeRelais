@@ -81,14 +81,14 @@ Maintenir les listes de fichiers autorisés du tableau dans `crates/relais/src/w
 
 ## Prévisualiser le guide
 
-Modifier ensemble les textes anglais et français dans `scripts/guide/`. Régénérer les pages, les variables de thème et les ressources avant de les versionner.
+Modifier ensemble les textes anglais et français dans `scripts/guide/`. Régénérer les pages, les variables de thème et les ressources avant de les versionner. Chaque page intègre ses styles, la navigation et le lecteur. Seules les polices, les captures et les icônes du navigateur se chargent séparément.
 
-| Élément                                       | Sources à modifier                                                                                          |
-| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Menus, infobulles et indicateurs de sélection | `public/controls.css` et `public/controls.js`. Le guide les copie et la proposition hors ligne les intègre. |
-| Navigation, recherche et choix du dossier     | `docs/ui/site.js` et `docs/ui/site.css`                                                                     |
-| Démonstration, remontées et illustrations     | `scripts/guide/story.mjs`, `film.mjs`, `questions.mjs` et `illustrations.mjs`                               |
-| Animations et rythme des scènes               | `docs/ui/motion.css` et `docs/ui/motion.js`                                                                 |
+| Élément                                       | Sources à modifier                                                                       |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Menus, infobulles et indicateurs de sélection | `public/controls.css` et `public/controls.js`. Le guide et la proposition les intègrent. |
+| Navigation, recherche et choix du dossier     | `docs/ui/site.js` et `docs/ui/site.css`                                                  |
+| Démonstration, remontées et illustrations     | `scripts/guide/story.mjs`, `film.mjs`, `questions.mjs` et `illustrations.mjs`            |
+| Animations et rythme des scènes               | `docs/ui/motion.css` et `docs/ui/motion.js`                                              |
 
 Utiliser `data-picker` autour d’un sélecteur nommé, `data-rail` sur un groupe de choix et `data-tip` pour les indications courtes. Émettre `relais:paint` après remplacement des contrôles. Un nom stable sur `data-rail` conserve la position de l’indicateur quand le tableau se redessine.
 

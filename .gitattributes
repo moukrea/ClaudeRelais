@@ -1,0 +1,6 @@
+# Review the guide sources and tests before the generated GitHub Pages files.
+docs/index.html linguist-generated=true
+docs/en/index.html linguist-generated=true
+docs/fr/index.html linguist-generated=true
+docs/proposal.html linguist-generated=true
+docs/proposal.fr.html linguist-generated=true

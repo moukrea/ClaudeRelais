@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { pick } from './pick.mjs';
 import { test, expect } from '@playwright/test';
 import { preview } from '../scripts/guide/preview.mjs';
@@ -224,6 +225,33 @@ for (const lang of ['en', 'fr']) {
     expect(errors).toEqual([]);
   });
 }
+test('A single HTML response can play, seek and switch films without any subresources', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference', colorScheme: 'dark' });
+  await page.route('**/*', (route) =>
+    route.request().resourceType() === 'document' ? route.continue() : route.abort(),
+  );
+  await page.goto(host.url + 'fr/#start');
+  const first = page.locator('.reel-overview');
+  await expect(first).toHaveClass(/playing/);
+  await first.locator('.step-next').click();
+  await expect(first).toHaveAttribute('data-phase', 'lead');
+  await expect(first).toBeInViewport({ ratio: 0.96 });
+  await expect(first).toHaveClass(/playing/);
+  await first.locator('.step-prev').click();
+  await expect(first).toHaveAttribute('data-phase', 'request');
+  await page.locator('#modes a[href="#demo"]').click();
+  const team = page.locator('.reel-team');
+  await expect(team).toHaveClass(/playing/);
+  await team.locator('.toggle').click();
+  await team.locator('[data-node="ask"]').click();
+  await expect(team).toHaveClass(/paused/);
+  await expect(team.locator('.shown .movie-answer.arrived')).toBeVisible();
+  await team.locator('.toggle').click();
+  await expect(team).toHaveClass(/playing/);
+});
+
 test('The full guide remains available with scripts disabled', async ({ browser }) => {
   const page = await browser.newPage({
     javaScriptEnabled: false,
@@ -320,7 +348,14 @@ test('All films run through reply, checks and approval without clicks and loop o
         ),
       );
     expect(Math.min(...held)).toBeGreaterThanOrEqual(11000);
-    await expect(reel.locator('.brandMark').first()).toHaveCSS('mask-image', /squircle\.svg/);
+    const masks = await reel
+      .locator('.brandMark')
+      .first()
+      .evaluate((el) => [null, '::before'].map((pseudo) => getComputedStyle(el, pseudo).maskImage));
+    for (const [layer, name] of ['squircle', 'logo'].entries()) {
+      const svg = readFileSync(new URL('../assets/' + name + '.svg', import.meta.url), 'utf8');
+      expect(masks[layer]).toContain('data:image/svg+xml,' + encodeURIComponent(svg));
+    }
     await expect(reel.locator('.shown .work-scene')).toBeVisible();
     await expect(reel.locator('.shown .plain')).toHaveCSS('clip-path', /inset/);
     const firstBox = await reel.boundingBox();

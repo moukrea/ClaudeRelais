@@ -5,7 +5,60 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
-<script src="../ui/preferences.js?v=38627baafe"></script>
+<script>/* Resolve the system language and theme before the first paint. Explicit
+   language links can be shared without changing a reader's saved preference. */
+(() => {
+  const root = document.documentElement;
+  const read = (key) => {
+    try {
+      return localStorage.getItem('claude-relais-guide-' + key);
+    } catch {
+      return null;
+    }
+  };
+  const stored = read('language');
+  const user = ['en', 'fr'].includes(stored) ? stored : 'system';
+  const automatic =
+    root.hasAttribute('data-auto') || new URLSearchParams(location.search).get('lang') === 'system';
+  const language = automatic ? user : root.lang;
+  const detect = () => (/^fr(?:[-_]|$)/i.test(navigator.language || '') ? 'fr' : 'en');
+  function resolve() {
+    const wanted = language === 'system' ? detect() : language;
+    if (wanted !== root.lang)
+      location.replace(
+        root.dataset.base + wanted + '/' + (language === 'system' ? '?lang=system' : '') + location.hash,
+      );
+  }
+  root.dataset.language = language;
+  resolve();
+  window.addEventListener('languagechange', resolve);
+  const raw = read('theme');
+  root.dataset.scheme = ['dark', 'light'].includes(raw) ? raw : 'system';
+  const light = window.matchMedia?.('(prefers-color-scheme: light)');
+  function theme() {
+    root.dataset.theme =
+      root.dataset.scheme === 'system' ? (light?.matches ? 'light' : 'dark') : root.dataset.scheme;
+  }
+  theme();
+  light?.addEventListener?.('change', theme);
+  document.addEventListener('change', (event) => {
+    const target = event.target;
+    if (target.id !== 'theme' && target.id !== 'language') return;
+    try {
+      localStorage.setItem('claude-relais-guide-' + target.id, target.value);
+    } catch {
+      /* A private browser can still switch themes and languages. */
+    }
+    if (target.id === 'theme') {
+      root.dataset.scheme = target.value;
+      theme();
+    } else {
+      const path = target.value === 'system' ? '' : target.value + '/';
+      location.assign(root.dataset.base + path + location.hash);
+    }
+  });
+})();
+</script>
 <meta name="referrer" content="no-referrer">
 <title>Guide de Claude Relais</title>
 <meta name="description" content="Installe Claude Relais, lance l’orchestrateur depuis un projet, suis tes tickets et collabore en local ou sur Cloudflare.">
@@ -16,13 +69,4305 @@
 <link rel="apple-touch-icon" href="../ui/icon-256.png">
 <link rel="preload" href="../ui/fonts/sans-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../ui/fonts/sans-600.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="../ui/theme.css?v=38627baafe">
-<link rel="stylesheet" href="../ui/site.css?v=38627baafe">
-<link rel="stylesheet" href="../ui/controls.css?v=38627baafe">
-<link rel="stylesheet" href="../ui/motion.css?v=38627baafe">
-<script src="../ui/controls.js?v=38627baafe" defer></script>
-<script src="../ui/site.js?v=38627baafe" defer></script>
-<script src="../ui/motion.js?v=38627baafe" defer></script>
+<style>@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('../ui/fonts/sans-400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('../ui/fonts/sans-500.woff2') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('../ui/fonts/sans-600.woff2') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('../ui/fonts/sans-700.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('../ui/fonts/mono-400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('../ui/fonts/mono-500.woff2') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+}
+
+/* Same palette and type as Bascule and Passerelle. In a browser the page
+   owns the scroll and controls, while the browser owns the window frame. */
+:root {
+  color-scheme: dark;
+  --bg: light-dark(#f1f1ef, #0f0f10);
+  --card: light-dark(#fff, #19191b);
+  --card-hi: light-dark(#fff, #1f1f22);
+  --soft: light-dark(#eeeeec, #232326);
+  --soft-2: light-dark(#e6e6e3, #2c2c30);
+  --hover: light-dark(#f7f7f6, #232326);
+  --ink: light-dark(#141414, #f2f2f0);
+  --ink-2: light-dark(#5d5d59, #a8a8a3);
+  --muted: light-dark(#696963, #a1a19b);
+  --quiet: light-dark(#94948e, #797973);
+  --on-ink: light-dark(#fff, #111112);
+  --track: light-dark(#ececea, #2a2a2e);
+  --go: light-dark(#2f9a5f, #59cc8b);
+  --go-ink: light-dark(#167342, #59cc8b);
+  --go-soft: light-dark(#e7f5ec, #18301f);
+  --warn: light-dark(#915802, #f0aa45);
+  --warn-soft: light-dark(#fbf1e1, #33281a);
+  --stop: light-dark(#ae382e, #ff8378);
+  --stop-soft: light-dark(#fceae8, #351d1b);
+  --accent: var(--coral);
+  --coral: light-dark(#e0532d, #ff8a65);
+  --amber: light-dark(#c27a0a, #f2b44f);
+  --rose: light-dark(#d83c79, #ff7fae);
+  --violet: light-dark(#7055f0, #a594ff);
+  --blue: light-dark(#3f63f0, #86a0ff);
+  --teal: light-dark(#0d8c9c, #43c8d6);
+  --emerald: light-dark(#11905e, #4fcf93);
+  --graphite: light-dark(#1d1d1f, #ededeb);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--card));
+  --accent-ink: color-mix(in srgb, var(--accent) 72%, var(--ink));
+  --action: color-mix(in srgb, var(--accent) 87%, var(--ink));
+  --shadow: 0 1px 3px #0001, 0 1px 5px #0001;
+  --lift: 0 1px 2px #1414140a, 0 6px 24px #1414140d;
+  --pop: 0 24px 60px #14141429, 0 4px 12px #1414140f;
+  --scrim: #14141447;
+  --sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --mono: 'IBM Plex Mono', monospace;
+  --pad: 28px;
+  --gap: 24px;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+  }
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='light'][data-accent='amber'] {
+  --action: color-mix(in srgb, var(--accent) 81%, var(--ink));
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --lift: none;
+  --pop: 0 30px 80px #0009;
+  --scrim: #0009;
+  --accent-soft: color-mix(in srgb, var(--accent) 17%, var(--card));
+  --accent-ink: var(--accent);
+  --action: var(--accent);
+}
+:root[data-accent='amber'],
+[value='amber'] + span {
+  --accent: var(--amber);
+}
+:root[data-accent='rose'],
+[value='rose'] + span {
+  --accent: var(--rose);
+}
+:root[data-accent='violet'],
+[value='violet'] + span {
+  --accent: var(--violet);
+}
+:root[data-accent='blue'],
+[value='blue'] + span {
+  --accent: var(--blue);
+}
+:root[data-accent='teal'],
+[value='teal'] + span {
+  --accent: var(--teal);
+}
+:root[data-accent='emerald'],
+[value='emerald'] + span {
+  --accent: var(--emerald);
+}
+:root[data-accent='graphite'],
+[value='graphite'] + span {
+  --accent: var(--graphite);
+}
+[value='coral'] + span {
+  --accent: var(--coral);
+}
+
+/* Type, colors and the application mark come from the dashboard build. */
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+:root {
+  --top: 69px;
+  --gutter: 28px;
+  --width: 1144px;
+  --edge: color-mix(in srgb, var(--ink) 9%, transparent);
+  --reading: light-dark(#343432, #d8d8d5);
+  --sub: light-dark(#63635e, #adada8);
+  background: var(--bg);
+  color: var(--ink);
+  scroll-padding-top: calc(var(--top) + 24px);
+  scrollbar-width: thin;
+}
+body,
+figure,
+h1,
+h2,
+h3,
+p,
+pre,
+dl,
+dd,
+ol {
+  margin: 0;
+}
+body {
+  font: 15px/1.58 var(--sans);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+button,
+input {
+  appearance: none;
+  min-width: 0;
+  color: inherit;
+  font: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+}
+button,
+summary {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+button,
+a,
+summary {
+  touch-action: manipulation;
+}
+button,
+a {
+  transition:
+    background 0.16s,
+    color 0.16s,
+    box-shadow 0.16s;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+main:focus,
+article:focus {
+  outline: none;
+}
+::selection {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+svg {
+  vertical-align: middle;
+  flex: none;
+}
+b,
+strong,
+h1,
+h2,
+h3 {
+  font-weight: 600;
+}
+code,
+kbd,
+pre {
+  font: 0.9em/1.55 var(--mono);
+}
+code {
+  overflow-wrap: anywhere;
+}
+pre code {
+  font: inherit;
+}
+p code,
+dt code,
+dd code {
+  border-radius: 5px;
+  padding: 1px 5px;
+  background: var(--soft);
+  color: var(--ink);
+}
+p {
+  color: var(--reading);
+  text-wrap: pretty;
+}
+p strong {
+  color: var(--ink);
+}
+h1,
+h2,
+h3 {
+  line-height: 1.2;
+  text-wrap: balance;
+}
+h1 {
+  font-size: clamp(29px, 3vw, 39px);
+  letter-spacing: -0.043em;
+}
+h2 {
+  font-size: 21px;
+  letter-spacing: -0.028em;
+}
+h3 {
+  font-size: 17px;
+}
+small,
+.cap,
+figcaption {
+  font-size: 13px;
+  color: var(--sub);
+}
+.grow {
+  flex: 1;
+}
+.skip,
+.srOnly {
+  position: absolute;
+  height: 1px;
+  width: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.skip:focus {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  width: auto;
+  height: auto;
+  clip-path: none;
+  z-index: 10;
+  padding: 10px 20px;
+  border-radius: 12px;
+  background: var(--card);
+}
+header {
+  position: sticky;
+  z-index: 4;
+  top: 0;
+  background: var(--card);
+  border-bottom: 1px solid var(--edge);
+}
+.bar,
+.layout {
+  max-width: var(--width);
+  margin: auto;
+  padding-inline: var(--gutter);
+}
+.bar {
+  min-height: calc(var(--top) - 1px);
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+}
+.identity,
+.brand,
+.actions,
+.source,
+.next,
+.bar a,
+.iconBtn,
+.tabs,
+.tabs button,
+#modes,
+.cap,
+.find,
+.navGroup a,
+.crumb,
+.after,
+.pagination,
+.pagination a,
+footer,
+footer a,
+.inputBar,
+.filterInput,
+.commandRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.brand {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  white-space: nowrap;
+}
+.bar .brand {
+  gap: 11px;
+}
+.brandMark,
+.brandMark::before {
+  display: block;
+  mask: center / 100% 100% no-repeat;
+  -webkit-mask: center / 100% 100% no-repeat;
+}
+.brandMark {
+  width: 35px;
+  height: 35px;
+  background: var(--accent);
+  mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20100%20100%22%3E%0A%20%20%3Cpath%20fill%3D%22currentColor%22%20d%3D%22M50%200C29.7%200%2018.6%202%2010.315%2010.315S0%2029.7%200%2050s2%2031.4%2010.315%2039.685S29.7%20100%2050%20100s31.4-2%2039.685-10.315S100%2070.3%20100%2050s-2-31.4-10.315-39.685S70.3%200%2050%200Z%22%2F%3E%0A%3C%2Fsvg%3E%0A");
+  flex: none;
+}
+.brandMark::before {
+  content: '';
+  background: var(--on-ink);
+  width: 100%;
+  height: 100%;
+  mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20100%20100%22%3E%0A%20%20%3Cg%20transform%3D%22translate(.7%202.6)%20scale(.96)%20rotate(-14%2050%2050)%22%3E%0A%20%20%20%20%3Cpath%20stroke%3D%22currentColor%22%20stroke-width%3D%226.3%22%20stroke-linecap%3D%22round%22%20d%3D%22M16%2037H20%20M10%2050H22%20M16%2063H20%22%2F%3E%0A%20%20%20%20%3Cpath%20fill%3D%22currentColor%22%20fill-rule%3D%22evenodd%22%20d%3D%22M37%2024H78Q87%2024%2087%2033V42C77%2042%2077%2058%2087%2058V67Q87%2076%2078%2076H37Q28%2076%2028%2067V58C38%2058%2038%2042%2028%2042V33Q28%2024%2037%2024Z%0A%20%20%20%20%20%20M73.95%2047.86%20A2.30%202.14%200%200%201%2073.95%2052.14%20L65.33%2052.14%0A%20%20%20%20%20%20L72.58%2056.47%20A2.30%202.14%200%200%201%2070.10%2060.07%20L62.85%2055.74%0A%20%20%20%20%20%20L66.43%2063.03%20A2.30%202.14%200%200%201%2062.24%2064.80%20L58.66%2057.52%0A%20%20%20%20%20%20L57.44%2065.45%20A2.30%202.14%200%200%201%2052.88%2064.84%20L54.11%2056.91%0A%20%20%20%20%20%20L48.47%2062.96%20A2.30%202.14%200%200%201%2044.99%2060.16%20L50.63%2054.10%0A%20%20%20%20%20%20L42.36%2056.36%20A2.30%202.14%200%200%201%2041.07%2052.26%20L49.34%2050.00%0A%20%20%20%20%20%20L41.07%2047.74%20A2.30%202.14%200%200%201%2042.36%2043.64%20L50.63%2045.90%0A%20%20%20%20%20%20L44.99%2039.84%20A2.30%202.14%200%200%201%2048.47%2037.04%20L54.11%2043.09%0A%20%20%20%20%20%20L52.88%2035.16%20A2.30%202.14%200%200%201%2057.44%2034.55%20L58.66%2042.48%0A%20%20%20%20%20%20L62.24%2035.20%20A2.30%202.14%200%200%201%2066.43%2036.97%20L62.85%2044.26%0A%20%20%20%20%20%20L70.10%2039.93%20A2.30%202.14%200%200%201%2072.58%2043.53%20L65.33%2047.86Z%22%2F%3E%0A%20%20%3C%2Fg%3E%0A%3C%2Fsvg%3E%0A");
+}
+.actions {
+  justify-content: flex-end;
+  gap: 4px;
+  color: var(--ink-2);
+}
+.iconBtn,
+#switchLanguage,
+.source {
+  justify-content: center;
+  min-height: 34px;
+  min-width: 34px;
+  border-radius: 999px;
+}
+.picker {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  font: 500 13px var(--mono);
+}
+.picker select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.picker:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+.picker:has(select:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.source {
+  font-size: 14px;
+  font-weight: 500;
+  gap: 3px !important;
+  padding: 0 10px;
+  margin-right: -10px;
+}
+#switchLanguage {
+  font: 500 13px var(--mono);
+}
+.iconBtn:hover:enabled,
+#switchLanguage:hover,
+.source:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+.picker svg,
+[data-enhanced] #switchLanguage,
+:root:not([data-enhanced]) .picker,
+#menu,
+#mobileSearch,
+#menu svg + svg,
+.expanded #menu svg:first-child,
+.copy svg + svg,
+.copied svg:first-child {
+  display: none;
+}
+[data-scheme='system'] .picker svg:first-child,
+[data-scheme='light'] .picker svg:nth-child(2),
+[data-scheme='dark'] .picker svg:nth-child(3),
+.expanded #menu svg + svg,
+.copied svg + svg {
+  display: block;
+}
+#menu {
+  margin-left: -7px;
+}
+.tabs,
+#modes {
+  background: var(--soft);
+  padding: 4px;
+  gap: 2px;
+  border-radius: 24px;
+  width: fit-content;
+}
+.tabs button,
+#modes a {
+  justify-content: center;
+  min-height: 32px;
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 1.25;
+  color: var(--ink-2);
+}
+.tabs button:hover,
+#modes a:hover {
+  color: var(--ink);
+}
+.tabs [aria-pressed='true'],
+#modes [aria-current] {
+  color: var(--ink);
+}
+.tabs:not(.has-rail) [aria-pressed='true'],
+#modes:not(.has-rail) [aria-current] {
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+#modes [aria-current] svg {
+  color: var(--accent);
+}
+.layout {
+  display: grid;
+  grid-template-columns: 222px minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(36px, 5vw, 76px);
+}
+#chapters {
+  position: sticky;
+  top: var(--top);
+  max-height: calc(100dvh - var(--top));
+  padding: 32px 5px 28px;
+  margin-left: -5px;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--soft-2) transparent;
+}
+.find {
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 1px 2px #1111;
+  font-size: 14px;
+  gap: 10px;
+  height: 40px;
+  width: 100%;
+  padding: 0 11px 0 13px;
+  color: var(--sub);
+}
+.find:hover {
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+.find kbd {
+  margin-left: auto;
+  background: var(--soft);
+  border-radius: 5px;
+  font-size: 12px;
+  padding: 0 7px;
+}
+.navGroup {
+  margin-top: 22px;
+}
+.navGroup > strong {
+  display: block;
+  color: var(--sub);
+  font-size: 12px;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+  padding: 0 13px 6px;
+}
+.navGroup a {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.25;
+  padding: 7px 12px;
+  min-height: 36px;
+  gap: 11px;
+  color: var(--reading);
+  border-radius: 11px;
+}
+.navGroup svg {
+  color: var(--muted);
+}
+.navGroup a:not([aria-current]):hover {
+  background: var(--hover);
+}
+.navGroup a[aria-current] {
+  color: var(--ink);
+}
+#chapters:not(.has-rail) a[aria-current],
+#chapters .rail-indicator {
+  background: var(--card);
+  border-radius: 11px;
+  box-shadow: var(--lift);
+}
+.navGroup a[aria-current] svg {
+  color: var(--accent);
+}
+main {
+  min-width: 0;
+  max-width: 800px;
+}
+article {
+  padding: 36px 0 0;
+  overflow-wrap: anywhere;
+}
+article + article {
+  margin-top: 40px;
+}
+[data-enhanced] article {
+  margin-top: 0;
+  animation: page-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.crumb {
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 500;
+  gap: 9px;
+  margin-bottom: 12px;
+}
+.crumb svg {
+  color: var(--accent-ink);
+}
+.crumb span {
+  color: var(--quiet);
+}
+.intro {
+  margin: 12px 0 26px;
+  max-width: 70ch;
+}
+.intro p {
+  font-size: 17px;
+  color: var(--ink-2);
+  line-height: 1.55;
+}
+.intro code {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--edge);
+  font-size: 0.9em;
+}
+.block,
+.choices,
+.steps,
+.facts,
+.notice,
+details,
+.snippet,
+.say,
+figure,
+.filterInput {
+  background: var(--card);
+  border-radius: 20px;
+  box-shadow: var(--lift);
+  min-width: 0;
+}
+article
+  > :is(
+    .block,
+    .choices,
+    .steps,
+    .facts,
+    .notice,
+    details,
+    .snippet,
+    .say,
+    figure,
+    .filterInput,
+    .next,
+    p,
+    .after
+  ),
+#catalog > .block {
+  margin-top: 18px;
+}
+article > details + details {
+  margin-top: 10px;
+}
+.block,
+.choices,
+.steps,
+.facts {
+  padding: 24px 26px;
+}
+.block > :not(:first-child),
+.steps li > div > :not(:first-child),
+details > div > :not(:first-child),
+[data-view] > :not(:first-child):not(.fallback + *) {
+  margin-top: 15px;
+}
+.block .choices,
+.block .facts,
+.steps .facts,
+details .facts,
+.choices .facts {
+  box-shadow: none;
+  padding: 0;
+}
+.block h2,
+.steps h2 {
+  font-size: 19px;
+}
+.block:has(.cards) {
+  box-shadow: none;
+  background: none;
+  padding: 9px 0 0;
+}
+.next:has(+ .next) {
+  margin-inline-end: 20px;
+}
+.after .next {
+  margin-inline-end: 0;
+}
+.after {
+  flex-wrap: wrap;
+  gap: 8px 26px;
+}
+.next {
+  display: inline-flex;
+  color: var(--accent-ink);
+  font-weight: 600;
+  font-size: 14px;
+  min-height: 30px;
+}
+.next:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.next svg {
+  transition: transform 0.18s;
+}
+.next:hover svg {
+  transform: translateX(2px);
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.route {
+  background: var(--card);
+  box-shadow: var(--lift);
+  border-radius: 17px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 19px;
+}
+.route:hover {
+  box-shadow: var(--shadow);
+}
+.route > svg {
+  grid-column: 2;
+  grid-row: 1;
+  color: var(--muted);
+}
+.route > span + span {
+  grid-column: 1/-1;
+}
+.route b,
+.route small {
+  display: block;
+}
+.glyph {
+  display: grid;
+  place-items: center;
+  width: 37px;
+  height: 37px;
+  border-radius: 12px;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.glyph.c1 {
+  --accent: var(--blue);
+}
+.glyph.c2 {
+  --accent: var(--teal);
+}
+:root[data-theme='dark'] .glyph.c1 {
+  color: var(--blue);
+}
+:root[data-theme='dark'] .glyph.c2 {
+  color: var(--teal);
+}
+.glyph.c1,
+.glyph.c2 {
+  background: color-mix(in srgb, var(--accent) 12%, var(--card));
+  color: color-mix(in srgb, var(--accent) 78%, var(--ink));
+}
+.pagination,
+footer {
+  border-top: 1px solid var(--edge);
+  margin-top: 32px;
+  padding: 18px 0 0;
+}
+.pagination a {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  gap: 12px;
+  min-height: 42px;
+}
+.pagination a:last-child {
+  text-align: right;
+  flex-direction: row-reverse;
+}
+.pagination a:hover,
+footer a:hover {
+  color: var(--accent-ink);
+}
+.pagination small {
+  display: block;
+  font-weight: 400;
+}
+footer {
+  font-size: 13px;
+  gap: 20px;
+  padding: 14px 0 32px;
+  flex-wrap: wrap;
+  color: var(--sub);
+}
+footer a {
+  gap: 4px;
+  min-height: 32px;
+}
+footer a:last-child {
+  margin-left: auto;
+}
+
+.cap {
+  font-family: var(--mono);
+}
+.snippet .cap {
+  padding: 4px 10px 4px 17px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  border-bottom: 1px solid var(--edge);
+}
+.copy {
+  margin-left: auto;
+  position: relative;
+  flex: none;
+}
+.copied {
+  color: var(--go-ink);
+}
+/* Short procedures, examples and the command reference. */
+.steps {
+  list-style: none;
+  counter-reset: step;
+}
+.steps li {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 13px;
+  counter-increment: step;
+}
+.steps li + li {
+  margin-top: 24px;
+  padding-top: 24px;
+  border-top: 1px solid var(--edge);
+}
+.steps li::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 600;
+  border-radius: 50%;
+}
+.steps h2 {
+  padding-top: 2px;
+}
+.snippet {
+  overflow: hidden;
+  border-radius: 15px;
+}
+:is(.steps, .choices, .block, details) :is(.snippet, .say) {
+  box-shadow: none;
+  background: var(--hover);
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+}
+.snippet .cap {
+  font: 500 13px var(--sans);
+}
+pre {
+  padding: 14px 18px;
+  font-size: 13.5px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+}
+.say,
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 17px 18px;
+  border-radius: 14px;
+}
+.say {
+  padding: 12px 12px 12px 18px;
+  align-items: center;
+}
+.say > svg,
+.notice > svg {
+  color: var(--accent-ink);
+}
+.say p {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.55;
+  padding-block: 4px;
+}
+.notice > svg {
+  color: var(--go-ink);
+  margin-top: 2px;
+}
+.notice p {
+  font-size: 14px;
+  line-height: 1.55;
+}
+.notice.warn {
+  background: var(--warn-soft);
+  box-shadow: none;
+}
+.notice.warn > svg {
+  color: var(--warn);
+}
+.notice.warn p,
+.notice.warn strong {
+  color: var(--warn);
+}
+.notice.warn code {
+  background: var(--card);
+}
+.steps .notice:not(.warn) {
+  background: var(--hover);
+  box-shadow: none;
+}
+details {
+  border-radius: 15px;
+}
+summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 500;
+  gap: 12px;
+  padding: 15px 20px;
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary svg {
+  color: var(--ink-2);
+  transition: transform 0.18s;
+}
+details[open] summary svg {
+  transform: rotate(180deg);
+}
+details > div {
+  padding: 2px 20px 20px;
+}
+summary:hover {
+  color: var(--accent-ink);
+}
+.tabs {
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.tabs button {
+  min-height: 32px;
+}
+[data-enhanced] [data-view]:not([hidden]) {
+  animation: page-in 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+[data-enhanced] .fallback {
+  display: none;
+}
+.facts > div {
+  display: grid;
+  grid-template-columns: minmax(118px, 29%) minmax(0, 1fr);
+  gap: 16px;
+}
+.facts > div + div {
+  margin-top: 12px;
+  border-top: 1px solid var(--edge);
+  padding-top: 12px;
+}
+.facts dt {
+  font-weight: 600;
+}
+.facts dd {
+  color: var(--reading);
+}
+figure {
+  padding: 10px;
+}
+figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+figcaption {
+  padding: 10px 6px 2px;
+}
+.filterInput,
+.inputBar {
+  padding: 9px 16px;
+  gap: 12px;
+}
+.filterInput svg,
+.inputBar svg {
+  color: var(--muted);
+}
+input[type='search'] {
+  flex: 1;
+  min-height: 34px;
+}
+input[type='search']::placeholder {
+  color: var(--sub);
+}
+input[type='search']:focus {
+  outline: none;
+}
+.filterInput:focus-within,
+.inputBar:focus-within {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.commandRow {
+  padding: 12px 0;
+}
+.commandRow + .commandRow {
+  border-top: 1px solid var(--edge);
+}
+.commandRow:first-child {
+  padding-top: 0;
+}
+.commandRow:last-child {
+  padding-bottom: 0;
+}
+.commandRow strong,
+.commandRow code {
+  display: block;
+}
+.commandRow strong {
+  font-weight: 500;
+  font-size: 14px;
+}
+.commandRow code {
+  color: var(--ink-2);
+  margin-top: 3px;
+}
+.commandRow .copy {
+  color: var(--ink-2);
+}
+.toast {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: 14px;
+  padding: 9px 18px;
+  border-radius: 20px;
+  box-shadow: var(--pop);
+  z-index: 5;
+}
+.toast:empty {
+  display: none;
+}
+dialog {
+  background: var(--card);
+  color: var(--ink);
+  border: 0;
+  box-shadow: var(--pop);
+  border-radius: 22px;
+  padding: 0;
+  width: min(92vw, 570px);
+  margin: 12dvh auto auto;
+  overflow: hidden;
+}
+dialog::backdrop {
+  background: var(--scrim);
+  backdrop-filter: blur(4px);
+}
+.inputBar {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--edge);
+}
+.inputBar:focus-within {
+  box-shadow: inset 0 -2px var(--accent);
+}
+#results {
+  max-height: 60dvh;
+  overflow-y: auto;
+  padding: 12px;
+  color: var(--sub);
+}
+#results a {
+  display: block;
+  padding: 10px 14px;
+  border-radius: 12px;
+}
+#results strong {
+  color: var(--ink);
+  font-size: 15px;
+}
+#results a:hover,
+#results a:focus-visible,
+#results a:first-child:where(:not(:has(~ a:focus-visible))) {
+  background: var(--hover);
+}
+#results span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 14px;
+}
+
+/* Storage diagram and measured savings */
+.network {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 14px;
+  background: var(--hover);
+  padding: 24px 16px;
+}
+.chart strong {
+  font-size: 34px;
+  letter-spacing: -0.04em;
+  line-height: 1.2;
+  color: var(--go-ink);
+}
+.chart p {
+  color: var(--sub);
+  font-size: 14px;
+}
+.barLabel {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  font-size: 14px;
+  margin: 17px 0 5px;
+}
+.barLabel b {
+  font: 500 14px var(--mono);
+}
+.chart .bar {
+  display: block;
+  background: var(--track);
+  height: 13px;
+  padding: 0;
+  min-height: 0;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.chart .bar span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  background: var(--ink-2);
+  transform-origin: left;
+  animation: fill 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.chart .express span {
+  background: var(--go);
+  animation: shorten 0.92s cubic-bezier(0.35, 0.8, 0.2, 1) 0.25s backwards;
+}
+.chat-tokens .express span {
+  width: 64.5%;
+}
+.chat-cost .express span {
+  width: 84.86%;
+}
+.tokens .express span {
+  width: 15.24%;
+}
+.cost .express span {
+  width: 35.93%;
+}
+.time .express span {
+  width: 55.48%;
+}
+@keyframes shorten {
+  from {
+    width: 100%;
+  }
+}
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* Without scripting, links still point into a complete, scrollable manual. */
+:root:not([data-enhanced]) :is(.copy, [data-search], #theme, .tabs, .filterInput, #menu) {
+  display: none;
+}
+:root:not([data-enhanced]) .layout {
+  display: block;
+  max-width: 846px;
+}
+:root:not([data-enhanced]) #chapters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  position: static;
+  max-height: none;
+  padding: 0;
+}
+:root:not([data-enhanced]) [data-view] + [data-view] {
+  padding-top: 18px;
+  border-top: 1px solid var(--edge);
+  margin-top: 18px;
+}
+:root:not([data-enhanced]) .fallback {
+  margin-bottom: 10px;
+}
+:root:not([data-enhanced]) [data-index] {
+  pointer-events: none;
+}
+
+@media (max-width: 1020px) {
+  :root {
+    --gutter: 22px;
+  }
+  .layout {
+    gap: 32px;
+  }
+  .route {
+    padding: 15px;
+  }
+  .cards {
+    gap: 9px;
+  }
+}
+@media (max-width: 880px) {
+  :root {
+    --gutter: 24px;
+    --top: 65px;
+  }
+  .bar {
+    grid-template-columns: auto 1fr auto;
+  }
+  #modes {
+    justify-self: center;
+  }
+  #modes a {
+    padding: 6px 11px;
+  }
+  [data-enhanced] #chapters,
+  .bar .source,
+  .find {
+    display: none;
+  }
+  #menu,
+  #mobileSearch {
+    display: flex;
+  }
+  .layout {
+    display: block;
+    max-width: 810px;
+  }
+  [data-enhanced].expanded #chapters {
+    display: block;
+    position: fixed;
+    left: 0;
+    top: var(--top);
+    z-index: 3;
+    max-height: calc(100dvh - var(--top));
+    margin: 0;
+    width: min(100%, 360px);
+    padding: 16px var(--gutter) 24px;
+    background: var(--bg);
+    border-bottom-right-radius: 18px;
+    box-shadow:
+      0 12px 26px #0002,
+      0 0 0 150vmax var(--scrim);
+  }
+  #chapters .navGroup:first-of-type {
+    margin-top: 0;
+  }
+  #chapters .navGroup a {
+    min-height: 40px;
+  }
+  article {
+    padding-top: 25px;
+  }
+}
+@media (max-width: 755px) {
+  :root {
+    --top: 108px;
+    --gutter: 18px;
+  }
+  .bar {
+    grid-template-columns: 1fr auto;
+    gap: 8px 0;
+    padding-block: 10px;
+  }
+  .bar #modes {
+    grid-column: 1/-1;
+    grid-row: 2;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+  }
+  .brand {
+    font-size: 16px;
+  }
+  .bar .brand {
+    gap: 8px;
+  }
+  .brandMark {
+    width: 31px;
+    height: 31px;
+  }
+  .actions {
+    gap: 1px;
+  }
+  .bar #modes a {
+    padding: 5px 8px;
+    font-size: 13px;
+  }
+  .block,
+  .steps,
+  .choices,
+  .facts {
+    padding: 19px;
+  }
+  .steps li {
+    gap: 8px;
+  }
+}
+@media (max-width: 610px) {
+  :root {
+    --gutter: 16px;
+  }
+  body {
+    font-size: 14.5px;
+  }
+  .intro {
+    margin: 10px 0 20px;
+  }
+  .intro p {
+    font-size: 16px;
+  }
+  .crumb {
+    margin-bottom: 9px;
+  }
+  .after {
+    gap: 3px 14px;
+  }
+  .cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .route {
+    grid-template-columns: auto 1fr auto;
+    align-content: center;
+    gap: 13px;
+  }
+  .route > span + span {
+    grid-column: 2;
+  }
+  .route > svg {
+    grid-column: 3;
+  }
+  .steps li {
+    display: block;
+    position: relative;
+  }
+  .steps li::before {
+    position: absolute;
+    height: 25px;
+    width: 25px;
+  }
+  .steps h2 {
+    padding: 2px 0 3px 34px;
+  }
+  .block h2,
+  .steps h2 {
+    font-size: 18px;
+  }
+  .facts > div {
+    display: block;
+  }
+  .facts dt {
+    margin-bottom: 4px;
+  }
+  .tabs {
+    border-radius: 16px;
+    margin-bottom: 16px;
+  }
+  .tabs button {
+    border-radius: 13px;
+    font-size: 13px;
+    flex: 1 auto;
+    padding: 6px 9px;
+    min-height: 35px;
+  }
+  .tabs button:only-of-type {
+    width: 100%;
+  }
+  .metrics .tabs button {
+    flex-basis: auto;
+    white-space: nowrap;
+  }
+  .tabs:has(button:nth-child(4)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .tabs button:nth-child(4) {
+    min-width: 0;
+  }
+  .notice,
+  .say {
+    padding: 13px;
+    gap: 8px;
+  }
+  .say {
+    align-items: flex-start;
+    padding-right: 6px;
+  }
+  .say p {
+    font-size: 14px;
+    padding-block: 2px;
+  }
+  .say > svg {
+    margin-top: 4px;
+  }
+  .notice p {
+    font-size: 13.5px;
+  }
+  details > div {
+    padding: 2px 16px 16px;
+  }
+  summary {
+    padding: 14px 16px;
+  }
+  .snippet .cap {
+    padding-inline: 13px 6px;
+  }
+  pre {
+    padding: 12px 14px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 460px) {
+  #modes a svg {
+    display: none;
+  }
+  .steps,
+  .block,
+  .choices,
+  .facts {
+    padding: 16px;
+  }
+  .tabs button {
+    line-height: 1.3;
+  }
+  .pagination a {
+    gap: 5px;
+  }
+  .pagination small {
+    font-size: 12px;
+  }
+}
+@media (max-width: 380px) {
+  :root {
+    --gutter: 11px;
+  }
+  .bar .brand {
+    font-size: 15px;
+    gap: 6px;
+  }
+  .identity {
+    gap: 5px;
+  }
+  .bar #modes a {
+    padding: 5px 4px;
+    font-size: 12.5px;
+  }
+  .dir svg {
+    width: 15px;
+  }
+  .dir {
+    padding-inline: 4px !important;
+  }
+  .tabs button {
+    font-size: 12px;
+    padding: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+@media print {
+  :root {
+    background: white;
+    color-scheme: light;
+  }
+  header,
+  #chapters,
+  footer,
+  .pagination,
+  .copy,
+  .tabs,
+  .filterInput {
+    display: none !important;
+  }
+  .layout {
+    display: block;
+  }
+  .block,
+  .steps,
+  .choices,
+  .snippet,
+  details,
+  figure {
+    box-shadow: none;
+    padding: 10px 0;
+  }
+  article {
+    padding-top: 0;
+  }
+  .choices [data-view],
+  .fallback {
+    display: block !important;
+    margin-top: 12px;
+  }
+  .say,
+  .snippet,
+  figure,
+  details,
+  li {
+    break-inside: avoid;
+  }
+}
+
+/* Shared by the dashboard, the guide and the standalone design note. */
+[data-rail] {
+  position: relative;
+  isolation: isolate;
+}
+[data-rail] :is(button, a, label span) {
+  transition: color 0.25s;
+}
+.rail-indicator {
+  display: block;
+  position: absolute;
+  pointer-events: none;
+  left: 0;
+  top: 0;
+  z-index: -1;
+  background: var(--card);
+  border-radius: 999px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+[data-picker] {
+  position: relative;
+}
+[data-picker] .picker-trigger {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  padding: 0;
+  border-radius: inherit;
+  cursor: pointer;
+}
+[data-picker] select[aria-hidden='true'] {
+  pointer-events: none;
+}
+.picker-trigger span {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.control-menu,
+.control-tip {
+  box-sizing: border-box;
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  top: 0;
+  left: 0;
+  border: 0;
+  width: max-content;
+  max-width: min(380px, calc(100vw - 16px));
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  text-align: left;
+  font-family: inherit;
+  color: var(--ink);
+  z-index: 50;
+  animation: control-pop 0.14s ease-out;
+}
+.control-menu {
+  background: var(--card);
+  padding: 6px;
+  box-shadow: var(--pop, 0 24px 60px #14141429, 0 4px 12px #1414140f);
+  border-radius: 16px;
+  font-size: 14px;
+  line-height: 1.55;
+  font-weight: 400;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.control-menu [role='option'] {
+  box-sizing: border-box;
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.control-menu b {
+  font-weight: 600;
+}
+.control-menu [aria-selected='true'],
+.control-menu [role='option']:hover,
+.control-menu .highlight {
+  background: var(--soft);
+}
+.control-menu .highlight {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.control-menu [aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+.control-tip {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--on-ink, var(--paper));
+  font-size: 12.5px;
+  font-weight: 500;
+  pointer-events: none;
+  z-index: 70;
+  animation-duration: 0.12s;
+}
+.control-tip small {
+  display: block;
+  opacity: 0.62;
+  font-weight: 400;
+  font-size: 12px;
+  color: inherit;
+}
+@keyframes control-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+}
+@keyframes veil-in {
+  from {
+    opacity: 0;
+  }
+}
+.enter-page {
+  animation: page-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.enter-part {
+  animation: page-in 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+dialog[open] {
+  animation: dialog-in 0.25s cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+dialog::backdrop {
+  animation: veil-in 0.2s;
+  backdrop-filter: blur(6px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .control-menu,
+  .control-tip,
+  .enter-page,
+  .enter-part,
+  dialog[open],
+  dialog::backdrop {
+    animation: none;
+  }
+  [data-rail] :is(button, a, label span) {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .rail-indicator,
+  .control-menu,
+  .control-tip {
+    outline: 1px solid CanvasText;
+  }
+  .control-menu [aria-selected='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
+}
+
+/* One request anchors the entire sequence. Each step has two simultaneous
+   views, and an equivalent ordered transcript when motion is unavailable. */
+.reel {
+  --stage: light-dark(#f8f8f7, #131315);
+  --paper: light-dark(#fff, #212124);
+  --lavender: light-dark(#6146b4, #c0aeff);
+  --violet-wash: color-mix(in srgb, var(--lavender) 11%, var(--paper));
+  --ease: cubic-bezier(0.22, 0.84, 0.24, 1);
+  margin: 20px 0;
+  isolation: isolate;
+  overflow: hidden;
+  container-type: inline-size;
+  background: var(--card);
+  border-radius: 22px;
+  box-shadow:
+    var(--lift),
+    inset 0 0 0 1px var(--edge);
+}
+.reel
+  :is(
+    .beat-head,
+    .speaker,
+    .speaker span,
+    .window-head,
+    .result-row,
+    .test-line,
+    .bill-row,
+    .changed-price,
+    .run,
+    .coupon-math
+  ),
+.channel-row > span {
+  display: flex;
+  align-items: center;
+}
+.assignment {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 16px;
+  padding: 20px 24px;
+}
+.lea {
+  width: 58px;
+  grid-row: 1/3;
+}
+.speaker {
+  gap: 12px;
+  font-size: 14px;
+  color: var(--sub);
+  line-height: 1.35;
+}
+.speaker b {
+  color: var(--action);
+}
+.speaker span {
+  gap: 7px;
+  font: 500 13px/1.4 var(--mono);
+  color: var(--sub);
+  white-space: nowrap;
+  margin-left: auto;
+}
+
+.prompt {
+  font-size: clamp(17px, 2.52cqw, 20px);
+  font-weight: 500;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.prompt q:lang(fr) {
+  quotes: '« ' ' »';
+}
+.prompt q:lang(en) {
+  quotes: '“' '”';
+}
+.handoff,
+.takeaway,
+.transport,
+.work-scene {
+  display: none;
+}
+.beats {
+  padding: 0;
+  list-style: none;
+}
+.beats li {
+  padding: 17px 24px;
+  border-top: 1px solid var(--edge);
+}
+.beat-head {
+  justify-content: space-between;
+  line-height: 1.24;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.beat-head small {
+  color: var(--sub);
+  font: 500 13px/1.32 var(--mono);
+  white-space: nowrap;
+}
+.plain {
+  margin-top: 5px;
+  color: var(--reading);
+}
+@media screen {
+  /* The comparison diagram can stand alone above the written transcript. */
+  .reel-overview:not(.animating) [data-beat='request'] .work-scene {
+    display: grid;
+    margin-top: 12px;
+  }
+  .animating .plain,
+  .announce,
+  .reel-overview [data-beat='request'] .plain {
+    position: absolute;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+  }
+  .animating .beats {
+    border-top: 1px solid var(--edge);
+    display: grid;
+    background:
+      radial-gradient(color-mix(in srgb, var(--ink) 8%, transparent) 0.8px, transparent 1px) center/16px
+        16px,
+      var(--stage);
+  }
+  .animating .beats li {
+    grid-area: 1/1;
+    border: none;
+    display: grid;
+    grid-template-rows: auto 1fr;
+    row-gap: 17px;
+    padding: 20px 22px 23px;
+    min-width: 0;
+  }
+  /* Keep every beat in the size calculation. Navigation cues and the
+     original message never shift when the reply or the next pair arrives. */
+  .animating .beats li:not(.shown) :is(.beat-head, .work-scene) {
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .animating .beat-head {
+    font-size: clamp(19px, 2.9cqw, 23px);
+    letter-spacing: -0.032em;
+  }
+  .animating .work-scene {
+    display: grid;
+    min-width: 0;
+  }
+}
+/* Direct and delegated sessions are independent. Only related windows
+   exchange a message across the gutter. */
+.duet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 16px;
+  min-width: 0;
+  --pad: 16px;
+  --g: 10px;
+  --body: 16px;
+  --fs: 14px;
+}
+.duet.linked {
+  grid-template-columns: minmax(0, 1fr) 46px minmax(0, 1fr);
+  column-gap: 0;
+}
+.film-pane {
+  --tint: var(--action);
+  --wash: var(--accent-soft);
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  border: 1px solid color-mix(in srgb, var(--tint) 24%, var(--edge));
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: 0 12px 30px -20px light-dark(#29211c44, #000c);
+  font-size: var(--body);
+  line-height: 1.38;
+}
+.film-pane:is(.direct, .backstage) {
+  --tint: var(--lavender);
+  --wash: var(--violet-wash);
+}
+.window-head {
+  gap: 8px;
+  border-radius: 15px 15px 0 0;
+  background: var(--wash);
+  padding: 11px var(--pad);
+  font-size: 16px;
+  line-height: 1.35;
+  min-height: 45px;
+  color: var(--tint);
+}
+.window-head .brandMark {
+  width: 22px;
+  height: 22px;
+}
+.stage-command .window-head b,
+.conversation:not(.alert-pane) .window-head small {
+  font: 500 15px/1.3 var(--mono);
+}
+.window-head small {
+  margin-left: auto;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.conversation:not(.alert-pane) .window-head small {
+  font-size: 12px;
+}
+.window-body,
+.docket,
+.plan-card,
+.receipt-paper {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--g);
+  min-width: 0;
+}
+.window-body {
+  padding: var(--pad);
+}
+.statement {
+  text-wrap: pretty;
+}
+.window-body:has(.mini-flow) {
+  row-gap: 16px;
+  justify-content: center;
+}
+.mini-flow {
+  display: flex;
+  align-items: start;
+  justify-content: center;
+  padding: 0 4px;
+  margin: 0 auto;
+  width: 100%;
+  max-width: 295px;
+}
+.waypoint {
+  display: grid;
+  justify-items: center;
+  font-size: var(--fs);
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.waypoint span {
+  display: grid;
+  width: 64px;
+  height: 64px;
+  align-items: center;
+  justify-items: center;
+}
+.waypoint > span > svg {
+  width: 100%;
+}
+.waypoint .brandMark {
+  width: 49px;
+  height: 49px;
+}
+.pathway,
+.courier {
+  position: relative;
+  color: var(--tint);
+  background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 9px) center/100% 1.5px
+    no-repeat;
+}
+.pathway {
+  flex: 1;
+  max-width: 90px;
+  margin: 0 5px;
+  height: 64px;
+}
+.pathway svg {
+  position: absolute;
+  top: calc(50% - 7.5px);
+  right: -5px;
+}
+.pathway em {
+  position: absolute;
+  top: calc(50% - 4px);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+  opacity: 0;
+}
+.courier {
+  align-self: center;
+  display: grid;
+  place-items: center;
+  color: var(--action);
+  height: 44px;
+}
+.courier > svg {
+  border-radius: 50%;
+  background: var(--stage);
+  padding: 3px;
+  width: 25px;
+  height: 25px;
+}
+.courier i {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  color: var(--on-ink);
+  background: var(--accent);
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+}
+.courier.inbound,
+.courier.exchange {
+  transform: rotate(180deg);
+  color: var(--lavender);
+}
+.courier:is(.inbound, .exchange) i {
+  background: var(--lavender);
+  rotate: 180deg;
+}
+
+/* The contents of the terminals stay selectable. No actions in the demo
+   resemble controls, including the agent's question and Léa's answer. */
+.result-row,
+.test-line,
+.run {
+  gap: 8px;
+  font-size: var(--body);
+}
+.result-row > svg {
+  color: var(--tint);
+}
+.result-row b,
+.test-line b {
+  margin-left: auto;
+  text-align: right;
+  font-size: var(--fs);
+}
+.result-row:is(.caption, .filename, .mono) {
+  font-size: var(--fs);
+}
+.result-row.caption {
+  color: var(--sub);
+  font-weight: 500;
+}
+.filename,
+.mono,
+.test-line,
+.run {
+  font-family: var(--mono);
+}
+.filename b,
+.mono b,
+.test-line b {
+  font-family: var(--sans);
+  color: var(--sub);
+  font-weight: 500;
+}
+.filename,
+.important,
+.stub-head {
+  font-weight: 600;
+}
+.important,
+.stub-head {
+  color: var(--tint);
+}
+.test-line {
+  font-size: var(--fs);
+  border-top: 1px solid var(--edge);
+  padding-top: var(--g);
+}
+.pass {
+  width: 20px;
+  height: 20px;
+  color: var(--go-ink);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--go-soft);
+}
+.run b {
+  color: var(--tint);
+}
+.run code,
+.sample code {
+  font: 500 var(--fs) / 1.4 var(--mono);
+}
+.sample code {
+  display: block;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: var(--wash);
+  color: var(--tint);
+}
+.result-row.seal {
+  color: var(--go-ink);
+  font-weight: 500;
+  font-size: var(--fs);
+}
+.seal > svg {
+  color: inherit;
+}
+.docket {
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--wash);
+  border: 1px solid color-mix(in srgb, var(--tint) 26%, transparent);
+}
+.docket .result-row {
+  font-size: var(--fs);
+}
+.docket .stub-head {
+  font-size: var(--body);
+  padding-bottom: 8px;
+  border-bottom: 1px dashed color-mix(in srgb, var(--tint) 36%, transparent);
+}
+.speech {
+  align-self: flex-start;
+  border-radius: 5px 13px 13px;
+  background: color-mix(in srgb, var(--ink) 5%, var(--paper));
+  padding: 10px 12px;
+  text-wrap: pretty;
+  max-width: 100%;
+}
+.speech b {
+  color: var(--tint);
+  display: block;
+  font-size: var(--fs);
+  margin-bottom: 3px;
+  white-space: nowrap;
+}
+.movie-answer {
+  background: var(--accent-soft);
+  border-radius: 13px 5px 13px 13px;
+  align-self: flex-end;
+}
+.movie-answer b {
+  color: var(--action);
+}
+.changes {
+  display: grid;
+  gap: 5px;
+}
+.changes > div {
+  display: flex;
+  gap: 7px;
+  align-items: baseline;
+  padding: 8px;
+  border-radius: 8px;
+  font: 500 var(--fs) / 1.4 var(--mono);
+  background: var(--stop-soft);
+  color: var(--stop);
+}
+.changes code {
+  font: inherit;
+}
+.changes .added {
+  background: var(--go-soft);
+  color: var(--go-ink);
+}
+.coupon-math {
+  justify-content: center;
+  gap: 10px;
+  font-size: clamp(17px, 2.7cqw, 22px);
+  font-weight: 600;
+}
+.coupon-math b {
+  font-size: var(--fs);
+  color: var(--warn);
+  padding: 6px 9px;
+  background: var(--warn-soft);
+  border-radius: 8px;
+  transform: rotate(-4deg);
+}
+.coupon-math strong {
+  color: var(--tint);
+  font-size: 1.2em;
+}
+.dispatch,
+.dial {
+  display: grid;
+  place-items: center;
+}
+.dispatch {
+  margin-top: var(--g);
+}
+.dispatch > div,
+.dial > * {
+  grid-area: 1/1;
+}
+.dispatch .result-row {
+  color: var(--tint);
+  font-weight: 500;
+}
+.hold .result-row,
+.hold .result-row svg {
+  color: var(--warn);
+}
+.dispatch:has(.sent.arrived) .hold,
+.dispatch:has(.waking.arrived) .sent.arrived {
+  opacity: 0;
+}
+.dial {
+  font: 600 36px/1.2 var(--mono);
+  color: var(--tint);
+}
+.invoice {
+  display: grid;
+  grid-template-columns: minmax(62px, 1fr) minmax(0, 1.35fr);
+  gap: var(--pad);
+  align-items: center;
+}
+.van {
+  width: 100%;
+  overflow: hidden;
+  border-radius: 12%;
+}
+.receipt-paper {
+  font-size: var(--body);
+}
+.bill-row {
+  justify-content: space-between;
+}
+.changed-price {
+  gap: 6px;
+}
+.changed-price b {
+  color: var(--go-ink);
+}
+.changed-price del {
+  color: var(--sub);
+  font-size: 0.87em;
+  text-decoration-thickness: 1.5px;
+}
+.bill-row.sum {
+  padding-top: var(--g);
+  border-top: 1px dashed var(--edge);
+  font-weight: 600;
+  font-size: 1.15em;
+}
+/* Narrative cues share the elapsed time in motion.js. Ambient details
+   are real paths and moving parts, independent of how fast text renders. */
+.shown [data-at]:not(.arrived) {
+  opacity: 0;
+}
+.shown [data-at].arrived {
+  animation: write-in 0.65s var(--ease);
+}
+.shown .voice {
+  animation: scene-in 0.6s var(--ease);
+}
+.shown .window-body {
+  animation: scene-in 0.6s var(--ease);
+}
+.shown .speech.arrived {
+  animation: bubble 0.75s var(--ease);
+}
+.shown .courier i.arrived {
+  animation: dispatch 1.65s var(--ease) both;
+}
+.shown .courier.exchange:has(~ .film-pane .sent.arrived) {
+  transform: none;
+  color: var(--action);
+}
+.shown .courier.exchange:has(~ .film-pane .sent.arrived) i.arrived {
+  rotate: 0deg;
+  background: var(--accent);
+  animation-name: answer-back;
+}
+.shown .test-line.arrived .pass,
+.shown .seal.arrived svg {
+  animation: tested 0.6s 0.45s var(--ease) both;
+}
+.shown .added.arrived code,
+.shown .sample.arrived code,
+.shown .run:is(:not([data-at]), .arrived) code {
+  animation: type-code 1.5s steps(30) both;
+}
+.shown .pathway em {
+  animation: stream 5.2s ease-in-out infinite;
+}
+.shown .pathway:nth-child(4) em {
+  animation-delay: 1.55s;
+}
+.shown .copy-out {
+  animation: branch-out 5.2s ease-in-out infinite;
+}
+.shown .pencil {
+  animation: write-file 5.2s ease-in-out infinite;
+}
+.shown .ink-line {
+  stroke-dasharray: 13;
+  animation: draw-rule 5.2s ease-in-out infinite;
+}
+.shown .stub {
+  animation: received 5.2s ease-in-out infinite;
+}
+.shown .caret {
+  animation: caret 1.5s ease-in-out infinite;
+}
+.in-view .blink {
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: blink 6.3s ease-in-out infinite;
+}
+@keyframes write-in {
+  from {
+    transform: translateY(6px);
+    opacity: 0;
+  }
+}
+@keyframes scene-in {
+  from {
+    opacity: 0.5;
+    transform: translateY(5px);
+  }
+}
+@keyframes type-code {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes dispatch {
+  0% {
+    translate: -24px 0;
+    opacity: 0;
+  }
+  30%,
+  65% {
+    opacity: 1;
+  }
+  50% {
+    translate: 0 -4px;
+  }
+  100% {
+    translate: 23px 0;
+    opacity: 0;
+  }
+}
+@keyframes answer-back {
+  0% {
+    translate: -24px 0;
+    opacity: 0;
+  }
+  30%,
+  65% {
+    opacity: 1;
+  }
+  50% {
+    translate: 0 -4px;
+  }
+  100% {
+    translate: 23px 0;
+    opacity: 0;
+  }
+}
+@keyframes bubble {
+  from {
+    opacity: 0;
+    transform: translateY(9px) scale(0.96);
+  }
+}
+@keyframes tested {
+  0% {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.16);
+  }
+}
+@keyframes blink {
+  0%,
+  86%,
+  91%,
+  100% {
+    transform: scaleY(1);
+  }
+  88% {
+    transform: scaleY(0.09);
+  }
+}
+@keyframes caret {
+  0%,
+  50%,
+  100% {
+    opacity: 1;
+  }
+  68%,
+  82% {
+    opacity: 0.12;
+  }
+}
+@keyframes stream {
+  0%,
+  5% {
+    left: -2px;
+    opacity: 0;
+  }
+  9%,
+  26% {
+    opacity: 1;
+  }
+  34%,
+  100% {
+    left: calc(100% - 6px);
+    opacity: 0;
+  }
+}
+@keyframes branch-out {
+  0%,
+  48%,
+  100% {
+    transform: translate(-8px, 5px);
+    opacity: 0.84;
+  }
+  64%,
+  87% {
+    transform: translate(1px, -1px);
+  }
+}
+@keyframes received {
+  0%,
+  23%,
+  52%,
+  100% {
+    translate: 0 0;
+  }
+  33% {
+    translate: 0 -5px;
+  }
+}
+@keyframes write-file {
+  0%,
+  26%,
+  70%,
+  100% {
+    transform: none;
+  }
+  36% {
+    transform: translate(-13px, -18px);
+  }
+  47% {
+    transform: translate(2px, -18px);
+  }
+  51% {
+    transform: translate(-11px, -10px);
+  }
+  62% {
+    transform: translate(2px, -10px);
+  }
+}
+@keyframes draw-rule {
+  0%,
+  24%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+  33% {
+    stroke-dashoffset: 13;
+  }
+  58% {
+    stroke-dashoffset: 0;
+  }
+}
+.shown .van .parcel-van {
+  animation: drive-in 2.4s var(--ease) both;
+}
+.shown .van .wheel {
+  animation: spin 2.6s linear infinite;
+}
+.shown .van .chassis {
+  animation: ride 1.9s ease-in-out infinite;
+}
+.shown .van .road {
+  animation: passing 1.7s linear infinite;
+}
+.shown .van .street {
+  animation: pass-buildings 18s linear forwards;
+}
+.shown .van .clouds {
+  animation: pass-clouds 18s linear forwards;
+}
+.shown .van .glints {
+  animation: glint 4.8s ease-in-out infinite;
+}
+@keyframes drive-in {
+  0% {
+    transform: translateX(-84px);
+  }
+  69% {
+    transform: translateX(6px);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes ride {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  40% {
+    transform: translateY(-2px);
+  }
+  62% {
+    transform: translateY(0);
+  }
+  78% {
+    transform: translateY(-1px);
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes passing {
+  to {
+    stroke-dashoffset: 50;
+  }
+}
+@keyframes pass-buildings {
+  to {
+    transform: translateX(-31px);
+  }
+}
+@keyframes pass-clouds {
+  from {
+    transform: translateX(12px);
+  }
+  to {
+    transform: translateX(-14px);
+  }
+}
+@keyframes glint {
+  0%,
+  90%,
+  100% {
+    opacity: 0;
+  }
+  44% {
+    opacity: 1;
+  }
+}
+.reel:not(.playing) .beats *,
+.reel:not(.playing) .beats ::before,
+.reel:not(.playing) .prompt ::before {
+  animation-play-state: paused !important;
+}
+@container (max-width:710px) {
+  .assignment {
+    padding: 15px 16px;
+    gap: 3px 12px;
+  }
+  .speaker {
+    font-size: 13px;
+  }
+  .speaker span {
+    font-size: 12px;
+  }
+  .lea {
+    width: 48px;
+  }
+  .animating .beats li {
+    padding: 15px 14px;
+    row-gap: 12px;
+  }
+  .duet {
+    --pad: 12px;
+    --g: 8px;
+    --fs: 13px;
+    --body: 15px;
+    column-gap: 12px;
+  }
+  .duet.linked {
+    grid-template-columns: minmax(0, 1fr) 35px minmax(0, 1fr);
+  }
+  .window-head {
+    font-size: 15px;
+    min-height: 40px;
+    padding-block: 8px;
+  }
+  .window-head small {
+    font-size: 12px;
+  }
+  .coupon-math {
+    gap: 6px;
+  }
+  .waypoint span,
+  .pathway {
+    height: 52px;
+  }
+  .waypoint span {
+    width: 52px;
+  }
+  .waypoint .brandMark {
+    width: 42px;
+    height: 42px;
+  }
+}
+@container (max-width:630px) {
+  .result-row b {
+    font-size: 12px;
+  }
+  .docket {
+    padding: 9px;
+  }
+}
+@container (max-width:560px) {
+  .beats li {
+    padding-inline: 12px;
+  }
+  .assignment {
+    grid-template-columns: auto 1fr;
+    gap: 5px 9px;
+    padding: 13px 15px;
+  }
+  .lea {
+    width: 34px;
+    grid-row: auto;
+  }
+  .prompt {
+    grid-column: 1/-1;
+    font-size: 16px;
+    line-height: 1.35;
+  }
+  .reel .assignment .speaker {
+    gap: 1px;
+    flex-direction: column;
+    align-items: start;
+  }
+  .speaker span {
+    font-size: 11.5px;
+    margin-left: 0;
+  }
+  .animating .beat-head {
+    font-size: 18px;
+  }
+  .beat-head small {
+    font-size: 11.5px;
+  }
+  .duet,
+  .duet.linked {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    --body: 15px;
+    --pad: 11px;
+    --g: 7px;
+    --fs: 13px;
+  }
+  .courier {
+    display: none;
+  }
+  .film-pane {
+    border-radius: 13px;
+    line-height: 1.32;
+  }
+  .window-head {
+    border-radius: 12px 12px 0 0;
+    padding: 7px var(--pad);
+    min-height: 34px;
+  }
+  .window-head .brandMark {
+    height: 18px;
+    width: 18px;
+  }
+  .window-body:has(.mini-flow) {
+    row-gap: 9px;
+  }
+  .mini-flow {
+    max-width: 260px;
+  }
+  .waypoint span,
+  .pathway {
+    height: 43px;
+  }
+  .waypoint span {
+    width: 43px;
+  }
+  .waypoint .brandMark {
+    width: 35px;
+    height: 35px;
+  }
+  .speech {
+    padding: 7px 10px;
+  }
+  .speech b {
+    display: inline;
+    margin: 0 7px 0 0;
+  }
+  .speech b,
+  .speech span {
+    line-height: 1.32;
+  }
+  .changes > div {
+    padding: 6px;
+  }
+
+  .animating .beats li {
+    padding: 12px;
+    row-gap: 10px;
+  }
+  .invoice {
+    grid-template-columns: minmax(64px, 95px) minmax(0, 1fr);
+  }
+}
+@container (max-width:375px) {
+  .beat-head small {
+    font-size: 11px;
+  }
+  .window-head {
+    font-size: 14px;
+  }
+  .assignment {
+    padding-inline: 12px;
+  }
+  .duet {
+    --body: 14.5px;
+    --fs: 12.5px;
+    --pad: 10px;
+  }
+  .docket {
+    padding: 7px;
+  }
+}
+.directories {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+}
+.directories > div {
+  display: grid;
+  grid-template-columns: 18px 1.25fr 16px 1fr;
+  gap: 12px;
+  line-height: 1.35;
+  font-size: 14px;
+}
+.directories svg,
+.channel-row > span {
+  color: var(--accent-ink);
+}
+.directories code {
+  background: transparent;
+  padding: 0;
+}
+.channel-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+}
+.channel-row + .channel-row {
+  margin-top: 20px;
+  border-top: 1px solid var(--edge);
+  padding-top: 18px;
+}
+.channel-row > span {
+  flex: none;
+  padding: 9px;
+  background: var(--accent-soft);
+  border-radius: 11px;
+}
+.channel-row p {
+  margin: 4px 0 0;
+}
+@media (max-width: 550px) {
+  .directories > div {
+    gap: 7px;
+    grid-template-columns: 16px minmax(0, 1fr);
+  }
+  .directories > div svg:nth-child(3) {
+    display: none;
+  }
+  .directories span {
+    grid-column: 2;
+    color: var(--sub);
+  }
+}
+/* Only a ticket crosses the cable. The source and checks stay on the devices. */
+.network {
+  min-height: 186px;
+  padding: 22px 18px;
+  background:
+    radial-gradient(color-mix(in srgb, var(--ink) 9%, transparent) 0.8px, transparent 1px) center / 15px
+      15px,
+    var(--hover);
+}
+.node {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  text-align: center;
+  min-width: 0;
+}
+.node .machine {
+  width: 76px;
+  height: 71px;
+  margin-bottom: 7px;
+  transform: none;
+  display: grid;
+  place-items: center;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-radius: 20px;
+}
+.node small {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.wire {
+  position: relative;
+  width: 18%;
+  min-width: 28px;
+  max-width: 142px;
+  flex-shrink: 4;
+  height: 2px;
+  margin: 0 6px 56px;
+  background: repeating-linear-gradient(90deg, var(--quiet) 0 3px, transparent 3px 7px);
+}
+.wire i {
+  position: absolute;
+  top: -12px;
+  left: calc(50% - 13px);
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+  color: var(--on-ink);
+  background: var(--action);
+  box-shadow: 0 3px 8px #db5b2744;
+  animation: transfer 1.75s ease-in-out 0.37s 2 alternate;
+}
+.wire + .node + .wire i {
+  animation-delay: 0.75s;
+  animation-direction: alternate-reverse;
+}
+@keyframes transfer {
+  0% {
+    left: -4px;
+    transform: scale(0.85) rotate(-12deg);
+  }
+  55% {
+    transform: translateY(-8px) rotate(7deg);
+  }
+  100% {
+    left: calc(100% - 22px);
+    transform: scale(0.85) rotate(-12deg);
+  }
+}
+@media (max-width: 610px) {
+  .network {
+    gap: 4px;
+    padding: 14px 10px;
+  }
+  .node strong {
+    font-size: 14px;
+  }
+  .node .machine {
+    width: 63px;
+    height: 58px;
+  }
+  .network.group {
+    display: grid;
+    grid-template-columns: 1fr;
+    justify-items: center;
+    padding: 16px;
+  }
+  .network.group .node {
+    grid-template-columns: 66px 1fr;
+    align-items: center;
+    text-align: left;
+    justify-items: start;
+    gap: 0 16px;
+    width: 200px;
+  }
+  .network.group .node .machine {
+    grid-row: span 2;
+    margin-bottom: 0;
+  }
+  .network.group .node strong {
+    align-self: end;
+  }
+  .network.group .node small {
+    align-self: start;
+  }
+  .network.group .wire {
+    width: 38px;
+    transform: translateX(-67px) rotate(90deg);
+    margin: 18px 0;
+  }
+  .wire i {
+    animation-name: transfer-narrow;
+  }
+}
+@keyframes transfer-narrow {
+  0% {
+    left: 0;
+    transform: scale(0.77) rotate(-8deg);
+  }
+  50% {
+    transform: scale(0.95);
+  }
+  100% {
+    left: calc(100% - 26px);
+    transform: scale(0.77) rotate(8deg);
+  }
+}
+/* The question deep link selects a scene, keeping the chapter heading
+   visible even on repeated native fragment navigation. */
+[data-enhanced] #demo {
+  position: relative;
+}
+[data-enhanced] #demo-question {
+  position: absolute;
+  inset: 0 auto auto 0;
+}
+/* Keep the opening problem, action and outcome in the same viewport.
+   Text stays at reading size. On a shorter screen the context paragraph
+   follows the film so the result remains visible without scrolling. */
+@media screen and (max-height: 965px) {
+  article:has(> .reel.animating) {
+    padding-top: clamp(14px, 2.8vh, 24px);
+  }
+  article:has(> .reel.animating) > .crumb {
+    display: none;
+  }
+  article:has(> .reel.animating) > h1 {
+    font-size: clamp(26px, 4.1vh, 35px);
+  }
+  article:has(> .reel.animating) > .intro {
+    margin: 8px 0 16px;
+    max-width: 76ch;
+  }
+  article:has(> .reel.animating) > .intro p {
+    font-size: 16px;
+    line-height: 1.42;
+  }
+  .reel.animating {
+    margin-top: 16px;
+  }
+}
+@media screen and (max-height: 850px) {
+  @container (width > 560px) {
+    .assignment {
+      padding-block: 13px;
+    }
+    .prompt {
+      font-size: clamp(16px, 2.4cqw, 18px);
+    }
+    .animating .beats li {
+      padding-block: 14px;
+      row-gap: 12px;
+    }
+    .animating .beat-head {
+      font-size: clamp(18px, 2.8cqw, 21px);
+    }
+    .duet {
+      --pad: 12px;
+      --g: 8px;
+      --body: 15.5px;
+    }
+    .speech {
+      padding: 8px 11px;
+    }
+    .speech b {
+      display: inline;
+      margin: 0 6px 0 0;
+    }
+    .window-head {
+      min-height: 40px;
+      padding-block: 8px;
+    }
+    .window-body:has(.mini-flow) {
+      row-gap: 12px;
+    }
+  }
+}
+@media screen and (max-height: 675px) {
+  @container (width > 560px) {
+    .assignment {
+      padding-block: 9px;
+    }
+    .lea {
+      width: 45px;
+    }
+    .prompt {
+      font-size: 16px;
+      line-height: 1.28;
+    }
+    .animating .beats li {
+      padding-block: 10px;
+      row-gap: 9px;
+    }
+    .animating .beat-head {
+      font-size: 18px;
+    }
+    .duet {
+      --pad: 10px;
+      --g: 6px;
+      --body: 15px;
+      --fs: 13px;
+    }
+    .window-head {
+      min-height: 33px;
+      padding-block: 6px;
+    }
+    .speech {
+      padding: 6px 9px;
+    }
+    .docket {
+      padding: 8px;
+    }
+    .changes > div {
+      padding: 5px;
+    }
+    .waypoint span,
+    .pathway {
+      height: 52px;
+    }
+    .waypoint span {
+      width: 52px;
+    }
+    .waypoint .brandMark {
+      width: 41px;
+      height: 41px;
+    }
+  }
+}
+@media screen and (max-height: 750px) {
+  @container (max-width:560px) {
+    .waypoint b {
+      display: none;
+    }
+    .waypoint span,
+    .pathway {
+      height: 36px;
+    }
+    .waypoint span {
+      width: 36px;
+    }
+    .waypoint .brandMark {
+      width: 30px;
+      height: 30px;
+    }
+  }
+}
+@container (max-width:330px) {
+  .changes > div {
+    font-size: 12px;
+    padding-inline: 4px;
+    gap: 4px;
+  }
+}
+.shown .speech:is(:not([data-at]), .arrived) .prepared > span {
+  animation: speak 0.24s both;
+}
+.window-body {
+  position: relative;
+}
+.shown .window-body:has(> [data-at]:first-child:not(.arrived, .drafting))::after {
+  content: '';
+  position: absolute;
+  top: calc(50% - 3px);
+  left: calc(50% - 3px);
+  width: 6px;
+  height: 6px;
+  background: var(--tint);
+  color: var(--tint);
+  box-shadow:
+    -11px 0,
+    11px 0;
+  border-radius: 50%;
+  animation: thinking 1.2s ease-in-out infinite;
+}
+@keyframes thinking {
+  0%,
+  100% {
+    box-shadow:
+      -11px -3px,
+      11px 1px;
+  }
+  33% {
+    transform: translateY(-3px);
+    box-shadow:
+      -11px 3px,
+      11px 3px;
+  }
+  66% {
+    box-shadow:
+      -11px 1px,
+      11px -3px;
+  }
+}
+@keyframes speak {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+/* Start with the problem Léa sees in the shop. Once the message leaves
+   her terminal it takes the very same space as the original goal. */
+.prompt {
+  display: grid;
+}
+.prompt q {
+  grid-area: 1/1;
+}
+.intention {
+  display: none;
+}
+.animating .intention {
+  display: block;
+  visibility: hidden;
+}
+.animating[data-phase='request'] .intention {
+  visibility: visible;
+}
+.animating[data-phase='request'] .intention + .message {
+  opacity: 0;
+  user-select: none;
+}
+.animating:not([data-phase='request']) .intention + .message {
+  animation: write-in 0.75s var(--ease);
+}
+.session-launch {
+  display: grid;
+  row-gap: var(--g);
+  min-width: 0;
+}
+.shown .session-launch .run:not([data-at]) code {
+  animation: none;
+  font-weight: 600;
+}
+.session-launch .run svg {
+  opacity: 0;
+}
+.shown .session-launch .run code:not(.writing) + svg {
+  color: var(--go-ink);
+  animation: entered 0.85s both;
+}
+.session-launch :is(.launched, .submitted, .ack, .compose) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.session-launch :is(.launched, .submitted, .ack) {
+  font-size: var(--fs);
+  font-weight: 500;
+}
+.session-launch .brandMark {
+  width: 17px;
+  height: 17px;
+}
+.launched {
+  color: var(--sub);
+}
+.session-launch .compose {
+  padding: var(--g) 0;
+  border-block: 1px solid var(--edge);
+  align-items: baseline;
+  text-wrap: pretty;
+}
+.compose b {
+  color: var(--action);
+  font: 500 1em var(--mono);
+}
+.submitted,
+.ack {
+  grid-area: 4/1;
+  color: var(--action);
+}
+.session-launch:has(.ack.arrived) .submitted {
+  visibility: hidden;
+}
+.ack {
+  color: var(--go-ink);
+}
+.shop-window .invoice.original .sum b {
+  color: var(--action);
+}
+.typo-example {
+  font-weight: 600;
+  font-size: 1.55em;
+  text-align: center;
+  text-decoration: underline wavy var(--stop) 1.5px;
+  text-underline-offset: 6px;
+  padding: 8px;
+}
+.animating .untyped {
+  visibility: hidden;
+}
+.animating :is(.shown, .prompt) .writing .untyped::before {
+  content: '';
+  display: inline;
+  position: absolute;
+  visibility: visible;
+  box-shadow: 1px 0.15em 0 1px var(--tint, var(--action));
+  height: 0.96em;
+  animation: caret 0.81s ease-in-out infinite;
+}
+.animating .prompt q.writing::after {
+  visibility: hidden;
+}
+.shown .movie-answer.drafting {
+  opacity: 1;
+  border: 1px dashed var(--action);
+  background: var(--paper);
+}
+.shown .movie-answer {
+  border: 1px solid transparent;
+}
+.shown .movie-answer.arrived {
+  animation: sent 0.65s var(--ease);
+}
+.shown .movie-answer b::after {
+  content: ' ✓';
+  opacity: 0;
+}
+.shown .movie-answer.arrived b::after {
+  opacity: 1;
+}
+@keyframes entered {
+  0% {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  30%,
+  70% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes sent {
+  from {
+    transform: translateY(4px);
+    background: var(--paper);
+  }
+}
+@media print {
+  .animating .intention {
+    display: none;
+  }
+  .animating .message {
+    visibility: visible !important;
+  }
+  .animating .untyped {
+    visibility: visible;
+  }
+  .animating .untyped::before {
+    display: none;
+  }
+}
+
+.file-found {
+  font-size: var(--fs);
+}
+.file-found b {
+  font-family: var(--mono);
+}
+.shown .file-found.arrived svg {
+  animation: scan 1.4s var(--ease);
+}
+.shown .docket.arrived {
+  animation: open-ticket 0.65s var(--ease);
+}
+@keyframes scan {
+  0%,
+  100% {
+    transform: none;
+  }
+  35% {
+    transform: translate(4px, -3px);
+  }
+  60% {
+    transform: translate(-1px, 1px);
+  }
+}
+@keyframes open-ticket {
+  from {
+    opacity: 0.25;
+    clip-path: inset(0 0 98% round 8px);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 round 8px);
+  }
+}
+
+/* Causal links between scenes. The speaker and destination stay put while
+   the packet crosses the line. A chapter jump lands after delivery. */
+.beat-head {
+  justify-content: flex-start;
+  gap: 12px;
+}
+.beat-head small {
+  margin-left: auto;
+}
+.actor {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 5px 9px;
+  border-radius: 20px;
+  letter-spacing: 0;
+  font: 600 13px/1.2 var(--sans);
+  color: var(--lavender);
+  background: var(--violet-wash);
+}
+.actor.person {
+  color: var(--action);
+  background: var(--accent-soft);
+}
+.actor.done {
+  color: var(--go-ink);
+  background: var(--go-soft);
+}
+@media screen {
+  .animating .beats li:has(.handoff, .takeaway) {
+    grid-template-rows: auto 1fr auto;
+  }
+  .animating .beats li:not(.shown) :is(.handoff, .takeaway) {
+    visibility: hidden;
+  }
+  .animating .handoff,
+  .animating .takeaway {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .animating .handoff {
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.26;
+    justify-content: center;
+    min-height: 31px;
+  }
+  .animating .takeaway {
+    font-size: 16px;
+    line-height: 1.4;
+    padding-inline: 3px;
+    font-weight: 500;
+    text-wrap: pretty;
+  }
+  .takeaway svg {
+    color: var(--action);
+    flex-shrink: 0;
+  }
+  .handoff > b {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    transition: color 0.35s;
+  }
+  .handoff > b:first-child {
+    color: var(--action);
+  }
+  .handoff > b:last-child {
+    color: var(--sub);
+  }
+  .received .handoff > b:last-child {
+    color: var(--go-ink);
+  }
+  .handoff > b:first-child:before,
+  .handoff > b:last-child:after {
+    content: '';
+    border-radius: 50%;
+    width: 7px;
+    height: 7px;
+    background: currentColor;
+    box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 13%, transparent);
+  }
+  .parcel {
+    display: flex;
+    gap: 0;
+    align-items: center;
+    flex: 1;
+    max-width: 390px;
+    position: relative;
+    isolation: isolate;
+  }
+  .parcel i {
+    flex: 1;
+    min-width: 16px;
+    height: 2px;
+    position: relative;
+    background: var(--edge);
+  }
+  .parcel i:last-child:after {
+    content: '';
+    position: absolute;
+    right: 2px;
+    top: -3px;
+    width: 7px;
+    height: 7px;
+    transform: rotate(45deg);
+    border: solid var(--quiet);
+    border-width: 2px 2px 0 0;
+  }
+  .shown:not(.dispatched) .parcel strong {
+    visibility: hidden;
+  }
+  .shown:not(.dispatched) .parcel .pending {
+    position: absolute;
+    inset-inline: 0;
+    margin-inline: auto;
+    width: 5px;
+    height: 5px;
+    color: var(--action);
+    background: currentColor;
+    border-radius: 50%;
+    box-shadow:
+      -11px 0,
+      11px 0;
+    animation: thinking 1.3s infinite;
+  }
+  .parcel strong {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 12px;
+    border: 1px solid var(--edge);
+    background: var(--paper);
+    place-content: center;
+    text-align: center;
+    z-index: 1;
+    border-radius: 20px;
+    font-weight: 500;
+    transition:
+      color 0.25s,
+      background 0.25s;
+    color: var(--sub);
+  }
+  .parcel .brandMark,
+  .parcel svg {
+    width: 17px;
+    height: 17px;
+    flex-shrink: 0;
+  }
+  .parcel:after,
+  .parcel:before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 0;
+    z-index: 0;
+    background: var(--action);
+    width: calc(100% * var(--along, 0));
+    height: 2px;
+    transform: translateY(-50%);
+  }
+  .parcel:before {
+    width: 9px;
+    height: 9px;
+    left: clamp(6px, 100% * var(--along, 0), 100% - 6px);
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    box-shadow: 0 0 0 4px var(--accent-soft);
+    opacity: 0;
+  }
+  .shown.dispatched:not(.received) .parcel:before {
+    opacity: 1;
+  }
+  .shown.dispatched .parcel strong {
+    color: var(--action);
+    background: color-mix(in srgb, var(--accent-soft) 100%, var(--paper));
+  }
+  .shown.received .parcel strong {
+    color: var(--go-ink);
+    background: var(--go-soft);
+  }
+  .received .parcel:after {
+    background: var(--go);
+    z-index: 0;
+  }
+  .received .parcel i:last-child:after {
+    border-color: var(--go);
+  }
+}
+.result-row.failure,
+.result-row.bad-run,
+.result-row.failure b,
+.result-row.failure svg,
+.result-row.bad-run svg {
+  color: var(--stop);
+}
+.result-row.failure {
+  background: var(--stop-soft);
+  border-radius: 8px;
+  padding: 7px 8px;
+}
+.result-row.draft-row b,
+.result-row.todo b {
+  color: var(--warn);
+}
+.speech.identical {
+  align-self: flex-end;
+  background: var(--accent-soft);
+}
+.speech.identical b {
+  color: var(--action);
+}
+.push {
+  border: 1px solid var(--edge);
+  background: var(--card-hi);
+  box-shadow: var(--lift);
+  border-radius: 11px;
+  padding: 10px 12px;
+}
+.push .result-row {
+  color: var(--action);
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+.shown .push.arrived {
+  animation: deliver 0.66s var(--ease);
+}
+@keyframes deliver {
+  from {
+    opacity: 0;
+    transform: translate(20px, -8px) scale(0.91);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* A seek shows the selected state immediately. Local motion will start
+   again on entry to the next chapter. */
+.seeked.shown *,
+.seeked.shown ::before,
+.seeked.shown ::after {
+  animation: none !important;
+  transition: none !important;
+}
+.seeked.shown .courier i {
+  display: none;
+}
+.seeked.shown .added code,
+.seeked.shown .sample code {
+  clip-path: none;
+}
+.seeked.shown .prepared span {
+  opacity: 1;
+}
+@media screen {
+  .animating .transport {
+    display: grid;
+    gap: 10px;
+    padding: 8px 18px 15px;
+    border-top: 1px solid var(--edge);
+  }
+}
+.chapters {
+  display: flex;
+  gap: 4px;
+}
+.hub {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-width: 0;
+  flex: 1 1 0;
+  padding: 7px 1px 5px;
+  color: var(--sub);
+  border-radius: 7px;
+  font: 500 13px/1.2 var(--sans);
+}
+.hub::before {
+  content: '';
+  width: 100%;
+  height: 4px;
+  border-radius: 6px;
+  background: var(--track);
+  transition: background 0.38s;
+  margin-bottom: 6px;
+}
+.hub.passed::before {
+  background: var(--go);
+}
+.hub.now::before {
+  background: var(--accent);
+}
+.hub.now {
+  color: var(--action);
+  font-weight: 600;
+}
+.hub:hover,
+.hub:focus-visible {
+  color: var(--ink);
+  background: var(--soft);
+}
+.hub:hover::before {
+  background: var(--accent);
+}
+.chapter-number {
+  display: none;
+}
+.player {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font: 500 14px/1.14 var(--sans);
+}
+.player button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 5px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 20px;
+  background: var(--soft);
+  border: 1px solid var(--edge);
+  transition:
+    transform 0.16s,
+    background 0.16s;
+}
+.player button:active {
+  transform: scale(0.97);
+}
+.player button:hover {
+  background: var(--soft-2);
+}
+.player .step-next {
+  flex-direction: row-reverse;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 600;
+}
+.player .step-next:hover {
+  background: color-mix(in srgb, var(--ink) 88%, var(--sub));
+}
+.player .toggle {
+  min-width: 94px;
+  color: var(--action);
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+.player .toggle:hover {
+  background: color-mix(in srgb, var(--accent) 21%, var(--card));
+}
+.paused .toggle svg:first-of-type,
+.reel:not(.paused) .toggle svg:nth-of-type(2) {
+  display: none;
+}
+.ruler {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 10px;
+  min-width: 0;
+  margin-inline: 8px;
+}
+.ruler time {
+  white-space: nowrap;
+  flex-shrink: 0;
+  font: 500 12px/1 var(--mono);
+  color: var(--sub);
+}
+.ruler input {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+  position: relative;
+  width: 100%;
+  height: 34px;
+  margin: 0;
+  background: linear-gradient(
+      to right,
+      var(--action) 0 var(--complete, 0%),
+      var(--track) var(--complete, 0%) 100%
+    )
+    center/100% 5px no-repeat;
+  border-radius: 8px;
+  touch-action: pan-y;
+}
+.ruler input::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--action);
+  border: 2px solid var(--card);
+  box-shadow: 0 0 0 1px var(--action);
+}
+.ruler input::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--action);
+  border: 2px solid var(--card);
+  box-shadow: 0 0 0 1px var(--action);
+}
+.ruler input:focus-visible {
+  outline-offset: 0;
+}
+@container (max-width:740px) {
+  .reel-protected .chapter-label {
+    display: none;
+  }
+  .reel-protected .chapter-number {
+    display: block;
+  }
+  .animating .transport {
+    padding: 5px 13px 12px;
+    gap: 6px;
+  }
+  .player {
+    gap: 6px;
+  }
+  .player button {
+    padding-inline: 10px;
+  }
+  .ruler {
+    margin-inline: 4px;
+  }
+  .animating .takeaway {
+    font-size: 15px;
+    line-height: 1.29;
+  }
+  .animating .handoff {
+    gap: 9px;
+    font-size: 13px;
+  }
+  .parcel strong {
+    padding: 5px 8px;
+    gap: 4px;
+  }
+  .handoff > b:first-child:before,
+  .handoff > b:last-child:after {
+    display: none;
+  }
+  .hub {
+    font-size: 12px;
+  }
+  .beat-head {
+    gap: 8px;
+  }
+  .actor {
+    padding: 4px 7px;
+    font-size: 12px;
+  }
+}
+@container (max-width:630px) {
+  .chapter-label {
+    display: none;
+  }
+  .chapter-number {
+    display: block;
+  }
+  .player {
+    font-size: 13px;
+  }
+  .player .toggle {
+    min-width: 80px;
+  }
+  .ruler time {
+    display: none;
+  }
+  .animating .beat-head {
+    font-size: 17px;
+  }
+  .beat-head small {
+    font-size: 12px;
+  }
+  .window-head small {
+    white-space: normal;
+    text-align: right;
+  }
+  .parcel i {
+    min-width: 10px;
+  }
+  .parcel strong {
+    font-size: 12px;
+  }
+  .animating .handoff {
+    gap: 5px;
+  }
+  .takeaway {
+    gap: 4px;
+  }
+}
+@container (max-width:520px) {
+  .player {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .ruler {
+    grid-column: 1/-1;
+    grid-row: 1;
+    margin: 0 3px;
+  }
+  .ruler time {
+    display: block;
+    font-size: 11.5px;
+  }
+  .ruler input {
+    height: 24px;
+  }
+  .player button {
+    font-size: 14px;
+    padding-inline: 5px;
+    min-height: 38px;
+    gap: 3px;
+  }
+  .player .toggle {
+    min-width: 0;
+  }
+  .animating .transport {
+    padding: 5px 10px 10px;
+    gap: 2px;
+  }
+  .animating .takeaway {
+    font-size: 14px;
+    gap: 6px;
+  }
+  .actor {
+    font-size: 11.5px;
+    gap: 3px;
+  }
+  .parcel {
+    max-width: none;
+  }
+  .parcel .brandMark,
+  .parcel svg {
+    display: none;
+  }
+  .parcel strong {
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.12;
+    padding-inline: 6px;
+  }
+  .animating .handoff {
+    font-size: 12.5px;
+    line-height: 1.1;
+  }
+  .handoff b {
+    max-width: 29%;
+  }
+  .animating .beat-head {
+    font-size: 16.5px;
+  }
+  .beat-head small {
+    display: none;
+  }
+  .push {
+    padding: 6px 9px;
+  }
+}
+@container (max-width:340px) {
+  .player button {
+    font-size: 12.5px;
+    padding-inline: 2px;
+    gap: 0;
+  }
+  .player button svg {
+    width: 16px;
+  }
+  .hub {
+    font-size: 11.5px;
+  }
+  .animating .handoff {
+    gap: 4px;
+    font-size: 11.5px;
+  }
+  .parcel strong {
+    font-size: 11.5px;
+    padding: 4px;
+  }
+  .parcel i {
+    min-width: 7px;
+  }
+  .parcel i:last-child:after {
+    width: 6px;
+    height: 6px;
+    top: -2px;
+  }
+  .actor svg {
+    display: none;
+  }
+  .result-row.failure {
+    padding: 4px;
+  }
+}
+@media screen and (max-height: 850px) {
+  .animating .transport {
+    gap: 5px;
+    padding-block: 5px 10px;
+  }
+  .animating .beats li {
+    row-gap: 10px;
+  }
+  .animating .takeaway {
+    font-size: 15px;
+    line-height: 1.28;
+  }
+}
+@media screen and (max-height: 835px), screen and (max-width: 755px) {
+  article:has(> .reel.animating) {
+    display: flex;
+    flex-direction: column;
+    padding-top: 12px;
+  }
+  article:has(> .reel.animating) > h1 {
+    order: -3;
+    font-size: clamp(21px, 5.75vw, 27px);
+  }
+  .reel.animating:not(.reel-express, .reel-protected) {
+    order: -1;
+    margin: 11px 0;
+  }
+  article:has(> .reel.animating) > .intro {
+    margin: 0 0 14px;
+  }
+}
+@media screen and (max-height: 725px) {
+  .animating .transport {
+    gap: 1px;
+    padding-block: 3px 8px;
+  }
+  .animating .beats li {
+    row-gap: 8px;
+  }
+  .animating .takeaway {
+    font-size: 14px;
+  }
+  .animating .handoff {
+    min-height: 25px;
+  }
+  .player button {
+    min-height: 34px;
+  }
+}
+@media screen and (max-height: 675px) {
+  .hub {
+    padding-block: 3px;
+  }
+  .hub::before {
+    height: 3px;
+    margin-bottom: 3px;
+  }
+  .animating .transport {
+    padding-block: 3px 7px;
+  }
+  .animating .beats li {
+    row-gap: 7px;
+  }
+  .animating .takeaway {
+    font-size: 13px;
+    line-height: 1.21;
+  }
+}
+.animating:has(.shown.seeked) .prompt q {
+  animation: none;
+}
+
+/* On phones the two windows stack. Keep the controls directly underneath
+   both of them without making a second scroll area. */
+
+@media screen and (max-height: 965px) {
+  @container (max-width:560px) {
+    .assignment {
+      padding: 9px 12px;
+      gap: 3px 8px;
+    }
+    .lea {
+      width: 26px;
+    }
+    .prompt {
+      font-size: 15px;
+      line-height: 1.26;
+    }
+    .animating .beats li {
+      padding: 8px;
+      row-gap: 7px;
+    }
+    .animating .beat-head {
+      font-size: 16px;
+    }
+    .window-head {
+      min-height: 29px;
+      padding: 4px 9px;
+    }
+    .duet,
+    .duet.linked {
+      --pad: 8px;
+      --g: 6px;
+      --body: 14.5px;
+      gap: 7px;
+    }
+    .speech {
+      padding: 5px 8px;
+    }
+    .window-body:has(.mini-flow) {
+      row-gap: 6px;
+    }
+    .film-pane {
+      line-height: 1.3;
+    }
+    .animating .transport {
+      gap: 1px;
+      padding-block: 3px 7px;
+    }
+    .window-head .brandMark {
+      height: 18px;
+      width: 18px;
+    }
+    .docket {
+      padding: 7px;
+    }
+    .animating .takeaway {
+      font-size: 14px;
+    }
+    .player button {
+      min-height: 36px;
+    }
+  }
+}
+@media screen and (max-width: 352px) and (max-height: 884px),
+  screen and (max-width: 595px) and (max-height: 835px),
+  screen and (max-height: 615px) {
+  article:has(> .reel.animating) > h1 {
+    position: absolute;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+  }
+  article:has(> .reel.animating) {
+    padding-top: 6px;
+  }
+  .reel.animating:not(.reel-express, .reel-protected) {
+    margin-top: 0;
+  }
+}
+@media screen and (max-height: 818px) {
+  @container (max-width:560px) {
+    .assignment .speaker span {
+      display: none;
+    }
+    .lea {
+      width: 24px;
+    }
+    .assignment {
+      padding-block: 7px;
+    }
+    .prompt {
+      font-size: 14.5px;
+      line-height: 1.27;
+    }
+    .animating .beats li {
+      padding: 8px;
+      row-gap: 7px;
+    }
+    .duet,
+    .duet.linked {
+      --pad: 7px;
+      --g: 5px;
+      --body: 14px;
+      --fs: 12.5px;
+      gap: 6px;
+    }
+    .speech {
+      padding: 4px 6px;
+    }
+    .docket {
+      padding: 5px;
+    }
+    .docket .stub-head {
+      padding-bottom: 4px;
+    }
+    .changes > div {
+      padding: 4px 5px;
+    }
+    .hub {
+      padding-block: 4px;
+    }
+    .hub::before {
+      margin-bottom: 3px;
+    }
+    .shop-window .invoice {
+      grid-template-columns: 74px minmax(0, 1fr);
+    }
+    .film-pane {
+      line-height: 1.26;
+    }
+  }
+}
+@media screen and (max-height: 740px) {
+  @container (max-width:560px) {
+    .assignment {
+      grid-template-columns: 27px 1fr;
+      align-items: center;
+      padding: 7px 9px;
+      gap: 2px 6px;
+    }
+    .assignment .speaker b {
+      font-size: 0;
+    }
+    .assignment .speaker b:before {
+      content: 'Léa';
+      font-size: 12px;
+    }
+    .assignment .speaker {
+      grid-column: 1;
+      grid-row: 2;
+    }
+    .assignment .prompt {
+      grid-column: 2;
+      grid-row: 1/3;
+      font-size: 14px;
+      line-height: 1.23;
+    }
+    .animating .beats li {
+      row-gap: 6px;
+    }
+    .result-row.failure {
+      padding-block: 2px;
+    }
+    .window-head {
+      font-size: 13px;
+      min-height: 24px;
+      padding-block: 3px;
+    }
+    .duet,
+    .duet.linked {
+      --pad: 6px;
+      --g: 4px;
+      gap: 5px;
+    }
+    .window-head small,
+    .conversation:not(.alert-pane) .window-head small {
+      font-size: 11.5px;
+    }
+    .push {
+      padding: 4px 7px;
+    }
+    .animating .transport {
+      padding-block: 2px 7px;
+    }
+    .player {
+      row-gap: 2px;
+    }
+    .player button {
+      min-height: 34px;
+    }
+    .animating .handoff {
+      min-height: 24px;
+    }
+    .animating .takeaway {
+      font-size: 13.5px;
+      line-height: 1.2;
+    }
+    .parcel strong {
+      padding-block: 3px;
+    }
+  }
+}
+@media screen and (max-height: 698px) {
+  @container (max-width:560px) {
+    .chapters {
+      display: none;
+    }
+    .player .ruler {
+      display: flex;
+    }
+    .ruler input {
+      height: 22px;
+    }
+    .duet,
+    .duet.linked {
+      --body: 13.5px;
+    }
+    .animating .beat-head {
+      font-size: 15px;
+      line-height: 1.17;
+    }
+    .assignment .prompt {
+      font-size: 13.75px;
+      line-height: 1.21;
+    }
+    .animating .beats li {
+      padding: 6px;
+      row-gap: 5px;
+    }
+    .window-head {
+      min-height: 24px;
+    }
+    .window-head svg {
+      width: 16px;
+      height: 16px;
+    }
+  }
+}
+
+/* A narrow viewport with a short usable height needs the space for the
+   panels. The seek bar and named buttons remain available at all times. */
+@media screen and (max-height: 630px) {
+  .reel.animating[data-guide-anchor] {
+    scroll-margin-top: -20px;
+  }
+  @container (max-width:560px) {
+    .duet,
+    .duet.linked {
+      --pad: 4px;
+      --g: 2px;
+      gap: 3px;
+    }
+    .animating .handoff {
+      min-height: 20px;
+    }
+    .parcel strong {
+      padding-block: 2px;
+    }
+    .session-launch .compose {
+      padding-block: 1px;
+    }
+    .animating .beats li {
+      padding-block: 4px;
+      row-gap: 4px;
+    }
+    .window-head {
+      padding-block: 1px;
+      min-height: 20px;
+    }
+    .pass {
+      width: 16px;
+      height: 16px;
+    }
+    .speech {
+      padding: 3px 6px;
+    }
+    .docket {
+      padding: 4px;
+    }
+    .sample code {
+      padding: 4px 6px;
+    }
+    .assignment {
+      padding-block: 5px;
+    }
+    .animating .transport {
+      padding-block: 0 6px;
+    }
+    .ruler input {
+      height: 20px;
+    }
+    .animating .takeaway {
+      font-size: 13px;
+    }
+  }
+}
+@media screen and (max-height: 590px) {
+  @container (width>560px) {
+    .chapters {
+      display: none;
+    }
+    .animating .beats li {
+      padding-block: 6px;
+      row-gap: 6px;
+    }
+    .duet {
+      --pad: 8px;
+      --g: 5px;
+    }
+  }
+}
+</style>
 </head>
 <body>
 <a class="skip" href="#content">Aller au contenu</a>
@@ -1557,5 +5902,953 @@ claude-relais verify</code></pre></div><a class="next" href="https://github.com/
 <div id="results"></div>
 </dialog><div class="toast" id="toast" role="status"></div>
 <template id="replay"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6m6 0a8 8 0 1 0-1.6 6"/></svg> Revoir</template><template id="pause"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5v14m10-14v14"/></svg> Pause</template><template id="play"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5Z"/></svg> Lire</template>
+<script>/* A single interaction layer for both local and hosted surfaces. Native selects
+   supply the labels, values and change events even when the menus are enhanced. */
+(() => {
+  'use strict';
+  const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const clamp = (x, max) => Math.max(8, Math.min(x, max - 8));
+  const rect = (el) => el.getBoundingClientRect();
+  const active = '[aria-pressed=true],[aria-current],label:has(input:checked)';
+  const element = (tag, cls, role) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (role) node.setAttribute('role', role);
+    return node;
+  };
+  // The dashboard replaces the navigation along with its data. Remember its
+  // position within the track so the labels never slide or stretch with it.
+  const positions = new Map();
+  function align(track, smooth) {
+    const target = track.querySelector(active);
+    let pill = track.querySelector(':scope > .rail-indicator');
+    if (!target || !target.offsetWidth) {
+      if (pill) pill.hidden = true;
+      return;
+    }
+    const key = track.dataset.rail || track;
+    const before = positions.get(key);
+    if (!pill) {
+      pill = element('span', 'rail-indicator');
+      pill.setAttribute('aria-hidden', 'true');
+      track.append(pill);
+      track.classList.add('has-rail');
+    }
+    pill.hidden = false;
+    const name =
+      target.dataset.action ??
+      target.dataset.state ??
+      target.getAttribute('href') ??
+      target.querySelector('input')?.value ??
+      target;
+    const after = {
+      transform: `translate(${target.offsetLeft}px, ${target.offsetTop}px)`,
+      width: target.offsetWidth + 'px',
+      height: target.offsetHeight + 'px',
+    };
+    if (
+      before &&
+      before.pill === pill &&
+      before.name === name &&
+      Object.keys(after).every((k) => after[k] === before.style[k])
+    )
+      return;
+    const ongoing = before?.pill.isConnected && before.pill.getAnimations()[0];
+    const moving = Boolean(ongoing);
+    const start = moving ? getComputedStyle(before.pill) : before?.style;
+    const from = start && { transform: start.transform, width: start.width, height: start.height };
+    // Counts arrive after the row of filters has been painted. Retarget an
+    // in-flight marker when the labels resize, without a second full bounce.
+    const duration =
+      smooth && before?.name !== name
+        ? 380
+        : moving
+          ? Math.max(0, ongoing.effect.getTiming().duration - (ongoing.currentTime ?? 0))
+          : 0;
+    pill.getAnimations().forEach((a) => a.cancel());
+    Object.assign(pill.style, after);
+    // WebKit can deliver a cached query's change event one frame late.
+    // Read the current preference before starting a new animation.
+    if (duration && from && !reducedMotion()?.matches) {
+      pill.animate([from, after], { duration, easing: 'cubic-bezier(.3,1.25,.5,1)' });
+    }
+    positions.set(key, { name, style: after, pill });
+  }
+  const resize = new ResizeObserver((entries) => {
+    const tracks = new Set(entries.map(({ target }) => target.closest('[data-rail]')));
+    for (const track of tracks) if (track?.isConnected) align(track, false);
+  });
+  let tip, anchor, timer, menu;
+  function hideTip() {
+    clearTimeout(timer);
+    tip?.remove();
+    tip = anchor = null;
+  }
+  function showTip(el, delay) {
+    if (!el?.dataset.tip || el.disabled || menu || anchor === el) return;
+    hideTip();
+    anchor = el;
+    timer = setTimeout(() => {
+      if (!el.isConnected || !el.offsetWidth || el.disabled || menu) return hideTip();
+      tip = element('div', 'control-tip', 'tooltip');
+      tip.textContent = el.dataset.tip;
+      if (el.dataset.tipSub) {
+        const small = element('small');
+        small.textContent = el.dataset.tipSub;
+        tip.append(small);
+      }
+      (el.closest('dialog[open]') || document.body).append(tip);
+      const r = rect(el);
+      const top = r.top - tip.offsetHeight - 8;
+      tip.style.left =
+        clamp(r.left + (r.width - tip.offsetWidth) / 2, innerWidth - tip.offsetWidth) + 'px';
+      tip.style.top = clamp(top >= 8 ? top : r.bottom + 8, innerHeight - tip.offsetHeight) + 'px';
+    }, delay);
+  }
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'touch') showTip(e.target.closest('[data-tip]'), 280);
+  });
+  document.addEventListener('pointerout', (e) => {
+    if (anchor && !anchor.contains(e.relatedTarget)) hideTip();
+  });
+  document.addEventListener('focusin', (e) => {
+    if (e.target.matches(':focus-visible')) showTip(e.target.closest('[data-tip]'), 0);
+  });
+  document.addEventListener('focusout', (e) => {
+    hideTip();
+    if (menu?.trigger === e.target) closeMenu();
+  });
+  function closeMenu() {
+    if (!menu) return;
+    menu.trigger.setAttribute('aria-expanded', 'false');
+    menu.trigger.removeAttribute('aria-activedescendant');
+    menu.trigger.removeAttribute('aria-controls');
+    menu.list.remove();
+    menu = null;
+  }
+  function highlight(index, keyboard) {
+    const { list, trigger } = menu;
+    list.children[menu.index]?.classList.remove('highlight');
+    const item = list.children[index];
+    if (!item) return;
+    item.classList.toggle('highlight', keyboard);
+    trigger.setAttribute('aria-activedescendant', item.id);
+    menu.index = index;
+    const bottom = item.offsetTop + item.offsetHeight + 6;
+    if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+    if (item.offsetTop < list.scrollTop + 6) list.scrollTop = item.offsetTop - 6;
+  }
+  function commit(index) {
+    const { select, trigger } = menu;
+    if (!select.options[index] || select.options[index].disabled) return;
+    closeMenu();
+    trigger.focus({ preventScroll: true });
+    if (select.selectedIndex === index) return;
+    select.selectedIndex = index;
+    select.dispatchEvent(new Event('input', { bubbles: true }));
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function openMenu(select, trigger, keyboard) {
+    closeMenu();
+    hideTip();
+    trigger.focus({ preventScroll: true });
+    const list = element('div', 'control-menu', 'listbox');
+    list.id = select.id + '-menu';
+    list.setAttribute('aria-label', trigger.getAttribute('aria-label'));
+    for (const [i, opt] of [...select.options].entries()) {
+      const row = element('div', '', 'option');
+      row.id = list.id + '-' + i;
+      const label = element('b');
+      label.textContent = opt.label;
+      row.append(label);
+      if (opt.lang) row.lang = opt.lang;
+      row.setAttribute('aria-selected', String(opt.selected));
+      if (opt.disabled) row.setAttribute('aria-disabled', 'true');
+      row.addEventListener('click', () => commit(i));
+      list.append(row);
+    }
+    // Focus stays on the combobox throughout, including touch taps.
+    list.addEventListener('mousedown', (event) => event.preventDefault());
+    list.addEventListener('pointermove', () =>
+      list.querySelector('.highlight')?.classList.remove('highlight'),
+    );
+    menu = { list, trigger, select, index: select.selectedIndex, typed: '', time: 0 };
+    // Keep the list in its landmark. The top layer lets it escape a
+    // transforming page, enclosing scroll area or narrow toolbar.
+    if (list.showPopover) {
+      list.popover = 'manual';
+      (trigger.closest('dialog[open], main, header') || document.body).append(list);
+      list.showPopover();
+    } else (trigger.closest('dialog[open]') || document.body).append(list);
+    positionMenu();
+    trigger.setAttribute('aria-expanded', 'true');
+    trigger.setAttribute('aria-controls', list.id);
+    highlight(select.selectedIndex, keyboard);
+  }
+  function positionMenu() {
+    hideTip();
+    if (!menu) return;
+    const { trigger, list } = menu;
+    const r = rect(trigger);
+    if (!r.width || r.bottom <= 0 || r.top >= innerHeight) return closeMenu();
+    list.style.minWidth = Math.min(innerWidth - 16, Math.max(128, r.width)) + 'px';
+    const below = innerHeight - r.bottom - 12,
+      above = r.top - 12;
+    const flip = Math.min(360, list.scrollHeight) > below && above > below;
+    list.style.maxHeight = Math.min(360, Math.max(48, flip ? above : below)) + 'px';
+    list.style.left = clamp(r.left, innerWidth - list.offsetWidth) + 'px';
+    list.style.top =
+      clamp(flip ? r.top - 4 - list.offsetHeight : r.bottom + 4, innerHeight - list.offsetHeight) + 'px';
+  }
+  function pickerKeys(e, select, trigger) {
+    const { key } = e;
+    if (e.ctrlKey || e.metaKey || e.isComposing || key === 'Tab') {
+      closeMenu();
+      return;
+    }
+    const arrow = key === 'ArrowDown' || key === 'ArrowUp';
+    const accept = key === ' ' || key === 'Enter';
+    const printable = key.length === 1 && !e.altKey;
+    if (!arrow && !accept && !printable && !['Home', 'End'].includes(key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!menu) {
+      openMenu(select, trigger, true);
+      if (accept || arrow) return;
+    }
+    if (accept) return commit(menu.index);
+    const options = [...select.options];
+    const enabled = options.map((o, i) => (o.disabled ? -1 : i)).filter((i) => i >= 0);
+    if (!enabled.length) return;
+    if (printable) {
+      const now = performance.now();
+      const c = key.toLocaleLowerCase();
+      menu.typed = now - menu.time < 700 && menu.typed !== c ? menu.typed + c : c;
+      menu.time = now;
+      const i = enabled.indexOf(menu.index) + (menu.typed.length === 1 ? 1 : 0);
+      const found = [...enabled.slice(i), ...enabled.slice(0, i)].find((j) =>
+        options[j].label.toLocaleLowerCase().startsWith(menu.typed),
+      );
+      if (found !== undefined) highlight(found, true);
+      return;
+    }
+    const next = enabled.indexOf(menu.index) + (key === 'ArrowDown' ? 1 : -1);
+    highlight(
+      key === 'Home'
+        ? enabled[0]
+        : key === 'End'
+          ? enabled.at(-1)
+          : enabled[Math.max(0, Math.min(next, enabled.length - 1))],
+      true,
+    );
+  }
+  function enhance(select) {
+    const wrapper = select.parentElement;
+    let trigger = wrapper.querySelector('.picker-trigger');
+    if (!trigger) {
+      trigger = element('button', 'picker-trigger', 'combobox');
+      trigger.type = 'button';
+      trigger.id = select.id + '-trigger';
+      trigger.setAttribute('aria-label', select.getAttribute('aria-label'));
+      trigger.setAttribute('aria-haspopup', 'listbox');
+      trigger.setAttribute('aria-expanded', 'false');
+      trigger.append(element('span'));
+      select.setAttribute('aria-hidden', 'true');
+      select.tabIndex = -1;
+      select.removeAttribute('aria-label');
+      wrapper.append(trigger);
+      trigger.addEventListener('click', () =>
+        menu?.trigger === trigger ? closeMenu() : openMenu(select, trigger, false),
+      );
+      trigger.addEventListener('keydown', (e) => pickerKeys(e, select, trigger));
+      select.addEventListener('change', () => enhance(select));
+    }
+    trigger.disabled = select.disabled;
+    const label = select.selectedOptions[0]?.label || '';
+    trigger.firstChild.textContent = label;
+    wrapper.dataset.tip = trigger.getAttribute('aria-label');
+    wrapper.dataset.tipSub = label;
+  }
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      hideTip();
+      if (event.key === 'Escape' && menu) {
+        event.preventDefault();
+        event.stopPropagation();
+        closeMenu();
+      }
+    },
+    true,
+  );
+  document.addEventListener(
+    'pointerdown',
+    (event) => {
+      hideTip();
+      if (menu && !menu.trigger.contains(event.target) && !menu.list.contains(event.target)) closeMenu();
+    },
+    true,
+  );
+  function dismiss() {
+    hideTip();
+    closeMenu();
+  }
+  document.addEventListener(
+    'scroll',
+    (event) => {
+      if (!menu || event.target !== menu.list) positionMenu();
+    },
+    true,
+  );
+  window.addEventListener('blur', dismiss);
+  window.addEventListener('resize', positionMenu);
+  document.addEventListener('close', dismiss, true);
+
+  function sync() {
+    if (anchor && (!anchor.isConnected || !anchor.offsetWidth)) hideTip();
+    if (menu && (!menu.trigger.isConnected || !menu.trigger.offsetWidth)) closeMenu();
+    document.querySelectorAll('[data-picker] select').forEach(enhance);
+    resize.disconnect();
+    for (const track of document.querySelectorAll('[data-rail]')) {
+      align(track, true);
+      resize.observe(track);
+      track.querySelectorAll('button,a,label').forEach((t) => resize.observe(t));
+    }
+    for (const [key, pos] of positions) if (!pos.pill.isConnected) positions.delete(key);
+  }
+  document.addEventListener('relais:paint', sync);
+  document.addEventListener('DOMContentLoaded', sync);
+  document.addEventListener('change', (event) => {
+    const track = event.target.closest('[data-rail]');
+    if (track) align(track, true);
+  });
+  reducedMotion()?.addEventListener?.('change', (event) => {
+    if (event.matches)
+      for (const { pill } of positions.values()) pill.getAnimations().forEach((a) => a.cancel());
+  });
+})();
+</script>
+<script>(() => {
+  'use strict';
+  const syncControls = () => document.dispatchEvent(new Event('relais:paint'));
+  const one = (s, root = document) => root.querySelector(s);
+  const all = (s, root = document) => [...root.querySelectorAll(s)];
+  const root = document.documentElement;
+  const label = (fr, en) => (root.lang === 'en' ? en : fr);
+  const articles = all('article');
+  const language = one('#language');
+  const menu = one('#menu');
+  const rail = one('#chapters');
+  const media = (query) => window.matchMedia?.(query) ?? { matches: false, addEventListener() {} };
+  const compact = media('(max-width: 880px)');
+  const dismiss = one('#dismiss');
+  const dialog = one('#searchBox');
+  const query = one('#query');
+  const results = one('#results');
+  const filter = one('#filterCommands');
+  const toast = one('#toast');
+  language.value = root.dataset.language || root.lang;
+  one('#theme').value = root.dataset.scheme || 'system';
+  function expand(on) {
+    menu.setAttribute('aria-expanded', String(on));
+    root.classList.toggle('expanded', on);
+    if (on) syncControls();
+    if (on) (one('[aria-current]', rail) || one('a', rail)).focus();
+  }
+  menu.addEventListener('click', () => expand(!root.classList.contains('expanded')));
+  compact.addEventListener('change', () => expand(false));
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#menu,#chapters')) expand(false);
+  });
+  document.addEventListener('focusin', (e) => {
+    if (root.classList.contains('expanded') && !e.target.closest('#menu,#chapters')) expand(false);
+  });
+
+  // Each visual also has a complete, readable version when scripting is disabled.
+  const controls = (group) =>
+    all('[data-index]', group).filter((el) => el.closest('[data-switch]') === group);
+  function select(group, i) {
+    controls(group).forEach((el, j) => {
+      el.setAttribute('aria-pressed', String(i === j));
+    });
+    all('[data-view]', group)
+      .filter((el) => el.closest('[data-switch]') === group)
+      .forEach((el) => {
+        el.hidden = Number(el.dataset.view) !== i;
+      });
+    if (root.dataset.enhanced) syncControls();
+    if (root.dataset.enhanced) group.dispatchEvent(new CustomEvent('relais:switch', { bubbles: true }));
+  }
+  for (const group of all('[data-switch]')) {
+    const buttons = controls(group);
+    buttons.forEach((button, i) => {
+      button.addEventListener('click', () => {
+        select(group, i);
+        const anchor = one('[data-view]:not([hidden]) [data-guide-anchor]', group);
+        if (anchor) {
+          history.replaceState(null, '', '#' + anchor.id);
+          one('#switchLanguage').hash = anchor.id;
+        }
+      });
+      button.addEventListener('keydown', (event) => {
+        const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        const el = buttons[(i + step + buttons.length) % buttons.length];
+        el.focus();
+        el.click();
+      });
+    });
+    select(group, 0);
+  }
+
+  let toastId;
+  for (const button of all('[data-copy]'))
+    button.addEventListener('click', async () => {
+      const value = one('code,[data-value]', button.closest('.snippet,.say,.commandRow'));
+      try {
+        await navigator.clipboard.writeText(value.textContent.trim());
+        toast.textContent = label('Copié', 'Copied');
+        button.classList.add('copied');
+        setTimeout(() => button.classList.remove('copied'), 1700);
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(value);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+        toast.textContent = label(
+          'Texte sélectionné. Copie-le avec ton clavier.',
+          'Text selected. Copy it using your keyboard.',
+        );
+      }
+      clearTimeout(toastId);
+      toastId = setTimeout(() => {
+        toast.textContent = '';
+      }, 2600);
+    });
+
+  const clean = (s) =>
+    s
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .replace(/’/g, "'")
+      .replace(/\s+/g, ' ')
+      .trim();
+  const match = (s, words) => words.every((w) => s.includes(w));
+  const words = (s) => clean(s).split(' ').filter(Boolean);
+  function filterCommands() {
+    const terms = words(filter.value);
+    let count = 0;
+    for (const section of all('#catalog section')) {
+      let any = false;
+      for (const row of all('.commandRow', section)) {
+        row.hidden = !match(
+          clean(one('strong', row).textContent + ' ' + one('code', row).textContent),
+          terms,
+        );
+        if (!row.hidden) {
+          any = true;
+          count++;
+        }
+      }
+      section.hidden = !any;
+    }
+    one('#noCommand').hidden = count > 0;
+  }
+  filter.addEventListener('input', filterCommands);
+
+  // Only public anchors go into the URL. Queries, including pasted ticket text, stay local.
+  function searchAnchor(article, el) {
+    if (!el) return article.id;
+    const panel = el.hasAttribute('data-index')
+      ? one(`[data-view="${el.dataset.index}"]`, el.closest('[data-switch]'))
+      : el.closest('[data-view]');
+    if (panel) return one('[data-guide-anchor]', panel)?.id ?? article.id;
+    const marker = el.closest('[data-guide-anchor]');
+    if (marker) return marker.id;
+    return article.id;
+  }
+  const index = articles.map((article) => {
+    const title = article.dataset.title;
+    const targets = all('h1,h2,h3,p,pre,summary,dt,dd,.commandRow,[data-index]', article).map((el) => {
+      const text = el.textContent.replace(/\s+/g, ' ').trim();
+      return { el, text, search: clean(text) };
+    });
+    return {
+      article,
+      title,
+      targets,
+      search: clean(title + ' ' + targets.map((t) => t.text).join(' ')),
+    };
+  });
+  let focusTarget;
+  function reveal(el) {
+    for (let p = el; p && p.tagName !== 'ARTICLE'; p = p.parentElement) {
+      if (p.tagName === 'DETAILS') p.open = true;
+      if (p.hasAttribute('data-view')) select(p.closest('[data-switch]'), Number(p.dataset.view));
+    }
+    if (el.hasAttribute('data-index')) select(el.closest('[data-switch]'), Number(el.dataset.index));
+    if (el.closest('.reel')) el = el.closest('.reel');
+    const target = el.closest('.snippet,.notice,.say,details,.commandRow') || el;
+    target.tabIndex = target.matches('button') ? 0 : -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'center' });
+  }
+  function updateResults() {
+    results.replaceChildren();
+    const terms = words(query.value);
+    const options = index
+      .filter((i) => match(i.search, terms))
+      .map((i) => {
+        const best = i.targets.find((t) => match(t.search, terms));
+        const titleMatch = match(clean(i.title), terms);
+        const exact = best && best.search.includes(clean(query.value));
+        return { ...i, best, rank: titleMatch ? 0 : exact ? 1 : best ? 2 : 3 };
+      })
+      .sort((a, b) => a.rank - b.rank);
+    for (const { article, title, best, rank } of options) {
+      const link = document.createElement('a');
+      link.href = '#' + searchAnchor(article, rank > 0 ? best?.el : undefined);
+      const heading = document.createElement('strong');
+      heading.textContent = title;
+      const snippet = document.createElement('span');
+      const context =
+        rank === 0 ? one('.intro', article).textContent : best?.text || one('h1', article).textContent;
+      const pos = terms.length ? Math.max(0, clean(context).indexOf(terms[0]) - 40) : 0;
+      snippet.textContent = (pos ? '…' : '') + context.slice(pos, pos + 140);
+      link.append(heading, snippet);
+      link.addEventListener('click', (e) => {
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+        focusTarget = rank > 0 ? best?.el : undefined;
+        filter.value = '';
+        filterCommands();
+        dialog.close();
+      });
+      results.append(link);
+    }
+    one('#resultCount').textContent = String(options.length) + label(' résultat(s)', ' result(s)');
+    if (!options.length)
+      results.textContent = label(
+        'Aucun résultat. Essaie « projet » ou « accès ».',
+        'No results. Try “project” or “access”.',
+      );
+    results.scrollTop = 0;
+  }
+  function search() {
+    expand(false);
+    query.value = '';
+    updateResults();
+    dialog.showModal();
+    query.focus();
+  }
+  for (const button of all('[data-search]')) button.addEventListener('click', search);
+  dismiss.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('click', (e) => {
+    const rect = dialog.getBoundingClientRect();
+    if (
+      e.target === dialog &&
+      (e.clientX < rect.left ||
+        e.clientX > rect.right ||
+        e.clientY < rect.top ||
+        e.clientY > rect.bottom)
+    )
+      dialog.close();
+  });
+  query.addEventListener('input', updateResults);
+  document.addEventListener('keydown', (event) => {
+    if (dialog.open) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        dialog.close();
+        return;
+      }
+      const links = all('a', results);
+      if (event.key === 'Enter' && event.target === query) {
+        event.preventDefault();
+        links[0]?.click();
+      }
+      if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
+        event.preventDefault();
+        const i = links.indexOf(document.activeElement);
+        const next = links[i + (event.key === 'ArrowDown' ? 1 : -1)];
+        (next || query).focus();
+      }
+      return;
+    }
+    if (event.key === 'Escape' && root.classList.contains('expanded')) {
+      expand(false);
+      menu.focus();
+    }
+    if (
+      (event.key === '/' && !event.target.matches('input,textarea')) ||
+      ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k')
+    ) {
+      event.preventDefault();
+      search();
+    }
+  });
+
+  const destinations = new Map(all('article,[data-guide-anchor]').map((el) => ['#' + el.id, el]));
+  function navigate(focus = true) {
+    const target = destinations.get(location.hash) || articles[0];
+    const current = target.closest('article');
+    expand(false);
+    for (const el of articles) el.hidden = el !== current;
+    const panel = target.closest('[data-view]');
+    if (panel) select(panel.closest('[data-switch]'), Number(panel.dataset.view));
+    const section = ['commands', 'demo'].includes(current.id) ? current.id : 'start';
+    for (const link of all('#chapters a,#modes a')) {
+      const selected = link.hash === '#' + (link.closest('#modes') ? section : current.id);
+      if (selected) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    }
+    document.title = current.dataset.title + ' · Claude Relais';
+    one('#switchLanguage').hash = target.id;
+    if (focus) current.focus({ preventScroll: true });
+    if (target.matches('[data-guide-anchor]') && target.id !== 'demo-question')
+      target.scrollIntoView({ block: 'start' });
+    else window.scrollTo(0, 0);
+    if (focusTarget && current.contains(focusTarget)) reveal(focusTarget);
+    focusTarget = undefined;
+    syncControls();
+    document.dispatchEvent(new Event('relais:navigate'));
+  }
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('a[href^="#"]');
+    if (
+      !link ||
+      event.defaultPrevented ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.altKey ||
+      !destinations.has(link.hash)
+    )
+      return;
+    event.preventDefault();
+    if (location.hash !== link.hash) history.pushState(null, '', link.hash);
+    navigate();
+  });
+  window.addEventListener('hashchange', () => navigate());
+  root.dataset.enhanced = 'true';
+  navigate(false);
+})();
+</script>
+<script>/* One clock per story. The same content is an ordered, static transcript
+   for assistive technology, printing, reduced motion and devices without JS. */
+(() => {
+  'use strict';
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  // Reveal complete words at their final positions. Wrapping must never
+  // move the next message, even on a narrow phone or across a line break.
+  function prepareSpeech(scene) {
+    for (const speech of scene.querySelectorAll('.speech:not(.movie-answer) > span:not(.prepared)')) {
+      const words = speech.textContent.split(' ');
+      const parts = words.map((word, i) => {
+        const part = document.createElement('span');
+        part.style.animationDelay = Math.min(110, 1800 / words.length) * i + 'ms';
+        part.textContent = (i ? ' ' : '') + word;
+        return part;
+      });
+      speech.replaceChildren(...parts);
+      speech.classList.add('prepared');
+    }
+  }
+  // Keep the text copyable and reserve exactly the space it will occupy.
+  // The caret and the send receipt use the story clock, including on resume.
+  function writer(field) {
+    const text = field.textContent;
+    const answer = field.closest('.movie-answer');
+    const sent = Number(answer?.dataset.at);
+    const [start, end] = answer
+      ? [sent - Math.max(850, text.length * 72), sent - 250]
+      : field.dataset.type.split(',').map(Number);
+    const written = document.createTextNode(text);
+    const remaining = document.createElement('span');
+    remaining.className = 'untyped';
+    field.replaceChildren(written, remaining);
+    let last = text.length;
+    return (at) => {
+      const progress = Math.max(0, Math.min(1, (at - start) / (end - start)));
+      const count = Math.floor(text.length * progress);
+      if (last !== count) {
+        written.data = text.slice(0, count);
+        remaining.textContent = text.slice(count);
+        last = count;
+      }
+      field.classList.toggle('writing', progress < 1);
+      answer?.classList.toggle('drafting', at >= start && at < sent);
+    };
+  }
+  const clock = (ms) => {
+    const value = Math.floor(ms / 1000);
+    return Math.floor(value / 60) + ':' + String(value % 60).padStart(2, '0');
+  };
+  function illustration(el) {
+    const scenes = [...el.querySelectorAll('[data-beat]')];
+    const chapters = [...el.querySelectorAll('[data-node]')];
+    const timings = scenes.map((s) => Number(s.dataset.ms));
+    const starts = [];
+    let duration = 0;
+    for (const ms of timings) {
+      starts.push(duration);
+      duration += ms;
+    }
+    const cues = scenes.map((s) =>
+      [...s.querySelectorAll('[data-at]')].map((e) => [e, Number(e.dataset.at)]),
+    );
+    const inputs = scenes.map((scene) =>
+      [...scene.querySelectorAll('[data-type],[data-utterance="reply"]')].map(writer),
+    );
+    const transfers = scenes.map((scene) => {
+      const parcel = scene.querySelector('.parcel');
+      if (!parcel) return null;
+      const sendAt = Number(scene.dataset.sendAt);
+      let progress = -1;
+      return (at) => {
+        const next = Math.max(0, Math.min(1, (at - sendAt) / 1300));
+        if (next === progress) return;
+        progress = next;
+        scene.classList.toggle('dispatched', progress > 0);
+        scene.classList.toggle('received', progress === 1);
+        parcel.style.setProperty('--along', progress);
+      };
+    });
+    const titles = scenes.map((s) => s.querySelector('.voice').textContent);
+    const prompt = el.querySelector('.assignment [data-type]');
+    const writePrompt = prompt ? writer(prompt) : null;
+    const timer = el.querySelector('[data-minutes]');
+    const player = el.querySelector('.transport');
+    const toggle = player.querySelector('.toggle');
+    const [elapsed, length] = player.querySelectorAll('time');
+    const slider = player.querySelector('input');
+    const announce = player.querySelector('.announce');
+    length.textContent = clock(duration);
+    slider.max = duration / 1000;
+    let inside = false,
+      paused = false,
+      scrubbing = false;
+    let frame = 0,
+      last = null,
+      time = 0,
+      phase = -1,
+      cycle = 0,
+      visibleTenth = -1;
+
+    function draw(seeking = false) {
+      const i = starts.findLastIndex((start) => time >= start);
+      const scene = scenes[i];
+      const at = time - starts[i];
+      const transition = i !== phase;
+      if (transition || seeking) {
+        phase = i;
+        if (!reduce.matches) prepareSpeech(scene);
+        el.dataset.phase = scene.dataset.beat;
+        el.dataset.cycle = String(cycle);
+        scenes.forEach((s, n) => {
+          s.classList.toggle('shown', n === i);
+          s.classList.toggle('seeked', seeking && n === i);
+          chapters[n].classList.toggle('now', n === i);
+          chapters[n].classList.toggle('passed', n < i);
+          if (n === i) chapters[n].setAttribute('aria-current', 'step');
+          else chapters[n].removeAttribute('aria-current');
+          if (n !== i) for (const [e] of cues[n]) e.classList.remove('arrived');
+        });
+        player.querySelector('.step-prev').dataset.tipSub =
+          '←  ' + titles[(i + scenes.length - 1) % scenes.length];
+        player.querySelector('.step-next').dataset.tipSub = titles[(i + 1) % scenes.length] + '  →';
+      }
+      const current = reduce.matches ? Infinity : at;
+      writePrompt?.(i === 0 ? current : Infinity);
+      for (const write of inputs[i]) write(current);
+      if (timer && scene.dataset.beat === 'pause') {
+        const passed = Math.round(Math.min(1, current / 7500) * Number(timer.dataset.minutes) * 60);
+        const value = clock(passed * 1000).padStart(5, '0');
+        if (timer.textContent !== value) timer.textContent = value;
+      }
+      for (const [e, ms] of cues[i]) e.classList.toggle('arrived', current >= ms);
+      // A packet can only depart after its content exists. Timing the
+      // handoff from the same clock makes rewind and pause deterministic.
+      transfers[i]?.(current);
+      const currentTenth = Math.floor(time / 100);
+      if (currentTenth !== visibleTenth || transition || seeking) {
+        visibleTenth = currentTenth;
+        const formatted = clock(time);
+        if (elapsed.textContent !== formatted) elapsed.textContent = formatted;
+        if (!scrubbing) slider.value = time / 1000;
+        slider.style.setProperty('--complete', (time / duration) * 100 + '%');
+        slider.setAttribute('aria-valuetext', formatted + ' · ' + titles[i]);
+      }
+    }
+
+    function tick(now) {
+      if (last !== null) time += Math.max(0, now - last);
+      last = now;
+      if (time >= duration) {
+        cycle += Math.floor(time / duration);
+        time %= duration;
+      }
+      draw();
+      frame = requestAnimationFrame(tick);
+    }
+    function sync() {
+      const visible = inside && !document.hidden && !el.closest('[hidden]') && !reduce.matches;
+      const run = visible && !paused && !scrubbing;
+      el.classList.toggle('animating', !reduce.matches);
+      el.classList.toggle('in-view', visible);
+      el.classList.toggle('playing', run);
+      el.classList.toggle('paused', paused);
+      const label = paused ? toggle.dataset.play : toggle.dataset.pause;
+      toggle.setAttribute('aria-label', label);
+      toggle.dataset.tip = label;
+      toggle.querySelector('span').textContent = label;
+      if (!run) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        last = null;
+      } else if (!frame) {
+        draw();
+        frame = requestAnimationFrame(tick);
+      }
+    }
+    function setTime(next) {
+      time = Math.max(0, Math.min(next, duration));
+      last = null;
+      draw(true);
+    }
+    // Focusing a button can centre just the controls in some browsers,
+    // leaving the question off screen and the visibility observer stopped.
+    // Only reposition on a deliberate action, and only if the whole film fits.
+    function showFrame() {
+      const box = el.getBoundingClientRect();
+      const header = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top'));
+      const room = innerHeight - header - box.height;
+      if (room < 0 || (box.top >= header - 1 && box.bottom <= innerHeight + 1)) return;
+      const top =
+        scrollY + box.bottom <= innerHeight + 1
+          ? 0
+          : scrollY + box.top - header - Math.min(24, room / 2);
+      window.scrollTo({ top, behavior: 'instant' });
+    }
+    function jump(index) {
+      showFrame();
+      const target = (index + scenes.length) % scenes.length;
+      setTime(starts[target] + Number(scenes[target].dataset.settled));
+      announce.textContent = chapters[target].getAttribute('aria-label');
+    }
+    function action(name) {
+      if (name === 'toggle') {
+        showFrame();
+        paused = !paused;
+        sync();
+      } else jump(phase + (name === 'prev' ? -1 : 1));
+    }
+    player.addEventListener('click', (event) => {
+      const control = event.target.closest('button');
+      if (!control) return;
+      if (control.dataset.node) jump(chapters.indexOf(control));
+      else action(control.dataset.move);
+    });
+
+    function scrub() {
+      if (!scrubbing) return;
+      scrubbing = false;
+      sync();
+    }
+    slider.addEventListener('pointerdown', () => {
+      scrubbing = true;
+      sync();
+    });
+    slider.addEventListener('input', () => setTime(slider.valueAsNumber * 1000));
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur', 'change'])
+      slider.addEventListener(event, scrub);
+    window.addEventListener('pointerup', scrub);
+    // Arrow keys follow the focused film. Do not steal keys from controls
+    // elsewhere on the page, from the search dialog or from a range input.
+    document.addEventListener('keydown', (event) => {
+      if (
+        (!el.classList.contains('in-view') && !player.contains(event.target)) ||
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.shiftKey
+      )
+        return;
+      const focused = event.target;
+      const here = player.contains(focused);
+      if (
+        focused === slider ||
+        (!here && focused !== document.body && focused !== el.closest('article'))
+      )
+        return;
+      if (
+        document.querySelector('dialog[open],.control-menu') ||
+        document.documentElement.classList.contains('expanded')
+      )
+        return;
+      const key = event.key;
+      if (key === 'ArrowLeft' || key === 'ArrowRight') action(key === 'ArrowLeft' ? 'prev' : 'next');
+      else if (here && key === 'Home') jump(0);
+      else if (here && key === 'End') jump(scenes.length - 1);
+      else if (key === ' ' && !here && !event.repeat) action('toggle');
+      else return;
+      event.preventDefault();
+    });
+    function reset() {
+      if (el.closest('[hidden]')) {
+        sync();
+        return;
+      }
+      phase = -1;
+      cycle = 0;
+      last = null;
+      time = 0;
+      paused = false;
+      scrubbing = false;
+      if (location.hash === '#demo-question' && el.dataset.reel === 'team') {
+        time = starts[scenes.findIndex((s) => s.dataset.beat === 'ask')];
+      }
+      el.classList.toggle('animating', !reduce.matches);
+      draw();
+      sync();
+    }
+    new IntersectionObserver(
+      ([entry]) => {
+        const visible = Math.min(
+          entry.boundingClientRect.height,
+          entry.rootBounds?.height || innerHeight,
+        );
+        // A glimpse of the next story should not consume its opening scene.
+        inside = entry.isIntersecting && entry.intersectionRect.height >= visible * 0.78;
+        sync();
+      },
+      { rootMargin: '-58px 0px 0px', threshold: Array.from({ length: 21 }, (_, n) => n / 20) },
+    ).observe(el);
+    document.addEventListener('visibilitychange', sync);
+    document.addEventListener('relais:navigate', reset);
+    reduce.addEventListener('change', reset);
+    reset();
+  }
+  for (const el of document.querySelectorAll('[data-reel]')) illustration(el);
+  // A direct link can be laid out before the transcript folds into one caption.
+  const hash = location.hash;
+  const target = document.getElementById(hash.slice(1));
+  if (target?.hasAttribute('data-guide-anchor')) {
+    const restore = () => {
+      if (location.hash !== hash) return;
+      // This link selects a scene inside the top film. Native anchor
+      // restoration would move the chapter title behind the fixed header.
+      if (target.id === 'demo-question') window.scrollTo(0, 0);
+      else target.scrollIntoView({ block: 'start' });
+    };
+    restore();
+    // On reload Chromium can restore an offset from the previous chapter
+    // after pageshow. Reapply the fragment on the next painted frame.
+    window.addEventListener('pageshow', () => requestAnimationFrame(restore), { once: true });
+  }
+})();
+</script>
 </body>
 </html>
