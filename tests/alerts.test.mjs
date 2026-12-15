@@ -24,7 +24,7 @@ import {
   git,
 } from './fixtures/chat.mjs';
 import { connectDesk, until as wait } from './fixtures/native.mjs';
-import { spawn } from 'node:child_process';
+import { terminal as spawnTerminal } from './fixtures/pty.mjs';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
@@ -480,11 +480,11 @@ test('Terminal inbox answers only the displayed question and a bare number canno
     recommendation: 'JSON',
   });
   async function terminal() {
-    const child = spawn('script', ['-qefc', 'exec "$RELAIS_TEST_CLI" inbox', '/dev/null'], {
+    const child = spawnTerminal('exec "$RELAIS_TEST_CLI" inbox', {
       cwd: path,
       env: process.env,
     });
-    const done = once(child, 'exit');
+    const done = once(child, 'close');
     let text = '';
     child.stdout.on('data', (d) => (text += String(d)));
     await until(() => text.includes('Answer to resume'));

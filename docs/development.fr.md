@@ -2,7 +2,7 @@
 
 [English](development.md) · [Installation](../README.fr.md#installation) · [Guide](guide.fr.md) · [Déploiement](cloudflare.fr.md) · [Mesures](benchmarks/README.fr.md)
 
-Utiliser Linux avec Git, Rust 1.91 ou plus récent, Cargo, un compilateur C, CMake, Node.js 22.19 ou plus récent, npm, tmux et Bubblewrap. Les espaces de noms utilisateur doivent fonctionner. À la racine d’une copie neuve du dépôt, lancer les vérifications.
+Utiliser Linux avec Git, Rust 1.91 ou plus récent, Cargo, un compilateur C, CMake, Node.js 22.19 ou plus récent, npm, tmux et Bubblewrap. Les espaces de noms utilisateur doivent fonctionner. Les tests de terminal utilisent `script` du paquet util-linux ou Python 3. À la racine d’une copie neuve du dépôt, lancer les vérifications.
 
 ```sh
 npm ci --include=dev

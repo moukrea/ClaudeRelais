@@ -2,7 +2,7 @@
 
 [Install](../README.md#install) · [Français](development.fr.md) · [User guide](guide.md) · [Deployment](cloudflare.md) · [Measurements](benchmarks/README.md)
 
-Use Linux with Git, Rust 1.91 or later, Cargo, a C toolchain, CMake, Node.js 22.19 or later, npm, tmux and Bubblewrap with working user namespaces. Run the following in a fresh checkout.
+Use Linux with Git, Rust 1.91 or later, Cargo, a C toolchain, CMake, Node.js 22.19 or later, npm, tmux and Bubblewrap with working user namespaces. Terminal tests use `script` from util-linux or Python 3. Run the following in a fresh checkout.
 
 ```sh
 npm ci --include=dev

@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
-import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
+import { terminal } from '../tests/fixtures/pty.mjs';
 import {
   readFileSync,
   readdirSync,
@@ -291,26 +292,16 @@ try {
     if (!firstRun) cli('init', api, '--check', 'true');
   }
   const command = 'stty cols 130 rows 48; exec claude-relais';
-  const script =
-    !process.argv.includes('--python') && spawnSync('script', ['--version'], { env }).status === 0;
-  const program = script ? 'script' : 'python3';
-  const ttyArgs = script
-    ? ['-qefc', command, '/dev/null']
-    : [
-        '-I',
-        '-c',
-        'import os,pty,sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(["/bin/bash","-c",sys.argv[1]])))',
-        command,
-      ];
-  assert.ok(
-    script || spawnSync('python3', ['--version'], { env }).status === 0,
-    'Install script (util-linux) or Python 3 to run the interactive test.',
+  child = terminal(
+    command,
+    {
+      cwd: fromSpace ? space : join(cwd, 'src'),
+      env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    },
+    process.argv.includes('--python'),
   );
-  child = spawn(program, ttyArgs, {
-    cwd: fromSpace ? space : join(cwd, 'src'),
-    env,
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
+
   child.stderr.on('data', (d) => console.log('stderr ' + String(d).slice(0, 100)));
   child.stdout.on('data', (d) => {
     tty.write(d);
