@@ -116,10 +116,14 @@
   // A direct link can be laid out before the transcript folds into one caption.
   const hash = location.hash;
   const target = document.getElementById(hash.slice(1));
-  if (target?.hasAttribute('data-guide-anchor') && target.id !== 'demo-question') {
+  if (target?.hasAttribute('data-guide-anchor')) {
     const restore = () =>
       requestAnimationFrame(() => {
-        if (location.hash === hash) target.scrollIntoView({ block: 'start' });
+        if (location.hash !== hash) return;
+        // This link selects a scene inside the top film. Native anchor
+        // restoration would move the chapter title behind the fixed header.
+        if (target.id === 'demo-question') window.scrollTo(0, 0);
+        else target.scrollIntoView({ block: 'start' });
       });
     restore();
     window.addEventListener('pageshow', restore, { once: true });

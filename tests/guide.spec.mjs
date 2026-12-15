@@ -109,6 +109,8 @@ test('Savings distinguish whole conversations from implementation-only compariso
     await page.goto(host.url + lang + '/#savings');
     const graph = page.locator('#savings .chart:visible');
     await expect(graph).toHaveCount(1);
+    await expect(graph).toContainText('Version 0.1');
+    await expect(page.locator('#savings')).toContainText(fr ? 'Une seule reprise' : 'One resumption');
     await expect(graph).toContainText(fr ? '35,50' : '35.50');
     await expect(graph).toContainText('Claude Code');
     await page
@@ -449,6 +451,8 @@ test('The discount answer reaches the code, regression test, review and delivery
     await expect(shot).toHaveAttribute('data-beat', name);
     await expect(shot.locator('.beat-head > span')).toBeVisible();
     await expect(film.locator('.assignment')).toContainText('dès 50 €');
+    if (name === 'lead') await expect(shot.locator('.passage')).toContainText('Seuil et promo');
+    if (name === 'plan') await expect(shot.locator('.plan-card')).toContainText('et une promo');
     if (name === 'ask') {
       await expect(shot.locator('.coupon-math b')).toContainText('−4 €');
       await expect(shot.locator('.coupon-math strong')).toContainText('48 €');
@@ -477,4 +481,40 @@ test('The discount answer reaches the code, regression test, review and delivery
   await expect(film).not.toHaveClass(/in-view/);
   await page.clock.fastForward(300000);
   await expect(film).toHaveAttribute('data-cycle', '1');
+});
+test('The question changes from idle to sent to resuming as the scripted reply arrives', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference', colorScheme: 'dark' });
+  await page.clock.install({ time: new Date('2026-03-07T10:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-03-07T10:00:01Z'));
+  for (const [lang, width] of [
+    ['fr', 320],
+    ['en', 1200],
+  ]) {
+    await page.setViewportSize({ width, height: width === 320 ? 640 : 720 });
+    await page.goto(host.url + lang + '/#demo-question');
+    const scene = page.locator('.reel-team .shown');
+    await expect(scene).toHaveAttribute('data-beat', 'ask');
+    await page.clock.runFor(64);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    const hold = scene.locator('.hold');
+    const sent = scene.locator('.sent');
+    const waking = scene.locator('.waking');
+    await page.clock.fastForward(5300);
+    await expect(hold).toHaveCSS('opacity', '1');
+    await expect(hold).toContainText(lang === 'fr' ? '0 appel' : '0 calls');
+    await expect(sent).toHaveCSS('opacity', '0');
+    await expect(waking).toHaveCSS('opacity', '0');
+    await page.clock.fastForward(5700);
+    await expect(scene.locator('.movie-answer')).toHaveCSS('opacity', '1');
+    await expect(hold).toHaveCSS('opacity', '0');
+    await expect(sent).toHaveCSS('opacity', '1');
+    await expect(waking).toHaveCSS('opacity', '0');
+    await page.clock.fastForward(3200);
+    await expect(hold).toHaveCSS('opacity', '0');
+    await expect(sent).toHaveCSS('opacity', '0');
+    await expect(waking).toHaveCSS('opacity', '1');
+    await expect(waking).toContainText(lang === 'fr' ? 'Même ticket' : 'Same ticket');
+  }
 });

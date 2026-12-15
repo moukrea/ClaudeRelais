@@ -33,11 +33,16 @@ function story({ l }, kind) {
       'L’orchestrateur résume ta demande en un ticket.',
       'The orchestrator turns your request into one ticket.',
     ),
-    'ticket',
-    l(
-      'Un ticket résume la règle de livraison et les tests à faire. Les échanges sur le logo et les traductions restent dans ton chat.',
-      'One ticket contains the shipping rule and the tests to run. The logo and translation discussions stay in your chat.',
-    ),
+    kind === 'team' ? 'ticket-coupons' : 'ticket',
+    kind === 'team'
+      ? l(
+          'Le ticket décrit la gratuité dès 50 € et les tests du seuil et des codes promo. Les échanges sur le logo et les traductions restent dans ton chat.',
+          'The ticket describes free shipping from $50 and tests for the cutoff and coupons. Your logo and translation discussions stay in the chat.',
+        )
+      : l(
+          'Un ticket résume la règle de livraison et les tests à faire. Les échanges sur le logo et les traductions restent dans ton chat.',
+          'One ticket contains the shipping rule and the tests to run. The logo and translation discussions stay in your chat.',
+        ),
   ];
   const ask = [
     'ask',
@@ -164,8 +169,8 @@ function story({ l }, kind) {
           l('Le paiement est protégé. Voici le plan.', 'Checkout is protected. Here’s the plan.'),
           'plan',
           l(
-            'L’agent propose de modifier le calcul et de tester 49 € et 50 €. Tu demandes un second avis et confirmes la consultation en lecture seule, limitée à 0,75 $.',
-            'The planner proposes changing the calculation and testing $49 and $50. You request a second opinion and confirm a read-only consultation with a $0.75 limit.',
+            'L’agent propose de modifier le calcul et de tester 49 €, 50 € et une promo. Tu demandes un second avis et confirmes la consultation en lecture seule, limitée à 0,75 $.',
+            'The planner proposes changing the calculation and testing $49, $50 and a coupon. You request a second opinion and confirm a read-only consultation with a $0.75 limit.',
           ),
         ],
         [

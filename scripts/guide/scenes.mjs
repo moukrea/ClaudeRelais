@@ -87,7 +87,7 @@ export function graph({ l, choices }, chat = false) {
     metrics.map(([label, gain, left, id]) => [
       label,
       `<div class="chart ${id}"><strong>−${l(gain, gain.replace(',', '.'))} %</strong>
- <p>${chat ? l('Écart médian sur 3 paires · conversation et accord inclus', 'Median difference across 3 pairs · chat and approval included') : l('Écart médian sur 9 paires · exécution seule', 'Median difference across 9 pairs · execution only')}</p>
+ <p>${chat ? l('Version 0.1 · Médiane de 3 paires · conversation et accord inclus', 'Version 0.1 · Median of 3 pairs · chat and approval included') : l('Version 0.1 · Médiane de 9 paires · exécution seule', 'Version 0.1 · Median of 9 pairs · execution only')}</p>
  <div class="barLabel">${chat ? l('Claude Code seul', 'Claude Code alone') : l('Implémenteur avec outils', 'Implementer with tools')}<b>100</b></div><div class="bar"><span></span></div>
  <div class="barLabel">${chat ? 'Claude Relais' : 'Express'}<b>${esc(l(left.replace('.', ','), left))}</b></div><div class="bar express"><span></span></div>
  </div>`,

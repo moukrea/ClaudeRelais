@@ -399,13 +399,46 @@
 .ledger-row.green svg {
   color: var(--go-ink);
 }
-.ledger-row.hold {
-  color: var(--warn);
-  font-size: 14px;
+.reply-track {
+  display: grid;
   margin-top: 8px;
+  overflow: hidden;
 }
-.ledger-row.hold svg {
+.reply-track .ledger-row {
+  grid-area: 1/1;
+  color: var(--go-ink);
+  font-size: 14px;
+}
+.reply-track .hold {
+  color: var(--warn);
+}
+.reply-track .ledger-row svg {
   color: inherit;
+}
+.shown .work-scene .asking .reply-track .ledger-row:has(+ .arrived) {
+  animation: relay-out 0.4s var(--ease) both;
+}
+.shown .work-scene .reply-track .ledger-row.arrived:not(:has(+ .arrived)) {
+  animation: relay-in 0.6s 0.25s var(--ease) both;
+}
+.shown .reply-track .waking.arrived svg {
+  animation: spin 2.4s ease-in-out 2;
+}
+@keyframes relay-out {
+  to {
+    transform: translateY(-80%);
+    opacity: 0;
+  }
+}
+@keyframes relay-in {
+  from {
+    transform: translateY(80%);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
 }
 .letter {
   font-size: 17px;
@@ -1346,6 +1379,15 @@
     transform: scale(0.77) rotate(8deg);
   }
 }
+/* The question deep link selects a scene, keeping the chapter heading
+   visible even on repeated native fragment navigation. */
+[data-enhanced] #demo {
+  position: relative;
+}
+[data-enhanced] #demo-question {
+  position: absolute;
+  inset: 0 auto auto 0;
+}
 /* Keep the opening problem, action and outcome in the same viewport.
    Text stays at reading size. On a shorter screen the context paragraph
    follows the film so the result remains visible without scrolling. */
@@ -1409,9 +1451,6 @@
   article:has(> .reel.animating) > h1 {
     order: -3;
     font-size: clamp(21px, 5.9vw, 27px);
-  }
-  article:has(> .reel.animating) > #demo-question {
-    order: -2;
   }
   .reel.animating:not(.reel-express) {
     order: -1;
@@ -1537,9 +1576,12 @@
     font-size: 13px;
     padding: 4px 11px;
   }
-  .asking .ledger-row.hold {
+  .reply-track {
     margin-top: 4px;
+  }
+  .reply-track .ledger-row {
     padding-block: 4px;
+    gap: 6px;
   }
   .plan-card .ledger-row {
     gap: 5px;
@@ -1557,8 +1599,10 @@
     margin-block: 4px;
     padding-block: 5px;
   }
-  .asking .ledger-row.hold {
+  .reply-track .ledger-row {
     padding-block: 2px;
+  }
+  .reply-track {
     margin-top: 4px;
   }
   .coupon-math {

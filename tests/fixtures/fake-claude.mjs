@@ -91,7 +91,7 @@ if (mode === 'shipping') {
   const amount = fr ? 'apresRemise' : 'afterDiscount';
   const rule = `return ${amount} >= 50 ? 0 : 5`;
   const choice = fr ? 'Utilise le montant après remise.' : 'Use the discounted amount.';
-  if (role === 'plan') result = { plan: `Edit ${file} and test 49 and 50.` };
+  if (role === 'plan') result = { plan: `Edit ${file} and test 49, 50 and a coupon.` };
   if (role === 'consult') {
     assert.ok(input.includes(file));
     assert.ok(existsSync(tests));

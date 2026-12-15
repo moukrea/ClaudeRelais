@@ -666,6 +666,47 @@ export function personal(k, page) {
       'Sur un petit fichier nommé dans ta demande, l’orchestrateur peut donner le correctif avec le ticket. Le lanceur vérifie le code. Une validation dans le terminal peut éviter deux appels supplémentaires.',
       'Name a small file and the orchestrator can supply the edit with the ticket. Relais checks the code. Approving in the terminal can save two more model calls.',
     ),
+    section(
+      l('Mesure ton propre usage', 'Measure your own usage'),
+      say(
+        l(
+          'Compare ma consommation des sept derniers jours par rôle. Combien de tickets express ont ensuite eu besoin des outils ?',
+          'Break down my usage by role over the past seven days. How many express tickets also needed tools?',
+        ),
+      ),
+      p(
+        l(
+          'Dans **Consommation**, le tableau local affiche les sessions du poste et l’exécution des tickets. Ces nombres se recoupent. Le tableau partagé ne reçoit pas les compteurs de conversation.',
+          'Under **Usage**, the local dashboard shows device sessions and ticket runs. These numbers overlap. Conversation counters stay off the shared dashboard.',
+        ),
+      ),
+    ),
+    section(
+      l('Quand un agent te pose une question', 'When an agent asks a question'),
+      list(
+        [
+          l('Pendant l’attente', 'While waiting'),
+          l(
+            'Aucun appel à Claude. Le poste écoute les changements du ticket, même si tu fermes le chat.',
+            'Zero calls to Claude. The device listens for ticket changes even if you close the chat.',
+          ),
+        ],
+        [
+          l('Après ta réponse', 'After your reply'),
+          l(
+            'Une seule reprise sur le poste d’origine. L’autre poste a transmis la réponse sans démarrer de session Claude.',
+            'One resumption on the original device. The other device sent the reply without starting a Claude session.',
+          ),
+        ],
+      ),
+      p(
+        l(
+          'Ce test de la version 0.2 utilise deux postes et un agent simulé. Il compte les reprises. Le coût en tokens dépend du travail qui suit.',
+          'This version 0.2 test uses two devices and a scripted agent to count resumptions. The token cost depends on what the agent does next.',
+        ),
+      ),
+      link('#demo-question', l('Voir la réponse arriver', 'Watch a reply arrive'), 'play'),
+    ),
     graph(k, true),
     link('#express', l('Voir un exemple Express', 'Watch an Express edit'), 'play'),
     p(
@@ -702,21 +743,6 @@ export function personal(k, page) {
         l(
           'Sur la version 0.1, trois petits cas synthétiques répétés trois fois. Les 36 exécutions ont passé les tests visibles et cachés. Cette comparaison exclut la conversation.',
           'Version 0.1 ran three small synthetic tasks, each repeated three times. All 36 runs passed visible and hidden checks. This comparison excludes the conversation.',
-        ),
-      ),
-    ),
-    section(
-      l('Mesure ton propre usage', 'Measure your own usage'),
-      say(
-        l(
-          'Compare ma consommation des sept derniers jours par rôle. Combien de tickets express ont ensuite eu besoin des outils ?',
-          'Break down my usage by role over the past seven days. How many express tickets also needed tools?',
-        ),
-      ),
-      p(
-        l(
-          'Dans **Consommation**, le tableau local affiche les sessions du poste et l’exécution des tickets. Ces nombres se recoupent. Le tableau partagé ne reçoit pas les compteurs de conversation.',
-          'Under **Usage**, the local dashboard shows device sessions and ticket runs. These numbers overlap. Conversation counters stay off the shared dashboard.',
         ),
       ),
     ),

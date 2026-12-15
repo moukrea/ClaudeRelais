@@ -114,6 +114,7 @@ export function draw({ l }, scene) {
       return receipt(true);
     case 'cross-end':
       return receipt(true, true);
+    case 'ticket-coupons':
     case 'ticket':
       return (
         two(
@@ -125,7 +126,7 @@ export function draw({ l }, scene) {
           sheet(
             'tickets',
             l('Ticket', 'Ticket'),
-            `<strong>${topic}</strong><span>${l('Gratuite dès 50 €', 'Free from $50')}</span><span class="with-icon">${icon('check', 16)}${l('Tester la limite', 'Test the cutoff')}</span>`,
+            `<strong>${topic}</strong><span>${l('Gratuite dès 50 €', 'Free from $50')}</span><span class="with-icon">${icon('check', 16)}${scene === 'ticket-coupons' ? l('Seuil et promo', 'Cutoff and coupon') : l('Tester la limite', 'Test the cutoff')}</span>`,
             2850,
           ),
         ) +
@@ -157,7 +158,13 @@ export function draw({ l }, scene) {
         card(
           label('lock', l('Plan proposé', 'Proposed plan'), l('Session Jaunt', 'Jaunt session')),
           line('terminal', l('Modifier le calcul du port', 'Change the shipping calculation')) +
-            line('check', l('Tester 49 € et 50 €', 'Test $49 and $50'), '', '', 1750) +
+            line(
+              'check',
+              l('Tester 49 €, 50 € et une promo', 'Test $49, $50 and a coupon'),
+              '',
+              '',
+              1750,
+            ) +
             say(l('Demande un second avis.', 'Get a second opinion.'), 3650) +
             line(
               'search',
@@ -191,7 +198,17 @@ export function draw({ l }, scene) {
           question,
           discount +
             note(issue, 3100) +
-            line('pause', l('Agent en pause', 'Agent paused'), l('0 appel', '0 calls'), 'hold', 4050),
+            `<div class="reply-track" data-at="4050">${
+              line('pause', l('Agent en pause', 'Agent paused'), l('0 appel', '0 calls'), 'hold') +
+              line('check', l('Réponse transmise', 'Reply sent'), shop, 'sent', 9900) +
+              line(
+                'refresh',
+                l('Reprise en cours', 'Resuming work'),
+                l('Même ticket', 'Same ticket'),
+                'waking',
+                12800,
+              )
+            }</div>`,
           'asking',
         ) + say(answer, 7700)
       );
