@@ -428,8 +428,8 @@ export function personal(k, page) {
     l('Démonstration', 'Walkthrough'),
     l('Du message à la livraison', 'From a request to delivery'),
     l(
-      'Léa corrige les prix d’une boutique. Voici qui fait quoi sur son ticket.',
-      'Lea fixes the price display in a shop. Follow her ticket through the team.',
+      'Suis le ticket de Léa. Ici, le calcul du prix est sensible. Il faut valider le plan avant de toucher au code.',
+      'Follow Lea’s ticket. This shop treats pricing as sensitive, so the plan needs approval before any edits.',
     ),
     film(k),
   );

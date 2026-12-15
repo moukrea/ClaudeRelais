@@ -238,7 +238,7 @@ test('All films run through reply, checks and approval without clicks and loop o
     ['express', 'express', 'brief checks done'],
     ['questions', 'questions', 'ask answer resume'],
     ['cross-project', 'cross', 'lead api contract worker fix done'],
-    ['start', 'overview', 'launch request done'],
+    ['start', 'overview', 'launch brief worker ask resume checks review done'],
   ]) {
     await page.goto(host.url + 'fr/#' + hash);
     const reel = page.locator('.reel-' + kind);
@@ -275,8 +275,56 @@ test('All films run through reply, checks and approval without clicks and loop o
     await expect(reel).toHaveAttribute('data-cycle', '1');
   }
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(page.locator('#start .beats li:visible')).toHaveCount(3);
+  await expect(page.locator('#start .beats li:visible')).toHaveCount(8);
 });
+test('The first page shows the problem, delegation, work and the corrected storefront together with the original prompt', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.install();
+  for (const [lang, width] of [
+    ['fr', 1300],
+    ['en', 320],
+  ]) {
+    await page.setViewportSize({ width, height: 840 });
+    await page.goto(host.url + lang + '/#start');
+    const reel = page.locator('.reel-overview');
+    await expect(reel).toHaveClass(/in-view/);
+    await expect(reel.locator('.stage-command')).toContainText('claude-relais');
+    const request = reel.locator('.assignment');
+    await expect(request).toContainText(/stickers/i);
+    await expect(request).toContainText(lang === 'fr' ? 'sans prix' : 'no price');
+    const prompt = await request.innerText();
+    const shots = await reel
+      .locator('[data-beat]')
+      .evaluateAll((list) => list.map((el) => [el.dataset.beat, Number(el.dataset.ms)]));
+    await page.clock.runFor(64);
+    for (const [name, time] of shots) {
+      await page.clock.fastForward(5900);
+      await expect(reel).toHaveAttribute('data-phase', name);
+      await expect(request).toBeVisible();
+      expect(await request.innerText()).toBe(prompt);
+      const shot = reel.locator('.shown');
+      await expect(shot.locator('.conversation .voice').first()).toBeVisible();
+      await expect(shot.locator('.workspace-view')).toBeVisible();
+      if (name === 'launch' || name === 'done') {
+        await expect(shot.locator('.art-product')).toHaveCount(2);
+        if (name === 'done') await expect(shot.locator('.value-roll.updated')).toHaveCount(2);
+        const boxes = await shot
+          .locator('.value-roll')
+          .evaluateAll((list) => list.map((v) => v.getBoundingClientRect().width));
+        expect(Math.min(...boxes)).toBeGreaterThan(82);
+      }
+      if (name === 'brief') await expect(shot.locator('.console-output')).toContainText('.test.cjs');
+      if (name === 'worker') await expect(shot.locator('.removed')).toContainText('—');
+      if (name === 'ask') await expect(shot.locator('.answer-log.updated')).toBeVisible();
+      if (name === 'resume') await expect(shot.locator('.added')).toHaveCount(2);
+      if (name === 'review') await expect(shot.locator('.human-voice')).toContainText('a9c280b');
+      await page.clock.fastForward(time - 5900);
+    }
+  }
+});
+
 test('Menus and tooltips stay inside a phone viewport and support the keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto(host.url + 'en/#questions');

@@ -68,6 +68,7 @@
       });
     }
     const artwork = caption.map((li) => ({
+      changes: [...li.querySelectorAll('[data-roll]')].map((node) => [node, Number(node.dataset.roll)]),
       layers: [...li.querySelectorAll('[data-enter]')].map((node) => [node, Number(node.dataset.enter)]),
       phrases: [...li.querySelectorAll('[data-type]')].map((node) => {
         const words = node.dataset.type;
@@ -96,7 +97,10 @@
           hub.classList.toggle('now', n === i);
           hub.classList.toggle('passed', n < i);
           caption[n].classList.toggle('shown', n === i);
-          if (n !== i) for (const [layer] of artwork[n].layers) layer.classList.remove('arrived');
+          if (n !== i) {
+            for (const [layer] of artwork[n].layers) layer.classList.remove('arrived');
+            for (const [node] of artwork[n].changes) node.classList.remove('updated');
+          }
         });
         paths.forEach(({ glow, arrow }, n) => {
           glow.style.strokeDashoffset = n < i ? 0 : 1;
@@ -105,6 +109,7 @@
         });
       }
       for (const [layer, at] of artwork[i].layers) layer.classList.toggle('arrived', t >= at);
+      for (const [node, at] of artwork[i].changes) node.classList.toggle('updated', t >= at);
       for (const phrase of artwork[i].phrases) {
         const size = Math.ceil(clamp((t - phrase.start - 140) / phrase.duration) * phrase.words.length);
         if (phrase.size === size) continue;
@@ -182,8 +187,12 @@
   // A direct link can be laid out before the transcript folds into one caption.
   const hash = location.hash;
   const target = document.getElementById(hash.slice(1));
-  if (target?.hasAttribute('data-guide-anchor') && target.id !== 'demo-question')
-    requestAnimationFrame(() => {
-      if (location.hash === hash) target.scrollIntoView({ block: 'start' });
-    });
+  if (target?.hasAttribute('data-guide-anchor') && target.id !== 'demo-question') {
+    const restore = () =>
+      requestAnimationFrame(() => {
+        if (location.hash === hash) target.scrollIntoView({ block: 'start' });
+      });
+    restore();
+    window.addEventListener('pageshow', restore, { once: true });
+  }
 })();
