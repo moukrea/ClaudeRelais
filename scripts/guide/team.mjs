@@ -113,14 +113,20 @@ export function team(k, page) {
     l('Déployer sur Cloudflare', 'Deploy on Cloudflare'),
     l('Créer une instance partagée', 'Set up a shared instance'),
     l(
-      'Une seule personne déploie le Worker, le tableau et la base D1. Les autres rejoignent l’instance avec une invitation.',
-      'One person deploys the Worker, dashboard and D1 database. Everyone else joins by invitation.',
+      'Une seule personne déploie le Worker, la base D1 et le tableau. Un Durable Object transmet les changements en direct. Les autres membres rejoignent le service sur invitation.',
+      'One person deploys the Worker, dashboard and D1 database. A Durable Object delivers live updates. Everyone else joins by invitation.',
     ),
     link('#access', l('J’ai déjà une invitation', 'I have an invitation')),
     steps(
       [
         l('Simule depuis le dépôt ClaudeRelais', 'Preview from the ClaudeRelais repository'),
-        sh('npm run deploy -- --dry-run'),
+        p(
+          l(
+            'Pour cette étape, installe Node.js 22.19 ou plus récent et npm. Depuis le dépôt ClaudeRelais, prépare Wrangler et vérifie le paquet.',
+            'Use Node.js 22.19 or later and npm for this step. From the ClaudeRelais checkout, prepare Wrangler and check the package.',
+          ),
+        ),
+        sh('npm ci --include=dev\nnpm run deploy -- --dry-run'),
         p(
           l(
             'Ce contrôle prépare le paquet sans publier. Décide du compte Cloudflare, de la localisation et des données autorisées avant de continuer.',
@@ -190,8 +196,8 @@ export function team(k, page) {
       l('Sauvegarder et mettre à jour', 'Back up and update'),
       p(
         l(
-          'Avant une mise à jour, sauvegarde le fichier de configuration et exporte D1 hors du dépôt. Les migrations sont appliquées par le script.',
-          'Before updating, save the configuration file and export D1 outside the repository. The deployment script applies migrations.',
+          'Avant une mise à jour, sauvegarde le fichier de configuration et exporte D1 hors du dépôt. Le script ajoute la liaison `LIVE` et sa migration au déploiement. Le contrôle à blanc conserve ta configuration.',
+          'Before updating, save the configuration file and export D1 outside the repository. The deployment script adds the `LIVE` binding and migration. A dry run leaves the configuration intact.',
         ),
       ),
       sh(
@@ -205,7 +211,7 @@ export function team(k, page) {
         ),
       ),
     ),
-    `<div class="after">${link('https://developers.cloudflare.com/d1/platform/pricing/', l('Tarifs D1', 'D1 pricing'), 'external')}${link('https://developers.cloudflare.com/workers/platform/pricing/', l('Tarifs Workers', 'Workers pricing'), 'external')}${docs('cloudflare.md', l('Guide d’exploitation', 'Operations guide'))}</div>`,
+    `<div class="after">${link('https://developers.cloudflare.com/d1/platform/pricing/', l('Tarifs D1', 'D1 pricing'), 'external')}${link('https://developers.cloudflare.com/workers/platform/pricing/', l('Tarifs Workers', 'Workers pricing'), 'external')}${link('https://developers.cloudflare.com/durable-objects/platform/pricing/', l('Tarifs Durable Objects', 'Durable Objects pricing'), 'external')}${docs('cloudflare.md', l('Guide d’exploitation', 'Operations guide'))}</div>`,
   );
 
   page(

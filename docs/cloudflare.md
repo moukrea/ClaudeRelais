@@ -2,19 +2,22 @@
 
 [Français](cloudflare.fr.md) · [Illustrated guide](https://moukrea.github.io/ClaudeRelais/en/#cloud) · [Daily use](guide.md)
 
-A Worker serves both the dashboard and the API. D1 stores accounts, projects, roles, tickets and events. The browser has read-only access. Each CLI device has its own credential. Work runs on a device with a linked clone and local commands.
+A Worker serves both the dashboard and the API. D1 stores accounts, projects, roles, tickets and events. A Durable Object signals changes to connected devices. The browser has read-only access. Each CLI device has its own credential. Work runs on a device with a linked clone and local commands.
 
-**Before going live**, choose the Cloudflare account, initial administrator, acceptable data, D1 location and retention policy. Use separate stores for organizations with incompatible policies. Workspaces group projects. A store administrator sees all projects. The demo and local tests create no remote resources.
+**Before going live**, choose the Cloudflare account, initial administrator, acceptable data, D1 location and retention policy. Use separate stores for organizations with incompatible policies. Workspaces group projects. A store administrator sees all projects. Local tests create no remote resources.
 
 ## 1. Rehearse locally
 
-Use the pinned Wrangler version from the Claude Relais installation.
+From the **ClaudeRelais source checkout**, prepare the pinned Wrangler release with Node.js 22.19 or later and npm. This is only needed on the deployment machine. Members install the [native CLI](../README.md#install).
 
 ```sh
+git clone https://github.com/moukrea/ClaudeRelais.git
+cd ClaudeRelais
 npm ci --include=dev
-npm run test:cloud
 npm run deploy -- --dry-run
 ```
+
+For the optional end-to-end rehearsal, install the [development tools](development.md) including Rust and run `npm run test:cloud`.
 
 The test applies [D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/) to a disposable database. It starts the Worker on loopback, connects synthetic devices and a reader, tests access and concurrent claims, imports tickets and checks web resources. A deployment dry run builds the package without testing permissions on your Cloudflare account.
 
@@ -40,11 +43,11 @@ The `trial` profile points to this emulator. Keep test D1 data separate. Plain H
 
 ### Test HTTPS end to end
 
-With OpenSSL, curl and a compatible Chromium browser, run `npm run test:https`. This creates a disposable TLS Worker and checks sign-in via a URL fragment, removal of the code from the current history entry, `__Host-relais` cookie attributes, project membership, blocked writes and revocation. The browser blocks other origins. The CLI trusts a process-local CA. The test browser accepts the temporary certificate only in this isolated context. Nothing installs a system certificate.
+With OpenSSL, curl and a compatible Chromium browser, run `npm run test:https`. This creates a disposable TLS Worker and checks sign-in via a URL fragment, removal of the code from the current history entry, `__Host-relais` cookie attributes, project membership, blocked writes, a question delivered over WSS and automatic revocation. The browser blocks other origins. The CLI trusts a process-local CA. The test browser accepts the temporary certificate only in this isolated context. Nothing installs a system certificate.
 
 ## 2. Create a shared instance
 
-**These commands create real Cloudflare resources.** Check [D1 pricing and limits](https://developers.cloudflare.com/d1/platform/pricing/) and [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/). The account needs permission to manage D1, Workers and secrets. By default the public sign-in page is on `workers.dev`. Ticket data requires authentication.
+**These commands create real Cloudflare resources.** Check [D1 pricing and limits](https://developers.cloudflare.com/d1/platform/pricing/), [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) and [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/). The account needs permission to manage D1, Workers, Durable Objects and secrets. By default the public sign-in page is on `workers.dev`. Ticket data requires authentication.
 
 ```sh
 npx wrangler login
@@ -52,7 +55,7 @@ npx wrangler whoami
 npm run deploy
 ```
 
-After building you can also use `claude-relais store deploy`. The script chooses a name such as `claude-relais-XXXXXXXX`, creates D1 and writes an ignored `wrangler.production.json` in the installation. It applies remote migrations and publishes the Worker, [static assets](https://developers.cloudflare.com/workers/static-assets/binding/) and a [bootstrap secret](https://developers.cloudflare.com/workers/configuration/secrets/). The secret is generated locally and transferred through a private temporary file.
+From the checkout you can also run `claude-relais store deploy`. From another directory, add `--path /path/to/ClaudeRelais`. The script chooses a name such as `claude-relais-XXXXXXXX`, creates D1 and writes an ignored `wrangler.production.json` in the checkout. It applies remote migrations and publishes the Worker, Durable Object, [static assets](https://developers.cloudflare.com/workers/static-assets/binding/) and a [bootstrap secret](https://developers.cloudflare.com/workers/configuration/secrets/). The secret is generated locally and transferred through a private temporary file.
 
 To customize the first deployment, export any settings **before** running `npm run deploy`. Later runs reuse the saved configuration.
 
@@ -182,7 +185,8 @@ Each ticket or whole bundle is a transaction. A later failure leaves earlier uni
 - Check `/api/health` and `whoami`, then test a reader with no role on a second project. `dashboard --open` places a code in the URL fragment. The application removes it on opening. Prefer private entry on a shared terminal.
 - D1 receives titles, criteria, scope, dependencies, authors, device labels, session IDs, notes, answers, assumptions, changed file names, summaries, hashes, references, counters and recognised check names such as `node --test`. Check names use an exact allowlist. Extra arguments, paths and custom scripts stay out of automatic evidence. The runner does not upload the repository, full diff or transcript to the store. Free-text fields can still contain code or secrets. Claude separately receives context needed for its work.
 - D1 also stores shared briefs, interface text and recipients, workspace plans, milestone references and commit IDs used for joint checks. Keep secrets out of those fields. Only local Git copies supply the files for a joint test.
-- Each open interactive client normally queries `/api/attention` every ten seconds. An open dashboard polls while visible. Unchanged responses contain a cursor. Dashboard credentials receive no alert payload. Budget for HTTP requests and database reads separately from model usage. A disconnected device catches up when it reconnects.
+- One helper per device and profile listens on authenticated `/api/live`. Each visible dashboard uses its own subscription. A [hibernating Durable Object](https://developers.cloudflare.com/durable-objects/best-practices/websockets/) sends only `ready`, `change` or `revoked`. The client fetches the permitted data when signalled or reconnected. There are no scheduled Claude prompts or idle ticket queries. The dashboard cannot answer. The separate local Questions window uses the device account.
+- **Upgrading from 0.1** — back up first, then update the Worker before the clients. The script adds the `LIVE` binding for `RelaisEvents` and its `relais-events-v1` [migration](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/) to the saved config. A dry run leaves it unchanged. Keep WebSocket upgrades enabled on any reverse proxy. Test an incoming question and a revoked membership after deployment.
 
 - A monitored run signals activity every 30 seconds. After two minutes without a signal, check the actual process before reassignment. Claims never transfer automatically. A remote `stop` can take one interval. Confirm Git state separately.
 - Before an update, back up configuration and export D1 to a new protected file outside the repository. Each deployment applies migrations.

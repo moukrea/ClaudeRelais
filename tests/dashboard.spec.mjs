@@ -1,8 +1,8 @@
 import { pick } from './pick.mjs';
 import { test, expect } from '@playwright/test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { Client } from './fixtures/http.mjs';
 test.use({ locale: 'fr-FR', colorScheme: 'light', reducedMotion: 'reduce' });
 async function capture(page, info, name, fullPage = false) {
   // Playwright injects an inline stylesheet for WebKit screenshots. Keep the
@@ -10,48 +10,47 @@ async function capture(page, info, name, fullPage = false) {
   if (info.project.use.browserName === 'webkit') return;
   await page.screenshot({ path: info.outputPath(name + '.png'), fullPage });
 }
-let tmp, c, url, instance, reader;
+let c, url, clean, reader, serve;
 test.beforeAll(async () => {
-  // Playwright also loads this file when listing tests, outside a worker.
-  tmp = mkdtempSync(join(tmpdir(), 'relais-ui-'));
-  process.env.RELAIS_HOME = tmp;
-  process.env.RELAIS_DEVICE = 'Atelier';
-  process.env.RELAIS_PROFILE = 'local';
-  const { connect, Client } = await import('../dist/local/client.js');
-  const { server } = await import('../dist/local/dashboard.js');
-  const { examples } = await import('../dist/local/demo.js');
-  const { recordConversation } = await import('../dist/local/meter.js');
-  const { topicDir } = await import('../dist/local/hooks.js');
+  const { suite } = await import('./fixtures/bridge.mjs');
+  const studio = suite('ui', (fn) => {
+    clean = fn;
+  });
+  serve = (input) =>
+    studio.serve('board', input, studio.home, { RELAIS_LANG: 'fr', RELAIS_DEVICE: 'Atelier' });
+  const { value } = await serve({ seed: true, source: 'local' });
+  url = value.url;
+  c = new Client(value.profile, url);
   const { emptyUsage } = await import('../dist/core/types.js');
-  c = await connect('camille');
-  await examples(c);
+  const topic = join(studio.env.RELAIS_HOME, 'profiles/local/topics/sample');
+  mkdirSync(topic, { recursive: true });
   for (const [project, count] of [
     ['atlas', 125],
     ['registre', 250],
   ]) {
-    recordConversation(topicDir('browser sample'), {
-      at: Date.now(),
-      role: 'lead',
-      session: 'private-session',
-      ok: true,
-      project,
-      usage: { ...emptyUsage(), input: count, output: 25, requests: 1, peak: count + 25 },
-    });
+    appendFileSync(
+      join(topic, 'usage.jsonl'),
+      JSON.stringify({
+        at: Date.now(),
+        role: 'lead',
+        session: 'private-session',
+        ok: true,
+        project,
+        usage: { ...emptyUsage(), input: count, output: 25, requests: 1, peak: count + 25 },
+      }) + '\n',
+    );
   }
   const { code } = await c.admin('invite', { account: 'lea' });
-  ({ url, instance } = await server(c.db, 0));
   const enroll = await fetch(url + '/api/auth/enroll', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ code, label: 'Laptop' }),
   });
-  reader = new Client(await enroll.json(), c.db);
+  reader = new Client(await enroll.json(), url);
   await c.admin('grant', { account: 'lea', project: 'atlas', role: 'reader' });
 });
-test.afterAll(() => {
-  instance?.close();
-  c?.close();
-  if (tmp) rmSync(tmp, { force: true, recursive: true });
+test.afterAll(async () => {
+  await clean?.();
 });
 for (const [width, height] of [
   [1440, 930],
@@ -218,8 +217,7 @@ test('Device totals belong to the owner browser, obey filters and never expose s
   await expect(page.locator('.device-usage')).toHaveCount(0);
 });
 test('The browser identifies demo tickets', async ({ page }) => {
-  const { server } = await import('../dist/local/dashboard.js');
-  const demo = await server(c.db, 0, 'demo');
+  const { value: demo, close } = await serve({ source: 'demo' });
   try {
     const code = (await c.request('/api/auth/code', {})).code;
     await page.goto(demo.url + '/#code=' + code);
@@ -228,7 +226,7 @@ test('The browser identifies demo tickets', async ({ page }) => {
     await expect(page.locator('.callout')).toContainText('Ticket fictif');
     await expect(page.locator('.callout code')).toHaveCount(0);
   } finally {
-    demo.instance.close();
+    await close();
   }
 });
 test('System theme, local preferences, single-use codes and languages', async ({ page }, info) => {
@@ -421,6 +419,7 @@ test('The read-only inbox follows incoming questions, updates a visible decision
   const { randomUUID } = await import('node:crypto');
   const label = 'Exports & labels';
   const userWrites = [];
+  const reads = [];
   await c.admin('project', { project: 'counter', spaces: ['Messenger'] });
   let t = await c.create({
     project: 'counter',
@@ -437,7 +436,13 @@ test('The read-only inbox follows incoming questions, updates a visible decision
   await expect(page.getByText('Aucune réponse attendue')).toBeVisible();
   page.on('request', (req) => {
     if (req.method() !== 'GET') userWrites.push(req.url());
+    else if (req.url().includes('/api/')) reads.push(req.url());
   });
+  await page.waitForLoadState('networkidle');
+  reads.length = 0;
+  await page.clock.fastForward(30 * 60 * 1000);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
+  expect(reads).toEqual([]);
   t = await c.change(t, 'claim', { session: randomUUID() });
   t = await c.change(t, 'ask', {
     text: 'Which format?',
@@ -445,13 +450,11 @@ test('The read-only inbox follows incoming questions, updates a visible decision
     recommendation: 'CSV',
     audience: 'manager',
   });
-  await page.clock.fastForward(11000);
   await expect(page.locator('.topic-group')).toContainText(label);
   await page.locator('button.row').first().click();
   await expect(page.getByRole('dialog')).toContainText('Which format?');
   await expect(page.getByRole('dialog')).toContainText('responsable');
   t = await c.change(t, 'answer', { text: 'CSV', resume: true });
-  await page.clock.fastForward(11000);
   await expect(page.getByRole('dialog')).toContainText('Réponse reçue');
   await page.locator('#detail [data-topic]').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -459,7 +462,6 @@ test('The read-only inbox follows incoming questions, updates a visible decision
   await expect(page.locator('button.row')).toHaveCount(1);
   expect(new URL(page.url()).searchParams.get('topic')).toBe(label);
   await c.change(t, 'resume', { session: randomUUID() });
-  await page.clock.fastForward(11000);
   await expect(page.locator('button.row')).toHaveCount(0);
   expect(userWrites).toEqual([]);
 });

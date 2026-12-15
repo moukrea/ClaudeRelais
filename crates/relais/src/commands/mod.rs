@@ -1,0 +1,277 @@
+use crate::{
+    client::{self, Client},
+    common::*,
+    config::State,
+    process, scope, web,
+};
+mod admin;
+mod bench;
+pub(crate) mod init;
+mod lab;
+mod options;
+pub(crate) mod output;
+mod report;
+mod storage;
+pub(crate) mod tickets;
+mod usage;
+pub(crate) use options::Opts;
+
+const ACTIONS:&str="go stop launch plan retire release reopen recover recheck consult runs show diff edit note red check finish follow review land sync answer correct approve";
+const COMMANDS:&str="init doctor verify setup tune profile profiles login logout usage topics stats bench report demo lab admin projects where space guide whoami dashboard web-code ticket bundle queue quick inbox status triage store list lead";
+
+pub(crate) fn sign_in(url: &str, key: &str) -> String {
+    let lang = envvar("RELAIS_LANG");
+    let mut params = url::form_urlencoded::Serializer::new(String::new());
+    params.append_pair("code", key);
+    if matches!(lang.as_str(), "en" | "fr" | "system") {
+        params.append_pair("lang", &lang);
+    }
+    format!("{url}#{}", params.finish())
+}
+fn dashboard(c: &Client, o: &Opts, demo: bool) -> Result<()> {
+    let port = o.int("port", if demo { 0 } else { 8788 }, 0, 65535)? as u16;
+    let local = if c.local() {
+        Some(web::listener(port)?)
+    } else {
+        None
+    };
+    let base = local
+        .as_ref()
+        .map_or_else(|| c.url().to_owned(), |(_, host)| format!("http://{host}"));
+    let url = client::query(
+        &format!("{base}/"),
+        &json!({"project":o.get("project"),"space":o.get("space")}),
+    );
+    let code = c.post("/api/auth/code", &json!({}))?;
+    println!("{}{url}", tr("Dashboard · "));
+    if o.has("open") && !process::browser(&sign_in(&url, code.s("code"))) {
+        eprintln!("{}", tr("Open the link manually."))
+    }
+    println!("{}{}", tr("Single-use code (5 min) · "), code.s("code"));
+    if let Some((listener, host)) = local {
+        let board = web::Board {
+            db: c.db(),
+            host,
+            live: None,
+            owner: (!demo).then(|| c.device().into()),
+            source: if demo { "demo" } else { "local" },
+            bootstrap: None,
+        };
+        web::runtime()?.block_on(async {
+            use tokio::signal::unix::{signal, SignalKind};
+            let mut interrupt = signal(SignalKind::interrupt())?;
+            let mut terminate = signal(SignalKind::terminate())?;
+            println!("{}", tr("Press Ctrl+C to stop."));
+            io::stdout().flush()?;
+            tokio::select! {
+                result=web::serve(listener,board)=>result?,
+                _=interrupt.recv()=>{},
+                _=terminate.recv()=>{},
+            }
+            Ok::<_, anyhow::Error>(())
+        })?;
+    }
+    Ok(())
+}
+pub(crate) fn run(mut args: Vec<String>) -> Result<()> {
+    options::language(&mut args)?;
+    let first = match args.first().map_or("", String::as_str) {
+        "version" | "--version" => {
+            println!("claude-relais {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        "help" | "-h" => return help(),
+        "chantier" => "bundle",
+        "__desk" => return crate::desk::serve(Client::here()?),
+        "__line" => {
+            // A local file refresh only, no ticket or model call.
+            if let Some(path) = args.get(1) {
+                if let Ok(line) = fs::read_to_string(path) {
+                    print!("{line}")
+                }
+            }
+            return Ok(());
+        }
+        "__mcp" => return crate::mcp::pipe(Path::new(args.get(1).context("Missing connection")?)),
+        "__terminal" => {
+            return crate::session::host::host(Path::new(
+                args.get(1).context("Missing connection")?,
+            ))
+        }
+        "__pulse" => return crate::session::host::pulse(),
+        "__hook" => {
+            let name = args.get(1).context("Missing hook")?;
+            if let Err(e) = crate::hooks::hook(name) {
+                if name == "guard" {
+                    eprintln!("{}", local_error(&e.to_string()));
+                    std::process::exit(2)
+                }
+                return Err(e);
+            }
+            return Ok(());
+        }
+        s if s.starts_with("__") => bail!("Unknown command"),
+        _ if args
+            .iter()
+            .take_while(|s| *s != "--")
+            .any(|s| s == "--help") =>
+        {
+            return help()
+        }
+        s if COMMANDS
+            .split_whitespace()
+            .chain(ACTIONS.split_whitespace())
+            .any(|x| x == s) =>
+        {
+            s
+        }
+        _ => "lead",
+    }
+    .to_owned();
+    check!(
+        envvar("RELAIS_CHILD").is_empty(),
+        403,
+        "Use the Relais MCP tools in managed sessions."
+    );
+    if first != "lead" || args.first() == Some(&first) {
+        args.remove(0);
+    }
+    let cmd = first.as_str();
+    if cmd == "lead" {
+        if let Some(name) = options::global(&mut args, "profile")? {
+            env::set_var("RELAIS_PROFILE", slug(&name)?)
+        }
+        return crate::lead::lead(args);
+    }
+    let mut o = Opts::parse(args)?;
+    o.validate(cmd)?;
+    if let Some(name) = o.get("profile") {
+        if cmd != "login" {
+            env::set_var("RELAIS_PROFILE", slug(name)?)
+        }
+    }
+    let result = match cmd {
+        "demo" => {
+            let tmp = tempfile::Builder::new().prefix("relais-demo-").tempdir()?;
+            env::set_var("RELAIS_HOME", tmp.path());
+            env::set_var("RELAIS_PROFILE", "local");
+            env::set_var("RELAIS_DEVICE", l("Studio", "Atelier"));
+            let c = Client::connect(State::here()?, Some("camille"))?;
+            crate::store::sample::populate(&c)?;
+            dashboard(&c, &o, true)?;
+            V::Null
+        }
+        "lab" => lab::run()?,
+        "guide" => {
+            let url = process::guide();
+            if o.has("open") && !process::browser(&url) {
+                eprintln!("{}", tr("Open the link manually."))
+            }
+            json!(url)
+        }
+        "space" => match o.arg(0) {
+            "" | "list" => V::Array(State::here()?.spaces()?),
+            "detach" => State::here()?.detach_space(
+                &env::current_dir()?,
+                o.need(1, "workspace name")?,
+                o.has("apply"),
+            )?,
+            _ => bail!("Use space list or space detach NAME [--apply]."),
+        },
+        "topics" => crate::topics::show(&o)?,
+        "usage" => usage::usage(&o)?,
+        "bench" => bench::bench(&o)?,
+        "report" => report::analyze(&read_json(o.need(0, tr("benchmark file"))?, V::Null)?)?,
+        "setup" => admin::configure(&o)?,
+        "login" => admin::login(&o)?,
+        "profiles" | "profile" => admin::profiles(&o)?,
+        "doctor" => init::doctor(&o)?,
+        "tune" => init::tune(&o)?,
+        _ => connected(cmd, &mut o)?,
+    };
+    if !result.is_null() {
+        output::print(&o, &result)
+    }
+    Ok(())
+}
+fn help() -> Result<()> {
+    println!(
+        "{}",
+        l(
+            include_str!("../../resources/help.en.txt"),
+            include_str!("../../resources/help.fr.txt")
+        )
+        .trim_end()
+    );
+    Ok(())
+}
+fn connected(cmd: &str, o: &mut Opts) -> Result<V> {
+    let c = Client::here()?;
+    if !o.has("project")
+        && !o.has("space")
+        && !o.has("global")
+        && matches!(
+            cmd,
+            "dashboard" | "stats" | "list" | "status" | "inbox" | "triage"
+        )
+    {
+        let s = scope::resolve(&c, &env::current_dir()?)?;
+        check!(s["kind"] != "ambiguous", 400, s.s("hint"));
+        if s.has("project") {
+            o.set("project", s.s("project"))
+        }
+        if s.has("space") && (!s.has("project") || cmd == "dashboard") {
+            o.set("space", s.s("space"))
+        }
+    }
+    match cmd {
+        "dashboard" => {
+            dashboard(&c, o, false)?;
+            Ok(V::Null)
+        }
+        "where" => {
+            let view = scope::describe(&c, &scope::resolve(&c, &env::current_dir()?)?)?;
+            if o.has("json") {
+                Ok(view)
+            } else {
+                Ok(json!(scope::human(&view)))
+            }
+        }
+        "verify" => {
+            let id = init::identify(&c, o)?;
+            check!(
+                c.me()?["projects"].list().iter().any(|p| p["id"] == id),
+                404,
+                "Project not found"
+            );
+            crate::gates::verify_recipe(&c, &id, &c.recipe(&id)?)
+        }
+        "init" => init::init(&c, o, false),
+        "whoami" => Ok(c.me()?["actor"].take()),
+        "projects" => Ok(c.me()?["projects"].take()),
+        "stats" => {
+            let rows=c.fetch(&client::query("/api/usage",&json!({"project":o.get("project"),"space":o.get("space"),"days":o.int("days",0,0,3650)?})))?;
+            if o.has("json") {
+                return Ok(rows);
+            }
+            Ok(V::Array(rows.list().iter().map(|x|json!({
+                (tr("project")):x["project"],(tr("route")):x["route"],"tickets":x["total"],(tr("measured")):x["measured"],
+                (tr("fromChat")):x.i("inline"),(tr("patchAttempts")):x["tried"],(tr("fallbacks")):x["fallback"],
+                (tr("singleCall")):x["single"],(tr("incomplete")):x["partial"],(tr("requests")):x["usage"]["requests"],
+                "tokens":tokens(&x["usage"]),"USD":format!("{:.5}",x["usage"].n("usd"))
+            })).collect()))
+        }
+        "store" => storage::store(&c, o),
+        "admin" => admin::manage(&c, o),
+        "web-code" => c.post("/api/auth/code", &json!({})),
+        "logout" => admin::logout(&c),
+        "ticket" | "quick" => tickets::create(&c, o, cmd == "quick"),
+        "bundle" => tickets::bundle(&c, o),
+        "queue" => tickets::queue(&c, o),
+        "inbox" => tickets::inbox(&c, o),
+        "status" | "list" => tickets::listing(&c, o, false),
+        "triage" => tickets::triage(&c, o, None),
+        name if ACTIONS.split_whitespace().any(|a| a == name) => tickets::action(&c, cmd, o),
+        _ => bail!("Unknown command"),
+    }
+}

@@ -2,11 +2,30 @@ import test from 'node:test';
 import { strict as assert } from 'node:assert';
 import { writeFileSync, mkdtempSync, readFileSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { report } from '../dist/local/report.js';
-import { canResume } from '../dist/local/model.js';
-import { profile } from '../dist/local/usage.js';
-import { guard } from '../dist/local/hooks.js';
+
+import { execFileSync, spawnSync } from 'node:child_process';
+import { suite } from './fixtures/bridge.mjs';
+import { bin } from './fixtures/native.mjs';
+const { home, call, env } = suite('metrics');
+const canResume = (last, peak, ttl) => call('cache', { last, peak, ttl });
+const profile = (path, since, audit) => call('profile', { path, since, audit });
+const report = (value) => {
+  const path = join(home, 'measurements.json');
+  writeFileSync(path, JSON.stringify(value));
+  return JSON.parse(
+    execFileSync(bin, ['report', path, '--json'], {
+      encoding: 'utf8',
+      env: { ...process.env, ...env },
+      stdio: 'pipe',
+    }),
+  );
+};
+const guard = (data, base) =>
+  execFileSync(bin, ['__hook', 'guard'], {
+    input: JSON.stringify(data),
+    env: { ...process.env, ...env, RELAIS_WORKDIR: base },
+    stdio: 'pipe',
+  });
 
 test('The three full conversation comparisons use matched pairs and count cache traffic', () => {
   const { rows } = JSON.parse(readFileSync('docs/benchmarks/conversation.json', 'utf8'));
@@ -47,7 +66,7 @@ test('Paired measurements keep the baseline, regressions and missing trials visi
   assert.equal(report(short).find((row) => row.arm === 'X').verdict, 'insufficient data');
 });
 test('The profiler deduplicates, includes subcontexts and separates 5 min from 1 h', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'relais-usage-'));
+  const dir = mkdtempSync(join(home, 'relais-usage-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const main = join(dir, 'session.jsonl'),
     sub = join(dir, 'session/subagents');
@@ -89,7 +108,7 @@ test('The profiler deduplicates, includes subcontexts and separates 5 min from 1
   assert.equal(canResume(Date.now() - 600000, 150000, '5m'), false);
 });
 test('File guards reject external paths, secrets, frozen tests and dangling symlinks', (t) => {
-  const tmp = mkdtempSync(join(tmpdir(), 'relais-guard-'));
+  const tmp = mkdtempSync(join(home, 'relais-guard-'));
   t.after(() => rmSync(tmp, { recursive: true, force: true }));
   const base = join(tmp, 'work');
   mkdirSync(base);
@@ -124,7 +143,7 @@ test('File guards reject external paths, secrets, frozen tests and dangling syml
   assert.throws(() => tool('src/verification/new.js', 'Write'), /[Rr]ead-only/);
 });
 test('Local audit covers context volume, reusable breaks and repeated text without publishing content', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'relais-audit-'));
+  const dir = mkdtempSync(join(home, 'relais-audit-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, 'session.jsonl'),
     sub = join(dir, 'session/subagents');
@@ -195,7 +214,7 @@ test('Local audit covers context volume, reusable breaks and repeated text witho
   assert.equal(recent.outputs.total.repeated, 0);
 });
 test('Breaks longer than an hour do not justify a 60-minute cache', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'relais-ttl-'));
+  const dir = mkdtempSync(join(home, 'relais-ttl-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, 'ttl.jsonl');
   const history = (minutes) =>
@@ -211,4 +230,36 @@ test('Breaks longer than an hour do not justify a 60-minute cache', async (t) =>
   assert.equal((await profile(file)).total.suggestedTTL, '5m');
   writeFileSync(file, history(8));
   assert.equal((await profile(file)).total.suggestedTTL, '1h');
+});
+test('The four interactive benchmark paths handle visible and hidden assertions and count planning', (t) => {
+  const { status } = spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', '/bin/true']);
+  if (status !== 0) return t.skip('Bubblewrap required');
+  const dir = mkdtempSync(join(home, 'bench-'));
+  symlinkSync(env.RELAIS_CLAUDE, join(dir, 'claude'));
+  const book = JSON.parse(
+    execFileSync(
+      bin,
+      ['bench', '--real', '--budget', '2', '--only', 'singular', '--arms', 'TRXV', '--json'],
+      {
+        cwd: dir,
+        env: {
+          ...env,
+          PATH: dir + ':' + env.PATH,
+          HOME: dir,
+          RELAIS_LANG: 'en',
+          ANTHROPIC_BASE_URL: 'http://127.0.0.1:1',
+        },
+        encoding: 'utf8',
+        timeout: 45000,
+        stdio: 'pipe',
+      },
+    ),
+  );
+  assert.equal(book.runtime, 'interactive');
+  assert.equal(book.results.length, 4);
+  for (const row of book.results) {
+    assert.ok(row.passed, JSON.stringify(row));
+    assert.equal(row.usage.requests, row.arm === 'V' ? 2 : 1, JSON.stringify(row));
+  }
+  assert.ok(Math.abs(book.spent - 0.1) < 1e-8);
 });

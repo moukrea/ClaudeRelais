@@ -13,7 +13,7 @@ import {
   conversation,
   turnIntent,
 } from './fixtures/chat.mjs';
-import { pinnedProfile } from '../dist/local/config.js';
+import { pinnedProfile } from './fixtures/chat.mjs';
 
 function plain(cwd, ...args) {
   const { RELAIS_PROFILE: _, ...env } = process.env;

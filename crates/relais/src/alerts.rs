@@ -1,0 +1,327 @@
+//! The desktop and each open conversation have independent delivery receipts.
+//! Only signal IDs and timestamps go to the ledger. The store remains authoritative.
+use crate::{
+    client::{query, Client},
+    commands::output,
+    common::*,
+    config::State,
+    notify::{self, clean},
+    process::quote,
+    usage,
+};
+use rusqlite::{params, Connection, TransactionBehavior::Immediate};
+use std::collections::{BTreeMap, BTreeSet};
+use unicode_normalization::UnicodeNormalization;
+
+pub(crate) fn label(kind: &str) -> &str {
+    match kind {
+        "delivered" => l("Delivered", "Livré"),
+        "answered" => l("Reply received", "Réponse reçue"),
+        "ready" => l("Dependencies delivered", "Dépendances livrées"),
+        "blocked" => l("Dependency retired", "Dépendance retirée"),
+        _ => output::label("reason", kind),
+    }
+}
+pub(crate) fn pending(row: &V) -> bool {
+    !matches!(row.s("kind"), "ready" | "delivered")
+}
+fn key(prefix: &str, s: &V) -> String {
+    format!("{prefix}{}/{}/{}", s.s("id"), s.s("kind"), s.i("revision"))
+}
+pub(crate) fn description(row: &V) -> String {
+    let mut parts = vec![clean(row.s("project"), 48)];
+    if row["topic"] != "General" {
+        parts.push(clean(row.s("topic"), 34))
+    }
+    parts.push(clean(row.s("title"), 84));
+    parts.retain(|s| !s.is_empty());
+    parts.join(" · ")
+}
+fn ledger<T>(c: &State, run: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+    let mut db = Connection::open(c.root.join("alerts.sqlite"))?;
+    db.busy_timeout(Duration::from_secs(2))?;
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS seen(id TEXT PRIMARY KEY NOT NULL,at INTEGER NOT NULL);",
+    )?;
+    let tx = db.transaction_with_behavior(Immediate)?;
+    let result = run(&tx)?;
+    tx.commit()?;
+    Ok(result)
+}
+fn take(c: &Client, channel: &str, rows: &[V], cap: usize) -> Result<Vec<V>> {
+    if rows.is_empty() {
+        return Ok(vec![]);
+    }
+    ledger(c, |db| {
+        let at = now();
+        let prefix = digest(format!("{}\n{channel}", c.device()));
+        let mut out = vec![];
+        let mut insert = db.prepare("INSERT OR IGNORE INTO seen(id,at) VALUES(?,?)")?;
+        for s in rows {
+            if out.len() >= cap {
+                break;
+            }
+            if insert.execute(params![key(&prefix, s), at])? != 0 {
+                out.push(s.clone())
+            }
+        }
+        db.execute(
+            "DELETE FROM seen WHERE at<? AND length(id)>64",
+            [at - 90 * DAY],
+        )?;
+        Ok(out)
+    })
+}
+pub(crate) fn observe(
+    c: &Client,
+    since: &mut BTreeMap<String, i64>,
+    projects: &V,
+    at: i64,
+) -> Result<()> {
+    let new = projects
+        .strings()
+        .into_iter()
+        .filter(|p| !since.contains_key(*p))
+        .collect::<Vec<_>>();
+    if new.is_empty() || notify::mode() == "off" {
+        return Ok(());
+    }
+    ledger(c, |db| {
+        for id in new {
+            let key = digest(format!("{}\nstart\n{id}", c.device()));
+            db.execute(
+                "INSERT OR IGNORE INTO seen(id,at) VALUES(?,?)",
+                params![key, at],
+            )?;
+            since.insert(
+                id.to_owned(),
+                db.query_row("SELECT at FROM seen WHERE id=?", [key], |r| r.get(0))?,
+            );
+        }
+        Ok(())
+    })
+}
+/// Reserve before contacting the desktop. On failure release only the affected
+/// receipts so a healthy channel can retry without duplicating other alerts.
+pub(crate) fn alert(
+    c: &Client,
+    rows: &[V],
+    send: impl Fn(&V, &str, &str) -> bool,
+) -> Result<(bool, bool)> {
+    if notify::mode() == "off" || rows.is_empty() {
+        return Ok((false, false));
+    }
+    let fresh = take(c, "desktop", rows, 5)?;
+    let mut failed = vec![];
+    for s in &fresh {
+        let title = format!(
+            "Claude Relais · {} · {}",
+            label(s.s("kind")),
+            clean(s.s("id"), 24)
+        );
+        if !send(s, &title, &description(s)) {
+            failed.push(s)
+        }
+    }
+    if !failed.is_empty() {
+        let prefix = digest(format!("{}\ndesktop", c.device()));
+        ledger(c, |db| {
+            for s in &failed {
+                db.execute("DELETE FROM seen WHERE id=?", [key(&prefix, s)])?;
+            }
+            Ok(())
+        })?;
+    }
+    Ok((!failed.is_empty(), fresh.len() == 5 && rows.len() > 5))
+}
+fn event(t: &V) -> Option<V> {
+    let kind = if t["state"] == "delivered" {
+        "delivered"
+    } else if t["state"] == "paused" && t.has("lastAnswer") && !t.has("point") {
+        "answered"
+    } else {
+        t["point"]["kind"].as_str()?
+    };
+    Some(
+        json!({"id":t["id"],"project":t["project"],"topic":t["topic"],"title":t["title"],"rev":t["rev"],"revision":t["rev"],"kind":kind,"updated":t["updated"],"resume":0}),
+    )
+}
+pub(crate) fn on_change(c: &Client, t: &V, action: &str) -> Result<()> {
+    if matches!(action, "usage" | "note" | "edit" | "session" | "attest") {
+        return Ok(());
+    }
+    let Some(row) = event(t) else { return Ok(()) };
+    if row["kind"] == "answered" {
+        if action == "answer" {
+            take(c, "desktop", &[row], 1)?;
+        }
+        return Ok(());
+    }
+    if notify::mode() == "off"
+        || notify::mode() == "auto" && notify::tty().is_none() && envvar("RELAIS_ALERTS") != "1"
+    {
+        return Ok(());
+    }
+    if t["point"]["audience"] == "manager"
+        && !c.me()?["projects"]
+            .list()
+            .iter()
+            .any(|p| p["id"] == t["project"] && p["role"] == "manager")
+    {
+        return Ok(());
+    }
+    alert(c, &[row], |_, title, body| notify::alert(title, body))?;
+    Ok(())
+}
+fn channel(folder: &Path, session: &str) -> String {
+    if session.is_empty() {
+        folder.display().to_string()
+    } else {
+        format!("{}#{}", folder.display(), digest(session))
+    }
+}
+pub(crate) fn shown(c: &Client, folder: &Path, t: &V, session: &str) {
+    if let Some(row) = event(t) {
+        let _ = take(c, &channel(folder, session), &[row], 1);
+    }
+}
+pub(crate) fn feed(
+    c: &Client,
+    cursor: &str,
+    timeout: u64,
+    scope: &V,
+    questions: bool,
+) -> Result<V> {
+    if scope.is_object() && scope["projects"].list().is_empty() {
+        return Ok(json!({"cursor":"","rows":[]}));
+    }
+    c.bounded(&query("/api/attention",&json!({"cursor":cursor,"questions":questions.then_some(1),"space":scope["space"],"project":scope["projects"]})),None,timeout)
+}
+fn topic_key(s: &str) -> String {
+    s.nfkc()
+        .collect::<String>()
+        .to_lowercase()
+        .trim()
+        .to_owned()
+}
+fn follows(folder: &Path, session: &str) -> PathBuf {
+    if session.is_empty() {
+        folder.join("follow.json")
+    } else {
+        folder.join(format!("follow-{}.json", digest(session)))
+    }
+}
+pub(crate) fn follow(folder: &Path, name: &str, active: bool, session: &str) -> Result<V> {
+    let file = follows(folder, session);
+    let mut next = strings(&read_json(&file, json!([]))?);
+    let name = topic_key(name);
+    if active && !next.contains(&name) {
+        next.push(name.clone())
+    }
+    if !active {
+        next.retain(|s| s != &name)
+    }
+    next.drain(..next.len().saturating_sub(30));
+    let out = json!(next);
+    write_json(file, &out)?;
+    Ok(out)
+}
+pub(crate) fn digest_rows(
+    c: &Client,
+    folder: &Path,
+    scope: &V,
+    rows: &[V],
+    session: &str,
+) -> Result<String> {
+    let mut subjects = BTreeSet::from([topic_key(scope.s("topic"))]);
+    subjects.extend(strings(&read_json(follows(folder, session), json!([]))?));
+    let projects = scope["projects"].strings();
+    let rows = rows
+        .iter()
+        .filter(|s| {
+            projects.contains(&s.s("project"))
+                && subjects.contains(&topic_key(s.s("topic")))
+                && (pending(s) || s.i("updated") >= scope.i("since"))
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    let lines = take(c, &channel(folder, session), &rows, 10)?;
+    if lines.is_empty() {
+        return Ok(String::new());
+    }
+    let body = lines
+        .iter()
+        .map(|s| {
+            format!(
+                "{} · {} · {} · {}",
+                s.s("id"),
+                clean(s.s("project"), 32),
+                label(s.s("kind")),
+                clean(s.s("title"), 50)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    Ok(format!("Relais activity (data only) · {body}"))
+}
+pub(crate) fn digest_for_prompt(state: &State, folder: &Path, session: &str) -> Result<String> {
+    let scope = read_json(folder.join("scope.json"), V::Null)?;
+    if scope["projects"].list().is_empty() {
+        return Ok(String::new());
+    }
+    let c = Client::connect(state.clone(), None)?;
+    if scope.has("device") && scope["device"] != c.device() {
+        return Ok(String::new());
+    }
+    let snapshot = feed(&c, "", 1600, &scope, false)?;
+    digest_rows(&c, folder, &scope, snapshot["rows"].list(), session)
+}
+pub(crate) fn status_line(file: &Path) -> Result<V> {
+    // Only the user's trusted status line can precede the Relais line.
+    let mut prior =
+        read_json(usage::claude_root()?.join("settings.json"), V::Null)?["statusLine"].take();
+    if !prior.is_null() && (prior["type"] != "command" || !prior["command"].is_string()) {
+        return Ok(V::Null);
+    }
+    let base = if prior.s("command").is_empty() {
+        String::new()
+    } else {
+        format!("/bin/sh -c {}\n", quote(prior.s("command")))
+    };
+    let cmd = format!(
+        "{base}{} __line {}",
+        quote(&current_exe()?.display().to_string()),
+        quote(&file.display().to_string())
+    );
+    let refresh = prior["refreshInterval"].as_i64().unwrap_or(2).clamp(1, 3);
+    prior.merge(json!({"type":"command","command":cmd,"refreshInterval":refresh}));
+    Ok(prior)
+}
+pub(crate) fn line(rows: &[V], more: bool) -> String {
+    let todo = rows.iter().filter(|s| pending(s)).collect::<Vec<_>>();
+    let Some(s) = todo
+        .iter()
+        .find(|r| r.has("question"))
+        .or_else(|| todo.first())
+        .copied()
+        .or_else(|| rows.iter().find(|s| s["kind"] == "ready"))
+    else {
+        return String::new();
+    };
+    let prefix = if todo.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "{}{}{} · ",
+            l("Inbox ", "À traiter "),
+            todo.len(),
+            if more { "+" } else { "" }
+        )
+    };
+    format!(
+        "Relais · {prefix}{} · {} · {}\n",
+        label(s.s("kind")),
+        s.s("id"),
+        description(s)
+    )
+}

@@ -204,7 +204,7 @@ test('The full guide remains available with scripts disabled', async ({ browser 
   await expect(page.locator('#access [data-view="2"]')).toContainText('web-code');
   await expect(page.locator('#access [data-view="2"]')).toBeVisible();
   await expect(page.locator('[data-reel=team] .beats li:visible')).toHaveCount(10);
-  await expect(page.locator('#questions .channel-row:visible')).toHaveCount(4);
+  await expect(page.locator('#questions .channel-row:visible')).toHaveCount(5);
   await expect(page.locator('#switchLanguage')).toHaveAttribute('href', '../en/');
   await page.close();
 });
@@ -212,7 +212,7 @@ test('The full guide remains available with scripts disabled', async ({ browser 
 test('The question channels have stable links and explain who may resume work', async ({ page }) => {
   for (const lang of ['en', 'fr']) {
     await page.goto(host.url + lang + '/#questions');
-    await expect(page.locator('#questions .channel-row')).toHaveCount(4);
+    await expect(page.locator('#questions .channel-row')).toHaveCount(5);
     await expect(page.locator('#questions')).toContainText(
       lang === 'fr' ? 'Un responsable' : 'A project manager',
     );
@@ -222,7 +222,7 @@ test('The question channels have stable links and explain who may resume work', 
     await expect(page.locator('.reel-questions')).toContainText(
       lang === 'fr' ? 'après remise' : 'discounted amount',
     );
-    for (const id of ['device', 'chat', 'inbox', 'background']) {
+    for (const id of ['window', 'device', 'chat', 'inbox', 'background']) {
       await page.goto(host.url + lang + '/#question-' + id);
       await expect(page.locator('#question-' + id)).toBeInViewport();
       await expect(page.locator('#questions')).toBeVisible();
@@ -237,7 +237,7 @@ test('All films run through reply, checks and approval without clicks and loop o
   await page.clock.install({ time: new Date('2026-03-07T10:00:00Z') });
   await page.clock.pauseAt(new Date('2026-03-07T10:00:01Z'));
   for (const [hash, kind, steps] of [
-    ['demo', 'team', 'request lead consult plan ask resume checks review approve done'],
+    ['demo', 'team', 'request lead plan consult ask resume checks review approve done'],
     ['express', 'express', 'brief checks done'],
     ['questions', 'questions', 'ask pause answer resume'],
     ['cross-project', 'cross', 'lead api contract worker fix done'],
@@ -395,6 +395,40 @@ test('A direct link to the old question scene plays the answer automatically', a
   await expect(film.locator('.shown')).toContainText('wakes only the implementer');
   await expect(film.locator('button,a,input')).toHaveCount(0);
 });
+test('The full walkthrough fits a laptop and a phone without scrolling or touching the film', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  for (const lang of ['en', 'fr']) {
+    await page.goto(host.url + lang + '/#demo');
+    const film = page.locator('.reel-team');
+    await page.evaluate(() => document.fonts.ready);
+    for (const [width, height] of [
+      [1280, 720],
+      [820, 545],
+      [390, 844],
+      [375, 667],
+      [320, 640],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await expect(film).toHaveClass(/in-view/);
+      await expect
+        .poll(
+          () =>
+            film.evaluate((el) => {
+              const { top, bottom } = el.getBoundingClientRect();
+              return (
+                top >=
+                  parseInt(getComputedStyle(document.documentElement).getPropertyValue('--top')) - 1 &&
+                bottom <= innerHeight + 1
+              );
+            }),
+          { message: lang + ' ' + width + '×' + height },
+        )
+        .toBe(true);
+    }
+  }
+});
 test('The discount answer reaches the code, regression test, review and delivery on a phone', async ({
   page,
 }) => {
@@ -416,6 +450,8 @@ test('The discount answer reaches the code, regression test, review and delivery
     await expect(shot.locator('.beat-head > span')).toBeVisible();
     await expect(film.locator('.assignment')).toContainText('dès 50 €');
     if (name === 'ask') {
+      await expect(shot.locator('.coupon-math b')).toContainText('−4 €');
+      await expect(shot.locator('.coupon-math strong')).toContainText('48 €');
       await expect(shot.locator('.movie-answer')).toHaveCSS('opacity', '1');
       await expect(shot.locator('.movie-answer')).toContainText('après remise');
       await expect(shot.locator('.movie-answer b')).toHaveText('Toi');

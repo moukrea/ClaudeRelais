@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, mkdtempSync } from 'node:fs';
+import {
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  rmSync,
+  mkdtempSync,
+  renameSync,
+} from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,15 +40,55 @@ if (!existsSync(wrangler))
   throw new Error(
     msg('Run npm ci in the ClaudeRelais repository.', 'Lancer npm ci dans le dépôt ClaudeRelais.'),
   );
+const template = JSON.parse(readFileSync('wrangler.jsonc', 'utf8'));
+// Older installations already own a D1 database and may have custom routes
+// and bindings. Append only the new listener and its tagged migration.
+let preview;
+if (existing) {
+  const config = JSON.parse(readFileSync(prod, 'utf8'));
+  const before = JSON.stringify(config);
+  const binding = template.durable_objects.bindings[0],
+    migration = template.migrations[0];
+  config.durable_objects ??= {};
+  const bindings = (config.durable_objects.bindings ??= []),
+    migrations = (config.migrations ??= []);
+  const prior = bindings.find((b) => b.name === binding.name);
+  const tag = migrations.find((m) => m.tag === migration.tag);
+  if (
+    (prior && (prior.class_name !== binding.class_name || prior.script_name)) ||
+    (tag && !tag.new_sqlite_classes?.includes(binding.class_name)) ||
+    (!tag &&
+      migrations.some((m) =>
+        [...(m.new_classes ?? []), ...(m.new_sqlite_classes ?? [])].includes(binding.class_name),
+      ))
+  )
+    throw new Error(
+      msg(
+        'Conflicting LIVE binding or migration. Check wrangler.production.json.',
+        'Conflit de liaison LIVE ou de migration. Vérifier wrangler.production.json.',
+      ),
+    );
+  if (!prior) bindings.push(binding);
+  if (!tag) migrations.push(migration);
+  if (JSON.stringify(config) !== before) {
+    const file = '.relais-build-' + randomBytes(12).toString('hex') + '.json';
+    writeFileSync(file, JSON.stringify(config, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+    if (dry) preview = file;
+    else renameSync(file, prod);
+  }
+}
 if (dry) {
-  run(['deploy', '--dry-run', '--config', existing ? prod : 'wrangler.jsonc']);
+  try {
+    run(['deploy', '--dry-run', '--config', preview ?? (existing ? prod : 'wrangler.jsonc')]);
+  } finally {
+    if (preview) rmSync(preview, { force: true });
+  }
   process.exit(0);
 }
 if (!existing) {
   const name = process.env.RELAIS_WORKER || 'claude-relais-' + randomBytes(4).toString('hex');
   if (!/^[a-z][a-z0-9-]{2,52}$/.test(name))
     throw new Error(msg('Invalid RELAIS_WORKER name', 'Nom RELAIS_WORKER invalide'));
-  const template = JSON.parse(readFileSync('wrangler.jsonc', 'utf8'));
   const db = template.d1_databases[0];
   template.name = name;
   db.database_name = process.env.RELAIS_DATABASE || name;

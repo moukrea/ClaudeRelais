@@ -1,4 +1,5 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { connectDesk, until } from '../tests/fixtures/native.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, openSync, closeSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -6,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createServer } from 'node:net';
-import { chromium, expect } from '@playwright/test';
+import { chromium, expect, request } from '@playwright/test';
 import config from '../playwright.config.mjs';
 import { strict as assert } from 'node:assert';
 const exe = config.use.launchOptions;
@@ -32,15 +33,20 @@ const env = {
 };
 delete env.RELAIS_PROFILE;
 const fd = openSync(log, 'w', 0o600);
+const cleanups = [];
 const cli = (args, input = '') =>
   JSON.parse(
-    execFileSync(resolve('bin/claude-relais.mjs'), [...args, '--json'], {
-      encoding: 'utf8',
-      env: { ...env, NODE_EXTRA_CA_CERTS: cert },
-      input,
-      timeout: 15000,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    }),
+    execFileSync(
+      resolve(process.env.RELAIS_TEST_CLI || 'target/debug/claude-relais'),
+      [...args, '--json'],
+      {
+        encoding: 'utf8',
+        env: { ...env, RELAIS_CA_CERT: cert },
+        input,
+        timeout: 15000,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      },
+    ),
   );
 const wrangler = resolve('node_modules/.bin/wrangler');
 let background, browser;
@@ -59,6 +65,8 @@ try {
       '/CN=localhost',
       '-addext',
       'subjectAltName=IP:127.0.0.1,DNS:localhost',
+      '-addext',
+      'basicConstraints=critical,CA:FALSE',
       '-keyout',
       key,
       '-out',
@@ -113,9 +121,18 @@ try {
   assert.ok(listening, 'Wrangler HTTPS unavailable on loopback');
   cli(['login', url, '--profile', 'trial', '--bootstrap', '--account', 'owner'], bootstrap);
   cli(['admin', 'account', 'lea']);
+  const tickets = {};
   for (const project of ['visible', 'hidden']) {
     cli(['admin', 'project', project, '--space', 'Workspace-' + project]);
-    cli(['quick', 'Ticket ' + project, '--project', project, '--scope', 'src/item.ts', '--no-run']);
+    tickets[project] = cli([
+      'quick',
+      'Ticket ' + project,
+      '--project',
+      project,
+      '--scope',
+      'src/item.ts',
+      '--no-run',
+    ]);
   }
   cli(['admin', 'grant', 'lea', 'visible', 'reader']);
   const { code } = cli(['admin', 'web-code', 'lea']);
@@ -128,6 +145,11 @@ try {
     viewport: { width: 1280, height: 840 },
   });
   const page = await context.newPage();
+  const signals = [];
+  page.on('websocket', (socket) => {
+    assert.equal(socket.url(), url.replace('https:', 'wss:') + '/api/live');
+    socket.on('framereceived', (event) => signals.push(event.payload));
+  });
   const offsite = [];
   await context.route('**/*', (route) => {
     const origin = new URL(route.request().url()).origin;
@@ -168,20 +190,66 @@ try {
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).not.toBeVisible();
+  await until(() => signals.includes('ready'), 'live browser subscription');
+  const profile = JSON.parse(
+    readFileSync(join(env.RELAIS_HOME, 'profiles', 'trial', 'profile.json'), 'utf8'),
+  );
+  const client = await connectDesk(
+    { after: (fn) => cleanups.push(fn) },
+    temp,
+    {
+      ...env,
+      RELAIS_CA_CERT: cert,
+      RELAIS_PROFILE: 'trial',
+      RELAIS_NOTIFY: 'off',
+      RELAIS_QUESTIONS: 'terminal',
+      RELAIS_DESK: '1',
+    },
+    profile,
+    ['visible'],
+    { notify: false },
+  );
+  const api = await request.newContext({
+    baseURL: url,
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { authorization: 'Bearer ' + profile.token },
+  });
+  try {
+    const ticket = cli(['show', tickets.visible.id]).ticket;
+    const change = async (t, action, params) => {
+      const res = await api.post('/api/tickets/' + t.id + '/' + action, {
+        data: { ...params, rev: t.rev },
+        maxRedirects: 0,
+      });
+      assert.equal(res.ok(), true, action + ' ' + res.status());
+      return (await res.json()).ticket;
+    };
+    const active = await change(ticket, 'claim', { session: randomUUID() });
+    await change(active, 'ask', {
+      text: 'Which format?',
+      choices: ['CSV', 'JSON'],
+      recommendation: 'CSV',
+    });
+    await until(() => client.line.includes('Which format?'), 'native WSS question');
+    await until(() => signals.includes('change'), 'browser WSS update');
+  } finally {
+    await api.dispose();
+  }
   cli(['admin', 'revoke', 'lea', 'visible']);
-  await page.getByRole('button', { name: 'Actualiser' }).click();
   await expect(page.locator('button.row')).toHaveCount(0);
   await expect(page.getByText('Aucun projet accessible')).toBeVisible();
+  assert.ok(signals.every((m) => ['ready', 'change', 'revoked'].includes(m)));
   assert.deepEqual(errors, []);
   assert.deepEqual(offsite, []);
   console.log(
-    'Wrangler HTTPS, D1, CLI and Chromium passed · login, __Host- cookie, read-only access, single-use code, details, rejected writes and revocation. No cross-origin requests.',
+    'Wrangler HTTPS, D1, native CLI and Chromium passed · login, __Host- cookie, read-only access, single-use code, rejected writes, private WSS alerts and automatic revocation. No cross-origin requests.',
   );
 } catch (e) {
   const redact = (raw) => raw.replace(/[0-9a-f]{48,}/gi, '…');
   console.error(redact(readFileSync(log, 'utf8')).slice(-650), redact(String(e)).slice(0, 500));
   process.exitCode = 1;
 } finally {
+  for (const cleanup of cleanups) await cleanup();
   await browser?.close();
   if (background && background.exitCode === null) {
     process.kill(-background.pid, 'SIGTERM');

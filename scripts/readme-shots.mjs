@@ -77,11 +77,15 @@ async function frame(browser, png, path, theme) {
 }
 
 async function shoot(browser, lang) {
-  const demo = spawn(process.execPath, ['bin/claude-relais.mjs', 'demo', '--lang', lang], {
-    env: { PATH: process.env.PATH, HOME: tmp, TMPDIR: tmp, LANG: 'C.UTF-8' },
-    stdio: ['ignore', 'pipe', 'ignore'],
-    timeout: 60000,
-  });
+  const demo = spawn(
+    process.env.RELAIS_TEST_CLI || 'target/debug/claude-relais',
+    ['demo', '--lang', lang],
+    {
+      env: { PATH: process.env.PATH, HOME: tmp, TMPDIR: tmp, LANG: 'C.UTF-8' },
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 60000,
+    },
+  );
   const exit = once(demo, 'exit');
   try {
     let output = '';

@@ -1,0 +1,349 @@
+// End-to-end terminal contract. Only the test target accepts the fixture
+// path. All Claude Code requests use a private loopback endpoint and a fresh
+// HOME. The tmux server is separate from all real Relais sessions.
+import { once } from 'node:events';
+import { strict as assert } from 'node:assert';
+import { spawn, execFileSync, spawnSync } from 'node:child_process';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import {
+  readFileSync,
+  writeFileSync,
+  mkdtempSync,
+  mkdirSync,
+  existsSync,
+  readdirSync,
+  rmSync,
+} from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const stub = process.argv.includes('--fixture');
+const bin = resolve(process.env.RELAIS_TEST_CLI || 'target/debug/claude-relais');
+const driver =
+  process.env.RELAIS_TEST_DRIVER ||
+  execFileSync('cargo', ['test', '--locked', '--no-run', '--message-format=json'], {
+    encoding: 'utf8',
+    maxBuffer: 10e6,
+  })
+    .trim()
+    .split('\n')
+    .map((l) => JSON.parse(l))
+    .find((o) => o.executable && o.profile?.test && o.target.name === 'claude-relais').executable;
+assert.ok(existsSync(bin));
+const tmp = mkdtempSync(join(tmpdir(), 'relais-agents-'));
+const cwd = join(tmp, 'repo'),
+  conf = join(tmp, 'config'),
+  state = join(tmp, 'state');
+const privateTask = 'PRIVATE_TASK_' + randomUUID();
+let calls = [],
+  scenario = '',
+  blockUntilTyping;
+const provider = createServer(async (req, res) => {
+  let body = '';
+  for await (const part of req) body += part;
+  if (!req.url.startsWith('/v1/messages') || req.url.startsWith('/v1/messages/count')) {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{"input_tokens":10}');
+    return;
+  }
+  const input = JSON.parse(body);
+  const history = JSON.stringify(input.messages);
+  let name,
+    payload,
+    reply = JSON.stringify({ summary: 'OK', plan: 'Ready' });
+  const tools = (input.tools ?? []).map((t) => t.name);
+  const count = history.split(privateTask).length - 1;
+  const item = {
+    tools,
+    count,
+    manual: history.includes('HUMAN_FOLLOW_UP'),
+    results: history.includes('tool_result'),
+  };
+  if (count > 0 || item.manual) {
+    calls.push(item);
+    if (scenario === 'mcp' && calls.length === 1 && !tools.includes('mcp__relais__test')) {
+      name = 'Read';
+      payload = { file_path: join(cwd, 'answer.cjs') };
+    }
+    if (scenario === 'human' && calls.length === 1) {
+      await blockUntilTyping;
+    }
+    if (scenario === 'standard' && !item.results && tools.includes('Write')) {
+      name = 'Write';
+      payload = { file_path: join(cwd, 'answer.cjs'), content: 'module.exports = 42\n' };
+    } else if (['tools', 'turns'].includes(scenario) && !item.results && tools.includes('Read')) {
+      name = 'Read';
+      payload = { file_path: join(cwd, 'answer.cjs') };
+    } else if (scenario === 'mcp' && !item.results && tools.includes('mcp__relais__test')) {
+      name = 'mcp__relais__test';
+      payload = {};
+    }
+  }
+  await delay(310);
+  if (calls.length > 12) {
+    res.writeHead(400);
+    res.end('{"error":{"message":"too many test requests"}}');
+    return;
+  }
+  const id = 'msg_' + randomUUID().replaceAll('-', '');
+  const start = {
+    type: 'message',
+    id,
+    model: input.model,
+    role: 'assistant',
+    content: [],
+    stop_reason: null,
+    stop_sequence: null,
+    usage: { input_tokens: 100, output_tokens: 1 },
+  };
+  const end = { stop_reason: name ? 'tool_use' : 'end_turn', stop_sequence: null };
+  const block = name
+    ? { type: 'tool_use', id: 'toolu_' + randomUUID().replaceAll('-', ''), name, input: {} }
+    : { type: 'text', text: '' };
+  const delta = name
+    ? { type: 'input_json_delta', partial_json: JSON.stringify(payload) }
+    : { type: 'text_delta', text: reply };
+  if (!input.stream) {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        ...start,
+        content: [name ? { ...block, input: payload } : { type: 'text', text: reply }],
+        ...end,
+      }),
+    );
+    return;
+  }
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'request-id': 'req_' + randomUUID() });
+  const event = (type, v) =>
+    res.write('event: ' + type + '\ndata: ' + JSON.stringify({ type, ...v }) + '\n\n');
+  event('message_start', { message: start });
+  event('content_block_start', { index: 0, content_block: block });
+  event('content_block_delta', { index: 0, delta });
+  event('content_block_stop', { index: 0 });
+  event('message_delta', { delta: end, usage: { input_tokens: 100, output_tokens: 13 } });
+  event('message_stop', {});
+  res.end();
+});
+provider.listen(0, '127.0.0.1');
+await once(provider, 'listening');
+for (const folder of [cwd, conf, state]) mkdirSync(folder, { mode: 0o700 });
+writeFileSync(join(tmp, 'tmp-test'), '');
+writeFileSync(join(cwd, 'answer.cjs'), 'module.exports = 40\n');
+writeFileSync(
+  join(conf, '.claude.json'),
+  JSON.stringify({
+    hasCompletedOnboarding: true,
+    theme: 'dark',
+    customApiKeyResponses: { approved: ['synthetic-local-only'], rejected: [] },
+    projects: { [cwd]: { hasTrustDialogAccepted: true } },
+  }),
+);
+const env = {
+  PATH: process.env.PATH,
+  HOME: tmp,
+  TERM: 'xterm-256color',
+  LANG: 'en_US.UTF-8',
+  USER: process.env.USER,
+  SHELL: '/bin/sh',
+  TMUX_TMPDIR: tmp,
+  RELAIS_TEST_ROOT: tmp,
+  RELAIS_TEST_CLI: bin,
+  RELAIS_LANG: 'en',
+  RELAIS_PROFILE: 'local',
+  RELAIS_HOME: state,
+  RELAIS_TERMINAL: 'tmux',
+  RELAIS_NOTIFY: 'off',
+  ...(stub ? { RELAIS_CLAUDE: resolve('tests/fixtures/fake-claude.mjs') } : {}),
+  CLAUDE_CONFIG_DIR: conf,
+  ANTHROPIC_API_KEY: 'synthetic-local-only',
+  ANTHROPIC_BASE_URL: 'http://127.0.0.1:' + provider.address().port,
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+  DISABLE_TELEMETRY: '1',
+  DISABLE_AUTOUPDATER: '1',
+  ENABLE_TOOL_SEARCH: 'false',
+  CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
+  CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'false',
+  CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+  CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
+};
+if (!stub && process.argv.includes('--debug')) {
+  env.RELAIS_CLAUDE = join(tmp, 'claude-debug');
+  mkdirSync(join(conf, 'debug'), { recursive: true });
+  writeFileSync(
+    env.RELAIS_CLAUDE,
+    '#!/bin/sh\nexec claude --debug-file "$CLAUDE_CONFIG_DIR/debug/test.txt" "$@"\n',
+    { mode: 0o700 },
+  );
+}
+const tm = (...args) =>
+  execFileSync('tmux', ['-L', 'claude-relais', ...args], {
+    env,
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: 3000,
+  });
+const terms = join(state, 'profiles', 'local', 'terminals');
+const receipt = join(tmp, 'receipt.json');
+function terminal() {
+  if (!existsSync(terms)) return;
+  const file = readdirSync(terms).find((f) => f.endsWith('.json'));
+  try {
+    return JSON.parse(readFileSync(join(terms, file), 'utf8'));
+  } catch {
+    return;
+  }
+}
+const target = () => '=' + terminal().key + ':';
+const screen = () => tm('capture-pane', '-p', '-t', target());
+async function until(test, ms = 12000) {
+  const deadline = Date.now() + ms;
+  do {
+    if (test()) return;
+    await delay(60);
+  } while (Date.now() < deadline);
+  throw new Error('Timed out waiting for ' + test);
+}
+async function run(name, opts = {}) {
+  scenario = name;
+  calls = [];
+  const dedicated = name !== 'standard';
+  writeFileSync(join(state, 'machine.json'), JSON.stringify({ dedicated, label: 'Synthetic' }));
+  writeFileSync(join(cwd, 'mode.txt'), name);
+  writeFileSync(
+    join(tmp, 'request.json'),
+    JSON.stringify({ role: 'worker', prompt: privateTask, ...opts }),
+  );
+  rmSync(receipt, { force: true });
+  let unblock;
+  blockUntilTyping = new Promise((done) => {
+    unblock = done;
+  });
+  const child = spawn(driver, ['--ignored', '--exact', 'tests::sessions::interactive', '--nocapture'], {
+    env,
+    cwd,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', (d) => (output += d));
+  const closed = once(child, 'close');
+  try {
+    if (name === 'standard') {
+      await until(() => terminal()?.permission === 'Write');
+      await until(() => screen().includes('overwrite answer.cjs'));
+      assert.equal(readFileSync(join(cwd, 'answer.cjs'), 'utf8'), 'module.exports = 40\n');
+      assert.ok(screen().includes('1. Yes'));
+      assert.ok(!tm('list-panes', '-t', target(), '-F', '#{pane_start_command}').includes(privateTask));
+      // Explicitly answer the native prompt in this isolated test only.
+      await delay(320);
+      tm('send-keys', '-t', target(), 'Enter');
+    }
+    if (name === 'human') {
+      await until(() => calls.length > 0);
+      tm('send-keys', '-t', target(), '-l', 'HUMAN_FOLLOW_UP');
+      await delay(320);
+      tm('send-keys', '-t', target(), 'Enter');
+      await delay(200);
+      unblock();
+    }
+    await until(() => child.exitCode !== null || child.signalCode !== null, 20000);
+    const [status] = await closed;
+    assert.equal(status, 0, output);
+    const data = JSON.parse(readFileSync(receipt, 'utf8'));
+    console.log(
+      name,
+      JSON.stringify({
+        requests: data.usage.requests,
+        cost: data.usage.usd,
+        error: data.error,
+        partial: data.partial,
+      }),
+    );
+    if (['cost-missing', 'over-budget', 'turns'].includes(name)) {
+      assert.ok(data.error);
+      if (name === 'turns') {
+        assert.match(data.error, /request limit/i);
+        assert.equal(calls.length, 1);
+        assert.equal(data.usage.requests, 1);
+      }
+      if (name === 'cost-missing') assert.equal(data.partial, true);
+      if (name === 'over-budget') assert.match(data.error, /budget/i);
+    } else {
+      assert.ok(!data.error, data.error || 'Successful completion expected');
+      assert.ok(!data.partial);
+      assert.ok(data.usage.usd > 0);
+      assert.ok(data.usage.requests > 0);
+      assert.equal(terminal(), undefined);
+      if (!stub) assert.ok(calls.length > 0);
+      if (name === 'standard')
+        assert.equal(readFileSync(join(cwd, 'answer.cjs'), 'utf8'), 'module.exports = 42\n');
+      if (name === 'mcp') assert.ok(calls[0].tools.includes('mcp__relais__test'));
+      if (name === 'tools' || name === 'mcp') {
+        assert.ok(calls.some((x) => x.results));
+        assert.equal(data.usage.requests, 2);
+      }
+      if (name === 'human') {
+        assert.ok(calls.some((x) => x.manual));
+        assert.ok(
+          calls.every((x) => x.count === 1),
+          'Do not repeat the ticket in a human follow-up',
+        );
+        assert.equal(data.usage.requests, 2);
+      }
+    }
+    return data;
+  } catch (e) {
+    console.error(output, calls);
+    if (existsSync(join(conf, 'debug')))
+      for (const f of readdirSync(join(conf, 'debug'), { recursive: false }).filter(
+        (s) => s !== 'latest' && s.endsWith('.txt'),
+      )) {
+        console.error(
+          readFileSync(join(conf, 'debug', f), 'utf8')
+            .split('\n')
+            .filter((l) => /mcp|tool(s| )|prompt/i.test(l) && l.length < 420)
+            .slice(-48)
+            .join('\n'),
+        );
+      }
+    try {
+      console.error(screen().slice(-1600));
+    } catch {}
+    if (child.exitCode === null) {
+      child.kill('SIGKILL');
+      await closed;
+    }
+    throw e;
+  } finally {
+    unblock();
+  }
+}
+try {
+  if (stub) {
+    const first = await run('normal');
+    const next = await run('normal', { session: first.session });
+    assert.equal(first.usage.usd, next.usage.usd);
+    for (const role of ['patch', 'plan', 'review', 'consult']) await run('normal', { role });
+    await run('cost-missing');
+    await run('over-budget');
+  } else {
+    if (!process.argv.includes('--mcp')) {
+      const first = await run('tools');
+      const next = await run('resume', { session: first.session });
+      assert.equal(next.usage.requests, 1);
+      assert.ok(Math.abs(next.usage.usd - first.usage.usd / 2) < 1e-8);
+    }
+    await run('mcp', { mcp: true });
+    await run('human');
+    await run('turns', { turns: 1 });
+    await run('standard');
+  }
+} finally {
+  spawnSync('tmux', ['-L', 'claude-relais', 'kill-server'], { env, cwd });
+  provider.closeAllConnections();
+  provider.close();
+  rmSync(tmp, { recursive: true, force: true });
+}

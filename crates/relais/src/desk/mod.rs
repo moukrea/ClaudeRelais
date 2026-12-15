@@ -1,0 +1,574 @@
+//! One companion per profile and device. An open lead registers the projects
+//! it follows. A managed wait can outlive that lead, for one ticket only.
+//! All changes and replies are serialized on this thread. Neither the file
+//! watchers nor the UI call Claude or insert text into a conversation.
+mod attach;
+mod events;
+mod panel;
+use crate::{
+    alerts,
+    client::Client,
+    common::*,
+    continuation,
+    ipc::{self, Socket},
+    notify::{self, clean},
+    process::Cancel,
+    session::terminals,
+    web,
+};
+pub(crate) use attach::{attach, retain, show};
+use panel::Panel;
+use std::collections::BTreeMap;
+use std::os::unix::fs::FileTypeExt;
+use std::sync::mpsc::{self, Sender};
+type Tx = Sender<Event>;
+enum Event {
+    Register(String, V, Socket),
+    Left(String),
+    Answer(V, tokio::sync::oneshot::Sender<V>),
+    Paint,
+    Refresh,
+    Offline(bool),
+    Profile,
+    Stop,
+}
+
+fn bind(c: &Client, tx: &Tx) -> Result<Option<ipc::Server>> {
+    let path = attach::path(c)?;
+    let lease = rusqlite::Connection::open(c.root.join("desk.sqlite"))?;
+    lease.busy_timeout(Duration::from_secs(5))?;
+    lease.execute_batch("BEGIN IMMEDIATE")?;
+    if let Ok(info) = path.symlink_metadata() {
+        check!(info.file_type().is_socket() && ipc::trusted(&path), 403);
+        match Socket::connect(&path) {
+            Ok(_) => return Ok(None),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
+                ) =>
+            {
+                ipc::forget(&path)
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    let sender = tx.clone();
+    let server = ipc::Server::bind(&path, move |socket| {
+        let id = uid();
+        socket.set_write_timeout(Some(Duration::from_secs(1)))?;
+        let mut reader = BufReader::new(&socket);
+        while let Ok(msg) = ipc::frame(&mut reader, 64000) {
+            if sender
+                .send(Event::Register(id.clone(), msg, socket.try_clone()?))
+                .is_err()
+            {
+                break;
+            }
+        }
+        let _ = sender.send(Event::Left(id));
+        Ok(())
+    })?;
+    Ok(Some(server))
+}
+fn preview(s: &V) -> String {
+    let q = &s["question"];
+    if q.is_null() {
+        return String::new();
+    }
+    let choices = q["choices"]
+        .strings()
+        .iter()
+        .enumerate()
+        .map(|(i, s)| format!("{}. {}", i + 1, clean(s, 125)))
+        .collect::<Vec<_>>()
+        .join("  ·  ");
+    let mut text = format!("{}\n{choices}\n", clean(q.s("text"), 700));
+    if q.has("recommendation") {
+        text.push_str(&format!(
+            "{}{}\n",
+            l("Suggested · ", "Conseil · "),
+            clean(q.s("recommendation"), 250)
+        ))
+    }
+    text
+}
+struct Owner {
+    params: V,
+    socket: Socket,
+}
+impl Owner {
+    fn includes(&self, p: &V) -> bool {
+        self.params["projects"].list().contains(&p["id"])
+            && (!self.params.has("space") || p["spaces"].list().contains(&self.params["space"]))
+    }
+    fn covers(&self, s: &V, ps: &[V]) -> bool {
+        ps.iter()
+            .any(|p| p["id"] == s["project"] && self.includes(p))
+    }
+    fn tell(&self, msg: &V) -> bool {
+        self.socket
+            .try_clone()
+            .is_ok_and(|mut s| ipc::send(&mut s, msg).is_ok())
+    }
+}
+struct Desk {
+    c: Client,
+    events: Tx,
+    rt: tokio::runtime::Runtime,
+    owners: BTreeMap<String, Owner>,
+    held: BTreeMap<String, V>,
+    panel: Option<Panel>,
+    ps: Vec<V>,
+    rows: Vec<V>,
+    questions: Vec<V>,
+    scope: V,
+    since: BTreeMap<String, i64>,
+    offline: bool,
+    more: bool,
+    reopen: bool,
+    cursor: String,
+    until: Option<Instant>,
+    retry: Option<Instant>,
+    failures: u32,
+    missed: u32,
+}
+impl Desk {
+    fn schedule(&mut self) {
+        if self.owners.is_empty() && self.held.is_empty() {
+            self.until
+                .get_or_insert_with(|| Instant::now() + Duration::from_secs(4));
+        } else {
+            self.until = None
+        }
+    }
+    fn relevant(&self, s: &V) -> bool {
+        self.held.contains_key(s.s("id")) || self.owners.values().any(|o| o.covers(s, &self.ps))
+    }
+    fn can_launch(&self, s: &V) -> bool {
+        self.held.contains_key(s.s("id"))
+            || self
+                .owners
+                .values()
+                .any(|o| o.params.b("delegate") && o.covers(s, &self.ps))
+    }
+    fn window(&self, s: &V, ps: &[V]) -> bool {
+        self.held
+            .get(s.s("id"))
+            .is_some_and(|o| o["mode"] == "window")
+            || self
+                .owners
+                .values()
+                .any(|o| o.params["mode"] == "window" && o.covers(s, ps))
+    }
+    fn portal(&self, s: &V) -> Option<&str> {
+        self.held
+            .get(s.s("id"))
+            .into_iter()
+            .chain(
+                self.owners
+                    .values()
+                    .filter(|o| o.params.b("delegate") && o.covers(s, &self.ps))
+                    .map(|o| &o.params),
+            )
+            .filter_map(|v| v["portal"].as_str())
+            .find(|p| ipc::trusted(Path::new(p)))
+    }
+    fn paint(&self) {
+        let ps = self.ps.iter().map(|p| p.s("id")).collect::<Vec<_>>();
+        let agents = terminals::terminals(&self.c, &ps).unwrap_or_default();
+        for owner in self.owners.values() {
+            let mine = self
+                .rows
+                .iter()
+                .filter(|s| owner.covers(s, &self.ps))
+                .cloned()
+                .collect::<Vec<_>>();
+            let mut line = String::new();
+            for agent in agents
+                .iter()
+                .filter(|a| a.has("permission") && owner.covers(a, &self.ps))
+            {
+                line.push_str(&format!(
+                    "Relais · {} · {} · {}\n",
+                    l("Permission", "Autorisation"),
+                    clean(agent.s("permission"), 50),
+                    clean(&terminals::describe(agent), 160)
+                ));
+            }
+            if self.offline {
+                line.push_str(l(
+                    "Relais · Updates unavailable\n",
+                    "Relais · Suivi indisponible\n",
+                ))
+            } else {
+                line.push_str(&alerts::line(&mine, self.more));
+                if owner.params["mode"] != "off"
+                    && (owner.params["mode"] == "terminal"
+                        || !self.panel.as_ref().is_some_and(Panel::connected))
+                {
+                    if let Some(first) = mine.iter().find(|s| s.has("question")) {
+                        line.push_str(&preview(first))
+                    }
+                }
+            }
+            owner.tell(&json!({"type":"line","value":line}));
+        }
+    }
+    fn register(&mut self, key: String, mut params: V, mut socket: Socket) -> Result<bool> {
+        if params.has("hold") {
+            let id = ticket_id(params.s("hold"))?;
+            let t = self.c.ticket(&id)?;
+            check!(continuation::held(&self.c, &t)?, 403);
+            params["project"] = t["project"].clone();
+            self.held.insert(id, params);
+            self.schedule();
+            ipc::send(&mut socket, &json!({"type":"held"}))?;
+            return Ok(true);
+        }
+        check!(
+            params["projects"].is_array()
+                && params["projects"]
+                    .list()
+                    .iter()
+                    .all(|p| slug(p.text()).is_ok())
+        );
+        if params.b("show") {
+            let available = self
+                .questions
+                .iter()
+                .any(|q| params["projects"].list().contains(&q["project"]));
+            let opened = available && self.panel.as_mut().is_some_and(|p| p.show(true));
+            ipc::send(&mut socket, &json!({"opened":opened,"available":available}))?;
+            return Ok(false);
+        }
+        if params.has("space") {
+            validate(params.s("space"), 60, 1)?;
+        }
+        if params["mode"] == "window" && !self.owners.contains_key(&key) {
+            self.reopen = true
+        }
+        self.owners.insert(key, Owner { params, socket });
+        self.schedule();
+        Ok(true)
+    }
+    fn answer(&self, input: &V) -> Result<V> {
+        check!(!self.offline, 503);
+        let row = self
+            .questions
+            .iter()
+            .find(|s| s["id"] == input["id"] && s["rev"] == input["rev"])
+            .ok_or_else(|| fault(409, "Unknown question"))?;
+        panel::answer(&self.c, row, input, |ps| {
+            self.window(row, ps)
+                && ps
+                    .iter()
+                    .any(|p| p["id"] == row["project"] && p["role"] != "reader")
+        })
+    }
+    fn send(&self, s: &V, title: &str, body: &str) -> bool {
+        let owner = self
+            .owners
+            .values()
+            .find(|o| o.params.b("notify") && o.covers(s, &self.ps));
+        if owner.is_none() && !self.held.get(s.s("id")).is_some_and(|o| o.b("notify")) {
+            return true;
+        }
+        if notify::mode() == "auto" {
+            if let Some(id) = owner.and_then(|o| o.params["jaunt"].as_str()) {
+                if notify::jaunt(id, title, body) {
+                    return true;
+                }
+            }
+        }
+        if notify::alert(title, body) {
+            return true;
+        }
+        owner.is_some_and(|o| o.tell(&json!({"type":"alert","title":title,"body":body})))
+    }
+    fn unavailable(&mut self, revoked: bool) {
+        self.offline = true;
+        self.rows.clear();
+        self.cursor.clear();
+        self.questions.clear();
+        self.retry = None;
+        self.more = false;
+        if let Some(p) = &mut self.panel {
+            p.update(&[], false, false)
+        }
+        if revoked {
+            for o in self.owners.values() {
+                o.tell(&json!({"type":"revoked"}));
+            }
+        } else {
+            self.paint()
+        }
+    }
+    fn permissions(&mut self) -> Result<()> {
+        let me = self.c.bounded("/api/me", None, 4500)?;
+        self.ps = me["projects"]
+            .as_array()
+            .context("Missing project permissions")?
+            .clone();
+        self.held.retain(|_, h| {
+            self.ps
+                .iter()
+                .any(|p| p["id"] == h["project"] && p["role"] != "reader")
+        });
+        let ids = self
+            .ps
+            .iter()
+            .filter(|p| {
+                self.owners.values().any(|o| o.includes(p))
+                    || self.held.values().any(|h| h["project"] == p["id"])
+            })
+            .map(|p| p.s("id"))
+            .collect::<Vec<_>>();
+        let scope = json!({"projects":ids});
+        if scope != self.scope {
+            self.scope = scope;
+            self.rows.clear();
+            self.cursor.clear();
+            self.more = false;
+        }
+        Ok(())
+    }
+    fn release(&mut self) -> Result<()> {
+        let mut released = vec![];
+        for id in self.held.keys() {
+            if self
+                .rows
+                .iter()
+                .any(|s| s["id"] == *id && matches!(s.s("kind"), "question" | "plan"))
+            {
+                continue;
+            }
+            match self.c.ticket(id) {
+                Ok(t) => {
+                    if !continuation::held(&self.c, &t)? {
+                        released.push(id.clone())
+                    }
+                }
+                Err(e) if matches!(status(&e), 403 | 404) => released.push(id.clone()),
+                Err(e) => return Err(e),
+            }
+        }
+        for id in released {
+            self.held.remove(&id);
+        }
+        Ok(())
+    }
+    fn update(&mut self) -> Result<()> {
+        self.retry = None;
+        self.permissions()?;
+        let requested = now();
+        let data = alerts::feed(&self.c, &self.cursor, 4500, &self.scope, true)?;
+        if data.has("rows") {
+            let visible = self.scope["projects"].list();
+            self.rows = data["rows"]
+                .list()
+                .iter()
+                .filter(|s| visible.contains(&s["project"]))
+                .cloned()
+                .collect();
+            self.more = data.b("more");
+            let at = data["observedAt"].as_i64().unwrap_or_else(now) - (now() - requested).max(0);
+            let projects = if data["projects"].is_array() {
+                &data["projects"]
+            } else {
+                &self.scope["projects"]
+            };
+            alerts::observe(&self.c, &mut self.since, projects, at)?;
+            self.cursor = data.s("cursor").to_owned();
+        }
+        self.offline = false;
+        self.release()?;
+        let recent = self
+            .rows
+            .iter()
+            .filter(|s| self.relevant(s))
+            .collect::<Vec<_>>();
+        self.questions = recent
+            .iter()
+            .filter(|s| {
+                s["kind"] == "question" && s["question"].is_object() && self.window(s, &self.ps)
+            })
+            .map(|&s| {
+                let mut item = s.clone();
+                if !self.can_launch(s) {
+                    item["question"]["managed"] = json!(false)
+                }
+                item
+            })
+            .collect();
+        if self.panel.is_none() && !self.questions.is_empty() {
+            self.panel = Panel::open(&self.rt, self.events.clone()).ok()
+        }
+        if let Some(p) = &mut self.panel {
+            p.update(&self.questions, true, self.reopen)
+        }
+        self.reopen = false;
+        self.paint();
+        for row in &recent {
+            if (row["kind"] == "ready" || row.i("resume") == 1 || row.b("resume"))
+                && self.can_launch(row)
+            {
+                continuation::resume(&self.c, std::slice::from_ref(*row), self.portal(row))?;
+            }
+        }
+        let announce = recent
+            .into_iter()
+            .filter(|s| {
+                alerts::pending(s)
+                    || s.i("updated") >= *self.since.get(s.s("project")).unwrap_or(&requested)
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        let (failed, more) = alerts::alert(&self.c, &announce, |s, t, b| self.send(s, t, b))?;
+        self.missed = if failed {
+            self.missed.saturating_add(1)
+        } else {
+            0
+        };
+        if failed || more {
+            self.retry = Some(
+                Instant::now()
+                    + Duration::from_millis(if failed {
+                        60000.min(2500 << self.missed.min(5))
+                    } else {
+                        1500
+                    }),
+            );
+        }
+        self.schedule();
+        Ok(())
+    }
+    fn run(&mut self, rx: mpsc::Receiver<Event>) -> Result<()> {
+        self.schedule();
+        loop {
+            if self.until.is_some_and(|t| t <= Instant::now()) {
+                return Ok(());
+            }
+            let wait = self.until.into_iter().chain(self.retry).min();
+            let event = if let Some(at) = wait {
+                match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                    Ok(e) => e,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
+                    Err(_) if self.until.is_some_and(|t| t <= Instant::now()) => return Ok(()),
+                    Err(_) => Event::Refresh,
+                }
+            } else {
+                rx.recv()?
+            };
+            let mut paint = false;
+            let mut update = false;
+            for ev in std::iter::once(event).chain(rx.try_iter().take(128)) {
+                match ev {
+                    Event::Refresh => update = true,
+                    Event::Paint => paint = true,
+                    Event::Profile if !attach::current(&self.c) => {
+                        self.unavailable(true);
+                        return Ok(());
+                    }
+                    Event::Profile => {}
+                    Event::Stop => return Ok(()),
+                    Event::Offline(revoked) => {
+                        self.unavailable(revoked);
+                        if revoked {
+                            return Ok(());
+                        }
+                        update = false;
+                    }
+                    Event::Register(id, data, socket) => {
+                        if let Ok(changed) = self.register(id, data, socket) {
+                            update |= changed
+                        }
+                    }
+                    Event::Left(id) => {
+                        if self.owners.remove(&id).is_some() {
+                            self.schedule();
+                            update = true
+                        }
+                    }
+                    Event::Answer(data, ack) => {
+                        let result = self
+                            .answer(&data)
+                            .unwrap_or_else(|e| json!({"type":"failed","status":status(&e)}));
+                        let _ = ack.send(result);
+                        update = true;
+                    }
+                }
+            }
+            if update {
+                match self.update() {
+                    Ok(()) => self.failures = 0,
+                    Err(e) => {
+                        let revoked = status(&e) == 401;
+                        self.unavailable(revoked);
+                        if revoked {
+                            return Ok(());
+                        }
+                        self.retry = Some(
+                            Instant::now() + Duration::from_secs(60.min(1 << self.failures.min(6))),
+                        );
+                        self.failures = self.failures.saturating_add(1);
+                    }
+                }
+            } else if paint {
+                self.paint()
+            }
+        }
+    }
+}
+pub(crate) fn serve(c: Client) -> Result<()> {
+    let (tx, rx) = mpsc::channel();
+    let _server = bind(&c, &tx)?;
+    if _server.is_none() {
+        println!("ready");
+        return Ok(());
+    }
+    let rt = web::runtime()?;
+    let _watch = events::watch(&c, &tx, &rt)?;
+    let cancel = Cancel::default();
+    let _signals = cancel.signals()?;
+    let stop = tx.clone();
+    cancel.on_stop(move || {
+        let _ = stop.send(Event::Stop);
+    });
+    println!("ready");
+    io::stdout().flush()?;
+    let mut desk = Desk {
+        c,
+        events: tx,
+        rt,
+        owners: BTreeMap::new(),
+        held: BTreeMap::new(),
+        panel: None,
+        ps: vec![],
+        rows: vec![],
+        questions: vec![],
+        scope: V::Null,
+        since: BTreeMap::new(),
+        offline: false,
+        more: false,
+        reopen: false,
+        cursor: String::new(),
+        until: None,
+        retry: None,
+        failures: 0,
+        missed: 0,
+    };
+    desk.run(rx)
+}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn safe_preview() {
+        let text = super::preview(
+            &serde_json::json!({"question":{"text":"What?\n\u{001b}]9;leak\u{0007}","choices":["one","\n two"],"recommendation":"one\u{202e}"}}),
+        );
+        assert_eq!(text.lines().count(), 3);
+        assert!(text.contains("1. one  ·  2. two"));
+        assert!(!text.contains(['\x1b', '\x07', '\u{202e}']));
+    }
+}

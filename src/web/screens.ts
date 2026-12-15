@@ -103,7 +103,7 @@ function nav(m: Dashboard, projects: ProjectSummary[]) {
   <nav class="tabs pills" data-rail="main" aria-label="${tr('Navigation principale', 'Main navigation')}">
    ${tab('all', totals('total'))}${tab('inbox', totals('inbox'))}${tab('projects', projects.length)}${tab('metrics')}
   </nav><div class="bar-end">
-   <span class="pill readonly" data-tip="${msg.readOnly()}" data-tip-sub="${tr('Répondez aux questions dans la conversation claude-relais.', 'Answer questions in the claude-relais conversation.')}">${i('eye', 15)} ${msg.readOnly()}</span>
+   <span class="pill readonly" data-tip="${msg.readOnly()}" data-tip-sub="${tr('Répondez dans la fenêtre Questions ou dans le chat.', 'Reply in the Questions window or in chat.')}">${i('eye', 15)} ${msg.readOnly()}</span>
    <span class="pill identity" data-tip="${safe(m.actor.account)}"><b class="lamp"></b><span class="ellipsis">${safe(m.actor.account)}</span></span>
    ${button(msg.settings(), 'settings', 'settings')}
   </div></header>`;

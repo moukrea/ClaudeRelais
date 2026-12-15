@@ -946,7 +946,7 @@ if(/^https?:$/.test(location.protocol)){
 <div class="tile"><b>−84,76 %</b><span>de tokens par comparaison</span></div>
 <div class="tile"><b>−64,07 %</b><span>de coût équivalent API</span></div>
 <div class="tile"><b>9 sur 9</b><span>corrections express en un appel</span></div></div>
-<p class="caption">Médianes des écarts appariés face à l’implémenteur avec outils. Trois petits cas synthétiques répétés trois fois. Conversation exclue. Le gain en usage quotidien reste à mesurer.</p>
+<p class="caption">Version 0.1, avant les sessions interactives. Médianes des écarts appariés face à l’implémenteur avec outils. Trois petits cas synthétiques répétés trois fois. Conversation exclue. Le gain en usage quotidien reste à mesurer.</p>
 </section>
 <section id="routes">
 <div class="eyebrow">01 / Orienter la demande</div>
@@ -964,12 +964,14 @@ if(/^https?:$/.test(location.protocol)){
 <pre id="command"></pre><p class="hint" id="when"></p>
 </div></div>
 <h3>L’agent attend une décision</h3>
-<p>Le travail s’arrête, le projet se libère et tu reçois une alerte. Tu peux répondre dans une autre conversation autorisée. La réponse reste sur le ticket. Le compteur, l’alerte et le suivi ne font aucun appel à Claude. Le prochain message reçoit un résumé limité aux sujets suivis.</p>
+<p>La fenêtre Questions présente le choix dès que l’agent s’arrête. En terminal, le texte et les options s’affichent directement. Une réponse du même compte, même depuis un autre poste, peut réveiller le travail d’origine après contrôle du budget et des droits. Le service Rust attend un événement local ou un signal WebSocket, sans appeler Claude.</p>
+<p>Chaque agent travaille dans une session Claude Code interactive. Ouvre son onglet Jaunt ou sa session tmux pour lui parler. En mode standard, les demandes de permission se traitent dans ce terminal. La validation de la livraison reste distincte.</p>
+
 <p><a href="fr/#questions">Qui reçoit quoi ?</a> · <a href="fr/#cross-project">Voir deux projets en action</a></p>
 <div class="tip"><p><strong>40, puis 50 à 70 requêtes.</strong> L’ancien optimum comparait des découpages d’un travail déjà divisible. Les frais fixes poussaient vers des lots plus larges. Un livrable minuscule se traite dès qu’il est vérifiable. Un travail de 150 requêtes peut rester entier si aucun morceau ne se livre seul.</p></div>
 <details><summary>Pourquoi la taille d’un ticket ne se décide pas au compteur</summary>
 <p>Avec un coût fixe F par ticket et une croissance de contexte g par tour, une approximation du surcoût par requête vaut F / n + g × (n − 1) / 2. Le minimum est proche de √(2F / g). Les pauses, le cache et le type de preuve changent ces valeurs. En express, le lanceur remplace plusieurs opérations de coordination.</p>
-<p>Découper quand chaque partie a son résultat, sa preuve, une interface stable et un point de livraison. Lancer un éclaireur uniquement pour une question de recherche utile.</p>
+<p>Découper quand chaque partie a son résultat, sa preuve, une interface stable et un point de livraison. Demander un second avis quand la réponse peut changer une décision.</p>
 </details>
 </section>
 <section id="results">
@@ -1014,7 +1016,7 @@ if(/^https?:$/.test(location.protocol)){
 <h2>Un dossier court, une preuve vérifiable</h2><div class="cards">
 <article class="box"><div class="small">Sur le poste</div><h3>Le contexte utile</h3><p>Un sujet garde une note courte. Le ticket porte les critères, les chemins et les décisions. Les recettes locales définissent les commandes de test. Chaque ticket travaille dans un worktree séparé.</p></article>
 <article class="box"><div class="small">Sur la branche</div><h3>La preuve avant l’accord</h3><p>Le lanceur vérifie le commit, les commandes, la base et la portée réellement touchée. Un changement sensible appelle un relecteur distinct. Une hypothèse, du visuel ou un contrôle incomplet imposent une validation humaine.</p></article>
-<article class="box"><div class="small">Dans le magasin</div><h3>Les faits partagés</h3><p>SQLite en local ou Worker Cloudflare avec D1 en équipe. Une prise lie compte et poste. Le navigateur authentifié consulte l’historique, les preuves et les coûts. La CLI gère les droits par projet.</p></article>
+<article class="box"><div class="small">Dans le magasin</div><h3>Les faits partagés</h3><p>SQLite en local ou Worker Cloudflare avec D1 et Durable Object en équipe. Une prise lie compte et poste. Le navigateur authentifié consulte l’historique, les preuves et les coûts. La CLI gère les droits par projet.</p></article>
 </div><div class="tip"><p><strong>Limite de confiance.</strong> Le service reçoit les preuves déclarées par les postes. Pour une branche protégée, imposer la CI et la revue de la forge. Le clone et les commandes restent locaux. Chaque poste possède son propre accès révocable.</p></div>
 </section>
 <section id="decisions"><div class="eyebrow">04 / Arbitrer</div>
@@ -1029,7 +1031,7 @@ if(/^https?:$/.test(location.protocol)){
 <details><summary>03 · Protocole d’essai</summary><p>Comparer séparément les retouches, l’express et les dossiers longs. Garder les mêmes critères, le même modèle et les mêmes contrôles. Inclure les corrections et les reprises.</p></details>
 <details><summary>04 · Délégation depuis la conversation</summary><p>Demande le changement en langage naturel. Un message peut lancer un ticket ou confirmer un groupe de deux à trois projets dans les quinze minutes. --no-delegate désactive ces lancements.</p></details>
 <details><summary>05 · Seuil d’adoption</summary><p>Exiger au moins 15 % d’économie, deux fois le bruit mesuré, un volume inférieur et aucune régression de preuve. Refuser un ralentissement supérieur à 25 % ou une dégradation du direct de plus de 5 %.</p></details>
-<details><summary>06 · Attentes et questions</summary><p>Un processus signale son activité. Une attente de choix, de quota ou de fusion arrête les appels. Un poste silencieux ne cède jamais automatiquement un travail à un autre poste.</p></details>
+<details><summary>06 · Attentes et questions</summary><p>La fenêtre Questions reçoit les choix. Une attente de réponse, de quota ou de fusion arrête les appels. Un poste silencieux ne cède jamais automatiquement un travail à un autre poste.</p></details>
 <details><summary>07 · Reprise après une pause</summary><p>Reprendre à chaud ou sous 100 000 tokens. Au-delà, privilégier la note et le contexte frais. La conversation propose le choix. topics retrouve les notes et les identifiants de session.</p></details>
 <details><summary>08 · Revue selon le risque</summary><p>Plan préalable pour un risque élevé, puis relecteur indépendant. Une extension imprévue du périmètre ou le retrait de lignes de tests déclenchent une revue. Un diff incomplet ou binaire exige un avis humain.</p></details>
 <details><summary>09 · Intégration et forge</summary><p>La branche d’intégration avance sur la base validée. Si elle a changé, refaire les contrôles. Sur une forge, la fusion reste humaine. La branche principale reste intacte.</p></details>

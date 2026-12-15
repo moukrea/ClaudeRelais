@@ -9,18 +9,34 @@ import {
   mkdtempSync,
   renameSync,
   existsSync,
+  lstatSync,
 } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
+// Replacing identical assets would invalidate every include_bytes! in Rust
+// and could relink the test executable while another suite is using it.
+function unchanged(source, target) {
+  const previous = lstatSync(target, { throwIfNoEntry: false });
+  if (!previous?.isDirectory()) return false;
+  const entries = readdirSync(source, { withFileTypes: true });
+  if (entries.length !== readdirSync(target).length) return false;
+  return entries.every((entry) => {
+    const next = join(source, entry.name);
+    const existing = join(target, entry.name);
+    if (entry.isDirectory()) return unchanged(next, existing);
+    if (!entry.isFile() || !lstatSync(existing, { throwIfNoEntry: false })?.isFile()) return false;
+    return readFileSync(next).equals(readFileSync(existing));
+  });
+}
 const stage = mkdtempSync('.relais-build-');
 const dist = join(stage, 'dist'),
   web = join(stage, 'web');
 try {
-  // The installed CLI may still be in use. Keep the last complete build until
-  // both TypeScript and the dashboard assets have been prepared successfully.
+  // Use the same compiled web assets for the Worker and native executable.
+  // Keep the last complete build until both outputs are ready.
   execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '--outDir', dist], {
     stdio: 'inherit',
   });
@@ -49,6 +65,7 @@ try {
       [web, 'build/web'],
       [dist, 'dist'],
     ]) {
+      if (unchanged(source, target)) continue;
       const old = join(stage, target + '-previous');
       if (existsSync(target)) {
         mkdirSync(join(stage, 'build'), { recursive: true });

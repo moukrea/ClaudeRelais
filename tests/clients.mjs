@@ -3,9 +3,10 @@ import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { remoteReply } from './remote-reply.mjs';
 
 export async function clients(tmp, url, { a, request }) {
-  const cmd = resolve('bin/claude-relais.mjs');
+  const cmd = resolve(process.env.RELAIS_TEST_CLI || 'target/debug/claude-relais');
   const make = async (name, account) => {
     const state = join(tmp, name, 'state'),
       cwd = join(tmp, name, 'repo');
@@ -13,6 +14,11 @@ export async function clients(tmp, url, { a, request }) {
     const env = {
       ...process.env,
       RELAIS_HOME: state,
+      RELAIS_DESK: '0',
+      RELAIS_NOTIFY: 'off',
+      RELAIS_TERMINAL: 'tmux',
+      TMUX_TMPDIR: tmp,
+      CLAUDE_CONFIG_DIR: join(tmp, name, 'config'),
       RELAIS_DEVICE: name,
       RELAIS_CLAUDE: resolve('tests/fixtures/fake-claude.mjs'),
     };
@@ -58,7 +64,7 @@ export async function clients(tmp, url, { a, request }) {
       });
       return JSON.parse(stdout);
     };
-    return { cli, run, launch, device: login.device, cwd, git };
+    return { cli, run, launch, device: login.device, cwd, git, env };
   };
   const home = await make('Home', 'alice'),
     work = await make('Work', 'alice'),
@@ -224,8 +230,8 @@ export async function clients(tmp, url, { a, request }) {
   assert.equal(changed.pinnedAt, home.cwd);
   assert.equal((await home.launch(['--dry-run'], sub)).profile, 'collectif');
   assert.equal((await home.launch(['--dry-run'], join(home.cwd, '..'))).profile, 'local');
-  assert.match((await home.launch([], sub)).args.join(' '), /Bound projects · tools/);
-  assert.match((await home.launch(['--profile=local'], sub)).args.join(' '), /Bound projects · archive/);
+  assert.match((await home.launch([], sub)).context, /Bound projects · tools/);
+  assert.match((await home.launch(['--profile=local'], sub)).context, /Bound projects · archive/);
   assert.equal((await home.cli('where')).project, 'tools');
   assert.equal((await home.cli('show', t.id)).ticket.id, t.id);
   assert.equal((await local('where')).project, 'archive');
@@ -233,7 +239,7 @@ export async function clients(tmp, url, { a, request }) {
   await assert.rejects(home.launch([], sub), /Run login/);
   await assert.rejects(home.launch([], sub, 'fr'), /Lancer login/);
   assert.equal((await home.cli('profile', 'unpin')).profile, 'local');
-  assert.match((await home.launch([], sub)).args.join(' '), /Bound projects · archive/);
+  assert.match((await home.launch([], sub)).context, /Bound projects · archive/);
   console.log(
     'Folder profile · remote and local in the same checkout, override, sign-out and removal verified',
   );
@@ -241,4 +247,5 @@ export async function clients(tmp, url, { a, request }) {
     'Enrolment binds identity and instance to the profile and preserves mismatched invitations',
   );
   console.log('CLI · two installations, one claim, revoked access, Git dependency check passed');
+  await remoteReply(tmp, make);
 }

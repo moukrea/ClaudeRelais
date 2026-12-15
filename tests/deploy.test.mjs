@@ -83,4 +83,30 @@ if(args.includes('--secrets-file')){
   assert.equal(run().status, 0);
   assert.ok(!existsSync(secret));
   assert.deepEqual(trace().at(-1), ['deploy', '--config', 'wrangler.production.json']);
+  const file = join(dir, 'wrangler.production.json');
+  const old = {
+    ...config,
+    durable_objects: { bindings: [{ name: 'OTHER', class_name: 'Other' }] },
+    migrations: [{ tag: 'previous', new_sqlite_classes: ['Other'] }],
+    routes: ['example.invalid'],
+  };
+  writeFileSync(file, JSON.stringify(old));
+  assert.equal(run('--dry-run').status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(file)), old);
+  assert.ok(!existsSync(join(dir, trace().at(-1).at(-1))));
+  assert.equal(run().status, 0);
+  assert.equal(run().status, 0);
+  const upgraded = JSON.parse(readFileSync(file));
+  assert.deepEqual(upgraded, {
+    ...old,
+    durable_objects: {
+      bindings: [...old.durable_objects.bindings, { name: 'LIVE', class_name: 'RelaisEvents' }],
+    },
+    migrations: [...old.migrations, { tag: 'relais-events-v1', new_sqlite_classes: ['RelaisEvents'] }],
+  });
+  assert.equal(trace().filter((a) => a[1] === 'create').length, 1);
+  upgraded.durable_objects.bindings[1].class_name = 'Other';
+  writeFileSync(file, JSON.stringify(upgraded));
+  assert.notEqual(run().status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(file)), upgraded);
 });

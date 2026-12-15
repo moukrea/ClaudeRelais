@@ -24,15 +24,15 @@ export async function attention(
   if (query.get('cursor') === cursor || actor.kind === 'web' || query.has('watch')) return { cursor };
 
   // Readers can inspect the board, but are never paged to make a decision.
-  // Return identifiers and display labels only. The question, diff and answer
-  // are read on demand through the normal, authorized ticket endpoint.
+  // Return only display labels by default. A desktop may request the current
+  // question in its own decision scope. No diff or reply is included.
   const allowed = projects.filter((p) => p.role !== 'reader');
   const managers = allowed.filter((p) => p.role === 'manager').map((p) => p.id);
   const scope = JSON.stringify(allowed.map((p) => p.id));
   const owner =
     "(t.author=? OR json_extract(t.data,'$.assignee')=? OR json_extract(t.data,'$.claim.account')=?)";
   const account = actor.account;
-  const rows = await db.all<Signal>(
+  const rows = await db.all<Signal & { payload: string | null }>(
     `WITH eligible AS (
       SELECT t.id,t.project,t.rev,t.updated,t.data,
         json_extract(t.data,'$.state') AS state,
@@ -59,7 +59,13 @@ export async function attention(
         WHEN (state='open' OR json_extract(t.data,'$.waitingOnRequest')=1) AND ${dependencyWithdrawn} THEN 'blocked'
         WHEN (state='open' OR json_extract(t.data,'$.waitingOnRequest')=1) AND ${noPendingDependencies} THEN 'ready'
         END AS kind,
-        CASE WHEN json_extract(t.data,'$.claim.device')=? AND json_extract(t.data,'$.resumeRequested')=1 THEN 1 ELSE 0 END AS resume
+        CASE WHEN json_extract(t.data,'$.claim.device')=? AND json_extract(t.data,'$.resumeRequested')=1 THEN 1 ELSE 0 END AS resume,
+        CASE WHEN t.point='question' AND ?=1 THEN json_object(
+          'point',json_extract(t.data,'$.point'),
+          'owner',json_extract(t.data,'$.claim.account'),
+          'machine',json_extract(t.data,'$.claim.label'),
+          'managed',json_extract(t.data,'$.claim.managed')
+        ) END AS payload
       FROM eligible t
     ), changes AS (
       SELECT s.*, CASE WHEN kind IN ('ready','blocked') THEN (
@@ -68,7 +74,7 @@ export async function attention(
           (e.action='attest' AND EXISTS (SELECT 1 FROM json_each(t.data,'$.conditions') c
             WHERE json_extract(c.value,'$.id')=d.value AND instr(e.detail,json_extract(c.value,'$.stage')||' · ')=1)))
       ) END AS upstream FROM signals s WHERE kind IS NOT NULL
-    ) SELECT id,project,rev,topic,title,kind,resume,max(updated,coalesce(upstream,0)) AS updated,
+    ) SELECT id,project,rev,topic,title,kind,resume,payload,max(updated,coalesce(upstream,0)) AS updated,
        coalesce(upstream,revision) AS revision FROM changes
     ORDER BY CASE WHEN kind='delivered' THEN 2 WHEN kind='ready' THEN 1 ELSE 0 END,updated DESC,id LIMIT 501`,
     scope,
@@ -81,11 +87,28 @@ export async function attention(
     account,
     Date.now() - 7 * 86400000,
     actor.device,
+    +(query.get('questions') === '1'),
   );
   return {
     cursor,
     observedAt,
-    rows: rows.slice(0, 500),
+    rows: rows.slice(0, 500).map(({ payload, ...row }) => {
+      if (!payload) return row;
+      const { point, owner, machine, managed } = JSON.parse(payload);
+      return {
+        ...row,
+        question: {
+          text: point.text,
+          choices: point.choices,
+          recommendation: point.recommendation,
+          audience: point.audience,
+          owner,
+          machine,
+          own: owner === account,
+          managed: !!managed,
+        },
+      };
+    }),
     more: rows.length > 500,
     projects: allowed.map((p) => p.id),
   };

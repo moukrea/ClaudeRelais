@@ -1,0 +1,282 @@
+use super::*;
+impl Runner<'_> {
+    pub(super) fn submit(
+        &mut self,
+        summary: &str,
+        assumptions: &V,
+        force: bool,
+        findings: &V,
+        inline: bool,
+    ) -> Result<()> {
+        git::assert_recipe(
+            self.c,
+            &self.w,
+            &self.t,
+            &self.c.recipe(self.t.s("project"))?,
+        )?;
+        let (r, t) = (&self.r, &self.t);
+        let last = &self.w["last"];
+        let full = !intermediate(t);
+        let all = last.is_object()
+            && !git::dirty(tree(&self.w))?
+            && git::at(tree(&self.w), "HEAD")? == last.s("sha")
+            && (!joint(t) || self.w["peers"] == last["peers"])
+            && (r.s("check").is_empty()
+                || last["gates"].strings().contains(&"check")
+                || r["check"] == r["regression"])
+            && ((!full && t["proof"] != "regression")
+                || r.s("regression").is_empty()
+                || last["gates"].strings().contains(&"regression"));
+        let green = if all {
+            last.clone()
+        } else {
+            gates::check_work(self.c, &mut self.w, t, r, full, &self.stop)?
+        };
+        let w = &self.w;
+        git::assert_clean(self.c, w, green.s("sha"))?;
+        gates::frozen(w)?;
+        let individual = git::changes(tree(w), w.s("base"))?;
+        let tests = individual
+            .iter()
+            .filter(|f| git::is_test(f, r))
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        check!(
+            !t.b("keepTests") || tests.is_empty(),
+            409,
+            "Tests had to remain unchanged. Delivery blocked."
+        );
+        let removed = if tests.is_empty() {
+            false
+        } else {
+            let mut args = vec![
+                "diff",
+                "--no-renames",
+                "--numstat",
+                "-z",
+                w.s("base"),
+                "HEAD",
+                "--",
+            ];
+            args.extend(tests);
+            git::git(tree(w), &args)?
+                .split('\0')
+                .any(|line| !line.is_empty() && line.split('\t').nth(1) != Some("0"))
+        };
+        let files = if w.has("combinedBase") {
+            git::changes(tree(w), w.s("combinedBase"))?
+        } else {
+            individual.clone()
+        };
+        if t.has("bundle") && t.i("step") > 1 {
+            let page = self.c.list(json!({"bundle":t["bundle"]}))?;
+            for prior in page["tickets"]
+                .list()
+                .iter()
+                .filter(|p| p.i("step") < t.i("step") && p["evidence"].has("red"))
+            {
+                let previous = git::checked(self.c, prior)?;
+                let red = &previous["red"];
+                let mut args = vec!["diff", "--name-only", "-z", red.s("sha"), "--"];
+                args.extend(red["files"].strings());
+                check!(
+                    red["sha"] == prior["evidence"]["red"] && git::git(tree(w), &args)?.is_empty(),
+                    409,
+                    "A frozen test from an earlier step changed"
+                );
+            }
+        }
+        let commands = green["gates"]
+            .strings()
+            .into_iter()
+            .map(|name| {
+                r.s(if name == "regression" {
+                    "regression"
+                } else {
+                    "check"
+                })
+            })
+            .filter(|cmd| reportable(cmd))
+            .collect::<Vec<_>>();
+        self.set("submit",green.with(json!({
+            "inline":inline,"commands":commands,"base":w["combinedBase"].as_str().unwrap_or(w.s("base")),"summary":summary,"assumptions":assumptions,"findings":findings,
+            "files":files,"complete":!force&&init::automatic(r),"high":removed||git::sensitive(r,&files)||individual.iter().any(|f|!in_scope(f,&t["scope"])),
+            "red":w["red"]["sha"]
+        }).compact()))
+    }
+    fn review(&mut self) -> Result<()> {
+        let commit = sha(self.t["evidence"].s("sha"))?.to_owned();
+        git::assert_clean(self.c, &self.w, &commit)?;
+        let result = self.call("review", None);
+        git::assert_clean(self.c, &self.w, &commit)?;
+        match result{
+            Ok(data)=>self.set("review",json!({"sha":commit,"ok":data.b("ok"),"text":field(&data["text"],1600,1)?})),
+            Err(e) if status(&e)==422=>self.set("pending-review",json!({"sha":commit,"text":format!("{}{}{commit}.",local_error(&e.to_string()),tr(" Full manual review required for "))})),
+            Err(e)=>Err(e)
+        }
+    }
+    fn land(&mut self) -> Result<()> {
+        let (w, t, r) = (&self.w, &self.t, &self.r);
+        check!(
+            t["state"] == "landing" && t.has("evidence"),
+            409,
+            "Missing approval or evidence"
+        );
+        let commit = sha(t["evidence"].s("sha"))?;
+        self.ownership()?;
+        git::assert_recipe(self.c, w, t, &self.c.recipe(t.s("project"))?)?;
+        git::assert_clean(self.c, w, commit)?;
+        gates::frozen(w)?;
+        check!(
+            w["last"]["sha"] == commit,
+            409,
+            "Local evidence not found. Resume the ticket."
+        );
+        if intermediate(t) || r["delivery"] == "integration" {
+            git::integrate(self.c, w, commit)?;
+            self.set(
+                "land",
+                json!({"sha":commit,"delivery":w.s("target").trim_start_matches("refs/heads/")}),
+            )
+        } else {
+            git::assert_base(w)?;
+            check!(
+                t["evidence"].has("approval"),
+                409,
+                "Human approval required before publication."
+            );
+            let link = forge::publish(w, t, r)?;
+            self.set("published", json!({"sha":commit,"link":link}))
+        }
+    }
+    pub fn sync(mut self, retry: bool, reason: Option<&str>) -> Result<V> {
+        let (t, r) = (&self.t, &self.r);
+        let w = git::checked(self.c, t)?;
+        git::assert_recipe(self.c, &w, t, r)?;
+        check!(
+            t["point"]["kind"] == "forge"
+                && t.has("link")
+                && t.has("evidence")
+                && r["delivery"] != "integration",
+            409,
+            "No pending merge"
+        );
+        let info = forge::info(&w, r).unwrap_or_default();
+        check!(
+            info["url"] == t["link"]
+                && info["sha"] == t["evidence"]["sha"]
+                && format!("refs/heads/{}", info.s("base")) == w.s("baseRef"),
+            409,
+            "Merge request changed or unavailable. Review again."
+        );
+        if info.b("merged") {
+            self.set(
+                "merged",
+                json!({"sha":t["evidence"]["sha"],"link":t["link"],"delivery":t["link"]}),
+            )?;
+            return Ok(self.t);
+        }
+        if retry {
+            let failed = info["pipeline"]
+                .strings()
+                .into_iter()
+                .chain(std::iter::once(info.s("pipeline")))
+                .any(|s| {
+                    matches!(
+                        s.to_lowercase().as_str(),
+                        "failure" | "failed" | "timed_out" | "error" | "action_required"
+                    )
+                });
+            check!(
+                !info.b("closed") && (failed || reason.is_some_and(|s| !s.trim().is_empty())),
+                409,
+                "A failing pipeline or a correction request with --reason is required."
+            );
+            let text=validate(reason.unwrap_or(tr("Pipeline failed. Read the Git host logs and describe the correction before resuming.")),1400,1)?;
+            self.set(
+                "revision",
+                json!({"sha":t["evidence"]["sha"],"link":t["link"],"text":text}),
+            )?;
+            return Ok(self.t);
+        }
+        Ok(json!({"state":if info.b("closed"){"closed"}else{"open"},"pipeline":info["pipeline"],"link":info["url"]}).compact())
+    }
+    pub(super) fn verify_or_land(&mut self) -> Result<()> {
+        if self.t["state"] == "review" && !self.opts.b("manual") {
+            self.review()?
+        }
+        if self.t["state"] == "landing" {
+            self.land()?
+        }
+        Ok(())
+    }
+    pub fn finish(mut self, summary: &str, assumptions: &V, findings: &V) -> Result<V> {
+        self.protect(|s| {
+            s.w = git::checked(s.c, &s.t)?;
+            s.ownership()?;
+            s.executing = true;
+            s.submit(
+                summary,
+                assumptions,
+                false,
+                &json!(array(findings, 5, 400)?),
+                false,
+            )?;
+            s.verify_or_land()
+        })
+    }
+    pub fn recheck(mut self) -> Result<V> {
+        let before = self.t["evidence"].clone();
+        let pending = (self.t["state"] == "approval" && self.t["point"]["kind"] == "delivery")
+            || self.t["state"] == "review";
+        check!(
+            before.is_object()
+                && (pending || self.t["state"] == "paused" && self.t["point"]["kind"] == "machine"),
+            409,
+            "Recheck requires a pending review or an interrupted delivery."
+        );
+        check!(
+            self.t["risk"] != "high" || self.t.b("planOK"),
+            409,
+            "Approve the plan before resuming with go."
+        );
+        self.protect(|s|{
+            let w=git::checked(s.c,&s.t)?;
+            git::assert_clean(s.c,&w,before.s("sha"))?;
+            check!(w["last"]["sha"]==before["sha"],409,"Latest local evidence not found.");
+            if pending{s.set("refresh",json!({"sha":before["sha"],"text":tr("Refreshing the branch and checks before approval.")}))?}
+            s.opts["manual"]=json!(true);
+            s.reserve()?;
+            s.w.without(&["last"]);git::save(s.c,&s.w)?;
+            let assumptions=before["assumptions"].strings().into_iter().filter(|v|!finale(&s.t)||!re!("^R-[A-F0-9]{10} · ").is_match(v)).collect::<Vec<_>>();
+            s.submit(before.s("summary"),&json!(assumptions),pending||before.has("approval")||!before.b("complete"),&json!([]),false)?;
+            s.verify_or_land()
+        })
+    }
+    pub fn deliver(mut self, human: Option<V>) -> Result<V> {
+        self.protect(|s|{
+            s.w=git::checked(s.c,&s.t)?;
+            check!(s.t["claim"]["device"]==s.c.device(),403,"Only the claiming device can deliver");
+            if let Some(h)=human{
+                let commit=s.t["evidence"].s("sha");
+                check!(s.t["state"]=="review"&&!commit.is_empty()&&h["sha"]==commit,409,"Review the entire verified commit.");
+                s.ownership()?;
+                git::assert_clean(s.c,&s.w,commit)?;
+                git::assert_recipe(s.c,&s.w,&s.t,&s.c.recipe(s.t.s("project"))?)?;
+                gates::frozen(&s.w)?;
+                s.executing=true;
+                s.set("review",json!({"sha":commit,"ok":h.b("ok"),"text":format!("{}{}",tr("Manual review · "),field(&h["text"],1500,1)?)}))?;
+                if s.t["state"]=="landing"{s.land()?}
+                return Ok(())
+            }
+            if s.t["state"]=="review"{
+                check!(s.t["point"]["kind"]!="return",409,"Manual review required. Use review ID --manual --commit SHA --summary text.");
+                terminals::support()?;
+            }
+            check!(matches!(s.t.s("state"),"landing"|"review"),409,"Awaiting delivery approval");
+            s.executing=true;
+            *s.lease.lock().unwrap()=s.t.clone();
+            s.verify_or_land()
+        })
+    }
+}

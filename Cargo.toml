@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["crates/relais"]
+
+[workspace.package]
+version = "0.2.0"
+license = "MIT"
+edition = "2021"
+publish = false
+repository = "https://github.com/moukrea/ClaudeRelais"
+
+[profile.release]
+strip = true
+lto = "thin"
+[profile.dev]
+debug = 0

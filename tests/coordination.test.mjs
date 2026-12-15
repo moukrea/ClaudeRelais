@@ -13,13 +13,25 @@ import {
   resolveScope,
   draft,
   git,
-  detached,
+  call,
+  serve,
+  root,
+  Client,
 } from './fixtures/chat.mjs';
 import { measure } from '../scripts/measure-coordination.mjs';
-const { root } = await import('../dist/local/config.js');
-const { snapshots, hasJointCheck } = await import('../dist/local/peers.js');
-const { feed } = await import('../dist/local/alerts.js');
-const { continueReplies } = await import('../dist/local/continuation.js');
+import { suite } from './fixtures/bridge.mjs';
+const other = suite('destination');
+const feed = async (c, cursor = '', _timeout = 0, scope) =>
+  call('feed', { profile: c.profile, cursor, scope });
+const hasJointCheck = (text) => call('joint', { text });
+async function snapshots(peers, fn) {
+  const { value, close } = await serve('snapshot', { peers });
+  try {
+    await fn(value);
+  } finally {
+    await close();
+  }
+}
 const regression = `if [ -n "\${RELAIS_PROJECTS:-}" ]; then cmp "$RELAIS_PROJECTS/api/answer.cjs" answer.cjs; else node --check answer.cjs; fi`;
 const setup = async (name, projects, command = regression) => {
   const path = join(home, name);
@@ -87,7 +99,7 @@ test('Workspace chat shares a scoped card, sequences isolated jobs after approva
   assert.equal(report.state, 'delivered');
   assert.equal(report.next.id, b.id);
   const ready = (await feed(client)).rows;
-  await continueReplies(client, ready, () => assert.fail('Permission already used'));
+  assert.deepEqual(call('resume', { rows: ready }), [], 'Permission already used');
   const check = await settled(b.id);
   assert.equal(check.point.kind, 'delivery', job(b.id, 'launcher.log'));
   assert.equal(check.attempts, 1);
@@ -141,28 +153,17 @@ test('Workspace chat shares a scoped card, sequences isolated jobs after approva
     /already/,
   );
   // Replay to an isolated second store, with the same API as remote D1.
-  const { LocalStore } = await import('../dist/local/store.js');
-  const { Client } = await import('../dist/local/client.js');
-  const { Options } = await import('../dist/app/options.js');
-  const { store } = await import('../dist/app/store.js');
-  const db = new LocalStore(':memory:');
-  const dest = new Client({ ...client.profile, url: 'https://destination.invalid' }, db);
+  const {
+    value: { url, profile },
+    close,
+  } = await other.serve('board');
+  const dest = new Client(profile, url);
   try {
-    for (const table of ['accounts', 'credentials']) {
-      const row = client.db.sql.prepare('SELECT * FROM ' + table).get();
-      db.sql
-        .prepare(
-          'INSERT INTO ' +
-            table +
-            ' VALUES(' +
-            Object.keys(row)
-              .map(() => '?')
-              .join(',') +
-            ')',
-        )
-        .run(...Object.values(row));
-    }
-    const migrate = (...flags) => store(dest, new Options(['migrate', '--all', ...flags]));
+    const folder = join(root(), '..', 'destination');
+    mkdirSync(folder);
+    writeFileSync(join(folder, 'profile.json'), JSON.stringify({ ...profile, url }));
+    const migrate = (...flags) =>
+      cli(path, 'store', 'migrate', '--profile', 'destination', '--all', ...flags);
     assert.deepEqual((await migrate()).interfaces, ['api → app']);
     assert.equal((await dest.me()).projects.length, 0);
     assert.equal((await migrate('--apply')).imported, 3);
@@ -172,7 +173,7 @@ test('Workspace chat shares a scoped card, sequences isolated jobs after approva
     assert.equal((await dest.get(a.id)).ticket.milestones[0].reference, 'v2.1.0');
     assert.equal((await dest.get(dependent.id)).ticket.blocked, 0);
   } finally {
-    dest.close();
+    await close();
   }
 });
 test('Workspace consent expires if the other checkout changes before confirmation or before launch', async () => {
@@ -215,8 +216,10 @@ test('Workspace consent expires if the other checkout changes before confirmatio
   const report = await api.respond({ id: a.id });
   assert.equal(report.state, 'delivered');
   assert.equal(report.next, undefined);
-  await continueReplies(client, (await feed(client)).rows, () =>
-    assert.fail('Ran against a different checkout'),
+  assert.deepEqual(
+    call('resume', { rows: (await feed(client)).rows }),
+    [],
+    'Ran against a different checkout',
   );
   assert.equal((await client.get(b.id)).ticket.attempts, 0);
 });
@@ -399,15 +402,8 @@ test('A suspended consumer can request a change, release its slot and resume onl
   const after = await feed(client, before.cursor, 4000, scope);
   assert.equal(after.rows.find((s) => s.id === source.id).kind, 'ready');
   assert.equal(after.rows.find((s) => s.id === source.id).resume, 1);
-  const runs = [];
-  const launch = (t, cwd, budget, options) => {
-    const task = detached(t, path, budget, options);
-    runs.push(task.done);
-    return task;
-  };
-  await continueReplies(client, after.rows, launch);
+  const runs = call('resume', { rows: after.rows });
   assert.equal(runs.length, 1);
-  assert.equal(await runs[0], 0);
   const result = await settled(source.id);
   assert.equal(result.point.kind, 'delivery', job(source.id, 'launcher.log'));
   assert.equal(result.attempts, 2);

@@ -1,10 +1,13 @@
 #!/usr/bin/env node
-import { writeFileSync, readFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { writeFileSync, readFileSync, existsSync, mkdirSync, appendFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { createConnection } from 'node:net';
+import { strict as assert } from 'node:assert';
+import { dirname, join } from 'node:path';
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
   console.log(
-    '--restricted --max-budget-usd --mcp-config --permission-mode --strict-mcp-config --settings --session-id --tools --effort',
+    '--restricted --resume --mcp-config --permission-mode --strict-mcp-config --settings --session-id --tools --effort',
   );
   process.exit();
 }
@@ -13,10 +16,13 @@ if (args.includes('--version')) {
   process.exit();
 }
 const val = (k) => args[args.indexOf(k) + 1];
-if (!args.includes('-p')) {
+if (!process.env.RELAIS_TTY) {
   console.log(
     JSON.stringify({
       args: args.filter((v) => !v.startsWith('{')),
+      context: args.includes('--append-system-prompt-file')
+        ? readFileSync(val('--append-system-prompt-file'), 'utf8')
+        : '',
       ttl: process.env.CLAUDE_CODE_PROMPT_CACHE_TTL,
       window: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW,
       cap: process.env.BASH_MAX_OUTPUT_LENGTH,
@@ -25,9 +31,43 @@ if (!args.includes('-p')) {
   );
   process.exit();
 }
-const input = readFileSync(0, 'utf8');
+const channel = process.env.RELAIS_TTY;
+assert.ok(process.stdin.isTTY && process.stdout.isTTY);
+for (const flag of ['--max-budget-usd', '-p', '--print', '--max-turns']) assert.ok(!args.includes(flag));
+function exchange(data) {
+  return new Promise((resolve, reject) => {
+    const stream = createConnection(channel);
+    stream.setEncoding('utf8');
+    stream.once('error', reject);
+    let response = '';
+    stream.on('data', (chunk) => {
+      response += chunk;
+      if (response.includes('\n')) {
+        stream.destroy();
+        resolve(JSON.parse(response));
+      }
+    });
+    stream.write(JSON.stringify(data) + '\n');
+  });
+}
 const session = val(args.includes('--resume') ? '--resume' : '--session-id');
 const role = process.env.RELAIS_CHILD;
+const folder = join(
+  process.env.CLAUDE_CONFIG_DIR || join(dirname(channel), 'config'),
+  'projects',
+  'synthetic',
+);
+mkdirSync(folder, { recursive: true });
+const transcript = join(folder, session + '.jsonl');
+const previous = existsSync(transcript)
+  ? readFileSync(transcript, 'utf8').trim().split('\n').length * 0.02
+  : 0;
+const pulse = (type, detail = {}) => exchange({ type, session, transcript, ...detail });
+await pulse('SessionStart');
+await pulse('Status', { usd: previous });
+const prompt = randomUUID();
+const { text: input } = await pulse('UserPromptSubmit', { prompt });
+assert.ok(input);
 const file = join(process.cwd(), 'answer.cjs');
 const mode = existsSync('mode.txt') ? readFileSync('mode.txt', 'utf8').trim() : 'normal';
 let result;
@@ -44,7 +84,41 @@ if (role === 'patch') {
       ? { changes: [{ path: '../unexpected', before: '40', after: '42' }], summary: 'Error' }
       : { changes: [{ path: 'answer.cjs', before: '40', after: '42' }], summary: '42', assumptions: [] };
 }
-if (role === 'worker') {
+if (mode === 'shipping') {
+  const fr = existsSync('panier.js');
+  const file = fr ? 'panier.js' : 'cart.js';
+  const tests = fr ? 'panier.test.js' : 'cart.test.js';
+  const amount = fr ? 'apresRemise' : 'afterDiscount';
+  const rule = `return ${amount} >= 50 ? 0 : 5`;
+  const choice = fr ? 'Utilise le montant après remise.' : 'Use the discounted amount.';
+  if (role === 'plan') result = { plan: `Edit ${file} and test 49 and 50.` };
+  if (role === 'consult') {
+    assert.ok(input.includes(file));
+    assert.ok(existsSync(tests));
+    result = { answer: `Only ${file} and ${tests} need to change.` };
+  }
+  if (role === 'worker' && !input.includes(choice)) {
+    result = {
+      question: fr
+        ? 'On passe sous 50 €. On offre quand même le port ?'
+        : 'It’s below $50 after the coupon. Is shipping still free?',
+      choices: [choice, fr ? 'Utilise le montant initial.' : 'Use the original amount.'],
+      recommendation: choice,
+    };
+  } else if (role === 'worker') {
+    writeFileSync(file, readFileSync(file, 'utf8').replace('return 5', rule));
+    appendFileSync(tests, 'assert.equal(cost(50), 0)\nassert.equal(cost(52 - 4), 5)\n');
+    result = {
+      plan: 'Test the threshold',
+      summary: 'Apply the cutoff after discounts',
+      assumptions: [],
+    };
+  } else if (role === 'review') {
+    assert.ok(readFileSync(file, 'utf8').includes(rule));
+    assert.ok(readFileSync(tests, 'utf8').includes('52 - 4'));
+    result = { ok: true, text: 'Threshold checked after discounts.' };
+  }
+} else if (role === 'worker' && !existsSync('src/format.cjs')) {
   if (
     (mode === 'ask' && !input.includes('Choice forty-two')) ||
     (mode === 'dependent' && !input.includes('Calculation fixed'))
@@ -75,14 +149,28 @@ if (role === 'worker') {
     };
   }
 }
-console.log(
+if (input.includes('label(1)') || existsSync('src/format.cjs')) {
+  const path = 'src/format.cjs',
+    before = "n + ' files'",
+    after = "n + (n===1?' file':' files')";
+  if (role === 'patch')
+    result = { changes: [{ path, before, after }], summary: 'Check the singular form', assumptions: [] };
+  if (role === 'worker') {
+    writeFileSync(path, readFileSync(path, 'utf8').replace(before, after));
+    result = { plan: 'Handle singular count', summary: 'Check the singular form', assumptions: [] };
+  }
+}
+const usage = { input_tokens: 100, output_tokens: 6, cache_read_input_tokens: 400 };
+appendFileSync(
+  transcript,
   JSON.stringify({
-    result: JSON.stringify(result),
-    session_id: session,
-    is_error: false,
-    subtype: 'success',
-    total_cost_usd: 0.02,
-    num_turns: 1,
-    usage: { input_tokens: 100, output_tokens: 6, cache_read_input_tokens: 400 },
-  }),
+    timestamp: new Date().toISOString(),
+    type: 'assistant',
+    requestId: randomUUID(),
+    message: { model: 'synthetic-local', usage },
+  }) + '\n',
 );
+await pulse('Stop', { answer: JSON.stringify(result), prompt });
+if (mode !== 'cost-missing')
+  await pulse('Status', { usd: previous + (mode === 'over-budget' ? 100 : 0.02), prompt });
+await new Promise((r) => setTimeout(r, 20000));

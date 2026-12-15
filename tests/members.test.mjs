@@ -1,33 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-const base = mkdtempSync(join(tmpdir(), 'relais-members-'));
-Object.assign(process.env, { RELAIS_HOME: join(base, 'state'), RELAIS_PROFILE: 'local' });
-const { connect, Client } = await import('../dist/local/client.js');
-const { leadTools } = await import('../dist/local/lead.js');
-const { topicDir } = await import('../dist/local/hooks.js');
-const { conversationViews } = await import('../dist/local/views.js');
-const local = await connect('camille');
-// Exercise the shared API over the in-process store without network requests.
-const remote = new Client({ ...local.profile, url: 'https://demo.invalid' }, local.db);
+import { bin, home as base, client as local, Client, leadTools, topicDir } from './fixtures/chat.mjs';
+const remote = new Client({ ...local.profile, url: local.url });
 await remote.admin('project', { project: 'shop' });
 await remote.admin('project', { project: 'other' });
-test.after(() => {
-  local.close();
-  rmSync(base, { recursive: true, force: true });
-});
 
 async function session(t, c = remote, desktop = true) {
   const session = randomUUID(),
     topic = 'Team',
     folder = topicDir(topic, base);
   const pages = [];
-  const views = conversationViews(c, async (url) => {
-    if (!desktop) return false;
+  const views = desktop ? { path: join(base, session + '.urls') } : undefined;
+  async function checkPage() {
+    const url = new URL(readFileSync(views.path, 'utf8').trim());
     assert.equal(url.hostname, '127.0.0.1');
     assert.equal(url.hash, '');
     assert.equal(url.search, '');
@@ -43,9 +32,7 @@ async function session(t, c = remote, desktop = true) {
     assert.ok(code && !url.href.includes(code));
     pages.push({ html, code, url });
     await assert.rejects(fetch(url));
-    return true;
-  });
-  t.after(() => views.close());
+  }
   const projects = (await c.me()).projects.filter((p) => p.id === 'shop');
   const lead = (delegate = true) =>
     Object.fromEntries(
@@ -62,12 +49,18 @@ async function session(t, c = remote, desktop = true) {
       ).map((t) => [t.name, t.run]),
     );
   const say = (prompt) =>
-    execFileSync(resolve('bin/claude-relais.mjs'), ['__hook', 'prompt'], {
+    execFileSync(bin, ['__hook', 'prompt'], {
       cwd: base,
       input: JSON.stringify({ session_id: session, prompt }),
       env: { ...process.env, RELAIS_CWD: base, RELAIS_TOPIC: topic, RELAIS_JOURNAL: '0' },
     });
-  return { say, lead, pages, folder, ...lead() };
+  const tools = lead();
+  const access = async (params) => {
+    const out = await tools.access(params);
+    if (out.display === 'browser') await checkPage();
+    return out;
+  };
+  return { say, lead, pages, folder, ...tools, access };
 }
 const confirm = { action: 'confirm' };
 test('Access changes need their own named confirmation. Credentials never enter the conversation', async (t) => {
@@ -101,7 +94,7 @@ test('Access changes need their own named confirmation. Credentials never enter 
   await assert.rejects(access(confirm), /already/);
   const enrolled = await remote.request('/api/auth/enroll', { code, label: 'Lea laptop' });
   await assert.rejects(remote.request('/api/auth/enroll', { code, label: 'Again' }), { status: 401 });
-  const lea = new Client({ ...enrolled, url: remote.profile.url }, remote.db);
+  const lea = new Client({ ...enrolled, url: remote.profile.url });
   const { projects } = await lea.me();
   assert.deepEqual(
     projects.map((p) => [p.id, p.role]),
@@ -110,8 +103,14 @@ test('Access changes need their own named confirmation. Credentials never enter 
   const limited = await session(t, lea);
   limited.say('Change a role.');
   await assert.rejects(limited.access({ action: 'grant', account: 'lea', role: 'manager' }));
-  await assert.rejects(limited.access({ action: 'accounts' }), { status: 403 });
-  await assert.rejects(limited.access({ action: 'invite', account: 'sam' }), { status: 403 });
+  await assert.rejects(
+    limited.access({ action: 'accounts' }),
+    /Access denied|Administrator|admin|permission/i,
+  );
+  await assert.rejects(
+    limited.access({ action: 'invite', account: 'sam' }),
+    /Access denied|Administrator|admin|permission/i,
+  );
   say('Find the device for Lea.');
   const devices = await access({ action: 'devices', account: 'lea' });
   assert.equal(devices.total, 1);

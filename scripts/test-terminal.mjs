@@ -1,6 +1,14 @@
 import { createServer } from 'node:http';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { symlinkSync, mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import {
+  readFileSync,
+  readdirSync,
+  symlinkSync,
+  mkdirSync,
+  writeFileSync,
+  mkdtempSync,
+  rmSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -11,6 +19,19 @@ import xterm from '@xterm/headless';
 // Exercise the installed Claude Code terminal client with a local synthetic
 // provider. No credentials, real project content or personal settings are used.
 const fromSpace = process.argv.includes('--workspace');
+// Optional, explicitly requested by a developer running inside Jaunt. Use
+// the actual terminal identity. No Jaunt credentials are copied or invented.
+const jaunt = process.argv.includes('--jaunt');
+const jauntEnv = Object.fromEntries(
+  ['jaunt_SESSION_ID', 'JAUNT_SESSION_ID', 'jaunt_STATE', 'JAUNT_STATE']
+    .filter((k) => process.env[k])
+    .map((k) => [k, process.env[k]]),
+);
+if (jaunt)
+  assert.ok(
+    fromSpace && (jauntEnv.jaunt_SESSION_ID || jauntEnv.JAUNT_SESSION_ID) && jauntEnv.jaunt_STATE,
+    'Run with --workspace in Jaunt',
+  );
 const firstRun = process.argv.includes('--first-run');
 const idleCheck = fromSpace && !firstRun;
 const setupMessage = fromSpace
@@ -24,7 +45,7 @@ const defer = process.argv.includes('--defer');
 const check = "node -e \"require('node:assert/strict').equal(require('./price.cjs')(0),0)\"";
 const tmp = mkdtempSync(join(tmpdir(), 'relais-tty-'));
 const cwd = join(tmp, 'Studio', 'shop');
-const repo = resolve('.');
+import { Client } from '../tests/fixtures/http.mjs';
 const space = join(tmp, 'Studio');
 const bin = join(tmp, 'bin');
 const state = join(tmp, 'state');
@@ -41,6 +62,7 @@ function screen() {
   ).join('\n');
 }
 let called = 0;
+let seenTerminal;
 const provider = createServer(async (req, res) => {
   let body = '';
   for await (const part of req) body += part;
@@ -55,6 +77,11 @@ const provider = createServer(async (req, res) => {
   const chat = names.some((name) => name.endsWith('__draft'));
   const results = input.messages.flatMap((m) => m.content).filter((x) => x.type === 'tool_result');
   const owner = chat ? 'lead' : history.includes('RELAIS_INTERACTIVE_PRICE') ? 'patch' : 'ancillary';
+  if (owner === 'patch') {
+    const records = join(state, 'profiles/local/terminals');
+    const row = readdirSync(records).find((k) => k.includes('-patch-'));
+    if (row) seenTerminal = JSON.parse(readFileSync(join(records, row), 'utf8'));
+  }
   const actions = names.filter((name) => name.startsWith('mcp__relais__'));
   if (chat) hooks.push(actions);
   let name,
@@ -183,7 +210,8 @@ try {
   mkdirSync(join(cwd, 'src'), { recursive: true });
   mkdirSync(conf);
   mkdirSync(bin);
-  symlinkSync(join(repo, 'bin/claude-relais.mjs'), join(bin, 'claude-relais'));
+  const native = resolve(process.env.RELAIS_TEST_CLI || 'target/debug/claude-relais');
+  symlinkSync(native, join(bin, 'claude-relais'));
   const env = {
     PATH: bin + ':' + process.env.PATH,
     HOME: tmp,
@@ -200,6 +228,9 @@ try {
     ENABLE_TOOL_SEARCH: 'false',
     CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
     RELAIS_NOTIFY: 'terminal',
+    RELAIS_TERMINAL: jaunt ? 'jaunt' : 'tmux',
+    ...(jaunt ? jauntEnv : {}),
+    TMUX_TMPDIR: tmp,
     RELAIS_HOME: state,
   };
   const git = (...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
@@ -229,7 +260,7 @@ try {
   writeFileSync(join(state, 'machine.json'), JSON.stringify({ dedicated: true }));
   const cli = (...args) =>
     JSON.parse(
-      execFileSync(process.execPath, [join(repo, 'bin/claude-relais.mjs'), ...args, '--json'], {
+      execFileSync(native, [...args, '--json'], {
         cwd,
         env,
         encoding: 'utf8',
@@ -303,24 +334,42 @@ try {
     };
     await until(() => screen().includes('STUDIO_STATUS'), 'The original status line must still run');
     const leads = hooks.length;
-    const id = execFileSync(
-      process.execPath,
-      [
-        '--input-type=module',
-        '-e',
-        `
-      import {connect} from './dist/local/client.js';
-      import {randomUUID} from 'node:crypto';
-      const client=await connect();
-      const ticket=await client.create({project:'api',title:'API_EXPORT',topic:'Formats',criteria:'One format',scope:['src'],origin:'test',proof:'command',start:true});
-      const claim=await client.change(ticket,'claim',{session:randomUUID()});
-      await client.change(claim,'ask',{text:'Which format?',choices:['CSV','JSON'],recommendation:'CSV',audience:'holder'});
-      client.close();
-      process.stdout.write(ticket.id);
-    `,
-      ],
-      { cwd: repo, env: { ...env, RELAIS_NOTIFY: 'off' }, encoding: 'utf8' },
-    );
+    const board = spawn(native, ['dashboard', '--port', '0'], {
+      cwd,
+      env,
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    let id;
+    try {
+      const data = String((await once(board.stdout, 'data'))[0]);
+      const url = data.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
+      assert.ok(url);
+      const profile = JSON.parse(readFileSync(join(state, 'profiles/local/profile.json'), 'utf8'));
+      const client = new Client(profile, url);
+      const ticket = await client.create({
+        project: 'api',
+        title: 'API_EXPORT',
+        topic: 'Formats',
+        criteria: 'One format',
+        scope: ['src'],
+        origin: 'test',
+        proof: 'command',
+        start: true,
+      });
+      const claim = await client.change(ticket, 'claim', { session: randomUUID() });
+      await client.change(claim, 'ask', {
+        text: 'Which format?',
+        choices: ['CSV', 'JSON'],
+        recommendation: 'CSV',
+        audience: 'holder',
+      });
+      id = ticket.id;
+    } finally {
+      if (board.exitCode === null) {
+        board.kill();
+        await once(board, 'exit');
+      }
+    }
     await until(
       () => buffer.includes('\x1b]9;Claude Relais · Question · ' + id),
       'No out-of-turn terminal alert',
@@ -334,8 +383,12 @@ try {
     );
     assert.equal(hooks.length, leads, 'A decision must not wake the lead');
     assert.equal(buffer.split('\x1b]9;Claude Relais · Question · ' + id).length, 2);
-    assert(!buffer.includes('Which format?'));
-    console.log('Idle workspace · one terminal alert and a refreshed counter, no lead prompt');
+    await until(() => {
+      const current = screen().replace(/\s+/g, '');
+      return current.includes('Whichformat?') && current.includes('1.CSV') && current.includes('2.JSON');
+    }, 'Missing the full question and its choices in the idle terminal');
+    assert.equal(hooks.length, leads, 'The terminal preview must not wake the lead');
+    console.log('Idle workspace · one alert, full question and choices, no lead prompt');
   }
   for (let i = 0; i < 220 && child.exitCode === null; i++) {
     await delay(240);
@@ -405,7 +458,7 @@ try {
   );
   const results = cli('status', '--all', '--project', 'shop');
   assert.equal(results.total, 1);
-  assert.equal(results.tickets[0].state, 'delivered');
+  assert.equal(results.tickets[0].state, 'delivered', JSON.stringify(results.tickets[0].point));
   if (!fromSpace) {
     assert.ok(presented, 'Expected compact review in the interactive client');
     assert.equal(hooks.length, (firstRun ? 4 : 0) + (defer ? 4 : 2));
@@ -415,8 +468,14 @@ try {
     git('show', 'relais/shop/integration:price.cjs'),
     'module.exports = value => value ?? null',
   );
-  if (fromSpace) assert.equal(results.tickets[0].calls.patch, 1);
-  else {
+  if (fromSpace) {
+    assert.equal(results.tickets[0].calls.patch, 1);
+    assert.equal(seenTerminal?.backend, jaunt ? 'jaunt' : 'tmux');
+    if (jaunt)
+      assert.ok(
+        seenTerminal.jaunt && seenTerminal.jaunt !== (env.jaunt_SESSION_ID || env.JAUNT_SESSION_ID),
+      );
+  } else {
     assert.equal(results.tickets[0].evidence.inline, true);
     assert.equal(results.tickets[0].usage.requests, 0);
   }
@@ -433,6 +492,7 @@ try {
           : defer
             ? 'defer and approve in chat'
             : 'subfolder and compact review') +
+      (jaunt ? ' · Jaunt' : '') +
       ' · chat, ticket, checks and approval without CLI arguments, loopback only',
   );
 } finally {

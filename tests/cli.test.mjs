@@ -14,53 +14,8 @@ import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { waitForEdit } from './fixtures/worktree.mjs';
-import { replacements } from '../dist/local/express.js';
-const bin = resolve('bin/claude-relais.mjs'),
-  claude = resolve('tests/fixtures/fake-claude.mjs');
-const fixture = (test, mode = 'normal', auto = true) => {
-  const tmp = mkdtempSync(join(tmpdir(), 'relais-cli-'));
-  test.after(() => rmSync(tmp, { recursive: true, force: true }));
-  const cwd = join(tmp, 'synthetic'),
-    dir = join(tmp, 'State folder');
-  mkdirSync(cwd);
-  const env = {
-    ...process.env,
-    RELAIS_HOME: dir,
-    RELAIS_PROFILE: 'local',
-    RELAIS_CLAUDE: claude,
-    RELAIS_DEVICE: 'Office',
-    CLAUDE_CONFIG_DIR: join(tmp, 'config'),
-  };
-  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
-  const run = (...args) => spawnSync(bin, args, { cwd, env, encoding: 'utf8', timeout: 30000 });
-  const cli = (...args) => {
-    const out = run(...args, '--json');
-    assert.equal(out.status, 0, out.stderr + ' · ' + args);
-    return JSON.parse(out.stdout);
-  };
-  git('init', '-b', 'main', '-q');
-  writeFileSync(join(cwd, 'answer.cjs'), 'module.exports = 40\n');
-  writeFileSync(join(cwd, 'mode.txt'), mode);
-  git('add', '.');
-  git('-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-q', '-m', 'Initial');
-  const local = spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', '/bin/true']).status === 0;
-  cli(
-    'init',
-    '--project',
-    'demo',
-    '--check',
-    "node -e \"require('assert').equal(require('./answer.cjs'),42)\"",
-    '--regression',
-    'node --check answer.cjs',
-    '--sensitive',
-    'secrets',
-    ...(local ? [] : ['--trusted', '--accept']),
-    ...(auto ? ['--auto-land'] : []),
-  );
-  const draft = (...args) =>
-    cli('ticket', 'Expected result', '--criteria', 'Return 42', '--scope', 'answer.cjs', ...args);
-  return { cwd, dir, git, run, cli, draft, env };
-};
+import { fixture, bin } from './fixtures/native.mjs';
+const claude = resolve('tests/fixtures/fake-claude.mjs');
 test('Express calls only the patch model and preserves the checkout', (t) => {
   const { git, cli, dir } = fixture(t);
   const initial = git('rev-parse', 'main');
@@ -89,31 +44,6 @@ test('An out-of-scope patch hands the same ticket to an implementer', (t) => {
   assert.equal(ticket.usage.requests, 2);
   assert.equal(cli('stats')[0].fallback, 1);
   assert.equal(cli('stats')[0].single, 0);
-});
-test('Ambiguous, out-of-scope and overlapping replacements are refused', () => {
-  assert.throws(
-    () => replacements({ a: 'foo foo' }, [{ path: 'a', before: 'foo', after: 'bar' }]),
-    /ambigu/,
-  );
-  assert.throws(
-    () => replacements({ a: 'foo' }, [{ path: 'b', before: 'foo', after: 'bar' }]),
-    /outside the handoff/,
-  );
-  assert.throws(
-    () =>
-      replacements({ a: 'fox' }, [
-        { path: 'a', before: 'fo', after: 'fa' },
-        { path: 'a', before: 'ox', after: 'ax' },
-      ]),
-    /Overlapping/,
-  );
-  assert.equal(
-    replacements({ a: 'fox bag' }, [
-      { path: 'a', before: 'fo', after: 'faa' },
-      { path: 'a', before: 'ag', after: 'g' },
-    ]).get('a'),
-    'faax bg',
-  );
 });
 test('High risk requires a plan, independent review and approval of the delivered commit', (t) => {
   const { cli, run, draft } = fixture(t);
@@ -460,7 +390,8 @@ test('Local topics · notes, history and selected resumes stay separate', (t) =>
   assert.equal(cli('topics', topic, '--save', note).note, note);
   assert.equal(cli('topics')[0].hasNote, true);
   const series = JSON.parse(run('--name', topic, '--fresh').stdout);
-  assert.ok(series.args.some((a) => a.includes(note)));
+  assert.ok(series.context.includes(note));
+  assert.ok(!series.args.join(' ').includes(note));
   const first = cli('topics', topic).latest;
   assert.match(run('--name', topic, '-c').stderr, /unavailable/);
   const conf = join(env.CLAUDE_CONFIG_DIR, 'projects', 'example');

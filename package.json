@@ -1,6 +1,6 @@
 {
   "name": "claude-relais",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "license": "MIT",
   "repository": "github:moukrea/ClaudeRelais",
@@ -9,51 +9,36 @@
   "engines": {
     "node": ">=22.19.0"
   },
-  "bin": {
-    "claude-relais": "bin/claude-relais.mjs"
-  },
-  "files": [
-    "bin",
-    "dist",
-    "migrations",
-    "plugin",
-    "public",
-    "assets",
-    "docs",
-    "scripts/deploy.mjs",
-    "scripts/measure-coordination.mjs",
-    "wrangler.jsonc",
-    "src/core",
-    "src/worker.ts",
-    "build/web"
-  ],
   "scripts": {
-    "assets": "node scripts/readme-shots.mjs",
-    "guide": "npm run build && node scripts/guide/build.mjs",
+    "assets": "npm run build && node scripts/readme-shots.mjs",
+    "guide": "npm run build:web && node scripts/guide/build.mjs",
     "guide:check": "node scripts/guide/build.mjs --check",
     "guide:preview": "node scripts/guide/preview.mjs",
-    "build": "node scripts/build.mjs",
+    "build:web": "node scripts/build.mjs",
+    "build": "npm run build:web && cargo build --locked",
     "typecheck": "tsc --noEmit",
-    "prepare": "npm run build",
-    "test": "npm run build && RELAIS_LANG=en node --test tests/*.test.mjs",
+    "prepare": "npm run build:web",
+    "test": "npm run build && RELAIS_LANG=en cargo test --locked && RELAIS_LANG=en cargo test --locked native_contract -- --ignored --nocapture && RELAIS_LANG=en node --test --test-concurrency=4 tests/*.test.mjs",
     "test:ui": "npm run build && playwright test",
     "test:cloud": "npm run build && node scripts/test-cloud.mjs",
-    "test:terminal": "npm run build && node scripts/test-terminal.mjs && node scripts/test-terminal.mjs --defer && node scripts/test-terminal.mjs --workspace && node scripts/test-terminal.mjs --first-run && node scripts/test-terminal.mjs --workspace --first-run",
+    "test:terminal": "npm run build && node scripts/test-terminal.mjs && node scripts/test-terminal.mjs --defer && node scripts/test-terminal.mjs --workspace && node scripts/test-terminal.mjs --first-run && node scripts/test-terminal.mjs --workspace --first-run && node scripts/test-agents.mjs && node scripts/test-agents.mjs --fixture",
     "test:https": "npm run build && node scripts/test-https.mjs",
-    "dev": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev --local",
-    "deploy": "npm run build && node scripts/deploy.mjs",
-    "check": "npm run format:check && npm test && npm run guide:check && node scripts/test-cloud.mjs && playwright test",
-    "format": "prettier --write src tests scripts public docs README*.md bin examples plugin tsconfig.json package.json playwright.config.mjs",
-    "format:check": "prettier --check src tests scripts public docs README*.md bin examples plugin tsconfig.json package.json playwright.config.mjs"
+    "dev": "npm run build:web && wrangler d1 migrations apply DB --local && wrangler dev --local",
+    "deploy": "npm run build:web && node scripts/deploy.mjs",
+    "check": "npm run format:check && npm test && cargo clippy --locked --all-targets -- -D warnings && npm run guide:check && node scripts/test-cloud.mjs && playwright test",
+    "format": "cargo fmt --all && prettier --write src tests scripts public docs README*.md examples plugin tsconfig.json package.json playwright.config.mjs",
+    "format:check": "cargo fmt --all -- --check && prettier --check src tests scripts public docs README*.md examples plugin tsconfig.json package.json playwright.config.mjs"
   },
   "devDependencies": {
     "@fontsource/ibm-plex-mono": "5.2.6",
     "@fontsource/ibm-plex-sans": "5.1.1",
     "@playwright/test": "1.66.0",
     "@types/node": "24.19.5",
+    "@types/ws": "8.5.10",
     "@xterm/headless": "6.0.0",
     "prettier": "3.6.2",
     "typescript": "5.9.3",
-    "wrangler": "4.173.1"
+    "wrangler": "4.173.1",
+    "ws": "8.23.1"
   }
 }

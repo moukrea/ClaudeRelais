@@ -90,7 +90,9 @@ function closeDetail() {
   dialog.replaceChildren();
 }
 function login(warning = '') {
-  clearTimeout(refreshTimer);
+  disconnect();
+  failures = 0;
+  deferred = false;
   authNo++;
   requestNo++;
   clearTimeout(expiry);
@@ -238,36 +240,84 @@ async function render(quiet = false) {
   }
 }
 
-function schedule() {
+let stream: WebSocket | undefined,
+  observing = false,
+  dirty = false,
+  deferred = false;
+function disconnect() {
   clearTimeout(refreshTimer);
-  if (!me || document.visibilityState === 'hidden') return;
-  refreshTimer = window.setTimeout(
-    () => void observe(),
-    Math.min(60000, 10000 * 2 ** Math.min(3, failures)),
-  );
+  const old = stream;
+  stream = undefined;
+  old?.close();
 }
-async function observe() {
-  const m = me;
-  if (!m || document.visibilityState === 'hidden') return;
-  try {
-    const { cursor } = await api<{ cursor: string }>(
-      'attention?watch=1&cursor=' + encodeURIComponent(m.cursor ?? ''),
+function retry() {
+  disconnect();
+  if (!me || document.visibilityState === 'hidden') return;
+  if (!failures++)
+    notify(
+      tr(
+        'Actualisation suspendue. Reconnexion automatique.',
+        'Updates paused. Reconnecting automatically.',
+      ),
     );
-    if (m !== me) return;
-    if (cursor !== m.cursor || failures) await load(true);
-    failures = 0;
+  refreshTimer = window.setTimeout(watchChanges, Math.min(60000, 500 * 2 ** Math.min(7, failures)));
+}
+function watchChanges() {
+  if (!me || stream || document.visibilityState === 'hidden') return;
+  clearTimeout(refreshTimer);
+  const link = new URL('/api/live', location.origin);
+  link.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  try {
+    const ws = (stream = new WebSocket(link));
+    ws.onmessage = (e) => {
+      if (stream === ws && e.data === 'revoked') login(msg.expired());
+      if (stream === ws && (e.data === 'ready' || e.data === 'change')) void observe();
+    };
+    ws.onclose = (e) => {
+      if (stream !== ws) return;
+      if (e.code === 4001) login(msg.expired());
+      else retry();
+    };
   } catch {
-    if (me && failures++ === 0)
-      notify(
-        tr(
-          'Actualisation suspendue. Nouvel essai automatique.',
-          'Updates paused. Retrying automatically.',
-        ),
-      );
-  } finally {
-    schedule();
+    retry();
   }
 }
+async function observe() {
+  dirty = true;
+  if (observing) return;
+  observing = true;
+  try {
+    while (dirty && me && document.visibilityState !== 'hidden') {
+      dirty = false;
+      const m: Dashboard = me;
+      const { cursor } = await api<{ cursor: string }>(
+        'attention?watch=1&cursor=' + encodeURIComponent(m.cursor ?? ''),
+      );
+      if (m === me && (cursor !== m.cursor || failures)) await load(true);
+      failures = 0;
+    }
+  } catch {
+    retry();
+  } finally {
+    observing = false;
+  }
+}
+function settle() {
+  if (
+    !deferred ||
+    preferences.open ||
+    document.querySelector('[aria-haspopup="listbox"][aria-expanded="true"]')
+  )
+    return;
+  deferred = false;
+  void observe();
+}
+preferences.addEventListener('close', settle);
+document.addEventListener('focusout', () => queueMicrotask(settle));
+document.addEventListener('click', () => queueMicrotask(settle));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') queueMicrotask(settle);
+});
 async function load(quiet = false) {
   const version = ++authNo;
   clearTimeout(refreshTimer);
@@ -287,8 +337,11 @@ async function load(quiet = false) {
       (preferences.open ||
         document.querySelector('[aria-haspopup="listbox"][aria-expanded="true"]') ||
         (document.activeElement?.id === 'search' && $<HTMLInputElement>('#search').value !== val('q')))
-    )
+    ) {
+      deferred = true;
       return;
+    }
+    deferred = false;
     me = identity;
     clearTimeout(expiry);
     expiry = window.setTimeout(() => login(msg.expired()), Math.max(0, me.actor.expires - Date.now()));
@@ -330,7 +383,7 @@ async function load(quiet = false) {
     if (quiet && me) throw e;
     if (version === authNo) login(e instanceof ApiError && e.status === 401 ? '' : msg.offline());
   } finally {
-    if (version === authNo) schedule();
+    if (version === authNo) watchChanges();
   }
 }
 async function copy(value: string, success: string, manual: string) {
@@ -503,9 +556,10 @@ window.addEventListener('popstate', () => {
   if (me) void render();
 });
 document.addEventListener('visibilitychange', () => {
-  if (me && document.visibilityState === 'visible') void observe();
-  else clearTimeout(refreshTimer);
+  if (me && document.visibilityState === 'visible') watchChanges();
+  else disconnect();
 });
+window.addEventListener('pagehide', disconnect);
 window.addEventListener('pageshow', (e) => {
   if (e.persisted && me) void load();
 });

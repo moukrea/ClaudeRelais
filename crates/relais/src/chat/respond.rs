@@ -1,0 +1,259 @@
+use super::*;
+const CHANGED: &str = "The decision changed. Present the ticket again.";
+
+impl Conversation {
+    fn resume_reply(&mut self, t: &V, turn: &V) -> Result<V> {
+        let Ok(Some(limit)) = continuation::reply_budget(&self.c, t) else {
+            return Ok(info(t).with(json!({"requested":false,"notice":"Reply saved. No automatic start. Check the original job, its files, settings and remaining budget before offering to resume."})));
+        };
+        self.start(t, turn, json!({"budget":limit}), None)
+    }
+    fn addressed(&self, b: &V, turn: &V) -> Result<V> {
+        let subject = turn["addressed"].s("subject");
+        let index = integer(&turn["addressed"]["index"], 0, 3)? as usize;
+        let projects = self.projects.iter().map(|p| p.s("id")).collect::<Vec<_>>();
+        check!(
+            !projects.is_empty(),
+            403,
+            "Project outside this conversation."
+        );
+        let rows = self
+            .c
+            .list(json!({"project":projects,"inbox":1,"state":"waiting","limit":100}))?;
+        let tickets = rows["tickets"].list();
+        let hits = tickets
+            .iter()
+            .filter(|t| {
+                t["point"]["kind"] == "question"
+                    && ["id", "topic", "title"]
+                        .iter()
+                        .any(|k| intent::subject_key(t.s(k)) == subject)
+            })
+            .collect::<Vec<_>>();
+        check!(rows.i("total")==tickets.len() as i64&&hits.len()==1&&hits[0]["id"]==ticket_id(b.s("id"))?&&hits[0]["point"]["choices"][index].is_string()&&hits[0].i("updated")<=turn.i("at"),409,
+            "Find one current question by exact title, subject or ticket. Ask for clarification if ambiguous.");
+        let target = hits[0];
+        self.spend(turn, target)?;
+        let answered = self.c.change(
+            target,
+            "answer",
+            json!({"text":target["point"]["choices"][index],"resume":true}),
+        )?;
+        let requested = answered.b("resumeRequested");
+        let signal=revision(&answered).with(json!({"topic":answered["topic"],"project":answered["project"],"title":answered["title"],
+            "revision":answered["rev"],"updated":answered["updated"],"kind":"answered","resume":requested}));
+        continuation::resume(&self.c, &[signal], None)?;
+        Ok(info(&answered).with(json!({"answer":answered["lastAnswer"],"resumeRequested":requested,
+            "reply":"Reply saved. Only the original device can pick up an authorised job. No delivery was approved."})))
+    }
+    fn confirmed(&mut self, t: &V, turn: &V, p: &V) -> Result<V> {
+        let kind = p.s("kind");
+        if kind == "batch" && p["batch"].is_array() {
+            let mut list = vec![];
+            for before in p["batch"].list() {
+                let current = self.ticket(before.s("id"))?;
+                check!(
+                    before["rev"] == current["rev"],
+                    409,
+                    "The batch changed. Present it again."
+                );
+                self.runnable(&current)?;
+                list.push(current);
+            }
+            self.spend(turn, t)?;
+            let results = list
+                .iter()
+                .map(|job| {
+                    self.start(
+                        job,
+                        turn,
+                        json!({"background":true,"keepTests":p["keepTests"]}),
+                        None,
+                    )
+                    .unwrap_or_else(|e| json!({"id":job["id"],"error":e.to_string()}))
+                })
+                .collect();
+            return Ok(V::Array(results));
+        }
+        self.spend(turn, t)?;
+        if matches!(kind, "start" | "retry") {
+            return self.start(
+                t,
+                turn,
+                json!({"retry":kind=="retry","keepTests":p["keepTests"]}),
+                None,
+            );
+        }
+        let op = &p["operation"];
+        check!(op.is_object() && op["name"] == kind && ACTIONS.contains(&kind));
+        let changed = self.maintain(t, kind, op.s("detail"))?;
+        if !changed.has("id") || !changed.has("rev") {
+            return Ok(changed);
+        }
+        self.present(&changed, turn, false, None)
+    }
+    fn approve(&mut self, t: &V, turn: &V, kind: &str, mine: bool) -> Result<V> {
+        check!(
+            !turn.b("reviewed") || kind != "plan",
+            409,
+            "Confirm the plan explicitly."
+        );
+        if kind != "plan" {
+            self.verify(t)?;
+        }
+        self.spend(turn, t)?;
+        if kind == "plan" {
+            let queued = !mine || t.b("busy") || !jobs::can_launch(&self.c, t.s("id"))?;
+            let next = self.c.change(
+                t,
+                "answer",
+                json!({"approve":true,"text":tr("Plan approved"),"resume":queued}),
+            )?;
+            if queued {
+                return Ok(info(&next).with(
+                    json!({"resumeOn":t["claim"]["label"],"requested":next.b("resumeRequested")}),
+                ));
+            }
+            return self.resume_reply(&next, turn);
+        }
+        let next = if kind == "human-review" {
+            Runner::new(&self.c,t,json!({}))?.deliver(Some(json!({"ok":true,"sha":t["evidence"]["sha"],"text":"Human review confirmed in conversation."})))?
+        } else {
+            let approved = self
+                .c
+                .change(t, "approve", json!({"sha":t["evidence"]["sha"]}))?;
+            Runner::new(&self.c, &approved, json!({}))?.deliver(None)?
+        };
+        let advanced = continuation::advance(&self.c, &next)?;
+        let mut result = self.present(&next, turn, false, None)?;
+        if let Some(task) = advanced {
+            result["next"] = task
+        }
+        Ok(result)
+    }
+    pub(super) fn respond(&mut self, b: &V) -> Result<V> {
+        let turn = self.latest()?;
+        self.check(&turn)?;
+        if turn.has("addressed") {
+            return self.addressed(b, &turn);
+        }
+        let p = read_json(&self.announced, V::Null)?;
+        check!(
+            !p.s("id").is_empty()
+                && p["turn"] == turn["previous"]
+                && p["id"] == ticket_id(b.s("id"))?
+                && fresh(p.i("at")),
+            409,
+            "Present one decision with ticket, then wait for the next user message."
+        );
+        let t = self.ticket(b.s("id"))?;
+        check!(
+            t["rev"] == p["rev"]
+                && p["sha"] == t["evidence"]["sha"]
+                && p["delivery"] == self.c.recipe(t.s("project"))?["delivery"],
+            409,
+            CHANGED
+        );
+        let kind = p.s("kind");
+        let matching = !turn.has("approvalFor") || turn["approvalFor"] == kind;
+        let external = matches!(kind, "delivery" | "land")
+            && p["delivery"] != "integration"
+            && !intermediate(&t);
+        let approved = matching
+            && turn["decision"] == (if external { "publish" } else { "approve" })
+            && (!p.b("manual") || external || turn.b("reviewed"));
+        if matches!(kind, "start" | "batch") || p.has("operation") {
+            check!(
+                approved && !turn.b("reviewed"),
+                409,
+                "No explicit confirmation for the proposed action."
+            );
+            return self.confirmed(&t, &turn, &p);
+        }
+        let review = kind == "human-review";
+        let delivery = kind == "delivery";
+        let mine = t["claim"]["device"] == self.c.device();
+        check!(
+            t.has("point")
+                && if review {
+                    t["state"] == "review" && t["point"]["kind"] == "return"
+                } else {
+                    t["point"]["kind"] == kind
+                },
+            409,
+            CHANGED
+        );
+        if kind == "request" {
+            let decline = key_for(b.s("text")) == turn["hash"]
+                && re!(r"(?i)^(?:no|non|refuse|decline)\s*[!.]?$").is_match(b.s("text"));
+            check!(
+                approved && !turn.b("reviewed") || decline,
+                409,
+                "Confirm acceptance or decline explicitly."
+            );
+            self.spend(&turn, &t)?;
+            return Ok(compact(&self.c.change(
+                &t,
+                if decline { "decline" } else { "accept" },
+                json!({}),
+            )?));
+        }
+        if delivery || review {
+            check!(mine, 403, "The verified files belong to another device.")
+        }
+        if approved && (delivery || review || kind == "plan") {
+            return self.approve(&t, &turn, kind, mine);
+        }
+        check!(
+            kind == "question" && turn.b("canAnswer")
+                || !turn.has("decision") && (turn.b("canStart") || turn.b("canCorrect")),
+            409,
+            "Approval not recognised. Do not start. Present the decision again if requested."
+        );
+        let text = field(&b["text"], 1500, 1)?;
+        check!(
+            key_for(text) == turn["hash"],
+            403,
+            "Pass the latest reply verbatim, without paraphrasing it."
+        );
+        check!(
+            !re!(r"(?i)^(?:non|no|stop|annule|annuler|cancel|pause)\s*[!.]?$").is_match(text),
+            409,
+            "Awaiting a decision. No job started."
+        );
+        let answer = if re!("^[1-4]$").is_match(text) {
+            check!(kind == "question", 400, "Clarify the reply.");
+            t["point"]["choices"][text.parse::<usize>()? - 1]
+                .as_str()
+                .ok_or_else(|| fault(400, "Clarify the reply."))?
+        } else {
+            text
+        };
+        self.spend(&turn, &t)?;
+        if review {
+            return Ok(compact(&Runner::new(&self.c, &t, json!({}))?.deliver(
+                Some(json!({"ok":false,"sha":t["evidence"]["sha"],"text":answer})),
+            )?));
+        }
+        let queued =
+            kind == "question" && (!mine || t.b("busy") || !jobs::can_launch(&self.c, t.s("id"))?);
+        let next = self.c.change(
+            &t,
+            if delivery { "correct" } else { "answer" },
+            json!({"text":answer,"approve":false,"resume":queued}),
+        )?;
+        if queued {
+            let requested = next.b("resumeRequested");
+            return Ok(info(&next).with(json!({"resumeOn":t["claim"]["label"],"requested":requested,
+                "notice":if requested{"Saved. Only the original device can resume the existing job after its local checks. No delivery was approved."}else{"Saved. Ask the holder to resume. No work was started."}})));
+        }
+        if !mine {
+            return Ok(info(&next).with(json!({"resumeOn":t["claim"]["label"]})));
+        }
+        if delivery {
+            self.start(&next, &turn, json!({}), None)
+        } else {
+            self.resume_reply(&next, &turn)
+        }
+    }
+}

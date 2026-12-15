@@ -21,7 +21,7 @@ import {
   turnIntent,
   resolveScope,
   leadTools,
-  detached,
+  call,
 } from './fixtures/chat.mjs';
 
 test('The directory selects one orchestrator per profile, including in subdirectories', async () => {
@@ -48,8 +48,9 @@ test('The directory selects one orchestrator per profile, including in subdirect
   assert.deepEqual(run(shop, '--profile=local', '--dry-run').projects, ['boutique']);
   const launched = run(join(shop, 'src'));
   assert.ok(launched.args.includes('--mcp-config'));
-  assert.match(launched.args.join(' '), /orchestrate/);
-  assert.doesNotMatch(launched.args.join(' '), /secret manager|api manager/);
+  assert.match(launched.context, /orchestrate/);
+  assert.doesNotMatch(launched.context, /secret manager|api manager/);
+  assert.doesNotMatch(launched.args.join(' '), /Bound projects/);
   cli(join(shop, 'src'), 'topics', 'ecran', '--save', 'Project note');
   assert.equal(cli(shop, 'topics', 'ecran').note, 'Project note');
   assert.equal(cli(studio, 'topics').length, 0);
@@ -129,7 +130,7 @@ test('One natural request dispatches one ticket. Chat approves the exact commit 
   assert.equal((await client.get(id)).ticket.state, 'approval');
   say('Show me the diff again');
   await api.ticket({ id });
-  const { checkedWork } = await import('../dist/local/git.js');
+  const checkedWork = (ticket) => call('work', { ticket });
   const tree = checkedWork((await client.get(id)).ticket).path;
   const file = join(tree, 'answer.cjs'),
     verified = readFileSync(file);
@@ -444,42 +445,41 @@ test('A large delivery has a private, escaped, complete view and a human confirm
 });
 
 test('Opening the dashboard in chat passes the one-use code only to the browser', async () => {
-  const { conversationViews } = await import('../dist/local/views.js');
-  const opened = [];
-  const view = conversationViews(client, async (url) => {
-    opened.push(url);
-    return true;
-  });
-  try {
-    const { projects } = await resolveScope(client, join(home, 'big'));
-    const tools = leadTools(
-      client,
-      projects,
-      'Views',
-      topicDir('Views', home),
-      true,
-      randomUUID(),
-      detached,
-      { project: 'big' },
-      view,
-    );
-    const workspace = tools.find((t) => t.name === 'workspace').run;
-    const result = await workspace({ action: 'dashboard' });
-    assert.equal(opened[0].searchParams.get('project'), 'big');
-    const code = new URLSearchParams(opened[0].hash.slice(1)).get('code');
-    assert.ok(code);
-    assert.ok(!JSON.stringify(result).includes(code));
-    assert.ok(!JSON.stringify(result).includes(client.profile.token));
-    const res = await fetch(result.dashboard);
-    assert.equal(res.status, 200);
-    await workspace({ action: 'dashboard' });
-    assert.equal(opened[0].origin, opened[1].origin);
-    assert.notEqual(opened[0].hash, opened[1].hash);
-    await workspace({ action: 'guide' });
-    assert.equal(opened[2].host, 'moukrea.github.io');
-  } finally {
-    view.close();
-  }
+  const view = { path: join(home, 'opened') };
+  const opened = () =>
+    readFileSync(view.path, 'utf8')
+      .trim()
+      .split('\n')
+      .map((s) => new URL(s));
+  const path = join(home, 'board');
+  repo(path);
+  cli(path, 'init', ...checks);
+  const { projects } = await resolveScope(client, path);
+  const tools = leadTools(
+    client,
+    projects,
+    'Views',
+    topicDir('Views', home),
+    true,
+    randomUUID(),
+    undefined,
+    { project: 'board' },
+    view,
+  );
+  const workspace = tools.find((t) => t.name === 'workspace').run;
+  const result = await workspace({ action: 'dashboard' });
+  assert.equal(opened()[0].searchParams.get('project'), 'board');
+  const code = new URLSearchParams(opened()[0].hash.slice(1)).get('code');
+  assert.ok(code);
+  assert.ok(!JSON.stringify(result).includes(code));
+  assert.ok(!JSON.stringify(result).includes(client.profile.token));
+  const res = await fetch(result.dashboard);
+  assert.equal(res.status, 200);
+  await workspace({ action: 'dashboard' });
+  assert.equal(opened()[0].origin, opened()[1].origin);
+  assert.notEqual(opened()[0].hash, opened()[1].hash);
+  await workspace({ action: 'guide' });
+  assert.equal(opened()[2].host, 'moukrea.github.io');
 });
 
 test('Review choices and test protection preserve explicit negative instructions', () => {
@@ -582,12 +582,30 @@ test(
     say('Please update the calculation in the background.');
     const { id } = await api.draft({ ...draft('pause'), route: 'delegated', background: true });
     await waitForEdit((...args) => git(cwd, ...args), id);
+    say('Which agent is working on this?');
+    const active = await api.workspace({ action: 'terminals' });
+    assert.equal(active.length, 1);
+    assert.equal(active[0].backend, 'tmux');
+    assert.equal(active[0].role, 'worker');
+    assert.equal(active[0].ticket, id);
+    assert.equal(active[0].project, 'pause');
+    assert.equal(active[0].key, undefined);
+    await assert.rejects(api.workspace({ action: 'terminal', id }), /explicit/);
+    say('Ouvre le terminal de l’agent.');
+    const info = await api.workspace({ action: 'terminal', id });
+    assert.match(
+      info.attach,
+      /^tmux -L claude-relais attach-session -t =R-[A-F0-9]{10}-worker-[a-zA-Z0-9]{10}$/,
+    );
+    assert.ok(info.attach.includes(id));
+    await assert.rejects(api.workspace({ action: 'terminal', id }));
     say('Arrête le travail.');
     await api.ticket({ id });
     const result = await api.manage({ id, action: 'stop' });
     assert.match(result, /Stop requested/);
     const stopped = await api.ticket({ id, wait: true });
     assert.equal(stopped.state, 'paused');
+    assert.deepEqual(await api.workspace({ action: 'terminals' }), []);
     assert.equal(git(cwd, 'show', 'relais/pause/' + id + ':answer.cjs'), 'module.exports = 41');
     assert.equal(git(cwd, 'show', 'main:answer.cjs'), 'module.exports = 40');
     say('Libère le ticket pour une autre machine.');

@@ -1,0 +1,575 @@
+//! Git operations always target explicit worktrees. Never inherit a caller's
+//! alternate index, work tree or hook directory.
+use crate::{common::*, config::State, process::capture};
+pub(crate) fn command(cwd: &Path) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.current_dir(cwd)
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.quotePath=false",
+        ])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_LITERAL_PATHSPECS", "1");
+    for key in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_NAMESPACE",
+        "GIT_QUARANTINE_PATH",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_PARAMETERS",
+    ] {
+        cmd.env_remove(key);
+    }
+    cmd
+}
+pub(crate) fn run(cwd: &Path, args: &[&str], allow: bool, max: usize) -> Result<String> {
+    let out = capture(command(cwd).args(args), 60, max)?;
+    check!(
+        !out.truncated,
+        413,
+        l(
+            "Git output exceeds the size limit.",
+            "La sortie Git dépasse la taille maximale."
+        )
+    );
+    if !out.ok {
+        if allow {
+            return Ok(String::new());
+        }
+        let message = if !out.err.is_empty() {
+            out.err
+        } else if !out.out.is_empty() {
+            out.out
+        } else {
+            tr("operation denied").into()
+        };
+        bail!("Git {} · {}", args[0], one_line(&message, 800))
+    }
+    Ok(out.out.strip_suffix('\n').unwrap_or(&out.out).into())
+}
+pub(crate) fn git(cwd: &Path, args: &[&str]) -> Result<String> {
+    run(cwd, args, false, 8 * 1024 * 1024)
+}
+pub(crate) fn try_git(cwd: &Path, args: &[&str]) -> Result<String> {
+    run(cwd, args, true, 8 * 1024 * 1024)
+}
+pub(crate) fn repo(cwd: &Path) -> Result<Option<PathBuf>> {
+    let path = try_git(cwd, &["rev-parse", "--show-toplevel"])?;
+    if path.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(Path::new(&path).canonicalize()?))
+    }
+}
+pub(crate) fn rev(cwd: &Path, name: &str) -> Result<String> {
+    try_git(
+        cwd,
+        &[
+            "rev-parse",
+            "--verify",
+            "--end-of-options",
+            &format!("{name}^{{commit}}"),
+        ],
+    )
+}
+pub(crate) fn at(cwd: &Path, name: &str) -> Result<String> {
+    let sha = rev(cwd, name)?;
+    check!(
+        !sha.is_empty(),
+        409,
+        format!("{}{name}", tr("Commit not found. Check the branch "))
+    );
+    Ok(sha)
+}
+pub(crate) fn ancestor(cwd: &Path, older: &str, newer: &str) -> Result<bool> {
+    Ok(!older.is_empty() && try_git(cwd, &["merge-base", older, newer])? == older)
+}
+pub(crate) fn dirty(cwd: &Path) -> Result<bool> {
+    Ok(!git(
+        cwd,
+        &[
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=all",
+            "--ignore-submodules=none",
+        ],
+    )?
+    .is_empty())
+}
+pub(crate) fn secret_file(file: &str) -> bool {
+    let lower = file.to_ascii_lowercase();
+    let name = lower.rsplit('/').next().unwrap_or_default();
+    (name.starts_with(".env.")&&!matches!(name,".env.example"|".env.sample"))||
+    re!(r"(^|/)(\.env$|\.npmrc$|\.netrc$|\.ssh/|\.aws/|\.gnupg/|\.dev\.vars|credentials?\.json$|id_(rsa|ed25519)|[^/]+\.(key|pem|pfx|p12)$)").is_match(&lower)
+}
+pub(crate) fn paths(raw: &str) -> Vec<String> {
+    raw.split('\0')
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+pub(crate) fn changes(cwd: &Path, base: &str) -> Result<Vec<String>> {
+    Ok(paths(&git(
+        cwd,
+        &[
+            "diff",
+            "--no-renames",
+            "--name-only",
+            "-z",
+            base,
+            "HEAD",
+            "--",
+        ],
+    )?))
+}
+pub(crate) fn sensitive(r: &V, files: &[String]) -> bool {
+    files
+        .iter()
+        .any(|f| high_risk(f) || in_scope(f, &r["sensitive"]))
+}
+pub(crate) fn is_test(path: &str, r: &V) -> bool {
+    in_scope(path, &r["tests"])
+        || re!(r"(^|/)(__tests__|tests?|spec)/|[._-](test|spec)\.[^/]+$|(^|/)test_[^/]+\.py$")
+            .is_match(path)
+}
+use std::collections::BTreeSet;
+
+pub(crate) fn instruction_paths(scope: &V, tracked: Option<&BTreeSet<String>>) -> Vec<String> {
+    let mut dirs = vec![""];
+    for spec in scope.strings() {
+        let name = strip_line(spec).trim_end_matches('/');
+        let file = Path::new(name);
+        let mut dir = if tracked.is_some_and(|s| !s.contains(name)) {
+            Some(file)
+        } else {
+            file.parent()
+        };
+        while let Some(p) = dir {
+            let d = p.to_str().unwrap_or("");
+            if !dirs.contains(&d) {
+                dirs.push(d)
+            }
+            dir = p.parent()
+        }
+    }
+    dirs.sort_by_key(|s| s.len());
+    dirs.into_iter()
+        .flat_map(|d| {
+            ["AGENTS.md", "CLAUDE.md"].map(|name| Path::new(d).join(name).display().to_string())
+        })
+        .collect()
+}
+pub(crate) fn work_path(c: &State, id: &str) -> Result<PathBuf> {
+    Ok(c.root.join("jobs").join(ticket_id(id)?).join("work.json"))
+}
+pub(crate) fn save(c: &State, w: &V) -> Result<()> {
+    write_json(work_path(c, w.s("id"))?, w)
+}
+pub(crate) fn read(c: &State, id: &str) -> Result<V> {
+    read_json(work_path(c, id)?, V::Null)
+}
+pub(crate) fn tree(w: &V) -> &Path {
+    Path::new(w.s("path"))
+}
+pub(crate) fn source(w: &V) -> &Path {
+    Path::new(w.s("repo"))
+}
+pub(crate) fn checked(c: &State, t: &V) -> Result<V> {
+    let w = read(c, t.s("id"))?;
+    check!(
+        w["id"] == t["id"]
+            && w["project"] == t["project"]
+            && source(&w) == c.project_path(t.s("project"))?,
+        409,
+        "Local work not found on this machine."
+    );
+    verify(c, &w)?;
+    Ok(w)
+}
+fn verify(c: &State, w: &V) -> Result<()> {
+    let path = c
+        .root
+        .join("trees")
+        .join(slug(w.s("project"))?)
+        .join(ticket_id(w.s("id"))?);
+    check!(
+        tree(w) == path
+            && path.canonicalize().ok().as_ref() == Some(&path)
+            && repo(&path)?.as_ref() == Some(&path),
+        409,
+        "Unexpected worktree"
+    );
+    fn common(p: &Path) -> Result<PathBuf> {
+        Ok(Path::new(&git(
+            p,
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )?)
+        .canonicalize()?)
+    }
+    check!(
+        common(&path)? == common(source(w))?
+            && git(&path, &["branch", "--show-current"])? == w.s("branch"),
+        409,
+        "Work branch changed"
+    );
+    Ok(())
+}
+pub(crate) fn integration(project: &str) -> Result<String> {
+    Ok(format!("relais/{}/integration", slug(project)?))
+}
+fn bundle_branch(cwd: &Path, project: &str, bundle: &str) -> Result<String> {
+    let head = format!("refs/heads/relais/{}/", slug(project)?);
+    let id = ticket_id(bundle)?;
+    let older = format!("{head}chantier/{id}");
+    let branch = format!("{head}bundle/{id}");
+    Ok(
+        if !rev(cwd, &branch)?.is_empty() || rev(cwd, &older)?.is_empty() {
+            branch
+        } else {
+            older
+        },
+    )
+}
+pub(crate) fn current_base(c: &State, project: &str, r: &V, t: &V) -> Result<V> {
+    let dir = c.project_path(project)?;
+    check!(
+        repo(&dir)?.as_ref() == Some(&dir),
+        409,
+        "Ticket delegation requires a Git repository"
+    );
+    let branch = if r.s("base").is_empty() {
+        git(&dir, &["branch", "--show-current"])?
+    } else {
+        r.s("base").to_owned()
+    };
+    check!(
+        !branch.is_empty()
+            && !branch.starts_with("relais/")
+            && try_git(&dir, &["check-ref-format", "--branch", &branch])? == branch,
+        409,
+        "Set a regular base branch in project settings"
+    );
+    let base_ref = format!("refs/heads/{branch}");
+    let main = at(&dir, &base_ref)?;
+    let normal = if r["delivery"] == "integration" {
+        format!("refs/heads/{}", integration(project)?)
+    } else {
+        base_ref.clone()
+    };
+    let stage = if t.has("bundle") {
+        Some(bundle_branch(&dir, project, t.s("bundle"))?)
+    } else {
+        None
+    };
+    let target = if intermediate(t) {
+        stage.as_ref().context("Inconsistent bundle branch")?
+    } else {
+        &normal
+    };
+    let target_sha = rev(&dir, target)?;
+    let stage_head = stage.as_ref().map(|name| rev(&dir, name)).transpose()?;
+    let initial = rev(&dir, &normal)?;
+    let initial = if initial.is_empty() { &main } else { &initial };
+    let start = stage_head
+        .as_ref()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(initial);
+    Ok(json!({"repo":dir,"baseRef":base_ref,"main":main,"target":target,"targetSha":target_sha,"initial":initial,"start":start,"stageHead":stage_head}).compact())
+}
+/// This order is part of the compatibility contract with saved workspaces.
+fn signature(t: &V, r: &V, dir: &Path) -> Result<String> {
+    let dest = if r["delivery"] == "integration" {
+        V::Null
+    } else {
+        json!(try_git(dir, &["remote", "get-url", "--push", "origin"])?)
+    };
+    check!(dest != "", 409, "Missing origin remote");
+    let mut fields = vec![&t["title"], &t["design"], &t["depends"]];
+    if t.has("workspacePlan") {
+        fields.push(&t["workspacePlan"])
+    }
+    if !t["uses"].list().is_empty() {
+        fields.push(&t["uses"])
+    }
+    fields.extend([&t["criteria"], &t["proof"], &t["scope"]]);
+    let read_only = json!("read-only-tests");
+    if t.b("keepTests") {
+        fields.push(&read_only)
+    }
+    for k in [
+        "check",
+        "regression",
+        "sensitive",
+        "tests",
+        "prepare",
+        "sandbox",
+        "autoLand",
+        "base",
+        "delivery",
+    ] {
+        fields.push(&r[k])
+    }
+    fields.push(&dest);
+    if !r["deps"].list().is_empty() {
+        fields.push(&r["deps"])
+    }
+    Ok(digest(serde_json::to_vec(&fields)?))
+}
+pub(crate) fn assert_recipe(c: &State, w: &V, t: &V, r: &V) -> Result<()> {
+    check!(
+        w["spec"] == signature(t, r, source(w))?,
+        409,
+        "Project commands, destination or criteria changed. Resume and verify the ticket."
+    );
+    let live = current_base(c, t.s("project"), r, t)?;
+    check!(
+        live["target"] == w["target"] && live["baseRef"] == w["baseRef"],
+        409,
+        "Delivery target changed"
+    );
+    Ok(())
+}
+pub(crate) fn prepare(c: &State, t: &V, r: &V) -> Result<V> {
+    let project = t.s("project");
+    let s = current_base(c, project, r, t)?;
+    if t.has("bundle") {
+        check!(
+            (t.i("step") == 1) == s.s("stageHead").is_empty(),
+            409,
+            "Inconsistent bundle branch"
+        )
+    }
+    let id = ticket_id(t.s("id"))?;
+    let mut w = read(c, &id)?;
+    let spec = signature(t, r, source(&s))?;
+    if w.is_object() {
+        verify(c, &w)?;
+        check!(
+            w["id"] == id
+                && w["project"] == project
+                && w["repo"] == s["repo"]
+                && w["baseRef"] == s["baseRef"]
+                && w["target"] == s["target"]
+                && w["bundle"] == t["bundle"]
+                && w["stageHead"] == s["stageHead"],
+            409,
+            "Delivery settings or project changed."
+        );
+        if w["spec"] != spec {
+            w.without(&["red", "last", "prepared", "session", "lastRequest"]);
+            w["spec"] = json!(spec);
+            save(c, &w)?
+        }
+    } else {
+        let path = c.root.join("trees").join(slug(project)?).join(&id);
+        let branch = format!("relais/{project}/{id}");
+        check!(
+            !path.exists() && rev(source(&s), &format!("refs/heads/{branch}"))?.is_empty(),
+            409,
+            "Orphan branch or worktree. Inspect before resuming."
+        );
+        private_dir(path.parent().unwrap())?;
+        git(
+            source(&s),
+            &[
+                "worktree",
+                "add",
+                "-b",
+                &branch,
+                path.to_str().context("Unexpected worktree")?,
+                s.s("start"),
+            ],
+        )?;
+        w=json!({"id":id,"project":project,"path":path,"branch":branch,"base":s["start"],"baseRef":s["baseRef"],"repo":s["repo"],
+            "target":s["target"],"targetSha":s["targetSha"],"spec":spec,"bundle":t["bundle"],"stageHead":s["stageHead"],
+            "combinedBase":if finale(t){&s["initial"]}else{&V::Null}}).compact();
+        save(c, &w)?
+    }
+    let path = tree(&w);
+    let head = at(path, "HEAD")?;
+    let target = s.s("targetSha");
+    if w["targetSha"] != target
+        || !ancestor(path, s.s("main"), &head)?
+        || (!target.is_empty() && !ancestor(path, target, &head)?)
+    {
+        check!(
+            !dirty(path)?,
+            409,
+            "Save your work before updating the base"
+        );
+        for candidate in [target, s.s("main")] {
+            if candidate.is_empty() || ancestor(path, candidate, &at(path, "HEAD")?)? {
+                continue;
+            }
+            git(
+                path,
+                &[
+                    "-c",
+                    "user.name=Claude Relais",
+                    "-c",
+                    "user.email=relais@localhost",
+                    "merge",
+                    "--no-edit",
+                    "--no-gpg-sign",
+                    candidate,
+                ],
+            )?;
+        }
+        let base = if !target.is_empty() && !ancestor(path, target, s.s("main"))? {
+            target
+        } else {
+            s.s("main")
+        };
+        w["targetSha"] = json!(target);
+        w[if finale(t) { "combinedBase" } else { "base" }] = json!(base);
+        w.without(&["last"]);
+        save(c, &w)?;
+    }
+    Ok(w)
+}
+pub(crate) fn stage(cwd: &Path) -> Result<Vec<String>> {
+    let new = paths(&git(
+        cwd,
+        &["ls-files", "--others", "--exclude-standard", "-z"],
+    )?);
+    check!(
+        new.iter().all(|s| !secret_file(s)),
+        409,
+        "Potentially sensitive file. Remove it manually from the worktree."
+    );
+    git(cwd, &["add", "-A", "--", "."])?;
+    let files = paths(&git(
+        cwd,
+        &["diff", "--no-renames", "--cached", "--name-only", "-z"],
+    )?);
+    check!(
+        files
+            .iter()
+            .all(|f| !secret_file(f) && !f.chars().any(|c| c.is_control() || c == '\u{fffd}')),
+        409,
+        "Sensitive or non-printable file name in the diff"
+    );
+    let modes = git(cwd, &["diff", "--cached", "--raw", "-z", "--no-renames"])?;
+    check!(
+        modes
+            .split('\0')
+            .step_by(2)
+            .all(|s| !re!(r"^:\d+ (120000|160000)").is_match(s)),
+        409,
+        "Review symlinks and submodules manually"
+    );
+    Ok(files)
+}
+pub(crate) fn snapshot(c: &State, w: &V, message: &str) -> Result<String> {
+    verify(c, w)?;
+    let path = tree(w);
+    if !stage(path)?.is_empty() {
+        git(
+            path,
+            &[
+                "-c",
+                "user.name=Claude Relais",
+                "-c",
+                "user.email=relais@localhost",
+                "commit",
+                "-m",
+                &format!("{} · {message}", w.s("id")),
+            ],
+        )?;
+    }
+    check!(!dirty(path)?, 409, "Local changes after saving");
+    at(path, "HEAD")
+}
+pub(crate) fn assert_clean(c: &State, w: &V, commit: &str) -> Result<()> {
+    verify(c, w)?;
+    check!(
+        at(tree(w), "HEAD")? == commit && !dirty(tree(w))?,
+        409,
+        "Contents changed since verification. Resume and verify again."
+    );
+    Ok(())
+}
+pub(crate) fn assert_base(w: &V) -> Result<()> {
+    let dir = source(w);
+    let live = at(dir, w.s("baseRef"))?;
+    let target = rev(dir, w.s("target"))?;
+    check!(
+        w["targetSha"] == target && ancestor(dir, &live, &at(tree(w), "HEAD")?)?,
+        409,
+        "The base advanced. Resume to refresh the branch and checks."
+    );
+    if w.has("bundle") {
+        check!(
+            rev(dir, &bundle_branch(dir, w.s("project"), w.s("bundle"))?)? == w.s("stageHead"),
+            409,
+            "Bundle branch changed"
+        );
+    }
+    Ok(())
+}
+pub(crate) fn integrate(c: &State, w: &V, commit: &str) -> Result<()> {
+    let dir = source(w);
+    let target = w.s("target");
+    check!(
+        target == format!("refs/heads/{}", integration(w.s("project"))?)
+            || (w.has("bundle")
+                && !w.has("combinedBase")
+                && target == bundle_branch(dir, w.s("project"), w.s("bundle"))?),
+        409,
+        "Project settings forbid local delivery"
+    );
+    assert_clean(c, w, commit)?;
+    if rev(dir, target)? == commit {
+        return Ok(());
+    }
+    assert_base(w)?;
+    check!(
+        !git(dir, &["worktree", "list", "--porcelain"])?
+            .lines()
+            .any(|line| line.strip_prefix("branch ") == Some(target)),
+        409,
+        "Integration branch checked out. Free it before delivery."
+    );
+    let old = w.s("targetSha");
+    let previous = if old.is_empty() {
+        "0".repeat(commit.len())
+    } else {
+        check!(ancestor(tree(w), old, commit)?, 409, "Divergent history");
+        old.to_owned()
+    };
+    git(
+        dir,
+        &[
+            "update-ref",
+            "-m",
+            &format!("Claude Relais {}", w.s("id")),
+            target,
+            commit,
+            &previous,
+        ],
+    )?;
+    Ok(())
+}
+pub(crate) fn safe_file(base: &Path, file: &str) -> bool {
+    let p = base.join(file);
+    !secret_file(file)
+        && !Path::new(file).is_absolute()
+        && p.starts_with(base)
+        && p.canonicalize().is_ok_and(|real| real == p)
+        && p.metadata()
+            .is_ok_and(|meta| meta.is_file() && meta.len() < 512000)
+}

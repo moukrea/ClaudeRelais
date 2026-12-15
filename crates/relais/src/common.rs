@@ -1,0 +1,523 @@
+pub(crate) use anyhow::{anyhow, bail, ensure, Context, Result};
+use rand::RngCore;
+pub(crate) use serde_json::{json, Value as V};
+use sha2::{Digest, Sha256};
+pub(crate) use std::{
+    env, fs,
+    io::{self, BufRead, BufReader, IsTerminal, Read, Write},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::OnceLock,
+    time::{Duration, Instant},
+};
+pub(crate) use uuid::Uuid;
+
+pub(crate) const DAY: i64 = 86_400_000;
+pub(crate) fn now() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+pub(crate) fn uid() -> String {
+    Uuid::new_v4().to_string()
+}
+pub(crate) fn envvar(name: &str) -> String {
+    env::var(name).unwrap_or_default()
+}
+pub(crate) fn current_exe() -> Result<PathBuf> {
+    #[cfg(test)]
+    if let Some(exe) = env::var_os("RELAIS_TEST_CLI") {
+        return Ok(PathBuf::from(exe).canonicalize()?);
+    }
+    Ok(env::current_exe()?)
+}
+pub(crate) fn code(n: usize) -> String {
+    let mut b = vec![0; n];
+    rand::rng().fill_bytes(&mut b);
+    hex::encode(b)
+}
+pub(crate) fn digest(value: impl AsRef<[u8]>) -> String {
+    hex::encode(Sha256::digest(value.as_ref()))
+}
+pub(crate) fn cut(s: &str, n: usize) -> &str {
+    &s[..s.char_indices().nth(n).map_or(s.len(), |x| x.0)]
+}
+pub(crate) fn one_line(s: &str, n: usize) -> String {
+    cut(
+        &s.chars()
+            .map(|x| {
+                if x.is_control() || matches!(x,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}') {
+                    ' '
+                } else {
+                    x
+                }
+            })
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" "),
+        n,
+    )
+    .into()
+}
+pub(crate) fn private_dir(path: &Path) -> Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)?;
+    Ok(())
+}
+pub(crate) fn read_json(path: impl AsRef<Path>, otherwise: V) -> Result<V> {
+    let path = path.as_ref();
+    match fs::read(path) {
+        Ok(buf) => serde_json::from_slice(&buf)
+            .with_context(|| format!("{} · {}", tr("Invalid JSON"), path.display())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(otherwise),
+        Err(e) => Err(e.into()),
+    }
+}
+pub(crate) fn atomic(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> Result<()> {
+    let path = path.as_ref();
+    let dir = path.parent().context("Missing directory")?;
+    private_dir(dir)?;
+    let mut f = tempfile::NamedTempFile::new_in(dir)?;
+    f.write_all(data.as_ref())?;
+    f.persist(path)?;
+    Ok(())
+}
+pub(crate) fn write_json(path: impl AsRef<Path>, data: &V) -> Result<()> {
+    let mut buf = serde_json::to_vec_pretty(data)?;
+    buf.push(b'\n');
+    atomic(path, buf)
+}
+pub(crate) fn files(path: impl AsRef<Path>) -> Result<Vec<PathBuf>> {
+    if !path.as_ref().exists() {
+        return Ok(vec![]);
+    }
+    let mut out: Vec<PathBuf> = fs::read_dir(path)?
+        .map(|e| e.map(|e| e.path()))
+        .collect::<io::Result<_>>()?;
+    out.sort();
+    Ok(out)
+}
+pub(crate) fn env_home() -> Result<PathBuf> {
+    Ok(PathBuf::from(env::var_os("HOME").context("Missing HOME")?))
+}
+pub(crate) fn absolute(path: impl AsRef<Path>) -> Result<PathBuf> {
+    Ok(std::path::absolute(path)?)
+}
+pub(crate) fn stdin(limit: u64) -> Result<String> {
+    let mut s = String::new();
+    io::stdin().lock().take(limit + 1).read_to_string(&mut s)?;
+    ensure!(s.len() as u64 <= limit, "Request too large");
+    Ok(s.trim().to_owned())
+}
+pub(crate) fn ask(question: &str) -> Result<String> {
+    eprint!("{question}");
+    io::stderr().flush()?;
+    let mut s = String::new();
+    io::stdin().read_line(&mut s)?;
+    Ok(s.trim().into())
+}
+pub(crate) fn fr() -> bool {
+    match envvar("RELAIS_LANG").as_str() {
+        "fr" => true,
+        "en" => false,
+        _ => ["LC_ALL", "LC_MESSAGES", "LANG"]
+            .into_iter()
+            .map(envvar)
+            .find(|s| !s.is_empty())
+            .is_some_and(|s| {
+                s.split(['.', '@', '_', '-'])
+                    .next()
+                    .is_some_and(|lang| lang.eq_ignore_ascii_case("fr"))
+            }),
+    }
+}
+pub(crate) fn lang() -> &'static str {
+    if fr() {
+        "fr"
+    } else {
+        "en"
+    }
+}
+pub(crate) fn l<'a>(en: &'a str, french: &'a str) -> &'a str {
+    if fr() {
+        french
+    } else {
+        en
+    }
+}
+pub(crate) fn tr(s: &str) -> &str {
+    static CATALOG: OnceLock<V> = OnceLock::new();
+    if !fr() {
+        return s;
+    }
+    let catalog = CATALOG.get_or_init(|| {
+        serde_json::from_str(include_str!("../resources/fr.json")).expect("French catalogue")
+    });
+    catalog.get(s).and_then(V::as_str).unwrap_or(s)
+}
+pub(crate) fn local_error(s: &str) -> String {
+    if !fr() || tr(s) != s {
+        return tr(s).to_owned();
+    }
+    for prefix in [
+        "Choose a value from ",
+        "Already tracked by ",
+        "Invalid, used or expired code",
+        "Unknown option --",
+        "Invalid value for --",
+        "Value required for --",
+    ] {
+        if let Some(tail) = s.strip_prefix(prefix) {
+            return format!("{}{}", tr(prefix), tr(tail));
+        }
+    }
+    if let Some(c) = re!(r"^Expected between (\d+) and (\d+) characters$").captures(s) {
+        return format!(
+            "{}{}{}{}{}",
+            tr("Expected between "),
+            &c[1],
+            tr(" and "),
+            &c[2],
+            tr(" characters")
+        );
+    }
+    s.to_owned()
+}
+
+/// The API accepts evolvable JSON documents. Keep all unrecognised fields on
+/// edits. Strict validators below are used at trust boundaries, these views
+/// are only for optional fields or data we have already checked.
+pub(crate) trait JsonExt {
+    fn text(&self) -> &str;
+    fn s(&self, key: &str) -> &str;
+    fn i(&self, key: &str) -> i64;
+    fn n(&self, key: &str) -> f64;
+    fn b(&self, key: &str) -> bool;
+    fn list(&self) -> &[V];
+    fn strings(&self) -> Vec<&str>;
+    fn has(&self, k: &str) -> bool;
+    fn merge(&mut self, values: V);
+    fn without(&mut self, keys: &[&str]);
+    fn with(self, other: V) -> V;
+    fn compact(self) -> V;
+}
+impl JsonExt for V {
+    fn text(&self) -> &str {
+        self.as_str().unwrap_or("")
+    }
+    fn s(&self, k: &str) -> &str {
+        self[k].text()
+    }
+    fn i(&self, k: &str) -> i64 {
+        self[k].as_i64().unwrap_or_default()
+    }
+    fn n(&self, k: &str) -> f64 {
+        self[k].as_f64().unwrap_or_default()
+    }
+    fn b(&self, k: &str) -> bool {
+        self[k].as_bool().unwrap_or_default()
+    }
+    fn list(&self) -> &[V] {
+        self.as_array().map_or(&[], Vec::as_slice)
+    }
+    fn strings(&self) -> Vec<&str> {
+        self.list().iter().filter_map(V::as_str).collect()
+    }
+    fn has(&self, k: &str) -> bool {
+        self.get(k).is_some()
+    }
+    fn merge(&mut self, values: V) {
+        if let V::Object(m) = values {
+            for (k, v) in m {
+                self[k] = v
+            }
+        }
+    }
+    fn without(&mut self, keys: &[&str]) {
+        if let Some(obj) = self.as_object_mut() {
+            for k in keys {
+                obj.shift_remove(*k);
+            }
+        }
+    }
+    fn with(mut self, other: V) -> V {
+        self.merge(other);
+        self
+    }
+    fn compact(mut self) -> V {
+        if let Some(o) = self.as_object_mut() {
+            o.retain(|_, v| !v.is_null())
+        }
+        self
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Fault(pub u16, pub String);
+impl std::fmt::Display for Fault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.1)
+    }
+}
+impl std::error::Error for Fault {}
+pub(crate) fn fault(status: u16, message: impl Into<String>) -> anyhow::Error {
+    Fault(status, message.into()).into()
+}
+pub(crate) fn status(e: &anyhow::Error) -> u16 {
+    e.downcast_ref::<Fault>().map_or(500, |f| f.0)
+}
+macro_rules! check {
+    ($ok:expr, $code:expr, $msg:expr $(,)?) => {{
+        let valid: bool = $ok;
+        if !valid {
+            return Err(crate::common::fault($code, $msg));
+        }
+    }};
+    ($ok:expr, $code:expr $(,)?) => {
+        check!($ok, $code, "Invalid request")
+    };
+    ($ok:expr $(,)?) => {
+        check!($ok, 400)
+    };
+}
+pub(crate) use check;
+pub(crate) fn validate(s: &str, max: usize, min: usize) -> Result<&str> {
+    check!(
+        !s.chars()
+            .any(|c| matches!(c,'\0'..='\u{8}'|'\u{b}'|'\u{c}'|'\u{e}'..='\u{1f}'|'\u{7f}')),
+        400,
+        "Expected text"
+    );
+    let s = s.trim();
+    check!(
+        (min..=max).contains(&s.encode_utf16().count()),
+        400,
+        format!("Expected between {min} and {max} characters")
+    );
+    Ok(s)
+}
+pub(crate) fn field(v: &V, max: usize, min: usize) -> Result<&str> {
+    validate(
+        v.as_str().ok_or_else(|| fault(400, "Expected text"))?,
+        max,
+        min,
+    )
+}
+pub(crate) fn slug(s: &str) -> Result<&str> {
+    let s = validate(s, 48, 1)?;
+    check!(
+        re!("^[a-z0-9][a-z0-9._-]*$").is_match(s),
+        400,
+        "Use a lowercase ID without spaces"
+    );
+    Ok(s)
+}
+pub(crate) fn ticket_id(s: &str) -> Result<String> {
+    let id = s.trim().to_ascii_uppercase();
+    check!(
+        re!("^R-[A-F0-9]{10}$").is_match(&id),
+        400,
+        "Invalid ticket ID"
+    );
+    Ok(id)
+}
+pub(crate) fn array(v: &V, limit: usize, max: usize) -> Result<Vec<String>> {
+    check!(
+        v.is_array() && v.list().len() <= limit,
+        400,
+        "Invalid or excessively long list"
+    );
+    let mut out = vec![];
+    for e in v.list() {
+        let value = field(e, max, 1)?.to_owned();
+        if !out.contains(&value) {
+            out.push(value)
+        }
+    }
+    Ok(out)
+}
+pub(crate) fn choice<'a>(v: &'a str, allowed: &[&str]) -> Result<&'a str> {
+    check!(
+        allowed.contains(&v),
+        400,
+        format!("Choose a value from {}", allowed.join(", "))
+    );
+    Ok(v)
+}
+pub(crate) fn number(v: &V, lo: f64, hi: f64) -> Result<f64> {
+    let n = v.as_f64().unwrap_or(f64::NAN);
+    check!((lo..=hi).contains(&n), 400, "Number out of range");
+    Ok(n)
+}
+pub(crate) fn integer(v: &V, lo: i64, hi: i64) -> Result<i64> {
+    let n = v
+        .as_i64()
+        .ok_or_else(|| fault(400, "Number out of range"))?;
+    check!((lo..=hi).contains(&n), 400, "Number out of range");
+    Ok(n)
+}
+pub(crate) fn path_spec(s: &str) -> Result<&str> {
+    let s = validate(s, 300, 1)?;
+    let file = strip_line(s);
+    check!(
+        !s.starts_with(['/', '\\'])
+            && !s.starts_with("-/")
+            && !s.contains(['\\', '\n', '\r', '*', '?'])
+            && !file.contains(':')
+            && !file.split('/').any(|p| matches!(p, ".." | "." | ".git")),
+        400,
+        "Expected a relative path (or file:line-end)"
+    );
+    Ok(s)
+}
+pub(crate) fn strip_line(s: &str) -> &str {
+    &s[..re!(r":\d+(-\d+)?$").find(s).map_or(s.len(), |m| m.start())]
+}
+pub(crate) fn empty_usage() -> V {
+    json!({"requests":0,"input":0,"output":0,"read":0,"write5":0,"write60":0,"peak":0,"usd":0,"seconds":0})
+}
+pub(crate) fn add_usage(u: &mut V, v: &V) {
+    for k in ["requests", "input", "output", "read", "write5", "write60"] {
+        u[k] = json!(u.i(k) + v.i(k))
+    }
+    u["peak"] = json!(u.i("peak").max(v.i("peak")));
+    for k in ["usd", "seconds"] {
+        u[k] = json!(u.n(k) + v.n(k))
+    }
+}
+pub(crate) fn tokens(v: &V) -> i64 {
+    ["input", "output", "read", "write5", "write60"]
+        .iter()
+        .map(|k| v.i(k))
+        .sum()
+}
+pub(crate) fn reportable(s: &str) -> bool {
+    matches!(
+        s,
+        "node --test"
+            | "npm test"
+            | "npm run test"
+            | "pnpm test"
+            | "yarn test"
+            | "bun test"
+            | "pytest"
+            | "python -m pytest"
+            | "python3 -m pytest"
+            | "cargo test"
+            | "go test ./..."
+            | "make test"
+            | "swift test"
+            | "dotnet test"
+    )
+}
+pub(crate) fn joint(t: &V) -> bool {
+    let p = &t["workspacePlan"];
+    p.is_object() && p["position"] == p["size"]
+}
+
+pub(crate) fn active(t: &V) -> bool {
+    matches!(t.s("state"), "working" | "review" | "landing")
+}
+pub(crate) fn closed(t: &V) -> bool {
+    matches!(t.s("state"), "delivered" | "retired")
+}
+pub(crate) fn intermediate(t: &V) -> bool {
+    t.i("step") > 0 && t.i("step") != t.i("steps")
+}
+pub(crate) fn finale(t: &V) -> bool {
+    t.i("step") > 0 && t.i("step") == t.i("steps")
+}
+pub(crate) fn in_scope(file: &str, scope: &V) -> bool {
+    scope.strings().iter().any(|s| {
+        let p = strip_line(s).trim_end_matches('/');
+        file == p || file.strip_prefix(p).is_some_and(|x| x.starts_with('/'))
+    })
+}
+pub(crate) fn high_risk(file: &str) -> bool {
+    re!(r"(?i)(^|/)(\.github|\.gitlab|\.circleci|\.claude|\.husky|\.vscode|\.devcontainer|ci|deploy(?:ments?)?|infra|terraform|k8s|migrations?|auth|secrets?|security)(/|$)|(^|/)(Dockerfile[^/]*|Jenkinsfile|Makefile|Procfile|\.gitlab-ci\.ya?ml|\.npmrc|\.gitattributes|package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.(toml|lock)|go\.(mod|sum)|pyproject\.toml|requirements[^/]*\.txt|wrangler\..+|.*\.(tf|pem|key))$").is_match(file)
+}
+pub(crate) fn uuid(s: &str) -> Result<&str> {
+    check!(re!("^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$").is_match(s));
+    Ok(s)
+}
+pub(crate) fn sha(s: &str) -> Result<&str> {
+    check!(
+        re!("^(?:[a-f0-9]{40}|[a-f0-9]{64})$").is_match(s),
+        400,
+        "Invalid Git commit"
+    );
+    Ok(s)
+}
+pub(crate) fn value_str<'a>(v: &'a V, k: &str, fallback: &'a str) -> Result<&'a str> {
+    if v[k].is_null() {
+        return Ok(fallback);
+    }
+    v[k].as_str().ok_or_else(|| fault(400, "Expected text"))
+}
+pub(crate) fn opt_array(v: &V, limit: usize, max: usize) -> Result<Vec<String>> {
+    if v.is_null() {
+        Ok(vec![])
+    } else {
+        array(v, limit, max)
+    }
+}
+/// Limits in the shared protocol count UTF-16 code units, as in Workers.
+pub(crate) fn units(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+pub(crate) fn excerpt(s: &str, limit: usize) -> &str {
+    if s.len() <= limit {
+        return s;
+    }
+    let mut size = 0;
+    for (offset, ch) in s.char_indices() {
+        size += ch.len_utf16();
+        if size > limit {
+            return &s[..offset];
+        }
+    }
+    s
+}
+pub(crate) fn strings(list: &V) -> Vec<String> {
+    list.strings().into_iter().map(str::to_owned).collect()
+}
+pub(crate) fn append(path: impl AsRef<Path>, v: &V) -> Result<()> {
+    let path = path.as_ref();
+    private_dir(path.parent().context("Missing directory")?)?;
+    let mut line = serde_json::to_vec(v)?;
+    line.push(b'\n');
+    fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(path)?
+        .write_all(&line)?;
+    Ok(())
+}
+pub(crate) fn key_for(text: &str) -> String {
+    digest(text)[..20].to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn valid_paths() {
+        for file in [
+            "../src",
+            "x/.git/HEAD",
+            "/file",
+            "file/*.js",
+            "..:2-4",
+            "a:b",
+        ] {
+            assert!(path_spec(file).is_err())
+        }
+        assert_eq!(strip_line(path_spec("a-b/c.ts:5-7").unwrap()), "a-b/c.ts");
+    }
+    #[test]
+    fn catalogue() {
+        let _: V = serde_json::from_str(include_str!("../resources/fr.json")).unwrap();
+    }
+}

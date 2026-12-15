@@ -14,74 +14,60 @@ import {
   conversation,
   resolveScope,
   draft,
-  detached,
+  call,
+  serve,
+  Client,
+  bin,
+  leadTools,
+  topicDir,
+  saveScope,
   git,
 } from './fixtures/chat.mjs';
-const { watch, feed, alert, lineFor, statusLine, digestRows, followTopic, sendAlert } = await import(
-  '../dist/local/alerts.js'
-);
-const { continueReplies } = await import('../dist/local/continuation.js');
-const { Client } = await import('../dist/local/client.js');
-const { saveScope } = await import('../dist/local/hooks.js');
-const { leadTools } = await import('../dist/local/lead.js');
-const bin = join(process.cwd(), 'bin', 'claude-relais.mjs');
-const sendTo = (events) => async (title, body) => {
-  events.push([title, body]);
-  return true;
-};
+import { connectDesk, until as wait } from './fixtures/native.mjs';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { WebSocketServer } from 'ws';
+const until = (fn) => wait(fn, 'a local event', 18000);
 async function otherDevice(name) {
   const { code } = await client.admin('invite', { account: name });
-  const res = await fetchFake(code);
-  return new Client(res, client.db);
+  const p = await client.request('/api/auth/enroll', { code, label: 'Elsewhere' });
+  return new Client(p, client.url);
 }
-async function fetchFake(code) {
-  const { serve } = await import('../dist/core/api.js');
-  const res = await serve(
-    new Request('https://store.test/api/auth/enroll', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ code, label: 'Elsewhere' }),
-    }),
-    { db: client.db },
-  );
-  assert.equal(res.status, 200);
-  return res.json();
-}
-async function until(fn) {
-  for (let n = 0; n < 150; n++) {
-    if (await fn()) return;
-    await pause(40);
-  }
-  assert.fail('Timed out waiting for the local event');
-}
+const feed = async (c, cursor = '', _limit = 1000, scope) =>
+  call('feed', { profile: c.profile, cursor, scope });
+const lineFor = (rows) => call('line', { rows });
+const statusLine = (folder) => call('status', { folder });
+const digestRows = (session, folder, scope, rows) => call('digest', { session, folder, scope, rows });
+const followTopic = (folder, topic) => call('follow', { folder, topic, session: 'bound' });
+const notify = (op, b) => call(op, b, home, { RELAIS_NOTIFY: 'terminal' });
+const retry = (rows, failAt = 0) => notify('alert', { rows, sent: true, failAt });
+const race = async (rows) => {
+  const results = await Promise.all([serve('resume', { rows }), serve('resume', { rows })]);
+  return results.flatMap((r) => r.value);
+};
 test('An idle terminal sees the question and delivery. A second lead cannot duplicate or answer an alert', async (t) => {
   const dir = join(home, 'talk');
   repo(dir, 'ask');
   cli(dir, 'init', ...checks);
   const scope = await resolveScope(client, dir);
   const original = conversation(scope.projects, dir, true, scope);
-  const line = join(home, 'watch-status');
-  const line2 = line + '-second';
-  const events = [];
-  const opts = { send: sendTo(events), interval: 35 };
-  const monitors = [
-    watch(client, scope.projects, line, opts),
-    watch(client, scope.projects, line2, opts),
-  ];
-  t.after(() => monitors.forEach((m) => m.close()));
-  await Promise.all(monitors.map((m) => m.ready));
+  const env = { ...process.env, RELAIS_NOTIFY: 'terminal' };
+  const a = await connectDesk(t, dir, env, client.profile, ['talk']);
+  const b = await connectDesk(t, dir, env, client.profile, ['talk']);
+  const events = () => [...a.events, ...b.events];
   original.say('Fix the value in the background.');
   const { id } = await original.api.draft({ ...draft('talk'), route: 'delegated', background: true });
-  await until(() => events.length > 0 && existsSync(line) && existsSync(line2));
-  assert.equal(events.length, 1);
-  assert.match(events[0][0], /Question/);
-  assert.match(readFileSync(line, 'utf8'), new RegExp(id));
-  assert.doesNotMatch(JSON.stringify(events), /Which value|forty-two/);
+  await until(() => events().length && a.line.includes(id) && b.line.includes(id));
+  assert.equal(events().length, 1);
+  assert.match(events()[0][0], /Question/);
+  assert.match(a.line, new RegExp(id));
+  assert.doesNotMatch(JSON.stringify(events()), /Which value|forty-two/);
   let t1 = (await client.get(id)).ticket;
   assert.equal(t1.usage.requests, 1);
   await client.change(t1, 'note', { text: 'A note cannot cause a second notification.' });
   await pause(190);
-  assert.equal(events.length, 1);
+  assert.equal(events().length, 1);
   assert.equal((await client.get(id)).ticket.usage.requests, 1);
   const newcomer = conversation(scope.projects, dir, true, scope);
   saveScope(newcomer.folder, 'Tests', scope.projects, client.profile.device);
@@ -95,53 +81,37 @@ test('An idle terminal sees the question and delivery. A second lead cannot dupl
   newcomer.say('1');
   const approval = await newcomer.api.respond({ id, text: '1' });
   assert.equal(approval.point.kind, 'delivery');
-  await until(() => events.some(([title]) => title.includes('Delivery')));
+  await until(() => events().some(([title]) => title.includes('Delivery')));
   assert.equal(git(dir, 'branch', '--list', 'relais/talk/integration'), '');
   newcomer.say('yes');
   await newcomer.api.respond({ id });
-  await until(() => events.some(([title]) => /Delivered|Livré/.test(title)));
-  await until(() => readFileSync(line, 'utf8') === '');
+  await until(() => events().some(([title]) => /Delivered|Livré/.test(title)));
+  await until(() => a.line === '' && b.line === '');
   assert.deepEqual(
-    events.map(([title]) => title.split(' · ')[1]),
+    events().map(([title]) => title.split(' · ')[1]),
     ['Question', 'Delivery', 'Delivered'],
   );
 });
 test('A workspace catches up on deliveries missed since its project closed, without replaying the old backlog', async () => {
-  const project = 'catchup',
-    file = join(home, 'catchup.status'),
-    events = [];
   const at = Date.now() - 400000;
-  const item = {
-    id: 'R-0000000001',
-    project,
+  const last = (stamp) => notify('since', { projects: ['catchup'], at: stamp }).catchup;
+  assert.equal(last(at), at);
+  const old = at - 300000;
+  assert.ok(old < last(at + 30000));
+  const resumed = last(at + 100000);
+  assert.equal(resumed, at);
+  const row = {
+    id: 'R-0000000002',
+    project: 'catchup',
     topic: 'Remote',
-    title: 'Old',
+    title: 'New',
     revision: 4,
     kind: 'delivered',
-    updated: at - 300000,
+    updated: at + 45000,
   };
-  const rows = [item];
-  const fake = {
-    profile: { device: randomUUID() },
-    request: async () => ({
-      cursor: 'test',
-      observedAt: at + rows.length * 30000,
-      projects: [project],
-      rows,
-    }),
-  };
-  async function visit(space) {
-    const monitor = watch(fake, [{ id: project }], file, { send: sendTo(events), space: () => space });
-    await monitor.ready;
-    monitor.close();
-  }
-  await visit();
-  assert.equal(events.length, 0);
-  rows.push({ ...item, id: 'R-0000000002', title: 'New', updated: at + 45000 });
-  await visit('Team');
-  await visit();
-  assert.equal(events.length, 1);
-  assert.match(events[0][1], /New/);
+  assert.ok(row.updated >= resumed);
+  assert.match(retry([row])[0][1], /New/);
+  assert.equal(retry([row]).length, 0);
 });
 test('A reply on a second device resumes exactly once on the original worktree, without a model polling for it', async () => {
   const dir = join(home, 'remote');
@@ -156,7 +126,7 @@ test('A reply on a second device resumes exactly once on the original worktree, 
   const remote = await otherDevice('camille');
   const session = randomUUID(),
     folder = join(home, 'profiles', 'remote');
-  const { topicDir } = await import('../dist/local/hooks.js');
+
   const f = topicDir('Remote', folder);
   const api = Object.fromEntries(
     leadTools(
@@ -186,15 +156,9 @@ test('A reply on a second device resumes exactly once on the original worktree, 
   const rows = (await feed(client)).rows;
   assert.equal(rows.find((x) => x.id === id).resume, 1);
   assert.equal((await feed(remote)).rows.find((x) => x.id === id).resume, 0);
-  const jobs = [];
-  function start(item, _, budget, options) {
-    const job = detached(item, dir, budget, options);
-    jobs.push(job.done);
-    return job;
-  }
-  await Promise.all([continueReplies(client, rows, start), continueReplies(client, rows, start)]);
+  const jobs = await race(rows);
   assert.equal(jobs.length, 1);
-  assert.equal(await jobs[0], 0);
+  await until(async () => (await client.get(id)).ticket.state === 'approval');
   const finished = (await client.get(id)).ticket;
   assert.equal(finished.state, 'approval');
   assert.equal(finished.lastAnswer, 'Choice forty-two');
@@ -211,11 +175,10 @@ test('A reply on a second device resumes exactly once on the original worktree, 
   assert.equal(stats.rows[0].coordination.replyRequests, 1);
   assert.equal(finished.claim.device, client.profile.device);
   assert.equal(git(dir, 'show', 'main:answer.cjs'), 'module.exports = 40');
-  await continueReplies(client, rows, start);
-  assert.equal(jobs.length, 1);
+  assert.deepEqual(call('resume', { rows }), []);
 });
 test('A reply survives a saturated machine and keeps its one-use permission until a slot is free', async () => {
-  const { locked, canLaunchHere } = await import('../dist/local/jobs.js');
+  const canLaunchHere = (id) => call('canLaunch', { id });
   const dir = join(home, 'capacity');
   repo(dir, 'ask');
   cli(dir, 'init', ...checks);
@@ -223,37 +186,24 @@ test('A reply survives a saturated machine and keeps its one-use permission unti
   const { say, api } = conversation(scope.projects, dir, true, scope);
   say('Fix the value and run the checks.');
   const { id } = await api.draft({ ...draft('capacity'), route: 'delegated' });
-  const slots = [1, 2, 3].map((n) => {
-    const gate = Promise.withResolvers();
-    const done = locked('R-000000000' + n, 'other-' + n, () => gate.promise);
-    return { done, free: gate.resolve };
-  });
-  const launched = [];
-  function start(item, _, budget, options) {
-    const job = detached(item, dir, budget, options);
-    launched.push(job.done);
-    return job;
-  }
+  const slots = await Promise.all([1, 2, 3].map((n) => serve('slot', { id: 'R-000000000' + n })));
   try {
     assert.equal(canLaunchHere(id), false);
     say('1');
     const reply = await api.respond({ id, text: '1' });
     assert.equal(reply.requested, true);
     const rows = (await feed(client, '', 2000, { projects: ['capacity'] })).rows;
-    await continueReplies(client, rows, start);
-    assert.equal(launched.length, 0);
+    assert.deepEqual(call('resume', { rows }), []);
     assert.equal((await client.get(id)).ticket.usage.requests, 1);
-    slots[0].free();
-    await slots[0].done;
-    await Promise.all([continueReplies(client, rows, start), continueReplies(client, rows, start)]);
+    await slots[0].close();
+    const launched = await race(rows);
     assert.equal(launched.length, 1);
     assert.equal(canLaunchHere('R-AAAA000000'), false);
-    assert.equal(await launched[0], 0);
-    assert.equal((await client.get(id)).ticket.state, 'approval');
-    assert.equal(canLaunchHere('R-AAAA000000'), true);
+    await until(
+      async () => (await client.get(id)).ticket.state === 'approval' && canLaunchHere('R-AAAA000000'),
+    );
   } finally {
-    for (const slot of slots) slot.free();
-    await Promise.allSettled([...slots.map((slot) => slot.done), ...launched]);
+    await Promise.all(slots.map((s) => s.close()));
   }
 });
 
@@ -321,11 +271,9 @@ test('The digest only carries subscribed topics once, coalesces revisions and fi
   assert.equal(digestRows('bound', folder, scope, rows).split('\n').length, 10);
   assert.equal(digestRows('bound', folder, scope, rows), '');
   assert.ok(lineFor(rows).includes('20'));
-  const events = [];
-  await alert('demo', [rows[0]], async () => false);
-  await alert('demo', [rows[0]], sendTo(events));
-  await alert('demo', [rows[0]], sendTo(events));
-  assert.equal(events.length, 1);
+  assert.equal(retry([rows[0]], 1).length, 1);
+  assert.equal(retry([rows[0]]).length, 1);
+  assert.equal(retry([rows[0]]).length, 0);
 });
 test('Simultaneous questions keep their own subjects. Only a failed alert retries on an unchanged store', async (t) => {
   const rows = Array.from({ length: 8 }, (_, i) => ({
@@ -337,34 +285,13 @@ test('Simultaneous questions keep their own subjects. Only a failed alert retrie
     revision: 1,
     updated: Date.now(),
   }));
-  const cursor = 'same';
-  const events = [],
-    sent = [];
-  const readonly = {
-    profile: { device: randomUUID() },
-    async request(path) {
-      return new URL(path, 'https://store.test').searchParams.get('cursor') === cursor
-        ? { cursor }
-        : { rows, cursor };
-    },
-  };
-  const file = join(home, 'multiple.status');
-  const monitor = watch(readonly, [{ id: 'api' }, { id: 'shop' }], file, {
-    interval: 30,
-    send: async (title, body) => {
-      events.push(title);
-      if (events.length === 2) throw Error('Temporary notification failure');
-      sent.push([title, body]);
-      return true;
-    },
-  });
-  t.after(() => monitor.close());
-  await monitor.ready;
-  assert.equal(events.length, 5);
-  assert.match(readFileSync(file, 'utf8'), /Inbox 8/);
-  await until(() => sent.length >= rows.length);
-  await pause(120);
-  assert.equal(events.length, rows.length + 1);
+  assert.match(lineFor(rows), /Inbox 8/);
+  const first = retry(rows, 2),
+    second = retry(rows);
+  assert.equal(first.length, 5);
+  assert.equal(first.length + second.length, rows.length + 1);
+  assert.equal(retry(rows).length, 0);
+  const sent = [...first.filter((_, i) => i !== 1), ...second];
   for (const row of rows)
     assert.deepEqual(
       sent.filter(([title]) => title.endsWith(row.id)).map(([, body]) => body),
@@ -374,42 +301,73 @@ test('Simultaneous questions keep their own subjects. Only a failed alert retrie
   assert.doesNotMatch(ready, /Inbox 0/);
   assert.match(ready, /Dependencies delivered/);
 });
-test('A pending retry disappears with its access before the next notification', async (t) => {
-  let polls = 0,
-    attempts = 0;
-  const store = {
-    profile: { device: randomUUID() },
-    async request() {
-      if (++polls === 1)
-        return {
-          cursor: 'first',
-          rows: [
-            {
-              id: 'R-0123456789',
-              project: 'api',
-              topic: 'Only',
-              title: 'Blocked',
-              revision: 1,
-              kind: 'question',
-            },
-          ],
-        };
-      return polls === 2 ? { cursor: 'revoked', rows: [] } : { cursor: 'revoked' };
-    },
+test('Revocation removes the question from an idle remote terminal without repeated reads', async (t) => {
+  let reads = 0,
+    revoked = false;
+  const row = {
+    id: 'R-0123456789',
+    project: 'api',
+    topic: 'Only',
+    title: 'Blocked',
+    revision: 1,
+    kind: 'question',
+    question: { text: 'What?', choices: ['A', 'B'] },
   };
-  const file = join(home, 'revoked.status');
-  const monitor = watch(store, [{ id: 'api' }], file, {
-    interval: 20,
-    send: async () => {
-      attempts++;
-      return false;
-    },
+  const server = createServer((req, res) => {
+    assert.equal(req.headers.authorization, 'Bearer ' + '1'.repeat(64));
+    const me = req.url === '/api/me';
+    const result = me
+      ? { projects: revoked ? [] : [{ id: 'api', role: 'member' }] }
+      : { cursor: 'first', rows: [row] };
+    reads++;
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(result));
   });
-  t.after(() => monitor.close());
-  await monitor.ready;
-  await until(() => polls >= 6);
-  assert.equal(attempts, 1);
-  assert.equal(readFileSync(file, 'utf8'), '');
+  const wss = new WebSocketServer({ server, path: '/api/live' });
+  let ws;
+  wss.on('connection', (socket, req) => {
+    assert.equal(req.headers.authorization, 'Bearer ' + '1'.repeat(64));
+    ws = socket;
+    ws.send('ready');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    ws?.terminate();
+    wss.close();
+    server.close();
+    server.closeAllConnections();
+  });
+  const profile = {
+    token: '1'.repeat(64),
+    device: 'synthetic',
+    url: 'http://127.0.0.1:' + server.address().port,
+  };
+  const root = join(process.env.RELAIS_HOME, 'profiles', 'listener');
+  mkdirSync(root);
+  writeFileSync(join(root, 'profile.json'), JSON.stringify(profile));
+  const monitor = await connectDesk(
+    t,
+    home,
+    { ...process.env, RELAIS_PROFILE: 'listener', RELAIS_NOTIFY: 'terminal' },
+    profile,
+    ['api'],
+  );
+  await until(() => ws && monitor.line.includes('What?') && monitor.events.length);
+  await pause(150);
+  const initial = reads;
+  await pause(2200);
+  assert.equal(reads, initial);
+  revoked = true;
+  ws.send('change');
+  await until(() => monitor.line === '');
+  const final = reads;
+  await pause(2200);
+  assert.equal(reads, final);
+  assert.equal(monitor.events.length, 1);
+  ws.close(4001);
+  await monitor.done;
+  assert.equal(monitor.messages.at(-1).type, 'revoked');
 });
 test('The previous status provider still receives stdin and a notification cannot inject terminal control sequences or commands', async (t) => {
   const config = process.env.CLAUDE_CONFIG_DIR;
@@ -442,7 +400,7 @@ test('The previous status provider still receives stdin and a notification canno
     revision: 1,
     kind: 'plan',
   };
-  await alert('from-terminal', [item], sendAlert);
+  call('notify', { rows: [item] }, home, { RELAIS_NOTIFY: 'desktop', PATH: process.env.PATH });
   const args = readFileSync(join(process.env.RELAIS_HOME, 'notify'), 'utf8');
   assert.match(args, /Claude Relais · Plan/);
   assert.match(args, /\n--\n/);
@@ -511,12 +469,9 @@ test('Technical issues go to the holder. Product decisions go to a manager witho
   assert.equal(held.resume, 0);
 });
 test('Terminal inbox answers only the displayed question and a bare number cannot approve a delivery', async () => {
-  const { inbox } = await import('../dist/app/inbox.js');
-  const { Options } = await import('../dist/app/options.js');
   const path = join(home, 'prompt');
   repo(path);
   cli(path, 'init', ...checks);
-  const opts = new Options([]);
   let t = await client.create({ ...draft('prompt'), origin: 'qa' });
   t = await client.change(t, 'claim', { session: randomUUID() });
   t = await client.change(t, 'ask', {
@@ -524,18 +479,32 @@ test('Terminal inbox answers only the displayed question and a bare number canno
     choices: ['CSV', 'JSON'],
     recommendation: 'JSON',
   });
-  const page = await client.list({ project: 'prompt', inbox: 1 });
-  await assert.rejects(
-    inbox(client, opts, page, async () => '4'),
-    /displayed/,
-  );
-  await inbox(client, opts, page, async () => '2');
+  async function terminal() {
+    const child = spawn('script', ['-qefc', 'exec "$RELAIS_TEST_CLI" inbox', '/dev/null'], {
+      cwd: path,
+      env: process.env,
+    });
+    const done = once(child, 'exit');
+    let text = '';
+    child.stdout.on('data', (d) => (text += String(d)));
+    await until(() => text.includes('Answer to resume'));
+    return async (choice) => {
+      child.stdin.write(choice + '\n');
+      const [code] = await done;
+      return { code, text };
+    };
+  }
+  const invalid = await (await terminal())('4');
+  assert.equal(invalid.code, 1);
+  assert.match(invalid.text, /displayed/);
+  const stale = await terminal();
+  const valid = await (await terminal())('2');
+  assert.equal(valid.code, 0, valid.text);
   const after = (await client.get(t.id)).ticket;
   assert.equal(after.lastAnswer, 'JSON');
   assert.equal(after.state, 'paused');
   assert.equal(after.usage.requests, 0);
-  await assert.rejects(
-    inbox(client, opts, page, async () => '1'),
-    /changed/,
-  );
+  const refused = await stale('1');
+  assert.equal(refused.code, 1);
+  assert.match(refused.text, /changed/i);
 });

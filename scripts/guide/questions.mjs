@@ -12,37 +12,37 @@ export function questions(k, page) {
     l('Questions des agents', 'Agent questions'),
     l('Comment arrive une question ?', 'How does a question reach me?'),
     l(
-      'Une alerte arrive dès que l’agent a besoin de toi. Il enregistre son travail et s’arrête. L’attente ne consomme aucun token.',
-      'An alert arrives when an agent needs you. It saves its work and stops. Waiting uses no tokens.',
+      'Tu n’as rien à demander. Sur ton bureau, la fenêtre **Questions** s’ouvre quand un agent a besoin de toi. Choisis une option ou écris ta réponse. L’agent s’arrête pendant l’attente.',
+      'No need to ask for updates. On desktop, the **Questions** window opens when an agent needs you. Pick an option or write your own answer. The agent stops while it waits.',
     ),
     relay(k, 'questions'),
     section(
-      l('Où la retrouver ?', 'Where do I see it?'),
+      l('Où répondre ?', 'Where can I reply?'),
+      channel(
+        'window',
+        'point',
+        l('Dans la fenêtre Questions', 'In the Questions window'),
+        l(
+          'Vérifie le projet et le ticket, puis utilise **Répondre et reprendre**. Le poste d’origine reprend uniquement ce ticket. **Envoyer la réponse** enregistre ton choix quand la reprise appartient au titulaire. Tu peux changer de ticket sans perdre ton brouillon.',
+          'Check the project and ticket, then choose **Reply and resume**. The original device resumes only that ticket. **Send answer** saves your decision when the holder must resume. Switch tickets without losing a draft.',
+        ),
+      ),
       channel(
         'chat',
         'chat',
-        l('Dans la conversation', 'In the conversation'),
+        l('Dans le chat ou le terminal', 'In chat or the terminal'),
         l(
-          'Si Relais vient de présenter une seule question, réponds avec un numéro ou avec tes propres mots. Après 15 minutes ou un changement du ticket, précise le sujet.',
-          'When Relais has just shown one question, reply with a number or your own words. After 15 minutes or a ticket change, name the topic.',
+          'Sans interface graphique, la question et ses choix apparaissent dans le terminal. Réponds dans le chat en précisant le sujet. Si le chat vient de présenter une seule question, un numéro suffit pendant 15 minutes tant que le ticket reste inchangé.',
+          'Without a desktop the terminal displays the question and its options. Reply in chat with the topic name. If chat just showed a single question, a number works for 15 minutes while the ticket is unchanged.',
         ),
       ),
       channel(
         'background',
         'clock',
-        l('Pendant un autre travail', 'While working on something else'),
+        l('En arrière-plan', 'In the background'),
         l(
-          'L’alerte et le compteur arrivent sans solliciter l’orchestrateur. Une seule alerte suffit même si plusieurs conversations suivent le projet.',
-          'The alert and counter arrive without calling the orchestrator. There is one alert even if several conversations follow the project.',
-        ),
-      ),
-      channel(
-        'inbox',
-        'inbox',
-        l('Dans le tableau de bord', 'On the dashboard'),
-        l(
-          '**À traiter** regroupe les questions par sujet. Tu peux relire une décision et ses preuves. Le tableau reste en lecture seule.',
-          '**Inbox** groups questions by topic. You can review a decision and its evidence. The board stays read-only.',
+          'Une seule alerte arrive même si plusieurs chats suivent le projet. Un petit service local reçoit les changements et vérifie le budget à la reprise. Aucun modèle ne demande régulièrement si tu as répondu. Pour une question déjà en attente, il peut rester actif après la fermeture du chat.',
+          'One alert arrives even if several chats follow the project. A local helper receives changes and checks the budget before resuming. No model asks for updates on a timer. If a question is already pending, the helper can stay available after chat closes.',
         ),
       ),
       channel(
@@ -50,17 +50,31 @@ export function questions(k, page) {
         'monitor',
         l('Sur un autre poste', 'On another device'),
         l(
-          'Avec le même compte et le même service partagé, ta réponse peut relancer le travail sur le poste d’origine. S’il est hors ligne, rouvre Relais à son retour.',
-          'With the same account and shared service, your answer can resume the job on the original device. If it is offline, reopen Relais when it returns.',
+          'Avec le même compte et le même service partagé, ouvre `claude-relais` dans le projet ou son espace. Tu peux répondre ici. Le code reprend sur le poste d’origine. S’il est éteint, rouvre Relais à son retour.',
+          'With the same account and shared service, open `claude-relais` in the project or workspace. Reply there. Work resumes on the original device. If it is switched off, reopen Relais there when it returns.',
+        ),
+      ),
+      channel(
+        'inbox',
+        'inbox',
+        l('Consulter le tableau de bord', 'Checking the dashboard'),
+        l(
+          '**À traiter** regroupe les questions, plans et livraisons par sujet. Le tableau reste en lecture seule. La fenêtre Questions ne peut ni autoriser un outil ni valider une livraison.',
+          '**Inbox** groups questions, plans and deliveries by topic. The board stays read-only. The Questions window cannot grant a tool permission or approve a delivery.',
         ),
       ),
     ),
-    say(l('Réponds 1 à la question sur les exports.', 'Reply 1 to the question about Exports.')),
-    p(
-      l(
-        'Le titre ou le sujet doit désigner une seule question. Un choix ne vaut jamais accord de livraison.',
-        'The title or topic needs to match a single question. An answer never approves delivery.',
+    say(l('Rouvre les questions.', 'Reopen Questions.')),
+    say(l('Réponds 1 à la question sur la livraison.', 'Reply 1 to the question about shipping.')),
+    details(
+      l('Une session demande une permission', 'A session needs permission'),
+      p(
+        l(
+          'En mode standard, Relais signale l’outil et le terminal de l’agent. Accepte ou refuse dans la session Claude Code concernée. Dans Jaunt, rejoins l’onglet du ticket. Avec tmux, Relais essaie d’ouvrir un terminal sur le bureau ou te donne la commande exacte.',
+          'In standard mode, Relais identifies the tool and the agent terminal. Accept or deny inside that Claude Code session. In Jaunt, switch to the ticket tab. With tmux, Relais tries to open a terminal on desktop or gives you the exact attach command.',
+        ),
       ),
+      say(l('Ouvre la session de l’agent.', 'Open the agent terminal.')),
     ),
     details(
       l('Qui peut répondre ?', 'Who can reply?'),
@@ -93,8 +107,8 @@ export function questions(k, page) {
       l('Discrétion et alertes', 'Privacy and alerts'),
       p(
         l(
-          'Le titre peut apparaître à l’écran. `RELAIS_NOTIFY=terminal` réserve l’alerte au terminal. `RELAIS_NOTIFY=off` coupe les alertes. `RELAIS_STATUS_LINE=off` conserve ta ligne d’état habituelle.',
-          'Titles may appear on screen. `RELAIS_NOTIFY=terminal` uses the terminal only. `RELAIS_NOTIFY=off` silences alerts. `RELAIS_STATUS_LINE=off` leaves your status line alone.',
+          'Les titres peuvent apparaître dans les notifications Jaunt ou du bureau. `RELAIS_QUESTIONS=terminal` affiche les choix dans le terminal. `RELAIS_QUESTIONS=window` demande la fenêtre locale. `RELAIS_NOTIFY=off` coupe les alertes et la fenêtre automatique. `RELAIS_STATUS_LINE=off` conserve ta ligne d’état habituelle.',
+          'Titles may appear in Jaunt or desktop notifications. `RELAIS_QUESTIONS=terminal` displays choices in the terminal. `RELAIS_QUESTIONS=window` requests the local window. `RELAIS_NOTIFY=off` disables alerts and automatic opening. `RELAIS_STATUS_LINE=off` leaves your status line alone.',
         ),
       ),
     ),

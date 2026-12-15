@@ -2,15 +2,16 @@
 
 [Install](../README.md#install) · [Français](development.fr.md) · [User guide](guide.md) · [Deployment](cloudflare.md) · [Measurements](benchmarks/README.md)
 
-Use Linux with Node.js 22.19 or later, Git, npm and working unprivileged user namespaces for Bubblewrap.
-Run these commands from the repository root. The build prepares the CLI in `dist/` and the dashboard in
-`build/web/`. A symlink created by `install.sh` uses that build, so finish active jobs before replacing it.
+Use Linux with Git, Rust 1.91 or later, Cargo, a C toolchain, CMake, Node.js 22.19 or later, npm, tmux and Bubblewrap with working user namespaces. Run the following in a fresh checkout.
 
 ```sh
 npm ci --include=dev
 npm run check
 npm run test:https
+npm run test:terminal
 ```
+
+`npm ci` prepares `build/web/`. Rust embeds those files when it builds `target/debug/claude-relais`. Use that binary to test a change. `npm run build` leaves your installed command alone. To install a release build from a checkout, use `./install.sh --from-source --no-setup` after finishing active jobs. End users can install the published native binary without a development toolchain.
 
 The suite uses a system Chrome or Chromium under `/usr/bin`. Set `CHROME_BIN` to select another executable,
 or run `npx playwright install --only-shell chromium` when no system browser is available. The HTTPS
@@ -27,20 +28,34 @@ RELAIS_UI_BROWSER=firefox npm run test:ui
 RELAIS_UI_BROWSER=webkit npm run test:ui
 ```
 
-| Command                         | What it exercises                                                                         |
-| ------------------------------- | ----------------------------------------------------------------------------------------- |
-| `npm run build`                 | TypeScript, local web assets, IBM Plex fonts and CLI                                      |
-| `npm test`                      | CLI, Git worktrees, project access and ticket lifecycle                                   |
-| `npm run test:ui`               | Playwright against disposable SQLite data, the guide and the interactive proposal         |
-| `npm run test:cloud`            | Local Wrangler, D1, CLI clients and a deploy dry run                                      |
-| `npm run test:https`            | Browser sign-in through a local TLS Worker, asset types, membership checks and revocation |
-| `npm run check`                 | Formatting, Node tests, the guide build check, the cloud test and Playwright              |
-| `node scripts/probe-claude.mjs` | The installed Claude Code binary with a loopback provider and isolated settings           |
+| Command                 | What it exercises                                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------------------- |
+| `npm run build`         | Web assets, IBM Plex fonts and the Rust CLI                                                    |
+| `npm test`              | Rust unit tests, local SQLite service contract and CLI integration tests                       |
+| `npm run test:ui`       | Playwright with a disposable dashboard, Questions window, guide and proposal                   |
+| `npm run test:cloud`    | Local Wrangler, D1, Durable Object, two-device handoff and a deployment dry run                |
+| `npm run test:https`    | Browser sign-in, read-only access, WSS signals to Rust and Chromium and loss of project access |
+| `npm run check`         | Formatting, tests, Clippy, guide consistency, local Cloudflare and Chromium                    |
+| `npm run test:terminal` | Installed Claude Code, a loopback provider, real terminals and isolated settings               |
 
-`npm run test:terminal` also opens the actual Claude Code terminal in a pseudo-terminal using Linux `script` or Python 3, a loopback provider, a synthetic Git repository and a temporary home. It runs `claude-relais` without arguments from a project subdirectory and a workspace, then checks the exact integration commit and clean base branch. The workspace test posts a question while the terminal is idle and checks that one terminal alert appears and the status line refreshes without a lead request. Five runs cover compact approval, deferral followed by chat approval, workspace dispatch and two setup flows. A single repository and a workspace with two projects both allow work to start immediately in the same conversation. A streaming host can request forms by setting `RELAIS_REVIEW=form` with `--input-format stream-json --output-format stream-json --permission-prompts host` and handling MCP elicitation. Never auto-approve these requests.
+The terminal suite uses a temporary home and synthetic Git repositories. Five interactive runs check startup inside a project, a workspace, first use, idle alerts, deferral, approval and the actual integration commit. The agent checks cover terminal input, native permission prompts, resumption and the request limit. The final fixture run uses a local test double.
+
+To check the Jaunt backend, run `node scripts/test-terminal.mjs --workspace --jaunt` from an active Jaunt terminal after the build. It opens a temporary tab. The normal suite uses an isolated tmux server. Linux `script` or Python 3 supplies a pseudo-terminal to the lead.
 
 These checks require no paid inference. The [live benchmark](benchmarks/README.md) is a separate,
 explicit opt-in. Never use a real codebase, credentials or customer data as benchmark fixtures.
+
+## Build a Linux release
+
+On the Linux x86_64 packaging host, install `musl-tools` and binutils, plus the Rust target and its standard library notices. Run `npm ci --include=dev` once in this checkout. The output path must be new.
+
+```sh
+rustup target add x86_64-unknown-linux-musl
+./scripts/package-linux.sh target/package
+(cd target/package && sha256sum --check SHA256SUMS)
+```
+
+The script checks versions, builds a static executable, collects dependency licences and creates a checksum list. It never publishes. If your distribution keeps the musl notice elsewhere, set `MUSL_COPYRIGHT` to its path. Test the files with an isolated home and `./install.sh --release-dir target/package --no-setup`. Publish all five files together with the corresponding Git tag. A disconnected machine can use the same installer and release directory.
 
 ## Local coordination accounting
 
@@ -63,18 +78,12 @@ Keep the raw logs private. The script never uploads them.
 
 ```sh
 npm run build
-claude-relais demo --open
+target/debug/claude-relais demo --open
 ```
 
-Use `node bin/claude-relais.mjs demo --open` without the symlink. The CLI serves a fresh demo on
-a free loopback port. Stop it with Ctrl+C. If your browser does not open, enter the URL and one-time
-code printed in the terminal. Use `--lang en` for English sample tickets. **Settings** changes the
-interface language separately from the contents of tickets.
+The CLI serves a fresh demo on a free loopback port. Stop it with Ctrl+C. If the browser stays closed, use the URL and one-time code in the terminal. `--lang fr` changes the sample tickets. **Settings** changes the interface language independently.
 
-The local HTTP server and the Cloudflare Worker serve the same allowlisted build. Add new web modules
-and resources to `src/core/api.ts`, include any new media types in `src/local/client.ts`, and keep
-scripts, styles, icons and fonts on the same origin. The browser only reads tickets. It authenticates
-and signs out using the session endpoints.
+Keep the dashboard allowlists in `crates/relais/src/web.rs` and `src/core/api.ts` in sync. The Questions window runs on a separate local origin. It uses a one-time key and a dedicated socket. Never expose its write channel to the dashboard. The native SQLite service and the Worker must pass the same contract in `tests/contract.mjs`.
 
 ## Preview the guide
 

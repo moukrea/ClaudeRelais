@@ -1,0 +1,454 @@
+use super::*;
+use links::{CONFLICT, OUTSTANDING};
+use rusqlite::params_from_iter;
+
+const BUSY:&str="EXISTS(SELECT 1 FROM tickets x WHERE x.project=t.project AND x.id!=t.id AND json_extract(x.data,'$.state') IN ('working','review','landing'))";
+const STATE: &str = "json_extract(data,'$.state')";
+const MISSING: &str = "Ticket not found";
+fn fields() -> String {
+    format!("id,project,author,created,updated,rev,data,(SELECT count(*) {OUTSTANDING}) AS blocked,
+      {BUSY} AS busy, (SELECT seen FROM activity a WHERE a.ticket=t.id AND a.device=json_extract(t.data,'$.claim.device')
+      AND a.session=json_extract(t.data,'$.session')) AS pulse")
+}
+pub(super) fn heartbeat(db: &Connection, ps: &[V], a: &V, id: &str, session: &str) -> Result<V> {
+    let project = one(db, "SELECT project FROM tickets WHERE id=?", [id])?;
+    check!(project.is_object(), 404, MISSING);
+    access(ps, project.s("project"), "member")?;
+    let now = now();
+    let n=db.execute("INSERT OR REPLACE INTO activity(ticket,device,session,seen) SELECT id,?,?,? FROM tickets
+    WHERE id=? AND json_extract(data,'$.claim.device')=? AND json_extract(data,'$.session')=? AND json_extract(data,'$.claim.watched')=1
+    AND json_extract(data,'$.state') IN ('working','review','landing')",params![a.s("device"),session,now,id,a.s("device"),session])?;
+    check!(n == 1, 409, "Inactive claim or session");
+    Ok(json!({"seen":now}))
+}
+fn can_see(ps: &[V], project: &str) -> bool {
+    ps.iter().any(|p| p["id"] == project)
+}
+fn visible(db: &Connection, ps: &[V], mut rows: Vec<V>) -> Result<Vec<V>> {
+    let mut ids = BTreeSet::new();
+    for row in &mut rows {
+        let body = serde_json::from_str::<V>(row.s("data"))?;
+        ids.extend(body["depends"].strings().into_iter().map(str::to_owned));
+        row.without(&["data"]);
+        row.merge(body);
+    }
+    let mut hidden = BTreeMap::new();
+    let mut withdrawn = BTreeSet::new();
+    if !ids.is_empty() {
+        for d in all(db,"SELECT id,project,json_extract(data,'$.state') AS state,json_extract(data,'$.point.kind') AS point FROM tickets WHERE id IN (SELECT value FROM json_each(?))",[json!(ids).to_string()])?{
+            if d["state"]=="retired"{withdrawn.insert(d.s("id").to_owned());}
+            if !can_see(ps,d.s("project")){
+                hidden.insert(d.s("id").to_owned(),match d.s("state"){"retired"=>"withdrawn","delivered"=>"delivered",_ if d["point"]=="request"=>"pending",_=>"accepted"});
+            }
+        }
+    }
+    for t in &mut rows {
+        let outside = t["depends"]
+            .strings()
+            .into_iter()
+            .filter_map(|s| hidden.get(s).copied())
+            .collect::<Vec<_>>();
+        if t["depends"]
+            .strings()
+            .iter()
+            .any(|s| withdrawn.contains(*s))
+        {
+            t["withdrawn"] = json!(true)
+        }
+        if let Some(peers) = t
+            .get_mut("evidence")
+            .and_then(|e| e.get_mut("peers"))
+            .and_then(V::as_array_mut)
+        {
+            peers.retain(|p| can_see(ps, p.s("project")));
+        }
+        if t["claim"].b("watched") && active(t) {
+            let seen = t.i("pulse").max(t.i("updated"));
+            t.merge(json!({"lastSeen":seen,"stale":now()-seen>120000}));
+        }
+        t.without(&["pulse"]);
+        let busy = t.i("busy") == 1;
+        let needs = joint(t) && !outside.is_empty();
+        let ready = t["state"] == "open"
+            && !t.has("point")
+            && t.b("started")
+            && !busy
+            && t.i("blocked") == 0
+            && !needs;
+        t.merge(json!({"busy":busy,"ready":ready,"hidden":outside.len()}));
+        if !outside.is_empty() {
+            t["outside"] = json!(outside);
+            if needs {
+                t["needsAccess"] = json!(true)
+            }
+            if let Some(v) = t["depends"].as_array_mut() {
+                v.retain(|id| !hidden.contains_key(id.text()))
+            }
+            if let Some(v) = t.get_mut("conditions").and_then(V::as_array_mut) {
+                v.retain(|c| !hidden.contains_key(c.s("id")))
+            }
+        }
+    }
+    Ok(rows)
+}
+pub(super) fn detail(db: &Connection, ps: &[V], id: &str) -> Result<V> {
+    let rows = all(
+        db,
+        &format!("SELECT {} FROM tickets t WHERE id=?", fields()),
+        [id],
+    )?;
+    check!(
+        rows.first().is_some_and(|t| can_see(ps, t.s("project"))),
+        404,
+        MISSING
+    );
+    let ticket = visible(db, ps, rows)?.remove(0);
+    let events=all(db,"SELECT rev,at,actor,device,action,detail FROM events WHERE ticket=? AND rev<=? ORDER BY rev DESC LIMIT 200",params![id,ticket.i("rev")])?;
+    let mut result = json!({"ticket":ticket,"events":events});
+    if !ticket["findings"].list().is_empty() {
+        let keys = (1..=ticket["findings"].list().len())
+            .map(|n| format!("finding-{id}-{n}"))
+            .collect::<Vec<_>>();
+        let mut followups = json!({});
+        for row in all(db,"SELECT id,json_extract(data,'$.origin') AS origin FROM tickets WHERE project=? AND json_extract(data,'$.origin') IN (SELECT value FROM json_each(?))",params![ticket.s("project"),json!(keys).to_string()])?{
+            if let Some(k)=keys.iter().position(|key|key==row.s("origin")){followups[(k+1).to_string()]=row["id"].clone()}
+        }
+        result["followups"] = followups;
+    }
+    Ok(result)
+}
+pub(super) fn selected<'a>(ps: &'a [V], q: &Query) -> Vec<&'a str> {
+    let ids = q
+        .all("project")
+        .into_iter()
+        .filter(|x| !x.is_empty())
+        .collect::<Vec<_>>();
+    ps.iter()
+        .filter(|p| {
+            (ids.is_empty() || ids.contains(&p.s("id")))
+                && (q.get("space").is_empty() || p["spaces"].strings().contains(&q.get("space")))
+        })
+        .map(|p| p.s("id"))
+        .collect()
+}
+pub(super) fn search(db: &Connection, ps: &[V], q: &Query) -> Result<V> {
+    let mut filters = vec!["project IN (SELECT value FROM json_each(?))".to_owned()];
+    use rusqlite::types::Value as Param;
+    let mut args = vec![Param::Text(json!(selected(ps, q)).to_string())];
+    let days = q.num("days", 0, 0, 3650)?;
+    if days > 0 {
+        filters.push("created>=?".into());
+        args.push(Param::Integer(now() - days * DAY))
+    }
+    let term = q.get("q").trim();
+    if !term.is_empty() {
+        check!(term.encode_utf16().count() < 300);
+        filters.push("instr(lower(t.id||' '||json_extract(data,'$.title')||' '||json_extract(data,'$.criteria')||' '||json_extract(data,'$.external')||' '||json_extract(data,'$.topic')),lower(?))>0".into());
+        args.push(Param::Text(term.into()))
+    }
+    for field in [
+        "topic",
+        "risk",
+        "route",
+        "assignee",
+        "bundle",
+        "workspacePlan",
+    ] {
+        if !q.get(field).is_empty() {
+            let key = if field == "workspacePlan" {
+                "workspacePlan.id"
+            } else {
+                field
+            };
+            filters.push(format!("json_extract(data,'$.{key}')=?"));
+            args.push(Param::Text(q.get(field).into()));
+        }
+    }
+    if !q.get("mine").is_empty() {
+        filters.push("(author=? OR json_extract(data,'$.assignee')=? OR json_extract(data,'$.claim.account')=?)".into());
+        args.extend(vec![Param::Text(q.get("mine").into()); 3]);
+    }
+    if q.get("inbox") == "1" {
+        filters.push(links::inbox())
+    }
+    if q.get("findings") == "1" {
+        filters.push("json_array_length(data,'$.findings')>0".into())
+    }
+    if q.get("ready") == "1" {
+        filters.push(format!("{STATE}='open' AND json_extract(data,'$.point') IS NULL AND json_extract(data,'$.started')=1 AND NOT EXISTS(SELECT 1 {OUTSTANDING}) AND NOT {BUSY}"))
+    }
+    let cond = filters.join(" AND ");
+    let grouped = all(
+        db,
+        &format!(
+            "SELECT {STATE} AS state,count(*) AS count FROM tickets t WHERE {cond} GROUP BY state"
+        ),
+        params_from_iter(&args),
+    )?;
+    let mut counts = json!({});
+    let mut states = vec![];
+    let mut total = 0;
+    for r in &grouped {
+        counts[r.s("state")] = r["count"].clone();
+        if match q.get("state") {
+            "" => true,
+            "active" => !closed(r),
+            s => s.split(',').any(|s| s == r["state"]),
+        } {
+            total += r.i("count");
+            states.push(r.s("state"))
+        }
+    }
+    let offset = q.get("offset").parse::<i64>().unwrap_or(0).max(0);
+    let limit = q.get("limit").parse::<i64>().unwrap_or(40).clamp(1, 100);
+    let order = if !q.get("workspacePlan").is_empty() {
+        "json_extract(data,'$.workspacePlan.position')"
+    } else if !q.get("bundle").is_empty() {
+        "json_extract(data,'$.step')"
+    } else if q.get("order") == "priority" {
+        "json_extract(data,'$.priority'),created,id"
+    } else {
+        "updated DESC,id"
+    };
+    args.extend([
+        Param::Text(json!(states).to_string()),
+        Param::Integer(limit),
+        Param::Integer(offset),
+    ]);
+    let rows = if total == 0 {
+        vec![]
+    } else {
+        all(db,&format!("SELECT {} FROM tickets t WHERE {cond} AND {STATE} IN (SELECT value FROM json_each(?)) ORDER BY {order} LIMIT ? OFFSET ?",fields()),params_from_iter(&args))?
+    };
+    Ok(json!({"tickets":visible(db,ps,rows)?,"total":total,"offset":offset,"counts":counts}))
+}
+pub(super) fn graph(db: &Connection, ps: &[V], t: &V, id: &str, project: &str) -> Result<()> {
+    links::validate_uses(db, ps, t, project)?;
+    if t["assignee"] != "*" {
+        check!(exists(db,"SELECT 1 FROM accounts a WHERE id=? AND (admin=1 OR EXISTS(SELECT 1 FROM memberships m WHERE m.account=a.id AND project=? AND role IN ('manager','member')))",[t.s("assignee"),project])?,400,"The assignee lacks permission to work on this project");
+    }
+    if !t["depends"].list().is_empty() {
+        let deps = t["depends"].to_string();
+        let links=all(db,"SELECT project,json_extract(data,'$.bundle') AS bundle,json_extract(data,'$.step') AS step,json_extract(data,'$.steps') AS steps FROM tickets WHERE id IN (SELECT value FROM json_each(?))",[&deps])?;
+        check!(
+            links.len() == t["depends"].list().len()
+                && links.iter().all(|p| can_see(ps, p.s("project"))),
+            404,
+            "Inaccessible dependency"
+        );
+        check!(
+            links
+                .iter()
+                .all(|p| !intermediate(p) || p["bundle"] == t["bundle"]),
+            409,
+            "Use the final ticket ID of the bundle"
+        );
+        check!(!exists(db,"WITH RECURSIVE tree(v) AS (SELECT value FROM json_each(?) UNION SELECT j.value FROM tree r JOIN tickets t ON t.id=r.v JOIN json_each(t.data,'$.depends') j)
+            SELECT 1 FROM tree WHERE v=? LIMIT 1",[&deps,id])?,409,"Circular dependency");
+    }
+    Ok(())
+}
+pub(super) fn new_id() -> String {
+    format!("R-{}", code(5).to_ascii_uppercase())
+}
+pub(super) fn insert(
+    db: &Connection,
+    a: &V,
+    id: &str,
+    project: &str,
+    body: &V,
+    at: i64,
+) -> Result<()> {
+    db.execute("INSERT INTO tickets(id,project,author,created,updated,data,actor,device,action,detail) VALUES(?,?,?,?,?,?,?,?,'create',?)",params![id,project,a.s("account"),at,at,body.to_string(),a.s("account"),a.s("label"),body.s("title")])?;
+    Ok(())
+}
+pub(super) fn bundle(db: &Connection, ps: &[V], a: &V, b: &V) -> Result<V> {
+    let project = slug(b.s("project"))?;
+    access(ps, project, "member")?;
+    let design = field(&b["design"], 4000, 1)?;
+    let topic = field(&b["topic"], 100, 1)?;
+    let tasks = b["tasks"].list();
+    check!(
+        (2..=12).contains(&tasks.len()),
+        400,
+        "A bundle contains 2 to 12 tickets"
+    );
+    let ids = tasks.iter().map(|_| new_id()).collect::<Vec<_>>();
+    let bundle = &ids[ids.len() - 1];
+    let now = now();
+    for (i, task) in tasks.iter().enumerate() {
+        check!(
+            task.is_object()
+                && !["depends", "conditions", "assignee", "bundle", "route"]
+                    .iter()
+                    .any(|k| task.has(k)),
+            400,
+            "The bundle defines step dependencies and the assignee"
+        );
+        let body=json!({"proof":"command"}).with(task.clone()).with(json!({"design":design,"topic":topic,"bundle":bundle,"origin":format!("bundle-{bundle}"),"depends":if i==0{b["depends"].clone()}else{json!([ids[i-1]])}}));
+        let data = lifecycle::spec(&body, a)?.with(json!({"step":i+1,"steps":ids.len()}));
+        graph(db, ps, &data, &ids[i], project)?;
+        insert(db, a, &ids[i], project, &data, now)?;
+    }
+    search(db, ps, &Query::new(&format!("bundle={bundle}")))
+}
+fn attach_proof(db: &Connection, t: &V, b: &mut V) -> Result<Vec<String>> {
+    let rows=all(db,"SELECT id,data FROM tickets WHERE json_extract(data,'$.bundle')=? AND json_extract(data,'$.step')<? ORDER BY json_extract(data,'$.step')",params![t.s("bundle"),t.i("step")])?;
+    check!(
+        rows.len() as i64 == t.i("steps") - 1,
+        409,
+        "Incomplete bundle"
+    );
+    let mut notes = vec![];
+    let mut scope = vec![];
+    for row in rows {
+        let item: V = serde_json::from_str(row.s("data"))?;
+        let e = &item["evidence"];
+        check!(
+            item["state"] == "delivered" && e.is_object(),
+            409,
+            "Incomplete step"
+        );
+        if item["risk"] == "high" {
+            b["high"] = json!(true)
+        }
+        if item["proof"] == "visual" || !e.b("complete") {
+            b["complete"] = json!(false)
+        }
+        for note in e["assumptions"].strings() {
+            notes.push(cut(&format!("{} · {note}", row.s("id")), 400).to_owned())
+        }
+        scope.extend(e["files"].strings().into_iter().map(str::to_owned));
+    }
+    notes.extend(opt_array(&b["assumptions"], 8, 400)?);
+    b["assumptions"] = json!(notes);
+    Ok(scope)
+}
+fn follow(db: &Connection, ps: &[V], id: &str, b: &V) -> Result<V> {
+    let source = detail(db, ps, id)?;
+    let t = &source["ticket"];
+    access(ps, t.s("project"), "member")?;
+    check!(
+        t["rev"] == b["rev"] && t["state"] == "delivered",
+        409,
+        "Deliver the source ticket before opening a follow-up."
+    );
+    let index = integer(&b["index"], 1, 12)? as usize;
+    let item = t["findings"][index - 1]
+        .as_str()
+        .ok_or_else(|| fault(404, "Finding not found"))?;
+    if let Some(other) = source["followups"][index.to_string()].as_str() {
+        return Err(fault(409, format!("Already tracked by {other}")));
+    }
+    Ok(
+        json!({"project":t["project"],"title":value_str(b,"title",cut(item,180))?,"criteria":b["criteria"],"proof":value_str(b,"proof","command")?,
+        "scope":b["scope"],"topic":t["topic"],"origin":format!("finding-{id}-{index}"),"depends":[value_str(t,"bundle",id)?]}),
+    )
+}
+pub(super) fn change(
+    db: &Connection,
+    ps: &[V],
+    a: &V,
+    action: &str,
+    body: &V,
+    existing: Option<&str>,
+    at: i64,
+) -> Result<V> {
+    let mut b = body.clone();
+    if existing.is_none() || action == "follow" {
+        if let Some(id) = existing {
+            b = follow(db, ps, id, body)?;
+        }
+        let id = new_id();
+        let project = slug(b.s("project"))?;
+        let p = access(ps, project, "member")?;
+        let t = lifecycle::spec(&b, a)?;
+        check!(
+            action == "follow" || !t.s("origin").starts_with("finding-"),
+            400,
+            "Use follow for a finding"
+        );
+        check!(!t.has("bundle"), 400, "Use the bundle command");
+        check!(
+            t["assignee"] == a["account"] || p["role"] == "manager",
+            403,
+            "Only a manager can assign tickets"
+        );
+        graph(db, ps, &t, &id, project)?;
+        insert(db, a, &id, project, &t, at)?;
+        return detail(db, ps, &id);
+    }
+    let id = existing.unwrap();
+    let row = one(
+        db,
+        "SELECT project,author,rev,data FROM tickets WHERE id=?",
+        [id],
+    )?;
+    let project = row.s("project");
+    check!(can_see(ps, project), 404, MISSING);
+    let p = access(ps, project, "member")?;
+    check!(b["rev"] == row["rev"], 409, CONFLICT);
+    let mut t: V = serde_json::from_str(row.s("data"))?;
+    let prior = if action == "submit" && finale(&t) {
+        attach_proof(db, &t, &mut b)?
+    } else {
+        vec![]
+    };
+    let text = lifecycle::evolve(
+        &mut t,
+        action,
+        &b,
+        a,
+        row.s("author"),
+        p["role"] == "manager",
+        &prior,
+    )?;
+    if joint(&t)
+        && matches!(
+            action,
+            "claim" | "resume" | "submit" | "approve" | "land" | "published" | "merged"
+        )
+    {
+        let peers = links::parents(db, ps, &t, project)?;
+        check!(
+            action != "submit" || t["evidence"]["peers"] == peers,
+            409,
+            "Joint check revisions do not match the delivered commits"
+        );
+    }
+    if action == "edit" {
+        graph(db, ps, &t, id, project)?;
+    }
+    if matches!(action, "claim" | "resume") {
+        links::validate_uses(db, ps, &t, project)?;
+        check!(
+            !exists(
+                db,
+                &format!("SELECT 1 FROM tickets t WHERE id=? AND EXISTS(SELECT 1 {OUTSTANDING})"),
+                [id]
+            )?,
+            409,
+            "Dependencies must be delivered first"
+        );
+        if t.has("bundle") && t.i("step") > 1 {
+            check!(
+                exists(
+                    db,
+                    "SELECT 1 FROM tickets WHERE id=? AND json_extract(data,'$.stageDevice')=?",
+                    [t["depends"][0].text(), a.s("device")]
+                )?,
+                403,
+                "Continue on the device that owns the bundle"
+            )
+        }
+    }
+    if active(&t) {
+        check!(!exists(db,"SELECT 1 FROM tickets WHERE project=? AND id!=? AND json_extract(data,'$.state') IN ('working','review','landing')",[project,id])?,409,"Another ticket is already active in this project");
+    }
+    let raw = t.to_string();
+    check!(raw.encode_utf16().count() < 120000, 400, "Ticket too long");
+    let n=db.execute("UPDATE tickets SET updated=?,rev=rev+1,data=?,actor=?,device=?,action=?,detail=? WHERE id=? AND rev=?",
+        params![at,raw,a.s("account"),a.s("label"),action,text,id,row.i("rev")])?;
+    check!(n == 1, 409, CONFLICT);
+    detail(db, ps, id)
+}

@@ -192,6 +192,7 @@ export function evolve(
       session,
       since: t.claim?.since ?? now,
       ...(b.watch === true ? { watched: true } : {}),
+      ...(b.managed === true ? { managed: true } : {}),
     } satisfies Claim;
     t.session = session;
     if (t.bundle) t.stageDevice = a.device;

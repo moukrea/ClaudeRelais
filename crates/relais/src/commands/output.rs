@@ -1,0 +1,380 @@
+use super::*;
+fn labels() -> &'static V {
+    static DATA: OnceLock<V> = OnceLock::new();
+    &DATA.get_or_init(|| {
+        serde_json::from_str(include_str!("../../resources/labels.json")).expect("built-in labels")
+    })[lang()]
+}
+pub(crate) fn label<'a>(k: &str, value: &'a str) -> &'a str {
+    labels()[k][value].as_str().unwrap_or(value)
+}
+pub(crate) fn decision(point: &V) -> V {
+    let kind = point.s("kind");
+    if kind == "question" || !labels()["choices"].has(kind) {
+        return point.clone();
+    }
+    let mut p = point.clone();
+    p["choices"] = if kind == "return"
+        && matches!(
+            point["choices"][0].text(),
+            "Manual review" | "Relecture humaine"
+        ) {
+        json!([
+            l("Manual review", "Relecture humaine"),
+            l("Stop", "Arrêter")
+        ])
+    } else {
+        labels()["choices"][kind].clone()
+    };
+    if kind == "delivery" {
+        if let Some(m)=re!(r"^(?:Approve commit |Valider le commit )([0-9a-f]{12}) (?:after reading the diff and the evidence|après lecture du diff et des preuves)\.$").captures(point.s("text")){
+            p["text"]=json!(if fr(){format!("Valider le commit {} après lecture du diff et des preuves.",&m[1])}else{format!("Approve commit {} after reading the diff and the evidence.",&m[1])})
+        }
+    }
+    if kind == "forge" {
+        p["text"] = json!(l(
+            "Check the merge on the Git host",
+            "Vérifier la fusion sur la forge"
+        ))
+    }
+    p
+}
+pub(crate) fn event(action: &str, raw: &str) -> String {
+    if action == "migrate" {
+        return tr("Imported history").into();
+    }
+    let text = if fr() {
+        match action {
+            "edit" => "Description mise à jour".into(),
+            "launch" => "Lancement demandé".into(),
+            "claim" => raw.replacen("Claimed on ", "Pris sur ", 1),
+            "resume" => raw.replacen("Resumed on ", "Repris sur ", 1),
+            "approve" => raw.replacen("Approval of ", "Validation de ", 1),
+            "release" => {
+                "Prise libérée. Sauvegarder et transférer les changements locaux séparément.".into()
+            }
+            "reopen" => "Retour dans la liste des tickets ouverts".into(),
+            "session" => "Nouvelle session de travail".into(),
+            "refresh" => "Mise à jour de la branche et des contrôles avant validation.".into(),
+            "review" => raw.replacen("Manual review · ", "Relecture humaine · ", 1),
+            _ => raw.into(),
+        }
+    } else {
+        raw.to_owned()
+    };
+    format!("{} · {text}", label("events", action))
+}
+pub(crate) fn line(t: &V) -> String {
+    let state = if t.b("ready") {
+        tr("Ready")
+    } else if t.i("blocked") > 0 && t["state"] == "open" {
+        tr("Blocked")
+    } else if intermediate(t) && t["state"] == "delivered" {
+        tr("Assembled")
+    } else {
+        label("state", t.s("state"))
+    };
+    let mut rows = vec![t.s("id").to_owned(), t.s("project").into()];
+    if t.has("workspacePlan") {
+        let p = &t["workspacePlan"];
+        rows.push(format!(
+            "{} · {}/{}",
+            p.s("id"),
+            p.i("position"),
+            p.i("size")
+        ))
+    }
+    if t["point"]["kind"] == "request" {
+        rows.push(tr("Project request").into())
+    }
+    if t["state"] == "paused" && !t.has("point") && t.has("lastAnswer") {
+        rows.push(tr("Reply received").into())
+    }
+    rows.push(state.into());
+    if t.has("bundle") {
+        rows.push(format!(
+            "{}{} ({}/{})",
+            tr("Bundle "),
+            t.s("bundle"),
+            t.i("step"),
+            t.i("steps")
+        ))
+    }
+    rows.push(t.s("title").into());
+    if t.b("stale") {
+        rows.push(tr("No heartbeat from the device for over 2 min").into())
+    }
+    if t.has("claim") {
+        rows.push(format!(
+            "{}{}{}",
+            t["claim"].s("account"),
+            tr(" on "),
+            t["claim"].s("label")
+        ))
+    }
+    rows.join(" · ")
+}
+fn pair(k: &str, v: &V) -> String {
+    let desc = match v {
+        V::String(s) => match k {
+            "notice" | "effort" | "risk" => local_error(s),
+            "role" | "state" | "proof" => label(k, s).into(),
+            "action" => label("events", s).into(),
+            "kind" if s == "device" => tr("device").into(),
+            _ => s.clone(),
+        },
+        V::Bool(b) => tr(if *b { "yes" } else { "no" }).into(),
+        V::Number(n)
+            if matches!(k, "created" | "updated" | "at" | "expires" | "noteAt")
+                && n.as_i64().is_some_and(|x| x > 100000000000) =>
+        {
+            chrono::DateTime::from_timestamp_millis(n.as_i64().unwrap())
+                .map(|d| {
+                    d.with_timezone(&chrono::Local)
+                        .format(l("%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M"))
+                        .to_string()
+                })
+                .unwrap_or_else(|| v.to_string())
+        }
+        _ => v.to_string(),
+    };
+    format!("{} · {desc}", tr(k))
+}
+pub(crate) fn point(p: &V) -> String {
+    let p = decision(p);
+    let mut rows = vec![format!(
+        "{} · {}",
+        label("reason", p.s("kind")),
+        p.s("text")
+    )];
+    for (i, c) in p["choices"].strings().iter().enumerate() {
+        rows.push(format!("  {}  {c}", i + 1))
+    }
+    if p.has("recommendation") {
+        rows.push(format!(
+            "{}{}",
+            tr("Recommendation · "),
+            p.s("recommendation")
+        ))
+    }
+    rows.join("\n")
+}
+fn ticket(data: &V) -> String {
+    let detail = data["ticket"].is_object();
+    let t = if detail { &data["ticket"] } else { data };
+    let mut rows = vec![line(t)];
+    if t.has("point") {
+        rows.push(point(&t["point"]))
+    }
+    if detail {
+        rows.extend([
+            format!("{}{}", tr("Scope · "), t["scope"].strings().join(", ")),
+            format!("{}{}", tr("Criteria · "), t.s("criteria")),
+            format!(
+                "{}{} · {}",
+                tr("Evidence · "),
+                label("proof", t.s("proof")),
+                tr(t.s("risk"))
+            ),
+        ]);
+        if t.has("plan") {
+            rows.push(format!("Plan · {}", t.s("plan")))
+        }
+        for (i, f) in t["findings"].strings().iter().enumerate() {
+            let index = i + 1;
+            let follow = data["followups"][index.to_string()]
+                .as_str()
+                .map(|s| format!(" → {s}"))
+                .unwrap_or_default();
+            rows.push(format!("{}{index} · {f}{follow}", tr("Finding ")))
+        }
+        let e = &t["evidence"];
+        if e.is_object() {
+            rows.extend([
+                format!("{}{}", tr("Result · "), e.s("summary")),
+                format!("Commit · {}", e.s("sha")),
+            ]);
+            if !e["assumptions"].list().is_empty() {
+                rows.push(format!(
+                    "{}{}",
+                    tr("Assumptions · "),
+                    e["assumptions"].strings().join("\n")
+                ))
+            }
+        }
+        if !t["depends"].list().is_empty() {
+            rows.push(format!(
+                "{}{}",
+                tr("Dependencies · "),
+                t["depends"].strings().join(" ")
+            ))
+        }
+        if t.i("hidden") > 0 {
+            rows.push(format!(
+                "{}{}",
+                t.i("hidden"),
+                tr(" hidden dependency or dependencies")
+            ))
+        }
+        for k in ["link", "delivery"] {
+            if t.has(k) {
+                rows.push(t.s(k).into())
+            }
+        }
+        let u = &t["usage"];
+        if u.i("requests") > 0 {
+            rows.push(format!(
+                "{}{}{}{:.4}{}",
+                tr("Usage · "),
+                u.i("requests"),
+                tr(" requests · "),
+                u.n("usd"),
+                tr(" USD API equivalent")
+            ))
+        }
+        if t["calls"].i("patch") > 0 {
+            rows.push(
+                tr(if t["calls"].i("worker") > 0 {
+                    "Express · fallback with tools"
+                } else {
+                    "Express · direct patch attempted"
+                })
+                .into(),
+            )
+        }
+        if t["calls"].i("partial") > 0 {
+            rows.push(
+                tr("Incomplete usage · a session stopped before its cost was confirmed.").into(),
+            )
+        }
+        for e in data["events"]
+            .list()
+            .iter()
+            .filter(|e| e["action"] != "usage")
+            .take(20)
+        {
+            rows.push(format!(
+                "#{} {} / {} · {}",
+                e.i("rev"),
+                e.s("actor"),
+                e.s("device"),
+                event(e.s("action"), e.s("detail"))
+            ))
+        }
+    }
+    let id = t.s("id");
+    let commit = t["evidence"].s("sha");
+    match (t.s("state"), t["point"].s("kind")) {
+        ("approval", "delivery") => rows.push(format!(
+            "{}{id}{}{id} --commit {commit}",
+            tr("Read with claude-relais diff "),
+            tr(" then claude-relais approve ")
+        )),
+        ("review", "return") => rows.push(format!(
+            "{}{id} --manual --commit {commit}{}",
+            tr("After reviewing the diff · claude-relais review "),
+            tr(" --summary \"Detailed review\"")
+        )),
+        (s, k) => {
+            let prefix = match (s, k) {
+                ("waiting", "plan") => "Approve with claude-relais approve ",
+                ("open", _) => "Start with claude-relais go ",
+                ("landing", _) => "Deliver with claude-relais land ",
+                ("delivered", _) if t.has("findings") && !detail => {
+                    "Read findings with claude-relais show "
+                }
+                ("review", _) => "Independent review with claude-relais review ",
+                ("paused", "machine") if t.has("evidence") => {
+                    "Rerun checks with claude-relais recheck "
+                }
+                ("approval", "forge") => "Check the merge with claude-relais sync ",
+                _ => "",
+            };
+            if !prefix.is_empty() {
+                rows.push(format!("{}{id}", tr(prefix)))
+            }
+        }
+    }
+    rows.join("\n")
+}
+pub(super) fn format(o: &Opts, data: &V) -> String {
+    match data {
+        V::Null => String::new(),
+        V::String(s) => s.clone(),
+        V::Array(list) => {
+            if list.is_empty() {
+                return tr("No results.").to_owned();
+            }
+            list.iter()
+                .map(|x| {
+                    if let Some(fields) = x.as_object() {
+                        fields
+                            .iter()
+                            .map(|(k, v)| pair(k, v))
+                            .collect::<Vec<_>>()
+                            .join("   ")
+                    } else {
+                        format(o, x)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+        V::Object(_) if data["tickets"].is_array() => {
+            let list = data["tickets"].list();
+            let mut rows = vec![];
+            let mut last = "";
+            if list.is_empty() {
+                rows.push(tr("No tickets.").to_owned())
+            }
+            for t in list {
+                if last != t.s("topic") {
+                    last = t.s("topic");
+                    rows.push(last.to_owned())
+                }
+                rows.push(format!("  {}", line(t)));
+                if o.has("findings") {
+                    for (n, item) in t["findings"].strings().iter().enumerate() {
+                        rows.push(format!("    {} · {item}", n + 1))
+                    }
+                }
+                if t.has("point") {
+                    rows.push(format!(
+                        "    {} · {}",
+                        label("reason", t["point"].s("kind")),
+                        cut(decision(&t["point"]).s("text"), 320)
+                    ))
+                }
+            }
+            if data.i("total") > list.len() as i64 {
+                rows.push(format!(
+                    "{}{}{}{} · --offset {}",
+                    tr("Showing "),
+                    list.len(),
+                    tr(" of "),
+                    data.i("total"),
+                    data.i("offset") + list.len() as i64
+                ))
+            }
+            rows.join("\n")
+        }
+        V::Object(_) if data["ticket"].is_object() || data.has("criteria") => ticket(data),
+        V::Object(m) => m
+            .iter()
+            .map(|(k, v)| pair(k, v))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => data.to_string(),
+    }
+}
+pub(crate) fn print(o: &Opts, data: &V) {
+    if o.has("json") {
+        println!("{data}");
+        return;
+    }
+    let mut text = format(o, data);
+    text.retain(|c| !c.is_control() || matches!(c, '\n' | '\t'));
+    if !text.is_empty() {
+        println!("{text}")
+    }
+}

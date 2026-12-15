@@ -88,11 +88,17 @@ export function draw({ l }, scene) {
   const free = l('Offerte', 'Free');
   const check = (name, cost, ms) =>
     `<div class="test-line"${timed(ms)}><span>${name}</span><b>${cost}</b><i class="pass">${icon('check', 16)}</i></div>`;
+  const discount = `<div class="coupon-math">
+     <span>${icon('box', 17)}${money(52)}</span>
+     <b data-at="1100">${l('Promo', 'Coupon')} −${money(4)}</b>
+     <span data-at="2450">${icon('arrow', 18)}<strong>${money(48)}</strong></span>
+    </div>`;
   const issue = l(
-    'Un code promo fait passer le panier de 52 € à 48 €. Est-ce que le port reste offert ?',
-    'A coupon brings the cart down from $52 to $48. Does it still ship for free?',
+    'On passe sous 50 €. On offre quand même le port ?',
+    'It’s below $50 after the coupon. Is shipping still free?',
   );
-  const answer = l('Non, utilise le montant après remise.', 'No, use the discounted amount.');
+  const answer = l('Utilise le montant après remise.', 'Use the discounted amount.');
+  const acceptDelivery = l('Je valide cette livraison.', 'I approve this delivery.');
   const question = label('point', l('Fenêtre Questions', 'Questions window'), shop);
   const typo = l('Livraion', 'Shiping'),
     labels = l('libelles.js', 'labels.js');
@@ -135,21 +141,33 @@ export function draw({ l }, scene) {
     case 'locate':
       return (
         card(
-          label('search', l('Recherche dans le projet', 'Project search'), shop),
-          line('folder', 'src') +
-            line('terminal', file, l('Calcul des frais', 'Shipping rule'), 'indent', 1450) +
-            line('check', test, l('Tests existants', 'Existing tests'), 'indent', 2950),
+          label('search', l('Lecture seule', 'Read only'), l('Session Jaunt', 'Jaunt session')),
+          line('terminal', file, l('Calcul des frais', 'Shipping rule'), '', 790) +
+            line('check', test, l('Tests existants', 'Existing tests'), '', 2180) +
+            note(
+              l('Le plan suffit. Seul le panier change.', 'The plan covers it. Only the cart changes.'),
+              3800,
+              'agent-note',
+            ),
           'files',
-        ) + stamp(l('Deux fichiers repérés, aucun modifié', 'Two files located, no edits'), 4520, 'eye')
+        ) + say(l('Je valide le plan.', 'I approve the plan.'), 6950)
       );
     case 'plan':
       return (
         card(
-          label('lock', l('Plan proposé', 'Proposed plan'), shop),
+          label('lock', l('Plan proposé', 'Proposed plan'), l('Session Jaunt', 'Jaunt session')),
           line('terminal', l('Modifier le calcul du port', 'Change the shipping calculation')) +
-            line('check', l('Tester 49 € et 50 €', 'Test $49 and $50'), '', '', 1750),
+            line('check', l('Tester 49 € et 50 €', 'Test $49 and $50'), '', '', 1750) +
+            say(l('Demande un second avis.', 'Get a second opinion.'), 3650) +
+            line(
+              'search',
+              l('Avis en lecture seule ?', 'Read-only opinion?'),
+              l('Max. 0,75 $', '$0.75 limit'),
+              '',
+              6450,
+            ),
           'plan-card',
-        ) + say(l('Je valide ce plan.', 'I approve this plan.'), 5050)
+        ) + say(l('Oui.', 'Yes.'), 9550)
       );
     case 'alert':
       return card(
@@ -171,10 +189,11 @@ export function draw({ l }, scene) {
       return (
         card(
           question,
-          note(issue) +
-            line('pause', l('Agent en pause', 'Agent paused'), l('0 appel', '0 calls'), 'hold', 1600),
+          discount +
+            note(issue, 3100) +
+            line('pause', l('Agent en pause', 'Agent paused'), l('0 appel', '0 calls'), 'hold', 4050),
           'asking',
-        ) + say(answer, 6950)
+        ) + say(answer, 7700)
       );
     case 'resume':
       return card(
@@ -243,7 +262,7 @@ export function draw({ l }, scene) {
           edit(scene === 'simple-approval') +
             line('check', proof, scene === 'simple-approval' ? '2 / 2' : '3 / 3', 'green', 1850),
           'editor',
-        ) + say(l('Je valide cette livraison.', 'I approve this delivery.'), 6100)
+        ) + say(acceptDelivery, 6100)
       );
     case 'scope':
       return (
@@ -251,11 +270,7 @@ export function draw({ l }, scene) {
           label('layers', l('Espace Studio', 'Studio workspace')),
           line('tickets', '1 · API', l('Calcul des frais', 'Calculate fee')) +
             line('tickets', '2 · ' + shop, l('Attend l’API', 'Waits for API'), '', 1400),
-        ) +
-        say(
-          l('Je valide les deux tickets dans cet ordre.', 'I approve both tickets in that order.'),
-          4650,
-        )
+        ) + say(l('Oui.', 'Yes.'), 4650)
       );
     case 'api':
       return (
@@ -264,7 +279,7 @@ export function draw({ l }, scene) {
           line('box', title, money(50)) +
             line('arrow', l('Frais renvoyés', 'Returned fee'), money(0), 'green', 1850) +
             line('check', proof, '', 'green', 3240),
-        ) + say(l('Je valide la version API.', 'I approve the API revision.'), 5350)
+        ) + say(acceptDelivery, 5350)
       );
     case 'contract':
       return (
@@ -297,7 +312,7 @@ export function draw({ l }, scene) {
           label('link', l('Test commun', 'Joint test'), 'f2ad3e6 + a9c280b'),
           line('box', 'API', l('0 € pour 50 €', '$0 on $50'), 'green', 1450) +
             line('monitor', shop, l('Livraison offerte', 'Free shipping'), 'green', 3250),
-        ) + stamp(l('Les deux versions fonctionnent ensemble', 'Both revisions work together'), 4900)
+        ) + say(acceptDelivery, 7150)
       );
     case 'typo':
       return (
@@ -320,7 +335,7 @@ export function draw({ l }, scene) {
           label('eye', l('Résumé du panier', 'Cart summary'), shop),
           `<div class="bill-row">${rollover(typo, topic, 1600)}<b>${money(5)}</b></div>`,
         ) +
-        say(l('Je valide la correction.', 'I approve the edit.'), 3800) +
+        say(acceptDelivery, 3800) +
         stamp(l('Ticket livré, tests conservés', 'Ticket delivered, test results saved'), 6100)
       );
     default:

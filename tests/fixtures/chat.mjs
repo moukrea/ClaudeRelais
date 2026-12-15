@@ -1,29 +1,50 @@
-import { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { bin } from './native.mjs';
+import { suite, invoke } from './bridge.mjs';
+import { Client } from './http.mjs';
 
-const home = mkdtempSync(join(tmpdir(), 'relais-chat-'));
-const bin = resolve('bin/claude-relais.mjs');
-Object.assign(process.env, {
-  RELAIS_HOME: join(home, 'state'),
-  RELAIS_PROFILE: 'local',
-  RELAIS_DEVICE: 'PC',
-  RELAIS_CLAUDE: resolve('tests/fixtures/fake-claude.mjs'),
-  CLAUDE_CONFIG_DIR: join(home, 'config'),
-});
-const { connect } = await import('../../dist/local/client.js');
-const { leadTools, detached } = await import('../../dist/local/lead.js');
-const { topicDir, turnIntent } = await import('../../dist/local/hooks.js');
-const { resolveScope } = await import('../../dist/local/scope.js');
-const client = await connect('camille');
-after(() => {
-  client.close();
-  rmSync(home, { recursive: true, force: true });
-});
+const { home, env, call, serve } = suite('chat');
+Object.assign(process.env, env);
+const { value } = await serve('board');
+const client = new Client(value.profile, value.url);
+const root = () => join(env.RELAIS_HOME, 'profiles', 'local');
+const keyFor = (s) => createHash('sha256').update(s).digest('hex').slice(0, 20);
+function topicDir(topic, cwd) {
+  const folder = join(root(), 'topics', keyFor(cwd + '\n' + topic));
+  mkdirSync(folder, { recursive: true });
+  return folder;
+}
+const promptFile = (folder, id) => join(folder, keyFor(id) + '.prompt.json');
+const saveScope = (folder, topic, projects, device, space) =>
+  call('save', { folder, topic, projects, device, space });
+const turnIntent = (text) => call('intent', { text });
+const resolveScope = async (c, cwd) => call('scope', { profile: c.profile }, cwd);
+const pinnedProfile = (cwd) => call('pin', {}, cwd) ?? undefined;
+function leadTools(c, projects, topic, folder, delegate, session, _launch, scope, views) {
+  const cwd = scope?.root || home;
+  const data = { profile: c.profile, topic, folder, delegate, session, scope: { ...scope, projects } };
+  let host;
+  const available = call('tools', data, cwd);
+  return available.map(({ name }) => ({
+    name,
+    run: async (input, review) => {
+      host ??= serve('chat', data, cwd, {
+        RELAIS_TEST_OPEN: views?.path || '',
+        DISPLAY: '',
+        WAYLAND_DISPLAY: '',
+      });
+      const { value } = await host;
+      const result = await invoke(value, name, input, review);
+      if (name === 'link' && input.action === 'confirm' && scope)
+        Object.assign(scope, await resolveScope(c, cwd));
+      return result;
+    },
+  }));
+}
 const cmd = (cwd, ...args) => spawnSync(bin, args, { cwd, encoding: 'utf8', timeout: 15000 });
 function run(cwd, ...args) {
   const child = cmd(cwd, ...args);
@@ -59,7 +80,7 @@ const checks = [
   'secret',
   ...(sandbox ? [] : ['--trusted', '--accept']),
 ];
-function conversation(projects, cwd, delegate = true, scope) {
+function conversation(projects, cwd, delegate = true, scope, views) {
   const session = randomUUID(),
     topic = 'Tests',
     folder = topicDir(topic, cwd);
@@ -71,8 +92,9 @@ function conversation(projects, cwd, delegate = true, scope) {
       folder,
       delegate,
       session,
-      (t, _cwd, budget, options) => detached(t, cwd, budget, options),
-      scope,
+      undefined,
+      scope || { root: cwd },
+      views,
     ).map((t) => [t.name, t.run]),
   );
   const say = (prompt, preview = '', from = cwd) =>
@@ -117,5 +139,12 @@ export {
   turnIntent,
   resolveScope,
   leadTools,
-  detached,
+  pinnedProfile,
+  call,
+  serve,
+  keyFor,
+  promptFile,
+  saveScope,
+  root,
+  Client,
 };

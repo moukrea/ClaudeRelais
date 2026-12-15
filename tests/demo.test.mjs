@@ -15,8 +15,8 @@ for (const signal of ['SIGINT', 'SIGTERM'])
       const state = join(tmp, 'profile');
       const english = signal === 'SIGTERM';
       const proc = spawn(
-        process.execPath,
-        [resolve('bin/claude-relais.mjs'), 'demo', '--lang', english ? 'en' : 'fr'],
+        resolve(process.env.RELAIS_TEST_CLI || 'target/debug/claude-relais'),
+        ['demo', '--lang', english ? 'en' : 'fr'],
         {
           cwd: tmp,
           env: { ...process.env, TMPDIR: tmp, RELAIS_HOME: state },

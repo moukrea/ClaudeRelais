@@ -24,8 +24,8 @@ Relais gives each agent a focused ticket without forwarding the whole conversati
 
 - **Small fixes** can reuse an edit from chat. When a fix needs tools, an agent picks up
   the same ticket with the remaining budget.
-- **Agent questions** trigger a desktop or terminal alert. A counter stays in view.
-  The agent stops and the orchestrator uses no tokens to wait.
+- **Agents** run in their own Claude Code terminals in Jaunt or tmux.
+  A **Questions** window opens when an agent needs you. Waiting costs no tokens.
 - **Linked projects** exchange a short contract or a request. Run a joint check against
   the delivered commits. [Watch two projects work together](https://moukrea.github.io/ClaudeRelais/en/#cross-project).
 - **Independent work** runs in a separate Git worktree. The ticket keeps the diff, test
@@ -39,8 +39,10 @@ Relais gives each agent a focused ticket without forwarding the whole conversati
 
 ## Install
 
-On **Linux** you need Git, Node.js 22.19 or later, npm and Bubblewrap (`bwrap`) with user namespaces.
-Install and sign in to [Claude Code](https://code.claude.com/docs/en/setup) for real conversations.
+The [Linux x86_64 release](https://github.com/moukrea/ClaudeRelais/releases/latest) is a Rust binary
+with SQLite and the local dashboard built in. Install Git, curl, Bubblewrap (`bwrap`) with user namespaces
+and tmux for sessions outside Jaunt. Sign in to [Claude Code](https://code.claude.com/docs/en/setup).
+The installer checks the release checksum. [Build from source](docs/development.md) on other Linux architectures.
 
 ```sh
 git clone https://github.com/moukrea/ClaudeRelais.git
@@ -80,16 +82,19 @@ Continue in the same conversation. On another day just run `claude-relais` again
 The orchestrator can create the ticket, run it and show the result. No launch flag or special
 prefix is needed. Ask for a draft if you only want a plan on file. A question alone stays in chat.
 
-**If the agent needs a decision**, the alert reaches you without another message.
-Ask “What needs my input?” and reply to the question in chat. Your next message on that topic
-also gets a short update. The read-only **Inbox** refreshes while you have it open.
-[See how questions reach you](https://moukrea.github.io/ClaudeRelais/en/#questions).
+**If the agent needs a decision**, the Questions window opens on your desktop. Choose an option or
+write your answer. **Reply and resume** wakes the right job on its original device. Without a desktop
+the question and choices appear in your terminal. You can also answer in chat.
+[Follow a question](https://moukrea.github.io/ClaudeRelais/en/#questions).
+
+**To talk to a running agent**, switch to its Jaunt tab or say “Open the agent terminal.”
+In standard mode, approve tool requests there. Jaunt controls tab creation separately.
 
 **Read the diff, checks and target.** For a one-line fix you may see **Integrate commit** in the terminal.
 Select **Yes** and accept, or leave it pending. In chat, reply **yes** to the individual delivery
 to integrate the shown commit into `relais/shop/integration`. A sensitive plan has its own approval.
 For a large change, ask Relais to open the full local review. You decide when to merge into `main`.
-[Watch the price fix from request to delivery](https://moukrea.github.io/ClaudeRelais/en/#demo).
+[Watch a shipping rule go from request to delivery](https://moukrea.github.io/ClaudeRelais/en/#demo).
 
 | Where you start                    | What `claude-relais` opens                                     |
 | ---------------------------------- | -------------------------------------------------------------- |
@@ -113,31 +118,31 @@ Once setup is complete, the only command you need is **`claude-relais`**. Keep t
 
 [Daily use](https://moukrea.github.io/ClaudeRelais/en/#chat) · [Collaborate](https://moukrea.github.io/ClaudeRelais/en/#team) · [Optional commands](https://moukrea.github.io/ClaudeRelais/en/#commands)
 
-Direct tools can edit your current checkout. A requested job can spend the project budget.
-Budgets use API-equivalent US dollars, exclude your conversation and can overshoot on the last
-response. [Review the controls](https://moukrea.github.io/ClaudeRelais/en/#review).
+Direct tools can edit your checkout. Work on tickets uses the project budget in API-equivalent
+dollars. Chat and requested consultations are separate. Relais checks reported usage during a session.
+A request in progress can exceed the remaining budget. [Review the controls](https://moukrea.github.io/ClaudeRelais/en/#review).
 
 ## Work together
 
 Start with local SQLite. To see the same tickets on several computers, deploy a
-[Cloudflare Worker and D1](https://moukrea.github.io/ClaudeRelais/en/#cloud) with Wrangler.
+[Cloudflare Worker with D1 and a Durable Object](https://moukrea.github.io/ClaudeRelais/en/#cloud) with Wrangler.
 [Invite members, grant project roles or remove access](https://moukrea.github.io/ClaudeRelais/en/#access).
 Browsers sign in with a single-use code valid for five minutes. Each device keeps its own
 clone, settings and Claude conversations.
 
 ## Questions
 
-- **How much can I save?** In [three paired trials of one synthetic fix](docs/benchmarks/README.md),
-  Relais used **35.5% fewer tokens** and **15.1% less API-equivalent cost** in paired medians
-  against Claude Code alone, including chat and the compact approval. Both produced identical code.
-  Extra chat turns can reverse that saving. Your projects, cache and subscription will differ.
+- **How much can I save?** In [three paired trials on version 0.1](docs/benchmarks/README.md),
+  the same small fix used **35.5% fewer tokens** and **15.1% less API-equivalent cost** in paired
+  medians, including chat and compact approval. Extra conversation can reverse the gain. These trials
+  predate interactive agents. Measure your projects separately.
 - **How do I measure it?** Ask Relais to compare local sessions and ticket usage. [Explore the numbers](https://moukrea.github.io/ClaudeRelais/en/#savings).
 - **How do I change the language or theme?** By default the system decides. The fallbacks
   are English and dark. Use `--lang fr` or `--lang en` in the CLI and the selectors on the web.
 - **A check failed.** Ask Relais to check the project settings and baseline. [Local dependencies](docs/guide.md#read-only-local-dependencies)
   can be mounted read-only. [Troubleshooting](https://moukrea.github.io/ClaudeRelais/en/#help).
 - **How do I update or uninstall?** Finish active jobs. In the installation directory, run
-  `git pull --ff-only` then `npm ci --include=dev`. To remove the command link while keeping your
+  `git pull --ff-only` then `./install.sh --no-setup`. To remove the command link while keeping your
   profiles, databases and worktrees, run `./install.sh --uninstall`.
 
 [Technical guide](docs/guide.md) · [Cloudflare operations](docs/cloudflare.md) ·

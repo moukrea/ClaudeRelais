@@ -2,9 +2,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { systemLanguage } from '../dist/local/i18n.js';
+import { bin } from './fixtures/native.mjs';
+function systemLanguage(locale) {
+  const r = spawnSync(bin, ['--help'], {
+    env: { ...process.env, RELAIS_LANG: '', LANG: '', LC_ALL: '', LC_MESSAGES: '', ...locale },
+    encoding: 'utf8',
+  });
+  assert.equal(r.status, 0, r.stderr);
+  if (r.stdout.includes('Parler à l’orchestrateur')) return 'fr';
+  assert.match(r.stdout, /Talk to the orchestrator/);
+  return 'en';
+}
 import { decisionText, eventText, stateLabelsFr } from '../dist/core/types.js';
 
 test('System language, English fallback, explicit overrides and service messages', (t) => {
@@ -17,7 +27,7 @@ test('System language, English fallback, explicit overrides and service messages
   const root = mkdtempSync(join(tmpdir(), 'relais-language-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const run = (locale, ...args) =>
-    spawnSync(resolve('bin/claude-relais.mjs'), args, {
+    spawnSync(bin, args, {
       cwd: root,
       env: {
         ...process.env,

@@ -100,7 +100,8 @@
           entry.boundingClientRect.height,
           entry.rootBounds?.height || innerHeight,
         );
-        inside = entry.isIntersecting && entry.intersectionRect.height >= visible * 0.52;
+        // A glimpse of the next story should not consume its opening scene.
+        inside = entry.isIntersecting && entry.intersectionRect.height >= visible * 0.78;
         sync();
       },
       { rootMargin: '-58px 0px 0px', threshold: Array.from({ length: 21 }, (_, n) => n / 20) },

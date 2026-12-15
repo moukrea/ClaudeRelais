@@ -142,8 +142,8 @@ export function reference(k, page) {
       l('Commande introuvable', 'Command not found'),
       p(
         l(
-          'Ajoute ce dossier au PATH de ton shell puis rouvre le terminal. Vérifie que le dépôt d’installation n’a pas été déplacé.',
-          'Add this directory to your shell PATH and restart the terminal. Check that the installation repository has not moved.',
+          'Ajoute ce dossier au PATH de ton shell puis rouvre le terminal. Si nécessaire, relance `./install.sh --no-setup` depuis le dépôt.',
+          'Add this directory to your shell PATH and restart the terminal. If needed, run `./install.sh --no-setup` again from the repository.',
         ),
       ),
       sh('export PATH="$HOME/.local/bin:$PATH"\ncommand -v claude-relais'),
@@ -168,6 +168,19 @@ export function reference(k, page) {
       ),
       sh('claude-relais web-code'),
     ),
+    details(
+      l('Je ne trouve pas la session de l’agent', 'I can’t find the agent session'),
+      p(
+        l(
+          'Ouvre `claude-relais` directement dans un onglet Jaunt. Vérifie que le poste autorise l’ouverture d’onglets. Ce droit se règle dans Jaunt, même en mode dédié. Hors Jaunt, installe tmux. Les onglets se ferment quand l’agent finit ou pose une question.',
+          'Open `claude-relais` directly in a Jaunt tab. Check that the host allows opening shells. This Jaunt permission applies even in dedicated mode. Outside Jaunt, install tmux. Tabs close when agents finish or stop to ask a question.',
+        ),
+      ),
+      k.say(l('Ouvre la session de l’agent.', 'Open the agent terminal.')),
+      sh('tmux -L claude-relais list-sessions', l('Sessions tmux en cours', 'Current tmux sessions')),
+      link('#question-window', l('Répondre à une question', 'Reply to a question')),
+    ),
+
     details(
       l('Le ticket ne démarre pas', 'The ticket will not start'),
       p(

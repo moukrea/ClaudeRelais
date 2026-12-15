@@ -170,6 +170,22 @@
   color: var(--sub);
   transition: color 0.65s var(--ease);
 }
+.hub .who {
+  display: grid;
+  gap: 2px;
+}
+.hub .who small {
+  font-size: 12.5px;
+  line-height: 1.18;
+  font-weight: 400;
+  color: var(--sub);
+}
+.hub.now .who small {
+  color: var(--ink);
+}
+.animating .hub {
+  min-height: 45px;
+}
 .hub .model {
   width: 28px;
   height: 28px;
@@ -443,6 +459,14 @@
 .movie-answer b {
   color: var(--action);
   font-size: 14px;
+}
+.plan-card .movie-answer {
+  width: fit-content;
+  margin: 6px 0 6px auto;
+  padding: 7px 12px;
+}
+.plan-card .ledger-row {
+  padding-block: 4px;
 }
 .incoming {
   padding: 12px 14px;
@@ -872,6 +896,9 @@
   }
   .route-thread {
     left: 25px;
+  }
+  .hub .who small {
+    font-size: 11.5px;
   }
   .hub {
     gap: 8px;
@@ -1317,5 +1344,230 @@
   100% {
     left: calc(100% - 26px);
     transform: scale(0.77) rotate(8deg);
+  }
+}
+/* Keep the opening problem, action and outcome in the same viewport.
+   Text stays at reading size. On a shorter screen the context paragraph
+   follows the film so the result remains visible without scrolling. */
+@media screen and (max-height: 900px) {
+  article:has(> .reel.animating) {
+    padding-top: clamp(14px, 2.8vh, 24px);
+  }
+  article:has(> .reel.animating) > .crumb {
+    display: none;
+  }
+  article:has(> .reel.animating) > h1 {
+    font-size: clamp(26px, 4.1vh, 35px);
+  }
+  article:has(> .reel.animating) > .intro {
+    margin: 8px 0 16px;
+    max-width: 76ch;
+  }
+  article:has(> .reel.animating) > .intro p {
+    font-size: 16px;
+    line-height: 1.42;
+  }
+  .reel.animating {
+    margin-top: 16px;
+  }
+}
+@media screen and (max-height: 825px) {
+  .animating .reel-head {
+    padding-block: 9px;
+  }
+  .animating .assignment {
+    padding-block: 11px;
+  }
+  .animating .atlas {
+    padding-block: 11px;
+  }
+  .animating .hub {
+    min-height: 39px;
+  }
+  .animating .hub .who {
+    gap: 1px;
+  }
+  .animating .beats li {
+    padding-block: 14px;
+  }
+  .animating .work-scene {
+    gap: 12px;
+  }
+  .animating .voice {
+    margin-bottom: 2px;
+  }
+}
+@media screen and (max-height: 734px) and (max-width: 1010px),
+  screen and (max-height: 704px),
+  screen and (max-width: 755px) and (max-height: 800px),
+  screen and (max-width: 350px) and (max-height: 820px) {
+  article:has(> .reel.animating) {
+    display: flex;
+    flex-direction: column;
+    padding-top: 14px;
+  }
+  article:has(> .reel.animating) > h1 {
+    order: -3;
+    font-size: clamp(21px, 5.9vw, 27px);
+  }
+  article:has(> .reel.animating) > #demo-question {
+    order: -2;
+  }
+  .reel.animating:not(.reel-express) {
+    order: -1;
+    margin: 12px 0 14px;
+  }
+  article:has(> .reel.animating) > .intro {
+    margin: 0 0 14px;
+  }
+}
+@media screen and (max-height: 665px) {
+  .animating .hub .who small {
+    display: none;
+  }
+  .animating .hub {
+    min-height: 30px;
+  }
+  .animating .hub .model {
+    height: 23px;
+    width: 23px;
+    margin-inline: 2.5px;
+    border-radius: 8px;
+  }
+  .animating .beats {
+    min-height: 298px;
+  }
+  .animating .beats li {
+    padding-block: 9px;
+  }
+  .animating .voice {
+    font-size: 19px;
+    margin: 0;
+  }
+  .animating .work-scene {
+    gap: 9px;
+  }
+  .animating .reel-head,
+  .animating .assignment {
+    padding-block: 7px;
+  }
+  .animating .invoice {
+    max-width: 372px;
+  }
+  .animating .receipt-paper {
+    padding: 10px 14px;
+  }
+  .animating .paper,
+  .animating .editor .paper {
+    padding-block: 9px;
+  }
+  .animating .art-label {
+    padding-block: 9px;
+  }
+  .animating .letter {
+    padding-block: 10px;
+  }
+}
+/* The free-shipping rule becomes ambiguous when a coupon crosses the limit. */
+.coupon-math,
+.coupon-math > span,
+.coupon-math > b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.coupon-math {
+  margin-bottom: 13px;
+  justify-content: center;
+  gap: clamp(12px, 3cqw, 26px);
+  font-size: clamp(16px, 2.4cqw, 19px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+.coupon-math > b {
+  padding: 6px 15px;
+  font-size: 15px;
+  color: var(--lavender);
+  background: color-mix(in srgb, var(--lavender) 13%, var(--paper));
+  border-radius: 7px;
+  mask:
+    radial-gradient(circle 4px at left, transparent 96%, #000),
+    radial-gradient(circle 4px at right, transparent 96%, #000);
+  mask-composite: intersect;
+}
+.coupon-math svg {
+  color: var(--sub);
+}
+.coupon-math strong {
+  color: var(--action);
+}
+.shown .work-scene .coupon-math > b.arrived[data-at] {
+  animation: apply-discount 1s var(--ease) both;
+}
+@keyframes apply-discount {
+  0% {
+    opacity: 0;
+    transform: translateY(-13px) rotate(9deg) scale(1.35);
+  }
+  60% {
+    opacity: 1;
+    transform: rotate(-5deg) scale(0.93);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(-2.5deg);
+  }
+}
+.shown .work-scene .coupon-math strong {
+  display: block;
+}
+.shown .work-scene .coupon-math .arrived strong {
+  animation: checked 0.9s 0.15s var(--ease) both;
+}
+@container (max-width:390px) {
+  .coupon-math {
+    margin-bottom: 9px;
+    gap: 8px;
+  }
+  .coupon-math > span {
+    gap: 5px;
+  }
+  .coupon-math > b {
+    font-size: 13px;
+    padding: 4px 11px;
+  }
+  .asking .ledger-row.hold {
+    margin-top: 4px;
+    padding-block: 4px;
+  }
+  .plan-card .ledger-row {
+    gap: 5px;
+    padding-block: 2px;
+  }
+  .plan-card .movie-answer {
+    padding: 6px 9px;
+  }
+}
+@media screen and (max-height: 665px) {
+  .plan-card .ledger-row {
+    padding-block: 2px;
+  }
+  .animating .plan-card .movie-answer {
+    margin-block: 4px;
+    padding-block: 5px;
+  }
+  .asking .ledger-row.hold {
+    padding-block: 2px;
+    margin-top: 4px;
+  }
+  .coupon-math {
+    margin-bottom: 6px;
+  }
+  .animating .asking .letter {
+    padding-block: 0;
+  }
+  .animating .movie-answer {
+    padding-block: 8px;
   }
 }

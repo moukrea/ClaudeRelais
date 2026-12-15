@@ -66,7 +66,7 @@ test('A tiny fix can reuse the chat result while preserving the proof, ticket, a
       readFileSync(join(folder, 'messages.jsonl'), 'utf8'),
       /module.exports|answer\.cjs/,
     );
-    const { promptFile } = await import('../dist/local/hooks.js');
+    const { promptFile } = await import('./fixtures/chat.mjs');
     assert.doesNotMatch(readFileSync(promptFile(folder, session), 'utf8'), /module.exports/);
     const result = await api.draft({ ...draft('tiny'), before: '40', after: '42' });
     assert.equal(result.point?.kind, 'delivery', JSON.stringify(result));
@@ -154,7 +154,7 @@ test('A workspace can use a named child path. A changed proposal cannot be integ
     const scope = await resolveScope(client, root);
     const { api, say, folder } = conversation(scope.projects, root, true, scope);
     const prompt = 'Fix math/answer.cjs to return 42.';
-    const { saveScope } = await import('../dist/local/hooks.js');
+    const { saveScope } = await import('./fixtures/chat.mjs');
     saveScope(
       folder,
       'Tests',

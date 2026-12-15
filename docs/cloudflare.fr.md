@@ -2,19 +2,22 @@
 
 [English](cloudflare.md) · [Guide illustré](https://moukrea.github.io/ClaudeRelais/fr/#cloud) · [Utilisation quotidienne](guide.fr.md)
 
-Un Worker sert le tableau de bord et l’API. Une base D1 contient les comptes, les projets, les droits, les tickets et leurs événements. Le navigateur a une session en lecture seule. La CLI de chaque poste reçoit son propre accès. Les postes exécutent les travaux pour lesquels ils disposent d’un clone et d’une recette.
+Un Worker sert le tableau de bord et l’API. Un Durable Object signale les changements aux postes connectés. Une base D1 contient les comptes, les projets, les droits, les tickets et leurs événements. Le navigateur a une session en lecture seule. La CLI de chaque poste reçoit son propre accès. Les postes exécutent les travaux pour lesquels ils disposent d’un clone et d’une recette.
 
-**Décision avant une publication réelle.** Choisir le compte Cloudflare, l’administrateur initial, les données admissibles, l’emplacement de D1 et la durée de conservation. Utiliser un magasin séparé si deux organisations ont des politiques incompatibles. Les espaces organisent l’affichage. Un administrateur voit tous les projets du magasin. La démo et les tests locaux ne créent aucune ressource distante.
+**Décision avant une publication réelle.** Choisir le compte Cloudflare, l’administrateur initial, les données admissibles, l’emplacement de D1 et la durée de conservation. Utiliser un magasin séparé si deux organisations ont des politiques incompatibles. Les espaces organisent l’affichage. Un administrateur voit tous les projets du magasin. Les tests locaux ne créent aucune ressource distante.
 
 ## 1. Répéter en local
 
-Depuis le dépôt de Claude Relais installé, utiliser la version de Wrangler épinglée dans le fichier de verrouillage.
+Le poste de déploiement utilise les **sources de ClaudeRelais**, Node.js 22.19 ou plus récent et npm. Wrangler est fourni à la version indiquée dans le dépôt. Les autres membres installent la [CLI native](../README.fr.md#installation).
 
-```bash
-npm ci
-npm run test:cloud
+```sh
+git clone https://github.com/moukrea/ClaudeRelais.git
+cd ClaudeRelais
+npm ci --include=dev
 npm run deploy -- --dry-run
 ```
+
+Pour une répétition complète facultative, installer les [outils de développement](development.fr.md) dont Rust et lancer `npm run test:cloud`.
 
 Le test applique les [migrations D1](https://developers.cloudflare.com/d1/reference/migrations/) dans une base locale jetable. Il démarre le Worker sur la boucle locale, connecte deux postes fictifs et un lecteur, vérifie les droits et la prise concurrente, importe une sauvegarde logique et teste les ressources web. Le déploiement à blanc compile les fichiers. Il ne vérifie pas les droits de ton compte Cloudflare.
 
@@ -40,11 +43,11 @@ Le profil `essai` pointe vers cet émulateur seulement. Conserver un répertoire
 
 ### Vérifier le parcours complet en HTTPS
 
-Avec OpenSSL, curl et un navigateur Chromium compatible, exécuter `npm run test:https`. Le scénario crée une instance locale éphémère avec un certificat jetable. La CLI crée deux projets et un compte de lecture. Le navigateur vérifie la connexion par code dans le fragment de l’adresse, la suppression de ce code de l’historique courant, les attributs du cookie `__Host-relais`, la consultation du seul projet autorisé, le refus d’écriture et la révocation. Il bloque les requêtes vers une autre origine. La CLI vérifie le certificat local avec une autorité dédiée au processus. Le navigateur de test accepte le certificat auto-signé dans ce seul contexte jetable. Aucun certificat n’est installé sur la machine.
+Avec OpenSSL, curl et un navigateur Chromium compatible, exécuter `npm run test:https`. Le scénario crée une instance locale éphémère avec un certificat jetable. La CLI crée deux projets et un compte de lecture. Le navigateur vérifie la connexion par code dans le fragment de l’adresse, la suppression de ce code de l’historique courant, les attributs du cookie `__Host-relais`, la consultation du seul projet autorisé, le refus d’écriture et la révocation automatique. Le test vérifie aussi la réception d’une question par WSS sur le poste. Il bloque les requêtes vers une autre origine. La CLI vérifie le certificat local avec une autorité dédiée au processus. Le navigateur de test accepte le certificat auto-signé dans ce seul contexte jetable. Aucun certificat n’est installé sur la machine.
 
 ## 2. Créer une instance partagée
 
-**Les commandes suivantes créent réellement des ressources Cloudflare.** Vérifier [les limites et la tarification D1](https://developers.cloudflare.com/d1/platform/pricing/) et [celles de Workers](https://developers.cloudflare.com/workers/platform/pricing/). Le compte doit pouvoir créer et administrer D1, les Workers et leurs secrets. Le script utilise `workers.dev` par défaut. La page de connexion y est accessible publiquement. Les données requièrent une session valide.
+**Les commandes suivantes créent réellement des ressources Cloudflare.** Vérifier [les limites et la tarification D1](https://developers.cloudflare.com/d1/platform/pricing/), [celles de Workers](https://developers.cloudflare.com/workers/platform/pricing/) et [celles de Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/). Le compte doit pouvoir créer et administrer D1, les Workers, les Durable Objects et leurs secrets. Le script utilise `workers.dev` par défaut. La page de connexion y est accessible publiquement. Les données requièrent une session valide.
 
 ```bash
 npx wrangler login
@@ -52,7 +55,7 @@ npx wrangler whoami
 npm run deploy
 ```
 
-Après compilation, `claude-relais store deploy` lance aussi le script depuis l’installation. Par défaut, il choisit un nom `claude-relais-XXXXXXXX`, crée D1 et enregistre `wrangler.production.json` dans le dépôt. Ce fichier est ignoré par Git. Il applique les migrations distantes puis publie le Worker, [les ressources statiques](https://developers.cloudflare.com/workers/static-assets/binding/) et le [secret d’amorçage](https://developers.cloudflare.com/workers/configuration/secrets/). Le secret est généré localement et transmis via un fichier temporaire privé.
+Depuis le dépôt, `claude-relais store deploy` lance aussi le script. Depuis un autre dossier, ajouter `--path /chemin/vers/ClaudeRelais`. Par défaut, il choisit un nom `claude-relais-XXXXXXXX`, crée D1 et enregistre `wrangler.production.json` dans le dépôt. Ce fichier est ignoré par Git. Il applique les migrations distantes puis publie le Worker, le Durable Object, [les ressources statiques](https://developers.cloudflare.com/workers/static-assets/binding/) et le [secret d’amorçage](https://developers.cloudflare.com/workers/configuration/secrets/). Le secret est généré localement et transmis via un fichier temporaire privé.
 
 Pour personnaliser la première installation, exporter les variables souhaitées **avant** `npm run deploy`. Une configuration de production déjà présente est réutilisée.
 
@@ -180,7 +183,8 @@ Une transaction protège un ticket ou un chantier entier. Un problème sur une u
 - Vérifier `/api/health` et `whoami`, puis la connexion d’un lecteur sans droit sur un autre projet. `dashboard --open` utilise un code dans le fragment de l’URL, supprimé par l’application à l’ouverture. Pour un terminal partagé, préférer une saisie privée. Ne pas publier de capture d’un code valide.
 - Les champs envoyés à D1 incluent titres, critères, périmètres, dépendances, auteurs, étiquettes de poste, identifiants de session, notes, réponses, hypothèses, noms des fichiers modifiés, résumés, SHA, références, compteurs et noms de contrôles reconnus tels que `node --test`. La preuve automatique ne retient que des noms exacts prédéfinis. Elle exclut les arguments supplémentaires, chemins et scripts personnalisés. Le lanceur ne téléverse pas le dépôt, le diff intégral ou le transcript. Les champs libres peuvent toutefois contenir du code ou des secrets. Relire avant envoi. Claude reçoit par ailleurs les données dont il a besoin pour travailler selon le chemin choisi.
 - D1 reçoit aussi les demandes partagées, le texte et les destinataires des fiches, les chantiers d’espace, les références des jalons et les commits vérifiés ensemble. Garder les secrets hors de ces champs. Les fichiers du test commun proviennent uniquement des copies Git locales.
-- Chaque session interactive ouverte interroge normalement `/api/attention` toutes les dix secondes. Le tableau fait de même tant qu’il est visible. En l’absence de changement, le service renvoie un curseur. Les identifiants du tableau ne donnent accès à aucun contenu de notification par cette route. Prévoir les requêtes HTTP et les lectures D1 en plus du quota du modèle. Après une coupure, le poste se remet à jour à la reconnexion.
+- Un service par poste et par profil écoute `/api/live` après authentification. Chaque tableau visible ouvre son propre canal. Un [Durable Object compatible avec l’hibernation](https://developers.cloudflare.com/durable-objects/best-practices/websockets/) transmet uniquement `ready`, `change` ou `revoked`. Le client relit les données autorisées au signal ou à la reconnexion. Au repos, aucune requête périodique ne consulte les tickets ou ne réveille Claude. Le tableau reste en lecture seule. La fenêtre Questions utilise le compte du poste.
+- **Mise à jour depuis la version 0.1** — sauvegarder, puis mettre à jour le Worker avant les clients. Le script ajoute la liaison `LIVE` pour `RelaisEvents` et sa [migration](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/) `relais-events-v1` à la configuration enregistrée. Un essai à blanc la laisse intacte. Si un proxy précède le Worker, autoriser les connexions WebSocket. Vérifier la réception d’une question et le retrait d’un accès après déploiement.
 
 - Un appareil en exécution suivie signale son activité toutes les trente secondes. Au-delà de deux minutes sans signal, vérifier directement l’état du processus avant toute réattribution. Relais ne vole pas la prise. Une demande de `stop` distante peut mettre un intervalle à être observée. Ne jamais considérer l’arrêt distant comme la confirmation d’une sauvegarde Git.
 - Les migrations sont appliquées à chaque déploiement. Avant une mise à jour, sauvegarder la configuration et exporter D1 dans un emplacement protégé. Exemple avec un chemin neuf, hors du dépôt.

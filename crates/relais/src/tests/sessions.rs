@@ -1,0 +1,56 @@
+use super::*;
+use crate::{
+    config::defaults,
+    mcp::*,
+    process::Cancel,
+    session::{parse_answer, Run},
+};
+
+/// Used by scripts/test-agents.mjs. Only the test target accepts the test
+/// configuration. It runs the shipping CLI executable for all child roles.
+#[test]
+#[ignore = "Requires synthetic provider or fixture and a private tmux server"]
+fn interactive() -> Result<()> {
+    let dir = PathBuf::from(envvar("RELAIS_TEST_ROOT")).canonicalize()?;
+    ensure!(dir.starts_with(env::temp_dir()) && dir.join("tmp-test").is_file());
+    let cwd = dir.join("repo");
+    let c = State::named("local")?;
+    ensure!(c.home.starts_with(&dir) && !envvar("RELAIS_TEST_CLI").is_empty());
+    c.protect()?;
+    let request = read_json(dir.join("request.json"), V::Null)?;
+    let role = match request.s("role") {
+        "review" => "review",
+        "consult" => "consult",
+        "plan" => "plan",
+        "patch" => "patch",
+        _ => "worker",
+    };
+    let r = defaults().with(json!({"model":"sonnet","effort":"medium","budget":0.1}));
+    let mut run = Run::new(&c, role, &r, &cwd, &Cancel::default());
+    run.name = "R-AABBCCDDEE private title".into();
+    run.project = Some("test".into());
+    run.prompt = request.s("prompt").to_owned();
+    run.scope = json!(["answer.cjs"]);
+    if request.has("session") {
+        run.session = request.s("session").into();
+        run.resume = true
+    }
+    if request.b("fork") {
+        run.fork = true
+    }
+    if request.has("turns") {
+        run.turns = request.i("turns")
+    }
+    if request.b("mcp") {
+        run.rpc = Some(Mcp::start(
+            vec![tool("test", "Check the calculation", json!({}), &[])],
+            false,
+            |_, _, _| Ok(json!("OK")),
+        )?)
+    }
+    let out = run.execute()?;
+    if !out.has("error") {
+        parse_answer(out.s("response"))?;
+    }
+    write_json(dir.join("receipt.json"), &out)
+}

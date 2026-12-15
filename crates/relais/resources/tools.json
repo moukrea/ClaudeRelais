@@ -1,0 +1,684 @@
+{
+  "status": {
+    "description": "Find tickets by text, project, inbox, assignments or state (active by default, all includes history). Use offset for more results.",
+    "properties": {
+      "project": {
+        "type": "string"
+      },
+      "q": {
+        "type": "string"
+      },
+      "topic": {
+        "type": "string"
+      },
+      "workspacePlan": {
+        "type": "string"
+      },
+      "inbox": {
+        "type": "boolean"
+      },
+      "ready": {
+        "type": "boolean"
+      },
+      "mine": {
+        "type": "boolean"
+      },
+      "findings": {
+        "type": "boolean"
+      },
+      "state": {
+        "type": "string"
+      },
+      "offset": {
+        "type": "integer"
+      }
+    },
+    "required": []
+  },
+  "ticket": {
+    "description": "Read one ticket. wait=true waits without restarting. openReview=true opens its full private local diff. Present a single decision, then wait for the user.",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "wait": {
+        "type": "boolean"
+      },
+      "openReview": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "id"
+    ]
+  },
+  "workspace": {
+    "description": "Inspect projects and notes, dashboard, baseline, triage, usage, stats and guide. Pin the folder on request. List terminals. Only on explicit request show one terminal by ticket id or reopen Questions.",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "projects",
+          "pin",
+          "unpin",
+          "confirm-profile",
+          "topics",
+          "follow",
+          "unfollow",
+          "dashboard",
+          "guide",
+          "usage",
+          "stats",
+          "triage",
+          "verify",
+          "members",
+          "terminals",
+          "terminal",
+          "questions"
+        ]
+      },
+      "project": {
+        "type": "string"
+      },
+      "topic": {
+        "type": "string"
+      },
+      "days": {
+        "type": "integer"
+      },
+      "offset": {
+        "type": "integer"
+      },
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "note": {
+    "description": "Save a short local handoff for this topic or a named subject.",
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "topic": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ]
+  },
+  "link": {
+    "description": "On explicit setup requests, inspect this checkout or workspace, preview selected projects and then confirm the folder. Checks run later inside Bubblewrap. Never enrol unrequested projects.",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "inspect",
+          "preview",
+          "confirm"
+        ]
+      },
+      "space": {
+        "type": "string"
+      },
+      "offset": {
+        "type": "integer"
+      },
+      "projects": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string"
+            },
+            "project": {
+              "type": "string"
+            },
+            "check": {
+              "type": "string"
+            },
+            "regression": {
+              "type": "string"
+            },
+            "budget": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "coordinate": {
+    "description": "Read interfaces or request a change from a provider (start resumes the source after delivery). Publish/withdraw a contract or plan ordered tasks per project, joint regression last. Attest only an existing milestone with a human-provided reference. Preview then confirm on the next explicit yes.",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "interfaces",
+          "publish",
+          "withdraw",
+          "request",
+          "plan",
+          "attest",
+          "confirm"
+        ]
+      },
+      "space": {
+        "type": "string"
+      },
+      "topic": {
+        "type": "string"
+      },
+      "provider": {
+        "type": "string"
+      },
+      "stage": {
+        "type": "string",
+        "enum": [
+          "merged",
+          "published",
+          "deployed"
+        ]
+      },
+      "reference": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "criteria": {
+        "type": "string"
+      },
+      "scope": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "start": {
+        "type": "boolean"
+      },
+      "consumer": {
+        "type": "string"
+      },
+      "contract": {
+        "type": "string"
+      },
+      "requests": {
+        "type": "boolean"
+      },
+      "design": {
+        "type": "string"
+      },
+      "tasks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "project": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "criteria": {
+              "type": "string"
+            },
+            "scope": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "uses": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "risk": {
+              "type": "string"
+            },
+            "proof": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "project",
+            "title",
+            "criteria",
+            "scope"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "access": {
+    "description": "Manage accounts, project roles and devices. Preview first. An invite or web-code with project + role can create the account and set its role. Never share credentials in chat.",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "account",
+          "grant",
+          "revoke",
+          "invite",
+          "web-code",
+          "remove-account",
+          "revoke-device",
+          "accounts",
+          "devices",
+          "confirm"
+        ]
+      },
+      "account": {
+        "type": "string"
+      },
+      "project": {
+        "type": "string"
+      },
+      "role": {
+        "type": "string",
+        "enum": [
+          "reader",
+          "member",
+          "manager"
+        ]
+      },
+      "device": {
+        "type": "string"
+      },
+      "offset": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "draft": {
+    "description": "Create a ticket. Set start=true to implement. For clean source supplied by Relais include exact before and after if the fix is clear. background=true returns immediately. Omit start for a draft.",
+    "properties": {
+      "title": {
+        "type": "string"
+      },
+      "criteria": {
+        "type": "string"
+      },
+      "scope": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "proof": {
+        "type": "string",
+        "enum": [
+          "command",
+          "tests",
+          "regression",
+          "visual"
+        ],
+        "description": "command runs existing checks. tests writes a new failing test first, include its path in scope."
+      },
+      "route": {
+        "type": "string",
+        "enum": [
+          "express",
+          "delegated"
+        ]
+      },
+      "depends": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "conditions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "stage": {
+              "type": "string",
+              "enum": [
+                "merged",
+                "published",
+                "deployed"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "stage"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "uses": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "topic": {
+        "type": "string"
+      },
+      "risk": {
+        "type": "string",
+        "enum": [
+          "low",
+          "high"
+        ]
+      },
+      "priority": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3
+      },
+      "assignee": {
+        "type": "string"
+      },
+      "external": {
+        "type": "string"
+      },
+      "project": {
+        "type": "string"
+      },
+      "start": {
+        "type": "boolean"
+      },
+      "background": {
+        "type": "boolean"
+      },
+      "before": {
+        "type": "string"
+      },
+      "after": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "title",
+      "criteria",
+      "scope",
+      "proof"
+    ]
+  },
+  "edit": {
+    "description": "Refine an open or paused ticket including priority, assignment and dependencies.",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "criteria": {
+        "type": "string"
+      },
+      "scope": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "proof": {
+        "type": "string",
+        "enum": [
+          "command",
+          "tests",
+          "regression",
+          "visual"
+        ],
+        "description": "command runs existing checks. tests writes a new failing test first, include its path in scope."
+      },
+      "route": {
+        "type": "string",
+        "enum": [
+          "express",
+          "delegated"
+        ]
+      },
+      "depends": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "conditions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "stage": {
+              "type": "string",
+              "enum": [
+                "merged",
+                "published",
+                "deployed"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "stage"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "uses": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "topic": {
+        "type": "string"
+      },
+      "risk": {
+        "type": "string",
+        "enum": [
+          "low",
+          "high"
+        ]
+      },
+      "priority": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3
+      },
+      "assignee": {
+        "type": "string"
+      },
+      "external": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ]
+  },
+  "bundle": {
+    "description": "Create 2–12 ordered steps in one project for a single delivery, under one combined budget.",
+    "properties": {
+      "project": {
+        "type": "string"
+      },
+      "design": {
+        "type": "string"
+      },
+      "topic": {
+        "type": "string"
+      },
+      "depends": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "tasks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "criteria": {
+              "type": "string"
+            },
+            "scope": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "proof": {
+              "type": "string",
+              "enum": [
+                "command",
+                "tests",
+                "regression",
+                "visual"
+              ],
+              "description": "command runs existing checks. tests writes a new failing test first, include its path in scope."
+            },
+            "risk": {
+              "type": "string",
+              "enum": [
+                "low",
+                "high"
+              ]
+            }
+          },
+          "required": [
+            "title",
+            "criteria",
+            "scope",
+            "proof"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "start": {
+        "type": "boolean"
+      },
+      "background": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "tasks",
+      "design"
+    ]
+  },
+  "dispatch": {
+    "description": "Run the selected draft or resume work. Resolve names with status. Use ids for an explicit group of 2–3 independent projects, then ask for confirmation.",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "ids": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "background": {
+        "type": "boolean"
+      }
+    },
+    "required": []
+  },
+  "respond": {
+    "description": "Answer one presented decision, or “reply 2 to the question about Exports” with one exact subject match. Pass verbatim text except for explicit approval.",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ]
+  },
+  "manage": {
+    "description": "Manage work here. Show any confirmation and wait for respond. recheck refreshes an advanced base and re-runs checks before fresh approval. text is a reason, question, comment or follow-up criteria. follow also takes a finding index and scope. sync checks the forge. revise requests changes.",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "stop",
+          "recover",
+          "release",
+          "retire",
+          "reopen",
+          "recheck",
+          "review",
+          "land",
+          "sync",
+          "revise",
+          "consult",
+          "retry",
+          "comment",
+          "follow",
+          "launch"
+        ]
+      },
+      "id": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      },
+      "scope": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "index": {
+        "type": "integer"
+      },
+      "proof": {
+        "type": "string",
+        "enum": [
+          "command",
+          "tests",
+          "regression",
+          "visual"
+        ],
+        "description": "command runs existing checks. tests writes a new failing test first, include its path in scope."
+      }
+    },
+    "required": [
+      "action",
+      "id"
+    ]
+  }
+}

@@ -83,6 +83,7 @@ export type Claim = {
   session: string;
   since: number;
   watched?: boolean;
+  managed?: boolean;
 };
 export type Point = {
   kind: Reason;
@@ -101,6 +102,14 @@ export type Signal = {
   updated: number;
   kind: Reason | 'ready' | 'blocked' | 'answered' | 'delivered';
   resume: number;
+  question?: Question;
+};
+/** Only returned to a device allowed to answer. No session or device secret. */
+export type Question = Pick<Point, 'text' | 'choices' | 'recommendation' | 'audience'> & {
+  owner: string;
+  machine: string;
+  own: boolean;
+  managed: boolean;
 };
 export type Attention = {
   cursor: string;

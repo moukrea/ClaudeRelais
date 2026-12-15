@@ -6,7 +6,7 @@ Use conversation to steer the work. Make tickets inexpensive to execute. A quest
 
 ## 1. One command in the right folder
 
-`claude-relais` opens the project orchestrator from the project or any subdirectory. At a workspace root it covers accessible projects linked here. A work request can create and start a ticket. `--no-delegate` disables that launch. Questions and approvals return to the conversation. Delivery approval is tied to the verified commit. Publishing requires an explicit instruction.
+`claude-relais` opens the project orchestrator from the project or any subdirectory. At a workspace root it covers accessible projects linked here. A work request can create and start a ticket. `--no-delegate` disables that launch. Questions open in a dedicated window. Chat also supports answers and delivery approval. Delivery approval is tied to the verified commit. Publishing requires an explicit instruction.
 
 Earlier designs already separated guided and delegated work. The gap was **small changes that still need a real ticket**. Starting a scoping model, a scout and an implementer for every edit adds context, instructions and rereads.
 
@@ -31,9 +31,11 @@ The earlier estimate put the optimum near 40 requests, or 50 to 70 after handoff
 
 This model compares ways to divide work that can already be separated. A one-request fix is reasonable when the launcher absorbs the fixed cost. A 150-request feature can stay together if its pieces cannot be verified independently.
 
-**Split when the part has its own outcome, evidence, delivery point and stable interface.** Use a bundle when separate checks contribute to one delivery. Keep context for iterative edits. Only pay for a scout if there is a specific question worth investigating.
+**Split when the part has its own outcome, evidence, delivery point and stable interface.** Use a bundle when separate checks contribute to one delivery. Keep context for iterative edits. Request a read-only consultation only when the answer will affect a decision.
 
 ## 3. What the early results support
+
+**Archived 0.1 measurements.** These predate interactive sessions in the Rust release. Repeat them to estimate savings today.
 
 **Including the conversation.** Three paired trials of one synthetic price fix saved 35.50% in tokens and 15.14% in API equivalents versus Claude Code alone, with warm caches and a compact confirmation. The edits were identical. A separate trial with approval in chat used more tokens than Claude Code alone. Count the whole workflow before adopting it.
 
@@ -46,22 +48,24 @@ Replace this assumption with local measurements. Count the conversation, failed 
 ## 4. Architecture and responsibilities
 
 ```text
-Person ─── CLI / chat ───── local runner ─── Git, recipe, checks
-                │                │
-                │         bounded Claude sessions
-                │          model, files, MCP
-                └──────── authenticated client
-                                 │
-                        shared service rules
-                        ├─ local SQLite
-                        └─ Cloudflare Worker + D1
-                                 │
-                         read-only browser
+You ── claude-relais ── workspace or project chat
+         │                         │ short request
+         │             Rust runner ├── worktree + checks
+         │                         └── Claude Code in Jaunt or tmux
+         │                                  │ question
+         └── Questions window ── ticket ◀───┘
+                  │                │
+           authorized reply       ├── SQLite + local event
+                  └─▶ resume      └── Worker + D1 + WebSocket
+                                   │
+                              Read-only dashboard
 ```
 
+An independent session can work on a focused ticket while you continue talking to the orchestrator. Follow the agent in its Jaunt tab or tmux session and type there if needed. In standard mode, approve or refuse tool permissions in that terminal. Dedicated mode requires explicit consent on that device. The [interactive budget](guide.md#what-the-budget-controls) is checked after reported usage and can overshoot by work in flight.
+
 - **Device.** Model configuration, recipes, commands, context, logs, worktrees and topic notes stay local. A process handles the requested run. No model watches a clock. A background job can continue after the terminal closes.
-- **Conversation.** Named topics retain a short note and session IDs. `topics` handles inspection and resume preparation without inference. The journal stores hashes by default. `--journal` adds prompt text locally. MCP tools restrict the project list to linked projects. A read-only scout can investigate a narrow question.
-- **Store.** SQLite and D1 share validation and transitions. Each revision has an event. A claim belongs to an account and device. Revision checks, dependencies and a unique index prevent duplicate work. Waiting frees execution capacity while retaining the claim. A lost heartbeat never transfers ownership.
+- **Conversation.** Named topics retain a short note and session IDs. `topics` handles inspection and resume preparation without inference. The journal stores hashes by default. `--journal` adds prompt text locally. MCP tools restrict the project list to linked projects. Ask for a second opinion to open a read-only consultant session on the same ticket. Relais shows its cost limit before launch.
+- **Store.** The Rust SQLite service and the D1 Worker implement the same ticket contract. Each revision has an event. A claim belongs to an account and device. Revision checks, dependencies and a unique index prevent duplicate work. Waiting frees execution capacity while retaining the claim. A lost heartbeat never transfers ownership.
 - **Implementer.** It receives criteria, selected excerpts, decisions and available evidence. It can ask for clarification. File tools work in the worktree. The local recipe supplies test commands. The runner controls publication.
 - **Reviewer.** At high risk a separate session reviews the diff against the criteria. A first rejection allows a correction. The next asks for human help. The launcher checks actual changes for risk, including deleted test lines. Incomplete diff transport or binary changes require human review pinned to the hash.
 - **Browser.** Workspaces group projects. Project roles control visibility. Even managers have read-only browser access. Administration remains in the CLI. Sharing a ticket URL confers no permissions.
@@ -70,9 +74,13 @@ Person ─── CLI / chat ───── local runner ─── Git, recipe, 
 
 The worker saves its progress and releases the project slot. The claim stays on its device. Relais records one question, two to four options and a recommendation. Two questions are allowed. A third sends the ticket back for clarification. Five outstanding decisions pause new starts.
 
-The device alerts the human and updates the status counter without calling Claude. A topic can span projects, with one authorised inbox and at most ten short changes on each relevant prompt. Several open chats cannot create duplicate desktop alerts for one event. The read-only board refreshes independently. A technical answer belongs to the holder. A product decision belongs to a manager. Only the original job, on its device and within its remaining budget, can automatically resume. Closing all Relais processes ends observation until the next launch.
+The local helper opens **Questions** on the desktop and sends one alert for that event. In a terminal it can show the full question and numbered choices. It listens for committed changes through a file event or an authenticated WebSocket. The wait costs no model requests. The read-only dashboard has its own subscription.
 
-[See the four routes](https://moukrea.github.io/ClaudeRelais/en/#questions) · [Test an answer across two projects](https://moukrea.github.io/ClaudeRelais/en/#cross-project)
+A topic can span projects. The inbox follows access rights. Each relevant chat prompt can receive up to ten short updates. The holder answers technical questions. A manager can settle a product choice. The same account can answer on another device. Only the original job may resume automatically, on its own device after rechecking permissions, scope, revision, budget and available slots. Another account’s decision stays on the ticket until the holder resumes.
+
+A managed wait can survive closing the chat. If you shut down the device, open `claude-relais` there to recover pending replies. A decision never approves delivery.
+
+[See all five channels](https://moukrea.github.io/ClaudeRelais/en/#questions) · [Test an answer across two projects](https://moukrea.github.io/ClaudeRelais/en/#cross-project)
 
 ### Coordinate through the store
 
@@ -105,7 +113,7 @@ Count sends and the first requests following incoming messages separately from w
 | Evaluation     | Synthetic controls, then an opt-in real project                                                                                             | Agree budget and privacy first                                                                |
 | Dispatch       | Available from chat, one start or one confirmed group per work message                                                                      | Track unwanted starts, interruptions and total cost including chat                            |
 | Adoption       | Save at least 15%, twice estimated noise, lower token volume and keep all evidence passing                                                  | At 5–15%, weigh human time saved. Reject over 5% direct-work degradation or over 25% slowdown |
-| Waiting        | A process can wait on commands and report liveness. Questions, quotas and forge requests stop model calls                                   | Add external event handling only if manual resumes are costly                                 |
+| Waiting        | A local process listens for events. Waiting for an answer uses no model requests                                                            | Check reconnection, missed alerts and duplicate resumes                                       |
 | Resume         | No routine compaction. Resume while warm or below 100k tokens. Otherwise use a note and fresh context for workers, explicit choice for chat | When lost context harms results                                                               |
 | Review         | High risk and scope expansion                                                                                                               | Manually sample low-risk changes                                                              |
 | Delivery       | Local integration by default. Explicit PR or MR with CI for shared repositories. Human merge                                                | Consider automation only under repository-specific permissions, tests and deployment policy   |

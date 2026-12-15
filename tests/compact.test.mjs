@@ -3,8 +3,10 @@ import { strict as assert } from 'node:assert';
 import { once } from 'node:events';
 import { connect } from 'node:net';
 import { createInterface } from 'node:readline';
-import { reviewMessage } from '../dist/local/short.js';
-import { mcp, tool } from '../dist/local/mcp.js';
+import { suite } from './fixtures/bridge.mjs';
+const { call, serve } = suite('compact');
+const reviewMessage = (ticket, branch, diff, width = 90) =>
+  call('review', { ticket, branch, diff, width }) ?? undefined;
 
 test('A compact approval must fit both lines and the exact local destination', () => {
   const file = 'app/src/code.ts';
@@ -61,15 +63,9 @@ test(
   'Terminal forms require advertised capabilities and a fresh, affirmative response from that connection',
   { timeout: 10000 },
   async (t) => {
-    const server = await mcp(
-      [
-        tool('test', 'Test', {}, [], async (_b, ask) =>
-          ask ? ask('Change', 'Integrate commit abc') : 'plain',
-        ),
-      ],
-      true,
-    );
-    t.after(() => server.close());
+    const { value: config, close } = await serve('form');
+    const server = { config };
+    t.after(close);
     const open = async (capabilities) => {
       const socket = connect(server.config.args.at(-1));
       await once(socket, 'connect');

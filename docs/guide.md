@@ -64,6 +64,22 @@ The default mode loads the Relais plugin, ticket tools and explicitly configured
 
 **Direct tools can change the current checkout**, including with `--no-delegate`. Only runner-managed tickets get separate worktrees and delivery checks. On a dedicated device that opted in, every Relais session uses `--dangerously-skip-permissions`. Run `claude-relais setup --standard` to restore standard permissions for future sessions on this device. Test command isolation has its own setting.
 
+### Work in the agent terminal
+
+Start `claude-relais` directly in a Jaunt terminal. A delegated job opens its own Claude Code tab, labelled with the ticket number and role. A small edit supplied in chat needs no extra session. When you need the actual agent, switch to its tab while it is running. You can type a correction there. Follow-up turns use the same job budget.
+
+Outside Jaunt, Relais creates interactive sessions on a separate tmux server. Say “Open the agent terminal.” Relais opens a desktop terminal when possible or prints the exact command. `tmux -L claude-relais list-sessions` lists active agents. Detach with **Ctrl+B**, then **D**. Closing an agent terminal interrupts the work. On completion or a blocking question, the agent exits. Answer the ticket in [Questions](#5-answer-review-and-deliver).
+
+- **Standard permissions** keep Claude Code tool prompts. A notification and status line point to the tool and terminal. Check the request in the agent’s terminal and accept or deny it there. Silence never grants access.
+- **Dedicated mode** adds the local bypass to every Relais session. Jaunt still controls who can open tabs. A refusal pauses the launch. Fix that permission in Jaunt or start a new session from a regular terminal.
+- **Backend selection** is automatic. `RELAIS_TERMINAL=tmux` forces tmux. `RELAIS_TERMINAL=jaunt` requires an active Jaunt conversation. Keep tmux available if you want to resume after closing the original Jaunt session.
+
+### What the budget controls
+
+Every role runs interactively. Claude Code’s [CLI reference](https://code.claude.com/docs/en/cli-reference) limits its built-in request and dollar caps to print mode. Relais uses local transcript events and reported cumulative cost. It counts only new requests after a resume and stops on a missing final cost. A tool call or response in flight can exceed the threshold. Neither a ticket cap nor the benchmark threshold is a hard billing ceiling.
+
+The budget covers ticket execution. A conversation and any explicitly confirmed read-only consultation are separate. The dollar figures are API equivalents. They do not predict your subscription quota. Inspect `claude-relais runs ID` and `claude-relais usage --relais` if the client stopped unexpectedly.
+
 ### Return to a long conversation
 
 ```sh
@@ -127,21 +143,21 @@ The closest root wins. A project conversation follows you into subdirectories. A
 
 A project session follows its own tickets. A workspace session can follow all accessible projects linked here. Ask “Follow the Exports topic too” to get those updates in this chat. For optional terminal control, use `--name Exports` for a conversation and `--topic Exports` for a ticket. On-screen alerts and model summaries are independent.
 
-| Option for `init`        | Effect                                                                                                              |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `--check`                | Fast command, required for a failing test followed by a passing test                                                |
-| `--regression`           | Full check, required for bundles and automatic delivery                                                             |
-| `--prepare`              | Offline setup. Leave tracked files unchanged and create no unignored files                                          |
-| `--test-paths`           | Additional test directories, alongside common conventions                                                           |
-| `--sensitive`            | Comma-separated high-risk paths. CI, infrastructure and certain dependency files already trigger checks             |
-| `--budget` and `--turns` | Cumulative ticket budget in API-equivalent USD and turn limit per Claude call. Defaults are 12 and 85. Start lower  |
-| `--timeout`              | Seconds per check                                                                                                   |
-| `--review-all`           | Require human delivery approval, the default                                                                        |
-| `--auto-land`            | Permit low-risk local integration with regression checks, sensitive paths, no assumptions and no visual requirement |
-| `--delivery integration` | Local integration branch. Use `github` or `gitlab` for explicit publication after approval                          |
-| `--no-patch` / `--patch` | Disable or enable the one-request express attempt                                                                   |
-| `--sandbox`              | Run checks with Bubblewrap in `/work` without network or home access                                                |
-| `--trusted --accept`     | Run the recipe outside the sandbox. Reserve this for code you control                                               |
+| Option for `init`        | Effect                                                                                                                       |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `--check`                | Fast command, required for a failing test followed by a passing test                                                         |
+| `--regression`           | Full check, required for bundles and automatic delivery                                                                      |
+| `--prepare`              | Offline setup. Leave tracked files unchanged and create no unignored files                                                   |
+| `--test-paths`           | Additional test directories, alongside common conventions                                                                    |
+| `--sensitive`            | Comma-separated high-risk paths. CI, infrastructure and certain dependency files already trigger checks                      |
+| `--budget` and `--turns` | Cumulative ticket budget in API-equivalent USD and request threshold per agent session. Defaults are $12 and 85. Start lower |
+| `--timeout`              | Seconds per check                                                                                                            |
+| `--review-all`           | Require human delivery approval, the default                                                                                 |
+| `--auto-land`            | Permit low-risk local integration with regression checks, sensitive paths, no assumptions and no visual requirement          |
+| `--delivery integration` | Local integration branch. Use `github` or `gitlab` for explicit publication after approval                                   |
+| `--no-patch` / `--patch` | Disable or enable the one-request express attempt                                                                            |
+| `--sandbox`              | Run checks with Bubblewrap in `/work` without network or home access                                                         |
+| `--trusted --accept`     | Run the recipe outside the sandbox. Reserve this for code you control                                                        |
 
 ### Read-only local dependencies
 
@@ -246,24 +262,22 @@ The check receives temporary snapshots without Git metadata, symlinks, submodule
 
 ## 5. Answer, review and deliver
 
-**An agent needs your input?** When [chat is waiting](https://moukrea.github.io/ClaudeRelais/en/#question-chat), Relais presents the choices. In the background, the agent saves its work and stops. The project is free. The alert arrives before your next message.
+**A question comes to you.** The agent saves its work and exits. On a desktop, [Questions](https://moukrea.github.io/ClaudeRelais/en/#question-window) opens in your browser. Select a ticket, read the recommendation and choose an option or write a reply. Nothing is selected initially. Each question keeps its own draft in that window. **Reply and resume** requests a single restart. **Send answer** only records the decision.
 
-| Where                                                                                 | What you see                                                                                                                                      |
-| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Desktop or terminal](https://moukrea.github.io/ClaudeRelais/en/#question-background) | An alert for each decision or delivery. On Linux, Relais tries `notify-send`, then a terminal signal if unavailable. Titles may appear on screen. |
-| Status line                                                                           | A count of items waiting on you, alongside your existing status line.                                                                             |
-| Chat                                                                                  | Up to ten lines of changes with your next message on that topic. An alert makes no Claude calls.                                                  |
-| [Inbox](https://moukrea.github.io/ClaudeRelais/en/#question-inbox)                    | Tickets grouped by topic. The read-only dashboard checks for changes every ten seconds while visible.                                             |
+| Where                                                                              | What happens                                                                                                                                                         |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Jaunt or desktop](https://moukrea.github.io/ClaudeRelais/en/#question-background) | An alert points to the ticket. On Linux, Relais can use `notify-send`. A terminal alert is the fallback.                                                             |
+| [Terminal](https://moukrea.github.io/ClaudeRelais/en/#question-chat)               | The status line keeps your usual information. Without a connected window, it shows the pending question and numbered choices.                                        |
+| Chat                                                                               | Say “Reopen Questions” or “Reply 2 to the question about exports”. The topic must identify one visible question. Your next prompt can carry up to ten short updates. |
+| [Inbox](https://moukrea.github.io/ClaudeRelais/en/#question-inbox)                 | The read-only dashboard updates by event. Review questions, plans, checks and deliveries by topic and project.                                                       |
 
-Say “Show the question about exports” and reply **2** after reading it. If you already know the choice and the topic is unique, “Reply 2 to the question about Exports” works from another chat with access to that project. Technical questions go to the holder and product decisions to a manager. A third question calls for clarification of the ticket.
+**[Another device](https://moukrea.github.io/ClaudeRelais/en/#question-device)** can answer from a Relais session linked to the same store and account. The implementation always stays on the original device. Technical questions go to the holder. A project manager can settle a product decision. An answer from another account leaves the restart to the holder.
 
-**[On another device](https://moukrea.github.io/ClaudeRelais/en/#question-device)**, sign into the same shared store with the same account. Keep a project or workspace Relais conversation open on the original device, or reopen it there. It normally checks the shared store every ten seconds. An explicit answer can resume a chat or background job once, within its remaining budget, when the project is free and the claim, files and recipe still match. If someone else answers, the reply is saved and the holder chooses when to resume. Delivery checks still apply.
+**What wakes the agent?** One local helper per profile and device receives a file event with SQLite or an authenticated WebSocket signal with Cloudflare. A managed wait can survive closing the chat. The helper checks the ticket revision, device, permissions, worktree, project checks, budget and available slots before starting work. Waiting needs no model calls. Work after a reply uses quota. Delivery still requires its own checks and any configured approval.
 
-**Without a model**, `claude-relais inbox` lets you select a question and reply by number in an interactive terminal. Press Enter to leave the question pending. Resuming the implementation may consume quota. `--json` never prompts.
+If you shut down the device, lose the session or change the configuration, reopen `claude-relais` there. Relais checks pending decisions and deliveries missed in the past seven days. The saved answer stays on the ticket if automatic resumption is unavailable. You can also answer by number with `claude-relais inbox`. Enter leaves the item pending.
 
-Questions that arrive together get separate alerts with the ticket number, project and topic. Relais sends up to five at a time. If delivery fails, it retries while the item remains visible and Relais is running. Your system may accept an alert without displaying it.
-
-**Privacy.** `RELAIS_NOTIFY=terminal` limits alerts to terminal signals, `RELAIS_NOTIFY=off` mutes them and `RELAIS_STATUS_LINE=off` keeps your status line untouched. Display depends on terminal support, system preferences and Do Not Disturb. No service watches the store after all processes exit. When you reopen it on that device, Relais checks pending decisions and deliveries missed in the last seven days.
+**Privacy settings** apply to future launches. Titles can appear in system alerts. `RELAIS_QUESTIONS=terminal` keeps choices in the terminal. `RELAIS_QUESTIONS=window` requests a local window. `RELAIS_QUESTIONS=off` disables the question preview. `RELAIS_NOTIFY=terminal` keeps alerts local to the terminal. `RELAIS_NOTIFY=off` mutes alerts and automatic opening unless you explicitly requested the window. `RELAIS_STATUS_LINE=off` preserves your original status line. The one-time link belongs to the local device. Do not share it.
 
 **Compact approval.** For a low-risk single-line edit from chat, Claude Code can show both lines, the file, checks, destination and a switch for the exact commit. Press **Space**, move down to **Accept** and confirm. The default **No**, a declined form or a cancelled form leaves the ticket pending. No remote publication, sensitive plan or large change uses this shortcut. Relais checks the revision, commit, configuration and base again before integrating. To keep all decisions in chat, set `RELAIS_REVIEW=chat`. Claude Code elicitation hooks can answer forms. Use only a trusted configuration. See [MCP elicitation](https://code.claude.com/docs/en/mcp#respond-to-mcp-elicitation-requests).
 

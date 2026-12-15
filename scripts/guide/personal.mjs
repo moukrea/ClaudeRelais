@@ -59,11 +59,11 @@ export function personal(k, page) {
         l('Vérifie les prérequis', 'Check prerequisites'),
         p(
           l(
-            'Git, Node.js 22.19 ou plus récent, npm et Bubblewrap. Les tests isolés nécessitent les espaces de noms utilisateur.',
-            'Use Git, Node.js 22.19 or later, npm and Bubblewrap. Isolated checks require user namespaces.',
+            'Sur Linux x86_64, le binaire Rust inclut le tableau de bord. Prévois Git, curl et Bubblewrap avec les espaces de noms utilisateur. Installe aussi tmux pour les sessions hors Jaunt.',
+            'On Linux x86_64 the Rust binary includes the dashboard. Use Git, curl and Bubblewrap with user namespaces. Install tmux for sessions outside Jaunt.',
           ),
         ),
-        sh('git --version\nnode --version\nnpm --version\nbwrap --version'),
+        sh('git --version\nclaude --version\nbwrap --version\ntmux -V'),
       ],
       [
         l('Choisis un dossier pour le programme', 'Choose where to install the program'),
@@ -101,6 +101,18 @@ export function personal(k, page) {
       ],
     ),
     details(
+      l('Que télécharge le programme ?', 'What does the installer download?'),
+      p(
+        l(
+          'Le script récupère la version Linux x86_64 sur GitHub, vérifie sa somme SHA-256 et installe `claude-relais` pour ton compte. Le poste n’a besoin de Node.js que si ton projet l’utilise ou si tu compiles ou déploies le service.',
+          'The script fetches the Linux x86_64 release from GitHub, checks its SHA-256 checksum and installs `claude-relais` for your account. You need Node.js only for projects that use it, for building from source or for deploying the shared service.',
+        ),
+      ),
+      link(gh + '/releases/latest', l('Télécharger le binaire', 'Download the binary'), 'download'),
+      docs('development.md', l('Compiler depuis les sources', 'Build from source')),
+    ),
+
+    details(
       l(
         'Mettre à jour, désinstaller ou restaurer les permissions',
         'Update, uninstall or restore permissions',
@@ -111,7 +123,7 @@ export function personal(k, page) {
           'Finish active jobs. Update from the ClaudeRelais repository.',
         ),
       ),
-      sh('git pull --ff-only\nnpm ci --include=dev'),
+      sh('git pull --ff-only\n./install.sh --no-setup'),
       p(
         l(
           '`./install.sh --uninstall` retire le lien de commande et conserve les données. `claude-relais setup --standard` rétablit les permissions normales pour les futures sessions.',
@@ -299,7 +311,7 @@ export function personal(k, page) {
               'Relais opens a ticket, works in a separate checkout, runs checks and shows you the result. From the workspace, give the full path, such as `shop/src/price.cjs`.',
             ),
           ),
-          link('#express', l('Voir cette correction en Express', 'Watch this Express fix'), 'play'),
+          link('#express', l('Voir un exemple Express', 'See an Express edit'), 'play'),
         ],
         [
           l('Comprendre', 'Understand'),
@@ -367,6 +379,23 @@ export function personal(k, page) {
       link('#review', l('Répondre et valider', 'Answer and approve')),
     ),
     section(
+      l('Voir la session d’un agent', 'See an agent session'),
+      p(
+        l(
+          'Chaque agent lancé dispose d’une vraie session Claude Code. Dans Jaunt, repère l’onglet du ticket. Ailleurs, Relais crée une session tmux. Tu peux y écrire pendant le travail. Tes messages consomment le budget du ticket.',
+          'Each agent runs in its own Claude Code session. In Jaunt, look for the ticket tab. Elsewhere, Relais creates a tmux session. You can type in it as work proceeds. Your messages count against the ticket budget.',
+        ),
+      ),
+      say(l('Ouvre la session de l’agent.', 'Open the agent terminal.')),
+      p(
+        l(
+          'Pour répondre à une question, utilise **Questions**. Pour autoriser un outil, ouvre le terminal de l’agent. Pour intégrer le code, valide le commit dans le chat.',
+          'Reply to questions in **Questions**. Grant tool permissions inside the agent terminal. Approve an integration commit in chat.',
+        ),
+      ),
+    ),
+
+    section(
       l('Revenir demain', 'Pick up tomorrow'),
       say(
         l(
@@ -426,10 +455,10 @@ export function personal(k, page) {
     -1,
     'play',
     l('Démonstration', 'Walkthrough'),
-    l('Du message à la livraison', 'From a request to delivery'),
+    l('De la demande au code testé', 'From one request to tested code'),
     l(
-      'Un seul ticket suit la modification du panier. Cet exemple inclut un consultant, un plan et une relecture parce que la boutique protège son paiement.',
-      'One ticket tracks a change to the cart. This example includes a consultation, a plan and a review because the shop treats checkout as sensitive.',
+      'Dans cette boutique, modifier le paiement impose un plan et une revue. Quatre agents se passent un seul ticket dans Jaunt.',
+      'In this shop, checkout changes require a plan and a review. Four agents share one ticket in separate Jaunt tabs.',
     ),
     film(k),
   );
@@ -513,7 +542,7 @@ export function personal(k, page) {
     1,
     'circle',
     l('Répondre et livrer', 'Reply and deliver'),
-    l('Décider dans le terminal', 'Decide in the terminal'),
+    l('Donner son accord', 'Give approval'),
     l(
       'Relais attend ton avis quand un choix manque, qu’un plan est sensible ou qu’une livraison demande ton accord.',
       'Relais pauses for missing details, a sensitive plan or a delivery that needs approval.',
@@ -549,8 +578,8 @@ export function personal(k, page) {
         l('Question', 'Question'),
         p(
           l(
-            'Choisis l’une des options proposées ou donne une réponse précise dans le message suivant. La réponse est enregistrée dans le ticket partagé.',
-            'Choose a proposed option or give a specific answer in the next message. The reply is saved in the shared ticket.',
+            'Dans la fenêtre Questions, choisis une option ou écris ta réponse. Tu peux aussi répondre dans le chat. Le ticket garde la décision.',
+            'Choose an option or write a reply in the Questions window. You can also answer in chat. The ticket records the decision.',
           ),
         ),
         link('#questions', l('Retrouver une question', 'Find a question')),
@@ -634,15 +663,15 @@ export function personal(k, page) {
     l('Mesurer les gains', 'Measure savings'),
     l('Où sont les économies ?', 'Where do savings come from?'),
     l(
-      'Sur un petit fichier nommé dans ta demande, l’orchestrateur peut donner le correctif avec le ticket. Le lanceur vérifie le code. L’accord dans le terminal évite deux appels supplémentaires.',
+      'Sur un petit fichier nommé dans ta demande, l’orchestrateur peut donner le correctif avec le ticket. Le lanceur vérifie le code. Une validation dans le terminal peut éviter deux appels supplémentaires.',
       'Name a small file and the orchestrator can supply the edit with the ticket. Relais checks the code. Approving in the terminal can save two more model calls.',
     ),
     graph(k, true),
     link('#express', l('Voir un exemple Express', 'Watch an Express edit'), 'play'),
     p(
       l(
-        'Même correction de prix, même modèle, cache chaud. Les six versions ont produit le même code et passé les contrôles. Chaque paire compare Relais à Claude Code seul, en base 100.',
-        'Same price fix, same model, warm cache. All six runs produced the same code and passed the checks. Each pair compares Relais with Claude Code alone, indexed to 100.',
+        'Mesures de la version 0.1, avant les sessions interactives. Même prix à corriger, même modèle et cache chaud. Les six essais ont produit le même code vérifié. Chaque paire compare Relais à Claude Code seul, en base 100.',
+        'Measurements from version 0.1, before interactive agents. Same price fix, same model, warm cache. All six runs produced identical verified code. Each pair compares Relais with Claude Code alone, indexed to 100.',
       ),
     ),
     note(
@@ -671,8 +700,8 @@ export function personal(k, page) {
       graph(k),
       p(
         l(
-          'Trois petits cas synthétiques répétés trois fois. Les 36 exécutions ont passé les tests visibles et cachés. Cette comparaison exclut la conversation.',
-          'Three small synthetic tasks, each repeated three times. All 36 runs passed visible and hidden checks. This comparison excludes the conversation.',
+          'Sur la version 0.1, trois petits cas synthétiques répétés trois fois. Les 36 exécutions ont passé les tests visibles et cachés. Cette comparaison exclut la conversation.',
+          'Version 0.1 ran three small synthetic tasks, each repeated three times. All 36 runs passed visible and hidden checks. This comparison excludes the conversation.',
         ),
       ),
     ),

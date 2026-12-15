@@ -1,17 +1,22 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, appendFileSync, mkdirSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { suite } from './fixtures/bridge.mjs';
+const { home: tmp, env, call } = suite('measures');
 import { emptyUsage } from '../dist/core/types.js';
 test('Device reports include subcontexts and consultations, distinguish partial costs and filter by date and project', async (t) => {
-  const tmp = mkdtempSync(join(tmpdir(), 'relais-measures-'));
-  process.env.RELAIS_HOME = tmp;
-  process.env.RELAIS_PROFILE = 'local';
-  t.after(() => rmSync(tmp, { recursive: true, force: true }));
-  const { recordConversation, recordRun, breakdown } = await import('../dist/local/meter.js');
-  const { topicDir } = await import('../dist/local/hooks.js');
-  const folder = topicDir('page');
+  const folder = join(env.RELAIS_HOME, 'profiles/local/topics/page');
+  mkdirSync(folder, { recursive: true });
+  const recordConversation = (path, item) =>
+    appendFileSync(join(path, 'usage.jsonl'), JSON.stringify(item) + '\n');
+  const recordRun = (id, item) => {
+    const dir = join(env.RELAIS_HOME, 'profiles/local/jobs', id);
+    mkdirSync(dir, { recursive: true });
+    appendFileSync(join(dir, 'runs.jsonl'), JSON.stringify(item) + '\n');
+  };
+  const breakdown = async (since, project, scope, live) =>
+    call('breakdown', { since, project, scope, live });
   const usage = { ...emptyUsage(), input: 10, output: 20, read: 100, requests: 1, peak: 130 };
   const basic = { at: 11, project: 'site', role: 'lead', session: 'session1', usage, ok: true };
   recordConversation(folder, basic);
@@ -40,9 +45,10 @@ test('Device reports include subcontexts and consultations, distinguish partial 
   assert.equal(result.unreadable, 1);
   assert.equal((await breakdown(10)).total.tokens, 130 * 7);
   assert.equal((await breakdown(0)).total.tokens, 130 * 8);
-  const { deviceUsage } = await import('../dist/local/meter.js');
+  const deviceUsage = async (projects, query, live) =>
+    call('device', { projects, query: String(query), live });
   const session = 'aa00aa00-aaaa-bbbb-cccc-ffffeeeeaaaa';
-  process.env.CLAUDE_CONFIG_DIR = join(tmp, 'config');
+
   const current = join(tmp, 'config', 'projects', 'mock');
   mkdirSync(current, { recursive: true });
   // Filesystem modification times may round down under load.

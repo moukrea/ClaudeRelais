@@ -946,7 +946,7 @@ if(/^https?:$/.test(location.protocol)){
 <div class="tile"><b>−84.76%</b><span>tokens in paired comparisons</span></div>
 <div class="tile"><b>−64.07%</b><span>API-equivalent cost</span></div>
 <div class="tile"><b>9 of 9</b><span>express fixes in one call</span></div></div>
-<p class="caption">Paired medians against the implementer with tools. Three small synthetic tasks, each repeated three times. Chat is excluded. Daily savings still need to be measured.</p>
+<p class="caption">Version 0.1, before interactive agents. Paired medians against the implementer with tools. Three small synthetic tasks, each repeated three times. Chat is excluded. Daily savings still need to be measured.</p>
 </section>
 <section id="routes">
 <div class="eyebrow">01 / Choose a route</div>
@@ -964,12 +964,14 @@ if(/^https?:$/.test(location.protocol)){
 <pre id="command"></pre><p class="hint" id="when"></p>
 </div></div>
 <h3>An agent needs a decision</h3>
-<p>Work stops, the project becomes available and you get an alert. You can answer in another authorized chat. Your reply stays on the ticket. The counter, alerts and monitoring make no Claude calls. The next prompt receives a brief update about followed topics.</p>
+<p>The Questions window shows the decision as soon as the agent stops. On a terminal you see the question and its options. A reply from the same account, even on a different device, can wake the original job after budget and access checks. The Rust service listens for local events or WebSocket signals without calling Claude.</p>
+<p>Each agent works in an interactive Claude Code session. Use its Jaunt tab or tmux session to talk to it. In standard mode, handle permission prompts there. Delivery needs its own approval when required.</p>
+
 <p><a href="en/#questions">Who gets notified?</a> · <a href="en/#cross-project">Watch two projects work together</a></p>
 <div class="tip"><p><strong>40, then 50 to 70 requests.</strong> The previous estimate compared ways to split work that could already be divided. Fixed costs favoured larger batches. A tiny change is ready when it can be checked. A 150-request feature can stay together if no part ships independently.</p></div>
 <details><summary>Why request counts do not set ticket size</summary>
 <p>With a fixed cost F per ticket and context growth g per turn, approximate overhead per request is F / n + g × (n − 1) / 2. Its minimum is near √(2F / g). Pauses, caching and checks change these values. The express launcher takes care of coordination.</p>
-<p>Split when each piece has an outcome, evidence, stable interface and delivery point. Only launch a scout for a specific question worth investigating.</p>
+<p>Split when each piece has an outcome, evidence, stable interface and delivery point. Request a second opinion when the answer can change a decision.</p>
 </details>
 </section>
 <section id="results">
@@ -1014,7 +1016,7 @@ if(/^https?:$/.test(location.protocol)){
 <h2>Short context, verifiable evidence</h2><div class="cards">
 <article class="box"><div class="small">On the device</div><h3>Relevant context</h3><p>A topic has a short note. The ticket records criteria, paths and decisions. Local recipes define test commands. Each ticket runs in a separate worktree.</p></article>
 <article class="box"><div class="small">On the branch</div><h3>Evidence before approval</h3><p>The launcher checks the commit, commands, base and actual changes. Sensitive changes need a separate reviewer. Assumptions, visual work or incomplete checks require human inspection.</p></article>
-<article class="box"><div class="small">In the store</div><h3>Shared records</h3><p>Use SQLite locally or a Cloudflare Worker with D1 as a team. Claims bind an account and device. An authenticated browser shows history, evidence and costs. The CLI manages project roles.</p></article>
+<article class="box"><div class="small">In the store</div><h3>Shared records</h3><p>Use SQLite locally or a Cloudflare Worker with D1 and a Durable Object as a team. Claims bind an account and device. An authenticated browser shows history, evidence and costs. The CLI manages project roles.</p></article>
 </div><div class="tip"><p><strong>Trust boundary.</strong> Devices report their own evidence. Require CI and forge review on protected branches. Clones and commands remain local. Every device has its own revocable credential.</p></div>
 </section>
 <section id="decisions"><div class="eyebrow">04 / Decide</div>
@@ -1029,7 +1031,7 @@ if(/^https?:$/.test(location.protocol)){
 <details><summary>03 · Trial design</summary><p>Compare iterative edits, express and longer jobs separately. Keep the same criteria, model and checks. Count corrections and retries.</p></details>
 <details><summary>04 · Dispatch from chat</summary><p>Ask in plain language. A message can start one ticket or confirm a group across two or three projects within fifteen minutes. Use --no-delegate to disable dispatch.</p></details>
 <details><summary>05 · Adoption threshold</summary><p>Require savings of at least 15% and twice the measured noise, lower volume and passing checks. Reject a slowdown over 25% or degradation in direct work over 5%.</p></details>
-<details><summary>06 · Waiting and questions</summary><p>A process reports activity. Pending decisions, quota limits and merge requests pause model calls. A missing heartbeat never transfers a claim automatically.</p></details>
+<details><summary>06 · Waiting and questions</summary><p>The Questions window receives pending decisions. Waiting for replies, quota or a merge uses no model calls. A missing heartbeat never transfers a claim automatically.</p></details>
 <details><summary>07 · Resume after a break</summary><p>Resume while warm or below 100k tokens. Otherwise prefer a note and fresh context. Chat offers a choice. Use topics to find notes and session IDs.</p></details>
 <details><summary>08 · Risk-based review</summary><p>Approve high-risk plans first and review independently. Scope changes or removed test lines require review. Incomplete or binary diffs need a human reviewer.</p></details>
 <details><summary>09 · Integration and forge</summary><p>The integration branch advances from the verified base. Repeat checks if it moved. A person merges on the forge. The main branch stays untouched.</p></details>

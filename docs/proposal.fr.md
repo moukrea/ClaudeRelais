@@ -6,7 +6,7 @@
 
 ## 1. Un lancement depuis le bon dossier
 
-Dans un projet ou un sous-dossier, `claude-relais` ouvre l’orchestrateur du projet. À la racine de l’espace, il travaille sur ses projets accessibles liés ici. Une demande de réalisation peut ouvrir et lancer un ticket. L’option `--no-delegate` coupe ce lancement. On répond aux questions et aux demandes de validation dans la conversation. Une livraison est liée au commit vérifié, une publication distante exige un accord de publication.
+Dans un projet ou un sous-dossier, `claude-relais` ouvre l’orchestrateur du projet. À la racine de l’espace, il travaille sur ses projets accessibles liés ici. Une demande de réalisation peut ouvrir et lancer un ticket. L’option `--no-delegate` coupe ce lancement. Une fenêtre dédiée présente les questions. On peut aussi y répondre dans la conversation et y valider une livraison. Une livraison est liée au commit vérifié, une publication distante exige un accord de publication.
 
 La version précédente distinguait déjà le travail piloté du travail confié. Une petite correction pouvait rester dans la conversation avec une note de sujet. Le manque concernait les petites corrections **à suivre comme de vrais tickets**. Envoyer chacune à un lead, à un éclaireur puis à un implémenteur aurait ajouté des démarrages, des instructions et des relectures.
 
@@ -31,9 +31,11 @@ L’ancien calcul proposait un optimum théorique vers 40 requêtes, puis vers 5
 
 Ce modèle compare des découpages d’un travail qu’on sait déjà découper. Il ne justifie ni de grossir un petit ticket ni de tronçonner une demande cohérente au soixantième appel. Une requête peut suffire si le lanceur porte le coût fixe. Une fonctionnalité de 150 requêtes peut rester d’un seul tenant si ses morceaux ne se vérifient pas séparément.
 
-**Règle de découpage** — Extraire une partie si elle possède son résultat, sa preuve, son point de livraison et une interface stable avec la suite. Employer un chantier si plusieurs preuves locales sont utiles et qu’une seule livraison est requise. Conserver le contexte courant en cas de retouches itératives répétées. Ne pas prépayer un éclaireur uniquement pour estimer une taille.
+**Règle de découpage** — Extraire une partie si elle possède son résultat, sa preuve, son point de livraison et une interface stable avec la suite. Employer un chantier si plusieurs preuves locales sont utiles et qu’une seule livraison est requise. Conserver le contexte courant en cas de retouches itératives répétées. Demander un avis en lecture seule quand la réponse peut changer une décision.
 
 ## 3. Ce que montrent les premiers résultats
+
+**Mesures archivées de la version 0.1.** Elles précèdent les sessions interactives de la version Rust. Il faut les refaire pour chiffrer le gain actuel.
 
 **Conversation comprise.** Trois essais appariés d’un seul correctif synthétique de prix donnent 35,50 % de tokens et 15,14 % d’équivalent API en moins face à Claude Code seul, cache chaud et accord court. Les correctifs sont identiques. Un essai avec accord dans le chat a consommé plus de tokens que Claude Code seul. Mesurer tout le parcours avant de généraliser.
 
@@ -46,22 +48,24 @@ Cette hypothèse doit céder devant les résultats locaux. Mesurer les coûts du
 ## 4. Architecture et responsabilités
 
 ```text
-Personne ── CLI / conversation ── lanceur local ── Git, recette, contrôles
-                  │                      │
-                  │               sessions Claude bornées
-                  │                 modèle, fichiers, MCP
-                  └────────────── client authentifié
-                                         │
-                              même service et règles
-                              ├─ SQLite sur le poste
-                              └─ Worker Cloudflare + D1
-                                         │
-                                  lecture navigateur
+Toi ── claude-relais ── conversation de l’espace ou du projet
+         │                           │ demande ciblée
+         │             Lanceur Rust ├── worktree + tests
+         │                           └── Claude Code dans Jaunt ou tmux
+         │                                    │ question
+         └── Fenêtre Questions ── ticket ◀────┘
+                  │                  │
+           réponse autorisée        ├── SQLite + événement local
+                  └─▶ reprise       └── Worker + D1 + WebSocket
+                                     │
+                                Tableau en lecture seule
 ```
 
+Tu peux continuer à discuter avec l’orchestrateur pendant qu’un agent travaille sur son ticket. Son onglet Jaunt ou sa session tmux permet de suivre le travail et de taper une consigne. En mode standard, les permissions se valident ou se refusent dans ce terminal. Le mode dédié demande un accord explicite sur le poste. Les [seuils de coût](guide.fr.md#ce-que-couvre-le-budget) dépendent des relevés reçus. Une requête en cours peut les dépasser.
+
 - **Poste** — La configuration du modèle, la recette, les commandes, les dossiers d’exécution, les journaux, les worktrees et les notes de sujet restent locaux. Un processus gère l’exécution demandée. Aucun modèle ne surveille le temps. Une commande d’arrière-plan peut continuer après la fermeture du terminal.
-- **Conversation** — Un sujet nommé garde une note courte et ses identifiants de session. `topics` permet de les consulter et de préparer une reprise sans modèle. Le journal conserve les empreintes des messages par défaut. `--journal` conserve aussi le texte sur ce poste. Les outils MCP limitent la vue aux projets liés. Un éclaireur en lecture seule peut faire une recherche ciblée. Les critères et les retours priment sur un transcript complet.
-- **Magasin** — Le même service valide les champs et transitions avec SQLite ou D1. Un événement est inscrit avec chaque révision. La prise appartient à un compte et à un poste. La version, les dépendances et un index unique empêchent la double prise. Une attente libère l’exécution du projet tout en conservant la prise. Une perte de signal n’attribue jamais le travail à un autre.
+- **Conversation** — Un sujet nommé garde une note courte et ses identifiants de session. `topics` permet de les consulter et de préparer une reprise sans modèle. Le journal conserve les empreintes des messages par défaut. `--journal` conserve aussi le texte sur ce poste. Les outils MCP limitent la vue aux projets liés. Pour un second avis, le consultant ouvre une session en lecture seule sur le même ticket. Relais présente la limite de coût avant le lancement. Les critères et les retours priment sur un transcript complet.
+- **Magasin** — Le service Rust pour SQLite et le Worker pour D1 vérifient le même contrat de tickets. Un événement est inscrit avec chaque révision. La prise appartient à un compte et à un poste. La version, les dépendances et un index unique empêchent la double prise. Une attente libère l’exécution du projet tout en conservant la prise. Une perte de signal n’attribue jamais le travail à un autre.
 - **Implémenteur** — Il reçoit la demande, les critères, les extraits utiles, les décisions et les preuves disponibles. Il peut demander une clarification. Les outils éditent les fichiers du worktree. Les commandes de test sont fournies par la recette locale. Le modèle ne choisit pas sa commande de publication.
 - **Relecteur** — Une session distincte intervient au risque haut, sur le diff et les critères. Un premier refus permet une correction, le suivant renvoie la décision à la personne. Le lanceur redétermine le risque à partir des fichiers réellement modifiés. Retirer des lignes de tests existants engage la revue. Le diff peut passer en plusieurs morceaux. Sa transmission incomplète ou une modification binaire impose une relecture humaine liée au SHA.
 - **Navigation** — Un compte ne voit que ses projets. Un espace est un filtre de regroupement, les droits sont portés par le projet. Même un responsable en session web consulte seulement. L’administration reste au terminal. Un lien partagé vers un ticket ne transporte aucun droit.
@@ -70,9 +74,13 @@ Personne ── CLI / conversation ── lanceur local ── Git, recette, con
 
 L’agent sauvegarde sa progression et rend le projet disponible. La prise reste sur son poste. Relais conserve une question, deux à quatre options et une recommandation. Au troisième blocage, le ticket revient en clarification. Cinq décisions en attente suspendent les nouveaux départs.
 
-Le poste prévient la personne et actualise le compteur sans appeler Claude. Un même sujet peut traverser plusieurs projets. La file dépend des droits. Chaque message sur le sujet reçoit au plus dix lignes utiles. Plusieurs chats ouverts ne dupliquent pas l’alerte sur le bureau. Le tableau en lecture seule se met à jour indépendamment. Le titulaire répond aux questions techniques, le responsable aux choix produit. La reprise automatique reste sur le poste d’origine, dans le budget restant. Fermer tous les processus Relais suspend le suivi jusqu’au prochain lancement.
+Le service local ouvre **Questions** sur le bureau et envoie une seule alerte par événement. Dans le terminal, il peut afficher le texte et les choix numérotés. Il attend une modification validée de la base, signalée par le système de fichiers ou par WebSocket authentifié. Aucun appel au modèle pendant l’attente. Le tableau en lecture seule a son propre abonnement.
 
-[Voir les quatre parcours](https://moukrea.github.io/ClaudeRelais/fr/#questions) · [Essayer sur deux projets](https://moukrea.github.io/ClaudeRelais/fr/#cross-project)
+Un même sujet peut traverser plusieurs projets. La boîte de réception suit les droits et chaque message concerné peut recevoir jusqu’à dix changements résumés. Le titulaire répond aux questions techniques. Un responsable peut trancher un choix produit. Le même compte peut répondre depuis un autre poste. Seul le poste d’origine peut reprendre automatiquement, après vérification des droits, du périmètre, de la révision, du budget et de la capacité disponible. La décision d’un autre compte reste sur le ticket jusqu’à la reprise par le titulaire.
+
+Une attente gérée peut survivre à la fermeture de la conversation. Après extinction du poste, relancer `claude-relais` sur celui-ci pour retrouver les décisions en attente. Répondre ne valide jamais la livraison.
+
+[Voir les cinq canaux](https://moukrea.github.io/ClaudeRelais/fr/#questions) · [Essayer sur deux projets](https://moukrea.github.io/ClaudeRelais/fr/#cross-project)
 
 ### Coordonner par le magasin
 
@@ -105,7 +113,7 @@ Pour mesurer le volume associé aux échanges, compter les envois et les premiè
 | Vérifier avant une généralisation | Banc synthétique contrôlé puis pilote réel sur projet volontaire                                                                                                    | Obtenir un budget séparé et vérifier la confidentialité des données réelles                                                   |
 | Continuer la voie confiée         | Activée dans la conversation, un lancement ou une confirmation de groupe par message                                                                                | Suivre les départs injustifiés, les arrêts et le coût complet, conversation comprise                                          |
 | Seuil d’adoption                  | Au moins 15 % d’économie, deux fois le bruit, volume de tokens inférieur et aucune régression de preuve                                                             | Entre 5 et 15 %, arbitrer selon le temps humain. Rejeter une dégradation du direct de plus de 5 % ou du délai de plus de 25 % |
-| Attente                           | Un programme peut attendre une commande et signaler son activité. Les questions, quotas et demandes de fusion arrêtent les appels                                   | Ajouter un suivi externe sur événement si les reprises manuelles pèsent réellement                                            |
+| Attente                           | Un processus local reçoit les événements. L’attente d’une réponse ne consomme aucun appel au modèle.                                                                | Vérifier les reconnexions, alertes manquantes et doubles reprises                                                             |
 | Fin de session                    | Aucun compactage systématique. Reprise probable à chaud ou sous 100 000 tokens. Au-delà, note et dossier frais pour le worker, choix explicite pour la conversation | Si la perte de contexte dégrade les preuves                                                                                   |
 | Revue                             | Au risque élevé et après élargissement du périmètre                                                                                                                 | Contrôler manuellement un échantillon de livraisons à risque faible                                                           |
 | Livraison                         | Branche d’intégration locale par défaut. PR ou MR explicite sur un dépôt partagé avec CI. Fusion humaine                                                            | Ne considérer une fusion automatique qu’avec droits, tests et politique de déploiement propres au dépôt                       |

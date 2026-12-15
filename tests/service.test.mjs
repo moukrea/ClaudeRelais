@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { serve } from '../dist/core/api.js';
-import { LocalStore } from '../dist/local/store.js';
+import { LocalStore } from './fixtures/sqlite.mjs';
 import { contract } from './contract.mjs';
 test('Shared contract for devices, browser sessions, access and concurrent claims', async (t) => {
   const db = new LocalStore(':memory:');

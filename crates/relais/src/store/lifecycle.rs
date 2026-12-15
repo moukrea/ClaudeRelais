@@ -1,0 +1,688 @@
+//! Ticket state transitions. Directory contents, commands and transcripts
+//! never enter this layer. Only the device holding a claim can submit proof.
+use super::*;
+const STAGES: &[&str] = &["merged", "published", "deployed"];
+pub(crate) fn spec(b: &V, a: &V) -> Result<V> {
+    let scope = opt_array(&b["scope"], 32, 300)?;
+    for item in &scope {
+        path_spec(item)?;
+    }
+    let priority = match &b["priority"] {
+        V::Null => 2,
+        V::String(x) => choice(x, &["1", "2", "3"])?.parse::<i64>()?,
+        n => integer(n, 1, 3)?,
+    };
+    let risk = choice(value_str(b, "risk", "low")?, &["high", "low"])?;
+    let high = scope.is_empty() || scope.iter().any(|s| high_risk(strip_line(s)));
+    let depends = opt_array(&b["depends"], 16, 220)?
+        .iter()
+        .map(|s| ticket_id(s))
+        .collect::<Result<Vec<_>>>()?;
+    let mut conditions: Vec<V> = vec![];
+    if b.has("conditions") {
+        check!(b["conditions"].is_array() && b["conditions"].list().len() <= 16);
+        for c in b["conditions"].list() {
+            let id = ticket_id(c.s("id"))?;
+            check!(
+                depends.contains(&id) && !conditions.iter().any(|x| x["id"] == id),
+                400,
+                "Each condition must name a distinct dependency"
+            );
+            conditions.push(json!({"id":id,"stage":choice(c.s("stage"),STAGES)?}))
+        }
+    }
+    check!(
+        !b.b("keepTests") || b["proof"] != "tests",
+        400,
+        "Choose command to run existing tests without changing them."
+    );
+    let assignee = value_str(b, "assignee", a.s("account"))?;
+    if assignee != "*" {
+        slug(assignee)?;
+    }
+    let mut value = json!({
+        "title":field(&b["title"],180,1)?,"criteria":field(&b["criteria"],3000,1)?,"origin":field(&b["origin"],200,1)?,
+        "topic":validate(value_str(b,"topic","General")?,100,1)?,
+        "route":choice(value_str(b,"route","delegated")?,&["delegated","express"])?,
+        "proof":choice(b.s("proof"),&["tests","regression","command","visual"])?,
+        "scope":scope,"risk":if high{"high"}else{risk},"depends":depends,"priority":priority,
+        "assignee":assignee,"external":validate(value_str(b,"external","")?,240,0)?,
+        "state":"open","started":false,"usage":empty_usage(),"questions":0,"attempts":0,"reviews":0
+    });
+    if b.b("keepTests") {
+        value["keepTests"] = json!(true)
+    }
+    if !conditions.is_empty() {
+        value["conditions"] = json!(conditions)
+    }
+    if b.has("uses") {
+        let uses = array(&b["uses"], 6, 220)?;
+        for p in &uses {
+            slug(p)?;
+        }
+        value["uses"] = json!(uses)
+    }
+    if b.has("design") && b["design"] != "" {
+        value["design"] = json!(field(&b["design"], 4000, 1)?)
+    }
+    if b.has("bundle") {
+        value["bundle"] = json!(ticket_id(b.s("bundle"))?)
+    }
+    Ok(value)
+}
+pub(super) fn proof(t: &mut V, b: &V, at: i64, previous: &[String]) -> Result<V> {
+    let files = array(&b["files"], 500, 500)?;
+    let gates = array(&b["gates"], 16, 220)?;
+    check!(
+        !files.is_empty() && !gates.is_empty(),
+        409,
+        "No changes or missing evidence"
+    );
+    check!(
+        gates
+            .iter()
+            .all(|s| matches!(s.as_str(), "check" | "regression")),
+        400,
+        "Unknown check"
+    );
+    if b.b("high")
+        || files.iter().any(|file| {
+            high_risk(file) || (!previous.contains(file) && !in_scope(file, &t["scope"]))
+        })
+    {
+        t["risk"] = json!("high")
+    }
+    if !gates.iter().any(|s| s == "regression") {
+        check!(!finale(t), 409, "A bundle-wide check is required");
+        check!(!joint(t), 409, "A joint regression check is required");
+        check!(t["proof"] != "regression", 409, "Regression check required");
+    }
+    check!(
+        t["proof"] != "tests" || !b.s("red").is_empty(),
+        409,
+        "Missing failing test"
+    );
+    let (commit, base) = (sha(b.s("sha"))?, sha(b.s("base"))?);
+    check!(commit != base, 409, "No changes to deliver");
+    let mut e = json!({"sha":commit,"base":base,"files":files,"gates":gates,"complete":b.b("complete"),"assumptions":opt_array(&b["assumptions"],if finale(t){96}else{8},400)?,"summary":field(&b["summary"],2000,1)?,"checkedAt":at});
+    if !b.s("red").is_empty() {
+        let red = sha(b.s("red"))?;
+        check!(
+            red != commit && red != base,
+            409,
+            "A separate failing test commit is required"
+        );
+        e["red"] = json!(red)
+    }
+    let mut commands = vec![];
+    for cmd in b["commands"].strings() {
+        if reportable(cmd) && !commands.contains(&cmd) {
+            commands.push(cmd)
+        }
+        if commands.len() >= gates.len() {
+            break;
+        }
+    }
+    if !commands.is_empty() {
+        e["commands"] = json!(commands)
+    }
+    if b.b("inline")
+        && t["route"] == "express"
+        && t["calls"].i("patch") == 0
+        && t["calls"].i("worker") == 0
+    {
+        e["inline"] = json!(true)
+    }
+    if joint(t) && b["peers"].is_array() {
+        let mut peers = vec![];
+        for p in b["peers"].list() {
+            peers.push(json!({"project":slug(p.s("project"))?,"sha":sha(p.s("sha"))?}))
+        }
+        e["peers"] = json!(peers)
+    }
+    Ok(e)
+}
+fn verify(t: &mut V) {
+    let high = t["risk"] == "high";
+    let e = &t["evidence"];
+    if high && !e.has("review") {
+        t["state"] = json!("review");
+        return;
+    }
+    if !intermediate(t)
+        && !e.has("approval")
+        && (high
+            || !e["assumptions"].list().is_empty()
+            || !e.b("complete")
+            || t["proof"] == "visual")
+    {
+        let text = format!(
+            "Approve commit {} after reading the diff and the evidence.",
+            cut(e.s("sha"), 12)
+        );
+        t.merge(json!({"state":"approval","point":{"kind":"delivery","text":text,"choices":["Approve","Correct"]}}));
+        return;
+    }
+    t["state"] = json!("landing")
+}
+fn allowed(t: &V, states: &[&str]) -> Result<()> {
+    check!(
+        states.contains(&t.s("state")),
+        409,
+        "Action unavailable in this state"
+    );
+    Ok(())
+}
+fn pause(t: &mut V, reason: &str, text: &str) -> String {
+    t.merge(
+        json!({"state":"paused","point":{"kind":reason,"text":text,"choices":["Resume","Retire"]}}),
+    );
+    text.to_owned()
+}
+fn begin(t: &mut V, b: &V, a: &V, now: i64) -> Result<()> {
+    let session = uuid(b.s("session"))?;
+    t.without(&["resumeRequested", "evidence", "point", "link"]);
+    let mut claim = json!({"account":a["account"],"device":a["device"],"label":a["label"],"session":session,"since":t["claim"]["since"].as_i64().unwrap_or(now)});
+    if b.b("watch") {
+        claim["watched"] = json!(true)
+    }
+    if b.b("managed") {
+        claim["managed"] = json!(true)
+    }
+    t.merge(json!({"state":"working","started":true,"attempts":t.i("attempts")+1,"claim":claim,"session":session}));
+    if t.has("bundle") {
+        t["stageDevice"] = a["device"].clone()
+    }
+    Ok(())
+}
+pub(super) fn usage(raw: &V) -> Result<V> {
+    check!(raw.is_object());
+    let mut out = empty_usage();
+    for (key, n) in out.as_object_mut().unwrap() {
+        if !raw[key].is_null() {
+            number(&raw[key], 0., 1e12)?;
+            if key != "usd" && key != "seconds" {
+                check!(raw[key].as_u64().is_some(), 400, "Invalid token count");
+            }
+            *n = raw[key].clone()
+        }
+    }
+    Ok(out)
+}
+pub(super) fn counts() -> V {
+    json!({"patch":0,"worker":0,"plan":0,"review":0,"partial":0})
+}
+fn record(t: &mut V, b: &V) -> Result<()> {
+    let amount = usage(&b["usage"])?;
+    add_usage(&mut t["usage"], &amount);
+    if b.has("role") {
+        let role = choice(b.s("role"), &["patch", "worker", "plan", "review"])?;
+        if !t.has("calls") {
+            t["calls"] = counts()
+        }
+        let counts = &mut t["calls"];
+        counts[role] = json!(counts.i(role) + 1);
+        if b.b("partial") {
+            counts["partial"] = json!(counts.i("partial") + 1)
+        }
+        // The first implementation run after an answer is a subset of the
+        // total, never an additional charge.
+        if t.b("measureReply") && role != "review" && t["state"] == "working" {
+            if !t.has("afterReply") {
+                t["afterReply"] = json!({"runs":0,"partial":0,"usage":empty_usage()})
+            }
+            let sample = &mut t["afterReply"];
+            sample["runs"] = json!(sample.i("runs") + 1);
+            if b.b("partial") {
+                sample["partial"] = json!(sample.i("partial") + 1)
+            }
+            add_usage(&mut sample["usage"], &amount);
+            t.without(&["measureReply"])
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn evolve(
+    t: &mut V,
+    action: &str,
+    b: &V,
+    a: &V,
+    author: &str,
+    manager: bool,
+    previous: &[String],
+) -> Result<String> {
+    let mine = t["claim"]["device"] == a["device"];
+    let owns = manager || author == a["account"] || mine;
+    let now = now();
+    if action == "attest" {
+        check!(manager, 403, "Only a project manager can attest a release");
+        check!(
+            t["state"] == "delivered"
+                && !intermediate(t)
+                && t["evidence"]["sha"] == sha(b.s("sha"))?,
+            409,
+            "Confirm the delivered commit"
+        );
+        let stage = choice(b.s("stage"), STAGES)?;
+        let reference = field(&b["reference"], 100, 1)?;
+        check!(
+            re!("^[a-zA-Z0-9][a-zA-Z0-9./_+-]*$").is_match(reference) && !reference.contains(".."),
+            400,
+            "Use a release tag, job ID or deployment ID"
+        );
+        let mut milestones = t["milestones"].list().to_vec();
+        check!(
+            !(milestones.iter().any(|m| m["stage"] == stage) || stage == "merged" && t.has("link")),
+            409,
+            "Milestone already recorded"
+        );
+        milestones.push(json!({"stage":stage,"reference":reference,"by":a["account"],"at":now}));
+        t["milestones"] = json!(milestones);
+        return Ok(format!(
+            "{stage} · {reference} · {}",
+            t["evidence"].s("sha")
+        ));
+    }
+    if t["point"]["kind"] == "request" {
+        check!(manager, 403, "A receiving manager must triage the request");
+        check!(
+            matches!(action, "accept" | "decline"),
+            409,
+            "Triage the request before starting"
+        );
+        t.without(&["point"]);
+        if action == "decline" {
+            t.merge(json!({"state":"retired","declined":true}));
+            return Ok("Declined".into());
+        }
+        return Ok("Accepted".into());
+    }
+    if action == "reopen" {
+        check!(!t.b("declined"), 409, "Submit a new request");
+        check!(owns, 403);
+        allowed(t, &["retired"])?;
+        t.merge(json!({"state":"open","started":false}));
+        t.without(&["planOK", "point", "link", "evidence"]);
+        return Ok("Returned to the backlog".into());
+    }
+    check!(!closed(t), 409, "Closed ticket");
+    match action {
+        "edit" => {
+            check!(owns, 403);
+            allowed(t, &["open", "paused"])?;
+            t.without(&["resumeRequested", "measureReply"]);
+            let mut merged = t
+                .clone()
+                .with(b.clone())
+                .with(json!({"keepTests":t.b("keepTests")||b.b("keepTests"),"origin":t["origin"]}));
+            if t.has("bundle") {
+                merged["bundle"] = t["bundle"].clone()
+            } else {
+                merged.without(&["bundle"])
+            }
+            let s = spec(&merged, a)?;
+            if t.has("bundle") || t.has("workspacePlan") {
+                check!(
+                    [
+                        "assignee",
+                        "depends",
+                        "conditions",
+                        "route",
+                        "design",
+                        "topic"
+                    ]
+                    .iter()
+                    .all(|&k| s[k] == t[k])
+                        && (!joint(t) || s["proof"] == "regression"),
+                    409,
+                    "The order, design and assignee of a bundle are fixed"
+                );
+            }
+            check!(
+                s["assignee"] == t["assignee"] || (manager && !t.has("claim")),
+                403,
+                "Only a manager may reassign an unclaimed ticket"
+            );
+            for k in [
+                "title",
+                "criteria",
+                "topic",
+                "scope",
+                "proof",
+                "keepTests",
+                "risk",
+                "depends",
+                "conditions",
+                "uses",
+                "priority",
+                "assignee",
+                "external",
+                "route",
+                "design",
+            ] {
+                if s.has(k) {
+                    t[k] = s[k].clone()
+                } else {
+                    t.without(&[k])
+                }
+            }
+            t["started"] = json!(false);
+            if t["depends"].list().is_empty() {
+                t.without(&["waitingOnRequest"])
+            }
+            t.without(&["plan", "planOK", "evidence", "link"]);
+            Ok("Specification updated".into())
+        }
+        "launch" | "claim" => {
+            if action == "launch" {
+                check!(owns, 403)
+            }
+            check!(
+                t["state"] == "open",
+                409,
+                "Ticket already claimed or closed"
+            );
+            if action == "launch" {
+                t["started"] = json!(true);
+                return Ok("Start requested".into());
+            }
+            check!(
+                t["assignee"] == "*" || t["assignee"] == a["account"],
+                403,
+                "Ticket assigned to another account"
+            );
+            begin(t, b, a, now)?;
+            Ok(format!("Claimed on {}", a.s("label")))
+        }
+        "stop" => {
+            check!(mine || manager, 403);
+            check!(active(t), 409, "Ticket inactive");
+            Ok(pause(
+                t,
+                "pause",
+                validate(value_str(b, "text", "Pause requested")?, 400, 1)?,
+            ))
+        }
+        "release" | "retire" => {
+            let release = action == "release";
+            if release {
+                check!(mine || manager, 403);
+                allowed(t, &["paused", "waiting", "approval"])?;
+                t.without(&["planOK", "link", "evidence"]);
+            } else {
+                check!(owns, 403);
+                check!(!active(t), 409, "Stop the job before retiring it");
+            }
+            t["state"] = json!(if release { "open" } else { "retired" });
+            t.without(&[
+                "point",
+                "claim",
+                "resumeRequested",
+                "waitingOnRequest",
+                "measureReply",
+            ]);
+            t["started"] = json!(false);
+            if release {
+                Ok("Claim released. Save and transfer local changes separately.".into())
+            } else {
+                Ok(validate(value_str(b, "text", "Retired")?, 600, 1)?.into())
+            }
+        }
+        "answer" => {
+            let holder = t["claim"]["account"] == a["account"];
+            check!(
+                match t["point"].s("audience") {
+                    "manager" => manager,
+                    "holder" => holder,
+                    _ => owns || holder,
+                },
+                403
+            );
+            allowed(t, &["waiting"])?;
+            let text = field(&b["text"], 1500, 1)?;
+            let plan = t["point"]["kind"] == "plan";
+            let question = t["point"]["kind"] == "question";
+            if plan {
+                t["planOK"] = json!(b.b("approve"));
+                if !b.b("approve") {
+                    t.without(&["plan"])
+                }
+            }
+            t["lastAnswer"] = json!(text);
+            if question {
+                t["measureReply"] = json!(true)
+            }
+            if holder && b.b("resume") && (question || plan && b.b("approve")) {
+                t["resumeRequested"] = json!(true)
+            }
+            t["state"] = json!("paused");
+            t.without(&["point"]);
+            Ok(text.into())
+        }
+        "approve" | "correct" => {
+            check!(owns, 403);
+            allowed(t, &["approval"])?;
+            check!(
+                t["point"]["kind"] == "delivery",
+                409,
+                "Changes already published"
+            );
+            if action == "correct" {
+                let text = field(&b["text"], 1500, 1)?;
+                t["lastAnswer"] = json!(text);
+                t.without(&["evidence", "link"]);
+                return Ok(pause(t, "pause", text));
+            }
+            let commit = sha(b.s("sha"))?;
+            check!(
+                t["evidence"]["sha"] == commit,
+                409,
+                "Review the commit again"
+            );
+            t["evidence"]["approval"] = a["account"].clone();
+            t.without(&["point"]);
+            t["state"] = json!("landing");
+            Ok(format!("Approval of {commit}"))
+        }
+        "note" => {
+            check!(owns, 403);
+            Ok(field(&b["text"], 2000, 1)?.into())
+        }
+        _ => {
+            check!(mine, 403, "Another device owns this claim");
+            holder_action(t, action, b, a, now, previous)
+        }
+    }
+}
+
+fn holder_action(
+    t: &mut V,
+    action: &str,
+    b: &V,
+    a: &V,
+    now: i64,
+    previous: &[String],
+) -> Result<String> {
+    match action {
+        "resume" => {
+            allowed(t, &["paused"])?;
+            t.without(&["waitingOnRequest"]);
+            begin(t, b, a, now)?;
+            Ok(format!("Resumed on {}", a.s("label")))
+        }
+        "session" => {
+            allowed(t, &["working"])?;
+            let id = uuid(b.s("session"))?;
+            t["session"] = json!(id);
+            t["claim"]["session"] = json!(id);
+            Ok("New work session".into())
+        }
+        "usage" => {
+            record(t, b)?;
+            Ok("Session usage".into())
+        }
+        "refresh" => {
+            allowed(t, &["approval", "review"])?;
+            check!(
+                !t.has("link")
+                    && t["evidence"]["sha"] == sha(b.s("sha"))?
+                    && !t["evidence"].has("approval"),
+                409,
+                "Commit changed"
+            );
+            Ok(pause(t, "machine", field(&b["text"], 1600, 1)?))
+        }
+        "incident" => {
+            check!(active(t), 409);
+            Ok(pause(
+                t,
+                if b["reason"] == "return" {
+                    "return"
+                } else {
+                    "machine"
+                },
+                field(&b["text"], 1600, 1)?,
+            ))
+        }
+        "plan" => {
+            allowed(t, &["working"])?;
+            check!(!t.b("planOK"), 409, "Plan already approved");
+            let plan = field(&b["text"], 1600, 1)?;
+            t["plan"] = json!(plan);
+            if t["risk"] == "high" || b.b("high") {
+                t.merge(json!({"risk":"high","state":"waiting","point":{"kind":"plan","text":plan,"choices":["Confirm","Correct"]}}))
+            }
+            Ok(plan.into())
+        }
+        "ask" => {
+            allowed(t, &["working"])?;
+            t.without(&["measureReply"]);
+            let text = field(&b["text"], 700, 1)?;
+            let choices = array(&b["choices"], 4, 125)?;
+            let recommendation = field(&b["recommendation"], 250, 1)?;
+            check!(choices.len() >= 2, 400, "Provide at least two options");
+            t["questions"] = json!(t.i("questions") + 1);
+            if t.i("questions") > 2 {
+                return Ok(pause(
+                    t,
+                    "return",
+                    &format!("Third question. Clarify the ticket. {text}"),
+                ));
+            }
+            t.merge(json!({"state":"waiting","point":{"kind":"question","choices":choices,"recommendation":recommendation,"text":text}}));
+            if b.has("audience") {
+                t["point"]["audience"] = json!(choice(b.s("audience"), &["manager", "holder"])?)
+            }
+            Ok(text.into())
+        }
+        "submit" => {
+            allowed(t, &["working"])?;
+            check!(
+                t.has("plan") || t["route"] == "express",
+                409,
+                "Plan required"
+            );
+            check!(
+                t["risk"] != "high" || t.b("planOK"),
+                409,
+                "Approve the plan before starting"
+            );
+            t["evidence"] = proof(t, b, now, previous)?;
+            let mut items = t["findings"].list().to_vec();
+            for x in opt_array(&b["findings"], 5, 400)? {
+                let item = json!(x);
+                if !items.contains(&item) && items.len() < 12 {
+                    items.push(item)
+                }
+            }
+            if !items.is_empty() {
+                t["findings"] = json!(items)
+            }
+            verify(t);
+            Ok(t["evidence"].s("summary").into())
+        }
+        "pending-review" | "review" => {
+            allowed(t, &["review"])?;
+            check!(
+                t["evidence"]["sha"] == sha(b.s("sha"))?,
+                409,
+                "Commit changed"
+            );
+            if action == "pending-review" {
+                let text = field(&b["text"], 700, 1)?;
+                t["point"] =
+                    json!({"kind":"return","text":text,"choices":["Manual review","Stop"]});
+                t["claim"].without(&["watched"]);
+                return Ok(text.into());
+            }
+            let text = field(&b["text"], 1600, 1)?;
+            if !b.b("ok") {
+                t["lastAnswer"] = json!(text);
+                t["reviews"] = json!(t.i("reviews") + 1);
+                return Ok(if t.i("reviews") > 1 {
+                    pause(t, "return", &format!("Second review rejection. {text}"))
+                } else {
+                    pause(t, "pause", &format!("Review changes requested. {text}"))
+                });
+            }
+            t["evidence"]["review"] = json!(text);
+            t.without(&["point"]);
+            verify(t);
+            Ok(text.into())
+        }
+        "published" => {
+            allowed(t, &["landing"])?;
+            check!(
+                !intermediate(t) && t["evidence"].has("approval"),
+                409,
+                "Publication approval required"
+            );
+            check!(
+                t["evidence"]["sha"] == sha(b.s("sha"))?,
+                409,
+                "Commit changed"
+            );
+            let link = field(&b["link"], 500, 1)?;
+            check!(re!(r"^https://\S+$").is_match(link));
+            t.merge(json!({"link":link,"state":"approval","point":{"kind":"forge","text":"Check the merge on the Git host","choices":["Check"]}}));
+            Ok(link.into())
+        }
+        "revision" => {
+            allowed(t, &["approval"])?;
+            check!(
+                t["point"]["kind"] == "forge"
+                    && t["link"] == b["link"]
+                    && t["evidence"]["sha"] == sha(b.s("sha"))?,
+                409,
+                "Merge request changed"
+            );
+            let text = field(&b["text"], 1400, 1)?;
+            let n = t.i("revisions") + 1;
+            t.merge(json!({"revisions":n,"lastAnswer":text}));
+            t.without(&["evidence", "link"]);
+            Ok(pause(t, if n > 2 { "return" } else { "pause" }, text))
+        }
+        "land" | "merged" => {
+            if action == "merged" {
+                allowed(t, &["approval"])?;
+                check!(t["point"]["kind"] == "forge" && b["link"] == t["link"], 409)
+            } else {
+                allowed(t, &["landing"])?
+            }
+            let e = &t["evidence"];
+            let commit = sha(b.s("sha"))?;
+            check!(e["sha"] == commit, 409, "No evidence for this commit");
+            check!(
+                t["risk"] != "high" || (e.has("review") && (intermediate(t) || e.has("approval"))),
+                409,
+                "Missing review or approval"
+            );
+            let delivery = field(&b["delivery"], 500, 1)?;
+            t.merge(json!({"delivery":delivery,"state":"delivered"}));
+            t.without(&["claim", "point"]);
+            Ok(format!("{delivery} · {commit}"))
+        }
+        _ => Err(fault(404, "Unknown action")),
+    }
+}

@@ -1,0 +1,194 @@
+{
+  "en": {
+    "state": {
+      "open": "Open",
+      "working": "In progress",
+      "paused": "Paused",
+      "waiting": "Needs a reply",
+      "review": "In review",
+      "approval": "Needs approval",
+      "landing": "Landing",
+      "delivered": "Delivered",
+      "retired": "Retired"
+    },
+    "role": {
+      "reader": "Reader",
+      "member": "Member",
+      "manager": "Manager"
+    },
+    "proof": {
+      "command": "Command",
+      "tests": "Red then green",
+      "regression": "Regression test",
+      "visual": "Visual check"
+    },
+    "reason": {
+      "request": "Project request",
+      "plan": "Plan",
+      "question": "Question",
+      "machine": "Incident",
+      "return": "Feedback",
+      "delivery": "Delivery",
+      "pause": "Paused",
+      "forge": "Merge"
+    },
+    "choices": {
+      "request": [
+        "Accept",
+        "Decline"
+      ],
+      "plan": [
+        "Confirm",
+        "Correct"
+      ],
+      "machine": [
+        "Resume",
+        "Retire"
+      ],
+      "return": [
+        "Resume",
+        "Retire"
+      ],
+      "delivery": [
+        "Approve",
+        "Correct"
+      ],
+      "pause": [
+        "Resume",
+        "Retire"
+      ],
+      "forge": [
+        "Check"
+      ]
+    },
+    "events": {
+      "accept": "Request accepted",
+      "decline": "Request declined",
+      "request": "Request sent",
+      "attest": "Milestone attested",
+      "migrate": "History imported",
+      "create": "Created",
+      "launch": "Launched",
+      "claim": "Claimed",
+      "edit": "Edited",
+      "resume": "Resumed",
+      "retire": "Retired",
+      "stop": "Stopped",
+      "plan": "Plan",
+      "ask": "Question",
+      "answer": "Answer",
+      "review": "Review",
+      "submit": "Evidence",
+      "approve": "Approved",
+      "correct": "Correction",
+      "incident": "Incident",
+      "refresh": "Recheck",
+      "session": "Session",
+      "pending-review": "Manual review",
+      "revision": "Revision requested",
+      "usage": "Usage",
+      "published": "Published",
+      "merged": "Merged",
+      "land": "Delivered",
+      "release": "Released",
+      "reopen": "Reopened",
+      "note": "Note"
+    }
+  },
+  "fr": {
+    "state": {
+      "open": "Ouvert",
+      "working": "En cours",
+      "paused": "En pause",
+      "waiting": "À répondre",
+      "review": "En revue",
+      "approval": "À valider",
+      "landing": "En livraison",
+      "delivered": "Livré",
+      "retired": "Retiré"
+    },
+    "role": {
+      "reader": "Lecture",
+      "member": "Membre",
+      "manager": "Responsable"
+    },
+    "proof": {
+      "command": "Commande",
+      "tests": "Test rouge puis vert",
+      "regression": "Non-régression",
+      "visual": "Constat visuel"
+    },
+    "reason": {
+      "request": "Demande de projet",
+      "plan": "Plan",
+      "question": "Question",
+      "machine": "Incident",
+      "return": "Retour",
+      "delivery": "Livraison",
+      "pause": "Pause",
+      "forge": "Fusion"
+    },
+    "choices": {
+      "request": [
+        "Accepter",
+        "Refuser"
+      ],
+      "plan": [
+        "Valider",
+        "Corriger"
+      ],
+      "machine": [
+        "Reprendre",
+        "Retirer"
+      ],
+      "return": [
+        "Reprendre",
+        "Retirer"
+      ],
+      "delivery": [
+        "Approuver",
+        "Corriger"
+      ],
+      "pause": [
+        "Reprendre",
+        "Retirer"
+      ],
+      "forge": [
+        "Vérifier"
+      ]
+    },
+    "events": {
+      "accept": "Demande acceptée",
+      "decline": "Demande refusée",
+      "request": "Demande envoyée",
+      "attest": "Étape attestée",
+      "migrate": "Historique importé",
+      "create": "Création",
+      "launch": "Lancement",
+      "claim": "Prise",
+      "edit": "Modification",
+      "resume": "Reprise",
+      "retire": "Retrait",
+      "stop": "Arrêt",
+      "plan": "Plan",
+      "ask": "Question",
+      "answer": "Réponse",
+      "review": "Relecture",
+      "submit": "Preuve",
+      "approve": "Accord",
+      "correct": "Correction",
+      "incident": "Incident",
+      "refresh": "Nouvelle vérification",
+      "session": "Session",
+      "pending-review": "Relecture humaine",
+      "revision": "Modification demandée",
+      "usage": "Consommation",
+      "published": "Publication",
+      "merged": "Fusion",
+      "land": "Livraison",
+      "release": "Prise rendue",
+      "reopen": "Réouverture",
+      "note": "Note"
+    }
+  }
+}

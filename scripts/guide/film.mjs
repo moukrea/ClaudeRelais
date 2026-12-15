@@ -97,8 +97,8 @@ function story({ l }, kind) {
     'branch',
     delivered,
     l(
-      'Le client paie désormais 50 €, livraison comprise.',
-      'The customer now pays $50, shipping included.',
+      'Dans la version validée, le panier coûte bien 50 €.',
+      'The approved revision brings the order total down to $50.',
     ),
     'after',
     l(
@@ -150,36 +150,36 @@ function story({ l }, kind) {
     ];
   if (kind === 'team')
     return [
-      request,
+      l(
+        'Offre les 5 € de port dès 50 € d’achats. Teste le seuil et les codes promo.',
+        'Waive $5 shipping on orders of $50 or more. Test the cutoff and coupon codes.',
+      ),
       [
         intro,
         ticket,
+        [
+          'plan',
+          'lock',
+          l('Planificateur', 'Planner'),
+          l('Le paiement est protégé. Voici le plan.', 'Checkout is protected. Here’s the plan.'),
+          'plan',
+          l(
+            'L’agent propose de modifier le calcul et de tester 49 € et 50 €. Tu demandes un second avis et confirmes la consultation en lecture seule, limitée à 0,75 $.',
+            'The planner proposes changing the calculation and testing $49 and $50. You request a second opinion and confirm a read-only consultation with a $0.75 limit.',
+          ),
+        ],
         [
           'consult',
           'search',
           l('Consultant', 'Consultant'),
           l(
-            'Le consultant retrouve le calcul des 5 € de port.',
-            'The consultant locates the shipping calculation.',
+            'Le consultant vérifie le plan dans le code.',
+            'The consultant checks the plan against the code.',
           ),
           'locate',
           l(
-            'Le consultant indique les deux fichiers utiles. Il ne modifie aucun fichier.',
-            'The consultant identifies two relevant files and makes no edits.',
-          ),
-        ],
-        [
-          'plan',
-          'lock',
-          l('Planificateur', 'Planner'),
-          l(
-            'Le calcul touche au paiement. Tu valides le plan.',
-            'The change affects checkout. You approve the plan.',
-          ),
-          'plan',
-          l(
-            'Le projet protège le paiement. Le planificateur propose de modifier le calcul du port et de tester la limite. Tu acceptes ce plan avant toute modification.',
-            'Checkout is protected in this project. The planner proposes changing the shipping rule and testing the cutoff. You agree before any edits.',
+            'Le consultant retrouve le calcul et les tests. Il confirme que le changement reste limité au panier. Tu valides le plan avant les modifications.',
+            'The consultant finds the calculation and tests, then confirms that only the cart needs to change. You approve the plan before any edits.',
           ),
         ],
         ask,
@@ -225,7 +225,7 @@ function story({ l }, kind) {
           l('Le ticket attend. Claude ne tourne plus.', 'The ticket waits. Claude stops running.'),
           'pause',
           l(
-            'Le poste écoute les changements du ticket. Même après dix minutes, cette attente a coûté zéro appel à Claude.',
+            'Le poste reçoit les changements du ticket. Même après dix minutes, cette attente a coûté zéro appel à Claude.',
             'Your device listens for ticket changes. Ten minutes of waiting costs zero Claude calls.',
           ),
         ],
@@ -261,7 +261,7 @@ function story({ l }, kind) {
           'lead',
           'brand',
           lead,
-          l('Tu valides un plan pour les deux projets.', 'You approve a plan for both projects.'),
+          l('Créer ces deux tickets dans cet ordre ?', 'Create these two tickets in this order?'),
           'scope',
           l(
             'L’orchestrateur de l’espace crée un ticket par dépôt. La boutique attend la livraison de l’API.',
@@ -317,8 +317,8 @@ function story({ l }, kind) {
           l('Relais vérifie les deux versions ensemble.', 'Relais tests both revisions together.'),
           'joint',
           l(
-            'Relais teste la boutique avec la version livrée de l’API. Un échec bloquerait la livraison.',
-            'Relais tests the shop against the delivered API revision. A failing check would block delivery.',
+            'La boutique passe le test avec la version livrée de l’API. Tu valides la version a9c280b de la boutique.',
+            'The shop passes its check against the delivered API revision. You approve shop revision a9c280b.',
           ),
         ],
         [
@@ -326,8 +326,8 @@ function story({ l }, kind) {
           'branch',
           delivered,
           l(
-            'Tu valides la boutique. Les deux tickets sont livrés.',
-            'You approve the shop. Both tickets are delivered.',
+            'Les deux tickets sont livrés. Le client voit le bon prix.',
+            'Both tickets are delivered. The customer sees the right price.',
           ),
           'cross-end',
           l(
@@ -395,6 +395,43 @@ export function relay(k, kind = 'team') {
     return Math.max(14000, final + 11200, Math.ceil(words / 2.5) * 1000 + 4000);
   };
   const path = '~/Studio' + (kind === 'cross' ? '' : l('/boutique', '/shop'));
+  const map = {
+    request: l('55 € → 50 €', '$55 → $50'),
+    lead:
+      kind === 'cross'
+        ? l('Deux tickets liés', 'Two linked tickets')
+        : l('Un ticket ciblé', 'One focused ticket'),
+    consult: l('Vérifie le plan', 'Checks the plan'),
+    plan: l('Décrit les étapes', 'Outlines the steps'),
+    ask:
+      kind === 'questions'
+        ? l('Question reçue', 'Question received')
+        : l('Demande ton avis', 'Asks for input'),
+    resume:
+      kind === 'questions'
+        ? l('Un seul réveil', 'One agent wakes')
+        : l('Applique ta règle', 'Applies your rule'),
+    checks:
+      kind === 'express' ? l('Texte et tests', 'Text and tests') : l('49 € et 50 €', '$49 and $50'),
+    review: l('Compare le code', 'Checks the code'),
+    approve: l('Sur un commit', 'One exact commit'),
+    done:
+      kind === 'cross'
+        ? l('Deux versions', 'Both revisions')
+        : kind === 'express'
+          ? l('Ticket livré', 'Ticket delivered')
+          : l('Branche locale', 'Local branch'),
+    pause: l('Zéro appel', 'Zero calls'),
+    answer: l('Choix ou texte', 'Choice or text'),
+    worker:
+      kind === 'cross'
+        ? l('Affiche le prix', 'Displays price')
+        : l('Modifie le calcul', 'Edits the rule'),
+    api: l('Calcule le port', 'Sets the fee'),
+    contract: l('Règle partagée', 'Shared rule'),
+    fix: l('API et boutique', 'API and shop'),
+    brief: l('Correction exacte', 'Exact replacement'),
+  };
   const glyph = (shape) => (shape === 'brand' ? mark : icon(shape, 17));
   return `<section class="reel reel-${kind}" data-reel="${kind}" aria-label="${l('Exemple animé', 'Animated example')}" ${kind === 'express' ? 'id="express" data-guide-anchor' : ''}>
     <div class="reel-head"><div class="stage-command">${mark}<span>${path}</span><b>❯</b><code>claude-relais</code></div>
@@ -402,7 +439,7 @@ export function relay(k, kind = 'team') {
     <div class="assignment"><b>${l('Toi', 'You')}</b><span>${esc(prompt).replaceAll(/(\d+) €/g, '$1 €')}</span></div>
     <div class="storyboard"><div class="atlas" aria-hidden="true">
       <div class="route-thread"><div></div><i></i></div>
-      ${steps.map(([id, shape, actor]) => `<div class="hub" data-node="${id}"><span class="model">${glyph(shape)}<i>${icon('check', 14)}</i></span><span class="who">${esc(actor)}</span></div>`).join('')}
+      ${steps.map(([id, shape, actor]) => `<div class="hub" data-node="${id}"><span class="model">${glyph(shape)}<i>${icon('check', 14)}</i></span><span class="who">${esc(actor)}<small>${esc(map[id])}</small></span></div>`).join('')}
     </div>
     <ol class="beats">
     ${steps

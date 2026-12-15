@@ -1,0 +1,287 @@
+//! The orchestration tools share one pinned profile, scope and conversation.
+//! A tool can propose a decision. Only the user's latest turn may authorize it.
+mod coordinate;
+mod link;
+mod members;
+mod present;
+mod respond;
+mod tools;
+mod work;
+mod workspace;
+use crate::{
+    agent::Runner,
+    alerts,
+    client::Client,
+    commands::{tickets, Opts},
+    common::*,
+    continuation, git, intent, jobs,
+    mcp::Form,
+    short, topics, views,
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+const ACTIONS: &[&str] = &[
+    "stop", "recover", "release", "retire", "reopen", "recheck", "review", "land", "sync",
+    "revise", "consult", "retry", "comment", "follow", "launch",
+];
+const CONFLICT: &str = "Multiple decisions. Present just one separately before approval.";
+fn fresh(at: i64) -> bool {
+    (0..900000).contains(&now().saturating_sub(at))
+}
+fn revision(t: &V) -> V {
+    json!({"id":t["id"],"rev":t["rev"]})
+}
+fn info(t: &V) -> V {
+    json!({"id":t["id"],"project":t["project"],"title":t["title"],"state":t["state"],"workspacePlan":t["workspacePlan"],
+        "bundle":t["bundle"],"step":t["step"],"steps":t["steps"]}).compact()
+}
+fn compact(t: &V) -> V {
+    let e = &t["evidence"];
+    let mut out=info(t).with(json!({"point":t["point"],"summary":e["summary"],"delivery":t["delivery"],"link":t["link"]})).compact();
+    if e.is_object() {
+        out["verified"]=json!({"sha":e["sha"],"passed":e["gates"],"peers":e["peers"],"checkedAt":e["checkedAt"],
+            "commands":(!e["commands"].list().is_empty()).then_some(&e["commands"]),"testsUnchanged":t.b("keepTests").then_some(true)}).compact();
+        if e.b("inline") {
+            out["implementation"] = json!("From chat. No separate implementation call.")
+        }
+        out["instruction"] = json!(
+            "The runner executed and passed the listed checks. Review comments are separate."
+        );
+    }
+    out
+}
+pub(crate) struct Conversation {
+    c: Client,
+    projects: Vec<V>,
+    topic: String,
+    folder: PathBuf,
+    session: String,
+    scope: V,
+    pub(crate) delegate: bool,
+    views: views::Views,
+    pending_profile: V,
+    pending_link: V,
+    pending_coord: V,
+    pending_access: V,
+    cwd: PathBuf,
+    announced: PathBuf,
+    context: PathBuf,
+    drafts: BTreeMap<String, V>,
+    workers: BTreeMap<String, jobs::Done>,
+}
+impl Conversation {
+    pub fn new(
+        c: Client,
+        scope: V,
+        topic: &str,
+        folder: &Path,
+        session: &str,
+        delegate: bool,
+        views: views::Views,
+    ) -> Self {
+        let prefix = key_for(session);
+        Self {
+            c,
+            projects: scope["projects"].list().to_vec(),
+            topic: topic.into(),
+            folder: folder.into(),
+            session: session.into(),
+            scope,
+            delegate,
+            views,
+            pending_profile: V::Null,
+            pending_link: V::Null,
+            pending_coord: V::Null,
+            pending_access: V::Null,
+            cwd: env::current_dir().unwrap_or_default(),
+            announced: folder.join(format!("{prefix}.decision.json")),
+            context: folder.join(format!("{prefix}.focus.json")),
+            drafts: BTreeMap::new(),
+            workers: BTreeMap::new(),
+        }
+    }
+    fn latest(&self) -> Result<V> {
+        let turn = read_json(topics::prompt(&self.folder, &self.session), V::Null)?;
+        check!(
+            !turn.s("hash").is_empty()
+                && !turn.s("nonce").is_empty()
+                && turn["session"] == self.session,
+            409,
+            "No message available in this session"
+        );
+        Ok(turn)
+    }
+    fn grant(&self, turn: &V) -> PathBuf {
+        self.folder.join(format!(
+            "grant-{}",
+            key_for(&format!("{}:{}", self.session, turn.s("nonce")))
+        ))
+    }
+    fn check(&self, turn: &V) -> Result<()> {
+        check!(
+            fresh(turn.i("at")) && self.latest()?["nonce"] == turn["nonce"],
+            409,
+            "This message expired or changed. Ask again before starting work."
+        );
+        check!(
+            !self.grant(turn).exists(),
+            409,
+            "This request already started a job. Inspect its ticket."
+        );
+        Ok(())
+    }
+    fn writable(&self, t: &V) -> Result<()> {
+        check!(
+            self.projects
+                .iter()
+                .any(|p| p["id"] == t["project"] && p["role"] != "reader"),
+            403,
+            "Read-only or out-of-scope project."
+        );
+        Ok(())
+    }
+    fn consume(&self, turn: &V, reason: &str) -> Result<()> {
+        self.check(turn)?;
+        fs::File::create_new(self.grant(turn))?.write_all(reason.as_bytes())?;
+        Ok(())
+    }
+    fn spend(&self, turn: &V, t: &V) -> Result<()> {
+        self.writable(t)?;
+        self.consume(turn, t.s("id"))
+    }
+    fn get(&self, id: &str) -> Result<V> {
+        let d = self.c.get(id)?;
+        check!(
+            self.projects
+                .iter()
+                .any(|p| p["id"] == d["ticket"]["project"]),
+            403,
+            "Project outside this conversation."
+        );
+        Ok(d)
+    }
+    fn ticket(&self, id: &str) -> Result<V> {
+        Ok(self.get(id)?["ticket"].take())
+    }
+    fn focus(&self, t: &V, turn: &V) -> Result<()> {
+        if self.latest()?["nonce"] != turn["nonce"] {
+            return Ok(());
+        }
+        let prior = read_json(&self.context, V::Null)?;
+        let ambiguous = prior["turn"] == turn["nonce"] && prior["id"] != t["id"];
+        let mut v = json!({"turn":turn["nonce"],"at":now()});
+        if t.is_object() && !ambiguous {
+            v.merge(revision(t))
+        }
+        write_json(&self.context, &v)
+    }
+    fn focused(&self, t: &V, turn: &V) -> Result<bool> {
+        let current = read_json(&self.context, V::Null)?;
+        Ok(current["id"] == t["id"]
+            && current["rev"] == t["rev"]
+            && fresh(current.i("at"))
+            && (turn["nonce"] == current["turn"] || turn["previous"] == current["turn"]))
+    }
+    fn remember(&mut self, t: &V, turn: &V, edit: V) -> Result<()> {
+        self.drafts.insert(
+            t.s("id").to_owned(),
+            json!({"nonce":turn["nonce"],"rev":t["rev"],"edit":edit}),
+        );
+        self.focus(t, turn)
+    }
+    fn decision(&self, t: &V, turn: &V, kind: &str, fields: V) -> Result<V> {
+        Ok(revision(t)
+            .with(
+                json!({"at":now(),"turn":turn["nonce"],"kind":kind,"keepTests":turn["keepTests"],
+            "sha":t["evidence"]["sha"],"delivery":self.c.recipe(t.s("project"))?["delivery"]}),
+            )
+            .with(fields)
+            .compact())
+    }
+    /// A yes applies to exactly one proposal from the immediately preceding
+    /// turn. Reading it again on the response turn cannot extend authority.
+    fn announce(&self, p: &V, turn: &V) -> Result<bool> {
+        if self.latest()?["nonce"] != turn["nonce"] {
+            return Ok(false);
+        }
+        let prior = read_json(&self.announced, V::Null)?;
+        if prior["turn"] == turn["nonce"]
+            && ["id", "kind", "operation", "batch"]
+                .iter()
+                .any(|k| prior[*k] != p[*k])
+        {
+            write_json(&self.announced, &p.clone().with(json!({"id":""})))?;
+            return Ok(false);
+        }
+        if prior["turn"] == turn["previous"]
+            && ["id", "kind", "rev", "sha", "delivery"]
+                .iter()
+                .all(|k| prior[*k] == p[*k])
+            && fresh(prior.i("at"))
+            && (turn.has("decision") || p["kind"] == "question" && turn.b("canAnswer"))
+            && !self.grant(turn).exists()
+        {
+            return Ok(true);
+        }
+        write_json(&self.announced, p)?;
+        Ok(true)
+    }
+    fn preview_share(&self, turn: &V, key: &str) -> Result<()> {
+        self.check(turn)?;
+        check!(
+            self.announce(
+                &json!({"id":key,"rev":0,"turn":turn["nonce"],"kind":"share","at":now()}),
+                turn
+            )?,
+            409,
+            CONFLICT
+        );
+        Ok(())
+    }
+    fn agree_share(&self, turn: &V, key: &str) -> Result<()> {
+        let p = read_json(&self.announced, V::Null)?;
+        check!(
+            p["kind"] == "share"
+                && p["id"] == key
+                && p["turn"] == turn["previous"]
+                && fresh(p.i("at"))
+                && turn["decision"] == "approve"
+                && !turn.has("approvalFor")
+                && !turn.b("reviewed"),
+            409,
+            "Present the proposed sharing first. Wait for one explicit yes in the next message."
+        );
+        self.consume(turn, &format!("share-{key}"))
+    }
+    fn verify(&self, t: &V) -> Result<V> {
+        let w = git::checked(&self.c, t)?;
+        check!(t.has("evidence"), 409, "Missing evidence.");
+        git::assert_recipe(&self.c, &w, t, &self.c.recipe(t.s("project"))?)?;
+        git::assert_clean(&self.c, &w, t["evidence"].s("sha"))?;
+        git::assert_base(&w)?;
+        Ok(w)
+    }
+    fn maintain(&self, t: &V, action: &str, detail: &str) -> Result<V> {
+        let mut o = Opts::parse(vec![
+            "--json".into(),
+            "--expected-rev".into(),
+            t.i("rev").to_string(),
+            "--".into(),
+            t.s("id").into(),
+        ])?;
+        if action == "consult" {
+            o.args.push(validate(detail, 1000, 1)?.to_owned())
+        }
+        if !detail.is_empty() && matches!(action, "retire" | "stop" | "revise") {
+            o.fields.insert("reason".into(), vec![detail.into()]);
+        }
+        if action == "revise" {
+            o.fields.insert("retry".into(), vec!["true".into()]);
+        }
+        tickets::action(
+            &self.c,
+            if action == "revise" { "sync" } else { action },
+            &o,
+        )
+    }
+}

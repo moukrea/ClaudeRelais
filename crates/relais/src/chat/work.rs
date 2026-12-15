@@ -1,0 +1,328 @@
+use super::*;
+impl Conversation {
+    pub(super) fn observe(
+        &mut self,
+        id: &str,
+        turn: &V,
+        wait: bool,
+        ask: Option<&mut Form>,
+    ) -> Result<V> {
+        let job = self.workers.get(id);
+        let code = if let Some(done) = job {
+            done.wait(if wait {
+                Duration::from_secs(45)
+            } else {
+                Duration::ZERO
+            })
+        } else {
+            if wait && jobs::running(&self.c, id)?.is_object() {
+                jobs::wait_idle(&self.c, id, Duration::from_secs(44))?
+            }
+            None
+        };
+        if code.is_some() {
+            self.workers.remove(id);
+        }
+        let mut t = self.ticket(id)?;
+        if t.has("bundle") {
+            let page = self
+                .c
+                .list(json!({"bundle":t["bundle"],"project":t["project"]}))?;
+            let items = page["tickets"].list();
+            if let Some(step) = items
+                .iter()
+                .find(|t| t["state"] != "delivered")
+                .or_else(|| items.last())
+            {
+                t = step.clone()
+            }
+        }
+        let mut data = self.present(&t, turn, false, if code == Some(0) { ask } else { None })?;
+        if code.is_some_and(|s| s != 0) {
+            data["error"]=json!("Job interrupted or refused. Check commands, budget and dependencies. No automatic retry.");
+        } else if (self.workers.contains_key(id) || jobs::running(&self.c, t.s("id"))?.is_object())
+            && !t.has("point")
+            && t["state"] != "delivered"
+        {
+            data.merge(json!({"pending":true,"notice":"Still running. Return control to the user. Relais will notify them. Do not poll, send messages to other sessions or start another job."}));
+        }
+        Ok(data)
+    }
+    pub(super) fn runnable(&self, t: &V) -> Result<()> {
+        self.writable(t)?;
+        check!(
+            matches!(t.s("state"), "open" | "paused")
+                && t["point"]["kind"] != "request"
+                && !t.b("needsAccess")
+                && t.i("blocked") == 0
+                && !t.b("blocked"),
+            409,
+            "Ticket is not ready. Check its state and prerequisites."
+        );
+        check!(
+            !t.has("claim") || t["claim"]["device"] == self.c.device(),
+            409,
+            "Another device holds the claim."
+        );
+        check!(
+            jobs::running(&self.c, t.s("id"))?.is_null(),
+            409,
+            "Already in progress. Wait for the result."
+        );
+        Ok(())
+    }
+    fn protect_tests(&self, t: &V) -> Result<V> {
+        let tasks = if t.has("bundle") {
+            let page = self
+                .c
+                .list(json!({"bundle":t["bundle"],"project":t["project"]}))?;
+            page["tickets"]
+                .list()
+                .iter()
+                .filter(|s| s.i("step") >= t.i("step"))
+                .cloned()
+                .collect::<Vec<_>>()
+        } else {
+            vec![t.clone()]
+        };
+        check!(
+            tasks
+                .iter()
+                .any(|s| s["id"] == t["id"] && s["rev"] == t["rev"]),
+            409,
+            "Ticket changed before dispatch."
+        );
+        let mut ticket = t.clone();
+        for step in &tasks {
+            if step.b("keepTests") {
+                continue;
+            }
+            let proof = if step["proof"] == "tests" {
+                "command"
+            } else {
+                step.s("proof")
+            };
+            let next = self
+                .c
+                .change(step, "edit", json!({"keepTests":true,"proof":proof}))?;
+            if step["id"] == t["id"] {
+                ticket = next
+            }
+        }
+        Ok(ticket)
+    }
+    pub(super) fn start(
+        &mut self,
+        t: &V,
+        turn: &V,
+        options: V,
+        ask: Option<&mut Form>,
+    ) -> Result<V> {
+        self.runnable(t)?;
+        let keep_tests = options["keepTests"]
+            .as_bool()
+            .unwrap_or(turn.b("keepTests"));
+        let t = if keep_tests && (!t.b("keepTests") || t.has("bundle")) {
+            self.protect_tests(t)?
+        } else {
+            t.clone()
+        };
+        let id = t.s("id");
+        let draft = self.drafts.remove(id).unwrap_or_default();
+        let edit = if draft["nonce"] == turn["nonce"] && draft["rev"] == t["rev"] {
+            &draft["edit"]
+        } else {
+            &V::Null
+        };
+        let opts=json!({"retry":options.b("retry"),"bundle":t.has("bundle"),"budget":options["budget"],"edit":edit}).compact();
+        let cwd = self.c.project_path(t.s("project"))?;
+        let task = jobs::detached(&self.c, &t, Some(&cwd), &opts)?;
+        self.workers
+            .retain(|_, done| done.wait(Duration::ZERO).is_none());
+        for key in ["id", "bundle"] {
+            if let Some(name) = t[key].as_str() {
+                self.workers.insert(name.to_owned(), task.done.clone());
+            }
+        }
+        if options.b("background") {
+            return Ok(info(&t).with(json!({"pending":true})));
+        }
+        self.observe(id, turn, true, if edit.is_object() { ask } else { None })
+    }
+    fn offer(&self, t: &V, turn: &V, kind: &str, fields: V) -> Result<V> {
+        let ok = self.announce(&self.decision(t, turn, kind, fields)?, turn)?;
+        let msg = if ok {
+            "Explain this action and ask for confirmation in the conversation. On the next explicit yes use respond. Do not ask the user to type a command."
+        } else {
+            CONFLICT
+        };
+        let mut out=info(t).with(json!({"action":kind,"keepTests":turn.b("keepTests").then_some(true),"holder":t["claim"]["label"],"reply":msg})).compact();
+        match kind{
+            "start"|"retry"=>out.merge(json!({"limit":self.c.recipe(t.s("project"))?["budget"],"alreadySpent":t["usage"]["usd"]})),
+            "consult"=>out["limit"]=json!(0.75_f64.min(self.c.recipe(t.s("project"))?.n("budget"))),
+            "land"=>out.merge(json!({"sha":t["evidence"]["sha"],"target":self.c.recipe(t.s("project"))?["delivery"]})),
+            _=>{}
+        }
+        Ok(out)
+    }
+    pub(super) fn dispatch(&mut self, b: &V, ask: Option<&mut Form>) -> Result<V> {
+        let turn = self.latest()?;
+        self.check(&turn)?;
+        let id = ticket_id(b.s("id"))?;
+        let mut t = self.ticket(&id)?;
+        let named = turn["refs"].strings().contains(&id.as_str());
+        if t.has("bundle") && finale(&t) {
+            let rows = self
+                .c
+                .list(json!({"bundle":t["bundle"],"project":t["project"]}))?;
+            if let Some(step) = rows["tickets"]
+                .list()
+                .iter()
+                .find(|step| step["state"] != "delivered")
+            {
+                t = step.clone()
+            }
+        }
+        let draft = self.drafts.get(t.s("id")).unwrap_or(&V::Null);
+        let current = draft["nonce"] == turn["nonce"];
+        let here = t["origin"] == format!("prompt-{}", turn.s("hash"));
+        let mine = current
+            && draft["rev"] == t["rev"]
+            && (t["topic"] == self.topic || here || t.has("bundle"))
+            && t["state"] == "open"
+            && (here || t.s("origin").starts_with("finding-") || t.has("bundle"));
+        check!(
+            turn.b("canStart") && (!current || mine),
+            403,
+            "This message does not authorise this work or its draft changed."
+        );
+        self.runnable(&t)?;
+        if !(mine || named || turn.b("resume") && self.focused(&t, &turn)?) {
+            let seen = read_json(&self.context, V::Null)?;
+            check!(
+                self.focused(&t, &turn)? || seen["turn"] == turn["nonce"],
+                403,
+                "Find the requested ticket with status and present the unambiguous match first."
+            );
+            return self.offer(&t, &turn, "start", V::Null);
+        }
+        self.spend(&turn, &t)?;
+        self.start(&t, &turn, json!({"background":b.b("background")}), ask)
+    }
+    pub(super) fn group(&self, b: &V) -> Result<V> {
+        let turn = self.latest()?;
+        self.check(&turn)?;
+        let ids = array(&b["ids"], 3, 12)?;
+        check!(
+            turn.b("canStart") && ids.len() >= 2,
+            409,
+            "Select two or three independent jobs for confirmation."
+        );
+        let mut items = vec![];
+        let mut total = 0.;
+        let mut batch = vec![];
+        let mut projects = BTreeSet::new();
+        for id in &ids {
+            let t = self.ticket(id)?;
+            check!(
+                projects.insert(t.s("project").to_owned()),
+                409,
+                "Only one active job per project."
+            );
+            self.runnable(&t)?;
+            check!(!t.has("bundle"), 409, "Run a bundle separately.");
+            let budget = self.c.recipe(t.s("project"))?.n("budget");
+            total += budget;
+            items.push(info(&t).with(json!({"limit":budget,"alreadySpent":t["usage"]["usd"]})));
+            batch.push(t);
+        }
+        let fields = json!({"batch":batch.iter().map(revision).collect::<Vec<_>>()});
+        Ok(self
+            .offer(&batch[0], &turn, "batch", fields)?
+            .with(json!({"jobs":items,"totalLimit":total})))
+    }
+    pub(super) fn manage(&mut self, b: &V) -> Result<V> {
+        let turn = self.latest()?;
+        let action = choice(b.s("action"), ACTIONS)?;
+        let t = self.ticket(b.s("id"))?;
+        self.writable(&t)?;
+        let max = match action {
+            "consult" => 1000,
+            "stop" => 400,
+            "retire" => 600,
+            _ => 1400,
+        };
+        let detail = if b["text"].is_null() {
+            ""
+        } else {
+            field(&b["text"], max, 1)?
+        };
+        if action == "sync" {
+            check!(
+                t["claim"]["device"] == self.c.device(),
+                409,
+                "Use the working device."
+            );
+            return self.maintain(&t, "sync", "");
+        }
+        self.check(&turn)?;
+        match action {
+            "comment" => {
+                return Ok(info(&self.c.change(
+                    &t,
+                    "note",
+                    json!({"text":validate(detail,1400,1)?}),
+                )?))
+            }
+            "follow" => {
+                let followup=self.c.change(&t,"follow",json!({"index":integer(&b["index"],1,12)?,"scope":array(&b["scope"],32,300)?,"criteria":validate(detail,1400,1)?,"proof":b["proof"]}).compact())?;
+                self.remember(&followup, &turn, V::Null)?;
+                return Ok(info(&followup));
+            }
+            "stop"
+                if turn.b("stop")
+                    && (self.focused(&t, &turn)? || turn["refs"].list().contains(&t["id"])) =>
+            {
+                self.spend(&turn, &t)?;
+                let changed = self.maintain(&t, action, detail)?;
+                return Ok(if changed.has("id") && changed.has("rev") {
+                    compact(&changed)
+                } else {
+                    changed
+                });
+            }
+            "retry" => self.runnable(&t)?,
+            "consult" | "revise" => check!(
+                !detail.is_empty(),
+                400,
+                "Include the question or requested revision."
+            ),
+            "review" if t["point"]["kind"] == "return" => {
+                return self.present(&t, &turn, true, None)
+            }
+            "land" => check!(
+                t["state"] == "landing" && t.has("evidence"),
+                409,
+                "Present the verified delivery first."
+            ),
+            "review" => check!(t["state"] == "review", 409, "No pending review."),
+            _ => {}
+        }
+        if matches!(action, "recheck" | "recover" | "review" | "land" | "revise") {
+            check!(
+                t["claim"]["device"] == self.c.device(),
+                409,
+                "Use the working device."
+            )
+        }
+        let fields = json!({"operation":json!({"name":action,"detail":b["text"]}).compact()});
+        let mut out = self.offer(&t, &turn, action, fields)?;
+        if !detail.is_empty() {
+            out["detail"] = json!(detail)
+        }
+        if action == "land" && self.c.recipe(t.s("project"))?["delivery"] != "integration" {
+            out["require"] = json!("An explicit publish or publie is required.")
+        }
+        Ok(out)
+    }
+}

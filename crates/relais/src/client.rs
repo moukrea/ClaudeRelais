@@ -1,0 +1,243 @@
+//! One application client for local SQLite and authenticated Workers.
+//! Never forward credentials through a redirect. Pin a profile for the
+//! entire lifetime of a job even if a different terminal changes the default.
+use crate::{
+    common::*,
+    config::{self, State},
+    store,
+};
+use reqwest::blocking::Client as Http;
+
+#[derive(Clone)]
+pub(crate) struct Client {
+    pub state: State,
+    pub profile: V,
+    http: Option<Http>,
+}
+impl std::ops::Deref for Client {
+    type Target = State;
+    fn deref(&self) -> &Self::Target {
+        &self.state
+    }
+}
+pub(crate) fn tls_provider() -> std::sync::Arc<rustls::crypto::CryptoProvider> {
+    use rustls::crypto::{aws_lc_rs, CryptoProvider};
+    if CryptoProvider::get_default().is_none() {
+        let _ = aws_lc_rs::default_provider().install_default();
+    }
+    CryptoProvider::get_default()
+        .expect("installed TLS provider")
+        .clone()
+}
+pub(crate) fn transport() -> Result<Http> {
+    // Use the same provider for authenticated HTTP and the event channel.
+    tls_provider();
+    let mut builder = Http::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(20))
+        .user_agent(concat!("ClaudeRelais/", env!("CARGO_PKG_VERSION")));
+    if let Some(path) = env::var_os("RELAIS_CA_CERT") {
+        for cert in reqwest::Certificate::from_pem_bundle(&fs::read(path)?)? {
+            builder = builder.add_root_certificate(cert);
+        }
+    }
+    Ok(builder.build()?)
+}
+pub(crate) fn remote(
+    http: &Http,
+    url: &str,
+    token: Option<&str>,
+    body: Option<&V>,
+    timeout: u64,
+) -> Result<V> {
+    let mut req = if let Some(b) = body {
+        http.post(url).json(b)
+    } else {
+        http.get(url)
+    };
+    if let Some(secret) = token {
+        req = req.bearer_auth(secret)
+    }
+    let res = req
+        .timeout(Duration::from_millis(timeout))
+        .send()
+        .map_err(|e| e.without_url())?;
+    let status = res.status();
+    let data: V = res.json().map_err(|_| {
+        fault(
+            status.as_u16(),
+            format!("{}{})", tr("Unexpected server response ("), status.as_u16()),
+        )
+    })?;
+    if !status.is_success() {
+        return Err(fault(
+            status.as_u16(),
+            data["error"].as_str().unwrap_or("HTTP error"),
+        ));
+    }
+    Ok(data)
+}
+pub(crate) fn query(path: &str, values: &V) -> String {
+    let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+    if let Some(map) = values.as_object() {
+        for (k, v) in map {
+            let items = if v.is_array() {
+                v.list()
+            } else {
+                std::slice::from_ref(v)
+            };
+            for val in items {
+                if val.is_null() || val == "" {
+                    continue;
+                }
+                if let Some(text) = val.as_str() {
+                    serializer.append_pair(k, text);
+                } else {
+                    serializer.append_pair(k, &val.to_string());
+                }
+            }
+        }
+    }
+    let params = serializer.finish();
+    if params.is_empty() {
+        path.into()
+    } else {
+        format!("{path}?{params}")
+    }
+}
+impl Client {
+    pub fn here() -> Result<Self> {
+        Self::connect(State::here()?, None)
+    }
+    pub fn connect(state: State, initial: Option<&str>) -> Result<Self> {
+        state.protect()?;
+        let (profile, http) = if state.name == "local" {
+            (store::local_profile(&state, initial)?, None)
+        } else {
+            let mut p = read_json(state.profile_path(), V::Null)?;
+            check!(!p.s("url").is_empty(), 401, "Run login for this profile");
+            p["url"] = json!(config::origin(p.s("url"))?);
+            (p, Some(transport()?))
+        };
+        check!(
+            re!("^[0-9a-f]{64}$").is_match(profile.s("token")) && !profile.s("device").is_empty(),
+            401,
+            "Sign-in required"
+        );
+        Ok(Self {
+            state,
+            profile,
+            http,
+        })
+    }
+    pub fn local(&self) -> bool {
+        self.http.is_none()
+    }
+    pub fn device(&self) -> &str {
+        self.profile.s("device")
+    }
+    pub fn url(&self) -> &str {
+        self.profile.s("url")
+    }
+    pub fn token(&self) -> &str {
+        self.profile.s("token")
+    }
+    pub fn bounded(&self, path: &str, body: Option<&V>, timeout: u64) -> Result<V> {
+        check!(path.starts_with("/api/"));
+        if let Some(http) = &self.http {
+            remote(
+                http,
+                &format!("{}{path}", self.url()),
+                Some(self.token()),
+                body,
+                timeout,
+            )
+        } else {
+            Ok(store::serve(
+                &self.db(),
+                &store::Request {
+                    path,
+                    body,
+                    token: self.token(),
+                    web: false,
+                    source: "shared",
+                    live: None,
+                    owner: None,
+                    bootstrap: None,
+                },
+            )?
+            .data)
+        }
+    }
+    pub fn fetch(&self, path: &str) -> Result<V> {
+        self.bounded(path, None, 20000)
+    }
+    pub fn post(&self, path: &str, b: &V) -> Result<V> {
+        self.bounded(path, Some(b), 20000)
+    }
+    pub fn me(&self) -> Result<V> {
+        self.fetch("/api/me")
+    }
+    pub fn get(&self, id: &str) -> Result<V> {
+        self.fetch(&format!("/api/tickets/{}", ticket_id(id)?))
+    }
+    pub fn ticket(&self, id: &str) -> Result<V> {
+        Ok(self.get(id)?["ticket"].take())
+    }
+    pub fn create(&self, b: V) -> Result<V> {
+        Ok(self.post("/api/tickets", &b)?["ticket"].take())
+    }
+    pub fn list(&self, params: V) -> Result<V> {
+        self.fetch(&query("/api/tickets", &params))
+    }
+    pub fn admin(&self, action: &str, params: V) -> Result<V> {
+        self.post("/api/admin", &params.with(json!({"action":action})))
+    }
+    pub fn change(&self, t: &V, action: &str, b: V) -> Result<V> {
+        let id = ticket_id(t.s("id"))?;
+        let path = format!("/api/tickets/{id}/{action}");
+        let mut result = self.post(&path, &b.with(json!({"rev":t["rev"]})))?;
+        let changed = result["ticket"].take();
+        let _ = crate::alerts::on_change(self, &changed, action);
+        if envvar("RELAIS_MANAGED") == "1"
+            && changed.has("workspacePlan")
+            && changed["state"] == "delivered"
+            && matches!(action, "land" | "merged")
+        {
+            let _ = crate::continuation::advance(self, &changed);
+        }
+        Ok(changed)
+    }
+}
+pub(crate) fn login(url: &str, key: &str, account: Option<&str>, expected: &V) -> Result<V> {
+    let origin = config::origin(url)?;
+    let op = if account.is_some() {
+        "bootstrap"
+    } else {
+        "enroll"
+    };
+    let mut body =
+        json!({"account":account,"code":validate(key,256,1)?,"label":config::label()?}).compact();
+    if expected.is_object() {
+        body["expected"] = json!({"account":expected["account"],"instance":expected["instance"]})
+    }
+    let mut result = remote(
+        &transport()?,
+        &format!("{origin}/api/auth/{op}"),
+        None,
+        Some(&body),
+        20000,
+    )?;
+    check!(
+        result["account"].is_string()
+            && re!("^[a-f0-9]{32}$").is_match(result.s("instance"))
+            && (!expected.is_object()
+                || (result["account"] == expected["account"]
+                    && result["instance"] == expected["instance"])),
+        409,
+        "Unexpected profile identity. Check the Worker version and account."
+    );
+    result["url"] = json!(origin);
+    Ok(result)
+}

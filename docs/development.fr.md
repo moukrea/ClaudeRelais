@@ -2,13 +2,16 @@
 
 [English](development.md) · [Installation](../README.fr.md#installation) · [Guide](guide.fr.md) · [Déploiement](cloudflare.fr.md) · [Mesures](benchmarks/README.fr.md)
 
-Utiliser Linux avec Node.js 22.19 ou plus récent, Git, npm et les espaces de noms utilisateur nécessaires à Bubblewrap. Travailler à la racine du dépôt. La compilation prépare la CLI dans `dist/` et le tableau dans `build/web/`. Le lien symbolique créé par `install.sh` utilise cette compilation. Terminer les travaux actifs avant de la remplacer.
+Utiliser Linux avec Git, Rust 1.91 ou plus récent, Cargo, un compilateur C, CMake, Node.js 22.19 ou plus récent, npm, tmux et Bubblewrap. Les espaces de noms utilisateur doivent fonctionner. À la racine d’une copie neuve du dépôt, lancer les vérifications.
 
 ```sh
 npm ci --include=dev
 npm run check
 npm run test:https
+npm run test:terminal
 ```
+
+`npm ci` prépare `build/web/`. Rust embarque ces fichiers dans `target/debug/claude-relais`. Utiliser ce binaire pour essayer une modification. `npm run build` laisse la commande installée intacte. Pour installer une version optimisée depuis les sources, terminer les travaux actifs puis lancer `./install.sh --from-source --no-setup`. Le binaire publié s’installe sans outils de développement.
 
 La suite utilise Chrome ou Chromium dans `/usr/bin`. Définir `CHROME_BIN` pour choisir un autre exécutable ou lancer `npx playwright install --only-shell chromium` en l’absence de navigateur système. Le test HTTPS utilise aussi OpenSSL et curl.
 
@@ -20,19 +23,33 @@ RELAIS_UI_BROWSER=firefox npm run test:ui
 RELAIS_UI_BROWSER=webkit npm run test:ui
 ```
 
-| Commande                        | Vérification                                                                                  |
-| ------------------------------- | --------------------------------------------------------------------------------------------- |
-| `npm run build`                 | TypeScript, fichiers web, polices IBM Plex et CLI                                             |
-| `npm test`                      | Commandes, worktrees Git, accès et cycle des tickets                                          |
-| `npm run test:ui`               | Tableau SQLite temporaire, guide et proposition interactive sous Playwright                   |
-| `npm run test:cloud`            | Wrangler local, D1, clients et simulation de déploiement                                      |
-| `npm run test:https`            | Connexion au Worker local avec TLS, types de fichiers, droits et révocation                   |
-| `npm run check`                 | Format, tests Node, cohérence du guide, Cloudflare local et Playwright                        |
-| `node scripts/probe-claude.mjs` | Binaire Claude Code installé, fournisseur simulé sur la boucle locale et configuration isolée |
+| Commande                | Vérification                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------ |
+| `npm run build`         | Ressources web, polices IBM Plex et CLI Rust                                               |
+| `npm test`              | Tests unitaires Rust, contrat du service SQLite et tests d’intégration de la CLI           |
+| `npm run test:ui`       | Tableau jetable, fenêtre Questions, guide et proposition sous Playwright                   |
+| `npm run test:cloud`    | Wrangler local, D1, Durable Object, relais entre deux postes et déploiement à blanc        |
+| `npm run test:https`    | Connexion, lecture seule, signaux WSS pour Rust et Chromium et retrait de droits           |
+| `npm run check`         | Format, tests, Clippy, cohérence du guide, Cloudflare local et Chromium                    |
+| `npm run test:terminal` | Claude Code installé, fournisseur sur la boucle locale, vrais terminaux et réglages isolés |
 
-Avec `npm run test:terminal`, le programme Linux `script` ou Python 3 ouvre aussi le vrai client Claude Code dans un pseudo-terminal avec un fournisseur simulé sur la boucle locale, un dépôt fictif et un dossier personnel temporaire. Le test démarre `claude-relais` sans argument, depuis un sous-dossier puis un espace, et vérifie le commit livré et la branche de base. Le test d’espace dépose une question pendant que le terminal est inactif. Il vérifie qu’une seule alerte arrive et que le compteur change sans appel à l’orchestrateur. Cinq essais couvrent la validation courte, le report suivi d’un accord dans le chat, le lancement depuis un espace et deux premières configurations. Dans un dépôt comme dans un espace à deux projets, le premier ticket démarre dans la même conversation. Un programme hôte peut demander les formulaires avec `RELAIS_REVIEW=form` et `--input-format stream-json --output-format stream-json --permission-prompts host` en gérant l’élicitation MCP. Ne pas automatiser l’approbation.
+La suite de tests du terminal utilise un dossier personnel temporaire et des dépôts Git synthétiques. Cinq parcours interactifs couvrent le lancement dans un projet, un espace, la première utilisation, la réception d’une alerte au repos, le report, la validation et le commit d’intégration. Côté agent, on vérifie la saisie au clavier, les demandes de permission, la reprise et la limite de requêtes. Le dernier essai utilise un double de test local.
+
+Pour vérifier Jaunt après compilation, lancer `node scripts/test-terminal.mjs --workspace --jaunt` depuis un terminal Jaunt actif. Le test ouvre un onglet temporaire. La suite ordinaire utilise un serveur tmux isolé. Le programme Linux `script` ou Python 3 fournit un pseudo-terminal à l’orchestrateur.
 
 Ces vérifications ne consomment pas de quota. Le [banc réel](benchmarks/README.fr.md) demande une action distincte. Ne jamais utiliser un dépôt réel, des identifiants ou des données client comme exemples de test.
+
+## Préparer une version Linux
+
+Sur la machine Linux x86_64 de compilation, installer `musl-tools` et binutils, puis la cible Rust et les notices de sa bibliothèque standard. Lancer `npm ci --include=dev` une fois dans le dépôt. Choisir un nouveau répertoire pour le résultat.
+
+```sh
+rustup target add x86_64-unknown-linux-musl
+./scripts/package-linux.sh target/package
+(cd target/package && sha256sum --check SHA256SUMS)
+```
+
+Le script vérifie les versions, compile un exécutable statique, réunit les licences et calcule les empreintes. Il ne publie rien. Si ta distribution place la notice de musl ailleurs, indiquer son chemin dans `MUSL_COPYRIGHT`. Essayer les fichiers dans un dossier personnel isolé avec `./install.sh --release-dir target/package --no-setup`. Publier les cinq fichiers ensemble avec le tag Git correspondant. Un poste hors ligne peut utiliser le même installateur et le dossier de la version.
 
 ## Mesure locale des échanges
 
@@ -55,12 +72,12 @@ Garde les journaux bruts privés. Le script ne les envoie nulle part.
 
 ```sh
 npm run build
-claude-relais demo --lang fr --open
+target/debug/claude-relais demo --lang fr --open
 ```
 
-Sans lien symbolique, utiliser `node bin/claude-relais.mjs demo --lang fr --open`. Chaque démo ouvre un port local libre. Fermer avec Ctrl+C. Si le navigateur ne s’ouvre pas, saisir le code à usage unique à l’adresse indiquée. Utiliser `--lang en` pour des tickets en anglais. La langue des menus se règle indépendamment du contenu des tickets.
+La CLI ouvre une nouvelle démo sur un port local libre. Fermer avec Ctrl+C. Si le navigateur reste fermé, utiliser l’URL et le code à usage unique du terminal. `--lang fr` choisit le contenu des tickets. **Réglages** change séparément la langue de l’interface.
 
-Le serveur HTTP local et le Worker Cloudflare utilisent la même liste de fichiers. Déclarer les nouveaux modules et ressources dans `src/core/api.ts` et les nouveaux types de fichiers dans `src/local/client.ts`. Servir scripts, styles, icônes et polices depuis la même origine. Le navigateur consulte les tickets et utilise les routes de session pour se connecter et se déconnecter.
+Maintenir les listes de fichiers autorisés du tableau dans `crates/relais/src/web.rs` et `src/core/api.ts`. La fenêtre Questions utilise une origine locale distincte, une clé à usage unique et un canal dédié. Le tableau doit rester en lecture seule. Le service SQLite natif et le Worker doivent passer le même contrat dans `tests/contract.mjs`.
 
 ## Prévisualiser le guide
 

@@ -1,0 +1,462 @@
+//! A ticket owns a local worktree, a bounded session and the evidence
+//! needed to deliver it. The model only supplies proposed changes.
+use crate::{
+    client::{self, Client},
+    commands::init,
+    common::*,
+    config::State,
+    continuation, express, forge, gates,
+    git::{self, source, tree},
+    jobs,
+    mcp::{self, Mcp},
+    peers,
+    process::{self, Cancel},
+    session::{self, terminals, Run},
+    usage,
+};
+use std::sync::{mpsc, Arc, Mutex};
+mod call;
+mod proof;
+
+pub(crate) fn validate_recipe(r: &V, t: &V) -> Result<()> {
+    if joint(t) {
+        check!(
+            !t.b("needsAccess") && peers::joint_check(r.s("regression")),
+            409,
+            "The joint regression must use RELAIS_PROJECTS."
+        )
+    }
+    check!(
+        !r.s("check").is_empty() || !r.s("regression").is_empty(),
+        400,
+        "No project checks configured. Use init with --check or --regression."
+    );
+    check!(
+        t["proof"] != "tests" || !r.s("check").is_empty(),
+        400,
+        "Red then green requires a check command"
+    );
+    check!(
+        t["proof"] != "regression" || !r.s("regression").is_empty(),
+        400,
+        "A regression check requires --regression"
+    );
+    check!(
+        !t.has("bundle") || !r.s("regression").is_empty(),
+        400,
+        "Set --regression to verify the whole bundle"
+    );
+    check!(
+        r["sandbox"] != "linux" || process::sandbox(),
+        400,
+        "Bubblewrap unavailable on this machine."
+    );
+    Ok(())
+}
+pub(crate) fn high(t: &V, r: &V) -> bool {
+    t["risk"] == "high"
+        || git::sensitive(
+            r,
+            &t["scope"]
+                .strings()
+                .into_iter()
+                .map(|s| strip_line(s).to_owned())
+                .collect::<Vec<_>>(),
+        )
+}
+pub(crate) fn local_diff(c: &State, t: &V) -> Result<String> {
+    let w = git::checked(c, t)?;
+    let base = w["combinedBase"].as_str().unwrap_or(w.s("base"));
+    git::git(
+        tree(&w),
+        &["diff", "--no-ext-diff", "--no-textconv", base, "--"],
+    )
+}
+pub(crate) fn recover(c: &Client, t: &V) -> Result<V> {
+    check!(
+        t["claim"]["device"] == c.me()?["actor"]["device"],
+        403,
+        "Only the claiming device may resume"
+    );
+    jobs::unmark(c, t.s("id"))?;
+    let mut text = tr("Process stopped. Inspect the worktree and use go.").to_owned();
+    if git::read(c, t.s("id"))?.is_object() {
+        let w = git::checked(c, t)?;
+        if git::dirty(tree(&w))? {
+            text = format!(
+                "Unverified snapshot · {}",
+                git::snapshot(c, &w, "Interrupted, unverified")?
+            )
+        }
+    }
+    if !active(t) {
+        return Ok(t.clone());
+    }
+    c.change(t, "incident", json!({"text":text}))
+}
+fn sanitize(s: &str, n: usize) -> String {
+    excerpt(
+        &s.chars()
+            .filter(|ch| !ch.is_control() || matches!(ch, '\t' | '\n' | '\r'))
+            .collect::<String>(),
+        n,
+    )
+    .to_owned()
+}
+pub(crate) struct Runner<'a> {
+    c: &'a Client,
+    t: V,
+    r: V,
+    w: V,
+    opts: V,
+    stop: Cancel,
+    followup: String,
+    executing: bool,
+    lease: Arc<Mutex<V>>,
+}
+impl<'a> Runner<'a> {
+    pub fn new(c: &'a Client, t: &V, opts: V) -> Result<Self> {
+        Ok(Self {
+            c,
+            t: t.clone(),
+            r: c.recipe(t.s("project"))?,
+            w: V::Null,
+            opts,
+            stop: Cancel::default(),
+            followup: String::new(),
+            executing: false,
+            lease: Arc::default(),
+        })
+    }
+    fn budget(&self) -> f64 {
+        let cap = self.r.n("budget");
+        cap.min(self.opts["budget"].as_f64().unwrap_or(cap)) - self.t["usage"].n("usd")
+    }
+    fn set(&mut self, action: &str, body: V) -> Result<()> {
+        self.t = self.c.change(&self.t, action, body)?;
+        *self.lease.lock().unwrap() = self.t.clone();
+        Ok(())
+    }
+    fn ownership(&self) -> Result<()> {
+        let t = self.c.ticket(self.t.s("id"))?;
+        check!(
+            t["rev"] == self.t["rev"] && t["claim"]["device"] == self.c.device() && active(&t),
+            409,
+            "Ticket changed. Stopping execution."
+        );
+        check!(!self.stop.stopped(), 409, "Job interrupted");
+        Ok(())
+    }
+    fn protect(&mut self, work: impl FnOnce(&mut Self) -> Result<()>) -> Result<V> {
+        let lock = jobs::Lock::take(self.c, &self.t)?;
+        let stop = lock.token.clone();
+        let cancel = self.stop.clone();
+        stop.on_stop(move || cancel.stop());
+        let (end, rx) = mpsc::channel::<()>();
+        if !self.c.local() {
+            let c = self.c.clone();
+            let lease = self.lease.clone();
+            let abort = self.stop.clone();
+            // The remote lease only exists for active work. A question ends
+            // this job. Waiting for an answer makes no heartbeat requests.
+            std::thread::spawn(move || {
+                while let Err(mpsc::RecvTimeoutError::Timeout) =
+                    rx.recv_timeout(Duration::from_secs(30))
+                {
+                    let t = lease.lock().unwrap().clone();
+                    if !active(&t) || !t.has("claim") {
+                        continue;
+                    }
+                    let id = t.s("id");
+                    let ok = if t["claim"].b("watched") {
+                        c.post(
+                            &format!("/api/tickets/{id}/pulse"),
+                            &json!({"session":t["session"]}),
+                        )
+                        .is_ok()
+                    } else {
+                        c.ticket(id).is_ok_and(|v| {
+                            v["claim"]["device"] == c.device()
+                                && v["session"] == t["session"]
+                                && active(&v)
+                        })
+                    };
+                    if !ok {
+                        let current = lease.lock().unwrap();
+                        if current["session"] == t["session"] && active(&current) {
+                            abort.stop();
+                            break;
+                        }
+                    }
+                }
+            });
+        }
+        let result = work(self);
+        drop(end);
+        if let Err(e) = result {
+            if self.executing && self.t["claim"]["device"] == self.c.device() && active(&self.t) {
+                let _ = self.incident(&e, stop.stopped());
+            }
+            return Err(e);
+        }
+        Ok(self.t.clone())
+    }
+    fn incident(&mut self, e: &anyhow::Error, stopped: bool) -> Result<()> {
+        let message = sanitize(&local_error(&e.to_string()), 1200);
+        if self.w.is_object() && git::dirty(tree(&self.w)).unwrap_or(false) {
+            let _ = git::snapshot(self.c, &self.w, "Stopped, unverified");
+        }
+        let attention = [
+            "Failed check",
+            "budget",
+            "Eight failed checks. Intervention required.",
+            "Unstructured response. Inspect the local session and resume the ticket.",
+        ]
+        .iter()
+        .any(|k| message.to_lowercase().contains(&tr(k).to_lowercase()));
+        let path = git::work_path(self.c, self.t.s("id"))?;
+        if path.exists() {
+            let _ = write_json(
+                path.with_file_name("error.json"),
+                &json!({"at":now(),"msg":message}),
+            );
+        }
+        if stopped {
+            return self.set("stop", json!({}));
+        }
+        let text = if self.c.local() {
+            message
+        } else {
+            format!(
+                "{}{}",
+                tr(if attention {
+                    "Intervention required. "
+                } else {
+                    "Job interrupted. "
+                }),
+                tr("Read the local log on this device.")
+            )
+        };
+        self.set(
+            "incident",
+            json!({"reason":if attention{"return"}else{"machine"},"text":text}),
+        )
+    }
+    fn reserve(&mut self) -> Result<()> {
+        let t = &self.t;
+        let r = &self.r;
+        check!(
+            matches!(t.s("state"), "open" | "paused"),
+            409,
+            "Ticket already claimed or closed. Check show before resuming."
+        );
+        validate_recipe(r, t)?;
+        let live = git::current_base(self.c, t.s("project"), r, t)?;
+        let mut peers = vec![];
+        for id in t["depends"].strings() {
+            let dep = self.c.ticket(id)?;
+            if joint(t) {
+                check!(
+                    dep["state"] == "delivered"
+                        && dep.has("evidence")
+                        && dep["workspacePlan"]["id"] == t["workspacePlan"]["id"],
+                    409,
+                    "Deliver all workspace steps first"
+                );
+                let p = json!({"project":dep["project"],"sha":dep["evidence"]["sha"]});
+                peers::available(self.c, &p)?;
+                peers.push(p)
+            }
+            if dep["project"] == t["project"] && dep.has("evidence") && !dep.has("link") {
+                let ok = if t.has("bundle") && t["bundle"] == dep["bundle"] {
+                    live["stageHead"] == dep["evidence"]["sha"]
+                } else {
+                    git::ancestor(source(&live), dep["evidence"].s("sha"), live.s("start"))?
+                };
+                check!(
+                    ok,
+                    409,
+                    "Dependency changes missing on this machine. Import the shared branch."
+                );
+            }
+        }
+        let manual = self.opts.b("manual");
+        if !manual {
+            terminals::support()?;
+            check!(
+                self.budget() >= 0.01,
+                409,
+                "Budget exhausted. Check project settings before resuming."
+            );
+        }
+        if t["state"] == "open" {
+            let points = self
+                .c
+                .list(json!({"inbox":1,"mine":self.c.me()?["actor"]["account"],"limit":1}))?;
+            check!(
+                points.i("total") < 5,
+                409,
+                "Five or more decisions need a reply."
+            );
+        }
+        let old = git::read(self.c, t.s("id"))?;
+        let paused = t["state"] == "paused";
+        let resume = paused && old.is_object() && session::resume_here(&old, r);
+        let id = if resume {
+            old.s("session").to_owned()
+        } else {
+            uid()
+        };
+        let combined = joint(t);
+        self.set(if paused{"resume"}else{"claim"},json!({"session":id,"watch":!manual&&!self.c.local(),"managed":!manual&&envvar("RELAIS_MANAGED")=="1"}))?;
+        self.executing = true;
+        self.w = git::prepare(self.c, &self.t, &self.r)?;
+        if combined {
+            self.w["peers"] = json!(peers);
+            git::save(self.c, &self.w)?
+        }
+        if resume && (!self.w.has("session") || (!self.t.b("planOK") && self.t["risk"] == "high")) {
+            self.set("session", json!({"session":uid()}))?
+        }
+        if self.opts.b("retry") {
+            self.w["checks"] = json!(0);
+            git::save(self.c, &self.w)?
+        }
+        gates::setup(self.c, &mut self.w, &self.r, &self.stop)
+    }
+    fn hold(&self) -> Result<()> {
+        continuation::remember(
+            self.c,
+            &self.t,
+            &self.w,
+            &self.r,
+            self.opts["budget"].as_f64(),
+        )?;
+        let _ = crate::desk::retain(self.c, &self.t);
+        Ok(())
+    }
+    fn question(&mut self, data: &V) -> Result<bool> {
+        if data.s("question").is_empty() {
+            return Ok(false);
+        }
+        if git::dirty(tree(&self.w))? {
+            git::snapshot(self.c, &self.w, "Question, unverified")?;
+        }
+        self.set("ask",json!({"text":data["question"],"choices":data["choices"],"recommendation":data["recommendation"],"audience":if data["audience"]=="manager"{"manager"}else{"holder"}}).compact())?;
+        if !self.opts.b("manual") && envvar("RELAIS_MANAGED") == "1" && self.t["state"] == "waiting"
+        {
+            self.hold()?
+        }
+        Ok(true)
+    }
+    pub fn run(mut self) -> Result<V> {
+        self.protect(|s| {
+            s.reserve()?;
+            if s.opts.b("manual") {
+                return Ok(());
+            }
+            let mut fixes = 0;
+            loop {
+                if !s.t.b("planOK") && high(&s.t, &s.r) {
+                    let answer = s.call("plan", None)?;
+                    if !s.question(&answer)? {
+                        s.set(
+                            "plan",
+                            json!({"text":field(&answer["plan"],1600,1)?,"high":true}),
+                        )?;
+                        if envvar("RELAIS_MANAGED") == "1" {
+                            s.hold()?
+                        }
+                    }
+                    return Ok(());
+                }
+                if let Err(e) = s.implement() {
+                    if !e.to_string().starts_with(tr("Failed check")) || fixes >= 2 {
+                        return Err(e);
+                    }
+                    fixes += 1;
+                    s.followup = format!(
+                        "Quoted test output. Fix this failure without weakening the checks.\n{e}"
+                    );
+                    continue;
+                }
+                s.verify_or_land()?;
+                if s.t["state"] == "paused"
+                    && s.t.i("reviews") == 1
+                    && s.t["point"]["kind"] == "pause"
+                    && s.t.has("lastAnswer")
+                {
+                    s.followup = format!("Review findings · {}", s.t.s("lastAnswer"));
+                    s.reserve()?;
+                    continue;
+                }
+                return Ok(());
+            }
+        })
+    }
+    fn implement(&mut self) -> Result<()> {
+        if self.followup.is_empty() {
+            if let Some(packet) = express::packet(&self.t, &self.w, &self.r)? {
+                let edit = &self.opts["edit"];
+                let inline = edit["sha"] == packet.sha
+                    && self.t["scope"].list().len() == 1
+                    && self.t["scope"][0] == edit["path"]
+                    && packet.files.has(edit.s("path"));
+                let out = if inline {
+                    json!({"changes":[edit],"summary":self.t["title"],"assumptions":[]})
+                } else {
+                    self.call("patch", Some(&packet))?
+                };
+                self.ownership()?;
+                if !out.b("needWorker") {
+                    match express::apply(&self.w, &packet, &out) {
+                        Ok(accepted) => {
+                            let submit = self.submit(
+                                accepted.s("summary"),
+                                &accepted["assumptions"],
+                                false,
+                                &json!([]),
+                                inline,
+                            );
+                            match submit {
+                                Ok(()) => return Ok(()),
+                                Err(e) if e.to_string().starts_with(tr("Failed check")) => {
+                                    self.followup = format!(
+                                        "Initial patch insufficient. Quoted test output · {e}"
+                                    )
+                                }
+                                Err(e) => return Err(e),
+                            }
+                        }
+                        Err(e) => {
+                            if git::dirty(tree(&self.w))?
+                                || git::at(tree(&self.w), "HEAD")? != packet.sha
+                            {
+                                return Err(e);
+                            }
+                        }
+                    }
+                }
+                self.set("session", json!({"session":uid()}))?;
+            }
+        }
+        let data = self.call("worker", None)?;
+        if self.question(&data)? {
+            return Ok(());
+        }
+        if self.t["route"] != "express" && !self.t.has("plan") {
+            self.set("plan", json!({"text":field(&data["plan"],1600,1)?}))?
+        }
+        let summary = field(&data["summary"], 2000, 1)?;
+        let assumptions = opt_array(&data["assumptions"], 8, 400)?;
+        self.ownership()?;
+        let findings = data["findings"]
+            .strings()
+            .into_iter()
+            .map(|s| sanitize(s, 400).trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .take(5)
+            .collect::<Vec<_>>();
+        self.submit(summary, &json!(assumptions), false, &json!(findings), false)
+    }
+}

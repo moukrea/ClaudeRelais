@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .relais-build-*/
+.relais-build-*.json
 build/
 .wrangler/
 .dev.vars*
@@ -17,3 +18,4 @@ coverage/
 relais-bench-*.json
 *.bundle
 *.bak
+/target/

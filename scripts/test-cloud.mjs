@@ -8,6 +8,7 @@ import { once } from 'node:events';
 import { strict as assert } from 'node:assert';
 import { contract } from '../tests/contract.mjs';
 import { clients } from '../tests/clients.mjs';
+import { liveContract } from '../tests/live-contract.mjs';
 mkdirSync('.wrangler', { recursive: true });
 const tmp = mkdtempSync(resolve('.wrangler', 'contract-'));
 const server = createServer().listen(0, '127.0.0.1');
@@ -57,6 +58,8 @@ try {
   }
   const credentials = await contract((req) => fetch(req), code, url);
   await clients(tmp, url, credentials);
+  await liveContract(url, credentials.a);
+  console.log('Durable Object · authenticated push and access revocation passed');
   const page = await fetch(url + '/');
   assert.equal(page.status, 200);
   assert.match(await page.text(), /Claude Relais/);
