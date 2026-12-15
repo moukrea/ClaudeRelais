@@ -46,7 +46,9 @@
           b = centers[i + 1],
           dir = Math.sign(b.x - a.x);
         let d;
-        if (Math.abs(b.y - a.y) > 5) {
+        if (cols === 1) {
+          d = `M${a.x} ${a.y + a.r} L${b.x} ${b.y - b.r}`;
+        } else if (Math.abs(b.y - a.y) > 5) {
           const side = a.x < map.clientWidth / 2 ? -1 : 1;
           const x = a.x + side * (a.r - 2),
             far = a.x + side * (map.clientWidth / (2 * cols) + map.clientWidth * 0.025);
@@ -65,6 +67,17 @@
         path.arrow.setAttribute('transform', `translate(${point.x} ${point.y}) rotate(${angle})`);
       });
     }
+    const artwork = caption.map((li) => ({
+      layers: [...li.querySelectorAll('[data-enter]')].map((node) => [node, Number(node.dataset.enter)]),
+      phrases: [...li.querySelectorAll('[data-type]')].map((node) => {
+        const words = node.dataset.type;
+        const text = document.createElement('span');
+        text.textContent = words;
+        node.replaceChildren(text);
+        const start = Number(node.closest('[data-enter]').dataset.enter);
+        return { node, text, start, words, duration: Math.min(1640, words.length * 47 + 250), size: -1 };
+      }),
+    }));
     let inside = false,
       frame = 0,
       last = null,
@@ -83,12 +96,21 @@
           hub.classList.toggle('now', n === i);
           hub.classList.toggle('passed', n < i);
           caption[n].classList.toggle('shown', n === i);
+          if (n !== i) for (const [layer] of artwork[n].layers) layer.classList.remove('arrived');
         });
         paths.forEach(({ glow, arrow }, n) => {
           glow.style.strokeDashoffset = n < i ? 0 : 1;
           glow.classList.toggle('sent', n < i);
           arrow.classList.toggle('sent', n < i);
         });
+      }
+      for (const [layer, at] of artwork[i].layers) layer.classList.toggle('arrived', t >= at);
+      for (const phrase of artwork[i].phrases) {
+        const size = Math.ceil(clamp((t - phrase.start - 140) / phrase.duration) * phrase.words.length);
+        if (phrase.size === size) continue;
+        phrase.size = size;
+        phrase.node.classList.toggle('typing', size < phrase.words.length);
+        phrase.text.textContent = phrase.words.slice(0, size);
       }
       const path = paths[i],
         run = clamp(1 - (timings[i] - t) / 1020);

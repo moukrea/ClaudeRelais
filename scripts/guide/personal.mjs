@@ -17,7 +17,7 @@ export function personal(k, page) {
     ),
 
     relay(k, 'overview'),
-    `<div class="after">${link('#express', l('Voir le parcours Express', 'See the Express route'), 'bolt')}${link('#questions', l('Recevoir les questions', 'Receive questions'))}</div>`,
+    `<div class="after">${link('#demo', l('Voir tous les agents au travail', 'Watch the agents at work'), 'play')}${link('#questions', l('Recevoir les questions', 'Receive questions'))}</div>`,
     section(l('Une commande, quel que soit le dossier', 'One command in every folder'), tree(k)),
     section(
       l('Tu commences par où ?', 'Where do I start?'),

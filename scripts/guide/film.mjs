@@ -1,51 +1,88 @@
 import { icon, esc } from './kit.mjs';
-import { machine } from './illustrations.mjs';
 
-// Each entry contains an actor, an action and a piece of concrete evidence.
-// The complete story is ordinary HTML. Motion only highlights that same text.
+import { activity, mark } from './illustrations.mjs';
+
+// Each scene has an illustrated sequence and a concise text equivalent.
 export function reel(k, kind, heading, tag, beats, columns = 3, anchor = '') {
-  const { l } = k;
   const count = String(beats.length).padStart(2, '0');
   return `<section class="reel reel-${kind}" data-reel="${kind}" aria-label="${esc(heading)}" ${anchor ? `id="${anchor}" data-guide-anchor` : ''}>
-    <div class="reel-title"><strong>${icon('layers', 16)} ${esc(heading)}</strong><span>${esc(tag)}</span></div>
+    <div class="reel-title"><strong>${mark} ${esc(heading)}</strong><span>${esc(tag)}</span></div>
+    <div class="storyboard">
     <div class="atlas cols-${columns}" aria-hidden="true">
       <svg class="routes" fill="none" focusable="false"></svg>
       ${beats
         .map(
-          ([id, art, glyph, title, sub], i) => `<div class="hub hub-${id}" data-node="${id}">
-        <div class="model"><span class="lit"></span>${machine(art)}<i>${icon(glyph, 13)}</i></div>
+          ([id, art, glyph, title, sub]) => `<div class="hub hub-${id}" data-node="${id}">
+        <div class="model">${art === 'relais' ? mark : icon(glyph, 16)}</div>
         <span class="who">${esc(title)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}
       </div>`,
         )
         .join('')}
-      <span class="signal"></span>
+      <span class="signal" hidden></span>
     </div>
     <ol class="beats">
     ${beats
       .map(
         (
-          [id, , glyph, title, , text, example, duration],
+          [id, , glyph, title, sub, text, example],
           i,
-        ) => `<li data-beat="${id}" data-ms="${duration || 3200}">
-      <div class="beat-head">${icon(glyph, 16)}<b>${esc(title)}</b><span>${String(i + 1).padStart(2, '0')} / ${count}</span></div>
-      <p>${k.text(text)}</p><div class="trace">${k.text(example)}</div>
+        ) => `<li data-beat="${id}" data-ms="${['ask', 'approve', 'done', 'plan', 'fix', 'consult', 'resume'].includes(id) ? 8500 : 7300}">
+      <div class="beat-head">${icon(glyph, 16)}<b>${esc(title)}</b>${sub ? `<small>· ${esc(sub)}</small>` : ''}<span>${String(i + 1).padStart(2, '0')} / ${count}</span></div>
+      ${activity(k, kind, id)}
+      <div class="plain"><p>${k.text(text)}</p><div class="trace">${k.text(example)}</div></div>
     </li>`,
       )
       .join('')}
     </ol>
-    <div class="playline" aria-hidden="true"></div>
+    </div><div class="playline" aria-hidden="true"></div>
   </section>`;
 }
-
 export function relay(k, kind = 'team') {
   const { l } = k;
+  if (kind === 'overview')
+    return reel(k, kind, 'Claude Relais', l('Studio · boutique', 'Studio · shop'), [
+      [
+        'launch',
+        'terminal',
+        'terminal',
+        l('Dossier', 'Folder'),
+        null,
+        l(
+          'Lance Relais dans le projet ou dans un sous-dossier.',
+          'Start Relais in the project or a subfolder.',
+        ),
+        '`claude-relais`',
+      ],
+      [
+        'request',
+        'relais',
+        'layers',
+        l('Orchestrateur', 'Orchestrator'),
+        null,
+        l(
+          'Décris le résultat voulu. Le ticket contient les critères et les fichiers utiles.',
+          'Describe the result you need. The ticket contains the criteria and relevant files.',
+        ),
+        l('« Garde les prix à zéro. »', '“Show zero prices.”'),
+      ],
+      [
+        'done',
+        'delivery',
+        'branch',
+        l('Livraison', 'Delivery'),
+        null,
+        l(
+          'Relis les changements et les tests avant de donner ton accord.',
+          'Review changes and tests before approving.',
+        ),
+        l('Branche d’intégration locale', 'Local integration branch'),
+      ],
+    ]);
   const cart = l('Boutique', 'Shop');
   return reel(
     k,
     kind,
-    kind === 'team'
-      ? l('Prix à zéro', 'Zero prices')
-      : l('Du message à la livraison', 'From request to delivery'),
+    l('Prix à zéro', 'Zero prices'),
     cart + ' · R-8C47A02B1E',
     [
       [

@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
-<script src="./ui/preferences.js?v=d262247600"></script>
+<script src="./ui/preferences.js?v=a2ce41e55d"></script>
 <meta name="referrer" content="no-referrer">
 <title>Claude Relais guide</title>
 <meta name="description" content="Install Claude Relais, start the orchestrator in your repository, track tickets and collaborate locally or on Cloudflare.">
@@ -16,120 +16,15 @@
 <link rel="apple-touch-icon" href="./ui/icon-256.png">
 <link rel="preload" href="./ui/fonts/sans-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="./ui/fonts/sans-600.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="./ui/theme.css?v=d262247600">
-<link rel="stylesheet" href="./ui/site.css?v=d262247600">
-<link rel="stylesheet" href="./ui/controls.css?v=d262247600">
-<link rel="stylesheet" href="./ui/motion.css?v=d262247600">
-<script src="./ui/controls.js?v=d262247600" defer></script>
-<script src="./ui/site.js?v=d262247600" defer></script>
-<script src="./ui/motion.js?v=d262247600" defer></script>
+<link rel="stylesheet" href="./ui/theme.css?v=a2ce41e55d">
+<link rel="stylesheet" href="./ui/site.css?v=a2ce41e55d">
+<link rel="stylesheet" href="./ui/controls.css?v=a2ce41e55d">
+<link rel="stylesheet" href="./ui/motion.css?v=a2ce41e55d">
+<script src="./ui/controls.js?v=a2ce41e55d" defer></script>
+<script src="./ui/site.js?v=a2ce41e55d" defer></script>
+<script src="./ui/motion.js?v=a2ce41e55d" defer></script>
 </head>
 <body>
-<svg aria-hidden="true" focusable="false" width="0" height="0" class="art-defs"><defs>
-  <linearGradient id="art-ivory" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#f4f2eb"/><stop offset="1" stop-color="#c7c5c4"/></linearGradient>
-  <linearGradient id="art-edge" x2="0" y2="1"><stop offset="0" stop-color="#c0bdb4"/><stop offset="0.5" stop-color="#716e6c"/><stop offset="1" stop-color="#484752"/></linearGradient>
-  <linearGradient id="art-face" x2="1" y2="1"><stop offset="0" stop-color="#444449"/><stop offset="1" stop-color="#14141b"/></linearGradient>
-  <linearGradient id="art-screen" x2="1" y2="1"><stop offset="0" stop-color="#45454d"/><stop offset="0.5" stop-color="#24242a"/><stop offset="1" stop-color="#1c1c23"/></linearGradient>
-  <linearGradient id="art-coral" x2="1" y2="1"><stop offset="0" stop-color="#ff9663"/><stop offset="0.5" stop-color="#f26235"/><stop offset="1" stop-color="#db4218"/></linearGradient>
-  <linearGradient id="art-red" x2="0" y2="1"><stop offset="0" stop-color="#db4b1f"/><stop offset="1" stop-color="#8a270c"/></linearGradient>
-  <symbol id="art-database" viewBox="0 0 120 112" overflow="visible"><g stroke="#fff9" stroke-width="1">
-    <path d="M19 68v17a41 13 0 0 0 82 0v-17Z" fill="url(#art-ivory)"/>
-    <ellipse cx="60" cy="68" rx="41" ry="13" fill="#908e8d"/>
-    <circle cx="34" cy="87" r="2.4" fill="#626266"/><circle cx="43" cy="89" r="2.4" fill="#626266"/><path d="M19 45v17a41 13 0 0 0 82 0v-17Z" fill="url(#art-ivory)"/>
-    <ellipse cx="60" cy="45" rx="41" ry="13" fill="#908e8d"/>
-    <circle cx="34" cy="64" r="2.4" fill="#626266"/><circle cx="43" cy="66" r="2.4" fill="#626266"/><path d="M19 22v17a41 13 0 0 0 82 0v-17Z" fill="url(#art-coral)"/>
-    <ellipse cx="60" cy="22" rx="41" ry="13" fill="#ffab80"/>
-    <circle cx="34" cy="41" r="2.4" fill="#fff"/><circle cx="43" cy="43" r="2.4" fill="#fff"/>
-    </g></symbol>
-  <symbol id="art-terminal" viewBox="0 0 120 112" overflow="visible"><rect x="14" y="12" width="92" height="72" rx="14" fill="url(#art-edge)"/>
-  <rect x="14" y="9" width="92" height="70" rx="14" fill="url(#art-ivory)" stroke="#fff"/>
-  <rect x="20" y="15" width="80" height="58" rx="9" fill="#141418"/>
-  <rect x="22" y="17" width="76" height="53" rx="7" fill="url(#art-screen)"/>
-  <path d="M22 29H98" stroke="#FFFFFF" stroke-opacity=".16"/>
-  <circle cx="29" cy="23" r="1.8" fill="#ff815a"/><circle cx="35" cy="23" r="1.8" fill="#fcd577"/><circle cx="41" cy="23" r="1.8" fill="#76dcac"/>
-  <path d="M56 23H78" stroke="#ffffff" stroke-width="2" opacity=".23" stroke-linecap="round"/>
-  <path d="M15 80H105L116 95Q117 102 110 102H10Q3 102 4 95Z" fill="url(#art-edge)"/>
-  <path d="M16 79H104L115 93Q117 96 112 96H8Q3 96 5 93Z" fill="url(#art-ivory)" stroke="#fff"/>
-  <path d="M20 84H100M16 89H104" stroke="#6b6969" stroke-dasharray="4.25 2.45" stroke-width="2.6"/>
-  <path d="M50 95h20" stroke="#aca9a4" stroke-width="3" stroke-linecap="round"/><path d="m33 40 9 9-9 9" fill="none" stroke="#ff9067" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="49" y="55" width="18" height="3.5" rx="1.75" fill="#fffdf3"/></symbol>
-  <symbol id="art-board" viewBox="0 0 120 112" overflow="visible"><rect x="14" y="12" width="92" height="72" rx="14" fill="url(#art-edge)"/>
-  <rect x="14" y="9" width="92" height="70" rx="14" fill="url(#art-ivory)" stroke="#fff"/>
-  <rect x="20" y="15" width="80" height="58" rx="9" fill="#141418"/>
-  <rect x="22" y="17" width="76" height="53" rx="7" fill="url(#art-screen)"/>
-  <path d="M22 29H98" stroke="#FFFFFF" stroke-opacity=".16"/>
-  <circle cx="29" cy="23" r="1.8" fill="#ff815a"/><circle cx="35" cy="23" r="1.8" fill="#fcd577"/><circle cx="41" cy="23" r="1.8" fill="#76dcac"/>
-  <path d="M56 23H78" stroke="#ffffff" stroke-width="2" opacity=".23" stroke-linecap="round"/>
-  <path d="M15 80H105L116 95Q117 102 110 102H10Q3 102 4 95Z" fill="url(#art-edge)"/>
-  <path d="M16 79H104L115 93Q117 96 112 96H8Q3 96 5 93Z" fill="url(#art-ivory)" stroke="#fff"/>
-  <path d="M20 84H100M16 89H104" stroke="#6b6969" stroke-dasharray="4.25 2.45" stroke-width="2.6"/>
-  <path d="M50 95h20" stroke="#aca9a4" stroke-width="3" stroke-linecap="round"/><path d="M30 37h15v25H30z" fill="#ff8c63" opacity=".92"/>
-  <g stroke-width="3.5" stroke-linecap="round"><path d="M53 39h35M53 48h25M53 57h31" stroke="#eee"/>
-  <path d="M53 48h14" stroke="#ffac84"/></g></symbol>
-  <symbol id="art-relais" viewBox="0 0 120 112" overflow="visible"><g transform="translate(16 8) scale(.88)">
-    <path d="M50 0C29.7 0 18.6 2 10.315 10.315S0 29.7 0 50s2 31.4 10.315 39.685S29.7 100 50 100s31.4-2 39.685-10.315S100 70.3 100 50s-2-31.4-10.315-39.685S70.3 0 50 0Z" transform="translate(0 8)" fill="url(#art-red)"/>
-    <path d="M50 0C29.7 0 18.6 2 10.315 10.315S0 29.7 0 50s2 31.4 10.315 39.685S29.7 100 50 100s31.4-2 39.685-10.315S100 70.3 100 50s-2-31.4-10.315-39.685S70.3 0 50 0Z" fill="url(#art-coral)" stroke="#ffae85" stroke-width="1.5"/>
-    <g color="white">
-  <g transform="translate(.7 2.6) scale(.96) rotate(-14 50 50)">
-    <path stroke="currentColor" stroke-width="6.3" stroke-linecap="round" d="M16 37H20 M10 50H22 M16 63H20"/>
-    <path fill="currentColor" fill-rule="evenodd" d="M37 24H78Q87 24 87 33V42C77 42 77 58 87 58V67Q87 76 78 76H37Q28 76 28 67V58C38 58 38 42 28 42V33Q28 24 37 24Z
-      M73.95 47.86 A2.30 2.14 0 0 1 73.95 52.14 L65.33 52.14
-      L72.58 56.47 A2.30 2.14 0 0 1 70.10 60.07 L62.85 55.74
-      L66.43 63.03 A2.30 2.14 0 0 1 62.24 64.80 L58.66 57.52
-      L57.44 65.45 A2.30 2.14 0 0 1 52.88 64.84 L54.11 56.91
-      L48.47 62.96 A2.30 2.14 0 0 1 44.99 60.16 L50.63 54.10
-      L42.36 56.36 A2.30 2.14 0 0 1 41.07 52.26 L49.34 50.00
-      L41.07 47.74 A2.30 2.14 0 0 1 42.36 43.64 L50.63 45.90
-      L44.99 39.84 A2.30 2.14 0 0 1 48.47 37.04 L54.11 43.09
-      L52.88 35.16 A2.30 2.14 0 0 1 57.44 34.55 L58.66 42.48
-      L62.24 35.20 A2.30 2.14 0 0 1 66.43 36.97 L62.85 44.26
-      L70.10 39.93 A2.30 2.14 0 0 1 72.58 43.53 L65.33 47.86Z"/>
-  </g>
-</g>
-  </g></symbol>
-  <symbol id="art-agent" viewBox="0 0 120 112" overflow="visible"><g stroke-linecap="round">
-    <g fill="url(#art-edge)">
-      <path d="M42 79H78V94H42Z"/>
-      <rect x="35" y="88" width="50" height="14" rx="7"/>
-    </g>
-    <rect x="30" y="86" width="60" height="12" rx="6" fill="url(#art-ivory)"/>
-    <path d="M60 26V9" stroke="#a9a69d" stroke-width="4"/>
-    <circle cx="60" cy="8" r="6" fill="url(#art-coral)"/><circle cx="58" cy="6" r="1.7" fill="#ffc397"/>
-    <rect x="6" y="39" width="108" height="32" rx="9" fill="url(#art-red)"/>
-    <rect x="6" y="36" width="108" height="29" rx="9" fill="url(#art-coral)" stroke="#ffad86"/>
-    <rect x="15" y="22" width="90" height="65" rx="24" fill="url(#art-edge)"/>
-    <rect x="15" y="19" width="90" height="62" rx="24" fill="url(#art-ivory)" stroke="#fff"/>
-    <rect x="23" y="30" width="74" height="42" rx="16" fill="#aaa8a1"/>
-    <rect x="23" y="28" width="74" height="42" rx="16" fill="#131317"/>
-    <rect x="25" y="30" width="70" height="37" rx="14" fill="url(#art-face)"/>
-    <path d="M33 36q2-2 7-2h10" stroke="#fff" opacity=".22" stroke-width="2.5"/>
-  </g></symbol>
-  <symbol id="art-checks" viewBox="0 0 120 112" overflow="visible"><g transform="translate(4 7)">
-    <rect x="14" y="12" width="84" height="85" rx="19" fill="url(#art-edge)"/>
-    <rect x="14" y="7" width="84" height="84" rx="19" fill="url(#art-ivory)" stroke="#fff"/>
-    <rect x="36" y="1" width="40" height="16" rx="6" fill="url(#art-coral)" stroke="#ffb394"/>
-    <path d="M49 10h14" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>
-    <path d="M31 31l4 4 8-9" fill="none" stroke="#20835a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M54 31h26" stroke="#51515b" stroke-width="5" stroke-linecap="round"/><path d="M31 51l4 4 8-9" fill="none" stroke="#20835a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M54 51h26" stroke="#51515b" stroke-width="5" stroke-linecap="round"/><path d="M31 71l4 4 8-9" fill="none" stroke="#20835a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M54 71h26" stroke="#51515b" stroke-width="5" stroke-linecap="round"/></g></symbol>
-  <symbol id="art-inbox" viewBox="0 0 120 112" overflow="visible"><path d="M7 68 19 29Q20 24 26 24H94Q100 24 101 29L113 68Z" fill="#96928f"/>
-    <path d="M14 68 25 31H95L106 68Z" fill="#343437"/>
-    <g transform="rotate(-12 60 51)"><rect x="30" y="12" width="68" height="58" rx="7" fill="url(#art-ivory)"/>
-      <path d="M44 27h39m-39 10h27" stroke="#726f6e" stroke-width="4" stroke-linecap="round"/></g>
-    <path d="M8 61H41Q45 61 46 66C49 79 71 79 74 66Q75 61 79 61H112V88Q112 99 100 99H20Q8 99 8 88Z" fill="url(#art-edge)"/>
-    <path d="M8 58H41Q45 58 46 63C49 76 71 76 74 63Q75 58 79 58H112V82Q112 93 100 93H20Q8 93 8 82Z" fill="url(#art-ivory)" stroke="white"/>
-    <circle cx="91" cy="26" r="15" fill="url(#art-coral)"/><path d="M91 18v9m0 6v.2" stroke="white" stroke-width="4" stroke-linecap="round"/></symbol>
-  <symbol id="art-cloud" viewBox="0 0 120 112" overflow="visible"><path transform="translate(0 7)" d="M31 84a24 24 0 1 1-3-48A33 33 0 0 1 92 42a21 21 0 1 1 0 42Z" fill="#857e77"/>
-    <path d="M31 84a24 24 0 1 1-3-48A33 33 0 0 1 92 42a21 21 0 1 1 0 42Z" fill="url(#art-ivory)" stroke="white"/>
-    <path d="m46 53 14-8 14 8-14 8Zm0 10 14 8 14-8" stroke="#de5229" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
-
-  <symbol id="art-delivery" viewBox="0 0 120 112" overflow="visible"><rect x="14" y="12" width="92" height="90" rx="26" fill="url(#art-edge)"/>
-    <rect x="14" y="7" width="92" height="88" rx="26" fill="url(#art-ivory)" stroke="#fff"/>
-    <path d="M40 69V30M40 67C40 47 78 61 78 35" fill="none" stroke="#424044" stroke-width="8"/>
-    <circle cx="40" cy="70" r="10" fill="#44444a"/><circle cx="40" cy="30" r="10" fill="#44444a"/><circle cx="78" cy="33" r="19" fill="#15885e"/>
-    <path d="m69 33 6 6 12-13" stroke="white" fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-</defs></svg>
 <a class="skip" href="#content">Skip to content</a>
 <header><div class="bar">
 <div class="identity"><button id="menu" class="iconBtn" aria-controls="chapters" aria-expanded="false" aria-label="Chapters" data-tip="Chapters"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14m0-14L5 19"/></svg></button>
@@ -157,144 +52,50 @@
    <div class="crumb"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19.5c-2-2-7-2.5-10-1V5c3-1.5 8-1 10 1 2-2 7-2.5 10-1v13.5c-3-1.5-8-1-10 1ZM12 6v13.5"/></svg>Get started<span>/</span>Start here</div>
    <h1>Talk to the orchestrator</h1>
    <div class="intro"><p>Type <code>claude-relais</code> and describe your goal. The current directory selects the project or workspace. On first use, ask Relais to set it up.</p></div>
-   <section class="reel reel-overview" data-reel="overview" aria-label="From request to delivery" >
-    <div class="reel-title"><strong><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg> From request to delivery</strong><span>Shop · R-8C47A02B1E</span></div>
-    <div class="atlas cols-4" aria-hidden="true">
+   <section class="reel reel-overview" data-reel="overview" aria-label="Claude Relais" >
+    <div class="reel-title"><strong><span class="brandMark" aria-hidden="true"></span> Claude Relais</strong><span>Studio · shop</span></div>
+    <div class="storyboard">
+    <div class="atlas cols-3" aria-hidden="true">
       <svg class="routes" fill="none" focusable="false"></svg>
-      <div class="hub hub-request" data-node="request">
-        <div class="model"><span class="lit"></span><svg class="machine machine-terminal" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-terminal"/>
-
-    <path class="cursor" d="M72 40v18" stroke="#ffccaf" stroke-width="3"/>
-  </svg><i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h2v3l5-3h7a2 2 0 0 0 2-2V5ZM7 9h10M7 13h6"/></svg></i></div>
-        <span class="who">Your message</span>
-      </div><div class="hub hub-lead" data-node="lead">
-        <div class="model"><span class="lit"></span><svg class="machine machine-relais" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-relais"/>
-
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg></i></div>
+      <div class="hub hub-launch" data-node="launch">
+        <div class="model"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg></div>
+        <span class="who">Folder</span>
+      </div><div class="hub hub-request" data-node="request">
+        <div class="model"><span class="brandMark" aria-hidden="true"></span></div>
         <span class="who">Orchestrator</span>
-      </div><div class="hub hub-brief" data-node="brief">
-        <div class="model"><span class="lit"></span><svg class="machine machine-inbox" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-inbox"/>
-
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16a1 1 0 0 1 1 1v4a2 2 0 0 0 0 4v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a2 2 0 0 0 0-4V6a1 1 0 0 1 1-1Zm11 0v2m0 4v2m0 4v2"/></svg></i></div>
-        <span class="who">Ticket</span>
-      </div><div class="hub hub-consult" data-node="consult">
-        <div class="model"><span class="lit"></span><svg class="machine machine-agent" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-agent"/>
-    <g class="eyes" stroke="#a1ffdc" stroke-width="7" stroke-linecap="round">
-      <path d="M46 45v9M74 45v9"/></g><path class="sleepy" d="M41 51q5 5 10 0M69 51q5 5 10 0" fill="none" stroke="#a1ffdc" stroke-width="3" stroke-linecap="round"/>
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM15.5 15.5 21 21"/></svg></i></div>
-        <span class="who">Consultant</span><small>On request</small>
-      </div><div class="hub hub-plan" data-node="plan">
-        <div class="model"><span class="lit"></span><svg class="machine machine-agent" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-agent"/>
-    <g class="eyes" stroke="#a1ffdc" stroke-width="7" stroke-linecap="round">
-      <path d="M46 45v9M74 45v9"/></g><path class="sleepy" d="M41 51q5 5 10 0M69 51q5 5 10 0" fill="none" stroke="#a1ffdc" stroke-width="3" stroke-linecap="round"/>
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10h12v10H6zm2 0V7a4 4 0 0 1 8 0v3m-4 4v2"/></svg></i></div>
-        <span class="who">Planner</span><small>If sensitive</small>
-      </div><div class="hub hub-worker" data-node="worker">
-        <div class="model"><span class="lit"></span><svg class="machine machine-agent" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-agent"/>
-    <g class="eyes" stroke="#a1ffdc" stroke-width="7" stroke-linecap="round">
-      <path d="M46 45v9M74 45v9"/></g><path class="sleepy" d="M41 51q5 5 10 0M69 51q5 5 10 0" fill="none" stroke="#a1ffdc" stroke-width="3" stroke-linecap="round"/>
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg></i></div>
-        <span class="who">Implementer</span>
-      </div><div class="hub hub-ask" data-node="ask">
-        <div class="model"><span class="lit"></span><svg class="machine machine-inbox" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-inbox"/>
-
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg></i></div>
-        <span class="who">Questions</span><small>If needed</small>
-      </div><div class="hub hub-resume" data-node="resume">
-        <div class="model"><span class="lit"></span><svg class="machine machine-agent" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-agent"/>
-    <g class="eyes" stroke="#a1ffdc" stroke-width="7" stroke-linecap="round">
-      <path d="M46 45v9M74 45v9"/></g><path class="sleepy" d="M41 51q5 5 10 0M69 51q5 5 10 0" fill="none" stroke="#a1ffdc" stroke-width="3" stroke-linecap="round"/>
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6m6 0a8 8 0 1 0-1.6 6"/></svg></i></div>
-        <span class="who">Resume</span>
-      </div><div class="hub hub-checks" data-node="checks">
-        <div class="model"><span class="lit"></span><svg class="machine machine-checks" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-checks"/>
-
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></i></div>
-        <span class="who">Tests</span>
-      </div><div class="hub hub-review" data-node="review">
-        <div class="model"><span class="lit"></span><svg class="machine machine-agent" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-agent"/>
-    <g class="eyes" stroke="#a1ffdc" stroke-width="7" stroke-linecap="round">
-      <path d="M46 45v9M74 45v9"/></g><path class="sleepy" d="M41 51q5 5 10 0M69 51q5 5 10 0" fill="none" stroke="#a1ffdc" stroke-width="3" stroke-linecap="round"/>
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg></i></div>
-        <span class="who">Reviewer</span><small>By risk</small>
-      </div><div class="hub hub-approve" data-node="approve">
-        <div class="model"><span class="lit"></span><svg class="machine machine-board" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-board"/>
-
-
-  </svg><i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0m3-4a4 4 0 0 1 0 8m2 3a5 5 0 0 1 4 5v1"/></svg></i></div>
-        <span class="who">Approval</span>
       </div><div class="hub hub-done" data-node="done">
-        <div class="model"><span class="lit"></span><svg class="machine machine-delivery" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-delivery"/>
-
-
-  </svg><i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg></i></div>
+        <div class="model"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg></div>
         <span class="who">Delivery</span>
       </div>
-      <span class="signal"></span>
+      <span class="signal" hidden></span>
     </div>
     <ol class="beats">
-    <li data-beat="request" data-ms="3200">
-      <div class="beat-head"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h2v3l5-3h7a2 2 0 0 0 2-2V5ZM7 9h10M7 13h6"/></svg><b>Your message</b><span>01 / 12</span></div>
-      <p>“Keep zero prices visible and distinguish items with no price.”</p><div class="trace"><code>~/Studio/shop</code>  ›  <code>claude-relais</code></div>
-    </li><li data-beat="lead" data-ms="3200">
-      <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg><b>Orchestrator</b><span>02 / 12</span></div>
-      <p>Relais uses your folder to find the project, permissions and checks.</p><div class="trace">Studio workspace  →  <strong>Shop</strong></div>
-    </li><li data-beat="brief" data-ms="3200">
-      <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16a1 1 0 0 1 1 1v4a2 2 0 0 0 0 4v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a2 2 0 0 0 0-4V6a1 1 0 0 1 1-1Zm11 0v2m0 4v2m0 4v2"/></svg><b>Ticket</b><span>03 / 12</span></div>
-      <p>The agent gets the criteria and relevant files. Your chat history stays in the chat.</p><div class="trace"><code>price.cjs</code>  ·  <code>price.test.cjs</code>  ·  <strong>2 edge cases</strong></div>
-    </li><li data-beat="consult" data-ms="3200">
-      <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM15.5 15.5 21 21"/></svg><b>Consultant</b><span>04 / 12</span></div>
-      <p>A read-only consultation finds the pricing rule from an earlier ticket.</p><div class="trace"><code>0</code>  →  <strong>free</strong>    ·    <code>null</code>  →  unknown price</div>
-    </li><li data-beat="plan" data-ms="3600">
-      <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10h12v10H6zm2 0V7a4 4 0 0 1 8 0v3m-4 4v2"/></svg><b>Planner</b><span>05 / 12</span></div>
-      <p>Pricing is marked sensitive here. You approve the plan before the first edit.</p><div class="trace">Price tests  →  display  →  <strong>plan approved</strong></div>
-    </li><li data-beat="worker" data-ms="3200">
-      <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg><b>Implementer</b><span>06 / 12</span></div>
-      <p>It reproduces the defect in an isolated Git checkout and spots a missing rule.</p><div class="trace"><code>0</code>  →  <code>—</code>    ·    expected <strong>$0.00</strong></div>
-    </li><li data-beat="ask" data-ms="3200">
-      <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg><b>Questions</b><span>07 / 12</span></div>
-      <p>“What should we show when a price is missing?” The question appears automatically.</p><div class="trace">Agent recommendation  ·  <strong>On request</strong></div>
-    </li><li data-beat="resume" data-ms="3200">
-      <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6m6 0a8 8 0 1 0-1.6 6"/></svg><b>Resume</b><span>08 / 12</span></div>
-      <p>In this example, Lea replies “On request”. Only the waiting agent resumes.</p><div class="trace">Same ticket  ·  same device  ·  <strong>remaining budget</strong></div>
-    </li><li data-beat="checks" data-ms="3200">
-      <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><b>Tests</b><span>09 / 12</span></div>
-      <p>Relais runs the repository checks. If one fails, it sends the failure back to the implementer.</p><div class="trace"><code>0</code> → <strong>$0.00</strong>   ·   <code>null</code> → <strong>On request</strong>   ·   <strong>3/3</strong></div>
-    </li><li data-beat="review" data-ms="3200">
-      <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg><b>Reviewer</b><span>10 / 12</span></div>
-      <p>A separate session checks the diff and edge cases. A defect sends the ticket back for correction.</p><div class="trace"><code>a9c280b</code>  ·  <strong>review passed</strong></div>
-    </li><li data-beat="approve" data-ms="3200">
-      <div class="beat-head"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0m3-4a4 4 0 0 1 0 8m2 3a5 5 0 0 1 4 5v1"/></svg><b>Approval</b><span>11 / 12</span></div>
-      <p>Lea inspects the changes and approves this exact commit in the conversation.</p><div class="trace">“I reviewed and approve.”  ·  <code>a9c280b</code></div>
-    </li><li data-beat="done" data-ms="3900">
-      <div class="beat-head"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg><b>Delivery</b><span>12 / 12</span></div>
-      <p>Relais integrates the commit on the agreed local branch and saves the evidence on the ticket.</p><div class="trace"><code>relais/shop/integration</code>  ·  <strong>main unchanged</strong></div>
+    <li data-beat="launch" data-ms="7300">
+      <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg><b>Folder</b><span>01 / 03</span></div>
+      <div class="work-scene" aria-hidden="true"><div class="work-paper terminal-sample" data-enter="0"><div class="work-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V5a1 1 0 0 1 1-1H9l2 2h9.5a1 1 0 0 1 1 1v11.5a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 18.5V6ZM3 9h18"/></svg><strong>~/Studio/shop/src</strong></div><div class="work-body"><div class="prompt-sample">❯ <span data-type="claude-relais">claude-relais</span></div><div class="work-line green" data-enter="1610"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 5v9l9 5 9-5V8m-9 5v9"/></svg><span>Shop project</span><b>Studio workspace</b></div></div></div><div class="turn human" data-enter="2200"><span class="portrait">L</span>
+ <div class="bubble"><b>Lea</b><span data-type="Show zero prices. A missing price is a different case.">Show zero prices. A missing price is a different case.</span></div></div></div>
+      <div class="plain"><p>Start Relais in the project or a subfolder.</p><div class="trace"><code>claude-relais</code></div></div>
+    </li><li data-beat="request" data-ms="7300">
+      <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg><b>Orchestrator</b><span>02 / 03</span></div>
+      <div class="work-scene" aria-hidden="true"><div class="turn human" data-enter="0"><span class="portrait">L</span>
+ <div class="bubble"><b>Lea</b><span >Show zero prices. A missing price is a different case.</span></div></div><div class="turn " data-enter="750"><span class="brandMark" aria-hidden="true"></span>
+ <div class="bubble"><b>Relais</b><span >I’ll keep your context here and send just the ticket and relevant files.</span></div></div><div class="work-paper " data-enter="1450"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16a1 1 0 0 1 1 1v4a2 2 0 0 0 0 4v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a2 2 0 0 0 0-4V6a1 1 0 0 1 1-1Zm11 0v2m0 4v2m0 4v2"/></svg><strong>Shop ticket</strong><span>R-8C47A02B1E</span></div><div class="work-body"><div class="work-line " data-enter="2020"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg><span>price.cjs</span><b>price.test.cjs</b></div><div class="work-line " data-enter="2590"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg><span>node --test</span><b>Running</b></div></div></div></div>
+      <div class="plain"><p>Describe the result you need. The ticket contains the criteria and relevant files.</p><div class="trace">“Show zero prices.”</div></div>
+    </li><li data-beat="done" data-ms="8500">
+      <div class="beat-head"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg><b>Delivery</b><span>03 / 03</span></div>
+      <div class="work-scene" aria-hidden="true"><div class="turn " data-enter="0"><span class="brandMark" aria-hidden="true"></span>
+ <div class="bubble"><b>Relais</b><span >Both prices are fixed. Here are the test results.</span></div></div><div class="shop-sample fixed"><div data-enter="1300">
+   <svg viewBox="0 0 28 28" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 6H21L25 12 20 19 7 19 3 12Z M7 6 12 12 21 6 M12 12V19"/></svg>
+   <span>Sample</span><b>$0.00</b></div><div data-enter="1740">
+   <svg viewBox="0 0 28 28" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19V9L14 3 25 9V19L14 25Z M3 9 14 15 25 9M14 15V25"/></svg>
+   <span>Custom piece</span><b>On request</b></div></div><div class="turn human" data-enter="2470"><span class="portrait">L</span>
+ <div class="bubble"><b>Lea</b><span data-type="I approve this change.">I approve this change.</span></div></div><div class="receipt" data-enter="4080"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>Local delivery · checks passed</span></div></div>
+      <div class="plain"><p>Review changes and tests before approving.</p><div class="trace">Local integration branch</div></div>
     </li>
     </ol>
-    <div class="playline" aria-hidden="true"></div>
+    </div><div class="playline" aria-hidden="true"></div>
   </section>
-<div class="after"><a class="next" href="#express">See the Express route<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></svg></a><a class="next" href="#questions">Receive questions<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a></div>
+<div class="after"><a class="next" href="#demo">Watch the agents at work<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5Z"/></svg></a><a class="next" href="#questions">Receive questions<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a></div>
 <section class="block"><h2>One command in every folder</h2><div class="snippet"><div class="cap"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg><span>In your terminal</span><button class="copy iconBtn" aria-label="Copy commands" data-tip="Copy commands" data-copy><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8h12v13H8zM4 16V3h12"/></svg><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></button></div><pre><code>claude-relais</code></pre></div><div class="directories">
  <div><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg><code>Studio/</code><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17m-7-7 7 7-7 7"/></svg><span>Workspace · shop and api</span></div>
  <div><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 5v9l9 5 9-5V8m-9 5v9"/></svg><code>Studio/shop/</code><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17m-7-7 7 7-7 7"/></svg><span>Shop project</span></div>
@@ -360,182 +161,173 @@ claude-relais verify</code></pre></div><p>For a shared project, sign in first. U
    <h1>From a request to delivery</h1>
    <div class="intro"><p>Lea fixes the price display in a shop. Follow her ticket through the team.</p></div>
    <span id="demo-question" data-guide-anchor></span><section class="reel reel-team" data-reel="team" aria-label="Zero prices" >
-    <div class="reel-title"><strong><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg> Zero prices</strong><span>Shop · R-8C47A02B1E</span></div>
+    <div class="reel-title"><strong><span class="brandMark" aria-hidden="true"></span> Zero prices</strong><span>Shop · R-8C47A02B1E</span></div>
+    <div class="storyboard">
     <div class="atlas cols-4" aria-hidden="true">
       <svg class="routes" fill="none" focusable="false"></svg>
       <div class="hub hub-request" data-node="request">
-        <div class="model"><span class="lit"></span><svg class="machine machine-terminal" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-terminal"/>
-
-    <path class="cursor" d="M72 40v18" stroke="#ffccaf" stroke-width="3"/>
-  </svg><i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h2v3l5-3h7a2 2 0 0 0 2-2V5ZM7 9h10M7 13h6"/></svg></i></div>
+        <div class="model"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h2v3l5-3h7a2 2 0 0 0 2-2V5ZM7 9h10M7 13h6"/></svg></div>
         <span class="who">Your message</span>
       </div><div class="hub hub-lead" data-node="lead">
-        <div class="model"><span class="lit"></span><svg class="machine machine-relais" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-relais"/>
-
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg></i></div>
+        <div class="model"><span class="brandMark" aria-hidden="true"></span></div>
         <span class="who">Orchestrator</span>
       </div><div class="hub hub-brief" data-node="brief">
-        <div class="model"><span class="lit"></span><svg class="machine machine-inbox" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-inbox"/>
-
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16a1 1 0 0 1 1 1v4a2 2 0 0 0 0 4v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a2 2 0 0 0 0-4V6a1 1 0 0 1 1-1Zm11 0v2m0 4v2m0 4v2"/></svg></i></div>
+        <div class="model"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16a1 1 0 0 1 1 1v4a2 2 0 0 0 0 4v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a2 2 0 0 0 0-4V6a1 1 0 0 1 1-1Zm11 0v2m0 4v2m0 4v2"/></svg></div>
         <span class="who">Ticket</span>
       </div><div class="hub hub-consult" data-node="consult">
-        <div class="model"><span class="lit"></span><svg class="machine machine-agent" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-agent"/>
-    <g class="eyes" stroke="#a1ffdc" stroke-width="7" stroke-linecap="round">
-      <path d="M46 45v9M74 45v9"/></g><path class="sleepy" d="M41 51q5 5 10 0M69 51q5 5 10 0" fill="none" stroke="#a1ffdc" stroke-width="3" stroke-linecap="round"/>
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM15.5 15.5 21 21"/></svg></i></div>
+        <div class="model"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM15.5 15.5 21 21"/></svg></div>
         <span class="who">Consultant</span><small>On request</small>
       </div><div class="hub hub-plan" data-node="plan">
-        <div class="model"><span class="lit"></span><svg class="machine machine-agent" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-agent"/>
-    <g class="eyes" stroke="#a1ffdc" stroke-width="7" stroke-linecap="round">
-      <path d="M46 45v9M74 45v9"/></g><path class="sleepy" d="M41 51q5 5 10 0M69 51q5 5 10 0" fill="none" stroke="#a1ffdc" stroke-width="3" stroke-linecap="round"/>
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10h12v10H6zm2 0V7a4 4 0 0 1 8 0v3m-4 4v2"/></svg></i></div>
+        <div class="model"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10h12v10H6zm2 0V7a4 4 0 0 1 8 0v3m-4 4v2"/></svg></div>
         <span class="who">Planner</span><small>If sensitive</small>
       </div><div class="hub hub-worker" data-node="worker">
-        <div class="model"><span class="lit"></span><svg class="machine machine-agent" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-agent"/>
-    <g class="eyes" stroke="#a1ffdc" stroke-width="7" stroke-linecap="round">
-      <path d="M46 45v9M74 45v9"/></g><path class="sleepy" d="M41 51q5 5 10 0M69 51q5 5 10 0" fill="none" stroke="#a1ffdc" stroke-width="3" stroke-linecap="round"/>
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg></i></div>
+        <div class="model"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg></div>
         <span class="who">Implementer</span>
       </div><div class="hub hub-ask" data-node="ask">
-        <div class="model"><span class="lit"></span><svg class="machine machine-inbox" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-inbox"/>
-
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg></i></div>
+        <div class="model"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg></div>
         <span class="who">Questions</span><small>If needed</small>
       </div><div class="hub hub-resume" data-node="resume">
-        <div class="model"><span class="lit"></span><svg class="machine machine-agent" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-agent"/>
-    <g class="eyes" stroke="#a1ffdc" stroke-width="7" stroke-linecap="round">
-      <path d="M46 45v9M74 45v9"/></g><path class="sleepy" d="M41 51q5 5 10 0M69 51q5 5 10 0" fill="none" stroke="#a1ffdc" stroke-width="3" stroke-linecap="round"/>
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6m6 0a8 8 0 1 0-1.6 6"/></svg></i></div>
+        <div class="model"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6m6 0a8 8 0 1 0-1.6 6"/></svg></div>
         <span class="who">Resume</span>
       </div><div class="hub hub-checks" data-node="checks">
-        <div class="model"><span class="lit"></span><svg class="machine machine-checks" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-checks"/>
-
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></i></div>
+        <div class="model"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></div>
         <span class="who">Tests</span>
       </div><div class="hub hub-review" data-node="review">
-        <div class="model"><span class="lit"></span><svg class="machine machine-agent" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-agent"/>
-    <g class="eyes" stroke="#a1ffdc" stroke-width="7" stroke-linecap="round">
-      <path d="M46 45v9M74 45v9"/></g><path class="sleepy" d="M41 51q5 5 10 0M69 51q5 5 10 0" fill="none" stroke="#a1ffdc" stroke-width="3" stroke-linecap="round"/>
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg></i></div>
+        <div class="model"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg></div>
         <span class="who">Reviewer</span><small>By risk</small>
       </div><div class="hub hub-approve" data-node="approve">
-        <div class="model"><span class="lit"></span><svg class="machine machine-board" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-board"/>
-
-
-  </svg><i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0m3-4a4 4 0 0 1 0 8m2 3a5 5 0 0 1 4 5v1"/></svg></i></div>
+        <div class="model"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0m3-4a4 4 0 0 1 0 8m2 3a5 5 0 0 1 4 5v1"/></svg></div>
         <span class="who">Approval</span>
       </div><div class="hub hub-done" data-node="done">
-        <div class="model"><span class="lit"></span><svg class="machine machine-delivery" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-delivery"/>
-
-
-  </svg><i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg></i></div>
+        <div class="model"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg></div>
         <span class="who">Delivery</span>
       </div>
-      <span class="signal"></span>
+      <span class="signal" hidden></span>
     </div>
     <ol class="beats">
-    <li data-beat="request" data-ms="3200">
+    <li data-beat="request" data-ms="7300">
       <div class="beat-head"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h2v3l5-3h7a2 2 0 0 0 2-2V5ZM7 9h10M7 13h6"/></svg><b>Your message</b><span>01 / 12</span></div>
-      <p>“Keep zero prices visible and distinguish items with no price.”</p><div class="trace"><code>~/Studio/shop</code>  ›  <code>claude-relais</code></div>
-    </li><li data-beat="lead" data-ms="3200">
+      <div class="work-scene" aria-hidden="true"><div class="turn human" data-enter="0"><span class="portrait">L</span>
+ <div class="bubble"><b>Lea</b><span data-type="Show zero prices. A missing price is a different case.">Show zero prices. A missing price is a different case.</span></div></div><div class="shop-sample "><div data-enter="1300">
+   <svg viewBox="0 0 28 28" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 6H21L25 12 20 19 7 19 3 12Z M7 6 12 12 21 6 M12 12V19"/></svg>
+   <span>Sample</span><b>—</b></div><div data-enter="1740">
+   <svg viewBox="0 0 28 28" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19V9L14 3 25 9V19L14 25Z M3 9 14 15 25 9M14 15V25"/></svg>
+   <span>Custom piece</span><b>—</b></div></div><div class="turn " data-enter="2600"><span class="brandMark" aria-hidden="true"></span>
+ <div class="bubble"><b>Relais</b><span >I see it. Both cases show a dash.</span></div></div></div>
+      <div class="plain"><p>“Keep zero prices visible and distinguish items with no price.”</p><div class="trace"><code>~/Studio/shop</code>  ›  <code>claude-relais</code></div></div>
+    </li><li data-beat="lead" data-ms="7300">
       <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg><b>Orchestrator</b><span>02 / 12</span></div>
-      <p>Relais uses your folder to find the project, permissions and checks.</p><div class="trace">Studio workspace  →  <strong>Shop</strong></div>
-    </li><li data-beat="brief" data-ms="3200">
+      <div class="work-scene" aria-hidden="true"><div class="turn human" data-enter="0"><span class="portrait">L</span>
+ <div class="bubble"><b>Lea</b><span >Show zero prices. A missing price is a different case.</span></div></div><div class="turn " data-enter="720"><span class="brandMark" aria-hidden="true"></span>
+ <div class="bubble"><b>Relais</b><span >I’ll keep your context here and send just the ticket and relevant files.</span></div></div><div class="work-paper " data-enter="1480"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg><strong>Studio</strong><span>Shop</span></div><div class="work-body"><div class="work-line " data-enter="1860"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 5v9l9 5 9-5V8m-9 5v9"/></svg><span>src/price.cjs</span><b>Display</b></div><div class="work-line " data-enter="2390"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>test/price.test.cjs</span><b>Tests</b></div></div></div></div>
+      <div class="plain"><p>Relais uses your folder to find the project, permissions and checks.</p><div class="trace">Studio workspace  →  <strong>Shop</strong></div></div>
+    </li><li data-beat="brief" data-ms="7300">
       <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16a1 1 0 0 1 1 1v4a2 2 0 0 0 0 4v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a2 2 0 0 0 0-4V6a1 1 0 0 1 1-1Zm11 0v2m0 4v2m0 4v2"/></svg><b>Ticket</b><span>03 / 12</span></div>
-      <p>The agent gets the criteria and relevant files. Your chat history stays in the chat.</p><div class="trace"><code>price.cjs</code>  ·  <code>price.test.cjs</code>  ·  <strong>2 edge cases</strong></div>
-    </li><li data-beat="consult" data-ms="3200">
-      <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM15.5 15.5 21 21"/></svg><b>Consultant</b><span>04 / 12</span></div>
-      <p>A read-only consultation finds the pricing rule from an earlier ticket.</p><div class="trace"><code>0</code>  →  <strong>free</strong>    ·    <code>null</code>  →  unknown price</div>
-    </li><li data-beat="plan" data-ms="3600">
-      <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10h12v10H6zm2 0V7a4 4 0 0 1 8 0v3m-4 4v2"/></svg><b>Planner</b><span>05 / 12</span></div>
-      <p>Pricing is marked sensitive here. You approve the plan before the first edit.</p><div class="trace">Price tests  →  display  →  <strong>plan approved</strong></div>
-    </li><li data-beat="worker" data-ms="3200">
+      <div class="work-scene" aria-hidden="true"><div class="turn " data-enter="0"><span class="brandMark" aria-hidden="true"></span>
+ <div class="bubble"><b>Relais</b><span >I’ll keep your context here and send just the ticket and relevant files.</span></div></div><div class="work-paper " data-enter="770"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16a1 1 0 0 1 1 1v4a2 2 0 0 0 0 4v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a2 2 0 0 0 0-4V6a1 1 0 0 1 1-1Zm11 0v2m0 4v2m0 4v2"/></svg><strong>R-8C47A02B1E</strong><span>Shop</span></div><div class="work-body"><strong class="fiction" data-enter="1130">Distinguish zero and missing prices</strong><div class="work-line " data-enter="1610"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM8 12l3 3 5-6"/></svg><span>Zero stays visible</span><b>Criterion 1</b></div><div class="work-line " data-enter="2080"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM8 12l3 3 5-6"/></svg><span>Missing prices get a label</span><b>Criterion 2</b></div></div></div><div class="receipt" data-enter="3100"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16a1 1 0 0 1 1 1v4a2 2 0 0 0 0 4v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a2 2 0 0 0 0-4V6a1 1 0 0 1 1-1Zm11 0v2m0 4v2m0 4v2"/></svg><span>2 relevant files · no chat history</span></div></div>
+      <div class="plain"><p>The agent gets the criteria and relevant files. Your chat history stays in the chat.</p><div class="trace"><code>price.cjs</code>  ·  <code>price.test.cjs</code>  ·  <strong>2 edge cases</strong></div></div>
+    </li><li data-beat="consult" data-ms="8500">
+      <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM15.5 15.5 21 21"/></svg><b>Consultant</b><small>· On request</small><span>04 / 12</span></div>
+      <div class="work-scene" aria-hidden="true"><div class="turn " data-enter="0"><span class="brandMark" aria-hidden="true"></span>
+ <div class="bubble"><b>Relais</b><span >How did the catalogue handle this?</span></div></div><div class="work-paper work-code" data-enter="700"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM15.5 15.5 21 21"/></svg><strong>Consultation</strong><span>Read-only</span></div><div class="work-body"><div class="code-row " data-enter="1180"><span>›</span><code>GET /items</code></div><div class="code-row " data-enter="1590"><span>›</span><code>price: 0      →  free</code></div><div class="code-row " data-enter="2040"><span>›</span><code>price: null   →  unknown</code></div></div></div><div class="turn " data-enter="2950"><span class="work-role"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM15.5 15.5 21 21"/></svg></span>
+ <div class="bubble"><b>Consultant</b><span >The API distinguishes these values. Only the shop needs a change.</span></div></div></div>
+      <div class="plain"><p>A read-only consultation finds the pricing rule from an earlier ticket.</p><div class="trace"><code>0</code>  →  <strong>free</strong>    ·    <code>null</code>  →  unknown price</div></div>
+    </li><li data-beat="plan" data-ms="8500">
+      <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10h12v10H6zm2 0V7a4 4 0 0 1 8 0v3m-4 4v2"/></svg><b>Planner</b><small>· If sensitive</small><span>05 / 12</span></div>
+      <div class="work-scene" aria-hidden="true"><div class="turn " data-enter="0"><span class="work-role"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10h12v10H6zm2 0V7a4 4 0 0 1 8 0v3m-4 4v2"/></svg></span>
+ <div class="bubble"><b>Planner</b><span >Pricing is sensitive. Here is the plan before any edits.</span></div></div><div class="work-paper " data-enter="760"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg><strong>Proposed plan</strong></div><div class="work-body"><div class="work-line " data-enter="1230"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM8 12l3 3 5-6"/></svg><span>Reproduce both cases</span><b>price.test.cjs</b></div><div class="work-line " data-enter="1810"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM8 12l3 3 5-6"/></svg><span>Fix the display</span><b>price.cjs</b></div></div></div><div class="turn human" data-enter="2640"><span class="portrait">L</span>
+ <div class="bubble"><b>Lea</b><span data-type="I approve this plan.">I approve this plan.</span></div></div></div>
+      <div class="plain"><p>Pricing is marked sensitive here. You approve the plan before the first edit.</p><div class="trace">Price tests  →  display  →  <strong>plan approved</strong></div></div>
+    </li><li data-beat="worker" data-ms="7300">
       <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg><b>Implementer</b><span>06 / 12</span></div>
-      <p>It reproduces the defect in an isolated Git checkout and spots a missing rule.</p><div class="trace"><code>0</code>  →  <code>—</code>    ·    expected <strong>$0.00</strong></div>
-    </li><li data-beat="ask" data-ms="3200">
-      <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg><b>Questions</b><span>07 / 12</span></div>
-      <p>“What should we show when a price is missing?” The question appears automatically.</p><div class="trace">Agent recommendation  ·  <strong>On request</strong></div>
-    </li><li data-beat="resume" data-ms="3200">
+      <div class="work-scene" aria-hidden="true"><div class="turn " data-enter="0"><span class="work-role"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg></span>
+ <div class="bubble"><b>Implementer</b><span >I reproduced the issue in the isolated checkout.</span></div></div><div class="work-paper work-code" data-enter="620"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg><strong>price.test.cjs</strong></div><div class="work-body"><div class="code-row " data-enter="920"><span>›</span><code>node --test</code></div><div class="code-row added" data-enter="1510"><span>+</span><code>expected: $0.00</code></div><div class="code-row removed" data-enter="1920"><span>−</span><code>received: —</code></div></div></div><div class="turn " data-enter="2800"><span class="work-role"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg></span>
+ <div class="bubble"><b>Implementer</b><span >I need one product decision.</span></div></div></div>
+      <div class="plain"><p>It reproduces the defect in an isolated Git checkout and spots a missing rule.</p><div class="trace"><code>0</code>  →  <code>—</code>    ·    expected <strong>$0.00</strong></div></div>
+    </li><li data-beat="ask" data-ms="8500">
+      <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg><b>Questions</b><small>· If needed</small><span>07 / 12</span></div>
+      <div class="work-scene" aria-hidden="true"><div class="turn " data-enter="0"><span class="work-role"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg></span>
+ <div class="bubble"><b>Implementer</b><span >I’m saving my changes on this ticket.</span></div></div><div class="work-paper question-sample" data-enter="440"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg><strong>Questions</strong><span>Shop</span></div><div class="work-body"><strong class="fiction">What should an item with no price show?</strong><div class="work-line " data-enter="1000"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg><span>1   On request</span><b>Suggested</b></div><div class="work-line " data-enter="1380"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg><span>2   A dash</span><b>—</b></div></div></div><div class="turn human" data-enter="2730"><span class="portrait">L</span>
+ <div class="bubble"><b>Lea</b><span data-type="Yes, show “On request”.">Yes, show “On request”.</span></div></div></div>
+      <div class="plain"><p>“What should we show when a price is missing?” The question appears automatically.</p><div class="trace">Agent recommendation  ·  <strong>On request</strong></div></div>
+    </li><li data-beat="resume" data-ms="8500">
       <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6m6 0a8 8 0 1 0-1.6 6"/></svg><b>Resume</b><span>08 / 12</span></div>
-      <p>In this example, Lea replies “On request”. Only the waiting agent resumes.</p><div class="trace">Same ticket  ·  same device  ·  <strong>remaining budget</strong></div>
-    </li><li data-beat="checks" data-ms="3200">
+      <div class="work-scene" aria-hidden="true"><div class="turn human" data-enter="0"><span class="portrait">L</span>
+ <div class="bubble"><b>Lea</b><span >Yes, show “On request”.</span></div></div><div class="work-paper work-code" data-enter="650"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg><strong>price.cjs</strong><span>a9c280b</span></div><div class="work-body"><div class="code-row removed" data-enter="1000"><span>−</span><code>return price ? money(price) : &quot;—&quot;</code></div><div class="code-row added" data-enter="1600"><span>+</span><code>if (price == null) return &quot;On request&quot;</code></div><div class="code-row added" data-enter="2100"><span>+</span><code>return money(price)</code></div></div></div><div class="receipt" data-enter="3000"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6m6 0a8 8 0 1 0-1.6 6"/></svg><span>Same ticket resumed · 2 added lines</span></div></div>
+      <div class="plain"><p>In this example, Lea replies “On request”. Only the waiting agent resumes.</p><div class="trace">Same ticket  ·  same device  ·  <strong>remaining budget</strong></div></div>
+    </li><li data-beat="checks" data-ms="7300">
       <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><b>Tests</b><span>09 / 12</span></div>
-      <p>Relais runs the repository checks. If one fails, it sends the failure back to the implementer.</p><div class="trace"><code>0</code> → <strong>$0.00</strong>   ·   <code>null</code> → <strong>On request</strong>   ·   <strong>3/3</strong></div>
-    </li><li data-beat="review" data-ms="3200">
-      <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg><b>Reviewer</b><span>10 / 12</span></div>
-      <p>A separate session checks the diff and edge cases. A defect sends the ticket back for correction.</p><div class="trace"><code>a9c280b</code>  ·  <strong>review passed</strong></div>
-    </li><li data-beat="approve" data-ms="3200">
+      <div class="work-scene" aria-hidden="true"><div class="turn " data-enter="0"><span class="work-role"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg></span>
+ <div class="bubble"><b>Implementer</b><span >Checking both cases and a normal price.</span></div></div><div class="work-paper " data-enter="760"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg><strong>Project checks</strong><span>node --test</span></div><div class="work-body"><div class="work-line green" data-enter="1200"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>Positive price</span><b>12.50</b></div><div class="work-line green" data-enter="1860"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>Zero price</span><b>$0.00</b></div><div class="work-line green" data-enter="2480"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>Missing price</span><b>On request</b></div></div></div><div class="receipt" data-enter="3420"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>3 tests passed · commit a9c280b</span></div></div>
+      <div class="plain"><p>Relais runs the repository checks. If one fails, it sends the failure back to the implementer.</p><div class="trace"><code>0</code> → <strong>$0.00</strong>   ·   <code>null</code> → <strong>On request</strong>   ·   <strong>3/3</strong></div></div>
+    </li><li data-beat="review" data-ms="7300">
+      <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg><b>Reviewer</b><small>· By risk</small><span>10 / 12</span></div>
+      <div class="work-scene" aria-hidden="true"><div class="turn " data-enter="0"><span class="work-role"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg></span>
+ <div class="bubble"><b>Reviewer</b><span >Checking the change against both criteria.</span></div></div><div class="work-paper work-code" data-enter="650"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg><strong>price.cjs</strong><span>a9c280b</span></div><div class="work-body"><div class="code-row removed" data-enter="1000"><span>−</span><code>return price ? money(price) : &quot;—&quot;</code></div><div class="code-row added" data-enter="1600"><span>+</span><code>if (price == null) return &quot;On request&quot;</code></div><div class="code-row added" data-enter="2100"><span>+</span><code>return money(price)</code></div></div></div><div class="receipt" data-enter="3070"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>Independent review passed</span></div></div>
+      <div class="plain"><p>A separate session checks the diff and edge cases. A defect sends the ticket back for correction.</p><div class="trace"><code>a9c280b</code>  ·  <strong>review passed</strong></div></div>
+    </li><li data-beat="approve" data-ms="8500">
       <div class="beat-head"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0m3-4a4 4 0 0 1 0 8m2 3a5 5 0 0 1 4 5v1"/></svg><b>Approval</b><span>11 / 12</span></div>
-      <p>Lea inspects the changes and approves this exact commit in the conversation.</p><div class="trace">“I reviewed and approve.”  ·  <code>a9c280b</code></div>
-    </li><li data-beat="done" data-ms="3900">
+      <div class="work-scene" aria-hidden="true"><div class="turn " data-enter="0"><span class="brandMark" aria-hidden="true"></span>
+ <div class="bubble"><b>Relais</b><span >All checks passed. Integrate this commit into the shop?</span></div></div><div class="work-paper work-code" data-enter="650"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg><strong>price.cjs</strong><span>a9c280b</span></div><div class="work-body"><div class="code-row removed" data-enter="1000"><span>−</span><code>return price ? money(price) : &quot;—&quot;</code></div><div class="code-row added" data-enter="1600"><span>+</span><code>if (price == null) return &quot;On request&quot;</code></div><div class="code-row added" data-enter="2100"><span>+</span><code>return money(price)</code></div></div></div><div class="turn human" data-enter="2980"><span class="portrait">L</span>
+ <div class="bubble"><b>Lea</b><span data-type="I reviewed and approve a9c280b.">I reviewed and approve a9c280b.</span></div></div></div>
+      <div class="plain"><p>Lea inspects the changes and approves this exact commit in the conversation.</p><div class="trace">“I reviewed and approve.”  ·  <code>a9c280b</code></div></div>
+    </li><li data-beat="done" data-ms="8500">
       <div class="beat-head"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg><b>Delivery</b><span>12 / 12</span></div>
-      <p>Relais integrates the commit on the agreed local branch and saves the evidence on the ticket.</p><div class="trace"><code>relais/shop/integration</code>  ·  <strong>main unchanged</strong></div>
+      <div class="work-scene" aria-hidden="true"><div class="turn " data-enter="0"><span class="brandMark" aria-hidden="true"></span>
+ <div class="bubble"><b>Relais</b><span >Delivered. The ticket keeps the diff and tests.</span></div></div><div class="work-paper " data-enter="450"><div class="work-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg><strong>Local delivery</strong><span>a9c280b</span></div><div class="work-body"><div class="commit-flow"><svg viewBox="0 0 118 68" fill="none" stroke-width="2.5"><path d="M7 12H107" stroke="var(--quiet)"/>
+    <circle cx="12" cy="12" r="5" fill="var(--quiet)"/><circle cx="42" cy="12" r="5" fill="var(--quiet)"/><circle cx="72" cy="12" r="5" fill="var(--quiet)"/><circle cx="102" cy="12" r="5" fill="var(--quiet)"/>
+    <path d="M42 12C62 12 52 54 80 54H102" pathLength="1" class="branch-path" stroke="var(--go)"/>
+    <g data-enter="1900"><circle cx="103" cy="54" r="12" fill="var(--go-soft)"/><path d="m97 54 4 4 8-9" stroke="var(--go-ink)" stroke-linecap="round"/></g></svg>
+    <div><code>main</code><code data-enter="1560">relais/shop/integration</code></div></div></div></div><div class="shop-sample fixed"><div data-enter="1300">
+   <svg viewBox="0 0 28 28" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 6H21L25 12 20 19 7 19 3 12Z M7 6 12 12 21 6 M12 12V19"/></svg>
+   <span>Sample</span><b>$0.00</b></div><div data-enter="1740">
+   <svg viewBox="0 0 28 28" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19V9L14 3 25 9V19L14 25Z M3 9 14 15 25 9M14 15V25"/></svg>
+   <span>Custom piece</span><b>On request</b></div></div></div>
+      <div class="plain"><p>Relais integrates the commit on the agreed local branch and saves the evidence on the ticket.</p><div class="trace"><code>relais/shop/integration</code>  ·  <strong>main unchanged</strong></div></div>
     </li>
     </ol>
-    <div class="playline" aria-hidden="true"></div>
+    </div><div class="playline" aria-hidden="true"></div>
   </section><div class="after"><a class="next" href="#questions">Receive questions<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a><a class="next" href="#cross-project">See two projects work together<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg></a></div><section class="block"><h2>What about a small fix?</h2><p>For a precise, low-risk change, Express can use the edit from your chat directly. If it falls short, an implementer picks up the same ticket.</p></section><section class="reel reel-express" data-reel="express" aria-label="Express" id="express" data-guide-anchor>
-    <div class="reel-title"><strong><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg> Express</strong><span>One file · same ticket</span></div>
+    <div class="reel-title"><strong><span class="brandMark" aria-hidden="true"></span> Express</strong><span>One file · same ticket</span></div>
+    <div class="storyboard">
     <div class="atlas cols-3" aria-hidden="true">
       <svg class="routes" fill="none" focusable="false"></svg>
       <div class="hub hub-brief" data-node="brief">
-        <div class="model"><span class="lit"></span><svg class="machine machine-relais" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-relais"/>
-
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></svg></i></div>
+        <div class="model"><span class="brandMark" aria-hidden="true"></span></div>
         <span class="who">Edit</span>
       </div><div class="hub hub-checks" data-node="checks">
-        <div class="model"><span class="lit"></span><svg class="machine machine-checks" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-checks"/>
-
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></i></div>
+        <div class="model"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></div>
         <span class="who">Tests</span>
       </div><div class="hub hub-done" data-node="done">
-        <div class="model"><span class="lit"></span><svg class="machine machine-delivery" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-delivery"/>
-
-
-  </svg><i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg></i></div>
+        <div class="model"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg></div>
         <span class="who">Delivery</span>
       </div>
-      <span class="signal"></span>
+      <span class="signal" hidden></span>
     </div>
     <ol class="beats">
-    <li data-beat="brief" data-ms="3200">
+    <li data-beat="brief" data-ms="7300">
       <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></svg><b>Edit</b><span>01 / 03</span></div>
-      <p>The orchestrator supplies the exact edit.</p><div class="trace"><code>price.cjs</code>  ·  <code>price ?? null</code></div>
-    </li><li data-beat="checks" data-ms="3200">
+      <div class="work-scene" aria-hidden="true"><div class="turn human" data-enter="0"><span class="portrait">L</span>
+ <div class="bubble"><b>Lea</b><span data-type="Keep zero and preserve null otherwise.">Keep zero and preserve null otherwise.</span></div></div><div class="work-paper work-code" data-enter="650"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg><strong>price.cjs</strong><span>8c7d67e</span></div><div class="work-body"><div class="code-row removed" data-enter="1050"><span>−</span><code>return price || null</code></div><div class="code-row added" data-enter="1700"><span>+</span><code>return price ?? null</code></div></div></div><div class="turn " data-enter="2870"><span class="brandMark" aria-hidden="true"></span>
+ <div class="bubble"><b>Relais</b><span >This is an exact edit. I’ll test it on the ticket.</span></div></div></div>
+      <div class="plain"><p>The orchestrator supplies the exact edit.</p><div class="trace"><code>price.cjs</code>  ·  <code>price ?? null</code></div></div>
+    </li><li data-beat="checks" data-ms="7300">
       <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><b>Tests</b><span>02 / 03</span></div>
-      <p>Relais checks the original content and tests the change.</p><div class="trace"><code>node --test</code>  ·  <strong>3/3 passed</strong></div>
-    </li><li data-beat="done" data-ms="3200">
+      <div class="work-scene" aria-hidden="true"><div class="turn " data-enter="0"><span class="brandMark" aria-hidden="true"></span>
+ <div class="bubble"><b>Relais</b><span >The same project checks still apply.</span></div></div><div class="work-paper " data-enter="800"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg><strong>price.test.cjs</strong><span>node --test</span></div><div class="work-body"><div class="work-line green" data-enter="1220"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>12.5</span><b>12.5</b></div><div class="work-line green" data-enter="1820"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>0</span><b>0</b></div><div class="work-line green" data-enter="2420"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>null</span><b>null</b></div></div></div><div class="receipt" data-enter="3210"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>3/3 passed · no implementer call</span></div></div>
+      <div class="plain"><p>Relais checks the original content and tests the change.</p><div class="trace"><code>node --test</code>  ·  <strong>3/3 passed</strong></div></div>
+    </li><li data-beat="done" data-ms="8500">
       <div class="beat-head"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg><b>Delivery</b><span>03 / 03</span></div>
-      <p>In this example, Lea approves the diff. The evidence stays on the ticket.</p><div class="trace"><code>8c7d67e</code>  ·  <strong>integration branch</strong></div>
+      <div class="work-scene" aria-hidden="true"><div class="turn human" data-enter="0"><span class="portrait">L</span>
+ <div class="bubble"><b>Lea</b><span data-type="Yes, integrate 8c7d67e.">Yes, integrate 8c7d67e.</span></div></div><div class="work-paper " data-enter="450"><div class="work-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg><strong>Local delivery</strong><span>8c7d67e</span></div><div class="work-body"><div class="commit-flow"><svg viewBox="0 0 118 68" fill="none" stroke-width="2.5"><path d="M7 12H107" stroke="var(--quiet)"/>
+    <circle cx="12" cy="12" r="5" fill="var(--quiet)"/><circle cx="42" cy="12" r="5" fill="var(--quiet)"/><circle cx="72" cy="12" r="5" fill="var(--quiet)"/><circle cx="102" cy="12" r="5" fill="var(--quiet)"/>
+    <path d="M42 12C62 12 52 54 80 54H102" pathLength="1" class="branch-path" stroke="var(--go)"/>
+    <g data-enter="1900"><circle cx="103" cy="54" r="12" fill="var(--go-soft)"/><path d="m97 54 4 4 8-9" stroke="var(--go-ink)" stroke-linecap="round"/></g></svg>
+    <div><code>main</code><code data-enter="1560">relais/shop/integration</code></div></div></div></div><div class="receipt" data-enter="2920"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>Ticket delivered. The main branch is unchanged.</span></div></div>
+      <div class="plain"><p>In this example, Lea approves the diff. The evidence stays on the ticket.</p><div class="trace"><code>8c7d67e</code>  ·  <strong>integration branch</strong></div></div>
     </li>
     </ol>
-    <div class="playline" aria-hidden="true"></div>
+    </div><div class="playline" aria-hidden="true"></div>
   </section>
 
    </article>
@@ -557,48 +349,42 @@ claude-relais verify</code></pre></div><p>For a shared project, sign in first. U
    <h1>How does a question reach me?</h1>
    <div class="intro"><p>An alert arrives when an agent needs you. It saves its work and stops. Waiting uses no tokens.</p></div>
    <section class="reel reel-questions" data-reel="questions" aria-label="Missing price" >
-    <div class="reel-title"><strong><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg> Missing price</strong><span>Shop · R-8C47A02B1E</span></div>
+    <div class="reel-title"><strong><span class="brandMark" aria-hidden="true"></span> Missing price</strong><span>Shop · R-8C47A02B1E</span></div>
+    <div class="storyboard">
     <div class="atlas cols-3" aria-hidden="true">
       <svg class="routes" fill="none" focusable="false"></svg>
       <div class="hub hub-ask" data-node="ask">
-        <div class="model"><span class="lit"></span><svg class="machine machine-agent" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-agent"/>
-    <g class="eyes" stroke="#a1ffdc" stroke-width="7" stroke-linecap="round">
-      <path d="M46 45v9M74 45v9"/></g><path class="sleepy" d="M41 51q5 5 10 0M69 51q5 5 10 0" fill="none" stroke="#a1ffdc" stroke-width="3" stroke-linecap="round"/>
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg></i></div>
+        <div class="model"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg></div>
         <span class="who">Question</span>
       </div><div class="hub hub-answer" data-node="answer">
-        <div class="model"><span class="lit"></span><svg class="machine machine-terminal" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-terminal"/>
-
-    <path class="cursor" d="M72 40v18" stroke="#ffccaf" stroke-width="3"/>
-  </svg><i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h2v3l5-3h7a2 2 0 0 0 2-2V5ZM7 9h10M7 13h6"/></svg></i></div>
+        <div class="model"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h2v3l5-3h7a2 2 0 0 0 2-2V5ZM7 9h10M7 13h6"/></svg></div>
         <span class="who">Your reply</span>
       </div><div class="hub hub-resume" data-node="resume">
-        <div class="model"><span class="lit"></span><svg class="machine machine-agent" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-agent"/>
-    <g class="eyes" stroke="#a1ffdc" stroke-width="7" stroke-linecap="round">
-      <path d="M46 45v9M74 45v9"/></g><path class="sleepy" d="M41 51q5 5 10 0M69 51q5 5 10 0" fill="none" stroke="#a1ffdc" stroke-width="3" stroke-linecap="round"/>
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6m6 0a8 8 0 1 0-1.6 6"/></svg></i></div>
+        <div class="model"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6m6 0a8 8 0 1 0-1.6 6"/></svg></div>
         <span class="who">Resume</span>
       </div>
-      <span class="signal"></span>
+      <span class="signal" hidden></span>
     </div>
     <ol class="beats">
-    <li data-beat="ask" data-ms="3200">
+    <li data-beat="ask" data-ms="8500">
       <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg><b>Question</b><span>01 / 03</span></div>
-      <p>“What should we show when a price is missing?”</p><div class="trace"><strong>1</strong> On request  ·  <strong>2</strong> A dash</div>
-    </li><li data-beat="answer" data-ms="3200">
+      <div class="work-scene" aria-hidden="true"><div class="turn " data-enter="0"><span class="work-role"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg></span>
+ <div class="bubble"><b>Implementer</b><span >I need one rule for items with a missing price.</span></div></div><div class="work-paper question-sample" data-enter="440"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg><strong>Questions</strong><span>Shop</span></div><div class="work-body"><strong class="fiction">What should an item with no price show?</strong><div class="work-line " data-enter="1000"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg><span>1   On request</span><b>Suggested</b></div><div class="work-line " data-enter="1380"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg><span>2   A dash</span><b>—</b></div></div></div><div class="receipt" data-enter="2620"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2"/></svg><span>Agent stopped · 0 tokens while waiting</span></div></div>
+      <div class="plain"><p>“What should we show when a price is missing?”</p><div class="trace"><strong>1</strong> On request  ·  <strong>2</strong> A dash</div></div>
+    </li><li data-beat="answer" data-ms="7300">
       <div class="beat-head"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h2v3l5-3h7a2 2 0 0 0 2-2V5ZM7 9h10M7 13h6"/></svg><b>Your reply</b><span>02 / 03</span></div>
-      <p>Lea follows the agent’s recommendation. Relais records her choice on the ticket.</p><div class="trace"><strong>Lea</strong>  →  “On request”</div>
-    </li><li data-beat="resume" data-ms="3200">
+      <div class="work-scene" aria-hidden="true"><div class="work-paper question-sample" data-enter="440"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg><strong>Questions</strong><span>Shop</span></div><div class="work-body"><strong class="fiction">What should an item with no price show?</strong><div class="work-line green" data-enter="1000"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg><span>1   On request</span><b>Suggested</b></div><div class="work-line " data-enter="1380"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg><span>2   A dash</span><b>—</b></div></div></div><div class="turn human" data-enter="1960"><span class="portrait">L</span>
+ <div class="bubble"><b>Lea</b><span data-type="Yes, show “On request”.">Yes, show “On request”.</span></div></div><div class="receipt" data-enter="3610"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>Answer saved on the ticket</span></div></div>
+      <div class="plain"><p>Lea follows the agent’s recommendation. Relais records her choice on the ticket.</p><div class="trace"><strong>Lea</strong>  →  “On request”</div></div>
+    </li><li data-beat="resume" data-ms="8500">
       <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6m6 0a8 8 0 1 0-1.6 6"/></svg><b>Resume</b><span>03 / 03</span></div>
-      <p>The original device checks the budget and files before resuming that job.</p><div class="trace"><strong>1</strong> restart  ·  <strong>0</strong> calls while waiting</div>
+      <div class="work-scene" aria-hidden="true"><div class="turn human" data-enter="0"><span class="portrait">L</span>
+ <div class="bubble"><b>Lea</b><span >Yes, show “On request”.</span></div></div><div class="work-paper " data-enter="800"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h20v13H2zM8 21h8m-4-4v4"/></svg><strong>Original device</strong></div><div class="work-body"><div class="work-line green" data-enter="1260"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>Files and checks</span><b>Unchanged</b></div><div class="work-line green" data-enter="1800"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>Remaining budget</span><b>Sufficient</b></div></div></div><div class="turn " data-enter="2900"><span class="work-role"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg></span>
+ <div class="bubble"><b>Implementer</b><span >Resuming work on the shop ticket.</span></div></div></div>
+      <div class="plain"><p>The original device checks the budget and files before resuming that job.</p><div class="trace"><strong>1</strong> restart  ·  <strong>0</strong> calls while waiting</div></div>
     </li>
     </ol>
-    <div class="playline" aria-hidden="true"></div>
+    </div><div class="playline" aria-hidden="true"></div>
   </section>
 <section class="block"><h2>Where do I see it?</h2><div id="question-chat" class="channel-row" data-guide-anchor><span><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h2v3l5-3h7a2 2 0 0 0 2-2V5ZM7 9h10M7 13h6"/></svg></span><div><h3>In the conversation</h3><p>When Relais has just shown one question, reply with a number or your own words. After 15 minutes or a ticket change, name the topic.</p></div></div><div id="question-background" class="channel-row" data-guide-anchor><span><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2"/></svg></span><div><h3>While working on something else</h3><p>The alert and counter arrive without calling the orchestrator. There is one alert even if several conversations follow the project.</p></div></div><div id="question-inbox" class="channel-row" data-guide-anchor><span><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13 6 5h12l3 8v6H3v-6Zm0 0h5l1 3h6l1-3h5"/></svg></span><div><h3>On the dashboard</h3><p><strong>Inbox</strong> groups questions by topic. You can review a decision and its evidence. The board stays read-only.</p></div></div><div id="question-device" class="channel-row" data-guide-anchor><span><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h20v13H2zM8 21h8m-4-4v4"/></svg></span><div><h3>On another device</h3><p>With the same account and shared service, your answer can resume the job on the original device. If it is offline, reopen Relais when it returns.</p></div></div></section>
 <div class="say"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h2v3l5-3h7a2 2 0 0 0 2-2V5ZM7 9h10M7 13h6"/></svg><p data-value>Reply 1 to the question about Exports.</p><button class="copy iconBtn" aria-label="Copy message" data-tip="Copy message" data-copy><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8h12v13H8zM4 16V3h12"/></svg><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></button></div>
@@ -613,78 +399,70 @@ claude-relais verify</code></pre></div><p>For a shared project, sign in first. U
    <h1>One topic, two repositories</h1>
    <div class="intro"><p>Open <code>claude-relais</code> at the workspace root. Describe the outcome and name the projects involved. Relais asks before sharing work.</p></div>
    <section class="reel reel-cross" data-reel="cross" aria-label="Studio workspace" >
-    <div class="reel-title"><strong><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg> Studio workspace</strong><span>2 projects · 1 topic</span></div>
+    <div class="reel-title"><strong><span class="brandMark" aria-hidden="true"></span> Studio workspace</strong><span>2 projects · 1 topic</span></div>
+    <div class="storyboard">
     <div class="atlas cols-3" aria-hidden="true">
       <svg class="routes" fill="none" focusable="false"></svg>
       <div class="hub hub-lead" data-node="lead">
-        <div class="model"><span class="lit"></span><svg class="machine machine-relais" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-relais"/>
-
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg></i></div>
+        <div class="model"><span class="brandMark" aria-hidden="true"></span></div>
         <span class="who">Orchestrator</span>
       </div><div class="hub hub-api" data-node="api">
-        <div class="model"><span class="lit"></span><svg class="machine machine-agent" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-agent"/>
-    <g class="eyes" stroke="#a1ffdc" stroke-width="7" stroke-linecap="round">
-      <path d="M46 45v9M74 45v9"/></g><path class="sleepy" d="M41 51q5 5 10 0M69 51q5 5 10 0" fill="none" stroke="#a1ffdc" stroke-width="3" stroke-linecap="round"/>
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg></i></div>
+        <div class="model"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg></div>
         <span class="who">API</span>
       </div><div class="hub hub-contract" data-node="contract">
-        <div class="model"><span class="lit"></span><svg class="machine machine-inbox" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-inbox"/>
-
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/></svg></i></div>
+        <div class="model"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/></svg></div>
         <span class="who">Contract</span>
       </div><div class="hub hub-worker" data-node="worker">
-        <div class="model"><span class="lit"></span><svg class="machine machine-agent" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-agent"/>
-    <g class="eyes" stroke="#a1ffdc" stroke-width="7" stroke-linecap="round">
-      <path d="M46 45v9M74 45v9"/></g><path class="sleepy" d="M41 51q5 5 10 0M69 51q5 5 10 0" fill="none" stroke="#a1ffdc" stroke-width="3" stroke-linecap="round"/>
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg></i></div>
+        <div class="model"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg></div>
         <span class="who">Shop</span>
       </div><div class="hub hub-fix" data-node="fix">
-        <div class="model"><span class="lit"></span><svg class="machine machine-checks" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-checks"/>
-
-
-  </svg><i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6m6 0a8 8 0 1 0-1.6 6"/></svg></i></div>
+        <div class="model"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6m6 0a8 8 0 1 0-1.6 6"/></svg></div>
         <span class="who">Joint test</span>
       </div><div class="hub hub-done" data-node="done">
-        <div class="model"><span class="lit"></span><svg class="machine machine-delivery" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-delivery"/>
-
-
-  </svg><i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg></i></div>
+        <div class="model"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg></div>
         <span class="who">Delivery</span>
       </div>
-      <span class="signal"></span>
+      <span class="signal" hidden></span>
     </div>
     <ol class="beats">
-    <li data-beat="lead" data-ms="3200">
+    <li data-beat="lead" data-ms="7300">
       <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg><b>Orchestrator</b><span>01 / 06</span></div>
-      <p>Lea confirms the shared plan. Relais creates two tickets and links their deliveries.</p><div class="trace"><strong>01</strong> API   →   <strong>02</strong> Shop</div>
-    </li><li data-beat="api" data-ms="3200">
+      <div class="work-scene" aria-hidden="true"><div class="turn human" data-enter="0"><span class="portrait">L</span>
+ <div class="bubble"><b>Lea</b><span data-type="Fix the API, then the shop. Check them together.">Fix the API, then the shop. Check them together.</span></div></div><div class="work-paper " data-enter="800"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg><strong>Studio</strong><span>2 tickets</span></div><div class="work-body"><div class="work-line " data-enter="1340"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg><span>01    API</span><b>Running</b></div><div class="work-line " data-enter="2020"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2"/></svg><span>02    Shop</span><b>Waiting for API</b></div></div></div><div class="turn " data-enter="2830"><span class="brandMark" aria-hidden="true"></span>
+ <div class="bubble"><b>Relais</b><span >You approved this plan. The API goes first.</span></div></div></div>
+      <div class="plain"><p>Lea confirms the shared plan. Relais creates two tickets and links their deliveries.</p><div class="trace"><strong>01</strong> API   →   <strong>02</strong> Shop</div></div>
+    </li><li data-beat="api" data-ms="7300">
       <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg><b>API</b><span>02 / 06</span></div>
-      <p>The implementer fixes the API response. Lea approves delivery after the tests.</p><div class="trace"><code>price: 0</code>  ·  <strong>delivered</strong>   <code>f2ad3e6</code></div>
-    </li><li data-beat="contract" data-ms="3200">
+      <div class="work-scene" aria-hidden="true"><div class="turn " data-enter="0"><span class="work-role"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg></span>
+ <div class="bubble"><b>API</b><span >Zero is now a valid price.</span></div></div><div class="work-paper " data-enter="800"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/></svg><strong>GET /items</strong></div><div class="work-body"><div class="code-row removed" data-enter="1220"><span>−</span><code>{ &quot;price&quot;: null }</code></div><div class="code-row added" data-enter="1840"><span>+</span><code>{ &quot;price&quot;: 0 }</code></div></div></div><div class="turn human" data-enter="2730"><span class="portrait">L</span>
+ <div class="bubble"><b>Lea</b><span data-type="I approve API commit f2ad3e6.">I approve API commit f2ad3e6.</span></div></div></div>
+      <div class="plain"><p>The implementer fixes the API response. Lea approves delivery after the tests.</p><div class="trace"><code>price: 0</code>  ·  <strong>delivered</strong>   <code>f2ad3e6</code></div></div>
+    </li><li data-beat="contract" data-ms="7300">
       <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/></svg><b>Contract</b><span>03 / 06</span></div>
-      <p>The shop receives the contract and a delivery note. The API history stays in its project.</p><div class="trace"><code>0</code>  →  free   ·   <code>null</code>  →  unknown</div>
-    </li><li data-beat="worker" data-ms="3200">
+      <div class="work-scene" aria-hidden="true"><div class="turn " data-enter="0"><span class="brandMark" aria-hidden="true"></span>
+ <div class="bubble"><b>Relais</b><span >The published contract is enough for the shop.</span></div></div><div class="work-paper " data-enter="800"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/></svg><strong>API    →    Shop</strong><span>f2ad3e6</span></div><div class="work-body"><div class="code-row " data-enter="1210"><span>›</span><code>price: 0     → free</code></div><div class="code-row " data-enter="1740"><span>›</span><code>price: null  → unknown</code></div></div></div><div class="receipt" data-enter="2900"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg><span>Shop unblocked · ticket 02</span></div></div>
+      <div class="plain"><p>The shop receives the contract and a delivery note. The API history stays in its project.</p><div class="trace"><code>0</code>  →  free   ·   <code>null</code>  →  unknown</div></div>
+    </li><li data-beat="worker" data-ms="7300">
       <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg><b>Shop</b><span>04 / 06</span></div>
-      <p>The second agent asks how to show a missing price. Lea’s answer wakes this ticket.</p><div class="trace"><strong>Lea</strong>  →  “On request”</div>
-    </li><li data-beat="fix" data-ms="3200">
+      <div class="work-scene" aria-hidden="true"><div class="turn " data-enter="0"><span class="work-role"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg></span>
+ <div class="bubble"><b>Shop</b><span >I have the API contract.</span></div></div><div class="work-paper question-sample" data-enter="440"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg><strong>Questions</strong><span>Shop</span></div><div class="work-body"><strong class="fiction">What should an item with no price show?</strong><div class="work-line " data-enter="1000"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg><span>1   On request</span><b>Suggested</b></div><div class="work-line " data-enter="1380"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg><span>2   A dash</span><b>—</b></div></div></div><div class="turn human" data-enter="2510"><span class="portrait">L</span>
+ <div class="bubble"><b>Lea</b><span data-type="Yes, show “On request”.">Yes, show “On request”.</span></div></div></div>
+      <div class="plain"><p>The second agent asks how to show a missing price. Lea’s answer wakes this ticket.</p><div class="trace"><strong>Lea</strong>  →  “On request”</div></div>
+    </li><li data-beat="fix" data-ms="8500">
       <div class="beat-head"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6m6 0a8 8 0 1 0-1.6 6"/></svg><b>Joint test</b><span>05 / 06</span></div>
-      <p>The joint test finds that zero is still hidden. Delivery of the shop is blocked.</p><div class="trace"><code>0</code> → <code>—</code>  ·  <strong>back to the implementer</strong></div>
-    </li><li data-beat="done" data-ms="3200">
+      <div class="work-scene" aria-hidden="true"><div class="turn " data-enter="0"><span class="brandMark" aria-hidden="true"></span>
+ <div class="bubble"><b>Relais</b><span >I’ll check the two versions together.</span></div></div><div class="work-paper " data-enter="760"><div class="work-title"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg><strong>Project checks</strong><span>node --test</span></div><div class="work-body"><div class="work-line green" data-enter="1200"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>Positive price</span><b>12.50</b></div><div class="work-line red" data-enter="1860"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14m0-14L5 19"/></svg><span>Zero price</span><b>—</b></div><div class="work-line green" data-enter="2480"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>Missing price</span><b>On request</b></div></div></div><div class="turn " data-enter="2970"><span class="work-role"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6m6 0a8 8 0 1 0-1.6 6"/></svg></span>
+ <div class="bubble"><b>Shop</b><span >Zero is hidden. I’ll fix it before delivery.</span></div></div></div>
+      <div class="plain"><p>The joint test finds that zero is still hidden. Delivery of the shop is blocked.</p><div class="trace"><code>0</code> → <code>—</code>  ·  <strong>back to the implementer</strong></div></div>
+    </li><li data-beat="done" data-ms="8500">
       <div class="beat-head"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg><b>Delivery</b><span>06 / 06</span></div>
-      <p>The fix passes the checks across both revisions. Lea approves the shop.</p><div class="trace">API <code>f2ad3e6</code>  +  shop <code>a9c280b</code>   ·   <strong>passed</strong></div>
+      <div class="work-scene" aria-hidden="true"><div class="turn " data-enter="0"><span class="work-role"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg></span>
+ <div class="bubble"><b>Implementer</b><span >I fixed the condition and reran the joint check.</span></div></div><div class="work-paper " data-enter="800"><div class="work-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg><strong>Studio</strong></div><div class="work-body"><div class="work-line green" data-enter="1160"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>API</span><b>f2ad3e6</b></div><div class="work-line green" data-enter="1750"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>Shop</span><b>a9c280b</b></div></div></div><div class="turn human" data-enter="2510"><span class="portrait">L</span>
+ <div class="bubble"><b>Lea</b><span data-type="It passed. I approve the shop.">It passed. I approve the shop.</span></div></div><div class="receipt" data-enter="4280"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>Both revisions checked together.</span></div></div>
+      <div class="plain"><p>The fix passes the checks across both revisions. Lea approves the shop.</p><div class="trace">API <code>f2ad3e6</code>  +  shop <code>a9c280b</code>   ·   <strong>passed</strong></div></div>
     </li>
     </ol>
-    <div class="playline" aria-hidden="true"></div>
+    </div><div class="playline" aria-hidden="true"></div>
   </section>
 <section class="block"><h2>What do I say?</h2><div class="say"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h2v3l5-3h7a2 2 0 0 0 2-2V5ZM7 9h10M7 13h6"/></svg><p data-value>Handle zero prices in the API, then the shop. Use the API contract, check both revisions together and start the plan after I confirm.</p><button class="copy iconBtn" aria-label="Copy message" data-tip="Copy message" data-copy><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8h12v13H8zM4 16V3h12"/></svg><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></button></div><p>Review the shared note, each project’s files and the total cap. Reply <strong>yes</strong>. Relais follows that order. Delivery approvals are separate.</p></section>
 <section class="block"><h2>When a single link is enough</h2><dl class="facts"><div><dt>Dependency</dt><dd>“Wait for the API fix before starting the shop.” Specify a merge, release or deployment if you need that exact milestone.</dd></div><div><dt>Request</dt><dd>“For this ticket, ask the API to return prices in cents.” Review the shared text. An API manager accepts or declines. Accepting puts the work in the backlog without calling a model.</dd></div><div><dt>Interface card</dt><dd>“Use the API contract.” Only the published contract and summaries of accessible dependencies enter the ticket brief.</dd></div></dl></section>
@@ -753,27 +531,7 @@ claude-relais verify</code></pre></div><p>For a shared project, sign in first. U
    <div class="intro"><p>Start locally. To share tickets between computers or with a team, connect the machines to one instance.</p></div>
    <div class="choices map" data-switch>
  <div role="group" aria-label="Storage mode" class="tabs" data-rail><button data-index="0" aria-pressed="true">One machine</button><button data-index="1" aria-pressed="false">Multiple machines</button></div>
- <div data-view="0"><h3 class="fallback">One machine</h3><div class="network"><div class="node"><svg class="machine machine-terminal" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-terminal"/>
-
-    <path class="cursor" d="M72 40v18" stroke="#ffccaf" stroke-width="3"/>
-  </svg><strong>My machine</strong><small>Code and tests</small></div><span class="wire" aria-hidden="true"><i><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16a1 1 0 0 1 1 1v4a2 2 0 0 0 0 4v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a2 2 0 0 0 0-4V6a1 1 0 0 1 1-1Zm11 0v2m0 4v2m0 4v2"/></svg></i></span><div class="node"><svg class="machine machine-database" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-database"/>
-
-
-  </svg><strong>SQLite</strong><small>Local tickets</small></div></div><dl class="facts"><div><dt>Access</dt><dd>Your local profile is ready on first launch.</dd></div><div><dt>Browser</dt><dd>Press Ctrl+C in the terminal to stop the local server.</dd></div></dl><a class="next" href="#space">Link repositories<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a></div><div data-view="1"><h3 class="fallback">Multiple machines</h3><div class="network group"><div class="node"><svg class="machine machine-terminal" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-terminal"/>
-
-    <path class="cursor" d="M72 40v18" stroke="#ffccaf" stroke-width="3"/>
-  </svg><strong>Home</strong><small>Code and tests</small></div><span class="wire" aria-hidden="true"><i><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16a1 1 0 0 1 1 1v4a2 2 0 0 0 0 4v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a2 2 0 0 0 0-4V6a1 1 0 0 1 1-1Zm11 0v2m0 4v2m0 4v2"/></svg></i></span><div class="node"><svg class="machine machine-cloud" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-cloud"/>
-
-
-  </svg><strong>Worker + D1</strong><small>Tickets and roles</small></div><span class="wire" aria-hidden="true"><i><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16a1 1 0 0 1 1 1v4a2 2 0 0 0 0 4v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a2 2 0 0 0 0-4V6a1 1 0 0 1 1-1Zm11 0v2m0 4v2m0 4v2"/></svg></i></span><div class="node"><svg class="machine machine-terminal" viewBox="0 0 120 112" aria-hidden="true">
-    <use href="#art-terminal"/>
-
-    <path class="cursor" d="M72 40v18" stroke="#ffccaf" stroke-width="3"/>
-  </svg><strong>Work</strong><small>Code and tests</small></div></div><dl class="facts"><div><dt>Shared</dt><dd>Accounts, project roles, tickets, status, evidence and history.</dd></div><div><dt>On each machine</dt><dd>Git clone, tests, checks, Claude sessions and notes. Share code via your Git host.</dd></div></dl><a class="next" href="#cloud">Deploy the service<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a><a class="next" href="#question-device">Answer from another device<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a></div></div>
+ <div data-view="0"><h3 class="fallback">One machine</h3><div class="network"><div class="node"><span class="machine tile-terminal"><svg aria-hidden="true" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg></span><strong>My machine</strong><small>Code and tests</small></div><span class="wire" aria-hidden="true"><i><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16a1 1 0 0 1 1 1v4a2 2 0 0 0 0 4v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a2 2 0 0 0 0-4V6a1 1 0 0 1 1-1Zm11 0v2m0 4v2m0 4v2"/></svg></i></span><div class="node"><span class="machine tile-database"><svg aria-hidden="true" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg></span><strong>SQLite</strong><small>Local tickets</small></div></div><dl class="facts"><div><dt>Access</dt><dd>Your local profile is ready on first launch.</dd></div><div><dt>Browser</dt><dd>Press Ctrl+C in the terminal to stop the local server.</dd></div></dl><a class="next" href="#space">Link repositories<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a></div><div data-view="1"><h3 class="fallback">Multiple machines</h3><div class="network group"><div class="node"><span class="machine tile-terminal"><svg aria-hidden="true" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg></span><strong>Home</strong><small>Code and tests</small></div><span class="wire" aria-hidden="true"><i><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16a1 1 0 0 1 1 1v4a2 2 0 0 0 0 4v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a2 2 0 0 0 0-4V6a1 1 0 0 1 1-1Zm11 0v2m0 4v2m0 4v2"/></svg></i></span><div class="node"><span class="machine tile-cloud"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18a4.5 4.5 0 0 1-.5-9A6.8 6.8 0 0 1 18.7 10a4 4 0 1 1-.7 8Z"/></svg></span><strong>Worker + D1</strong><small>Tickets and roles</small></div><span class="wire" aria-hidden="true"><i><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16a1 1 0 0 1 1 1v4a2 2 0 0 0 0 4v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a2 2 0 0 0 0-4V6a1 1 0 0 1 1-1Zm11 0v2m0 4v2m0 4v2"/></svg></i></span><div class="node"><span class="machine tile-terminal"><svg aria-hidden="true" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg></span><strong>Work</strong><small>Code and tests</small></div></div><dl class="facts"><div><dt>Shared</dt><dd>Accounts, project roles, tickets, status, evidence and history.</dd></div><div><dt>On each machine</dt><dd>Git clone, tests, checks, Claude sessions and notes. Share code via your Git host.</dd></div></dl><a class="next" href="#cloud">Deploy the service<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a><a class="next" href="#question-device">Answer from another device<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a></div></div>
 <section class="block"><h2>Switch profiles by folder</h2><p>Using SQLite for personal projects and a server at work? Once in each linked workspace, open <code>claude-relais</code> with the right profile.</p><div class="say"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h2v3l5-3h7a2 2 0 0 0 2-2V5ZM7 9h10M7 13h6"/></svg><p data-value>Remember this profile for this folder.</p><button class="copy iconBtn" aria-label="Copy message" data-tip="Copy message" data-copy><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8h12v13H8zM4 16V3h12"/></svg><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></button></div><p>Check the path and destination. Reply <strong>Confirm this profile</strong>. From now on, just run <code>claude-relais</code>. This device remembers the choice for all subfolders. A project can have its own preference.</p><dl class="facts"><div><dt>~/Code/Studio</dt><dd>Team profile · shared tickets</dd></div><div><dt>~/Code/Studio/api/src</dt><dd>Same profile, api project only</dd></div><div><dt>~/Code/Perso</dt><dd>Local profile · tickets on this device</dd></div></dl><details><summary>Remove or override a preference<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><div><p>Ask “Forget the pinned profile for this folder.” If you signed out, sign in again or remove the preference from that root. Relais never silently falls back to another server.</p><div class="snippet"><div class="cap"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg><span>Remove the folder preference</span><button class="copy iconBtn" aria-label="Copy commands" data-tip="Copy commands" data-copy><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8h12v13H8zM4 16V3h12"/></svg><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></button></div><pre><code>claude-relais profile unpin</code></pre></div><div class="snippet"><div class="cap"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg><span>Choose SQLite just this time</span><button class="copy iconBtn" aria-label="Copy commands" data-tip="Copy commands" data-copy><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8h12v13H8zM4 16V3h12"/></svg><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></button></div><pre><code>claude-relais --profile local</code></pre></div></div></details></section>
 <section class="block"><h2>Check the active profile</h2><div class="snippet"><div class="cap"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg><span>Terminal</span><button class="copy iconBtn" aria-label="Copy commands" data-tip="Copy commands" data-copy><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8h12v13H8zM4 16V3h12"/></svg><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></button></div><pre><code>claude-relais profiles
 claude-relais whoami

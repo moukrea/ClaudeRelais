@@ -1362,8 +1362,7 @@ dialog::backdrop {
   .pagination,
   .copy,
   .tabs,
-  .filterInput,
-  .tree {
+  .filterInput {
     display: none !important;
   }
   .layout {

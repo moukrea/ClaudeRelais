@@ -238,11 +238,7 @@ test('All films run through reply, checks and approval without clicks and loop o
     ['express', 'express', 'brief checks done'],
     ['questions', 'questions', 'ask answer resume'],
     ['cross-project', 'cross', 'lead api contract worker fix done'],
-    [
-      'start',
-      'overview',
-      'request lead brief consult plan worker ask resume checks review approve done',
-    ],
+    ['start', 'overview', 'launch request done'],
   ]) {
     await page.goto(host.url + 'fr/#' + hash);
     const reel = page.locator('.reel-' + kind);
@@ -252,6 +248,10 @@ test('All films run through reply, checks and approval without clicks and loop o
       .locator('[data-beat]')
       .evaluateAll((list) => list.map((el) => +el.dataset.ms));
     const sequence = steps.split(' ');
+    expect(Math.min(...times)).toBeGreaterThanOrEqual(7000);
+    await expect(reel.locator('.brandMark').first()).toHaveCSS('mask-image', /squircle\.svg/);
+    await expect(reel.locator('.shown .work-scene')).toBeVisible();
+    await expect(reel.locator('.shown .plain')).toBeHidden();
     const firstBox = await reel.boundingBox();
     // Let the first frame start, then advance one segment at a time.
     await page.clock.runFor(64);
@@ -261,7 +261,12 @@ test('All films run through reply, checks and approval without clicks and loop o
       await expect(reel.locator('[data-node].now')).toHaveAttribute('data-node', name);
       if (name === 'ask') await expect(reel.locator('.shown')).toContainText(/prix/i);
       if (name === 'fix') await expect(reel.locator('.shown')).toContainText('bloquée');
-      if (name === 'approve') await expect(reel.locator('.shown')).toContainText('a9c280b');
+      if (name === 'approve') await expect(reel.locator('.shown .work-scene')).toContainText('a9c280b');
+      if (name === 'resume' && kind === 'team')
+        await expect(reel.locator('.shown .added')).toHaveCount(2);
+      if (name === 'checks') await expect(reel.locator('.shown .green')).toHaveCount(3);
+      if (name === 'done' && kind === 'team')
+        await expect(reel.locator('.shown .shop-sample.fixed')).toContainText('0,00 €');
       const box = await reel.boundingBox();
       expect(Math.abs(box.height - firstBox.height)).toBeLessThan(2);
       await page.clock.fastForward(times[index]);
@@ -270,7 +275,7 @@ test('All films run through reply, checks and approval without clicks and loop o
     await expect(reel).toHaveAttribute('data-cycle', '1');
   }
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(page.locator('#start .beats li:visible')).toHaveCount(12);
+  await expect(page.locator('#start .beats li:visible')).toHaveCount(3);
 });
 test('Menus and tooltips stay inside a phone viewport and support the keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
@@ -315,7 +320,7 @@ test('A direct link to the old question scene plays the answer automatically', a
   const film = page.locator('.reel-team');
   await expect(film).toHaveAttribute('data-phase', 'ask');
   await expect(film.locator('.shown')).toContainText('On request');
-  await expect(film).toHaveAttribute('data-phase', 'resume', { timeout: 6100 });
+  await expect(film).toHaveAttribute('data-phase', 'resume', { timeout: 11000 });
   await expect(film.locator('.shown')).toContainText('Only the waiting agent resumes');
   await expect(film.locator('button,a,input')).toHaveCount(0);
 });

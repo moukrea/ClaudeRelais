@@ -2,7 +2,6 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { esc, gh, icon, kit } from './kit.mjs';
-import { artwork } from './illustrations.mjs';
 import { personal } from './personal.mjs';
 import { proposal } from './proposal.mjs';
 import { team } from './team.mjs';
@@ -122,7 +121,6 @@ function render(lang, auto = false) {
 <script src="${prefix}ui/motion.js?v=${rev}" defer></script>
 </head>
 <body>
-${artwork}
 <a class="skip" href="#content">${l('Aller au contenu', 'Skip to content')}</a>
 <header><div class="bar">
 <div class="identity"><button id="menu" class="iconBtn" aria-controls="chapters" aria-expanded="false" aria-label="${menus}" data-tip="${menus}">${icon('menu', 20)}${icon('close', 20)}</button>
