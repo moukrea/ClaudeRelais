@@ -50,6 +50,63 @@ struct Snapshot {
     ordered: Vec<V>,
     cards: Vec<V>,
 }
+
+// Before 0.2.2 the body could read the clock a second time during an
+// attestation. Recover the timestamp from the SQLite trigger only for the
+// matching final revision. Never rewrite the source or relax import checks.
+fn align_attestation(row: &V, data: &mut V, events: &[V]) {
+    let Some(event) = events.last() else { return };
+    if event["action"] != "attest" || event["rev"] != row["rev"] || event["at"] != row["updated"] {
+        return;
+    }
+    let Some(m) = data["milestones"].list().last() else {
+        return;
+    };
+    if m.i("at") <= row.i("updated") || m["by"] != event["actor"] {
+        return;
+    }
+    let detail = format!(
+        "{} · {} · {}",
+        m.s("stage"),
+        m.s("reference"),
+        data["evidence"].s("sha")
+    );
+    if event["detail"] == detail {
+        let last = data["milestones"].list().len() - 1;
+        data["milestones"][last]["at"] = event["at"].clone();
+    }
+}
+
+#[test]
+fn legacy_export_requires_the_exact_attestation() {
+    let row = json!({"updated":5,"rev":3});
+    let original = json!({
+        "milestones":[{"at":6,"stage":"published","by":"alice","reference":"v1"}],
+        "evidence":{"sha":"abc"}
+    });
+    let audit =
+        json!({"at":5,"rev":3,"actor":"alice","action":"attest","detail":"published · v1 · abc"});
+    for different in [
+        json!({"rev":2}),
+        json!({"at":4}),
+        json!({"actor":"bob"}),
+        json!({"action":"note"}),
+        json!({"detail":"deployed · v1 · abc"}),
+        json!({"detail":"published · v2 · abc"}),
+        json!({"detail":"published · v1 · def"}),
+    ] {
+        let mut candidate = original.clone();
+        align_attestation(&row, &mut candidate, &[audit.clone().with(different)]);
+        assert_eq!(candidate, original);
+    }
+    let mut repaired = original;
+    align_attestation(&row, &mut repaired, std::slice::from_ref(&audit));
+    assert_eq!(repaired["milestones"][0]["at"], 5);
+    repaired["milestones"][0]["at"] = json!(4);
+    align_attestation(&row, &mut repaired, &[audit]);
+    assert_eq!(repaired["milestones"][0]["at"], 4);
+}
+
 fn snapshot(c: &Client, picked: Option<&str>) -> Result<Snapshot> {
     let path = c.home.join("profiles/local/store.sqlite");
     check!(path.is_file(), 404, "No local store to copy");
@@ -99,6 +156,7 @@ fn snapshot(c: &Client, picked: Option<&str>) -> Result<Snapshot> {
                 "SELECT rev,at,actor,device,action,detail FROM events WHERE ticket=? ORDER BY rev",
                 [id],
             )?;
+            align_attestation(&entry, &mut data, &events);
             owners.insert(id.to_owned(), key.clone());
             let group = groups.entry(key.clone()).or_insert_with(|| {
                 keys.push(key);

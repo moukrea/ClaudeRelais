@@ -243,18 +243,30 @@ fn record(t: &mut V, b: &V) -> Result<()> {
     Ok(())
 }
 
+// The ticket row and its audit event use this same timestamp. A second
+// clock read here can put a milestone after its own revision on export.
+pub(super) struct Revision<'a> {
+    pub actor: &'a V,
+    pub author: &'a str,
+    pub manager: bool,
+    pub at: i64,
+}
+
 pub(super) fn evolve(
     t: &mut V,
     action: &str,
     b: &V,
-    a: &V,
-    author: &str,
-    manager: bool,
+    revision: Revision<'_>,
     previous: &[String],
 ) -> Result<String> {
+    let Revision {
+        actor: a,
+        author,
+        manager,
+        at: now,
+    } = revision;
     let mine = t["claim"]["device"] == a["device"];
     let owns = manager || author == a["account"] || mine;
-    let now = now();
     if action == "attest" {
         check!(manager, 403, "Only a project manager can attest a release");
         check!(

@@ -394,15 +394,13 @@ pub(super) fn change(
     } else {
         vec![]
     };
-    let text = lifecycle::evolve(
-        &mut t,
-        action,
-        &b,
-        a,
-        row.s("author"),
-        p["role"] == "manager",
-        &prior,
-    )?;
+    let revision = lifecycle::Revision {
+        actor: a,
+        author: row.s("author"),
+        manager: p["role"] == "manager",
+        at,
+    };
+    let text = lifecycle::evolve(&mut t, action, &b, revision, &prior)?;
     if joint(&t)
         && matches!(
             action,
@@ -451,4 +449,36 @@ pub(super) fn change(
         params![at,raw,a.s("account"),a.s("label"),action,text,id,row.i("rev")])?;
     check!(n == 1, 409, CONFLICT);
     detail(db, ps, id)
+}
+
+#[test]
+fn attestation_uses_the_same_time_as_its_revision_and_audit_event() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    migrate(&mut db)?;
+    db.execute_batch(
+        "INSERT INTO accounts VALUES('owner',1,1);
+         INSERT INTO projects VALUES('shop','Shop','[]','',1);",
+    )?;
+    let actor = json!({"account":"owner","device":"desktop","label":"Office"});
+    let projects = [json!({"id":"shop","role":"manager"})];
+    let id = "R-123456789A";
+    let sha = "a".repeat(40);
+    // A fixed time makes an accidental second read of the clock observable
+    // even on fast machines where both reads usually share a millisecond.
+    let at = 1_760_000_000_009_i64;
+    let body = json!({"title":"Shipping","state":"delivered","depends":[],"evidence":{"sha":sha}});
+    insert(&db, &actor, id, "shop", &body, at - 1)?;
+    let attestation = json!({"rev":1,"sha":sha,"stage":"published","reference":"v2.1.0"});
+    let result = change(&db, &projects, &actor, "attest", &attestation, Some(id), at)?;
+    assert_eq!(result["ticket"]["updated"], at);
+    assert_eq!(
+        one(
+            &db,
+            "SELECT at FROM events WHERE ticket=? AND action='attest'",
+            [id]
+        )?["at"],
+        at
+    );
+    assert_eq!(result["ticket"]["milestones"][0]["at"], at);
+    Ok(())
 }

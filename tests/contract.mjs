@@ -447,6 +447,7 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   await change(verifying, 'submit', { ...evidence, peers: [{ project: 'private', sha: base }] }, a, 409);
   const proof = await change(verifying, 'submit', { ...evidence, peers: [{ project: 'private', sha }] });
   assert.deepEqual(proof.evidence.peers, [{ project: 'private', sha }]);
+  assert.equal(proof.evidence.checkedAt, proof.updated);
   const signed = await change(proof, 'land', { sha, delivery: 'integration' });
   const conditional = await create({
     project: 'client',
@@ -468,6 +469,8 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   await take(conditional, a, 409);
   assert.equal((await request('tickets/' + conditional.id, null, a)).data.ticket.blocked, 1);
   const deployed = await change(released, 'attest', attestation);
+  assert.equal(deployed.milestones[0].at, released.updated);
+  assert.equal(deployed.milestones[1].at, deployed.updated);
   await change(deployed, 'attest', attestation, a, 409);
   assert.equal((await request('tickets/' + conditional.id, null, a)).data.ticket.blocked, 0);
   assert.equal(

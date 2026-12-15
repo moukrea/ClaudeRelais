@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { readFileSync, readdirSync, writeFileSync, mkdirSync, symlinkSync, existsSync } from 'node:fs';
 import { setTimeout as pause } from 'node:timers/promises';
+import { DatabaseSync } from 'node:sqlite';
 import {
   client,
   checks,
@@ -140,6 +141,7 @@ test('Workspace chat shares a scoped card, sequences isolated jobs after approva
   assert.equal(changed.rows.find((s) => s.id === dependent.id)?.kind, 'ready');
   assert.equal((await client.get(dependent.id)).ticket.attempts, 0);
   const delivered = (await client.get(a.id)).ticket;
+  assert.equal(delivered.milestones[0].at, delivered.updated);
   await assert.rejects(
     client.change(delivered, 'attest', { stage: 'deployed', reference: 'wrong', sha: '1'.repeat(40) }),
     /commit/,
@@ -152,6 +154,26 @@ test('Workspace chat shares a scoped card, sequences isolated jobs after approva
     }),
     /already/,
   );
+  // Reproduce a pre-0.2.2 record on this synthetic store. The SQLite trigger
+  // timestamps the event at the revision, but the body read the clock again.
+  const at = delivered.updated + 1;
+  const older = {
+    stage: 'deployed',
+    reference: 'deploy-42',
+    by: delivered.milestones[0].by,
+    at: at + 1,
+  };
+  const local = new DatabaseSync(join(root(), 'store.sqlite'));
+  try {
+    local
+      .prepare(
+        `UPDATE tickets SET rev=rev+1, updated=?, action='attest', detail=?,
+       data=json_insert(data,'$.milestones[#]',json(?)) WHERE id=?`,
+      )
+      .run(at, `deployed · deploy-42 · ${delivered.evidence.sha}`, JSON.stringify(older), a.id);
+  } finally {
+    local.close();
+  }
   // Replay to an isolated second store, with the same API as remote D1.
   const {
     value: { url, profile },
@@ -170,7 +192,9 @@ test('Workspace chat shares a scoped card, sequences isolated jobs after approva
     assert.equal((await migrate('--apply')).skipped, 3);
     assert.equal((await dest.request('/api/interfaces?consumer=app'))[0].contract, card.contract);
     assert.deepEqual((await dest.get(b.id)).ticket.evidence.peers, check.evidence.peers);
-    assert.equal((await dest.get(a.id)).ticket.milestones[0].reference, 'v2.1.0');
+    const restored = (await dest.get(a.id)).ticket.milestones;
+    assert.deepEqual(restored, [delivered.milestones[0], { ...older, at }]);
+    assert.deepEqual((await client.get(a.id)).ticket.milestones[1], older);
     assert.equal((await dest.get(dependent.id)).ticket.blocked, 0);
   } finally {
     await close();
