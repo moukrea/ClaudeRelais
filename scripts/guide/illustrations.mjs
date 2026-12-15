@@ -45,317 +45,121 @@ const van = `<svg class="van" viewBox="0 0 220 204" aria-hidden="true" fill="non
   </g>
 </svg>`;
 
+export const portrait = `<svg class="lea" viewBox="0 0 64 64" aria-hidden="true">
+  <circle cx="32" cy="32" r="32" fill="#ffd7a3"/>
+  <path fill="#35233e" d="M16 19c-6-4-3-15 6-14 3 0 5 1 7 4 14-3 24 6 24 20l5 18q-6 10-25 11-17 1-26-10l5-17q0-7 4-12Z"/>
+  <path fill="#7d61de" d="M10 55q6-10 21-10t23 10q-21 18-44 0"/>
+  <path fill="#e08967" d="M26 40v7q0 7 6 7t6-7v-7Z"/>
+  <path fill="#ffb88d" d="M19 26v-4q12-1 16-9 4 8 10 10v4q7-2 4 6l-4 2Q43 46 32 46 21 46 19 35q-7-2-4-7 1-2 4-2"/>
+  <path d="M29 38q3 3 6 0" fill="none" stroke="#763d3f" stroke-linecap="round" stroke-width="1.7"/>
+  <g fill="none" stroke="#35233e" stroke-width="2.1">
+   <circle cx="25" cy="29" r="6"/><circle cx="39" cy="29" r="6"/><path d="M31 28h2m-14-1-3-1m29 1 3-1"/>
+  </g>
+  <g class="blink" fill="#35233e"><circle cx="26" cy="29" r="1.5"/><circle cx="40" cy="29" r="1.5"/></g>
+  <circle cx="17.5" cy="36" r="2" fill="#ffe280"/><circle cx="46.5" cy="36" r="2" fill="#ffe280"/>
+  <path d="M13 29Q15 9 32 9t19 20" fill="none" stroke="#a995ff" stroke-width="3"/>
+  <g fill="#8e74ee"><rect x="10" y="25" width="6" height="13" rx="3"/><rect x="48" y="25" width="6" height="13" rx="3"/></g>
+</svg>`;
+
+// The first frame doubles as a diagram. Each glyph has its own caption,
+// so the two paths still read in a screenshot or with motion disabled.
+const terminal = `<g stroke-linejoin="round">
+ <rect x="3" y="11" width="58" height="44" rx="9" fill="#8061d1"/>
+ <rect x="3" y="7" width="58" height="44" rx="9" fill="#c6b6ff"/>
+ <path d="M3 19h58v23q0 9-9 9H12q-9 0-9-9Z" fill="#493579"/>
+ <g fill="#493579"><circle cx="12" cy="13" r="2"/><circle cx="19" cy="13" r="2"/><circle cx="26" cy="13" r="2"/></g>
+ <path d="m18 27 8 8-8 8" stroke="#fff9fc" stroke-width="4" stroke-linecap="round"/>
+ <path class="caret" d="M32 43h12" stroke="#93f0bd" stroke-width="4" stroke-linecap="round"/>
+</g>`;
+const sheet = `<path fill="#fff1d2" d="M8 11q0-6 6-6h23l12 12v35q0 6-6 6H14q-6 0-6-6Z"/>
+ <path fill="#f3ba5a" d="M37 5v8q0 4 4 4h8"/>
+ <g stroke-width="3" stroke-linecap="round"><path d="M16 18h10M16 24h21M16 45h15" stroke="#94785f"/>
+ <path class="ink-line" d="M16 32h11m5 0h8M16 38h16" stroke="#19694f"/></g>`;
+const edited =
+  sheet +
+  `<g class="pencil">
+ <path fill="#ffa860" d="m29 51 20-25 9 7-21 25-11 3Z"/>
+ <path fill="#ff7552" d="m49 26 3-4q2-2 4 0l5 4q2 2 0 4l-3 3Z"/>
+ <path fill="#fae2c6" d="m29 51 8 7-11 3Z"/><path fill="#3c2955" d="m28 56 4 3-6 2Z"/>
+ <path stroke="#fff8d9" stroke-width="3" d="m48 28 8 6"/>
+ </g>`;
+const copy = `<g transform="translate(-1 4) scale(.93)">${sheet}</g>
+  <g class="copy-out">
+    <path d="M19 9a5 5 0 0 1 5-5h22l12 12v30a6 6 0 0 1-6 6H25a6 6 0 0 1-6-6Z" fill="#ff9168"/>
+    <path d="M46 4v8q0 4 4 4h8" fill="#ffcb9c"/>
+    <g stroke="#582942" stroke-width="3"><circle cx="31" cy="19" r="3.3"/><circle cx="46" cy="23" r="3.3"/><circle cx="31" cy="41" r="3.3"/>
+    <path d="M31 22v15c0-7 15-2 15-11"/></g>
+  </g>`;
+const stub = `<g class="stub" transform="rotate(-8,32,32)">
+ <path d="M5 18q0-5 5-5h44q5 0 5 5v9a5 5 0 0 0 0 10v9q0 5-5 5H10q-5 0-5-5v-9a5 5 0 0 0 0-10Z" fill="#ffb16e"/>
+ <path stroke="#914636" stroke-dasharray="3 4" stroke-width="2" d="M43 14v36"/>
+ <path d="M15 24h20m-20 8h13m-13 8h17" stroke="#71344a" stroke-width="3.6" stroke-linecap="round"/>
+ </g>`;
+const symbol = (art) => `<svg viewBox="0 0 64 64" fill="none" aria-hidden="true">${art}</svg>`;
+const stop = (art, label) => `<div class="waypoint"><span>${art}</span><b>${esc(label)}</b></div>`;
+const flow = (...items) =>
+  `<div class="mini-flow">${items.join(`<div class="pathway"><em></em>${icon('right', 15)}</div>`)}</div>`;
+export function routes(l) {
+  return [
+    flow(stop(symbol(terminal), 'Claude'), stop(symbol(edited), l('Dossier de Léa', 'Léa’s folder'))),
+    flow(
+      stop(mark, 'Relais'),
+      stop(symbol(stub), 'Ticket'),
+      stop(symbol(copy), l('Copie Git', 'Git copy')),
+    ),
+  ];
+}
+
 const timed = (ms) => (ms ? ` data-at="${ms}"` : '');
-const label = (shape, title, small = '') =>
-  `<div class="art-label">${shape === 'brand' ? mark : icon(shape, 18)}<b>${esc(title)}</b>${small ? `<small>${esc(small)}</small>` : ''}</div>`;
-const card = (head, inside, kind = '') =>
-  `<div class="prop ${kind}">${head}<div class="paper">${inside}</div></div>`;
-const line = (shape, text, tail = '', tone = '', ms = 0) =>
-  `<div class="ledger-row ${tone}"${timed(ms)}>${icon(shape, 16)}<span>${esc(text)}</span>${tail ? `<b>${esc(tail)}</b>` : ''}</div>`;
-const bar = (subject, accent = false) =>
-  `<span class="thread-label ${accent ? 'selected' : ''}">${icon('chat', 15)}${esc(subject)}</span>`;
-const code = (text, tone = '', ms = 0) =>
-  `<div class="patch-line ${tone}"${timed(ms)}><span>${tone === 'added' ? '+' : tone === 'removed' ? '−' : ' '}</span><code>${esc(text)}</code></div>`;
-const stamp = (text, ms = 0, shape = 'check') =>
-  `<div class="fact-stamp"${timed(ms)}>${icon(shape, 18)}${esc(text)}</div>`;
-const note = (text, ms = 0, style = '') => `<div class="letter ${style}"${timed(ms)}>${esc(text)}</div>`;
-const route = `<div class="transfer-lane">${icon('arrow', 21)}<i data-at="1900">${icon('tickets', 21)}</i></div>`;
-const rollover = (from, to, ms) =>
-  `<span class="roll" data-at="${ms}"><span>${esc(from)}</span><b>${esc(to)}</b></span>`;
-export function draw({ l }, scene) {
-  const money = (n) => l(n + ' €', '$' + n);
-  const title = l('Panier', 'Cart'),
-    file = l('panier.js', 'cart.js'),
-    test = l('panier.test.js', 'cart.test.js');
-  const topic = l('Livraison', 'Shipping'),
-    shop = l('Boutique', 'Shop');
-  const say = (text, ms = 0) =>
-    `<div class="movie-answer"${timed(ms)}><b>${l('Toi', 'You')}</b>${esc(text)}</div>`;
+export const badge = (shape) => (shape === 'brand' ? mark : icon(shape, 18));
+export function panel(heading, body, { style = '', shape = 'terminal', hint = '' } = {}) {
+  return `<div class="film-pane ${style}">
+    <div class="window-head">${badge(shape)}<b>${esc(heading)}</b>${hint ? `<small>${esc(hint)}</small>` : ''}</div>
+    <div class="window-body">${body}</div>
+  </div>`;
+}
+export function duet(left, right, direction = '', shape = 'tickets', at = 1700) {
+  const way = direction
+    ? `<div class="courier ${direction}">${icon('arrow')}<i data-at="${at}">${icon(shape, 17)}</i></div>`
+    : '';
+  return `<div class="duet${way ? ' linked' : ''}">${left}${way}${right}</div>`;
+}
+export const statement = (words, ms = 0, style = '') =>
+  `<div class="statement ${style}"${timed(ms)}>${esc(words)}</div>`;
+export const line = (shape, label, value = '', ms = 0, style = '') =>
+  `<div class="result-row ${style}"${timed(ms)}>${icon(shape, 16)}<span>${esc(label)}</span>${value ? `<b>${esc(value)}</b>` : ''}</div>`;
+export const chat = (words, ms = 0, speaker = 'Relais', style = '') =>
+  `<div class="speech ${style}"${timed(ms)}><b>${esc(speaker)}</b><span>${esc(words)}</span></div>`;
+export const reply = (words, ms) =>
+  `<div class="speech movie-answer"${timed(ms)}><b>Léa</b><span data-utterance="reply">${esc(words)}</span></div>`;
+export const terminalChat = (l, prompt, space = false) => `<div class="session-launch">
+  <div class="run"><b>❯</b><code data-type="650,2200">claude-relais</code>${icon('enter', 16)}</div>
+  <div class="launched" data-at="2900">${mark}${space ? 'Studio' : l('Boutique', 'Shop')} · ${l('Orchestrateur', 'Orchestrator')}</div>
+  <div class="compose" data-at="3600"><b>❯</b><span data-type="4000,10200">${esc(prompt)}</span></div>
+  <div class="submitted" data-at="10800">${icon('enter', 16)}${l('Léa envoie son message', 'Léa sends her message')}</div>
+  <div class="ack" data-at="12100">${icon('check', 16)}${l('Message reçu par Relais', 'Relais received her message')}</div>
+</div>`;
+export const patch = (from, to, at = 2400) =>
+  `<div class="changes"><div class="removed"><b>−</b><code>${esc(from)}</code></div>
+    <div class="added"${timed(at)}><b>+</b><code>${esc(to)}</code></div></div>`;
+export const fileName = (file, meta = '') => line('terminal', file, meta, 0, 'filename');
+export const seal = (message, at, shape = 'check') => line(shape, message, '', at, 'seal');
+export const pass = (label, cost, ms) =>
+  `<div class="test-line"${timed(ms)}><span>${esc(label)}</span><b>${esc(cost)}</b><i class="pass">${icon('check', 16)}</i></div>`;
+export const sample = (example, ms) =>
+  `<div class="sample"${timed(ms)}><code>${esc(example)}</code></div>`;
+
+export const command = (cmd, ms = 0) =>
+  `<div class="run"${timed(ms)}><b>❯</b><code>${esc(cmd)}</code></div>`;
+export const docket = (title, rows, at = 0) =>
+  `<div class="docket"${timed(at)}>${line('tickets', title, '', 0, 'stub-head')}${rows}</div>`;
+export const receipt = (l, free = false, before = false) => {
+  const money = (n) => l(n + ' €', '$' + n);
   const corrected = (from, to, ms) =>
     `<span class="changed-price"><del>${esc(from)}</del><b data-at="${ms}">${esc(to)}</b></span>`;
-  const receipt = (
-    fixed = false,
-    cross = false,
-  ) => `<div class="invoice ${fixed ? 'fixed' : ''}">${van}<div class="receipt-paper">
-      <div class="receipt-head">${icon('box', 20)}${title}</div>
-      <div class="bill-row">${l('Articles', 'Items')}<b>${money(50)}</b></div>
-      <div class="bill-row">${topic}${fixed ? corrected(money(5), cross ? l('Offerte', 'Free') : money(0), 1250) : `<b class="tax">${money(5)}</b>`}</div>
-      <div class="bill-row sum">Total${fixed ? corrected(money(55), money(50), 2350) : `<b>${money(55)}</b>`}</div>
-    </div></div>${fixed ? stamp(cross ? l('API et boutique livrées', 'API and shop delivered') : l('Intégré sur relais/boutique/integration', 'Landed on relais/shop/integration'), 4950, 'branch') : `<div class="goal">${icon('arrow', 18)}${l('Objectif', 'Goal')} <b>${money(50)} ${l('au total', 'total')}</b></div>`}`;
-  const amount = l('apresRemise', 'afterDiscount');
-  const edit = (simple, ms = 0) =>
-    code('return 5', 'removed') + code(`return ${simple ? 'total' : amount} >= 50 ? 0 : 5`, 'added', ms);
-  const free = l('Offerte', 'Free');
-  const check = (name, cost, ms) =>
-    `<div class="test-line"${timed(ms)}><span>${name}</span><b>${cost}</b><i class="pass">${icon('check', 16)}</i></div>`;
-  const discount = `<div class="coupon-math">
-     <span>${icon('box', 17)}${money(52)}</span>
-     <b data-at="1100">${l('Promo', 'Coupon')} −${money(4)}</b>
-     <span data-at="2450">${icon('arrow', 18)}<strong>${money(48)}</strong></span>
-    </div>`;
-  const issue = l(
-    'On passe sous 50 €. On offre quand même le port ?',
-    'It’s below $50 after the coupon. Is shipping still free?',
-  );
-  const answer = l('Utilise le montant après remise.', 'Use the discounted amount.');
-  const acceptDelivery = l('Je valide cette livraison.', 'I approve this delivery.');
-  const question = label('point', l('Fenêtre Questions', 'Questions window'), shop);
-  const typo = l('Livraion', 'Shiping'),
-    labels = l('libelles.js', 'labels.js');
-  const proof = l('Tests réussis', 'Tests passed');
-  const heading = label('terminal', file, l('Copie de travail', 'Working copy'));
-  const two = (left, right) => `<div class="passage">${left}${route}${right}</div>`;
-  const sheet = (shape, title, text, ms = 0) =>
-    `<div class="notelet"${timed(ms)}>${label(shape, title)}<div>${text}</div></div>`;
-  switch (scene) {
-    case 'before':
-      return receipt();
-    case 'after':
-      return receipt(true);
-    case 'cross-end':
-      return receipt(true, true);
-    case 'ticket-coupons':
-    case 'ticket':
-      return (
-        two(
-          sheet(
-            'chat',
-            l('Ton chat', 'Your chat'),
-            bar('Logo') + bar(l('Traductions', 'Translations')) + bar(topic, true),
-          ),
-          sheet(
-            'tickets',
-            l('Ticket', 'Ticket'),
-            `<strong>${topic}</strong><span>${l('Gratuite dès 50 €', 'Free from $50')}</span><span class="with-icon">${icon('check', 16)}${scene === 'ticket-coupons' ? l('Seuil et promo', 'Cutoff and coupon') : l('Tester la limite', 'Test the cutoff')}</span>`,
-            2850,
-          ),
-        ) +
-        note(
-          l(
-            'L’agent n’a pas à relire tout le chat.',
-            'The agent doesn’t have to reread the entire chat.',
-          ),
-          4350,
-          'takeaway',
-        )
-      );
-    case 'locate':
-      return (
-        card(
-          label('search', l('Lecture seule', 'Read only'), l('Session Jaunt', 'Jaunt session')),
-          line('terminal', file, l('Calcul des frais', 'Shipping rule'), '', 790) +
-            line('check', test, l('Tests existants', 'Existing tests'), '', 2180) +
-            note(
-              l('Le plan suffit. Seul le panier change.', 'The plan covers it. Only the cart changes.'),
-              3800,
-              'agent-note',
-            ),
-          'files',
-        ) + say(l('Je valide le plan.', 'I approve the plan.'), 6950)
-      );
-    case 'plan':
-      return (
-        card(
-          label('lock', l('Plan proposé', 'Proposed plan'), l('Session Jaunt', 'Jaunt session')),
-          line('terminal', l('Modifier le calcul du port', 'Change the shipping calculation')) +
-            line(
-              'check',
-              l('Tester 49 €, 50 € et une promo', 'Test $49, $50 and a coupon'),
-              '',
-              '',
-              1750,
-            ) +
-            say(l('Demande un second avis.', 'Get a second opinion.'), 3650) +
-            line(
-              'search',
-              l('Avis en lecture seule ?', 'Read-only opinion?'),
-              l('Max. 0,75 $', '$0.75 limit'),
-              '',
-              6450,
-            ),
-          'plan-card',
-        ) + say(l('Oui.', 'Yes.'), 9550)
-      );
-    case 'alert':
-      return card(
-        label('terminal', l('Version en cours', 'Work in progress'), file),
-        line('check', l('Travail enregistré', 'Work saved'), '', 'green', 950) +
-          `<div class="incoming" data-at="3100">${label('point', l('Questions · Boutique', 'Questions · Shop'))}${note(l('La remise compte-t-elle pour le seuil de 50 € ?', 'Do discounts count towards the $50 cutoff?'))}</div>`,
-      );
-    case 'pause':
-      return (
-        `<div class="sleeping">${sheet('clock', l('Temps écoulé', 'Time elapsed'), rollover('00:00', '10:00', 2800))}
-      ${sheet('pause', l('Appels à Claude', 'Claude calls'), '<b class="zero">0</b>')}</div>` +
-        note(
-          l('Relais attend le signal de ta réponse.', 'Relais resumes work when you reply.'),
-          3600,
-          'takeaway',
-        )
-      );
-    case 'question':
-      return (
-        card(
-          question,
-          discount +
-            note(issue, 3100) +
-            `<div class="reply-track" data-at="4050">${
-              line('pause', l('Agent en pause', 'Agent paused'), l('0 appel', '0 calls'), 'hold') +
-              line('check', l('Réponse transmise', 'Reply sent'), shop, 'sent', 9900) +
-              line(
-                'refresh',
-                l('Reprise en cours', 'Resuming work'),
-                l('Même ticket', 'Same ticket'),
-                'waking',
-                12800,
-              )
-            }</div>`,
-          'asking',
-        ) + say(answer, 7700)
-      );
-    case 'resume':
-      return card(
-        label('refresh', l('Reprise du ticket', 'Resuming the ticket'), shop),
-        line('check', l('Fichiers inchangés', 'Files unchanged'), '', 'green', 700) +
-          line('check', l('Budget disponible', 'Budget remaining'), '', 'green', 1800) +
-          note(
-            l(
-              'Je calcule le port sur 48 €. Le client paiera donc 5 € de livraison.',
-              'I’ll use $48 for the calculation. The customer will pay $5 for shipping.',
-            ),
-            3500,
-            'agent-note',
-          ),
-      );
-    case 'simple-edit':
-    case 'edit': {
-      const simple = scene === 'simple-edit';
-      return (
-        card(heading, edit(simple, 2800), 'editor') +
-        note(
-          simple
-            ? l(
-                'À 50 € et au-delà, le port passe de 5 € à 0 €.',
-                'For orders of $50 or more, shipping drops from $5 to $0.',
-              )
-            : l(
-                'Le montant après remise détermine les frais.',
-                'The discounted total determines the fee.',
-              ),
-          4550,
-          'takeaway',
-        )
-      );
-    }
-    case 'simple-tests':
-    case 'tests':
-      return (
-        card(
-          label('terminal', 'node --test', test),
-          `<div class="test-head"><span>${title}</span>${topic}<i></i></div>` +
-            check(money(49), money(5), 950) +
-            check(money(50), money(0), 2370) +
-            (scene === 'tests'
-              ? check(l('52 € réduits à 48 €', '$52 reduced to $48'), money(5), 3800)
-              : ''),
-          'test-paper',
-        ) + stamp(l('Contrôles exécutés sans appel à Claude', 'Checks run without a Claude call'), 5300)
-      );
-    case 'review':
-      return card(
-        label('eye', l('Relecture indépendante', 'Independent review'), 'a9c280b'),
-        line('chat', l('Règle validée', 'Agreed rule'), l('Après remise', 'After discount')) +
-          line('terminal', file, l('48 € → 5 € de port', '$48 → $5 fee'), 'green', 2300) +
-          note(
-            l('Le calcul et le test respectent ta réponse.', 'The code and test match your answer.'),
-            4200,
-            'agent-note',
-          ),
-      );
-    case 'simple-approval':
-    case 'approval':
-      return (
-        card(
-          label('branch', file, scene === 'simple-approval' ? 'e6f4a13' : 'a9c280b'),
-          edit(scene === 'simple-approval') +
-            line('check', proof, scene === 'simple-approval' ? '2 / 2' : '3 / 3', 'green', 1850),
-          'editor',
-        ) + say(acceptDelivery, 6100)
-      );
-    case 'scope':
-      return (
-        card(
-          label('layers', l('Espace Studio', 'Studio workspace')),
-          line('tickets', '1 · API', l('Calcul des frais', 'Calculate fee')) +
-            line('tickets', '2 · ' + shop, l('Attend l’API', 'Waits for API'), '', 1400),
-        ) + say(l('Oui.', 'Yes.'), 4650)
-      );
-    case 'api':
-      return (
-        card(
-          label('terminal', 'API', 'f2ad3e6'),
-          line('box', title, money(50)) +
-            line('arrow', l('Frais renvoyés', 'Returned fee'), money(0), 'green', 1850) +
-            line('check', proof, '', 'green', 3240),
-        ) + say(acceptDelivery, 5350)
-      );
-    case 'contract':
-      return (
-        two(
-          sheet('box', 'API', `<strong>f2ad3e6</strong><span>shipping = 0</span>`),
-          sheet(
-            'tickets',
-            shop,
-            `<strong>${l('Fiche API', 'API note')}</strong><span>${l('0 = port offert', '0 = free shipping')}</span>`,
-            2600,
-          ),
-        ) +
-        note(
-          l('Le chat de l’API reste dans son projet.', 'The API chat stays in its own project.'),
-          4100,
-          'takeaway',
-        )
-      );
-    case 'shop':
-      return (
-        card(
-          heading,
-          code('shipping === 0') + code(`? "${free}"`, 'added', 1750) + code(': format(shipping)'),
-          'editor',
-        ) + stamp(l('Dans le panier · Livraison offerte', 'In the cart · Free shipping'), 4500, 'box')
-      );
-    case 'joint':
-      return (
-        card(
-          label('link', l('Test commun', 'Joint test'), 'f2ad3e6 + a9c280b'),
-          line('box', 'API', l('0 € pour 50 €', '$0 on $50'), 'green', 1450) +
-            line('monitor', shop, l('Livraison offerte', 'Free shipping'), 'green', 3250),
-        ) + say(acceptDelivery, 7150)
-      );
-    case 'typo':
-      return (
-        card(
-          label('tickets', l('Ticket Express', 'Express ticket'), labels),
-          code(typo, 'removed') + code(topic, 'added', 1900),
-          'editor',
-        ) + stamp(l('Aucun agent supplémentaire', 'No additional agent'), 4100, 'bolt')
-      );
-    case 'typo-tests':
-      return card(
-        label('terminal', 'node --test', labels),
-        line('check', l('Un seul texte à remplacer', 'Exactly one match'), '', 'green', 900) +
-          line('check', l('Libellé corrigé', 'Label fixed'), '', 'green', 2450) +
-          line('check', proof, '', 'green', 3850),
-      );
-    case 'typo-end':
-      return (
-        card(
-          label('eye', l('Résumé du panier', 'Cart summary'), shop),
-          `<div class="bill-row">${rollover(typo, topic, 1600)}<b>${money(5)}</b></div>`,
-        ) +
-        say(acceptDelivery, 3800) +
-        stamp(l('Ticket livré, tests conservés', 'Ticket delivered, test results saved'), 6100)
-      );
-    default:
-      throw new Error('Unknown scene ' + scene);
-  }
-}
+  return `<div class="invoice ${before ? 'original' : 'fixed'}">${van}<div class="receipt-paper">
+    <div class="bill-row">${l('Articles', 'Items')}<b>${money(50)}</b></div>
+    <div class="bill-row">${l('Port', 'Shipping')}${before ? `<b>${money(5)}</b>` : corrected(money(5), free ? l('Offert', 'Free') : money(0), 1500)}</div>
+    <div class="bill-row sum">Total${before ? `<b>${money(55)}</b>` : corrected(money(55), money(50), 3500)}</div>
+  </div></div>`;
+};

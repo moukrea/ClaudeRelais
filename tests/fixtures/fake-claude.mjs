@@ -100,8 +100,8 @@ if (mode === 'shipping') {
   if (role === 'worker' && !input.includes(choice)) {
     result = {
       question: fr
-        ? 'On passe sous 50 €. On offre quand même le port ?'
-        : 'It’s below $50 after the coupon. Is shipping still free?',
+        ? 'Un panier de 52 € passe à 48 € après remise. Le port est offert ?'
+        : 'A coupon cuts a $52 order to $48. Does it still ship free?',
       choices: [choice, fr ? 'Utilise le montant initial.' : 'Use the original amount.'],
       recommendation: choice,
     };

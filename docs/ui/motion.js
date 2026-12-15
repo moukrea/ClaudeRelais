@@ -3,6 +3,47 @@
 (() => {
   'use strict';
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  // Reveal complete words at their final positions. Wrapping must never
+  // move the next message, even on a narrow phone or across a line break.
+  function prepareSpeech(scene) {
+    for (const speech of scene.querySelectorAll('.speech:not(.movie-answer) > span:not(.prepared)')) {
+      const words = speech.textContent.split(' ');
+      const parts = words.map((word, i) => {
+        const part = document.createElement('span');
+        part.style.animationDelay = Math.min(110, 1800 / words.length) * i + 'ms';
+        part.textContent = (i ? ' ' : '') + word;
+        return part;
+      });
+      speech.replaceChildren(...parts);
+      speech.classList.add('prepared');
+    }
+  }
+  // Keep the text copyable and reserve exactly the space it will occupy.
+  // The caret and the send receipt use the story clock, including on resume.
+  function writer(field) {
+    const text = field.textContent;
+    const answer = field.closest('.movie-answer');
+    const sent = Number(answer?.dataset.at);
+    const [start, end] = answer
+      ? [sent - Math.max(850, text.length * 72), sent - 250]
+      : field.dataset.type.split(',').map(Number);
+    const written = document.createTextNode(text);
+    const remaining = document.createElement('span');
+    remaining.className = 'untyped';
+    field.replaceChildren(written, remaining);
+    let last = text.length;
+    return (at) => {
+      const progress = Math.max(0, Math.min(1, (at - start) / (end - start)));
+      const count = Math.floor(text.length * progress);
+      if (last !== count) {
+        written.data = text.slice(0, count);
+        remaining.textContent = text.slice(count);
+        last = count;
+      }
+      field.classList.toggle('writing', progress < 1);
+      answer?.classList.toggle('drafting', at >= start && at < sent);
+    };
+  }
   function illustration(el) {
     const scenes = [...el.querySelectorAll('[data-beat]')],
       hubs = [...el.querySelectorAll('[data-node]')];
@@ -13,6 +54,12 @@
     const cues = scenes.map((s) =>
       [...s.querySelectorAll('[data-at]')].map((e) => [e, Number(e.dataset.at)]),
     );
+    const inputs = scenes.map((scene) =>
+      [...scene.querySelectorAll('[data-type],[data-utterance="reply"]')].map(writer),
+    );
+    const prompt = el.querySelector('.assignment [data-type]');
+    const writePrompt = prompt ? writer(prompt) : null;
+    const timer = el.querySelector('[data-minutes]');
     let inside = false,
       frame = 0,
       last = null,
@@ -21,9 +68,9 @@
       cycle = 0,
       positions = [];
     function layout() {
-      positions = hubs.map((hub) => hub.offsetTop + hub.offsetHeight / 2);
-      thread.style.top = positions[0] + 'px';
-      thread.style.height = positions.at(-1) - positions[0] + 'px';
+      positions = hubs.map((hub) => hub.offsetLeft + hub.offsetWidth / 2);
+      thread.style.left = positions[0] + 'px';
+      thread.style.width = positions.at(-1) - positions[0] + 'px';
     }
     function draw() {
       let t = time,
@@ -31,6 +78,7 @@
       while (i + 1 < timings.length && t >= timings[i]) t -= timings[i++];
       if (i !== phase) {
         phase = i;
+        if (!reduce.matches) prepareSpeech(scenes[i]);
         el.dataset.phase = scenes[i].dataset.beat;
         el.dataset.cycle = String(cycle);
         scenes.forEach((s, n) => {
@@ -40,11 +88,22 @@
           if (n !== i) for (const [e] of cues[n]) e.classList.remove('arrived');
         });
       }
+      const current = reduce.matches ? Infinity : t;
+      writePrompt?.(i === 0 ? current : Infinity);
+      for (const write of inputs[i]) write(current);
+      if (timer && scenes[i].dataset.beat === 'pause') {
+        const seconds = Math.round(Math.min(1, current / 7500) * Number(timer.dataset.minutes) * 60);
+        const display = [Math.floor(seconds / 60), seconds % 60]
+          .map((n) => String(n).padStart(2, '0'))
+          .join(':');
+        if (timer.textContent !== display) timer.textContent = display;
+      }
+      hubs[i].style.setProperty('--progress', t / timings[i]);
       for (const [e, at] of cues[i]) e.classList.toggle('arrived', t >= at);
       const outgoing = Math.min(1, Math.max(0, 1 - (timings[i] - t) / 1250));
       const delta = (positions[i + 1] ?? positions[i]) - positions[i];
-      const y = positions[i] - positions[0] + delta * outgoing * outgoing * (3 - 2 * outgoing);
-      const fraction = y / (positions.at(-1) - positions[0] || 1);
+      const x = positions[i] - positions[0] + delta * outgoing * outgoing * (3 - 2 * outgoing);
+      const fraction = x / (positions.at(-1) - positions[0] || 1);
       thread.style.setProperty('--along', fraction);
       thread.style.setProperty('--lit', Math.min(1, 3 * Math.sin(outgoing * Math.PI)));
       bar.style.transform = `scaleX(${time / duration})`;

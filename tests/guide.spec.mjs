@@ -45,7 +45,7 @@ test('English and dark are the fallbacks when system preferences are unavailable
   await page.goto(host.url);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-  await expect(page.locator('#start h1')).toHaveText('Talk to the orchestrator');
+  await expect(page.locator('#start h1')).toHaveText('Claude Code with and without Relais');
   await page.close();
 });
 
@@ -72,7 +72,7 @@ test('Folder map, walkthrough, filters, copy and search use only local resources
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('claude-relais');
   }
   await page.locator('#modes [href="#demo"]').click();
-  await expect(page.locator('#demo .hub')).toHaveCount(13);
+  await expect(page.locator('#demo .hub')).toHaveCount(14);
   await expect(page.locator('.reel-team .beats li:visible')).toHaveCount(10);
   await expect(page.locator('.reel-team')).toContainText('après remise');
   await expect(page.locator('.reel-team')).toContainText('relais/boutique/integration');
@@ -206,6 +206,7 @@ test('The full guide remains available with scripts disabled', async ({ browser 
   await expect(page.locator('#access [data-view="2"]')).toContainText('web-code');
   await expect(page.locator('#access [data-view="2"]')).toBeVisible();
   await expect(page.locator('[data-reel=team] .beats li:visible')).toHaveCount(10);
+  await expect(page.locator('.reel-overview .mini-flow:visible')).toHaveCount(2);
   await expect(page.locator('#questions .channel-row:visible')).toHaveCount(5);
   await expect(page.locator('#switchLanguage')).toHaveAttribute('href', '../en/');
   await page.close();
@@ -240,9 +241,9 @@ test('All films run through reply, checks and approval without clicks and loop o
   await page.clock.pauseAt(new Date('2026-03-07T10:00:01Z'));
   for (const [hash, kind, steps] of [
     ['demo', 'team', 'request lead plan consult ask resume checks review approve done'],
-    ['express', 'express', 'brief checks done'],
-    ['questions', 'questions', 'ask pause answer resume'],
-    ['cross-project', 'cross', 'lead api contract worker fix done'],
+    ['express', 'express', 'request brief checks done'],
+    ['questions', 'questions', 'request ask pause answer resume'],
+    ['cross-project', 'cross', 'request lead api contract worker fix done'],
     ['start', 'overview', 'request lead worker checks approve done'],
   ]) {
     await page.goto(host.url + 'fr/#' + hash);
@@ -274,6 +275,7 @@ test('All films run through reply, checks and approval without clicks and loop o
       await expect(reel).toHaveAttribute('data-phase', name);
       await expect(reel.locator('[data-beat].shown')).toHaveAttribute('data-beat', name);
       await expect(reel.locator('[data-node].now')).toHaveAttribute('data-node', name);
+      await expect(reel.locator('.shown .film-pane:visible')).toHaveCount(2);
       if (name === 'ask') await expect(reel.locator('.shown')).toContainText(/remise|promo/i);
       if (name === 'fix') await expect(reel.locator('.shown')).toContainText('deux versions');
       if (name === 'approve' && kind === 'team')
@@ -282,7 +284,7 @@ test('All films run through reply, checks and approval without clicks and loop o
         await expect(reel.locator('.shown .added')).toContainText('apresRemise');
       if (name === 'checks')
         await expect(reel.locator('.shown .pass,.shown .green')).toHaveCount(
-          kind === 'overview' ? 2 : 3,
+          kind === 'overview' ? 4 : 3,
         );
       if (name === 'done' && kind === 'team')
         await expect(reel.locator('.shown .invoice.fixed .sum b')).toContainText('50 €');
@@ -295,8 +297,10 @@ test('All films run through reply, checks and approval without clicks and loop o
   }
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(page.locator('#start .beats li:visible')).toHaveCount(6);
+  await expect(page.locator('#start .mini-flow:visible')).toHaveCount(2);
+  await expect(page.locator('#start .prompt .message')).toContainText('teste les deux cas');
 });
-test('The request stays fixed, and the same cart goes from 55 to 50 after the two checks and the approval', async ({
+test('Both commands get the same request, edit and test the same rule, and leave different evidence', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -310,39 +314,176 @@ test('The request stays fixed, and the same cart goes from 55 to 50 after the tw
     await page.goto(host.url + lang + '/#start');
     const reel = page.locator('.reel-overview');
     await expect(reel).toHaveClass(/in-view/);
-    await expect(reel.locator('.stage-command')).toContainText('claude-relais');
+    await page.clock.runFor(64);
+    await page.clock.fastForward(6100);
     const request = reel.locator('.assignment');
+    await expect(request).toContainText('Léa');
     await expect(request).toContainText(lang === 'fr' ? '5 €' : '$5');
     await expect(request).toContainText(lang === 'fr' ? 'dès 50 €' : '$50 or more');
+    await expect(request).toContainText(lang === 'fr' ? 'teste les deux cas' : 'test both cases');
+    await expect(request).not.toContainText('.js');
     const prompt = await request.innerText();
     const shots = await reel
       .locator('[data-beat]')
       .evaluateAll((list) => list.map((el) => [el.dataset.beat, Number(el.dataset.ms)]));
-    await page.clock.runFor(64);
     for (const [name, time] of shots) {
-      await page.clock.fastForward(5900);
       await expect(reel).toHaveAttribute('data-phase', name);
       await expect(request).toBeVisible();
       expect(await request.innerText()).toBe(prompt);
       const shot = reel.locator('.shown');
       await expect(shot.locator('.voice')).toBeVisible();
-      if (name === 'request' || name === 'done') {
+      const direct = shot.locator('.direct');
+      const delegated = shot.locator('.delegated');
+      await expect(direct.locator('.window-head b')).toHaveText('claude');
+      await expect(delegated.locator('.window-head b')).toHaveText('claude-relais');
+      if (name === 'request') {
+        await expect(direct.locator('.statement')).toContainText(
+          lang === 'fr' ? 'dossier de Léa' : 'Léa’s folder',
+        );
+        await expect(delegated.locator('.statement')).toContainText(
+          lang === 'fr' ? 'copie Git' : 'Git copy',
+        );
+        await expect(delegated.locator('.statement')).toContainText(
+          lang === 'fr' ? 'Léa valide' : 'Léa approves',
+        );
+        await expect(delegated.locator('.waypoint')).toHaveCount(3);
+      }
+      if (name === 'done') {
         await expect(shot.locator('.van')).toBeVisible();
         const final = shot.locator('.bill-row.sum b').last();
-        await expect(final).toHaveText(name === 'request' ? /55/ : /50/);
-        if (name === 'done') {
-          await expect(shot.locator('.bill-row.sum del')).toContainText('55');
-          await expect(final).toHaveCSS('opacity', '1');
-        }
+        await expect(final).toHaveText(/50/);
+        await expect(shot.locator('.bill-row.sum del')).toContainText('55');
+        await expect(final).toHaveCSS('opacity', '1');
+        await expect(delegated).toContainText('e6f4a13');
+        await expect(delegated).toContainText('/integration');
       }
-      if (name === 'lead') await expect(shot.locator('.passage')).toContainText('Ticket');
-      if (name === 'worker') await expect(shot.locator('.added')).toContainText('>= 50');
-      if (name === 'checks') await expect(shot.locator('.test-line.arrived')).toHaveCount(2);
+      if (name === 'lead') {
+        await expect(direct).toContainText('return 5');
+        await expect(direct).not.toContainText('Ticket');
+        await expect(delegated.locator('.docket')).toContainText('Ticket');
+        await expect(delegated.locator('.docket')).toContainText(
+          lang === 'fr' ? 'panier.test.js' : 'cart.test.js',
+        );
+        await expect(delegated.locator('.statement')).toContainText(
+          lang === 'fr' ? 'sans l’historique' : 'without Léa’s chat history',
+        );
+      }
+      if (name === 'worker') {
+        await expect(direct.locator('.added')).toContainText('>= 50');
+        await expect(delegated.locator('.added')).toHaveText(
+          await direct.locator('.added').textContent(),
+        );
+      }
+      if (name === 'checks') {
+        await expect(direct.locator('.test-line.arrived')).toHaveCount(2);
+        await expect(delegated.locator('.test-line.arrived')).toHaveCount(2);
+        expect(await direct.locator('.test-line').allTextContents()).toEqual(
+          await delegated.locator('.test-line').allTextContents(),
+        );
+        await expect(delegated).toContainText('e6f4a13');
+      }
       if (name === 'approve')
-        await expect(shot.locator('.movie-answer')).toContainText(/valide|approve/);
-      await page.clock.fastForward(time - 5900);
+        await expect(delegated.locator('.movie-answer')).toContainText(/valide|approve/);
+      await page.clock.fastForward(time);
     }
   }
+});
+
+test('Léa opens the project, types her request, sends it and keeps it in view during the handoff', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.install({ time: new Date('2026-03-07T10:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-03-07T10:00:01Z'));
+  for (const [lang, width, height] of [
+    ['fr', 1360, 820],
+    ['en', 320, 640],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.goto(host.url + lang + '/#demo');
+    const film = page.locator('.reel-team');
+    await expect(film).toHaveClass(/in-view/);
+    await page.evaluate(() => document.fonts.ready);
+    await page.clock.runFor(64);
+    const top = film.locator('.assignment');
+    const typed = film.locator('.shown .compose span[data-type]');
+    const command = film.locator('.shown .run code');
+    const message = top.locator('[data-utterance="request"]');
+    const original = await message.textContent();
+    const box = await film.boundingBox();
+    await expect(top.locator('.intention')).toBeVisible();
+    await expect(top.locator('.intention')).toContainText('55');
+    await expect(film.locator('.shown .invoice.original .sum b')).toContainText('55');
+    await expect(film.locator('.shown .shop-window .important b')).toContainText('50');
+    await page.clock.fastForward(1400);
+    await expect(command).toHaveClass(/writing/);
+    expect(await command.innerText()).toMatch(/^clau/);
+    expect(await command.innerText()).not.toContain('relais');
+    await page.clock.fastForward(2000);
+    await expect(command).not.toHaveClass(/writing/);
+    expect(await command.innerText()).toBe('claude-relais');
+    await expect(film.locator('.shown .launched.arrived')).toContainText(/Orchestra/);
+    await expect(film.locator('.shown .ack')).toHaveCSS('opacity', '0');
+    await page.clock.fastForward(3700);
+    const partial = await typed.innerText();
+    expect(partial).toContain(lang === 'fr' ? 'livraison gratuite' : 'shipping free');
+    expect(partial.length).toBeLessThan(original.length);
+    await expect(typed).toHaveClass(/writing/);
+    await page.clock.fastForward(4100);
+    expect(await typed.innerText()).toBe(original);
+    await expect(film.locator('.shown .submitted')).toHaveClass(/arrived/);
+    await expect(film.locator('.shown .ack')).not.toHaveClass(/arrived/);
+    await page.clock.fastForward(1400);
+    await expect(film.locator('.shown .ack.arrived')).toBeVisible();
+    await expect(typed).not.toHaveClass(/writing/);
+    const length = Number(await film.locator('.shown').getAttribute('data-ms'));
+    await page.clock.fastForward(length - 12600);
+    await expect(film).toHaveAttribute('data-phase', 'lead');
+    await expect(message).toBeVisible();
+    expect(await message.innerText()).toBe(original);
+    await expect(film.locator('.shown .conversation')).toContainText('claude-relais');
+    await expect(film.locator('.shown .backstage .file-found b')).toHaveText(
+      lang === 'fr' ? ['panier.js', 'panier.test.js'] : ['cart.js', 'cart.test.js'],
+    );
+    await expect(film.locator('.shown .backstage .docket')).toContainText('Ticket');
+    expect(Math.abs((await film.boundingBox()).height - box.height)).toBeLessThan(2);
+  }
+});
+
+test('The home screen shows a question, a zero-call wait and a reply that resumes work on the original device', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.install({ time: new Date('2026-03-07T10:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-03-07T10:00:01Z'));
+  await page.goto(host.url + 'en/#questions');
+  const film = page.locator('.reel-questions');
+  const current = film.locator('.shown');
+  await expect(film).toHaveClass(/in-view/);
+  const next = async (elapsed = 0) =>
+    page.clock.fastForward(Number(await current.getAttribute('data-ms')) - elapsed);
+  await page.clock.runFor(64);
+  await expect(current.locator('.window-head b')).toHaveText(['Home · Terminal', 'Work · Terminal']);
+  await next();
+  await expect(current.locator('.window-head b')).toHaveText(['Home · Questions', 'Work · Agent']);
+  await page.clock.fastForward(4200);
+  await expect(current.locator('.asking.arrived')).toContainText('coupon');
+  await next(4200);
+  await page.clock.fastForward(3400);
+  const timer = current.locator('[data-minutes]');
+  await expect(timer).toHaveText(/^04:/);
+  await expect(current.locator('.backstage .dial')).toHaveText('0');
+  await page.clock.fastForward(4700);
+  await expect(timer).toHaveText('10:00');
+  await expect(current.locator('.backstage .dial')).toHaveText('0');
+  await next(8100);
+  await page.clock.fastForward(11400);
+  await expect(current.locator('.movie-answer.arrived')).toContainText('Use the discounted amount.');
+  await expect(current.locator('.sent.arrived')).toContainText('Answer sent');
+  await next(11400);
+  await expect(current.locator('.window-head b')).toHaveText(['Home · Questions', 'Work · Agent']);
+  await expect(current.locator('.backstage .added')).toContainText('afterDiscount');
+  await expect(current.locator('.conversation .added')).toHaveCount(0);
 });
 
 test('Menus and tooltips stay inside a phone viewport and support the keyboard', async ({ page }) => {
@@ -451,14 +592,14 @@ test('The discount answer reaches the code, regression test, review and delivery
     await expect(shot).toHaveAttribute('data-beat', name);
     await expect(shot.locator('.beat-head > span')).toBeVisible();
     await expect(film.locator('.assignment')).toContainText('dès 50 €');
-    if (name === 'lead') await expect(shot.locator('.passage')).toContainText('Seuil et promo');
+    if (name === 'lead') await expect(shot.locator('.docket')).toContainText('Seuil et promo');
     if (name === 'plan') await expect(shot.locator('.plan-card')).toContainText('et une promo');
     if (name === 'ask') {
       await expect(shot.locator('.coupon-math b')).toContainText('−4 €');
       await expect(shot.locator('.coupon-math strong')).toContainText('48 €');
       await expect(shot.locator('.movie-answer')).toHaveCSS('opacity', '1');
       await expect(shot.locator('.movie-answer')).toContainText('après remise');
-      await expect(shot.locator('.movie-answer b')).toHaveText('Toi');
+      await expect(shot.locator('.movie-answer b')).toHaveText('Léa');
       const wraps = await shot
         .locator('.movie-answer b')
         .evaluate((el) => el.offsetHeight > parseFloat(getComputedStyle(el).lineHeight) * 1.5);
@@ -506,7 +647,14 @@ test('The question changes from idle to sent to resuming as the scripted reply a
     await expect(hold).toContainText(lang === 'fr' ? '0 appel' : '0 calls');
     await expect(sent).toHaveCSS('opacity', '0');
     await expect(waking).toHaveCSS('opacity', '0');
-    await page.clock.fastForward(5700);
+    await page.clock.fastForward(2500);
+    const draft = scene.locator('.movie-answer.drafting [data-utterance=reply]');
+    await expect(draft).toHaveClass(/writing/);
+    const partial = await draft.innerText();
+    expect(partial.length).toBeGreaterThan(1);
+    expect(partial.length).toBeLessThan((await draft.textContent()).length);
+    await expect(sent).toHaveCSS('opacity', '0');
+    await page.clock.fastForward(3200);
     await expect(scene.locator('.movie-answer')).toHaveCSS('opacity', '1');
     await expect(hold).toHaveCSS('opacity', '0');
     await expect(sent).toHaveCSS('opacity', '1');

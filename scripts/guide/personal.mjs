@@ -10,14 +10,52 @@ export function personal(k, page) {
     0,
     'book',
     l('Premiers pas', 'Start here'),
-    l('Parler à l’orchestrateur', 'Talk to the orchestrator'),
+    l('Claude Code avec et sans Relais', 'Claude Code with and without Relais'),
     l(
-      'Tape `claude-relais` dans ton projet et parle comme dans Claude Code. Pour économiser des tokens, l’orchestrateur ne transmet aux agents que le contexte utile.',
-      'Run `claude-relais` in your project and talk just as you would in Claude Code. To save tokens, the orchestrator shares only the context each agent needs.',
+      'Dans ton projet, lance `claude-relais` et parle à Claude Code comme d’habitude. Voici ce qui change pour une même demande de Léa.',
+      'Run `claude-relais` in your project and talk to Claude Code as usual. Here’s what changes when Léa makes the same request in each session.',
     ),
 
     relay(k, 'overview'),
-    `<div class="after">${link('#demo', l('Voir tous les agents au travail', 'Watch the agents at work'), 'play')}${link('#questions', l('Recevoir les questions', 'Receive questions'))}</div>`,
+    `<div class="after">${link('#demo', l('Suivre le ticket de Léa', 'Follow Léa’s ticket'), 'play')}${link('#questions', l('Recevoir les questions', 'Receive questions'))}</div>`,
+    section(
+      l('Quand utiliser Relais ?', 'When does Relais help?'),
+      p(
+        l(
+          'Claude Code sait déjà utiliser des sous-agents et des copies Git. Ici, on compare une session simple dans le dossier ouvert et une modification déléguée avec Relais.',
+          'Claude Code already supports subagents and Git worktrees. This example compares a direct edit in the current folder with a change delegated through Relais.',
+        ),
+      ),
+      list(
+        [
+          l('Une question', 'A question'),
+          l(
+            'Reste dans le chat. « Comment calcule-t-on le port ? » ne nécessite aucun ticket.',
+            'Stay in chat. “How do we calculate shipping?” needs no ticket.',
+          ),
+        ],
+        [
+          l('Un changement', 'A change'),
+          l(
+            'Le ticket relie la demande, les réponses, les tests et la version à intégrer. Tu peux reprendre le travail sans réexpliquer les décisions.',
+            'The ticket ties the request, answers and tests to the revision up for approval. You can pick up the work without repeating your decisions.',
+          ),
+        ],
+        [
+          l('Coût en tokens', 'Token use'),
+          l(
+            'L’agent reçoit les consignes utiles. Pendant l’attente, Relais n’appelle pas Claude. Sur une petite tâche, déléguer peut coûter plus cher.',
+            'The agent gets a focused brief. Waiting for an answer makes zero Claude calls. On a small task, delegation can cost more.',
+          ),
+        ],
+      ),
+      link('#savings', l('Voir les mesures', 'See measurements'), 'chart'),
+      link(
+        'https://code.claude.com/docs/en/common-workflows',
+        l('Fonctions natives de Claude Code', 'Built-in Claude Code workflows'),
+        'external',
+      ),
+    ),
     section(l('Une commande, quel que soit le dossier', 'One command in every folder'), tree(k)),
     section(
       l('Tu commences par où ?', 'Where do I start?'),
@@ -455,10 +493,10 @@ export function personal(k, page) {
     -1,
     'play',
     l('Démonstration', 'Walkthrough'),
-    l('De la demande au code testé', 'From one request to tested code'),
+    l('Dans les coulisses de Relais', 'Behind the scenes with Relais'),
     l(
-      'Dans cette boutique, modifier le paiement impose un plan et une revue. Quatre agents se passent un seul ticket dans Jaunt.',
-      'In this shop, checkout changes require a plan and a review. Four agents share one ticket in separate Jaunt tabs.',
+      'En direct, Claude modifierait le dossier de Léa. Elle lance `claude-relais` pour faire tester une copie et décider ensuite de l’intégrer.',
+      'In a direct session, Claude would edit Léa’s folder. She runs `claude-relais` to have an agent test a copy and decide whether to integrate it.',
     ),
     film(k),
   );

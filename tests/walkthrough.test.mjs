@@ -22,9 +22,9 @@ import {
 // budget, decisions, checks and integration branch belong to the native CLI.
 function lines(lang, film) {
   const html = relay(kit(lang, ''), film);
-  return [
-    ...html.matchAll(/class="(?:assignment|movie-answer)"[^>]*><b>[^<]+<\/b>(?:<span>)?([^<]+)/g),
-  ].map((match) => match[1].replaceAll('\u00a0', ' '));
+  return [...html.matchAll(/data-utterance="(?:request|reply)">([^<]+)/g)].map((match) =>
+    match[1].replaceAll('\u00a0', ' '),
+  );
 }
 
 for (const lang of ['fr', 'en']) {
@@ -74,6 +74,7 @@ for (const lang of ['fr', 'en']) {
     const turns = lines(lang, 'team');
     assert.equal(turns.length, 6);
     const [request, opinion, yes, plan, answer, delivery] = turns;
+    for (const kind of ['overview', 'questions']) assert.equal(lines(lang, kind)[0], request);
     say(request);
     const { id, point } = await api.draft({
       ...draft(project),
@@ -98,6 +99,12 @@ for (const lang of ['fr', 'en']) {
     say(plan);
     const work = await api.respond({ id });
     assert.equal(work.point.kind, 'question');
+    for (const kind of ['team', 'questions']) {
+      const question = relay(kit(lang, ''), kind).match(
+        /class="speech asking"[^>]*><b>Agent<\/b><span>([^<]+)/,
+      );
+      assert.equal(question[1].replaceAll('\u00a0', ' '), work.point.text);
+    }
     const before = cli(cwd, 'runs', id);
     assert.deepEqual(
       before.map((r) => r.role),
