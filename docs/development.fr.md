@@ -71,7 +71,7 @@ Modifier ensemble les textes anglais et français dans `scripts/guide/`. Régén
 | Menus, infobulles et indicateurs de sélection | `public/controls.css` et `public/controls.js`. Le guide les copie et la proposition hors ligne les intègre. |
 | Navigation, recherche et choix du dossier     | `docs/ui/site.js` et `docs/ui/site.css`                                                                     |
 | Démonstration, remontées et illustrations     | `scripts/guide/film.mjs`, `questions.mjs` et `illustrations.mjs`                                            |
-| Animations, rythme et commandes de lecture    | `docs/ui/motion.css` et `docs/ui/motion.js`                                                                 |
+| Animations et rythme des scènes               | `docs/ui/motion.css` et `docs/ui/motion.js`                                                                 |
 
 Utiliser `data-picker` autour d’un sélecteur nommé, `data-rail` sur un groupe de choix et `data-tip` pour les indications courtes. Émettre `relais:paint` après remplacement des contrôles. Un nom stable sur `data-rail` conserve la position de l’indicateur quand le tableau se redessine.
 
@@ -90,7 +90,7 @@ RELAIS_GUIDE_URL=https://moukrea.github.io/ClaudeRelais/ npx playwright test tes
 
 La première commande lance la prévisualisation isolée. La seconde rejoue les contrôles sur le site publié.
 
-Essayer `#demo`, `#express` et `#questions`. Tester les deux réponses, contrôler le diff et vérifier que la lecture s’arrête avant la livraison. La démonstration utilise des données fictives. Les boutons ne créent aucun ticket et n’appellent aucun modèle. Vérifier aussi la version texte sans JavaScript.
+Ouvrir `#demo`, `#express`, `#questions` et `#cross-project`. Les décisions, contrôles et livraisons doivent défiler en boucle sans intervention. Vérifier la lisibilité du récit complet avec les animations réduites et sans JavaScript.
 
 ## Ressources visuelles
 

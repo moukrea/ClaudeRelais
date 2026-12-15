@@ -1,66 +1,18 @@
 import { icon, esc } from './kit.mjs';
 import { machine } from './illustrations.mjs';
 
-function launch({ l }, folder) {
-  const project = (name, enabled) =>
-    `<span class="destination ${enabled ? 'connected' : ''}">${icon('box', 14)}${name}</span>`;
-  return `<div class="launch" aria-hidden="true">
-    ${machine('relais')}
-    <svg class="split" viewBox="0 0 90 60" preserveAspectRatio="none">
-      <path d="M0 30H23C46 30 38 11 62 11H90" pathLength="1" class="${folder !== 3 ? 'connected' : ''}"/>
-      <path d="M0 30H23C46 30 38 49 62 49H90" pathLength="1" class="${!folder || folder === 3 ? 'connected' : ''}"/>
-    </svg>
-    <div>${project(l('boutique', 'shop'), folder !== 3)}${project('api', !folder || folder === 3)}</div>
-  </div>`;
-}
-export function tree(k) {
-  const { l, copy } = k;
-  const folders = [
-    [
-      'Studio',
-      '',
-      l('Espace Studio', 'Studio workspace'),
-      l('boutique · api', 'shop · api'),
-      l('Compare les tickets de la boutique et de l’API.', 'Compare the shop and API tickets.'),
-    ],
-    [
-      l('boutique', 'shop'),
-      l('/boutique', '/shop'),
-      l('Projet boutique', 'Project shop'),
-      l('Ce dépôt uniquement', 'This repository only'),
-      l('Corrige le prix nul dans src/prix.cjs.', 'Fix the zero price in src/price.cjs.'),
-    ],
-    [
-      'src',
-      l('/boutique/src', '/shop/src'),
-      l('Projet boutique', 'Project shop'),
-      l('Même projet, mêmes sujets', 'Same project, same topics'),
-      l('Où en est la correction du prix ?', 'How is the price fix going?'),
-    ],
-    [
-      'api',
-      '/api',
-      l('Projet api', 'Project api'),
-      l('Ce dépôt uniquement', 'This repository only'),
-      l('Quels changements attendent ma réponse ?', 'Which changes need my input?'),
-    ],
-  ];
-  return `<section class="treeScene" data-switch>
- <div class="tree" data-rail role="group" aria-label="${l('Choisir un dossier', 'Pick a directory')}"><div class="cap">${icon('folder', 15)} ~/Code</div>
- ${folders.map(([name], i) => `<button data-index="${i}" aria-pressed="${i === 0}" class="dir depth${[0, 1, 2, 1][i]}">${icon(i === 0 ? 'layers' : i === 2 ? 'folder' : 'box', 17)}<strong>${name}</strong>${i === 0 ? '<span class="dot"></span>' : ''}</button>`).join('')}
- </div>
- <div class="stage">${folders
-   .map(
-     ([, path, title, summary, example], i) => `<div data-view="${i}">
- <div class="term"><div class="termPath">${icon('terminal', 16)}<span>~/Code/Studio${path}</span>${copy(l('Copier la commande', 'Copy command'))}</div>
- <div class="start-route"><div class="command"><span aria-hidden="true">❯</span><code>claude-relais</code><span class="caret" aria-hidden="true"></span></div>
- ${launch(k, i)}</div></div>
- <div class="actor"><span class="scope-glyph">${icon(i === 0 ? 'layers' : 'box', 19)}</span><div><strong>${title}</strong><small>${summary}</small></div></div>
- <div class="example"><span aria-hidden="true">›</span> ${example}</div>
- </div>`,
-   )
-   .join('')}</div>
- </section>`;
+export function tree({ l, terminal }) {
+  const shop = l('boutique', 'shop');
+  const row = (dir, name, shape) =>
+    `<div>${icon(shape, 16)}<code>${dir}</code>${icon('arrow', 15)}<span>${name}</span></div>`;
+  return (
+    terminal('claude-relais', l('Dans ton terminal', 'In your terminal')) +
+    `<div class="directories">
+ ${row('Studio/', l('Espace · boutique et api', 'Workspace · shop and api'), 'layers')}
+ ${row('Studio/' + shop + '/', l('Projet boutique', 'Shop project'), 'box')}
+ ${row('Studio/' + shop + '/src/', l('Même projet', 'Same project'), 'folder')}
+ ${row('Studio/api/', l('Projet api', 'API project'), 'box')}</div>`
+  );
 }
 export function topology({ l, choices, list, link }) {
   const box = (label, img, small) =>

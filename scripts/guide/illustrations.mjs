@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import { icon } from './kit.mjs';
 
 // The same little machines appear in the walkthrough and the question routes.
 // Reuse the app's original ticket on the relay, down to its cut-outs.
@@ -126,6 +125,15 @@ export const artwork = `<svg aria-hidden="true" focusable="false" width="0" heig
     <path d="M31 84a24 24 0 1 1-3-48A33 33 0 0 1 92 42a21 21 0 1 1 0 42Z" fill="url(#art-ivory)" stroke="white"/>
     <path d="m46 53 14-8 14 8-14 8Zm0 10 14 8 14-8" stroke="#de5229" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`,
   )}
+
+  ${symbol(
+    'delivery',
+    `<rect x="14" y="12" width="92" height="90" rx="26" fill="url(#art-edge)"/>
+    <rect x="14" y="7" width="92" height="88" rx="26" fill="url(#art-ivory)" stroke="#fff"/>
+    <path d="M40 69V30M40 67C40 47 78 61 78 35" fill="none" stroke="#424044" stroke-width="8"/>
+    ${dot(40, 70, 10, '#44444a')}${dot(40, 30, 10, '#44444a')}${dot(78, 33, 19, '#15885e')}
+    <path d="m69 33 6 6 12-13" stroke="white" fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`,
+  )}
 </defs></svg>`;
 export function machine(kind) {
   return `<svg class="machine machine-${kind}" viewBox="0 0 120 112" aria-hidden="true">
@@ -138,26 +146,4 @@ export function machine(kind) {
     }
     ${kind === 'terminal' ? '<path class="cursor" d="M72 40v18" stroke="#ffccaf" stroke-width="3"/>' : ''}
   </svg>`;
-}
-const cable = (x, direction) => {
-  const d = `M${x} 50h53c25 0 23 ${direction} 47 ${direction}s22 ${-direction} 47 ${-direction}h53`;
-  return `<path class="cable" d="${d}"/><path class="pulse" pathLength="1" d="${d}"/>`;
-};
-export function journey(nodes) {
-  return `<div class="journey" aria-hidden="true">
-    <div class="pathway">
-      <svg viewBox="0 0 600 100" preserveAspectRatio="none" class="wiring">
-        ${cable(100, -19)}${cable(300, -19)}${cable(100, 19)}${cable(300, 19)}
-      </svg>
-      <span class="parcel">${['chat', 'tickets', 'help', 'check', 'branch', 'bolt'].map((name) => `<span data-parcel="${name}">${icon(name, 18)}</span>`).join('')}</span>
-      ${nodes
-        .map(
-          ([kind, name, alternate]) => `<div class="station">
-        <span class="aura"></span>
-        <div class="device">${machine(kind)}${alternate ? machine(alternate) : ''}</div>
-        <span class="station-name">${name}</span></div>`,
-        )
-        .join('')}
-    </div>
-  </div>`;
 }

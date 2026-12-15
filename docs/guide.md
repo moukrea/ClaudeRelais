@@ -2,36 +2,23 @@
 
 [Français](guide.fr.md) · [Illustrated guide](https://moukrea.github.io/ClaudeRelais/en/) · [Install](../README.md#install) · [Teams](cloudflare.md) · [Design](proposal.md) · [Benchmarks](benchmarks/README.md)
 
-## 1. Check your installation without using quota
+## 1. Open your project
+
+[Install Relais on Linux](../README.md#install) and sign in to Claude Code. Open a trusted repository on your preferred base branch with at least one commit. Run
 
 ```sh
-claude-relais doctor
-claude-relais --dry-run
-claude-relais lab
-claude-relais demo --lang en --open
+claude-relais
 ```
 
-- **Doctor** lists the installed tools, isolation, permissions, profile and project settings. Compatibility says nothing about your remaining Claude allowance.
-- **Dry run** previews the conversation without starting Claude.
-- **Lab** fixes and verifies a bug in a temporary Git repository. The fixture supplies the edit.
-- **Demo** starts a private, disposable store with four projects and seven tickets. If the browser does not open, enter the printed code at the printed address. Stop the server with Ctrl+C.
+> Set up this project as shop. Suggest the checks to run and limit each ticket to $2.
 
-### Visit the dashboard
+Review the folder, branch, checks and budget before confirming. For several repositories, start in the [parent folder](#link-multiple-repositories). For a shared project, sign in to your [team store](cloudflare.md) first.
 
-1. Open **Projects** and select **Studio**. Each progress bar counts delivered or assembled tickets among those still on record, excluding retired tickets.
-2. Open **Courier**, then **Check the unsubscribe link**. Look at the pending decision, checks and commit. On a real ticket with a pending decision, copy the suggested message from its detail page [into the project conversation](#5-answer-review-and-deliver).
-3. In **Tickets**, press `/` and type `reminders`. Open **Filters** for route and risk. Top counts cover the workspace. State counts follow the list filters. Escape closes a ticket.
-4. In **Usage**, select **Prism** and compare the last 7 and 30 days. The period is based on the ticket creation date. Open a row to see which tickets contributed.
+Relais recognises the project or workspace from the current folder on each launch. Ask “Open the dashboard.” Choose your workspace under **Projects**. **Inbox** groups decisions by topic. **Usage** compares execution paths and resumptions.
 
-![Three demo projects in Studio](screenshots/projects.png)
+[Projects](screenshots/projects.png) · [Usage](screenshots/usage.png) · [Tickets](https://moukrea.github.io/ClaudeRelais/en/#tickets)
 
-[Usage view](screenshots/usage.png) · [Mobile list](screenshots/mobile.png)
-
-The demo leaves your real profile alone. Ask “Open the dashboard” in your project conversation, or use `claude-relais dashboard --open` separately. Locally it listens on `127.0.0.1:8788`. Use `--port 0` for a free port. A shared profile opens its Worker. Refresh after terminal changes. Access is also checked when you return to the tab. Share the ticket link with someone who already has access to that store. Never share a sign-in URL.
-
-An empty dashboard can mean the profile is new, the wrong filter is selected or you lack access. Check `whoami`, `projects` and `where`. [Link a project](#3-link-a-project-and-define-its-checks) or [ask for a role](cloudflare.md#3-invite-and-revoke).
-
-The CLI uses `LC_ALL`, then `LC_MESSAGES`, then `LANG`. French locales select French, all other or missing locales use English. Override with `--lang fr`, `--lang en` or `RELAIS_LANG`. Use `--lang system` to follow the system again. The web interfaces follow the browser language and system colour scheme, with English and dark as fallbacks. Settings also has eight accent colours and sign-out. Ticket text stays in the language its author used.
+The terminal and browser follow your system language with an English fallback. The theme follows the system with a dark fallback. Open settings to change the language, theme or accent colour.
 
 ## 2. Daily use
 
@@ -231,7 +218,7 @@ A bundle creates two to twelve tickets together. Its ID is the last ticket's num
 
 ### One topic across projects
 
-Open `claude-relais` at the workspace root. [Try the API and shop walkthrough](https://moukrea.github.io/ClaudeRelais/en/#cross-project).
+Open `claude-relais` at the workspace root. [Watch the API and shop walkthrough](https://moukrea.github.io/ClaudeRelais/en/#cross-project).
 
 | What you need                      | What to say                                                                      |
 | ---------------------------------- | -------------------------------------------------------------------------------- |
@@ -367,7 +354,7 @@ claude-relais check ID
 claude-relais finish ID "Fix verified"
 ```
 
-Use `red` only with `tests`. For a sensitive plan run `approve ID` then `go ID --manual`. If a review is required, `review ID` explicitly starts Claude. The manual steps above require no inference. Recipe commands still execute code. Run `claude-relais lab` for a disposable example.
+Use `red` only with `tests`. For a sensitive plan run `approve ID` then `go ID --manual`. If a review is required, `review ID` explicitly starts Claude. The manual steps above require no inference. Recipe commands still execute code.
 
 ## 6. Measure, tune and back up
 

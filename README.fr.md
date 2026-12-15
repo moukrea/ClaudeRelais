@@ -27,14 +27,14 @@ Relais confie à chaque agent un ticket ciblé, sans lui renvoyer toute la conve
 - **Une question de l’agent** déclenche une alerte sur le bureau ou dans le terminal.
   Un compteur reste visible. L’agent s’arrête et l’attente ne consomme aucun token.
 - **Deux projets liés** peuvent échanger une fiche ou une demande et vérifier ensemble
-  les commits livrés. [Essaie la démo](https://moukrea.github.io/ClaudeRelais/fr/#cross-project).
+  les commits livrés. [Voir les deux projets en action](https://moukrea.github.io/ClaudeRelais/fr/#cross-project).
 - **Un ticket autonome** s’exécute dans une copie Git séparée. Le diff, les tests et le commit
   restent associés au ticket.
 - **Le tableau de bord** affiche les tickets et la consommation par projet, en local ou à
   plusieurs, avec des droits par projet.
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="https://moukrea.github.io/ClaudeRelais/fr/">Guide illustré</a> · <a href="https://moukrea.github.io/ClaudeRelais/fr/#demo">Démo interactive</a> · <a href="#installation">Installation</a> · <a href="#premiers-pas">Premiers pas</a>
+  <a href="README.md">English</a> · <a href="https://moukrea.github.io/ClaudeRelais/fr/">Guide illustré</a> · <a href="https://moukrea.github.io/ClaudeRelais/fr/#demo">Parcours animé</a> · <a href="#installation">Installation</a> · <a href="#premier-ticket">Premier ticket</a>
 </p>
 
 ## Installation
@@ -58,11 +58,6 @@ Les lancements ordinaires de `claude` gardent leurs réglages. Pour désactiver 
 lance `claude-relais setup --standard`.
 
 ## Premiers pas
-
-**Essayer sans quota Claude.** Lance `claude-relais demo --lang fr --open`, choisis **À traiter**
-et ouvre **Vérifier le lien de désinscription**. Arrête la démo avec Ctrl+C.
-Puis lance `claude-relais lab` pour reproduire un défaut, vérifier la correction et intégrer le
-commit exact dans un dépôt Git temporaire.
 
 **Lier ton projet depuis la conversation.** Place-toi dans un clone de confiance, sur la branche de départ avec au moins un commit, puis lance
 
@@ -98,7 +93,7 @@ sur ce sujet, tu reçois aussi un résumé. La vue **À traiter** se met à jour
 Dans le chat, réponds **oui** à cette livraison pour intégrer le commit sur `relais/boutique/integration`.
 Un plan sensible a son propre accord. Pour un gros changement, demande à Relais d’ouvrir la revue complète sur ton poste.
 Tu décides quand fusionner dans `main`.
-[Essayer la correction et choisir le libellé du prix manquant](https://moukrea.github.io/ClaudeRelais/fr/#demo).
+[Suivre la correction des prix du premier message à la livraison](https://moukrea.github.io/ClaudeRelais/fr/#demo).
 
 | Dossier de départ                          | Ce que `claude-relais` ouvre                                      |
 | ------------------------------------------ | ----------------------------------------------------------------- |

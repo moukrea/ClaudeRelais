@@ -75,7 +75,7 @@
   let toastId;
   for (const button of all('[data-copy]'))
     button.addEventListener('click', async () => {
-      const value = one('code,[data-value]', button.closest('.snippet,.term,.say,.commandRow'));
+      const value = one('code,[data-value]', button.closest('.snippet,.say,.commandRow'));
       try {
         await navigator.clipboard.writeText(value.textContent.trim());
         toast.textContent = label('Copié', 'Copied');
@@ -135,8 +135,8 @@
       ? one(`[data-view="${el.dataset.index}"]`, el.closest('[data-switch]'))
       : el.closest('[data-view]');
     if (panel) return one('[data-guide-anchor]', panel)?.id ?? article.id;
-    if (el.closest('.act-question')) return 'demo-question';
-    if (el.closest('[data-route="express"]')) return 'express';
+    const marker = el.closest('[data-guide-anchor]');
+    if (marker) return marker.id;
     return article.id;
   }
   const index = articles.map((article) => {
@@ -159,7 +159,7 @@
       if (p.hasAttribute('data-view')) select(p.closest('[data-switch]'), Number(p.dataset.view));
     }
     if (el.hasAttribute('data-index')) select(el.closest('[data-switch]'), Number(el.dataset.index));
-    if (el.closest('.cinema,.film-transcript')) el = one('#demo h1');
+    if (el.closest('.reel')) el = el.closest('.reel');
     const target = el.closest('.snippet,.notice,.say,details,.commandRow') || el;
     target.tabIndex = target.matches('button') ? 0 : -1;
     target.focus({ preventScroll: true });
@@ -267,7 +267,6 @@
     for (const el of articles) el.hidden = el !== current;
     const panel = target.closest('[data-view]');
     if (panel) select(panel.closest('[data-switch]'), Number(panel.dataset.view));
-    else if (current.id === 'questions' && !focusTarget) select(one('.channels'), 0);
     const section = ['commands', 'demo'].includes(current.id) ? current.id : 'start';
     for (const link of all('#chapters a,#modes a')) {
       const selected = link.hash === '#' + (link.closest('#modes') ? section : current.id);
@@ -277,7 +276,9 @@
     document.title = current.dataset.title + ' · Claude Relais';
     one('#switchLanguage').hash = target.id;
     if (focus) current.focus({ preventScroll: true });
-    window.scrollTo(0, 0);
+    if (target.matches('[data-guide-anchor]') && target.id !== 'demo-question')
+      target.scrollIntoView({ block: 'start' });
+    else window.scrollTo(0, 0);
     if (focusTarget && current.contains(focusTarget)) reveal(focusTarget);
     focusTarget = undefined;
     syncControls();

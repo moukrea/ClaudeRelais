@@ -2,33 +2,23 @@
 
 [English](guide.md) · [Guide illustré](https://moukrea.github.io/ClaudeRelais/fr/) · [Installation](../README.fr.md#installation) · [Premier ticket](../README.fr.md#premier-ticket) · [Droits et Cloudflare](cloudflare.fr.md) · [Choix de conception](proposal.fr.md) · [Lire les mesures](benchmarks/README.fr.md)
 
-## 1. Vérifier le poste sans consommer de quota
+## 1. Ouvrir ton projet
 
-```bash
-claude-relais doctor
-claude-relais --dry-run
-claude-relais lab
-claude-relais demo --lang fr --open
+[Installe Relais sur Linux](../README.fr.md#installation) et connecte-toi à Claude Code. Depuis la branche de départ d’un dépôt de confiance avec au moins un commit, lance
+
+```sh
+claude-relais
 ```
 
-`doctor` indique la version de Node, les binaires disponibles, l’isolation, le profil, les permissions et la recette du projet courant. La compatibilité du CLI ne préjuge pas du quota restant. `lab` exerce un vrai dépôt Git temporaire avec une correction écrite par le scénario, sans modèle. `demo` démarre un magasin jetable avec quatre projets et sept tickets fictifs. L’option `--open` utilise le navigateur par défaut. Sinon copier le code affiché à l’adresse indiquée. Ctrl+C ferme la démonstration.
+> Configure ce projet comme boutique. Propose les contrôles à exécuter et limite chaque ticket à 2 $.
 
-Pour voir les tickets du dossier, demander « Ouvre le tableau de bord » dans la conversation. La commande facultative `claude-relais dashboard --open` ouvre aussi le tableau. En mode local le serveur écoute sur `127.0.0.1:8788`. Utiliser `--port 0` pour un port libre. Avec un profil Cloudflare, le navigateur ouvre le Worker du profil. Le tableau est en lecture seule. La touche `/` place le curseur dans la recherche. Échap ferme un ticket. Un lien de détail peut être partagé avec une personne déjà habilitée sur le même magasin.
+Vérifie le dossier, la branche, les tests et le plafond avant de confirmer. Pour plusieurs dépôts, ouvre le [dossier parent](#lier-plusieurs-dépôts). Pour un projet partagé, connecte-toi d’abord au [magasin de ton équipe](cloudflare.fr.md).
 
-### Visiter le tableau de bord
+À chaque ouverture, Relais retrouve le projet ou l’espace depuis le dossier courant. Tu peux demander « Ouvre le tableau de bord ». Dans **Projets**, choisis ton espace. **À traiter** regroupe les décisions par sujet. **Consommation** permet de comparer les parcours et les reprises.
 
-La démo démarre toujours dans un magasin temporaire. Elle ne modifie ni les données ni le profil de travail. Utiliser `claude-relais demo --lang en --open` pour charger les exemples en anglais. Par défaut, le terminal suit la langue du système et le navigateur sa langue préférée. Seul le français sélectionne la version française, toute autre langue ouvre l’anglais. Utiliser `--lang fr`, `--lang en` ou `RELAIS_LANG` pour choisir, `--lang system` pour revenir au réglage du système. Le thème suit le système, avec un repli sombre en l’absence de préférence détectable. La roue dentée donne accès à la langue, au thème système, clair ou sombre, aux huit couleurs d’accent et à la déconnexion.
+[Projets](screenshots/projects-fr.png) · [Consommation](screenshots/usage-fr.png) · [Tickets](https://moukrea.github.io/ClaudeRelais/fr/#tickets)
 
-1. Dans **Projets**, choisir l’espace **Atelier**. Il contient trois projets. La barre de chaque carte indique la part des tickets livrés ou assemblés parmi les tickets non retirés.
-2. Ouvrir **1 à traiter** sur **Courrier**, puis **Vérifier le lien de désinscription**. Examiner la demande de livraison, le commit et les contrôles. Sur un vrai ticket en attente, copier le message de la fiche [dans la conversation du projet](#5-répondre-valider-et-livrer).
-3. Revenir aux **Tickets** et taper `/` puis `rappels`. Pour restreindre le résultat à un parcours ou un niveau de risque, ouvrir **Filtres**. Les compteurs du haut portent sur l’espace. Les compteurs d’état suivent les filtres de la liste.
-4. Dans **Consommation**, sélectionner **Prisme** et comparer les 7 et 30 derniers jours. La période porte sur la création des tickets. Choisir la ligne du parcours pour retrouver les tickets qui contribuent au total.
-
-![Les trois projets de l’espace Atelier dans la démo](screenshots/projects-fr.png)
-
-[Voir la consommation](screenshots/usage-fr.png) · [Voir la liste sur téléphone](screenshots/mobile-fr.png)
-
-Pour retrouver un changement effectué dans le terminal, cliquer sur **Actualiser**. Le tableau recharge aussi les droits au retour dans l’onglet. Si le premier tableau réel est vide, vérifier le profil avec `claude-relais whoami` et les projets avec `claude-relais projects`. L’administrateur peut [déclarer un projet](#3-déclarer-le-projet-et-sa-preuve). Pour rejoindre un projet partagé, obtenir [un accès au bon compte](cloudflare.fr.md#3-inviter-et-révoquer).
+Le terminal et le navigateur suivent la langue du système. Si le français est indisponible, Relais utilise l’anglais. Le thème suit le système avec un repli sombre. La roue dentée donne accès à la langue, au thème et aux huit couleurs d’accent.
 
 ## 2. Travailler au quotidien
 
@@ -228,7 +218,7 @@ Le numéro du chantier est celui de son dernier ticket. Deux à douze étapes so
 
 ### Un sujet entre deux projets
 
-Ouvre `claude-relais` à la racine de l’espace. [Essaie le scénario API et boutique](https://moukrea.github.io/ClaudeRelais/fr/#cross-project).
+Ouvre `claude-relais` à la racine de l’espace. [Voir le scénario API et boutique](https://moukrea.github.io/ClaudeRelais/fr/#cross-project).
 
 | Ton besoin                          | Ce que tu peux dire                                                                               |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -364,7 +354,7 @@ claude-relais check ID
 claude-relais finish ID "Correction et vérifications effectuées"
 ```
 
-`red` concerne les seuls tickets `tests`. Un plan haut risque passe par `approve ID` puis `go ID --manual`. Si le résultat passe à l’état « En revue », `review ID` lance **explicitement** le relecteur Claude. Les autres étapes ci-dessus ne nécessitent aucune inférence. Une commande de recette reste du code exécutable. Pour une démonstration automatique de cette séquence sur un dépôt éphémère, lancer `claude-relais lab`.
+`red` concerne les seuls tickets `tests`. Un plan haut risque passe par `approve ID` puis `go ID --manual`. Si le résultat passe à l’état « En revue », `review ID` lance **explicitement** le relecteur Claude. Les autres étapes ci-dessus ne nécessitent aucune inférence. Une commande de recette reste du code exécutable.
 
 ## 6. Mesurer, adapter, sauvegarder
 

@@ -85,7 +85,7 @@ Edit English and French together in `scripts/guide/`. Rebuild the generated page
 | Menus, tooltips and sliding selections   | `public/controls.css` and `public/controls.js`. The guide copies them and the offline proposal embeds them. |
 | Navigation, search and directory picker  | `docs/ui/site.js` and `docs/ui/site.css`                                                                    |
 | Walkthrough, question routes and artwork | `scripts/guide/film.mjs`, `questions.mjs` and `illustrations.mjs`                                           |
-| Motion, timing and playback controls     | `docs/ui/motion.css` and `docs/ui/motion.js`                                                                |
+| Motion and scene timing                  | `docs/ui/motion.css` and `docs/ui/motion.js`                                                                |
 
 Use `data-picker` around a labelled select, `data-rail` on a selection group and `data-tip` for short hints. Dispatch `relais:paint` when replacing controls. A stable rail name preserves the indicator's position across a dashboard redraw.
 
@@ -104,7 +104,7 @@ RELAIS_GUIDE_URL=https://moukrea.github.io/ClaudeRelais/ npx playwright test tes
 
 The first command starts an isolated preview. The second runs the same browser checks against the published guide.
 
-Try `#demo`, `#express` and `#questions` in the preview. Exercise both answers, check the diff and verify that playback stops before delivery. The walkthrough uses sample data. Its buttons never open a real ticket or call a model. Keep the text version readable with JavaScript disabled.
+Visit `#demo`, `#express`, `#questions` and `#cross-project`. The illustrated example should loop through decisions, checks and delivery without input. Verify the complete ordered text with reduced motion and with JavaScript disabled.
 
 ## Product assets
 

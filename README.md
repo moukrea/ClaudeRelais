@@ -27,14 +27,14 @@ Relais gives each agent a focused ticket without forwarding the whole conversati
 - **Agent questions** trigger a desktop or terminal alert. A counter stays in view.
   The agent stops and the orchestrator uses no tokens to wait.
 - **Linked projects** exchange a short contract or a request. Run a joint check against
-  the delivered commits. [Try the two-project demo](https://moukrea.github.io/ClaudeRelais/en/#cross-project).
+  the delivered commits. [Watch two projects work together](https://moukrea.github.io/ClaudeRelais/en/#cross-project).
 - **Independent work** runs in a separate Git worktree. The ticket keeps the diff, test
   results and exact commit together.
 - **One read-only dashboard** shows tickets and measured usage. Run it locally or share
   it across devices with project roles.
 
 <p align="center">
-  <a href="README.fr.md">Français</a> · <a href="https://moukrea.github.io/ClaudeRelais/en/">Illustrated guide</a> · <a href="https://moukrea.github.io/ClaudeRelais/en/#demo">Interactive demo</a> · <a href="#install">Install</a> · <a href="#first-steps">First steps</a>
+  <a href="README.fr.md">Français</a> · <a href="https://moukrea.github.io/ClaudeRelais/en/">Illustrated guide</a> · <a href="https://moukrea.github.io/ClaudeRelais/en/#demo">Animated walkthrough</a> · <a href="#install">Install</a> · <a href="#your-first-ticket">First ticket</a>
 </p>
 
 ## Install
@@ -56,10 +56,6 @@ that computer, including direct chats and reviews. Ordinary `claude` keeps its o
 Run `claude-relais setup --standard` to turn the bypass off.
 
 ## First steps
-
-**Try it without spending Claude quota.** Run `claude-relais demo --lang en --open`, select
-**Inbox** and open **Check the unsubscribe link**. Stop the demo with Ctrl+C. Run `claude-relais lab`
-to reproduce a bug, verify its fix and integrate the exact commit in a temporary Git repository.
 
 **Link once, from chat.** In a trusted clone with a commit on your preferred base branch, run
 
@@ -93,7 +89,7 @@ also gets a short update. The read-only **Inbox** refreshes while you have it op
 Select **Yes** and accept, or leave it pending. In chat, reply **yes** to the individual delivery
 to integrate the shown commit into `relais/shop/integration`. A sensitive plan has its own approval.
 For a large change, ask Relais to open the full local review. You decide when to merge into `main`.
-[Try the fix and choose the missing price label](https://moukrea.github.io/ClaudeRelais/en/#demo).
+[Watch the price fix from request to delivery](https://moukrea.github.io/ClaudeRelais/en/#demo).
 
 | Where you start                    | What `claude-relais` opens                                     |
 | ---------------------------------- | -------------------------------------------------------------- |

@@ -1,5 +1,5 @@
 import { tree, graph } from './scenes.mjs';
-import { film } from './film.mjs';
+import { film, relay } from './film.mjs';
 import { questions } from './questions.mjs';
 import { cross } from './cross.mjs';
 import { gh } from './kit.mjs';
@@ -15,9 +15,10 @@ export function personal(k, page) {
       'Tape `claude-relais` et décris ce que tu veux faire. Relais reconnaît le projet ou l’espace depuis le dossier courant. La première fois, demande-lui de le configurer.',
       'Type `claude-relais` and describe your goal. The current directory selects the project or workspace. On first use, ask Relais to set it up.',
     ),
-    `<div class="overline"><h2>${l('Essaie un dossier', 'Pick a directory')}</h2><span>${l('Exemple interactif · sans quota', 'Interactive example · no quota')}</span></div>`,
-    tree(k),
-    `<div class="after">${link('#demo', l('Essayer la démo interactive', 'Try the interactive demo'), 'play')}${link('#chat', l('Reprendre un sujet', 'Resume a topic'))}</div>`,
+
+    relay(k, 'overview'),
+    `<div class="after">${link('#express', l('Voir le parcours Express', 'See the Express route'), 'bolt')}${link('#questions', l('Recevoir les questions', 'Receive questions'))}</div>`,
+    section(l('Une commande, quel que soit le dossier', 'One command in every folder'), tree(k)),
     section(
       l('Tu commences par où ?', 'Where do I start?'),
       cards(
@@ -25,7 +26,7 @@ export function personal(k, page) {
           'install',
           'download',
           l('Installer Relais', 'Install Relais'),
-          l('Essayer sans quota', 'Try it without quota'),
+          l('Linux · Premier lancement', 'Linux · First launch'),
         ],
         [
           'space',
@@ -50,8 +51,8 @@ export function personal(k, page) {
     l('Installation', 'Installation'),
     l('Installer sur Linux', 'Install on Linux'),
     l(
-      'La démo et le laboratoire fonctionnent sans appel à Claude. Installe Claude Code et connecte-toi pour les conversations réelles.',
-      'The demo and lab require no model calls. Install Claude Code and sign in before starting real conversations.',
+      'Installe Claude Code et connecte-toi. Installe ensuite Relais une seule fois sur ce poste.',
+      'Install Claude Code and sign in. Then install Relais once on this computer.',
     ),
     steps(
       [
@@ -66,9 +67,7 @@ export function personal(k, page) {
       ],
       [
         l('Choisis un dossier pour le programme', 'Choose where to install the program'),
-        sh(
-          `git clone ${gh}.git\ncd ClaudeRelais\n./install.sh\nexport PATH="$HOME/.local/bin:$PATH"\nclaude-relais doctor`,
-        ),
+        sh(`git clone ${gh}.git\ncd ClaudeRelais\n./install.sh\nexport PATH="$HOME/.local/bin:$PATH"`),
         note(
           l(
             'Sur une installation neuve, appuie sur **Entrée** pour les permissions normales. Le mode dédié contourne les permissions de toutes les sessions Relais. Réserve-le à un poste isolé de confiance.',
@@ -78,19 +77,27 @@ export function personal(k, page) {
         ),
       ],
       [
-        l('Teste sans utiliser de quota', 'Try it without spending quota'),
-        sh(
+        l('Ouvre ton projet', 'Open your project'),
+        p(
           l(
-            'claude-relais lab\nclaude-relais demo --lang fr --open',
-            'claude-relais lab\nclaude-relais demo --lang en --open',
+            'Dans le terminal, place-toi dans ton dépôt Git ou dans le dossier qui contient tes projets.',
+            'In a terminal, open your Git repository or the directory containing your projects.',
+          ),
+        ),
+        sh('claude-relais'),
+        say(
+          l(
+            'Configure ce dossier. Propose les contrôles à lancer et limite chaque ticket à 2 $.',
+            'Set up this folder. Suggest the checks to run and limit each ticket to $2.',
           ),
         ),
         p(
           l(
-            'Le laboratoire corrige un exemple jetable. Dans la démo, ouvre **À traiter**, puis un ticket. Ferme le serveur avec Ctrl+C dans le terminal.',
-            'The lab fixes a disposable example. In the demo, open **Inbox**, then a ticket. Press Ctrl+C in the terminal to stop the server.',
+            'Vérifie le dossier, la branche, les tests et le budget avant de confirmer. À la prochaine ouverture, décris directement ton besoin.',
+            'Check the directory, branch, tests and budget before confirming. Next time, start with your request.',
           ),
         ),
+        link('#space', l('Configurer un ou plusieurs projets', 'Set up one or more projects')),
       ],
     ),
     details(
@@ -421,8 +428,8 @@ export function personal(k, page) {
     l('Démonstration', 'Walkthrough'),
     l('Du message à la livraison', 'From a request to delivery'),
     l(
-      'Un prix à zéro disparaît de la boutique. Essaie les deux parcours pour le corriger.',
-      'A zero price disappears from the shop. Try two ways to fix it.',
+      'Léa corrige les prix d’une boutique. Voici qui fait quoi sur son ticket.',
+      'Lea fixes the price display in a shop. Follow her ticket through the team.',
     ),
     film(k),
   );
@@ -434,14 +441,8 @@ export function personal(k, page) {
     l('Suivre les tickets', 'Track tickets'),
     l('Retrouver un travail en cours', 'Find work in progress'),
     l(
-      'Dans la conversation, demande à Relais ce qui attend ta réponse. Pour parcourir les preuves, ouvre le tableau de bord.',
-      'Ask Relais what needs your input in the chat. Open the dashboard to inspect the evidence.',
-    ),
-    say(
-      l(
-        'Quels tickets de ce projet attendent ma réponse ? Montre-moi le premier.',
-        'Which tickets in this project need my input? Show the first one.',
-      ),
+      'Une alerte te signale les décisions. Le tableau de bord regroupe les tickets, les preuves et les coûts par projet.',
+      'Alerts flag decisions. The dashboard groups tickets, evidence and costs by project.',
     ),
     say(l('Ouvre le tableau de bord de ce projet.', 'Open this project’s dashboard.')),
     p(
@@ -450,7 +451,7 @@ export function personal(k, page) {
         'The dashboard starts with tickets from this folder. From a workspace it groups its projects. You can change filters across projects you have access to.',
       ),
     ),
-    `<figure><img loading="lazy" src="${k.prefix}screenshots/projects${l('-fr', '')}.png" alt="${l('Projets de démonstration regroupés dans l’espace Atelier', 'Demo projects in the Studio workspace')}"><figcaption>${l('Aperçu de la démo · les boutons ouvrent les tickets correspondants.', 'Demo preview · select a count to see the matching tickets.')}</figcaption></figure>`,
+    `<figure><img loading="lazy" src="${k.prefix}screenshots/projects${l('-fr', '')}.png" alt="${l('Projets de démonstration regroupés dans l’espace Atelier', 'Demo projects in the Studio workspace')}"><figcaption>${l('Les compteurs ouvrent les tickets correspondants.', 'Select a count to see the matching tickets.')}</figcaption></figure>`,
     list(
       [
         l('Tickets', 'Tickets'),
@@ -462,8 +463,8 @@ export function personal(k, page) {
       [
         l('À traiter', 'Inbox'),
         l(
-          'Sur un ticket réel, copie le message de la fiche dans la conversation du projet. Relais retrouve le ticket et te présente la décision.',
-          'On a real ticket, copy the message on its detail page into the project conversation. Relais finds the ticket and presents the decision.',
+          'Retrouve les questions, les plans et les livraisons à valider. La fiche reste disponible après la fermeture du chat.',
+          'Find questions, plans and deliveries awaiting approval. The ticket stays available when you close the chat.',
         ),
       ],
       [
@@ -484,8 +485,8 @@ export function personal(k, page) {
     link('#questions', l('Voir comment les questions te parviennent', 'See how questions reach you')),
     note(
       l(
-        'Le navigateur est en lecture seule. La démo possède ses propres données. En local, garde le terminal ouvert. L’URL avec le code de connexion est privée.',
-        'The browser is read-only. The demo has separate data. Keep the terminal open for local use. Treat the URL containing the sign-in code as private.',
+        'Le tableau de bord est en lecture seule. En local, garde le terminal ouvert. L’URL avec le code de connexion est privée.',
+        'The dashboard is read-only. Keep the terminal open for local use. Treat the URL containing the sign-in code as private.',
       ),
     ),
     details(

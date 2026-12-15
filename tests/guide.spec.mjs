@@ -49,7 +49,7 @@ test('English and dark are the fallbacks when system preferences are unavailable
   await page.close();
 });
 
-test('Folder selection, walkthrough, filters, copy and search use only local resources', async ({
+test('Folder map, walkthrough, filters, copy and search use only local resources', async ({
   page,
   browserName,
 }) => {
@@ -63,47 +63,25 @@ test('Folder selection, walkthrough, filters, copy and search use only local res
       .context()
       .grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(host.url).origin });
   await page.goto(host.url + 'fr/');
-  await expect(page.locator('.actor:visible')).toContainText('Espace Studio');
-  await page.getByRole('button', { name: 'boutique', exact: true }).click();
-  await expect(page.locator('.actor:visible')).toContainText('Projet boutique');
-  await page.keyboard.press('ArrowDown');
-  await expect(page.locator('.termPath:visible')).toContainText('/boutique/src');
+
+  await expect(page.locator('#start .directories')).toContainText('Espace');
+  await expect(page.locator('#start .directories')).toContainText('Studio/boutique/src/');
   if (browserName === 'chromium') {
-    await page.locator('.term:visible [data-copy]').click();
+    await page.locator('#start .snippet [data-copy]').first().click();
     await expect(page.locator('#toast')).toHaveText('Copié');
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('claude-relais');
   }
   await page.locator('#modes [href="#demo"]').click();
-  const act = page.locator('.act:visible');
-  await expect(act).toContainText('claude-relais');
-  await expect(page.locator('[data-play]')).toHaveText('Lire');
-  await page.locator('[data-play]').click();
-  await expect(page.locator('[data-play]')).toHaveText('Pause');
-  await page.locator('[data-next]').click();
-  await expect(act).toContainText('Délégué');
-  await page.locator('[data-next]').click();
-  await expect(act).toContainText('Sur demande');
-  await expect(page.locator('[data-next]')).toBeDisabled();
-  await page.locator('[data-answer="1"]').click();
-  await expect(act).toContainText('3 / 3');
-  await expect(act.locator('[data-result]')).toHaveText('—');
-  await page.locator('[data-next]').click();
-  await expect(act).toContainText('return "—"');
-  await expect(act).toContainText('node --test');
-  await expect(act).toContainText('relais/boutique/integration');
-  await expect(page.locator('[data-next]')).toBeDisabled();
-  await act.locator('[data-approve]').click();
-  await expect(act).toContainText('Intacte');
-  await expect(act).toContainText('a9c280b');
-  await page.locator('button[data-mode=express]').click();
-  await page.locator('[data-next]').click();
-  await expect(act).toContainText('Express');
-  await page.locator('[data-scene="3"]:visible').click();
-  await expect(act).toContainText('?? null');
-  await expect(act).toContainText('Intégrer 8c7d67e');
-  await expect(act).toContainText('relais/boutique/integration');
-  await act.locator('[data-approve]').click();
-  await expect(act).toContainText('8c7d67e');
+  await expect(page.locator('#demo .hub:visible')).toHaveCount(15);
+  await expect(page.locator('.reel-team .beats li:visible')).toHaveCount(12);
+  await expect(page.locator('.reel-team')).toContainText('Sur demande');
+  await expect(page.locator('.reel-team')).toContainText('relais/boutique/integration');
+  await expect(page.locator('.reel-express')).toContainText('?? null');
+  await expect(
+    page.locator(
+      '.reel button,.reel a,.reel input,.reel [role=button],.reel [tabindex],.reel [data-switch]',
+    ),
+  ).toHaveCount(0);
   await page.goBack();
   await expect(page.locator('#start')).toBeVisible();
   await page.keyboard.press('/');
@@ -143,10 +121,11 @@ test('Savings distinguish whole conversations from implementation-only compariso
     await page.locator('#savings summary').last().click();
     await expect(page.locator('#savings details .chart:visible')).toContainText(fr ? '84,76' : '84.76');
     await page.locator('#savings a[href="#express"]').click();
-    await expect(page.locator('[data-film]')).toHaveAttribute('data-mode', 'express');
-    await expect(page.locator('.act:visible')).toContainText(fr ? 'prix.cjs' : 'price.cjs');
+
+    await expect(page.locator('#express')).toBeInViewport();
+    await expect(page.locator('#express')).toContainText(fr ? 'prix.cjs' : 'price.cjs');
     await page.reload();
-    await expect(page.locator('[data-film]')).toHaveAttribute('data-mode', 'express');
+    await expect(page.locator('#express')).toBeInViewport();
   }
 });
 
@@ -224,129 +203,75 @@ test('The full guide remains available with scripts disabled', async ({ browser 
   await expect(page.locator('#access')).toBeVisible();
   await expect(page.locator('#access [data-view="2"]')).toContainText('web-code');
   await expect(page.locator('#access [data-view="2"]')).toBeVisible();
-  await expect(page.locator('#demo .film-transcript li:visible')).toHaveCount(6);
-  await expect(page.locator('#questions [data-after-text]:visible')).toHaveCount(4);
+  await expect(page.locator('[data-reel=team] .beats li:visible')).toHaveCount(12);
+  await expect(page.locator('#questions .channel-row:visible')).toHaveCount(4);
   await expect(page.locator('#switchLanguage')).toHaveAttribute('href', '../en/');
   await page.close();
 });
 
-test('The guide explains where a question goes and what actually resumes', async ({ page }) => {
-  for (const lang of ['fr', 'en']) {
-    const fr = lang === 'fr';
+test('The question channels have stable links and explain who may resume work', async ({ page }) => {
+  for (const lang of ['en', 'fr']) {
     await page.goto(host.url + lang + '/#questions');
-    const area = page.locator('#questions');
-    await expect(area).toContainText('15 minutes');
-    const tabs = area.locator('.channels [data-index]');
-    const sample = area.locator('[data-channel]:visible');
-    const data = fr
-      ? [
-          ['prix manque', 'même ticket'],
-          ['sans réveiller Claude', 'En attente'],
-          ['fermes le chat', 'À traiter'],
-          ['maison', 'bureau'],
-        ]
-      : [
-          ['no price', 'same ticket'],
-          ['without waking Claude', 'Waiting'],
-          ['close the chat', 'Inbox'],
-          ['home', 'work'],
-        ];
-    for (const [i, [before, after]] of data.entries()) {
-      await tabs.nth(i).click();
-      await expect(sample.locator('[data-before-text]')).toContainText(before);
-      await expect(sample.locator('[data-after-text]')).toBeHidden();
-      await sample.locator('[data-try]').click();
-      await expect(sample.locator('[data-after-text]')).toBeVisible();
-      await expect(sample.locator('[data-after-text]')).toContainText(after);
-      await expect(sample.locator('[data-again]')).toBeFocused();
-      await sample.locator('[data-again]').click();
-      await expect(sample.locator('[data-before-text]')).toBeVisible();
+    await expect(page.locator('#questions .channel-row')).toHaveCount(4);
+    await expect(page.locator('#questions')).toContainText(
+      lang === 'fr' ? 'Un responsable' : 'A project manager',
+    );
+    await expect(page.locator('#questions')).toContainText(
+      lang === 'fr' ? 'lecture seule' : 'read-only',
+    );
+    await expect(page.locator('.reel-questions')).toContainText(lang === 'fr' ? 'Léa' : 'Lea');
+    for (const id of ['device', 'chat', 'inbox', 'background']) {
+      await page.goto(host.url + lang + '/#question-' + id);
+      await expect(page.locator('#question-' + id)).toBeInViewport();
+      await expect(page.locator('#questions')).toBeVisible();
     }
-    await page.keyboard.press('/');
-    await page.locator('#query').fill(fr ? 'notification système' : 'system notification');
-    await page.keyboard.press('Enter');
-    await expect(sample).toHaveAttribute('data-channel', '1');
-    await expect(page).toHaveURL(host.url + lang + '/#question-background');
-    await page.reload();
-    await expect(sample).toHaveAttribute('data-channel', '1');
-    await expect(area.locator('.channels .rail-indicator')).toBeVisible();
-    await area.locator('a[href="#demo-question"]').click();
-    const film = page.locator('[data-film]');
-    await expect(film).toHaveAttribute('data-step', 'question');
-    await page.reload();
-    await expect(film).toHaveAttribute('data-step', 'question');
-    await page.keyboard.press('2');
-    await expect(film).toHaveAttribute('data-step', 'tests');
-    await expect(film.locator('.act:visible [data-result]')).toHaveText('—');
-    await page.goto(host.url + lang + '/#demo-question');
-    await expect(film).toHaveAttribute('data-step', 'question');
-    const links = film.locator('.channel-links a');
-    await expect(links).toHaveCount(data.length);
-    for (let i = 0; i < data.length; i++) {
-      const hash = await links.nth(i).getAttribute('href');
-      await links.nth(i).click();
-      await expect(page).toHaveURL(host.url + lang + '/' + hash);
-      await expect(sample).toHaveAttribute('data-channel', String(i));
-      await expect(page.locator('#switchLanguage')).toHaveAttribute('href', new RegExp(hash + '$'));
-      await page.goBack();
-      await expect(film).toHaveAttribute('data-step', 'question');
-    }
-    await film.locator('[data-answer="1"]').click();
-    await expect(page).toHaveURL(host.url + lang + '/#demo');
-    await expect(film.locator('.act:visible')).toContainText('3 / 3');
   }
 });
 
-test('The walkthrough animates a handoff, pauses for a reply and never auto-approves', async ({
+test('All films run through reply, checks and approval without clicks and loop on their own', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.setViewportSize({ width: 1180, height: 910 });
-  await page.goto(host.url + 'en/#demo');
-  const film = page.locator('[data-film]');
-  const frame = page.locator('.act:visible');
-  await expect(film).toHaveClass(/running/);
-  await page.keyboard.press('/');
-  await expect(page.locator('#searchBox')).toBeVisible();
-  await expect(film).not.toHaveClass(/running/);
-  await page.keyboard.press('Escape');
-  await expect(film).toHaveClass(/running/);
-  const parcel = film.locator('.parcel');
-  await film.locator('[data-speed]').click();
-  await film.locator('[data-speed]').click();
-  await expect(film.locator('[data-speed]')).toHaveText('2×');
-  await expect(parcel).toBeVisible();
-  await film.locator('[data-play]').click();
-  const bar = film.locator('.chapters [aria-pressed=true]:visible i');
-  const progress = await bar.getAttribute('style');
-  await page.waitForTimeout(140);
-  expect(await bar.getAttribute('style')).toBe(progress);
-  await film.locator('[data-play]').click();
-  await expect(frame).toContainText('What if', { timeout: 8500 });
-  await expect(film).not.toHaveClass(/running/);
-  await expect(film).toHaveClass(/waiting/);
-  await expect(film.locator('[data-next]')).toBeDisabled();
-  await film.locator('[data-scene="5"]').click();
-  await expect(frame).toHaveClass(/act-question/);
-  await film.locator('[data-answer="0"]').focus();
-  await page.keyboard.press('1');
-  await expect(frame.locator('[data-result]')).toHaveText('On request');
-  await expect(frame).toHaveClass(/act-approval/, { timeout: 6500 });
-  await expect(film).not.toHaveClass(/running/);
-  await expect(frame).toContainText('return "On request"');
-  await expect(frame).toContainText('relais/shop/integration');
-  await film.locator('[data-scene="5"]').click();
-  await expect(frame).toHaveClass(/act-approval/);
-  await frame.locator('[data-approve]').click();
-  await expect(frame).toContainText('Unchanged');
-  await expect(frame).toContainText('0e1ad45');
-  await film.locator('[data-reset]').click();
-  await expect(frame).toHaveClass(/act-request/);
+  await page.clock.install();
+  for (const [hash, kind, steps] of [
+    ['demo', 'team', 'request lead brief consult plan worker ask resume checks review approve done'],
+    ['express', 'express', 'brief checks done'],
+    ['questions', 'questions', 'ask answer resume'],
+    ['cross-project', 'cross', 'lead api contract worker fix done'],
+    [
+      'start',
+      'overview',
+      'request lead brief consult plan worker ask resume checks review approve done',
+    ],
+  ]) {
+    await page.goto(host.url + 'fr/#' + hash);
+    const reel = page.locator('.reel-' + kind);
+    await expect(reel).toHaveClass(/in-view/);
+    await expect(reel.locator('button,input,select,a,[tabindex],[data-tip]')).toHaveCount(0);
+    const times = await reel
+      .locator('[data-beat]')
+      .evaluateAll((list) => list.map((el) => +el.dataset.ms));
+    const sequence = steps.split(' ');
+    const firstBox = await reel.boundingBox();
+    // Let the first frame start, then advance one segment at a time.
+    await page.clock.runFor(64);
+    for (const [index, name] of sequence.entries()) {
+      await expect(reel).toHaveAttribute('data-phase', name);
+      await expect(reel.locator('[data-beat].shown')).toHaveAttribute('data-beat', name);
+      await expect(reel.locator('[data-node].now')).toHaveAttribute('data-node', name);
+      if (name === 'ask') await expect(reel.locator('.shown')).toContainText(/prix/i);
+      if (name === 'fix') await expect(reel.locator('.shown')).toContainText('bloquée');
+      if (name === 'approve') await expect(reel.locator('.shown')).toContainText('a9c280b');
+      const box = await reel.boundingBox();
+      expect(Math.abs(box.height - firstBox.height)).toBeLessThan(2);
+      await page.clock.fastForward(times[index]);
+    }
+    await expect(reel).toHaveAttribute('data-phase', sequence[0]);
+    await expect(reel).toHaveAttribute('data-cycle', '1');
+  }
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(film).not.toHaveClass(/running/);
-  await expect(film.locator('.sim-prompt .untyped:visible')).toHaveCount(0);
+  await expect(page.locator('#start .beats li:visible')).toHaveCount(12);
 });
-
 test('Menus and tooltips stay inside a phone viewport and support the keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto(host.url + 'en/#questions');
@@ -376,55 +301,21 @@ test('Menus and tooltips stay inside a phone viewport and support the keyboard',
   await page.keyboard.press('Tab');
   await expect(menu).toHaveCount(0);
   await page.locator('#modes a[href="#demo"]').click();
-  await expect(page.locator('[data-film]')).not.toHaveClass(/running/);
+  await expect(page.locator('.reel-team')).not.toHaveClass(/animating/);
   await expect(page.locator('#modes .rail-indicator')).toBeVisible();
   expect(await page.locator('#modes .rail-indicator').evaluate((el) => el.getAnimations().length)).toBe(
     0,
   );
 });
 
-test('The two-project walkthrough pauses at the alert, carries the answer and exposes a failing joint test', async ({
-  page,
-}) => {
-  for (const lang of ['fr', 'en']) {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.goto(host.url + lang + '/#cross-project');
-    const card = page.locator('[data-cross]');
-    await expect(card).toBeVisible();
-    await expect(card).toHaveAttribute('data-step', '0');
-    await card.locator('[data-x-next]').click();
-    await expect(card.locator('.x-sample:visible')).toContainText('price: number | null');
-    await card.locator('[data-x-next]').click();
-    await expect(card.locator('.x-hold')).toBeVisible();
-    await expect(card.locator('[data-x-next]')).toBeDisabled();
-    await card.locator('[data-cross-choice="2"]').click();
-    await expect(card.locator('.x-sample:visible [data-picked]')).toHaveText('—');
-    await card.locator('[data-x-next]').click();
-    await expect(card.locator('.x-result:visible b')).toHaveText([
-      lang === 'fr' ? 'Gratuit' : 'Free',
-      '—',
-    ]);
-    await card.locator('[data-toggle-fail]').click();
-    await expect(card.locator('.x-result:visible b')).toHaveText(['—', '—']);
-    await expect(card.locator('.x-steps')).toContainText(
-      lang === 'fr' ? 'bloque la livraison' : 'blocks delivery',
-    );
-    await card.locator('[data-x-play]').click();
-    await expect(card).toHaveAttribute('data-step', '0');
-  }
-});
-test('Workspace routes move under normal motion and wait indefinitely for the human', async ({
-  page,
-}) => {
+test('A direct link to the old question scene plays the answer automatically', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.goto(host.url + 'fr/#cross-project');
-  const card = page.locator('[data-cross]');
-  await expect(card.locator('[data-cargo="0"]')).toBeVisible();
-  await expect(card).toHaveAttribute('data-step', '2', { timeout: 11000 });
-  await expect(card).toHaveClass(/x-arrived/);
-  await page.waitForTimeout(600);
-  await expect(card).toHaveAttribute('data-step', '2');
-  await card.locator('[data-cross-choice="1"]').click();
-  await expect(card.locator('[data-cargo="1"]')).toBeVisible();
-  await expect(card).toHaveAttribute('data-step', '4');
+  await page.goto(host.url + 'en/#demo-question');
+  const film = page.locator('.reel-team');
+  await expect(film).toHaveAttribute('data-phase', 'ask');
+  await expect(film.locator('.shown')).toContainText('On request');
+  await expect(film).toHaveAttribute('data-phase', 'resume', { timeout: 6100 });
+  await expect(film.locator('.shown')).toContainText('Only the waiting agent resumes');
+  await expect(film.locator('button,a,input')).toHaveCount(0);
 });

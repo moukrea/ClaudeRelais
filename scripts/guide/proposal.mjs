@@ -43,7 +43,7 @@ export function proposal(lang) {
         'claude-relais quick "Handle plurals" --scope src/label.js --criteria "Show 1 item and 2 items" --budget 0.50 --dry-run',
       ),
       l(
-        'Variante au terminal dans un projet lié. La simulation est gratuite. Retire --dry-run pour exécuter. Si la réponse est ambiguë ou les tests échouent, le même ticket peut passer aux outils avec le budget restant.',
+        'Variante au terminal dans un projet lié. Retire --dry-run pour exécuter. Si la réponse est ambiguë ou les tests échouent, le même ticket peut passer aux outils avec le budget restant.',
         'Optional terminal preview in a linked project. Remove --dry-run to execute. If the patch is ambiguous or tests fail, tools can take over the same ticket with the remaining budget.',
       ),
     ],
@@ -101,8 +101,8 @@ export function proposal(lang) {
       ),
       'claude-relais inbox\nclaude-relais dashboard --open\nclaude-relais stats --days 7',
       l(
-        'Le tableau utilise le profil courant. Pour explorer un magasin temporaire déjà rempli, lance claude-relais demo --open.',
-        'The dashboard uses your active profile. Try claude-relais demo --open for a temporary store with sample tickets.',
+        'Le tableau utilise le profil courant. Demande « Ouvre le tableau de bord » dans la conversation.',
+        'The dashboard uses your active profile. Ask “Open the dashboard” in the conversation.',
       ),
     ],
   };
@@ -294,7 +294,7 @@ ${options.map(([id, fr, english]) => `<button data-mode="${id}" aria-pressed="${
 </div></div>
 <h3>${l('L’agent attend une décision', 'An agent needs a decision')}</h3>
 ${p(l('Le travail s’arrête, le projet se libère et tu reçois une alerte. Tu peux répondre dans une autre conversation autorisée. La réponse reste sur le ticket. Le compteur, l’alerte et le suivi ne font aucun appel à Claude. Le prochain message reçoit un résumé limité aux sujets suivis.', 'Work stops, the project becomes available and you get an alert. You can answer in another authorized chat. Your reply stays on the ticket. The counter, alerts and monitoring make no Claude calls. The next prompt receives a brief update about followed topics.'))}
-<p><a href="${lang}/#questions">${l('Qui reçoit quoi ?', 'Who gets notified?')}</a> · <a href="${lang}/#cross-project">${l('Essayer avec deux projets', 'Try it with two projects')}</a></p>
+<p><a href="${lang}/#questions">${l('Qui reçoit quoi ?', 'Who gets notified?')}</a> · <a href="${lang}/#cross-project">${l('Voir deux projets en action', 'Watch two projects work together')}</a></p>
 <div class="tip">${p(l('**40, puis 50 à 70 requêtes.** L’ancien optimum comparait des découpages d’un travail déjà divisible. Les frais fixes poussaient vers des lots plus larges. Un livrable minuscule se traite dès qu’il est vérifiable. Un travail de 150 requêtes peut rester entier si aucun morceau ne se livre seul.', '**40, then 50 to 70 requests.** The previous estimate compared ways to split work that could already be divided. Fixed costs favoured larger batches. A tiny change is ready when it can be checked. A 150-request feature can stay together if no part ships independently.'))}</div>
 <details><summary>${l('Pourquoi la taille d’un ticket ne se décide pas au compteur', 'Why request counts do not set ticket size')}</summary>
 ${p(l('Avec un coût fixe F par ticket et une croissance de contexte g par tour, une approximation du surcoût par requête vaut F / n + g × (n − 1) / 2. Le minimum est proche de √(2F / g). Les pauses, le cache et le type de preuve changent ces valeurs. En express, le lanceur remplace plusieurs opérations de coordination.', 'With a fixed cost F per ticket and context growth g per turn, approximate overhead per request is F / n + g × (n − 1) / 2. Its minimum is near √(2F / g). Pauses, caching and checks change these values. The express launcher takes care of coordination.'))}
@@ -355,14 +355,11 @@ ${card(l('03 · Généralisation', '03 · Adoption'), l('Où mesurer la suite ?'
 <h3 style="margin-top:30px">${l('Les réglages et leurs critères de révision', 'Settings and when to revisit them')}</h3>
 <div class="decisions">${decisions.map(([label, body], i) => `<details><summary>${String(i + 1).padStart(2, '0')} · ${esc(label)}</summary>${p(body)}</details>`).join('\n')}</div>
 </section>
-<section id="trial"><div class="eyebrow">05 / ${l('Essayer', 'Try it')}</div>
-<h2>${l('Premiers pas sans quota', 'Try it without spending quota')}</h2>
-<div class="pair"><div class="box"><h3>${l('Vérifier le poste', 'Check the device')}</h3>
-<pre>claude-relais doctor
-claude-relais --dry-run
-claude-relais lab
-claude-relais demo --lang ${lang} --open</pre>
-${p(l('Le laboratoire vérifie un cycle rouge puis vert et laisse la branche de base intacte. La démo affiche sept tickets fictifs. Ferme avec Ctrl+C.', 'The lab runs a failing test, fixes the bug and leaves the base branch untouched. The demo shows seven sample tickets. Stop it with Ctrl+C.'))}
+<section id="trial"><div class="eyebrow">05 / ${l('Démarrer', 'Start here')}</div>
+<h2>${l('Ton premier ticket', 'Your first ticket')}</h2>
+<div class="pair"><div class="box"><h3>${l('Depuis ton dépôt', 'From your repository')}</h3>
+<pre>claude-relais</pre>
+${p(l('Une fois le projet configuré, décris le résultat attendu. « Corrige le panier pour que le prix zéro reste visible. Ajoute un test. » Relais garde la preuve avec le ticket.', 'After setup, describe the outcome. “Fix the cart so a zero price stays visible. Add a test.” Relais keeps the evidence on the ticket.'))}
 </div><div class="box"><h3>${l('Relire les mesures', 'Check the results')}</h3>
 <pre>claude-relais report docs/benchmarks/bench-v3.json
 claude-relais usage --audit --days 30

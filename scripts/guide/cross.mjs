@@ -1,112 +1,91 @@
-import { icon } from './kit.mjs';
-import { machine } from './illustrations.mjs';
+import { reel } from './film.mjs';
 
-function example({ l }) {
-  const steps = [
+function example(k) {
+  const { l } = k;
+  return reel(
+    k,
+    'cross',
+    l('Espace Studio', 'Studio workspace'),
+    l('2 projets · 1 sujet', '2 projects · 1 topic'),
     [
-      l('Une consigne', 'One brief'),
-      l(
-        'Après ton accord, Relais crée deux tickets sur le même sujet. L’API passe en premier.',
-        'After you confirm, Relais creates two tickets on the same topic. The API goes first.',
-      ),
+      [
+        'lead',
+        'relais',
+        'layers',
+        l('Orchestrateur', 'Orchestrator'),
+        null,
+        l(
+          'Léa confirme le plan commun. Relais crée deux tickets et lie leur livraison.',
+          'Lea confirms the shared plan. Relais creates two tickets and links their deliveries.',
+        ),
+        l('**01** API   →   **02** Boutique', '**01** API   →   **02** Shop'),
+      ],
+      [
+        'api',
+        'agent',
+        'terminal',
+        'API',
+        null,
+        l(
+          'L’implémenteur corrige la réponse API. Léa valide la livraison après les tests.',
+          'The implementer fixes the API response. Lea approves delivery after the tests.',
+        ),
+        l('`price: 0`  ·  **livré**   `f2ad3e6`', '`price: 0`  ·  **delivered**   `f2ad3e6`'),
+      ],
+      [
+        'contract',
+        'inbox',
+        'link',
+        l('Contrat', 'Contract'),
+        null,
+        l(
+          'La boutique reçoit le contrat et une note de livraison. L’historique API reste dans son projet.',
+          'The shop receives the contract and a delivery note. The API history stays in its project.',
+        ),
+        l('`0`  →  gratuit   ·   `null`  →  inconnu', '`0`  →  free   ·   `null`  →  unknown'),
+      ],
+      [
+        'worker',
+        'agent',
+        'point',
+        l('Boutique', 'Shop'),
+        null,
+        l(
+          'Le second agent demande comment afficher un prix absent. La réponse de Léa réveille ce ticket.',
+          'The second agent asks how to show a missing price. Lea’s answer wakes this ticket.',
+        ),
+        l('**Léa**  →  « Sur demande »', '**Lea**  →  “On request”'),
+      ],
+      [
+        'fix',
+        'checks',
+        'refresh',
+        l('Test commun', 'Joint test'),
+        null,
+        l(
+          'Le test commun détecte que zéro reste masqué. La livraison de la boutique est bloquée.',
+          'The joint test finds that zero is still hidden. Delivery of the shop is blocked.',
+        ),
+        l('`0` → `—`  ·  **retour à l’implémenteur**', '`0` → `—`  ·  **back to the implementer**'),
+      ],
+      [
+        'done',
+        'delivery',
+        'branch',
+        l('Livraison', 'Delivery'),
+        null,
+        l(
+          'Après correction, le test réussit sur les deux versions. Léa valide la boutique.',
+          'The fix passes the checks across both revisions. Lea approves the shop.',
+        ),
+        l(
+          'API `f2ad3e6`  +  boutique `a9c280b`   ·   **test réussi**',
+          'API `f2ad3e6`  +  shop `a9c280b`   ·   **passed**',
+        ),
+      ],
     ],
-    [
-      l('Le contrat passe à la boutique', 'The shop receives the contract'),
-      l(
-        'La boutique reçoit deux lignes avec le contrat de l’API et sa note de livraison.',
-        'The shop receives two lines with the published API contract and delivery note.',
-      ),
-    ],
-    [
-      l('Une décision à prendre', 'Your decision'),
-      l(
-        'L’agent sauvegarde sa branche et s’arrête. Le responsable reçoit l’alerte. Que montrer si le prix manque ?',
-        'The agent saves its branch and stops. A manager gets the alert. What should the shop show for a missing price?',
-      ),
-    ],
-    [
-      l('La réponse reprend le ticket', 'The reply resumes the ticket'),
-      l(
-        'Le même ticket reprend dans la boutique. L’API reste au commit livré.',
-        'Work resumes on the same shop ticket. The API stays at its delivered commit.',
-      ),
-    ],
-    [
-      l('Les deux versions passent le test', 'Both revisions pass together'),
-      l(
-        'Le test de la boutique lit une copie du commit de l’API. Il vérifie zéro et le prix absent. Tu peux examiner la livraison.',
-        'The shop test reads a snapshot of the API commit. It checks zero and missing prices. You can now review delivery.',
-      ),
-    ],
-    [
-      l('Le test bloque la livraison', 'The test blocks delivery'),
-      l(
-        'Avec une ancienne boutique, zéro et le prix absent sont confondus. Chaque projet passe seul. Ensemble, ils échouent.',
-        'An older shop treats zero like a missing price. Each project passes alone. Together, they fail.',
-      ),
-    ],
-  ];
-  const shop = l('Boutique', 'Shop'),
-    free = l('Gratuit', 'Free'),
-    onRequest = l('Sur demande', 'On request');
-  const wire = (id, path) =>
-    `<path d="${path}" class="track"/><path id="lane-${id}" class="trace" pathLength="1" d="${path}"/>`;
-  const lane = (id, label, pill) =>
-    `<div class="repo-label ${id}">${icon('branch', 16)} <strong>${label}</strong><small>${pill}</small></div>`;
-  const play = l('Lire', 'Play');
-  return `<section class="cross-demo" data-cross data-step="0" aria-label="${l('Simulation d’un chantier d’espace', 'Workspace plan simulation')}">
-    <div class="x-header"><span>${icon('layers', 16)} Studio <i>/</i> ${l('Prix', 'Prices')}</span><span class="simulation">${l('Simulation', 'Simulation')}</span></div>
-    <div class="x-art">
-      <div class="x-lanes" aria-hidden="true">
-        <svg viewBox="0 0 600 164" preserveAspectRatio="none">
-          ${wire(0, 'M62 43H255')}
-          ${wire(1, 'M255 43H275Q301 43 314 74L325 95Q338 121 366 121H390')}
-          ${wire(2, 'M62 121H390')}
-          ${wire(3, 'M390 121H460Q481 121 497 100L510 82H548')}
-          ${wire(4, 'M255 43H460Q481 43 497 64L510 82H548')}
-        </svg>
-        ${lane('api', 'API', '01')}${lane('shop', shop, '02')}
-        <span class="commit first">${icon('check', 14)}<span>a31d7e</span></span>
-        <span class="commit second">${icon('check', 14)}<span>ce92b1</span></span>
-        <span class="x-packet" data-cargo="0">${icon('tickets', 16)}</span>
-        <span class="x-packet" data-cargo="1">${icon('branch', 16)}</span>
-        <div class="x-gate"><span>${icon('circle', 26)}${icon('close', 24)}</span><b>${l('Test', 'Test')}</b></div>
-      </div>
-      <div class="x-fold">
-        <div class="x-sample x-brief">${machine('terminal')}<span><small>~/Studio $ claude-relais</small>${l('« Distingue un prix à 0 € d’un prix absent dans l’API et la boutique. »', '“Distinguish €0 from a missing price in the API and the shop.”')}</span></div>
-        <div class="x-sample x-brief" hidden>${machine('relais')}<span><small>API · a31d7e</small><span class="wire-type">price: number | null</span><br>${l('Zéro est conservé.', 'Zero is preserved.')}</span></div>
-        <div class="x-sample x-hold" hidden><span class="sim-icon">${icon('point', 19)}</span><span><b>Claude Relais · ${shop}</b><small>${l('Question · Prix manquant', 'Question · Missing price')}</small></span><i>1</i></div>
-        <div class="x-sample x-brief" hidden>${machine('agent')}<span><small>${shop} · 02</small>${l('Réponse reçue', 'Reply received')} · <strong data-picked>${onRequest}</strong></span></div>
-        ${[false, true]
-          .map(
-            (fail) => `<div class="x-sample x-result" hidden>
-          <div><code>0</code>${icon('right', 13)} <b ${fail ? 'data-picked' : ''}>${fail ? onRequest : free}</b> ${icon(fail ? 'close' : 'check', 17)}</div>
-          <div><code>null</code>${icon('right', 13)} <b data-picked>${onRequest}</b> ${icon('check', 17)}</div>
-        </div>`,
-          )
-          .join('')}
-      </div>
-    </div>
-    <div class="x-copy">
-      <div class="x-steps" aria-live="polite">
-        ${steps.map(([title, text], i) => `<div data-cross-text="${i}" ${i ? 'hidden' : ''}><b>${title}</b><p>${text}</p></div>`).join('')}
-      </div>
-      <div class="x-reply" hidden><button data-cross-choice="1"><kbd>1</kbd> ${onRequest}</button><button data-cross-choice="2"><kbd>2</kbd> ${l('Un tiret', 'A dash')}</button><span>${l('Pause · 0 appel à Claude', 'Paused · 0 Claude calls')}</span></div>
-      <div class="x-outcome" hidden><button data-toggle-fail>${icon('branch', 15)}<span></span></button></div>
-      <div class="x-transport">
-        <button data-x-play aria-label="${play}" data-tip="${play}">${icon('play', 16)}</button>
-        <div class="x-progress" aria-hidden="true">${steps
-          .slice(0, 5)
-          .map(() => '<span><i></i></span>')
-          .join('')}</div>
-        <small><span data-x-count>1</span> / 5</small>
-        <button data-x-prev aria-label="${l('Étape précédente', 'Previous step')}" data-tip="${l('Étape précédente', 'Previous step')}">${icon('left')}</button>
-        <button data-x-next aria-label="${l('Étape suivante', 'Next step')}" data-tip="${l('Étape suivante', 'Next step')}">${icon('right')}</button>
-      </div>
-    </div>
-  </section>`;
+  );
 }
-
 export function cross(k, page) {
   const { l, say, details, section, link, p, list, terminal } = k;
   page(
