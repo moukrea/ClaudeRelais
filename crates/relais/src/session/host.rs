@@ -59,9 +59,29 @@ pub(crate) fn host(folder: &Path) -> Result<()> {
             cmd.env(k, v);
         }
     }
+    // A Jaunt tab has its own rich-view plugin and socket. Never forward the
+    // lead's registration or other login-shell plugins to a delegated agent.
+    if process::jaunt().is_some() {
+        if let (Some(dir), Some(plugins), Some(socket), Some(token)) = (
+            env::var_os("JAUNT_MOD_DIR"),
+            env::var_os("CLAUDE_CODE_PLUGIN_DIRS"),
+            env::var_os("JAUNT_MOD_SOCKET"),
+            env::var_os("JAUNT_MOD_TOKEN"),
+        ) {
+            if Path::new(&dir).is_absolute()
+                && env::split_paths(&plugins).any(|p| p == dir)
+                && !socket.is_empty()
+                && !token.is_empty()
+            {
+                cmd.env("CLAUDE_CODE_PLUGIN_DIRS", dir)
+                    .env("JAUNT_MOD_SOCKET", socket)
+                    .env("JAUNT_MOD_TOKEN", token);
+            }
+        }
+    }
     let mut signals = Signals::new([libc::SIGTERM, libc::SIGHUP, libc::SIGINT])?;
-    let mut child = cmd.spawn()?;
-    let pid = child.id() as i32;
+    let child = super::Interactive::spawn(&mut cmd)?;
+    let pid = child.id();
     let done = Arc::new(AtomicBool::new(false));
     let finished = done.clone();
     let control = socket.try_clone()?;

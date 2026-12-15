@@ -2,7 +2,7 @@
 # Install a native release without changing the user’s Claude configuration.
 set -euo pipefail
 umask 077
-version=0.2.0
+version=0.2.1
 repo=moukrea/ClaudeRelais
 locale_name="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"
 case "${RELAIS_LANG:-system}" in

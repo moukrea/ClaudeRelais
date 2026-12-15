@@ -64,6 +64,8 @@ Le mode normal charge les outils Relais, son plugin et le MCP explicitement conf
 
 ### Travailler dans le terminal d’un agent
 
+Si tu as activé la vue enrichie dans Jaunt, ouvre-la sur l’orchestrateur ou sur un agent en cours de travail comme avec `claude`. Pars d’un nouvel onglet de terminal. Une session déjà ouverte garde son ancienne version de Relais jusqu’à sa fermeture. Aucune option à ajouter.
+
 Lance `claude-relais` directement dans un onglet Jaunt. Chaque agent lancé a sa propre session Claude Code, avec le numéro du ticket et son rôle dans le titre. Une petite correction déjà fournie dans le chat peut éviter cette session. Si tu veux ajouter une consigne à un agent en cours d’exécution, écris directement dans son onglet. Ces échanges utilisent le budget du travail en cours.
 
 Hors Jaunt, Relais crée des sessions interactives sur un serveur tmux distinct. Demande « Ouvre la session de l’agent ». Relais ouvre un terminal graphique si possible ou affiche la commande exacte. `tmux -L claude-relais list-sessions` liste les agents actifs. Pour te détacher, utilise **Ctrl+B**, puis **D**. Fermer le terminal de l’agent interrompt le travail. La session se termine quand l’agent finit ou pose une question bloquante. Réponds alors dans [Questions](#5-répondre-valider-et-livrer).

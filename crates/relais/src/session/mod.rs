@@ -1,6 +1,8 @@
 //! All delegates are full Claude Code terminal sessions, including Express,
 //! planning, review and consultation. No task text is put in the process list.
 mod controller;
+mod foreground;
+pub(crate) use foreground::Interactive;
 pub(crate) mod host;
 mod meter;
 pub(crate) mod terminals;

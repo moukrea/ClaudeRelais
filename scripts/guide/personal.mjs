@@ -420,8 +420,8 @@ export function personal(k, page) {
       l('Voir la session d’un agent', 'See an agent session'),
       p(
         l(
-          'Chaque agent lancé dispose d’une vraie session Claude Code. Dans Jaunt, repère l’onglet du ticket. Ailleurs, Relais crée une session tmux. Tu peux y écrire pendant le travail. Tes messages consomment le budget du ticket.',
-          'Each agent runs in its own Claude Code session. In Jaunt, look for the ticket tab. Elsewhere, Relais creates a tmux session. You can type in it as work proceeds. Your messages count against the ticket budget.',
+          'Dans un nouvel onglet Jaunt, lance `claude-relais`. Si tu as activé la vue enrichie, ouvre-la comme avec `claude`. Chaque agent a son onglet avec le numéro du ticket. Hors Jaunt, Relais ouvre une session tmux. Tes messages à l’agent consomment le budget du ticket.',
+          'Run `claude-relais` in a fresh Jaunt shell. If you have rich view enabled, open it as you would for `claude`. Each agent gets a tab named after its ticket. Outside Jaunt, Relais opens a tmux session. Messages to the agent count against the ticket budget.',
         ),
       ),
       say(l('Ouvre la session de l’agent.', 'Open the agent terminal.')),

@@ -6,7 +6,80 @@ import { createInterface } from 'node:readline';
 import { once } from 'node:events';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { writeFileSync } from 'node:fs';
 import { bin, fixture } from './fixtures/native.mjs';
+import { terminal } from './fixtures/pty.mjs';
+
+// Jaunt classifies a foreground process group by its leader. An interactive
+// child in the wrapper's group looks like a plain shell even with hooks live.
+test(
+  'Jaunt gives Claude the foreground and gets its terminal back after an exit or failed exec',
+  {
+    skip: process.platform !== 'linux',
+    timeout: 25000,
+  },
+  async (t) => {
+    const { tmp, cwd, env } = fixture(t);
+    const probe = join(tmp, 'foreground.cjs');
+    writeFileSync(
+      probe,
+      `#!/usr/bin/env node
+const stat = require('node:fs').readFileSync('/proc/self/stat','utf8').split(') ')[1].split(' ');
+const owns = +stat[2] === process.pid;
+const foreground = +stat[5] === +stat[2];
+console.log('PROBE', process.env.RELAIS_CHILD || 'shell', owns, foreground);
+if (process.env.RELAIS_CHILD && process.env.SIGNAL) {
+  process.on('SIGINT', () => { console.log('INTERRUPTED'); process.exit(23) });
+  setTimeout(() => process.kill(-process.pid, 'SIGINT'), 40);
+  setTimeout(() => process.exit(31), 1500);
+}
+`,
+      { mode: 0o700 },
+    );
+    // This private PTY has no Jaunt bridge or plugin and never opens a tab.
+    const child = terminal(
+      `
+    SIGNAL=interrupt "$TEST_RELAIS"
+    echo "INTERRUPT EXIT $?"
+    "$RELAIS_CLAUDE"
+    RELAIS_CLAUDE=/nonexistent/relais-missing-cli "$TEST_RELAIS"
+    echo "MISSING EXIT $?"
+    "$RELAIS_CLAUDE"
+    unset JAUNT_SESSION_ID
+    "$TEST_RELAIS"
+  `,
+      {
+        cwd,
+        env: {
+          PATH: env.PATH,
+          HOME: tmp,
+          RELAIS_HOME: env.RELAIS_HOME,
+          RELAIS_CLAUDE: probe,
+          RELAIS_NOTIFY: 'off',
+          JAUNT_SESSION_ID: 'offline-pty',
+          TEST_RELAIS: bin,
+        },
+        stdio: ['pipe', 'pipe', 'pipe'],
+      },
+    );
+    t.after(() => {
+      if (child.exitCode === null) child.kill();
+    });
+    let output = '';
+    child.stdout.on('data', (chunk) => {
+      output += chunk;
+    });
+    child.stderr.on('data', (chunk) => {
+      output += chunk;
+    });
+    const [code] = await once(child, 'close');
+    assert.equal(code, 0, output);
+    assert.match(output, /PROBE lead true true\s+INTERRUPTED\s+INTERRUPT EXIT 23/, output);
+    assert.match(output, /MISSING EXIT 1/, output);
+    assert.equal(output.match(/PROBE shell false true/g)?.length, 2, output);
+    assert.match(output, /PROBE lead false true/, output);
+  },
+);
 
 test('A refusal at the Jaunt boundary cannot start an agent, retry silently or spend a request', async (t) => {
   const { cwd, env, tmp, draft, cli, git } = fixture(t);

@@ -66,6 +66,8 @@ The default mode loads the Relais plugin, ticket tools and explicitly configured
 
 ### Work in the agent terminal
 
+With Jaunt’s rich view enabled, open it on the orchestrator or a running agent just as you would with `claude`. Start in a fresh Jaunt shell. A session already running under an older Relais binary keeps that version until it exits. No extra launch flag is needed.
+
 Start `claude-relais` directly in a Jaunt terminal. A delegated job opens its own Claude Code tab, labelled with the ticket number and role. A small edit supplied in chat needs no extra session. When you need the actual agent, switch to its tab while it is running. You can type a correction there. Follow-up turns use the same job budget.
 
 Outside Jaunt, Relais creates interactive sessions on a separate tmux server. Say “Open the agent terminal.” Relais opens a desktop terminal when possible or prints the exact command. `tmux -L claude-relais list-sessions` lists active agents. Detach with **Ctrl+B**, then **D**. Closing an agent terminal interrupts the work. On completion or a blocking question, the agent exits. Answer the ticket in [Questions](#5-answer-review-and-deliver).

@@ -87,6 +87,10 @@ write your answer. **Reply and resume** wakes the right job on its original devi
 the question and choices appear in your terminal. You can also answer in chat.
 [Follow a question](https://moukrea.github.io/ClaudeRelais/en/#questions).
 
+**In Jaunt**, run `claude-relais` in a fresh shell. Open the rich view as you would for
+`claude`. When Jaunt has rich view enabled, the orchestrator and each running agent
+use their own Claude Code tab.
+
 **To talk to a running agent**, switch to its Jaunt tab or say “Open the agent terminal.”
 In standard mode, approve tool requests there. Jaunt controls tab creation separately.
 

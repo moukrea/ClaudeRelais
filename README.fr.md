@@ -90,6 +90,10 @@ option ou écris ta réponse. **Répondre et reprendre** réveille le bon ticket
 d’origine. Sans interface graphique, la question et ses choix apparaissent dans le terminal.
 Tu peux aussi répondre dans le chat. [Suivre une question](https://moukrea.github.io/ClaudeRelais/fr/#questions).
 
+**Dans Jaunt**, lance `claude-relais` depuis un nouvel onglet de terminal. Si la vue enrichie
+est activée dans Jaunt, tu peux l’ouvrir comme avec `claude`. L’orchestrateur et chaque
+agent en cours de travail ont leur propre onglet Claude Code.
+
 **Pour parler à un agent en cours de travail**, rejoins son onglet Jaunt ou demande « Ouvre
 la session de l’agent ». En mode standard, tu y autorises ou refuses les outils.
 Jaunt garde la main sur le droit d’ouvrir un onglet.

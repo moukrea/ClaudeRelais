@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/relais"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 license = "MIT"
 edition = "2021"
 publish = false

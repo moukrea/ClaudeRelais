@@ -634,7 +634,7 @@ pub(crate) fn lead(args: Vec<String>) -> Result<()> {
             child.env(k, value);
         }
     }
-    let result = child.status();
+    let result = session::Interactive::spawn(&mut child).and_then(session::Interactive::wait);
     drop(monitor);
     drop(rpc);
     drop(tmp);
