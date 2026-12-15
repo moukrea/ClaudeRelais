@@ -83,12 +83,13 @@ Maintenir les listes de fichiers autorisés du tableau dans `crates/relais/src/w
 
 Modifier ensemble les textes anglais et français dans `scripts/guide/`. Régénérer les pages, les variables de thème et les ressources avant de les versionner. Chaque page intègre ses styles, la navigation et le lecteur. Seules les polices, les captures et les icônes du navigateur se chargent séparément.
 
-| Élément                                       | Sources à modifier                                                                       |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Menus, infobulles et indicateurs de sélection | `public/controls.css` et `public/controls.js`. Le guide et la proposition les intègrent. |
-| Navigation, recherche et choix du dossier     | `docs/ui/site.js` et `docs/ui/site.css`                                                  |
-| Démonstration, remontées et illustrations     | `scripts/guide/story.mjs`, `film.mjs`, `questions.mjs` et `illustrations.mjs`            |
-| Animations et rythme des scènes               | `docs/ui/motion.css` et `docs/ui/motion.js`                                              |
+| Élément                                       | Sources à modifier                                                                              |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Menus, infobulles et indicateurs de sélection | `public/controls.css` et `public/controls.js`. Le guide et la proposition les intègrent.        |
+| Navigation, recherche et choix du dossier     | `docs/ui/site.js` et `docs/ui/site.css`                                                         |
+| Comparaison et nuit en équipe                 | `scripts/guide/feature.mjs`, `stage.mjs`, `price.mjs`, `overnight.mjs` et `docs/ui/feature.css` |
+| Démonstration, remontées et illustrations     | `scripts/guide/story.mjs`, `film.mjs`, `questions.mjs` et `illustrations.mjs`                   |
+| Animations et rythme des scènes               | `docs/ui/motion.css` et `docs/ui/motion.js`                                                     |
 
 Utiliser `data-picker` autour d’un sélecteur nommé, `data-rail` sur un groupe de choix et `data-tip` pour les indications courtes. Émettre `relais:paint` après remplacement des contrôles. Un nom stable sur `data-rail` conserve la position de l’indicateur quand le tableau se redessine.
 
@@ -101,15 +102,15 @@ npm run guide:preview
 Ouvrir l’URL affichée. La prévisualisation reprend le chemin `/ClaudeRelais/`. La racine suit la langue du navigateur. Les liens `en/` et `fr/` imposent la langue. Le thème suit le système avec un repli sombre. Vérifier la navigation au clavier, la réduction des animations, les écrans étroits et les deux langues. GitHub Pages sert `/docs` sur `main` avec `.nojekyll`. Le site n’accède à aucun magasin de tickets.
 
 ```sh
-npx playwright test tests/guide.spec.mjs
-RELAIS_GUIDE_URL=https://moukrea.github.io/ClaudeRelais/ npx playwright test tests/guide.spec.mjs
+npx playwright test tests/guide
+RELAIS_GUIDE_URL=https://moukrea.github.io/ClaudeRelais/ npx playwright test tests/guide
 ```
 
 La première commande lance la prévisualisation isolée. La seconde rejoue les contrôles sur le site publié.
 
-Ouvrir `#start`, `#demo`, `#protected`, `#express`, `#questions` et `#cross-project`. Chaque exemple tourne en boucle sans intervention. Mettre en pause, choisir une étape et ramener la barre de lecture juste avant la réponse. La question doit être visible et la réponse masquée. Vérifier le récit complet avec les animations réduites et sans JavaScript.
+Ouvrir `#start`, `#demo`, `#measured-cost`, `#overnight`, `#joint-check`, `#checkout`, `#solo`, `#protected`, `#express`, `#questions` et `#cross-project`. Chaque exemple tourne en boucle sans intervention. Mettre en pause, choisir une étape et ramener la barre de lecture juste avant la réponse. La question doit être visible et la réponse masquée. Vérifier le récit complet avec les animations réduites et sans JavaScript.
 
-Après une modification des dialogues, reconstruire le binaire et lancer `node --test tests/walkthrough.test.mjs`. Ce test rejoue les messages du guide avec des réponses d’agents prédéfinies. Il applique le même correctif dans deux copies Git et lance les tests avec et sans le brouillon de l’accueil.
+Après une modification des dialogues, reconstruire le binaire et lancer `node --test tests/feature.test.mjs tests/walkthrough.test.mjs`. La CLI Rust rejoue les consignes dans des dépôts Git isolés avec des réponses d’agents prédéfinies. Le premier test vérifie la correction du prix sans appel d’implémentation supplémentaire, la reprise du calcul du port et le passage du panier de 55 € à 50 €. Le second vérifie le cas du brouillon. `tests/remote-reply.mjs` couvre le transport entre postes lors de `npm run test:cloud`. Les coûts viennent uniquement des [essais archivés](benchmarks/README.fr.md).
 
 ## Ressources visuelles
 

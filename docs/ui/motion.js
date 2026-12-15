@@ -48,9 +48,49 @@
     const value = Math.floor(ms / 1000);
     return Math.floor(value / 60) + ':' + String(value % 60).padStart(2, '0');
   };
+  // Use one timebase for tool results, cached-token bars, event delivery,
+  // sunrise and the simulated wall clock. Seeking works in either direction.
+  const numbers = new Intl.NumberFormat(document.documentElement.lang);
+  function tween(node) {
+    const [start, end] = node.dataset.tween.split(',').map(Number);
+    const minutes = node.dataset.clock?.split(',').map(Number);
+    const startValue = Number(node.dataset.from || 0);
+    const target = Number(node.dataset.count);
+    let last = -1;
+    return (at) => {
+      const progress = Math.max(0, Math.min(1, (at - start) / (end - start)));
+      if (progress === last) return;
+      last = progress;
+      node.style.setProperty('--progress', progress);
+      if (minutes) {
+        const now = Math.round(minutes[0] + (minutes[1] - minutes[0]) * progress);
+        const display = [Math.floor(now / 60) % 24, now % 60]
+          .map((n) => String(n).padStart(2, '0'))
+          .join(':');
+        if (node.textContent !== display) node.textContent = display;
+      } else if (Number.isFinite(target)) {
+        node.textContent = numbers.format(Math.round(startValue + (target - startValue) * progress));
+      }
+    };
+  }
+  // Ticket labels are a function of the timeline, never of the previous
+  // frame. A manual step or a backwards seek must tell the same story.
+  function statusTrack(node) {
+    const states = JSON.parse(node.dataset.status);
+    return (at) => {
+      const [, label] = states.findLast(([ms]) => ms <= at);
+      if (node.textContent !== label) node.textContent = label;
+    };
+  }
   function illustration(el) {
     const scenes = [...el.querySelectorAll('[data-beat]')];
     const chapters = [...el.querySelectorAll('[data-node]')];
+    const parts = [...el.querySelectorAll('[data-part]')];
+    const indexLinks = parts.length ? [...document.querySelectorAll('.film-index [data-chapter]')] : [];
+    const tracks = scenes.map((s) => [
+      ...[...s.querySelectorAll('[data-tween]')].map(tween),
+      ...[...s.querySelectorAll('[data-status]')].map(statusTrack),
+    ]);
     const timings = scenes.map((s) => Number(s.dataset.ms));
     const starts = [];
     let duration = 0;
@@ -58,6 +98,14 @@
       starts.push(duration);
       duration += ms;
     }
+    // The two parts play consecutively. Give each its own time ruler so a
+    // link to the second part starts at 0:00 and End still reaches its result.
+    const segments = parts.map((part) => {
+      const first = scenes.findIndex((s) => s.dataset.act === part.dataset.part);
+      const end = scenes.findLastIndex((s) => s.dataset.act === part.dataset.part);
+      return { first, end, start: starts[first], length: starts[end] + timings[end] - starts[first] };
+    });
+    let segment = { first: 0, end: scenes.length - 1, start: 0, length: duration };
     const cues = scenes.map((s) =>
       [...s.querySelectorAll('[data-at]')].map((e) => [e, Number(e.dataset.at)]),
     );
@@ -109,6 +157,24 @@
         if (!reduce.matches) prepareSpeech(scene);
         el.dataset.phase = scene.dataset.beat;
         el.dataset.cycle = String(cycle);
+        for (const link of indexLinks) {
+          if (!reduce.matches && link.dataset.chapter === scene.dataset.beat)
+            link.setAttribute('aria-current', 'step');
+          else link.removeAttribute('aria-current');
+        }
+        if (parts.length && el.dataset.act !== scene.dataset.act) {
+          el.dataset.act = scene.dataset.act;
+          segment = segments[Number(scene.dataset.act)];
+          length.textContent = clock(segment.length);
+          slider.max = segment.length / 1000;
+          for (const part of parts) {
+            part.setAttribute('aria-pressed', String(part.dataset.part === scene.dataset.act));
+          }
+          chapters.forEach((button, j) => {
+            button.hidden = scenes[j].dataset.act !== scene.dataset.act;
+          });
+          document.dispatchEvent(new Event('relais:paint'));
+        }
         scenes.forEach((s, n) => {
           s.classList.toggle('shown', n === i);
           s.classList.toggle('seeked', seeking && n === i);
@@ -123,6 +189,7 @@
         player.querySelector('.step-next').dataset.tipSub = titles[(i + 1) % scenes.length] + '  →';
       }
       const current = reduce.matches ? Infinity : at;
+      for (const move of tracks[i]) move(current);
       writePrompt?.(i === 0 ? current : Infinity);
       for (const write of inputs[i]) write(current);
       if (timer && scene.dataset.beat === 'pause') {
@@ -137,10 +204,11 @@
       const currentTenth = Math.floor(time / 100);
       if (currentTenth !== visibleTenth || transition || seeking) {
         visibleTenth = currentTenth;
-        const formatted = clock(time);
+        const progress = time - segment.start;
+        const formatted = clock(progress);
         if (elapsed.textContent !== formatted) elapsed.textContent = formatted;
-        if (!scrubbing) slider.value = time / 1000;
-        slider.style.setProperty('--complete', (time / duration) * 100 + '%');
+        if (!scrubbing) slider.value = progress / 1000;
+        slider.style.setProperty('--complete', (progress / segment.length) * 100 + '%');
         slider.setAttribute('aria-valuetext', formatted + ' · ' + titles[i]);
       }
     }
@@ -179,6 +247,20 @@
       time = Math.max(0, Math.min(next, duration));
       last = null;
       draw(true);
+    }
+    for (const part of parts) {
+      part.addEventListener('click', () => {
+        const target = scenes.findIndex((s) => s.dataset.act === part.dataset.part);
+        if (paused) jump(target);
+        else {
+          showFrame();
+          time = starts[target];
+          last = null;
+          phase = -1;
+          draw();
+        }
+        announce.textContent = chapters[target].getAttribute('aria-label');
+      });
     }
     // Focusing a button can centre just the controls in some browsers,
     // leaving the question off screen and the visibility observer stopped.
@@ -223,7 +305,9 @@
       scrubbing = true;
       sync();
     });
-    slider.addEventListener('input', () => setTime(slider.valueAsNumber * 1000));
+    slider.addEventListener('input', () =>
+      setTime(segment.start + Math.min(segment.length - 1, slider.valueAsNumber * 1000)),
+    );
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur', 'change'])
       slider.addEventListener(event, scrub);
     window.addEventListener('pointerup', scrub);
@@ -253,8 +337,8 @@
         return;
       const key = event.key;
       if (key === 'ArrowLeft' || key === 'ArrowRight') action(key === 'ArrowLeft' ? 'prev' : 'next');
-      else if (here && key === 'Home') jump(0);
-      else if (here && key === 'End') jump(scenes.length - 1);
+      else if (here && key === 'Home') jump(segment.first);
+      else if (here && key === 'End') jump(segment.end);
       else if (key === ' ' && !here && !event.repeat) action('toggle');
       else return;
       event.preventDefault();
@@ -272,13 +356,17 @@
       scrubbing = false;
       if (location.hash === '#demo-question' && el.dataset.reel === 'team') {
         time = starts[scenes.findIndex((s) => s.dataset.beat === 'ask')];
+      } else if (parts.length) {
+        time = starts[scenes.findIndex((s) => s.dataset.beat === el.dataset.opening)] ?? 0;
       }
       el.classList.toggle('animating', !reduce.matches);
       draw();
       sync();
+      if (reduce.matches && parts.length) revealTranscript();
     }
     new IntersectionObserver(
-      ([entry]) => {
+      (entries) => {
+        const entry = entries.at(-1);
         const visible = Math.min(
           entry.boundingClientRect.height,
           entry.rootBounds?.height || innerHeight,
@@ -291,8 +379,38 @@
     ).observe(el);
     document.addEventListener('visibilitychange', sync);
     document.addEventListener('relais:navigate', reset);
-    reduce.addEventListener('change', reset);
+    reduce.addEventListener('change', () => {
+      if (!parts.length || el.closest('[hidden]')) return reset();
+      // Changing the system setting can collapse several screens of text.
+      // Stay with the scene the reader was looking at, without scrolling a
+      // reader who has already moved past the film back to the top.
+      const top = document.querySelector('header').getBoundingClientRect().bottom;
+      const visible = (box) => Math.min(innerHeight, box.bottom) - Math.max(top, box.top);
+      const watching = visible(el.getBoundingClientRect()) > 40;
+      if (watching && !reduce.matches && !el.classList.contains('animating')) {
+        const heights = scenes.map((s) => visible(s.getBoundingClientRect()));
+        // Prefer the current chapter if it is still fully readable.
+        if (heights[phase] < Math.min(120, scenes[phase].offsetHeight)) {
+          time = starts[heights.indexOf(Math.max(...heights))];
+        }
+      }
+      last = null;
+      phase = -1;
+      el.classList.toggle('animating', !reduce.matches);
+      draw();
+      sync();
+      if (!watching) return;
+      if (reduce.matches) scenes[phase].scrollIntoView({ block: 'start', behavior: 'instant' });
+      else window.scrollTo({ top: 0, behavior: 'instant' });
+    });
     reset();
+  }
+  function revealTranscript() {
+    const beat = document.getElementById(location.hash.slice(1))?.dataset.featureTarget;
+    if (!beat || !reduce.matches) return false;
+    const scene = document.querySelector('.feature [data-beat="' + CSS.escape(beat) + '"]');
+    scene?.scrollIntoView({ block: 'start' });
+    return Boolean(scene);
   }
   for (const el of document.querySelectorAll('[data-reel]')) illustration(el);
   // A direct link can be laid out before the transcript folds into one caption.
@@ -300,10 +418,10 @@
   const target = document.getElementById(hash.slice(1));
   if (target?.hasAttribute('data-guide-anchor')) {
     const restore = () => {
-      if (location.hash !== hash) return;
+      if (location.hash !== hash || revealTranscript()) return;
       // This link selects a scene inside the top film. Native anchor
       // restoration would move the chapter title behind the fixed header.
-      if (target.id === 'demo-question') window.scrollTo(0, 0);
+      if (target.id === 'demo-question' || target.dataset.featureTarget) window.scrollTo(0, 0);
       else target.scrollIntoView({ block: 'start' });
     };
     restore();

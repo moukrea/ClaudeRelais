@@ -16,6 +16,7 @@ export function questions(k, page) {
       'No need to ask for updates. On desktop, the **Questions** window opens when an agent needs you. Pick an option or write your own answer. The agent stops while it waits.',
     ),
     relay(k, 'questions'),
+    `<div class="after">${link('#question-routes', l('Suivre l’alerte', 'Follow the alert'), 'point')}${link('#remote-reply', l('Répondre depuis un autre poste', 'Reply on another device'), 'monitor')}</div>`,
     section(
       l('Où répondre ?', 'Where can I reply?'),
       channel(

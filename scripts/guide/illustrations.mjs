@@ -7,7 +7,7 @@ export function machine(kind) {
 }
 
 // This van, its moving wheels and the passing scenery share a road line.
-const van = `<svg class="van" viewBox="0 0 220 204" aria-hidden="true" fill="none">
+export const van = `<svg class="van" viewBox="0 0 220 204" aria-hidden="true" fill="none">
   <rect width="220" height="204" rx="19" fill="#ddd6ff"/>
   <circle cx="153" cy="58" r="36" fill="#fff4b1"/>
   <g class="clouds" fill="#fffaf5">

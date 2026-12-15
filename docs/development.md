@@ -89,12 +89,13 @@ Keep the dashboard allowlists in `crates/relais/src/web.rs` and `src/core/api.ts
 
 Edit English and French together in `scripts/guide/`. Rebuild the generated pages, theme and local assets before committing. Each guide page includes its own styles, navigation and player. Only the fonts, screenshots and browser icons need separate downloads.
 
-| What you want to change                  | Where to edit                                                                               |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Menus, tooltips and sliding selections   | `public/controls.css` and `public/controls.js`. Both the guide and the proposal embed them. |
-| Navigation, search and directory picker  | `docs/ui/site.js` and `docs/ui/site.css`                                                    |
-| Walkthrough, question routes and artwork | `scripts/guide/story.mjs`, `film.mjs`, `questions.mjs` and `illustrations.mjs`              |
-| Motion and scene timing                  | `docs/ui/motion.css` and `docs/ui/motion.js`                                                |
+| What you want to change                  | Where to edit                                                                                    |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Menus, tooltips and sliding selections   | `public/controls.css` and `public/controls.js`. Both the guide and the proposal embed them.      |
+| Navigation, search and directory picker  | `docs/ui/site.js` and `docs/ui/site.css`                                                         |
+| Cost comparison and overnight work       | `scripts/guide/feature.mjs`, `stage.mjs`, `price.mjs`, `overnight.mjs` and `docs/ui/feature.css` |
+| Walkthrough, question routes and artwork | `scripts/guide/story.mjs`, `film.mjs`, `questions.mjs` and `illustrations.mjs`                   |
+| Motion and scene timing                  | `docs/ui/motion.css` and `docs/ui/motion.js`                                                     |
 
 Use `data-picker` around a labelled select, `data-rail` on a selection group and `data-tip` for short hints. Dispatch `relais:paint` when replacing controls. A stable rail name preserves the indicator's position across a dashboard redraw.
 
@@ -107,15 +108,15 @@ npm run guide:preview
 Open the printed URL. The preview mirrors the `/ClaudeRelais/` project path. The root follows the browser language. Explicit `en/` and `fr/` links can be shared. The theme follows the system with a dark fallback. Test keyboard navigation, reduced motion, narrow screens and both languages. GitHub Pages serves `/docs` on `main` with `.nojekyll`. It has no connection to the ticket database.
 
 ```sh
-npx playwright test tests/guide.spec.mjs
-RELAIS_GUIDE_URL=https://moukrea.github.io/ClaudeRelais/ npx playwright test tests/guide.spec.mjs
+npx playwright test tests/guide
+RELAIS_GUIDE_URL=https://moukrea.github.io/ClaudeRelais/ npx playwright test tests/guide
 ```
 
 The first command starts an isolated preview. The second runs the same browser checks against the published guide.
 
-Visit `#start`, `#demo`, `#protected`, `#express`, `#questions` and `#cross-project`. Each example loops without input. Pause, jump to a step and drag the timeline back before a reply. The question must be visible and the reply hidden. Check the ordered text with reduced motion and with JavaScript disabled.
+Visit `#start`, `#demo`, `#measured-cost`, `#overnight`, `#joint-check`, `#checkout`, `#solo`, `#protected`, `#express`, `#questions` and `#cross-project`. Each example loops without input. Pause, jump to a step and drag the timeline back before a reply. The question must be visible and the reply hidden. Check the ordered text with reduced motion and with JavaScript disabled.
 
-After changing any dialogue, run `node --test tests/walkthrough.test.mjs` on a fresh build. The test replays the guide’s messages against the native CLI with scripted agent replies. It applies the same patch in two real Git worktrees and runs the tests with and without the unfinished home page.
+After editing a dialogue, rebuild and run `node --test tests/feature.test.mjs tests/walkthrough.test.mjs`. The Rust CLI runs the guide’s prompts against isolated Git repositories with scripted agent replies. The first suite verifies the price fix without an extra implementation call, the shipping resumption and the correction from $55 to $50. The second covers the draft example. `tests/remote-reply.mjs` exercises the cross-device transport during `npm run test:cloud`. Only the [archived trials](benchmarks/README.md) supply cost figures.
 
 ## Product assets
 

@@ -64,7 +64,7 @@ function render(lang, auto = false) {
   const search = l('Rechercher', 'Search');
   const switchLang = l('English', 'Français');
   const central = l('Guide', 'Guide');
-  const tabs = [{ id: 'start', img: 'book', title: central }, ...pages.filter((x) => x.group < 0)];
+  const tabs = [{ id: 'start', img: 'book', title: central }, ...pages.filter((x) => x.group === -1)];
   const pagination = (x, i) =>
     !x
       ? ''
@@ -111,7 +111,8 @@ function render(lang, auto = false) {
 <style>${theme.replaceAll("url('./fonts/", `url('${prefix}ui/fonts/`)}
 ${site}
 ${web('controls.css')}
-${ui('motion.css')}</style>
+${ui('motion.css')}
+${ui('feature.css')}</style>
 </head>
 <body>
 <a class="skip" href="#content">${l('Aller au contenu', 'Skip to content')}</a>

@@ -34,7 +34,7 @@ function handoff(l, step) {
   </div>`;
 }
 
-function controls(l, steps) {
+export function controls(l, steps) {
   const prev = l('Précédent', 'Previous'),
     next = l('Suivant', 'Next');
   const play = l('Lecture', 'Play'),
@@ -43,7 +43,7 @@ function controls(l, steps) {
     `<button type="button" class="step-${dir}" data-move="${dir}" aria-keyshortcuts="${key}" aria-label="${name}" data-tip="${name}" data-tip-sub="${key === 'ArrowLeft' ? '←' : '→'}">${icon(arrow, 19)}<span>${name}</span></button>`;
   return `<div class="transport" role="group" aria-label="${l('Commandes de lecture', 'Playback controls')}">
     <div class="chapters" role="group" aria-label="${l('Aller à une étape', 'Jump to a step')}">
-      ${steps.map(({ id, title, label }, index) => `<button type="button" class="hub" data-node="${id}" data-tip="${number(index + 1)} · ${esc(label)}" data-tip-sub="${euros(esc(title))}" aria-label="${number(index + 1)} · ${esc(label)} · ${euros(esc(title))}"><span class="chapter-number">${number(index + 1)}</span><span class="chapter-label">${esc(label)}</span></button>`).join('')}
+      ${steps.map(({ id, title, label, index: chapter }, index) => `<button type="button" class="hub" data-node="${id}" data-tip="${number(chapter ?? index + 1)} · ${esc(label)}" data-tip-sub="${euros(esc(title))}" aria-label="${number(chapter ?? index + 1)} · ${esc(label)} · ${euros(esc(title))}"><span class="chapter-number">${number(chapter ?? index + 1)}</span><span class="chapter-label">${esc(label)}</span></button>`).join('')}
     </div>
     <div class="player">
       ${skip('prev', prev, 'left', 'ArrowLeft')}
@@ -73,8 +73,8 @@ export function relay(k, kind = 'team') {
   }[kind];
   const { goal } = steps[0];
   const compose = kind === 'overview' ? ' data-type="350,5900"' : '';
-  const anchored = ['express', 'protected'].includes(kind);
-  return `<section class="reel reel-${kind}" data-reel="${kind}" aria-label="${label}" ${anchored ? 'id="' + kind + '" data-guide-anchor' : ''}>
+  const anchor = ['express', 'protected'].includes(kind) ? kind : '';
+  return `<section class="reel reel-${kind}" data-reel="${kind}" aria-label="${label}" ${anchor ? 'id="' + anchor + '" data-guide-anchor' : ''}>
     <div class="assignment">
       ${portrait}
       <div class="speaker"><b>${subject}</b><span>${icon('folder', 15)}${path}</span></div>

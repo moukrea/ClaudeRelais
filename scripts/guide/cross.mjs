@@ -12,6 +12,7 @@ export function cross(k, page) {
       'Open `claude-relais` at the workspace root. Describe the outcome and name the projects involved. Relais asks before sharing work.',
     ),
     relay(k, 'cross'),
+    `<div class="after">${link('#shared-contract', l('Ce qui passe entre projets', 'What crosses projects'), 'people')}${link('#joint-check', l('Voir les deux versions échouer ensemble', 'See the joint check fail'), 'branch')}</div>`,
     section(
       l('Que dire à Relais ?', 'What do I say?'),
       say(

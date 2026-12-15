@@ -103,7 +103,8 @@ Jaunt garde la main sur le droit d’ouvrir un onglet.
 Dans le chat, réponds **oui** à cette livraison pour intégrer le commit sur `relais/boutique/integration`.
 Un plan sensible a son propre accord. Pour un gros changement, demande à Relais d’ouvrir la revue complète sur ton poste.
 Tu décides quand fusionner dans `main`.
-[Voir comment les agents modifient les frais de port](https://moukrea.github.io/ClaudeRelais/fr/#demo).
+
+[Comparer le même correctif avec et sans Relais](https://moukrea.github.io/ClaudeRelais/fr/#start) · [Suivre deux projets sur une nuit](https://moukrea.github.io/ClaudeRelais/fr/#demo) · [Voir le test commun détecter une erreur de 5 €](https://moukrea.github.io/ClaudeRelais/fr/#joint-check)
 
 | Dossier de départ                          | Ce que `claude-relais` ouvre                                      |
 | ------------------------------------------ | ----------------------------------------------------------------- |

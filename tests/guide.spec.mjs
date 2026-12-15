@@ -74,6 +74,8 @@ test('Folder map, walkthrough, filters, copy and search use only local resources
   }
   await page.locator('#modes [href="#demo"]').click();
   await expect(page.locator('#demo .transport:visible')).toHaveCount(0);
+  await expect(page.locator('#demo .feature .f-scene:visible')).toHaveCount(19);
+  await page.locator('#demo a[href="#solo"]').click();
   await expect(page.locator('.reel-protected .beats li:visible')).toHaveCount(11);
   await expect(page.locator('.reel-team .beats li:visible')).toHaveCount(8);
   await expect(page.locator('.reel-team')).toContainText('après remise');
@@ -84,6 +86,8 @@ test('Folder map, walkthrough, filters, copy and search use only local resources
       '.reel :is(.assignment,.beats) :is(button,input,select,a,[role=button],[tabindex],[data-tip])',
     ),
   ).toHaveCount(0);
+  await page.goBack();
+  await expect(page.locator('#demo')).toBeVisible();
   await page.goBack();
   await expect(page.locator('#start')).toBeVisible();
   await page.keyboard.press('/');
@@ -233,6 +237,11 @@ test('A single HTML response can play, seek and switch films without any subreso
     route.request().resourceType() === 'document' ? route.continue() : route.abort(),
   );
   await page.goto(host.url + 'fr/#start');
+  const feature = page.locator('.feature');
+  await expect(feature).toHaveClass(/playing/);
+  await feature.locator('.step-next').click();
+  await expect(feature).toHaveAttribute('data-phase', 'paths');
+  await page.locator('#start a[href="#checkout"]').click();
   const first = page.locator('.reel-overview');
   await expect(first).toHaveClass(/playing/);
   await first.locator('.step-next').click();
@@ -242,6 +251,8 @@ test('A single HTML response can play, seek and switch films without any subreso
   await first.locator('.step-prev').click();
   await expect(first).toHaveAttribute('data-phase', 'request');
   await page.locator('#modes a[href="#demo"]').click();
+  await expect(feature).toHaveAttribute('data-phase', 'mission');
+  await page.locator('#demo a[href="#solo"]').click();
   const team = page.locator('.reel-team');
   await expect(team).toHaveClass(/playing/);
   await team.locator('.toggle').click();
@@ -298,12 +309,12 @@ test('All films run through reply, checks and approval without clicks and loop o
   await page.clock.install({ time: new Date('2026-03-07T10:00:00Z') });
   await page.clock.pauseAt(new Date('2026-03-07T10:00:01Z'));
   for (const [hash, kind, steps] of [
-    ['demo', 'team', 'request lead issue ask resume checks approve done'],
+    ['solo', 'team', 'request lead issue ask resume checks approve done'],
     ['protected', 'protected', 'request lead plan consult issue ask resume checks review approve done'],
     ['express', 'express', 'request brief checks done'],
     ['questions', 'questions', 'request ask pause answer resume'],
     ['cross-project', 'cross', 'request lead api contract worker fix done'],
-    ['start', 'overview', 'request lead ask worker checks done'],
+    ['checkout', 'overview', 'request lead ask worker checks done'],
   ]) {
     await page.goto(host.url + 'fr/#' + hash);
     const reel = page.locator('.reel-' + kind);
@@ -383,9 +394,9 @@ test('All films run through reply, checks and approval without clicks and loop o
     await expect(reel).toHaveAttribute('data-cycle', '1');
   }
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(page.locator('#start .beats li:visible')).toHaveCount(6);
-  await expect(page.locator('#start .mini-flow:visible')).toHaveCount(2);
-  await expect(page.locator('#start .prompt .message')).toContainText('teste les deux cas');
+  await expect(page.locator('#checkout .beats li:visible')).toHaveCount(6);
+  await expect(page.locator('#checkout .mini-flow:visible')).toHaveCount(2);
+  await expect(page.locator('#checkout .prompt .message')).toContainText('teste les deux cas');
 });
 test('Both commands get the same request, edit and test the same rule, and leave different evidence', async ({
   page,
@@ -398,7 +409,7 @@ test('Both commands get the same request, edit and test the same rule, and leave
     ['en', 320],
   ]) {
     await page.setViewportSize({ width, height: 840 });
-    await page.goto(host.url + lang + '/#start');
+    await page.goto(host.url + lang + '/#checkout');
     const reel = page.locator('.reel-overview');
     await expect(reel).toHaveClass(/in-view/);
     await page.clock.runFor(64);
@@ -500,7 +511,7 @@ test('Léa opens the project, types her request, sends it and keeps it in view d
     ['en', 320, 640],
   ]) {
     await page.setViewportSize({ width, height });
-    await page.goto(host.url + lang + '/#demo');
+    await page.goto(host.url + lang + '/#solo');
     const film = page.locator('.reel-team');
     await expect(film).toHaveClass(/in-view/);
     await page.evaluate(() => document.fonts.ready);
@@ -620,6 +631,7 @@ test('Menus and tooltips stay inside a phone viewport and support the keyboard',
   await page.keyboard.press('Tab');
   await expect(menu).toHaveCount(0);
   await page.locator('#modes a[href="#demo"]').click();
+  await expect(page.locator('.feature')).not.toHaveClass(/animating/);
   await expect(page.locator('.reel-team')).not.toHaveClass(/animating/);
   await expect(page.locator('#modes .rail-indicator')).toBeVisible();
   expect(await page.locator('#modes .rail-indicator').evaluate((el) => el.getAnimations().length)).toBe(
@@ -648,7 +660,7 @@ test('The full walkthrough fits a laptop and a phone without scrolling or touchi
 }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   for (const lang of ['en', 'fr']) {
-    await page.goto(host.url + lang + '/#demo');
+    await page.goto(host.url + lang + '/#solo');
     const film = page.locator('.reel-team');
     await page.evaluate(() => document.fonts.ready);
     for (const [width, height] of [
@@ -778,8 +790,8 @@ test('Playback buttons and chapters work in both directions without waiting for 
 }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference', colorScheme: 'dark' });
   for (const [hash, kind, lang] of [
-    ['start', 'overview', 'fr'],
-    ['demo', 'team', 'en'],
+    ['checkout', 'overview', 'fr'],
+    ['solo', 'team', 'en'],
     ['protected', 'protected', 'fr'],
     ['express', 'express', 'en'],
     ['questions', 'questions', 'fr'],
@@ -841,7 +853,7 @@ test('Seeking across the reply preserves pause and reverses the typing, message 
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.clock.install({ time: new Date('2026-03-07T10:00:00Z') });
   await page.clock.pauseAt(new Date('2026-03-07T10:00:01Z'));
-  await page.goto(host.url + 'fr/#demo');
+  await page.goto(host.url + 'fr/#solo');
   const film = page.locator('.reel-team');
   await expect(film).toHaveClass(/in-view/);
   await page.clock.runFor(64);
@@ -909,7 +921,7 @@ test('Seeking across the reply preserves pause and reverses the typing, message 
 test('A small phone can skip and read a complete step without scrolling', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.setViewportSize({ width: 320, height: 568 });
-  await page.goto(host.url + 'fr/#demo');
+  await page.goto(host.url + 'fr/#solo');
   const film = page.locator('.reel-team');
   await expect(film).toHaveClass(/playing/);
   const button = async (name) => {

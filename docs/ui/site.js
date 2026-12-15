@@ -10,7 +10,7 @@
   const menu = one('#menu');
   const rail = one('#chapters');
   const media = (query) => window.matchMedia?.(query) ?? { matches: false, addEventListener() {} };
-  const compact = media('(max-width: 880px)');
+  const compact = media('(max-width: 880px), screen and (max-width: 1100px) and (max-height:600px)');
   const dismiss = one('#dismiss');
   const dialog = one('#searchBox');
   const query = one('#query');
@@ -260,14 +260,23 @@
   });
 
   const destinations = new Map(all('article,[data-guide-anchor]').map((el) => ['#' + el.id, el]));
+  // Both entry points show the same film, beginning at different chapters.
+  // Move the existing player so there is only one clock and one focus order.
+  const feature = one('.feature');
   function navigate(focus = true) {
     const target = destinations.get(location.hash) || articles[0];
     const current = target.closest('article');
     expand(false);
     for (const el of articles) el.hidden = el !== current;
+    const cinema = one('[data-cinema]', current);
+    if (cinema) {
+      feature.dataset.opening = target.dataset.featureTarget || cinema.dataset.cinema;
+      if (feature.parentNode !== cinema) cinema.append(feature);
+    }
     const panel = target.closest('[data-view]');
     if (panel) select(panel.closest('[data-switch]'), Number(panel.dataset.view));
-    const section = ['commands', 'demo'].includes(current.id) ? current.id : 'start';
+    const section =
+      current.id === 'solo' ? 'demo' : ['commands', 'demo'].includes(current.id) ? current.id : 'start';
     for (const link of all('#chapters a,#modes a')) {
       const selected = link.hash === '#' + (link.closest('#modes') ? section : current.id);
       if (selected) link.setAttribute('aria-current', 'page');
@@ -276,7 +285,11 @@
     document.title = current.dataset.title + ' · Claude Relais';
     one('#switchLanguage').hash = target.id;
     if (focus) current.focus({ preventScroll: true });
-    if (target.matches('[data-guide-anchor]') && target.id !== 'demo-question')
+    if (
+      target.matches('[data-guide-anchor]') &&
+      target.id !== 'demo-question' &&
+      !target.dataset.featureTarget
+    )
       target.scrollIntoView({ block: 'start' });
     else window.scrollTo(0, 0);
     if (focusTarget && current.contains(focusTarget)) reveal(focusTarget);

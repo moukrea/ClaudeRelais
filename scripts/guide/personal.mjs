@@ -1,3 +1,4 @@
+import { feature, itinerary, markers } from './feature.mjs';
 import { tree, graph } from './scenes.mjs';
 import { film, relay } from './film.mjs';
 import { questions } from './questions.mjs';
@@ -11,6 +12,96 @@ export function personal(k, page) {
     'book',
     l('Premiers pas', 'Start here'),
     l('Claude Code avec et sans Relais', 'Claude Code with and without Relais'),
+    l(
+      'Tu parles à Claude. Relais tient les tickets, lance les contrôles et réveille le bon agent. Quel travail peut-on éviter sans sacrifier les tests ?',
+      'You talk to Claude. Relais tracks tickets, runs checks and wakes the right agent. Which work can we skip while keeping the tests?',
+    ),
+    markers('start'),
+    `<div data-cinema="gift">${feature(k)}</div>`,
+    `<div class="after">${link('#install', l('Installer Relais', 'Install Relais'), 'download')}${link('#demo', l('Suivre deux projets', 'Follow two projects'), 'moon')}${link('#measured-cost', l('Voir les chiffres', 'Jump to results'), 'chart')}</div>`,
+    section(
+      l('Quand utiliser Relais ?', 'When does Relais help?'),
+      list(
+        [
+          l('Correctif précis', 'Small fix'),
+          l(
+            'Pour un fichier court et propre, le chat peut fournir la modification. Relais garde le ticket et lance les tests. Un échec peut déclencher une vraie session de travail.',
+            'For a small clean file, chat can supply the edit. Relais keeps the ticket and runs checks. A failed patch can trigger a full working session.',
+          ),
+        ],
+        [
+          l('Travail de fond', 'Long jobs'),
+          l(
+            'Une question interrompt l’agent. Relais t’alerte et reprend sur le poste qui a le code. L’attente ne nécessite aucun tour de modèle.',
+            'A question stops the agent. Relais alerts you and resumes on the device with the code. Waiting takes no model turns.',
+          ),
+        ],
+        [
+          l('Travail en équipe', 'Teamwork'),
+          l(
+            'Les projets partagent une règle et les versions livrées. Tu peux vérifier les deux ensemble sans partager les conversations privées.',
+            'Projects share a rule and the delivered revisions. Check them together without sharing private conversations.',
+          ),
+        ],
+      ),
+      link(
+        '#checkout',
+        l('Voir comment protéger un brouillon Git', 'See how to protect a Git draft'),
+        'branch',
+      ),
+      link(
+        '#native-tools',
+        l('Ce que Claude Code propose déjà', 'What Claude Code already offers'),
+        'terminal',
+      ),
+    ),
+    section(
+      l('Comment lire les chiffres ?', 'How should I read the numbers?'),
+      p(
+        l(
+          'Le premier film reconstitue un essai sur la version 0.1. Il inclut la conversation, les lectures et écritures du cache et la validation. Le second montre le fonctionnement de la version 0.2. Les horaires et les montants du panier sont illustratifs.',
+          'The first film reconstructs a version 0.1 trial. It includes chat, cache reads and writes, and approval. The second illustrates version 0.2. Times and cart prices are illustrative.',
+        ),
+      ),
+      link('#savings', l('Mesurer sur mes projets', 'Measure my own projects'), 'chart'),
+      docs('benchmarks/README.md', l('Vérifier les six essais', 'Check all six trials')),
+      link(
+        gh + '/blob/main/tests/feature.test.mjs',
+        l('Vérification de la version actuelle', 'Check the current version'),
+        'external',
+      ),
+    ),
+    section(l('Une commande, quel que soit le dossier', 'One command in every folder'), tree(k)),
+    section(
+      l('Tu commences par où ?', 'Where do I start?'),
+      cards(
+        [
+          'install',
+          'download',
+          l('Installer Relais', 'Install Relais'),
+          l('Linux · Premier lancement', 'Linux · First launch'),
+        ],
+        [
+          'space',
+          'layers',
+          l('Lier mes projets', 'Link my projects'),
+          l('Configurer un espace', 'Set up a workspace'),
+        ],
+        [
+          'access',
+          'people',
+          l('Rejoindre une équipe', 'Join a team'),
+          l('Accepter une invitation', 'Accept an invitation'),
+        ],
+      ),
+    ),
+  );
+  page(
+    'checkout',
+    -2,
+    'branch',
+    l('Brouillon local', 'Local draft'),
+    l('Tester sans toucher au brouillon', 'Test without touching a draft'),
     l(
       'Léa travaille sur l’accueil quand on lui signale un bug dans le panier. Son brouillon casse un test. Avec `claude-relais`, elle peut demander le correctif dans le même chat et le tester à part.',
       'Léa is working on the home page when a cart bug comes in. Her draft breaks a test. With `claude-relais`, she can ask for the fix in the same chat and have it tested separately.',
@@ -54,30 +145,6 @@ export function personal(k, page) {
         'https://code.claude.com/docs/en/common-workflows',
         l('Fonctions natives de Claude Code', 'Built-in Claude Code workflows'),
         'external',
-      ),
-    ),
-    section(l('Une commande, quel que soit le dossier', 'One command in every folder'), tree(k)),
-    section(
-      l('Tu commences par où ?', 'Where do I start?'),
-      cards(
-        [
-          'install',
-          'download',
-          l('Installer Relais', 'Install Relais'),
-          l('Linux · Premier lancement', 'Linux · First launch'),
-        ],
-        [
-          'space',
-          'layers',
-          l('Lier mes projets', 'Link my projects'),
-          l('Configurer un espace', 'Set up a workspace'),
-        ],
-        [
-          'access',
-          'people',
-          l('Rejoindre une équipe', 'Join a team'),
-          l('Accepter une invitation', 'Accept an invitation'),
-        ],
       ),
     ),
   );
@@ -493,6 +560,106 @@ export function personal(k, page) {
     -1,
     'play',
     l('Démonstration', 'Walkthrough'),
+    l('Du correctif au travail en équipe', 'From quick fixes to team projects'),
+    l(
+      'Suis le panier à 50 € de Léa pendant une nuit, du calcul à l’affichage. L’autre exemple compare le coût d’une petite correction avec et sans Relais.',
+      'Follow Léa’s $50 cart overnight, from calculation to checkout. The other example compares the cost of a small fix with and without Relais.',
+    ),
+    markers('demo'),
+    `<div data-cinema="mission"><a class="film-fallback" href="#start">${l('Lire les deux exemples', 'Read both examples')}</a></div>`,
+    section(l('La nuit de Léa en bref', 'Léa’s night at a glance'), itinerary(k)),
+    section(
+      l('Les conditions de cette reprise', 'How this resumption works'),
+      list(
+        [
+          l('Au bureau', 'At work'),
+          l(
+            'Le ticket a été lancé depuis le chat. Le poste reste en ligne. Relais garde la question et écoute les événements. Sur un seul poste, SQLite et une notification du système de fichiers suffisent.',
+            'Chat started the ticket. Work stays online. Relais saves the question and listens for events. On a single device, SQLite and filesystem notifications suffice.',
+          ),
+        ],
+        [
+          l('À la maison', 'At home'),
+          l(
+            'Léa ouvre le même espace avec le même compte sur le service partagé. Un autre responsable peut donner un avis produit, sans déclencher de dépense sur le compte de Léa.',
+            'Léa opens the same workspace with the same account on the shared service. Another manager can make a product decision without spending Léa’s allowance.',
+          ),
+        ],
+        [
+          l('Au réveil', 'On resumption'),
+          l(
+            'Si le poste est éteint, rouvre Relais à son retour. Si le budget, les droits ou les fichiers ont changé, la réponse reste enregistrée pour une reprise manuelle.',
+            'If Work is off, reopen Relais there later. If budget, access or files have changed, the reply remains on the ticket for a manual resume.',
+          ),
+        ],
+      ),
+      link('#questions', l('Les cinq canaux de remontée', 'All five notification channels'), 'point'),
+      link(
+        '#cross-project',
+        l('Configurer la vérification commune', 'Configure the joint check'),
+        'branch',
+      ),
+    ),
+    section(
+      l('Où est l’économie ?', 'Where can I save?'),
+      p(
+        l(
+          'Claude Code permet déjà de déléguer, de reprendre une session et de travailler sur des copies Git distinctes. Un chat inactif ne consomme rien. Le service Rust évite de solliciter un modèle pour surveiller une dépendance, distribuer une réponse ou relire une série de notifications.',
+          'Claude Code can delegate, resume a session and isolate Git checkouts. An idle chat uses no tokens. The Rust service avoids asking a model to watch dependencies, route replies or read a series of notifications.',
+        ),
+      ),
+      p(
+        l(
+          'Le test sur deux postes avec agents simulés constate une reprise au bureau et aucune à la maison. Les quatorze heures sont une mise en scène. Mesure le coût du chat, des agents et de la reprise sur tes propres travaux.',
+          'The two-device test with scripted agents records one resume at work and none at home. The fourteen hours are illustrative. Measure the cost of chat, agents and resumption on your own work.',
+        ),
+      ),
+      link('#measured-cost', l('Le cas chiffré', 'Measured example'), 'chart'),
+      link(
+        gh + '/blob/main/tests/feature.test.mjs',
+        l('Rejouer les deux cas dans la CLI Rust', 'Replay both cases in the Rust CLI'),
+        'external',
+      ),
+      link(
+        gh + '/blob/main/tests/remote-reply.mjs',
+        l('Test sur deux postes', 'Two-device test'),
+        'external',
+      ),
+      link(
+        'https://code.claude.com/docs/en/agent-teams',
+        l('Équipes natives Claude Code', 'Native Claude Code teams'),
+        'external',
+      ),
+    ),
+    section(
+      l('Voir chaque rôle au travail', 'Watch each role at work'),
+      cards(
+        [
+          'solo',
+          'terminal',
+          l('Un seul projet', 'Single project'),
+          l('Du chat à l’intégration', 'From chat to integration'),
+        ],
+        [
+          'protected',
+          'people',
+          l('Avec revue', 'With a review'),
+          l('Plan, avis et relecture', 'Plan, consultation and review'),
+        ],
+        [
+          'express',
+          'bolt',
+          l('Express', 'Express'),
+          l('Réutiliser la correction', 'Reuse the proposed edit'),
+        ],
+      ),
+    ),
+  );
+  page(
+    'solo',
+    -2,
+    'play',
+    l('Un seul projet', 'One project'),
     l('Du message au panier corrigé', 'From one message to a working cart'),
     l(
       'Léa demande un correctif, répond à une question et valide le résultat. Relais isole le panier dès le départ pour que le test cassé de l’accueil ne bloque pas la livraison.',
@@ -743,9 +910,11 @@ export function personal(k, page) {
           'This version 0.2 test uses two devices and a scripted agent to count resumptions. The token cost depends on what the agent does next.',
         ),
       ),
-      link('#demo-question', l('Voir la réponse arriver', 'Watch a reply arrive'), 'play'),
+      link('#remote-reply', l('Voir la réponse arriver', 'Watch a reply arrive'), 'play'),
     ),
     graph(k, true),
+    link('#measured-cost', l('Voir les trois comparaisons', 'Watch the three comparisons'), 'chart'),
+    link('#extra-turn', l('Quand Relais coûte plus cher', 'When Relais costs more'), 'point'),
     link('#express', l('Voir un exemple Express', 'Watch an Express edit'), 'play'),
     p(
       l(

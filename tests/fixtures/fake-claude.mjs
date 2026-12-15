@@ -84,7 +84,50 @@ if (role === 'patch') {
       ? { changes: [{ path: '../unexpected', before: '40', after: '42' }], summary: 'Error' }
       : { changes: [{ path: 'answer.cjs', before: '40', after: '42' }], summary: '42', assumptions: [] };
 }
-if (mode === 'shipping') {
+if (mode.startsWith('overnight-') && role === 'worker') {
+  const fr = mode.endsWith('-fr');
+  if (existsSync('fee.js')) {
+    const choice = fr
+      ? 'Après remise. À 48 €, on paie 5 € de port.'
+      : 'After discounts. At $48, charge $5 for shipping.';
+    if (!input.includes(choice)) {
+      result = {
+        question: fr
+          ? '52 € avant remise, 48 € après. Le port est offert ?'
+          : '$52 before the coupon, $48 after. Is shipping free?',
+        choices: [choice, fr ? 'Avant remise.' : 'Before discounts.'],
+        recommendation: choice,
+      };
+    } else {
+      writeFileSync('fee.js', 'module.exports = afterDiscount => afterDiscount >= 50 ? 0 : 5\n');
+      appendFileSync('checks.cjs', 'assert.equal(fee(50), 0)\nassert.equal(fee(52 - 4), 5)\n');
+      result = {
+        plan: 'Check discounts',
+        summary: 'Compute shipping on the discounted total',
+        assumptions: [],
+      };
+    }
+  } else {
+    assert.ok(input.includes('shipping: 0'), 'API contract missing');
+    const previous = readFileSync('cart.js', 'utf8');
+    // The local suite covers a missing fee and paid shipping. Only the joint
+    // check exposes the first implementation's treatment of zero.
+    const retry = previous.includes('shipping || 5');
+    if (retry) {
+      assert.match(input, /Fix this failure without weakening the checks/);
+      // Cross-project logs stay on the runner. Only the failure and the
+      // published contract go back to the agent.
+      assert.match(input, /regression \(1\)/);
+      assert.doesNotMatch(input, /Expected 50 with free shipping/);
+    }
+    const fallback = retry ? '??' : '||';
+    writeFileSync(
+      'cart.js',
+      'module.exports = (sum, shipping) => sum + (shipping ' + fallback + ' 5)\n',
+    );
+    result = { plan: 'Use the API fee', summary: 'Show the cart total', assumptions: [] };
+  }
+} else if (mode === 'shipping') {
   const fr = existsSync('panier.js');
   const file = fr ? 'panier.js' : 'cart.js';
   const tests = fr ? 'panier.test.js' : 'cart.test.js';

@@ -1218,7 +1218,7 @@
 }
 /* The question deep link selects a scene, keeping the chapter heading
    visible even on repeated native fragment navigation. */
-[data-enhanced] #demo {
+[data-enhanced] #solo {
   position: relative;
 }
 [data-enhanced] #demo-question {
@@ -1959,7 +1959,7 @@
   background: color-mix(in srgb, var(--accent) 21%, var(--card));
 }
 .paused .toggle svg:first-of-type,
-.reel:not(.paused) .toggle svg:nth-of-type(2) {
+:is(.reel, .feature):not(.paused) .toggle svg:nth-of-type(2) {
   display: none;
 }
 .ruler {

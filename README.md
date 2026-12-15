@@ -98,7 +98,8 @@ In standard mode, approve tool requests there. Jaunt controls tab creation separ
 Select **Yes** and accept, or leave it pending. In chat, reply **yes** to the individual delivery
 to integrate the shown commit into `relais/shop/integration`. A sensitive plan has its own approval.
 For a large change, ask Relais to open the full local review. You decide when to merge into `main`.
-[Watch a shipping rule go from request to delivery](https://moukrea.github.io/ClaudeRelais/en/#demo).
+
+[Compare the same fix with and without Relais](https://moukrea.github.io/ClaudeRelais/en/#start) · [Watch two projects work overnight](https://moukrea.github.io/ClaudeRelais/en/#demo) · [See the joint check catch a $5 error](https://moukrea.github.io/ClaudeRelais/en/#joint-check)
 
 | Where you start                    | What `claude-relais` opens                                     |
 | ---------------------------------- | -------------------------------------------------------------- |
