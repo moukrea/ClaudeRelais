@@ -44,70 +44,107 @@
       answer?.classList.toggle('drafting', at >= start && at < sent);
     };
   }
+  const clock = (ms) => {
+    const value = Math.floor(ms / 1000);
+    return Math.floor(value / 60) + ':' + String(value % 60).padStart(2, '0');
+  };
   function illustration(el) {
-    const scenes = [...el.querySelectorAll('[data-beat]')],
-      hubs = [...el.querySelectorAll('[data-node]')];
-    const bar = el.querySelector('.playline'),
-      thread = el.querySelector('.route-thread');
+    const scenes = [...el.querySelectorAll('[data-beat]')];
+    const chapters = [...el.querySelectorAll('[data-node]')];
     const timings = scenes.map((s) => Number(s.dataset.ms));
-    const duration = timings.reduce((a, b) => a + b, 0);
+    const starts = [];
+    let duration = 0;
+    for (const ms of timings) {
+      starts.push(duration);
+      duration += ms;
+    }
     const cues = scenes.map((s) =>
       [...s.querySelectorAll('[data-at]')].map((e) => [e, Number(e.dataset.at)]),
     );
     const inputs = scenes.map((scene) =>
       [...scene.querySelectorAll('[data-type],[data-utterance="reply"]')].map(writer),
     );
+    const transfers = scenes.map((scene) => {
+      const parcel = scene.querySelector('.parcel');
+      if (!parcel) return null;
+      const sendAt = Number(scene.dataset.sendAt);
+      let progress = -1;
+      return (at) => {
+        const next = Math.max(0, Math.min(1, (at - sendAt) / 1300));
+        if (next === progress) return;
+        progress = next;
+        scene.classList.toggle('dispatched', progress > 0);
+        scene.classList.toggle('received', progress === 1);
+        parcel.style.setProperty('--along', progress);
+      };
+    });
+    const titles = scenes.map((s) => s.querySelector('.voice').textContent);
     const prompt = el.querySelector('.assignment [data-type]');
     const writePrompt = prompt ? writer(prompt) : null;
     const timer = el.querySelector('[data-minutes]');
+    const player = el.querySelector('.transport');
+    const toggle = player.querySelector('.toggle');
+    const [elapsed, length] = player.querySelectorAll('time');
+    const slider = player.querySelector('input');
+    const announce = player.querySelector('.announce');
+    length.textContent = clock(duration);
+    slider.max = duration / 1000;
     let inside = false,
-      frame = 0,
+      paused = false,
+      scrubbing = false;
+    let frame = 0,
       last = null,
       time = 0,
       phase = -1,
       cycle = 0,
-      positions = [];
-    function layout() {
-      positions = hubs.map((hub) => hub.offsetLeft + hub.offsetWidth / 2);
-      thread.style.left = positions[0] + 'px';
-      thread.style.width = positions.at(-1) - positions[0] + 'px';
-    }
-    function draw() {
-      let t = time,
-        i = 0;
-      while (i + 1 < timings.length && t >= timings[i]) t -= timings[i++];
-      if (i !== phase) {
+      visibleTenth = -1;
+
+    function draw(seeking = false) {
+      const i = starts.findLastIndex((start) => time >= start);
+      const scene = scenes[i];
+      const at = time - starts[i];
+      const transition = i !== phase;
+      if (transition || seeking) {
         phase = i;
-        if (!reduce.matches) prepareSpeech(scenes[i]);
-        el.dataset.phase = scenes[i].dataset.beat;
+        if (!reduce.matches) prepareSpeech(scene);
+        el.dataset.phase = scene.dataset.beat;
         el.dataset.cycle = String(cycle);
         scenes.forEach((s, n) => {
           s.classList.toggle('shown', n === i);
-          hubs[n].classList.toggle('now', n === i);
-          hubs[n].classList.toggle('passed', n < i);
+          s.classList.toggle('seeked', seeking && n === i);
+          chapters[n].classList.toggle('now', n === i);
+          chapters[n].classList.toggle('passed', n < i);
+          if (n === i) chapters[n].setAttribute('aria-current', 'step');
+          else chapters[n].removeAttribute('aria-current');
           if (n !== i) for (const [e] of cues[n]) e.classList.remove('arrived');
         });
+        player.querySelector('.step-prev').dataset.tipSub =
+          '←  ' + titles[(i + scenes.length - 1) % scenes.length];
+        player.querySelector('.step-next').dataset.tipSub = titles[(i + 1) % scenes.length] + '  →';
       }
-      const current = reduce.matches ? Infinity : t;
+      const current = reduce.matches ? Infinity : at;
       writePrompt?.(i === 0 ? current : Infinity);
       for (const write of inputs[i]) write(current);
-      if (timer && scenes[i].dataset.beat === 'pause') {
-        const seconds = Math.round(Math.min(1, current / 7500) * Number(timer.dataset.minutes) * 60);
-        const display = [Math.floor(seconds / 60), seconds % 60]
-          .map((n) => String(n).padStart(2, '0'))
-          .join(':');
-        if (timer.textContent !== display) timer.textContent = display;
+      if (timer && scene.dataset.beat === 'pause') {
+        const passed = Math.round(Math.min(1, current / 7500) * Number(timer.dataset.minutes) * 60);
+        const value = clock(passed * 1000).padStart(5, '0');
+        if (timer.textContent !== value) timer.textContent = value;
       }
-      hubs[i].style.setProperty('--progress', t / timings[i]);
-      for (const [e, at] of cues[i]) e.classList.toggle('arrived', t >= at);
-      const outgoing = Math.min(1, Math.max(0, 1 - (timings[i] - t) / 1250));
-      const delta = (positions[i + 1] ?? positions[i]) - positions[i];
-      const x = positions[i] - positions[0] + delta * outgoing * outgoing * (3 - 2 * outgoing);
-      const fraction = x / (positions.at(-1) - positions[0] || 1);
-      thread.style.setProperty('--along', fraction);
-      thread.style.setProperty('--lit', Math.min(1, 3 * Math.sin(outgoing * Math.PI)));
-      bar.style.transform = `scaleX(${time / duration})`;
+      for (const [e, ms] of cues[i]) e.classList.toggle('arrived', current >= ms);
+      // A packet can only depart after its content exists. Timing the
+      // handoff from the same clock makes rewind and pause deterministic.
+      transfers[i]?.(current);
+      const currentTenth = Math.floor(time / 100);
+      if (currentTenth !== visibleTenth || transition || seeking) {
+        visibleTenth = currentTenth;
+        const formatted = clock(time);
+        if (elapsed.textContent !== formatted) elapsed.textContent = formatted;
+        if (!scrubbing) slider.value = time / 1000;
+        slider.style.setProperty('--complete', (time / duration) * 100 + '%');
+        slider.setAttribute('aria-valuetext', formatted + ' · ' + titles[i]);
+      }
     }
+
     function tick(now) {
       if (last !== null) time += Math.max(0, now - last);
       last = now;
@@ -119,40 +156,127 @@
       frame = requestAnimationFrame(tick);
     }
     function sync() {
-      const play = inside && !document.hidden && !reduce.matches && !el.closest('[hidden]');
+      const visible = inside && !document.hidden && !el.closest('[hidden]') && !reduce.matches;
+      const run = visible && !paused && !scrubbing;
       el.classList.toggle('animating', !reduce.matches);
-      el.classList.toggle('in-view', play);
-      if (!play) {
+      el.classList.toggle('in-view', visible);
+      el.classList.toggle('playing', run);
+      el.classList.toggle('paused', paused);
+      const label = paused ? toggle.dataset.play : toggle.dataset.pause;
+      toggle.setAttribute('aria-label', label);
+      toggle.dataset.tip = label;
+      toggle.querySelector('span').textContent = label;
+      if (!run) {
         cancelAnimationFrame(frame);
         frame = 0;
         last = null;
-        return;
-      }
-      if (!frame) {
-        layout();
+      } else if (!frame) {
         draw();
         frame = requestAnimationFrame(tick);
       }
     }
+    function setTime(next) {
+      time = Math.max(0, Math.min(next, duration));
+      last = null;
+      draw(true);
+    }
+    // Focusing a button can centre just the controls in some browsers,
+    // leaving the question off screen and the visibility observer stopped.
+    // Only reposition on a deliberate action, and only if the whole film fits.
+    function showFrame() {
+      const box = el.getBoundingClientRect();
+      const header = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top'));
+      const room = innerHeight - header - box.height;
+      if (room < 0 || (box.top >= header - 1 && box.bottom <= innerHeight + 1)) return;
+      const top =
+        scrollY + box.bottom <= innerHeight + 1
+          ? 0
+          : scrollY + box.top - header - Math.min(24, room / 2);
+      window.scrollTo({ top, behavior: 'instant' });
+    }
+    function jump(index) {
+      showFrame();
+      const target = (index + scenes.length) % scenes.length;
+      setTime(starts[target] + Number(scenes[target].dataset.settled));
+      announce.textContent = chapters[target].getAttribute('aria-label');
+    }
+    function action(name) {
+      if (name === 'toggle') {
+        showFrame();
+        paused = !paused;
+        sync();
+      } else jump(phase + (name === 'prev' ? -1 : 1));
+    }
+    player.addEventListener('click', (event) => {
+      const control = event.target.closest('button');
+      if (!control) return;
+      if (control.dataset.node) jump(chapters.indexOf(control));
+      else action(control.dataset.move);
+    });
+
+    function scrub() {
+      if (!scrubbing) return;
+      scrubbing = false;
+      sync();
+    }
+    slider.addEventListener('pointerdown', () => {
+      scrubbing = true;
+      sync();
+    });
+    slider.addEventListener('input', () => setTime(slider.valueAsNumber * 1000));
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur', 'change'])
+      slider.addEventListener(event, scrub);
+    window.addEventListener('pointerup', scrub);
+    // Arrow keys follow the focused film. Do not steal keys from controls
+    // elsewhere on the page, from the search dialog or from a range input.
+    document.addEventListener('keydown', (event) => {
+      if (
+        (!el.classList.contains('in-view') && !player.contains(event.target)) ||
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.shiftKey
+      )
+        return;
+      const focused = event.target;
+      const here = player.contains(focused);
+      if (
+        focused === slider ||
+        (!here && focused !== document.body && focused !== el.closest('article'))
+      )
+        return;
+      if (
+        document.querySelector('dialog[open],.control-menu') ||
+        document.documentElement.classList.contains('expanded')
+      )
+        return;
+      const key = event.key;
+      if (key === 'ArrowLeft' || key === 'ArrowRight') action(key === 'ArrowLeft' ? 'prev' : 'next');
+      else if (here && key === 'Home') jump(0);
+      else if (here && key === 'End') jump(scenes.length - 1);
+      else if (key === ' ' && !here && !event.repeat) action('toggle');
+      else return;
+      event.preventDefault();
+    });
     function reset() {
-      if (el.closest('[hidden]')) return;
+      if (el.closest('[hidden]')) {
+        sync();
+        return;
+      }
       phase = -1;
       cycle = 0;
       last = null;
       time = 0;
+      paused = false;
+      scrubbing = false;
       if (location.hash === '#demo-question' && el.dataset.reel === 'team') {
-        time = timings
-          .slice(
-            0,
-            hubs.findIndex((node) => node.dataset.node === 'ask'),
-          )
-          .reduce((a, b) => a + b, 0);
+        time = starts[scenes.findIndex((s) => s.dataset.beat === 'ask')];
       }
-      sync();
-      layout();
+      el.classList.toggle('animating', !reduce.matches);
       draw();
+      sync();
     }
-    new ResizeObserver(layout).observe(el.querySelector('.atlas'));
     new IntersectionObserver(
       ([entry]) => {
         const visible = Math.min(
@@ -168,7 +292,6 @@
     document.addEventListener('visibilitychange', sync);
     document.addEventListener('relais:navigate', reset);
     reduce.addEventListener('change', reset);
-    el.classList.toggle('animating', !reduce.matches);
     reset();
   }
   for (const el of document.querySelectorAll('[data-reel]')) illustration(el);
@@ -176,15 +299,15 @@
   const hash = location.hash;
   const target = document.getElementById(hash.slice(1));
   if (target?.hasAttribute('data-guide-anchor')) {
-    const restore = () =>
-      requestAnimationFrame(() => {
-        if (location.hash !== hash) return;
-        // This link selects a scene inside the top film. Native anchor
-        // restoration would move the chapter title behind the fixed header.
-        if (target.id === 'demo-question') window.scrollTo(0, 0);
-        else target.scrollIntoView({ block: 'start' });
-      });
+    const restore = () => {
+      if (location.hash !== hash) return;
+      // This link selects a scene inside the top film. Native anchor
+      // restoration would move the chapter title behind the fixed header.
+      if (target.id === 'demo-question') window.scrollTo(0, 0);
+      else target.scrollIntoView({ block: 'start' });
+    };
     restore();
+    requestAnimationFrame(restore);
     window.addEventListener('pageshow', restore, { once: true });
   }
 })();

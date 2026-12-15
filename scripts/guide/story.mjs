@@ -56,161 +56,200 @@ const behind = (actor, words, shape = 'terminal', hint = 'Jaunt') =>
 const twoSessions = (l, direct, delegated) =>
   duet(
     panel('claude', direct, {
-      hint: l('Session directe', 'Direct session'),
+      hint: l('Dossier actuel', 'Current folder'),
       style: 'direct stage-command',
     }),
     panel('claude-relais', delegated, {
       shape: 'brand',
-      hint: l('Avec un agent', 'Delegated'),
+      hint: l('Copie isolée', 'Worktree'),
       style: 'delegated stage-command',
     }),
   );
 
-function opening(l) {
-  const [direct, delegated] = routes(l);
-  const a = l(
-    'Claude modifie et teste les fichiers dans le dossier de Léa.',
-    'Claude edits and tests the files in Léa’s folder.',
-  );
-  const b = l(
-    'Relais crée un ticket. Un agent code dans une copie Git. Léa valide avant intégration.',
-    'Relais opens a ticket. An agent edits a Git copy. Léa approves the change before it lands.',
-  );
-  return beat(
-    'request',
-    'chat',
-    l('Demande', 'Request'),
-    l('Où Claude modifie-t-il le code ?', 'Where does Claude edit the code?'),
-    twoSessions(l, direct + statement(a), delegated + statement(b)),
-    'claude · ' + a + ' claude-relais · ' + b,
-  );
-}
+const homeFile = (l) => l('accueil.js', 'home.js');
+const homeTest = (l) => l('accueil.test.js', 'home.test.js');
+const revision = 'a9c280b';
+const draftRow = (l, at = 0) =>
+  line('edit', homeFile(l), l('Brouillon de Léa', 'Léa’s draft'), at, 'mono draft-row');
+const failure = (l, at = 0) =>
+  line('close', homeTest(l), l('Titre manquant', 'Missing title'), at, 'failure mono');
+const shippingChecks = (l, at) => pass(spec(l), l('3 cas réussis', '3 cases passed'), at);
+const fullRun = (l, clean) =>
+  command('node --test') +
+  shippingChecks(l, 1400) +
+  (clean
+    ? pass(homeTest(l), l('Version de main', 'From main'), 3000) +
+      seal(l('Suite réussie · ', 'Suite passed · ') + revision, 4600, 'branch')
+    : failure(l, 3000) +
+      line('point', l('Le brouillon bloque la suite', 'Draft breaks the suite'), '', 4600, 'bad-run'));
+const cause = (step, text, en) => ({ ...step, why: [text, en] });
 
 function comparison(l) {
-  const revision = 'e6f4a13';
+  const [direct, delegated] = routes(l);
+  const a = l(
+    'Claude modifie le panier dans le dossier de Léa. Son brouillon de l’accueil y casse déjà un test.',
+    'Claude edits the cart in Léa’s folder. Her unfinished home page already breaks a test there.',
+  );
+  const b = l(
+    'Relais crée une copie Git à partir de main. Le brouillon reste dans le dossier de Léa.',
+    'Relais creates a Git worktree from main. The draft stays in Léa’s folder.',
+  );
   return [
-    opening(l),
-    beat(
-      'lead',
-      'tickets',
-      l('Contexte', 'Context'),
-      l('Que lit Claude pour coder ?', 'What context does Claude get?'),
-      twoSessions(
-        l,
-        line('search', source(l), 'return 5', 0, 'mono') +
-          line('search', spec(l), l('49 € → 5 €', '$49 → $5'), 1300, 'mono') +
-          chat(
-            l(
-              'J’ai trouvé le tarif fixe et le test existant.',
-              'I found the fixed rate and the existing test.',
+    cause(
+      beat(
+        'request',
+        'chat',
+        l('Demande', 'Request'),
+        l('Un correctif urgent au milieu d’un brouillon', 'An urgent fix in the middle of a redesign'),
+        twoSessions(l, direct + statement(a), delegated + statement(b)),
+        'claude · ' + a + ' claude-relais · ' + b,
+      ),
+      'Léa doit livrer le correctif du panier aujourd’hui. L’accueil peut attendre.',
+      'Léa needs to ship the cart fix today. The new home page can wait.',
+    ),
+    cause(
+      beat(
+        'lead',
+        'tickets',
+        l('Contexte', 'Context'),
+        l('Que reçoit la session qui code ?', 'What reaches the coding session?'),
+        twoSessions(
+          l,
+          line('chat', l('Discussion sur l’accueil', 'Home page discussion'), '', 0, 'caption') +
+            draftRow(l, 1400) +
+            line('chat', l('Puis la demande sur le panier', 'Then the cart request'), '', 2700) +
+            statement(
+              l('Claude poursuit la conversation en cours.', 'Claude continues the same chat.'),
+              3900,
             ),
-            2600,
-            'Claude',
-          ),
-        docket(
-          l('Ticket · Livraison', 'Ticket · Shipping'),
-          line('box', l('Port offert dès 50 €', 'Free shipping from $50'), '', 1800) +
-            line('terminal', source(l), spec(l), 3250),
-        ) +
-          statement(
-            l(
-              'L’agent reçoit le ticket sans l’historique du chat de Léa.',
-              'The agent gets the ticket without Léa’s chat history.',
+          docket(
+            l('Ticket · Port offert', 'Ticket · Free shipping'),
+            line('box', l('Seuil de 50 €', 'Free from $50'), '', 1200) +
+              line('terminal', source(l), spec(l), 2500),
+          ) +
+            statement(
+              l(
+                'L’agent reçoit les extraits utiles. La discussion sur l’accueil reste dans le chat.',
+                'The agent gets relevant excerpts. The home page discussion stays in chat.',
+              ),
+              3900,
             ),
-            4650,
-          ),
+        ),
+        l(
+          'En direct, la discussion reprend là où Léa en était. Relais confie le seuil et les extraits du panier à une session séparée.',
+          'In the direct session, the chat continues where Léa left off. Relais sends the cutoff and cart excerpts to a separate session.',
+        ),
       ),
-      l(
-        'Claude retrouve le tarif fixe et le test existant dans la même conversation. Avec Relais, une seconde session reçoit le ticket et les fichiers utiles sans l’historique du chat.',
-        'Claude finds the fixed fee and existing test in the same conversation. With Relais, another session receives the ticket and relevant files without the chat history.',
-      ),
+      'Relais évite de transmettre l’historique de l’accueil à l’agent du panier.',
+      'Relais keeps the entire home page conversation out of the cart agent’s input.',
     ),
-    beat(
-      'worker',
-      'terminal',
-      l('Code', 'Code'),
-      l('Une règle, deux dossiers', 'Same edit, two different folders'),
-      twoSessions(
-        l,
-        fileName(source(l), l('Dossier de Léa', 'Léa’s folder')) +
-          diff(l, false) +
-          chat(l('J’ai modifié ton fichier.', 'I edited your file.'), 4600, 'Claude'),
-        fileName(source(l), l('Copie du ticket', 'Ticket worktree')) +
-          diff(l, false) +
-          chat(l('Ton dossier reste intact.', 'Your folder is untouched.'), 4600),
+    cause(
+      beat(
+        'ask',
+        'point',
+        l('Remise', 'Coupon'),
+        l('Un code promo fait passer le panier sous 50 €', 'A coupon drops the order below $50'),
+        twoSessions(
+          l,
+          chat(question(l), 0, 'Claude', 'asking') +
+            statement(l('Léa répond dans ce chat.', 'Léa replies in this chat.'), 2500) +
+            chat(answer(l), 7700, 'Léa', 'identical'),
+          line('point', l('Fenêtre Questions', 'Questions window'), '', 0, 'important') +
+            chat(question(l), 1200, 'Agent', 'asking') +
+            reply(answer(l), 7700),
+        ),
+        l(
+          'Un panier de 52 € passe à 48 €. Léa choisit le montant après remise dans les deux cas. Avec Relais, la réponse suit le ticket et réveille la bonne session.',
+          'A $52 cart falls to $48. Léa chooses the discounted amount in both cases. With Relais, her answer follows the ticket and resumes the right session.',
+        ),
       ),
-      l(
-        'Dans les deux cas, le code renvoie 0 à partir de 50 € et 5 sinon. Claude écrit dans le dossier ouvert. L’agent Relais écrit dans sa copie Git.',
-        'Both versions return 0 at $50 or more and 5 otherwise. Claude edits the current folder. The Relais agent edits its own Git copy.',
-      ),
+      'La fenêtre Questions retrouve le bon agent, même si Léa a changé de sujet.',
+      'The Questions window routes the reply to the right agent even if Léa has moved on.',
     ),
-    beat(
-      'checks',
-      'check',
-      l('Tests', 'Tests'),
-      l('Deux tests pour le seuil de 50 €', 'The same tests check both prices'),
-      twoSessions(
-        l,
-        results(l, false) +
-          chat(l('Les deux tests passent.', 'Both tests pass in your folder.'), 4800, 'Claude'),
-        results(l, false) +
-          seal(l('Tests liés au commit ', 'Results linked to commit ') + revision, 4800, 'tickets'),
+    cause(
+      beat(
+        'worker',
+        'terminal',
+        l('Code', 'Code'),
+        l('Même réponse, même correction', 'Same answer, same change'),
+        twoSessions(
+          l,
+          fileName(source(l), l('Dossier de Léa', 'Léa’s folder')) + diff(l) + draftRow(l, 4200),
+          fileName(source(l), l('Copie du ticket', 'Ticket worktree')) +
+            diff(l) +
+            line('branch', homeFile(l), l('Version de main', 'From main'), 4200, 'mono'),
+        ),
+        l(
+          'Dans les deux cas, le panier calcule le port sur le montant après remise. Seule la copie du ticket contient la version validée de l’accueil.',
+          'Both versions calculate the fee after discounts. Only the ticket worktree contains the committed home page.',
+        ),
       ),
-      l(
-        'Dans les deux cas, le port coûte 5 € à 49 € et 0 € à 50 €. Claude affiche les résultats dans le chat. Relais les rattache aussi à la version e6f4a13.',
-        'Both charge $5 at $49 and nothing at $50. Claude reports the results in chat. Relais also links them to revision e6f4a13.',
-      ),
+      'À 48 € après remise, le port reste à 5 €. C’est le même code des deux côtés.',
+      'At $48 after discounts, shipping still costs $5. The code is identical on both sides.',
     ),
-    beat(
-      'approve',
-      'eye',
-      l('Accord', 'Approval'),
-      l('Qui décide de garder le changement ?', 'Who decides whether to keep the edit?'),
-      twoSessions(
-        l,
-        chat(l('Voici les deux fichiers à relire.', 'Here are both files for review.'), 0, 'Claude') +
-          command('git diff --stat', 1300) +
-          line('terminal', source(l), '+1 −1', 2600, 'mono') +
-          line('terminal', spec(l), '+1', 3800, 'mono'),
-        chat(
-          l(
-            'Les tests passent. Intégrer la version e6f4a13 ?',
-            'Tests passed. Integrate revision e6f4a13?',
-          ),
-        ) + reply(delivery(l), 6100),
+    cause(
+      beat(
+        'checks',
+        'check',
+        l('Tests', 'Tests'),
+        l(
+          'Pourquoi les mêmes tests donnent deux résultats',
+          'Why the same checks give different results',
+        ),
+        twoSessions(l, fullRun(l, false), fullRun(l, true)),
+        l(
+          'Les trois cas du panier passent des deux côtés. Le test de l’accueil échoue seulement dans le dossier de Léa. La suite passe sur le commit du ticket.',
+          'All three cart cases pass on both sides. The home page test fails only in Léa’s folder. The ticket commit passes the full suite.',
+        ),
       ),
-      l(
-        'En direct, Léa peut relire les fichiers modifiés dans son dossier. Avec Relais, elle vérifie le changement et confirme la livraison de la version testée e6f4a13.',
-        'In a direct session, Léa can review the edited files in her folder. With Relais, she checks the changes and approves tested revision e6f4a13.',
-      ),
+      'Le panier est correct des deux côtés. C’est le titre vide du brouillon qui casse la suite.',
+      'Both cart fixes work. The draft’s missing title is what breaks the full suite.',
     ),
-    beat(
-      'done',
-      'branch',
-      l('Résultat', 'Result'),
-      l('Le même panier passe de 55 € à 50 €', 'The same cart drops from $55 to $50'),
-      twoSessions(
-        l,
-        receipt(l) +
-          line('folder', l('Fichiers modifiés sur place', 'Files edited in place'), '', 4300, 'caption'),
-        line('branch', branch(l), '', 0, 'mono') +
-          seal(l('Ticket livré · ', 'Ticket delivered · ') + revision, 1700) +
-          statement(
-            l(
-              'Le ticket garde le diff, les tests et l’accord de Léa. La branche main reste intacte.',
-              'The ticket keeps the diff, tests and Léa’s approval. The main branch stays untouched.',
+    cause(
+      beat(
+        'done',
+        'branch',
+        l('Livraison', 'Delivery'),
+        l('Que reste-t-il à faire avant d’intégrer ?', 'What’s left to do before integration?'),
+        twoSessions(
+          l,
+          line(
+            'branch',
+            l('Isoler le panier', 'Separate the cart fix'),
+            l('À faire', 'To do'),
+            0,
+            'todo',
+          ) +
+            line(
+              'refresh',
+              l('Retester sans le brouillon', 'Retest without the draft'),
+              l('À faire', 'To do'),
+              1500,
+              'todo',
+            ) +
+            chat(
+              l(
+                'Je peux préparer une copie Git propre et y rejouer les tests.',
+                'I can prepare a clean worktree and rerun the tests there.',
+              ),
+              3000,
+              'Claude',
             ),
-            3500,
-          ),
+          seal(l('Version isolée et testée · ', 'Isolated and tested · ') + revision, 500) +
+            chat(l('Intégrer uniquement le panier ?', 'Integrate just the cart fix?'), 2100) +
+            reply(delivery(l), 6100) +
+            seal(l('Panier intégré · accueil intact', 'Cart integrated · draft intact'), 7400, 'branch'),
+        ),
+        l(
+          'Claude Code peut aussi isoler le travail avec un worktree. Dans cette session directe, il reste à séparer et retester le correctif. Relais l’a fait dès le départ. Léa valide la version testée.',
+          'Claude Code can also use a worktree. In this direct session the fix still needs to be isolated and retested. Relais did that from the start. Léa approves the tested version.',
+        ),
       ),
-      l(
-        'Le nouveau total est de 50 € dans les deux cas. En direct, les fichiers de Léa ont changé. Relais a intégré le commit approuvé sur relais/boutique/integration. La branche main reste intacte.',
-        'Both versions charge $50. In the direct session, Léa’s files have changed. Relais integrated the approved commit into relais/shop/integration. The main branch is untouched.',
-      ),
+      'Avec Relais, Léa peut valider le panier sans ranger son brouillon ni refaire les tests.',
+      'With Relais, Léa can approve the cart fix without shelving her draft or rerunning the suite.',
     ),
   ];
 }
-
 const coupon = (l) => `<div class="coupon-math">
   <span>${l('52 €', '$52')}</span><b data-at="900">${l('Promo −4 €', 'Coupon −$4')}</b>
   <strong data-at="2050">= ${l('48 €', '$48')}</strong>
@@ -232,300 +271,454 @@ function decision(l, remote = false) {
       remote ? l('Bureau · Agent', 'Work · Agent') : l('Implémenteur', 'Implementer'),
       coupon(l) + events,
     ),
-    'exchange',
+    remote ? 'exchange' : '',
     'point',
   );
 }
-function team(l) {
-  const agent = l('Implémenteur', 'Implementer');
-  const revision = 'a9c280b';
-  return [
-    begin(l, 'team', shipping(l)),
+// The last person to receive information becomes the next source.
+// Keep both sides explicit so a jump to any scene can stand on its own.
+const passOn = (step, from, payload, to, mode = 'auto') => ({
+  ...step,
+  relay: { from, payload, to, mode },
+});
 
-    beat(
-      'lead',
-      'brand',
-      l('Ticket', 'Ticket'),
-      l(
-        'L’orchestrateur repère les fichiers et ouvre un ticket',
-        'The orchestrator finds the files and opens a ticket',
-      ),
-      duet(
-        chatWindow(
-          l,
-          chat(
-            l(
-              'J’ai trouvé le calcul du port. Je confie le ticket à un agent sur une copie Git. Tu peux continuer ici.',
-              'I found the shipping rule. I’ll give the ticket to an agent in a Git copy. You can keep chatting here.',
-            ),
-            2400,
-          ) +
-            line(
-              'lock',
-              l('Panier protégé · plan requis', 'Protected cart · plan required'),
-              '',
-              6100,
-              'important',
-            ),
-        ),
-        behind(
-          l('Orchestrateur', 'Orchestrator'),
-          line('search', l('Calcul du port', 'Shipping rule'), source(l), 0, 'file-found') +
-            line('search', l('Tests existants', 'Existing tests'), spec(l), 1300, 'file-found') +
-            docket(
-              l('Ticket · Livraison', 'Ticket · Shipping'),
-              line('box', l('Port offert dès 50 €', 'Free shipping from $50'), '', 3750) +
-                line('check', l('Seuil et promo à tester', 'Cutoff and coupon tests'), '', 5100),
-              2800,
-            ),
-          'tickets',
-          l('Boutique', 'Shop'),
-        ),
-        'outbound',
-        'tickets',
-        2100,
-      ),
-      l(
-        'L’orchestrateur trouve panier.js et panier.test.js. Il transmet à l’agent la consigne et les fichiers utiles dans le ticket Livraison. Le panier est protégé, il faut un plan.',
-        'The orchestrator finds cart.js and cart.test.js. The agent gets the rule and relevant files on the Shipping ticket. Cart changes require a plan in this shop.',
-      ),
+function team(l, sensitive) {
+  const agent = l('Implémenteur', 'Implementer');
+  const lead = l('Orchestrateur', 'Orchestrator');
+  const planner = l('Planificateur', 'Planner');
+  const consultant = l('Consultant', 'Consultant');
+  const reviewer = l('Relecteur', 'Reviewer');
+  const gate = l('Tests locaux', 'Local checks');
+  const shippingTitle = l('Ticket · Port offert', 'Ticket · Free shipping');
+  const start = {
+    ...begin(l, 'team', shipping(l)),
+    title: l('Le panier facture 5 € de trop', 'The cart charges $5 too much'),
+    goal: l(
+      'Mon panier affiche 55 € au lieu de 50 €. Je dois le corriger sans livrer ma page d’accueil en chantier.',
+      'My cart shows $55 instead of $50. I need to fix it without shipping my unfinished home page.',
     ),
-    beat(
-      'plan',
-      'layers',
-      l('Plan', 'Plan'),
-      l('Léa demande un second avis sur le plan', 'Léa asks for a second opinion on the plan'),
-      duet(
-        chatWindow(
-          l,
-          reply(l('Demande un second avis.', 'Get a second opinion.'), 3500) +
-            chat(
-              l(
-                'Un avis en lecture seule, pour 0,75 $ maximum ?',
-                'A read-only opinion with a $0.75 limit?',
+  };
+  return [
+    passOn(start, 'Léa', l('Demande envoyée', 'Request sent'), lead, 'person'),
+    passOn(
+      beat(
+        'lead',
+        'brand',
+        l('Ticket', 'Ticket'),
+        l(
+          'Relais part de main et laisse le brouillon de côté',
+          'Relais starts from main and leaves the draft alone',
+        ),
+        duet(
+          panel(
+            l('Dossier de Léa', 'Léa’s folder'),
+            draftRow(l) +
+              failure(l, 1200) +
+              chat(
+                l(
+                  'Je crée une copie à partir de main. Tu peux continuer l’accueil ici.',
+                  'I’ll make a worktree from main. You can keep editing the home page here.',
+                ),
+                2400,
               ),
-              5400,
-            ) +
-            reply(l('Oui.', 'Yes.'), 8500),
+            { shape: 'folder', style: 'conversation' },
+          ),
+          behind(
+            lead,
+            line('branch', l('main → copie Git', 'main → worktree'), '', 2700, 'important') +
+              docket(
+                shippingTitle,
+                line('box', l('Port offert dès 50 €', 'Free shipping from $50'), '', 4200) +
+                  line('terminal', source(l), spec(l), 5100, 'file-found'),
+                3650,
+              ) +
+              (sensitive
+                ? line(
+                    'lock',
+                    l('Panier protégé · plan requis', 'Protected cart · plan required'),
+                    '',
+                    6200,
+                    'caption',
+                  )
+                : line(
+                    'lock',
+                    l('Historique du chat exclu', 'Chat history excluded'),
+                    '',
+                    6200,
+                    'caption',
+                  )),
+            'brand',
+            l('Boutique', 'Shop'),
+          ),
         ),
-        behind(
-          l('Planificateur', 'Planner'),
-          `<div class="plan-card">${line('terminal', l('Modifier le calcul du port', 'Change the shipping calculation'))}${line('check', l('Tester 49 €, 50 € et une promo', 'Test $49, $50 and a coupon'), '', 1400)}</div>` +
-            line('lock', l('Fichiers inchangés', 'No files changed'), '', 2300, 'caption'),
-          'layers',
+        l(
+          'Le titre de l’accueil manque dans le brouillon. L’orchestrateur ouvre un ticket depuis main. Seuls la consigne et les extraits utiles partent avec le ticket. Léa reste dans son dossier.',
+          'The draft home page has no title. The orchestrator starts a ticket from main. Only the request and relevant excerpts travel with the ticket. Léa stays in her folder.',
         ),
-        'inbound',
-        'layers',
-        1900,
       ),
-      l(
-        'Le planificateur propose de modifier le calcul et de tester 49 €, 50 € et une promo. Léa demande un second avis et confirme un plafond de 0,75 $.',
-        'The planner proposes changing the calculation and testing $49, $50 and a coupon. Léa requests a second opinion and confirms a $0.75 limit.',
-      ),
+      lead,
+      l('Ticket et extraits', 'Ticket and excerpts'),
+      sensitive ? planner : agent,
     ),
-    beat(
-      'consult',
-      'search',
-      l('Avis', 'Opinion'),
-      l('Le consultant vérifie quels fichiers toucher', 'The consultant checks which files need edits'),
-      duet(
-        chatWindow(
-          l,
-          chat(
-            l(
-              'Le consultant confirme que le panier et ses tests suffisent. Je lance ce plan ?',
-              'The consultant confirms we only need the cart and its tests. Start this plan?',
-            ),
-            3300,
-          ) + reply(l('Je valide le plan.', 'I approve the plan.'), 7800),
-        ),
-        behind(
-          l('Consultant', 'Consultant'),
-          line('lock', l('Lecture seule', 'Read only'), '', 0, 'caption') +
-            line('search', source(l), l('Calcul du port', 'Fee calculation'), 1100, 'mono') +
-            line('search', spec(l), l('Test à 49 €', 'Test at $49'), 2200, 'mono') +
-            seal(l('Deux fichiers suffisent', 'Only two files needed'), 3000),
-          'search',
-        ),
-        'inbound',
-        'search',
-        1800,
-      ),
-      l(
-        'Le consultant lit panier.js et panier.test.js. Il confirme que le changement se limite à ces deux fichiers. Léa valide le plan dans le chat.',
-        'The consultant reads cart.js and cart.test.js. Only those two files need to change. Léa approves the plan in chat.',
-      ),
-    ),
-    beat(
-      'ask',
-      'point',
-      l('Question', 'Question'),
-      l('Une remise déclenche une question', 'A coupon changes the price. Léa gets an alert.'),
-      decision(l),
-      l(
-        'L’implémenteur se met en pause. La fenêtre Questions s’ouvre automatiquement. Un panier de 52 € passe à 48 € après remise. Le port est-il offert ? Léa répond de retenir le montant après remise.',
-        'The implementer pauses. The Questions window opens automatically. A coupon cuts a $52 order to $48. Is shipping free? Léa says to use the discounted amount.',
-      ),
-    ),
-    beat(
-      'resume',
-      'terminal',
-      l('Code', 'Code'),
-      l('Sa réponse réveille uniquement l’implémenteur', 'Her reply wakes only the implementer'),
-      duet(
-        chatWindow(
-          l,
-          line('refresh', l('Ticket Livraison repris', 'Shipping ticket resumed'), '', 0, 'caption') +
-            chat(
+    ...(sensitive
+      ? [
+          passOn(
+            beat(
+              'plan',
+              'layers',
+              l('Plan', 'Plan'),
               l(
-                'L’agent reprend avec ta réponse. À 48 € après remise, le port reste à 5 €.',
-                'The agent resumed with your answer. At $48 after discounts, shipping still costs $5.',
+                'Le panier est protégé. Léa demande un avis.',
+                'The cart is protected. Léa wants a second opinion.',
               ),
-              2100,
-            ),
-        ),
-        behind(
-          agent,
-          fileName(source(l), l('Copie Git', 'Git copy')) +
-            diff(l) +
-            line('check', spec(l), l('Test promo ajouté', 'Coupon test added'), 5400, 'mono'),
-        ),
-        'outbound',
-        'chat',
-        850,
-      ),
-      l(
-        'La réponse reprend la même session sur le même ticket. Dans sa copie Git, l’implémenteur compare le montant après remise à 50 € et ajoute le test de la promo.',
-        'The same session resumes on the same ticket. In its Git copy the implementer compares the discounted amount to $50 and adds the coupon test.',
-      ),
-    ),
-    beat(
-      'checks',
-      'check',
-      l('Tests', 'Tests'),
-      l('Le poste lance les tests du projet', 'The computer runs the project tests'),
-      duet(
-        chatWindow(
-          l,
-          line('tickets', l('Ticket · Livraison', 'Ticket · Shipping'), revision, 0, 'caption') +
-            chat(
+              duet(
+                chatWindow(
+                  l,
+                  reply(l('Demande un second avis.', 'Get a second opinion.'), 3500) +
+                    chat(
+                      l(
+                        'Un avis en lecture seule, pour 0,75 $ maximum ?',
+                        'A read-only opinion with a $0.75 limit?',
+                      ),
+                      5400,
+                    ) +
+                    reply(l('Oui.', 'Yes.'), 8500),
+                ),
+                behind(
+                  planner,
+                  '<div class="plan-card">' +
+                    line(
+                      'terminal',
+                      l('Modifier le calcul du port', 'Change the shipping calculation'),
+                    ) +
+                    line(
+                      'check',
+                      l('Tester 49 €, 50 € et une promo', 'Test $49, $50 and a coupon'),
+                      '',
+                      1400,
+                    ) +
+                    '</div>' +
+                    line(
+                      'lock',
+                      l('Aucune écriture avant accord', 'No edits before approval'),
+                      '',
+                      2300,
+                      'caption',
+                    ),
+                  'layers',
+                ),
+              ),
               l(
-                'Les trois cas passent, promo comprise. Je joins les résultats à la version a9c280b.',
-                'All three cases passed, including the coupon. I’ll attach the results to revision a9c280b.',
+                'Ce projet exige un plan. Le planificateur propose de corriger le calcul et de tester 49 €, 50 € et une promo. Léa demande un second avis et confirme son plafond de 0,75 $.',
+                'This project requires a plan. The planner proposes testing $49, $50 and a coupon. Léa requests a second opinion and confirms its $0.75 limit.',
               ),
-              6100,
             ),
-        ),
-        behind(l('Tests locaux', 'Local tests'), results(l), 'terminal', spec(l)),
-        'inbound',
-        'check',
-        5300,
-      ),
-      l(
-        'Le poste lance node --test. Le port coûte 5 € à 49 €, puis 0 € à 50 €. Après une remise de 4 € sur 52 €, le port reste à 5 €. Les résultats sont liés à a9c280b.',
-        'The device runs node --test. Shipping is $5 at $49 and free at $50. After a $4 discount on $52, shipping costs $5. Results are linked to a9c280b.',
-      ),
-    ),
-    beat(
-      'review',
-      'eye',
-      l('Revue', 'Review'),
-      l('Un autre agent contrôle la règle de Léa', 'Another agent checks Léa’s rule'),
-      duet(
-        chatWindow(
-          l,
-          line('eye', l('Seconde lecture', 'Independent review'), revision, 0, 'caption') +
-            chat(
-              l(
-                'Le calcul et le test respectent ta réponse. Le seuil s’applique après la remise.',
-                'The code and test match your answer. The cutoff applies after the discount.',
-              ),
-              4700,
-              'Relais',
-              'agent-note',
-            ),
-        ),
-        behind(
-          l('Relecteur', 'Reviewer'),
-          fileName(spec(l)) +
-            sample('assert.equal(cost(52 - 4), 5)', 1200) +
-            line(
+            planner,
+            l('Avis demandé par Léa', 'Review requested by Léa'),
+            consultant,
+            'person',
+          ),
+          passOn(
+            beat(
+              'consult',
               'search',
-              l('Seuil après remise', 'After discounts'),
-              l('48 € < 50 €', '$48 < $50'),
-              2500,
-            ) +
-            seal(l('Port de 5 € confirmé', '$5 shipping confirmed'), 3900),
-          'eye',
-        ),
-        'inbound',
-        'eye',
-        3650,
-      ),
-      l(
-        'Le relecteur compare la demande, le code et le test. Il confirme que 52 € moins 4 € donne 48 €, donc 5 € de port.',
-        'The reviewer compares the request, code and test. A $52 cart minus $4 is $48, so shipping costs $5.',
-      ),
-    ),
-    beat(
-      'approve',
-      'circle',
-      l('Accord', 'Approval'),
-      l(
-        'Léa valide la version qui a passé les tests',
-        'Léa approves the revision that passed the tests',
-      ),
-      duet(
-        chatWindow(
-          l,
-          chat(
-            l(
-              'Voici les changements et les contrôles. Intégrer la version a9c280b ?',
-              'Here are the changes and checks. Integrate revision a9c280b?',
+              l('Avis', 'Opinion'),
+              l(
+                'Léa valide le plan après le second avis',
+                'After the second opinion, Léa approves the plan',
+              ),
+              duet(
+                chatWindow(
+                  l,
+                  chat(
+                    l(
+                      'Seuls le panier et ses tests doivent changer. Je lance ce plan ?',
+                      'Only the cart and its tests need to change. Start this plan?',
+                    ),
+                    3300,
+                  ) + reply(l('Je valide le plan.', 'I approve the plan.'), 7800),
+                ),
+                behind(
+                  consultant,
+                  line('lock', l('Lecture seule', 'Read only'), '', 0, 'caption') +
+                    line('search', source(l), l('Calcul du port', 'Fee calculation'), 1100, 'mono') +
+                    line('search', spec(l), l('Test à 49 €', 'Test at $49'), 2200, 'mono') +
+                    seal(l('Deux fichiers suffisent', 'Only two files needed'), 3000),
+                  'search',
+                ),
+              ),
+              l(
+                'Le consultant confirme que le calcul et son test suffisent. Dès que Léa valide le plan, Relais lance l’implémenteur.',
+                'The consultant confirms the scope. Léa’s approval starts the implementer.',
+              ),
             ),
-          ) + reply(delivery(l), 7500),
+            consultant,
+            l('Plan validé par Léa', 'Plan approved by Léa'),
+            agent,
+            'person',
+          ),
+        ]
+      : []),
+    passOn(
+      beat(
+        'issue',
+        'point',
+        l('Alerte', 'Alert'),
+        l('Une remise change le résultat du calcul', 'A coupon changes the answer'),
+        duet(
+          panel(
+            l('Chez Léa', 'Léa’s desktop'),
+            line('folder', homeFile(l), l('En cours', 'Editing')) +
+              sample("module.exports = ''", 600) +
+              '<div class="push" data-at="5950">' +
+              line('point', l('Question · Port offert', 'Question · Free shipping')) +
+              statement(l('Quel montant comparer à 50 € ?', 'Which amount counts toward $50?')) +
+              '</div>',
+            { shape: 'monitor', style: 'conversation' },
+          ),
+          behind(
+            agent,
+            coupon(l) +
+              line(
+                'help',
+                l('Avant remise', 'Before discount'),
+                l('52 € · port offert', '$52 · free'),
+                2600,
+              ) +
+              line(
+                'help',
+                l('Après remise', 'After discount'),
+                l('48 € · 5 € de port', '$48 · $5 fee'),
+                3650,
+              ) +
+              line(
+                'pause',
+                l('L’agent attend la décision', 'Agent paused for a decision'),
+                '',
+                4650,
+                'caption',
+              ),
+          ),
         ),
-        behind(
-          l('Ticket · Livraison', 'Ticket · Shipping'),
-          diff(l) + seal(l('3 cas vérifiés · revue validée', '3 cases passed · review passed'), 4200),
-          'tickets',
-          revision,
+        l(
+          'Le ticket ne précise pas si le seuil s’applique avant ou après remise. À 52 € le port serait offert, à 48 € il coûterait 5 €. L’agent s’arrête. La fenêtre Questions s’ouvre sur le bureau de Léa.',
+          'The ticket does not say whether the threshold applies before or after discounts. Shipping is free at $52 but costs $5 at $48. The agent pauses. Questions opens on Léa’s desktop.',
         ),
-        'outbound',
+      ),
+      agent,
+      l('Alerte automatique', 'Automatic alert'),
+      'Léa',
+    ),
+    passOn(
+      beat(
+        'ask',
+        'chat',
+        l('Réponse', 'Reply'),
+        l('Léa tranche dans la fenêtre Questions', 'Léa answers in the Questions window'),
+        decision(l),
+        l(
+          'L’agent attend sans appeler Claude. Léa répond de retenir le montant après remise. Relais rattache sa réponse au ticket et réveille le même agent une seule fois.',
+          'The agent waits without calling Claude. Léa chooses the discounted amount. Relais records her answer on the ticket and resumes the same agent once.',
+        ),
+      ),
+      'Léa',
+      l('Montant après remise', 'After discounts'),
+      agent,
+      'person',
+    ),
+    passOn(
+      beat(
+        'resume',
+        'terminal',
+        l('Code', 'Code'),
+        l('La réponse de Léa devient une règle et un test', 'Léa’s answer becomes code and a test'),
+        duet(
+          panel(
+            shippingTitle,
+            line('refresh', l('Même session reprise', 'Same session resumed'), '', 0, 'caption') +
+              chat(answer(l), 0, 'Léa', 'identical') +
+              line(
+                'arrow',
+                l('48 € après remise', '$48 after discounts'),
+                l('Port de 5 €', '$5 fee'),
+                1700,
+                'important',
+              ),
+            { shape: 'tickets', style: 'conversation' },
+          ),
+          behind(
+            agent,
+            fileName(source(l), l('Copie du ticket', 'Ticket worktree')) +
+              diff(l) +
+              sample('assert.equal(cost(52 - 4), 5)', 4800),
+          ),
+        ),
+        l(
+          'La réponse réveille uniquement l’implémenteur. Dans sa copie Git, il teste le montant après remise et ajoute le cas 52 € moins 4 €.',
+          'The answer wakes only the implementer. In the ticket worktree the agent checks the discounted amount against $50 and adds a test for $52 minus $4.',
+        ),
+      ),
+      agent,
+      l('Calcul et test modifiés', 'Code and test changes'),
+      gate,
+    ),
+    passOn(
+      beat(
+        'checks',
         'check',
-        7800,
-      ),
-      l(
-        'Le ticket réunit le diff, les tests et la revue. Léa valide la livraison de la version a9c280b dans le chat.',
-        'The ticket collects the diff, tests and review. In chat, Léa approves delivery of revision a9c280b.',
-      ),
-    ),
-    beat(
-      'done',
-      'branch',
-      l('Intégré', 'Merged'),
-      l('Après intégration, le panier coûte 50 €', 'In the integrated version, the customer pays $50'),
-      duet(
-        chatWindow(
-          l,
-          chat(
-            l(
-              'J’ai intégré a9c280b. Ta branche main reste intacte.',
-              'I integrated a9c280b. Your main branch is unchanged.',
-            ),
-          ) +
-            line('branch', branch(l), '', 1400, 'mono') +
-            seal(l('Ticket terminé', 'Shipping ticket delivered'), 4500),
+        l('Tests', 'Tests'),
+        l('Sans le brouillon, toute la suite passe', 'Without the draft, the entire suite passes'),
+        duet(
+          panel(
+            shippingTitle,
+            line('branch', l('Commit vérifié', 'Checked commit'), revision, 0, 'caption') +
+              line('box', l('Panier', 'Cart'), l('3 cas réussis', '3 cases passed'), 5600) +
+              line('check', homeTest(l), l('Réussi', 'Passed'), 6750, 'mono') +
+              seal(l('Titre de main conservé', 'Home page title from main'), 7750),
+            { shape: 'tickets', style: 'conversation' },
+          ),
+          behind(gate, results(l), 'terminal', spec(l)),
         ),
-        behind(l('Panier du client', 'Customer’s cart'), receipt(l), 'box', revision),
-        'outbound',
+        l(
+          'Relais exécute node --test. Le port coûte 5 € à 49 €, 0 € à 50 €, et 5 € à 48 € après remise. Le test de l’accueil passe aussi, car la copie utilise le titre enregistré dans main.',
+          'Relais runs node --test. Shipping costs $5 at $49, nothing at $50 and $5 at $48 after discounts. The home page test also passes because this worktree has the committed title.',
+        ),
+      ),
+      gate,
+      l('Commit testé · ', 'Tested commit · ') + revision,
+      sensitive ? reviewer : 'Léa',
+    ),
+    ...(sensitive
+      ? [
+          passOn(
+            beat(
+              'review',
+              'eye',
+              l('Revue', 'Review'),
+              l(
+                'La règle du projet exige une seconde lecture',
+                'Project policy requires an independent review',
+              ),
+              duet(
+                chatWindow(
+                  l,
+                  line('eye', l('Seconde lecture', 'Independent review'), revision, 0, 'caption') +
+                    chat(
+                      l(
+                        'Le calcul et le test respectent ta réponse. Le seuil s’applique après la remise.',
+                        'The code and test match your answer. The cutoff applies after the discount.',
+                      ),
+                      4700,
+                      'Relais',
+                      'agent-note',
+                    ),
+                ),
+                behind(
+                  reviewer,
+                  fileName(spec(l)) +
+                    sample('assert.equal(cost(52 - 4), 5)', 1200) +
+                    line(
+                      'search',
+                      l('Seuil après remise', 'After discounts'),
+                      l('48 € < 50 €', '$48 < $50'),
+                      2500,
+                    ) +
+                    seal(l('Port de 5 € confirmé', '$5 shipping confirmed'), 3900),
+                  'eye',
+                ),
+              ),
+              l(
+                'Le relecteur compare la demande, le code et le test. Il confirme que 52 € moins 4 € donne 48 €, donc 5 € de port.',
+                'The reviewer compares the request, code and test. A $52 cart minus $4 is $48, so shipping costs $5.',
+              ),
+            ),
+            reviewer,
+            l('Revue validée', 'Review passed'),
+            'Léa',
+          ),
+        ]
+      : []),
+    passOn(
+      beat(
+        'approve',
+        'circle',
+        l('Accord', 'Approval'),
+        l('Léa vérifie les deux fichiers avant de valider', 'Léa checks both files before approving'),
+        duet(
+          chatWindow(
+            l,
+            chat(
+              l(
+                `Les tests passent. Intégrer le correctif ${revision} sans ton brouillon ?`,
+                `Checks passed. Integrate cart fix ${revision} without your draft?`,
+              ),
+            ) + reply(delivery(l), 7500),
+          ),
+          behind(
+            shippingTitle,
+            line('check', source(l), l('Offert dès 50 €', 'Free from $50'), 650, 'mono') +
+              line('check', spec(l), l('Remise couverte', 'Coupon tested'), 1650, 'mono') +
+              line('lock', homeFile(l), l('Aucun changement', 'Unchanged'), 2750, 'mono') +
+              line('branch', branch(l), '', 4200, 'mono'),
+            'tickets',
+            revision,
+          ),
+        ),
+        l(
+          `Le ticket relie la réponse, les changements et les tests à ${revision}. Léa confirme la livraison de ce seul commit vers la branche d’intégration.`,
+          `The ticket links the reply, diff and checks to ${revision}. Léa approves just that commit for the integration branch.`,
+        ),
+      ),
+      'Léa',
+      l('Accord pour ', 'Approval for ') + revision,
+      'Relais',
+      'person',
+    ),
+    passOn(
+      beat(
+        'done',
         'branch',
-        750,
+        l('Résultat', 'Result'),
+        l(
+          'Le panier est corrigé. Léa retrouve son brouillon.',
+          'The cart is fixed. Léa keeps her draft.',
+        ),
+        duet(
+          panel(
+            l('Dossier de Léa', 'Léa’s folder'),
+            command('git status --short') +
+              line(
+                'edit',
+                'M  ' + homeFile(l),
+                l('Brouillon intact', 'Draft intact'),
+                1250,
+                'mono draft-row',
+              ) +
+              chat(
+                l(
+                  'Seul le panier a été intégré. main reste inchangée.',
+                  'Only the cart fix landed. The main branch is unchanged.',
+                ),
+                3100,
+              ),
+            { shape: 'folder', style: 'conversation' },
+          ),
+          behind(
+            l('Branche d’intégration', 'Integration branch'),
+            receipt(l) + line('branch', branch(l), '', 4600, 'mono'),
+            'box',
+            revision,
+          ),
+        ),
+        l(
+          'Dans relais/boutique/integration, le panier passe de 55 € à 50 €. Le brouillon de l’accueil est toujours dans le dossier de Léa. Rien n’a été publié sur main.',
+          'On relais/shop/integration, the cart drops from $55 to $50. The home page draft stays in Léa’s folder. Nothing has been published to main.',
+        ),
       ),
-      l(
-        'Le port passe de 5 € à 0 €. La version validée rejoint relais/boutique/integration. La branche main reste intacte.',
-        'Shipping drops from $5 to $0. The approved revision lands on relais/shop/integration. The main branch stays untouched.',
-      ),
+      'Relais',
+      l('Panier intégré', 'Cart integrated'),
+      l('Fin du ticket', 'Ticket done'),
+      'done',
     ),
   ];
 }
@@ -1016,7 +1209,8 @@ export function story({ l }, kind) {
     case 'overview':
       return [shipping(l), comparison(l)];
     case 'team':
-      return [shipping(l), team(l)];
+    case 'protected':
+      return [shipping(l), team(l, kind === 'protected')];
     case 'questions':
       return [shipping(l), questions(l)];
     case 'cross': {

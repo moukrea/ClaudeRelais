@@ -1,5 +1,6 @@
 import { icon as shared } from '../../dist/web/icons.js';
 const extra = {
+  edit: 'M15 5l4 4M4 20l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L5 15z',
   folder:
     'M2.5 6V5a1 1 0 0 1 1-1H9l2 2h9.5a1 1 0 0 1 1 1v11.5a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 18.5V6ZM3 9h18',
   book: 'M12 19.5c-2-2-7-2.5-10-1V5c3-1.5 8-1 10 1 2-2 7-2.5 10-1v13.5c-3-1.5-8-1-10 1ZM12 6v13.5',

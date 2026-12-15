@@ -12,33 +12,33 @@ export function personal(k, page) {
     l('Premiers pas', 'Start here'),
     l('Claude Code avec et sans Relais', 'Claude Code with and without Relais'),
     l(
-      'Dans ton projet, lance `claude-relais` et parle à Claude Code comme d’habitude. Voici ce qui change pour une même demande de Léa.',
-      'Run `claude-relais` in your project and talk to Claude Code as usual. Here’s what changes when Léa makes the same request in each session.',
+      'Léa travaille sur l’accueil quand on lui signale un bug dans le panier. Son brouillon casse un test. Avec `claude-relais`, elle peut demander le correctif dans le même chat et le tester à part.',
+      'Léa is working on the home page when a cart bug comes in. Her draft breaks a test. With `claude-relais`, she can ask for the fix in the same chat and have it tested separately.',
     ),
 
     relay(k, 'overview'),
-    `<div class="after">${link('#demo', l('Suivre le ticket de Léa', 'Follow Léa’s ticket'), 'play')}${link('#questions', l('Recevoir les questions', 'Receive questions'))}</div>`,
+    `<div class="after">${link('#demo', l('Voir le travail des agents', 'Watch the agents work'), 'play')}${link('#install', l('Installer Relais', 'Install Relais'), 'download')}</div>`,
     section(
-      l('Quand utiliser Relais ?', 'When does Relais help?'),
+      l('Pourquoi le résultat change ?', 'Why do the results differ?'),
       p(
         l(
-          'Claude Code sait déjà utiliser des sous-agents et des copies Git. Ici, on compare une session simple dans le dossier ouvert et une modification déléguée avec Relais.',
-          'Claude Code already supports subagents and Git worktrees. This example compares a direct edit in the current folder with a change delegated through Relais.',
+          'Claude Code sait aussi utiliser des worktrees et des sous-agents. Ici, on compare une correction sur place à un ticket Relais. Le code est identique. Le test de l’accueil échoue uniquement dans le dossier où Léa a laissé le titre vide.',
+          'Claude Code also supports worktrees and subagents. This example compares an in-place edit to a Relais ticket. The patch is identical. The home page test fails only in the checkout where Léa left the title blank.',
         ),
       ),
       list(
         [
-          l('Une question', 'A question'),
+          l('Dans le dossier', 'In the folder'),
           l(
-            'Reste dans le chat. « Comment calcule-t-on le port ? » ne nécessite aucun ticket.',
-            'Stay in chat. “How do we calculate shipping?” needs no ticket.',
+            'Pour retrouver une suite verte, il reste à séparer les deux changements et à retester le panier. Tu peux demander ce travail à Claude.',
+            'To get a clean test run, the two changes still need to be separated and the cart retested. You can ask Claude to do this.',
           ),
         ],
         [
-          l('Un changement', 'A change'),
+          l('Avec le ticket', 'With a ticket'),
           l(
-            'Le ticket relie la demande, les réponses, les tests et la version à intégrer. Tu peux reprendre le travail sans réexpliquer les décisions.',
-            'The ticket ties the request, answers and tests to the revision up for approval. You can pick up the work without repeating your decisions.',
+            'Relais fait cette séparation dès le départ. La réponse sur les remises, les tests et le commit restent ensemble, même si tu changes de conversation.',
+            'Relais separates the work at the start. Your coupon decision, tests and commit stay together even when you move to another conversation.',
           ),
         ],
         [
@@ -493,10 +493,10 @@ export function personal(k, page) {
     -1,
     'play',
     l('Démonstration', 'Walkthrough'),
-    l('Dans les coulisses de Relais', 'Behind the scenes with Relais'),
+    l('Du message au panier corrigé', 'From one message to a working cart'),
     l(
-      'En direct, Claude modifierait le dossier de Léa. Elle lance `claude-relais` pour faire tester une copie et décider ensuite de l’intégrer.',
-      'In a direct session, Claude would edit Léa’s folder. She runs `claude-relais` to have an agent test a copy and decide whether to integrate it.',
+      'Léa demande un correctif, répond à une question et valide le résultat. Relais isole le panier dès le départ pour que le test cassé de l’accueil ne bloque pas la livraison.',
+      'Léa asks for a fix, answers one question and approves the result. Relais isolates the cart from the start so the broken home page test won’t block delivery.',
     ),
     film(k),
   );

@@ -73,9 +73,10 @@
 .prompt q:lang(en) {
   quotes: '“' '”';
 }
-.atlas,
-.work-scene,
-.playline {
+.handoff,
+.takeaway,
+.transport,
+.work-scene {
   display: none;
 }
 .beats {
@@ -109,6 +110,7 @@
     margin-top: 12px;
   }
   .animating .plain,
+  .announce,
   .reel-overview [data-beat='request'] .plain {
     position: absolute;
     clip-path: inset(50%);
@@ -148,95 +150,6 @@
     display: grid;
     min-width: 0;
   }
-  .animating .atlas {
-    display: grid;
-    position: relative;
-    grid-auto-columns: minmax(0, 1fr);
-    grid-auto-flow: column;
-    padding: var(--space, 15px) 14px 13px;
-    --node: 30px;
-    border-top: 1px solid var(--edge);
-  }
-  .animating .playline {
-    display: block;
-    height: 3px;
-    transform: scaleX(0);
-    transform-origin: left;
-    background: var(--action);
-  }
-}
-.hub {
-  display: grid;
-  position: relative;
-  justify-items: center;
-  gap: 5px;
-  text-align: center;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--sub);
-  line-height: 1.2;
-}
-.model,
-.model i {
-  display: grid;
-  place-items: center;
-  background: var(--soft);
-  border-radius: 10px;
-}
-.model {
-  width: var(--node);
-  height: var(--node);
-  box-shadow: 0 0 0 4px var(--card);
-  position: relative;
-  transition: background 0.3s;
-}
-.model .brandMark {
-  width: 100%;
-  height: 100%;
-}
-.model i {
-  position: absolute;
-  right: -4px;
-  bottom: -3px;
-  background: var(--go-soft);
-  color: var(--go-ink);
-  box-shadow: 0 0 0 2px var(--card);
-  transform: scale(0);
-  transition: transform 0.4s var(--ease);
-}
-.passed .model i {
-  transform: scale(1);
-}
-.now {
-  color: var(--action);
-}
-.now .model {
-  background: var(--accent-soft);
-  box-shadow:
-    0 0 0 2px var(--card),
-    0 0 0 3px var(--accent);
-}
-.route-thread {
-  position: absolute;
-  height: 2px;
-  background: var(--edge);
-  top: calc(var(--space, 15px) + var(--node) / 2 - 1px);
-}
-.route-thread div {
-  height: 100%;
-  transform: scaleX(var(--along));
-  transform-origin: left;
-  background: var(--go);
-}
-.route-thread i {
-  position: absolute;
-  inset: -3px auto auto calc(100% * var(--along) - 4px);
-  width: 8px;
-  height: 8px;
-  background: var(--accent);
-  border-radius: 50%;
-  box-shadow: 0 0 13px 3px var(--accent);
-  opacity: var(--lit);
 }
 /* Direct and delegated sessions are independent. Only related windows
    exchange a message across the gutter. */
@@ -939,7 +852,9 @@
     opacity: 1;
   }
 }
-.reel:not(.in-view) .work-scene * {
+.reel:not(.playing) .beats *,
+.reel:not(.playing) .beats ::before,
+.reel:not(.playing) .prompt ::before {
   animation-play-state: paused !important;
 }
 @container (max-width:710px) {
@@ -992,19 +907,10 @@
     width: 42px;
     height: 42px;
   }
-  .hub {
-    font-size: 12px;
-  }
 }
 @container (max-width:630px) {
-  .reel-team .hub .who {
-    display: none;
-  }
   .result-row b {
     font-size: 12px;
-  }
-  .hub .model {
-    box-shadow: 0 0 0 2px var(--card);
   }
   .docket {
     padding: 9px;
@@ -1099,21 +1005,7 @@
   .changes > div {
     padding: 6px;
   }
-  .animating .atlas {
-    --space: 11px;
-    padding: var(--space) 6px;
-    --node: 25px;
-  }
-  .model {
-    border-radius: 8px;
-  }
-  .model > svg {
-    width: 15px;
-    height: 15px;
-  }
-  .reel-overview .hub .who {
-    display: none;
-  }
+
   .animating .beats li {
     padding: 12px;
     row-gap: 10px;
@@ -1123,19 +1015,6 @@
   }
 }
 @container (max-width:375px) {
-  .reel .hub .who {
-    display: none;
-  }
-  .animating .atlas {
-    --node: 22px;
-  }
-  .model i {
-    width: 11px;
-    height: 11px;
-  }
-  .model i svg {
-    width: 11px;
-  }
   .beat-head small {
     font-size: 11px;
   }
@@ -1371,27 +1250,6 @@
     margin-top: 16px;
   }
 }
-@media screen and (max-height: 734px) and (max-width: 1010px),
-  screen and (max-height: 704px),
-  screen and (max-width: 755px) and (max-height: 995px),
-  screen and (max-width: 350px) and (max-height: 820px) {
-  article:has(> .reel.animating) {
-    display: flex;
-    flex-direction: column;
-    padding-top: 14px;
-  }
-  article:has(> .reel.animating) > h1 {
-    order: -3;
-    font-size: clamp(21px, 5.9vw, 27px);
-  }
-  .reel.animating:not(.reel-express) {
-    order: -1;
-    margin: 12px 0 14px;
-  }
-  article:has(> .reel.animating) > .intro {
-    margin: 0 0 14px;
-  }
-}
 @media screen and (max-height: 850px) {
   @container (width > 560px) {
     .assignment {
@@ -1399,11 +1257,6 @@
     }
     .prompt {
       font-size: clamp(16px, 2.4cqw, 18px);
-    }
-    .animating .atlas {
-      --space: 11px;
-      --node: 26px;
-      padding-bottom: 10px;
     }
     .animating .beats li {
       padding-block: 14px;
@@ -1482,110 +1335,10 @@
       width: 41px;
       height: 41px;
     }
-    .animating .atlas {
-      --space: 9px;
-      padding-bottom: 8px;
-    }
-  }
-}
-@media screen and (max-height: 800px) {
-  @container (max-width:560px) {
-    .assignment {
-      padding: 10px 12px;
-      gap: 4px 8px;
-    }
-    .lea {
-      width: 28px;
-    }
-    .prompt {
-      font-size: 15px;
-      line-height: 1.3;
-    }
-    .animating .beats li {
-      padding: 10px;
-      row-gap: 8px;
-    }
-    .animating .beat-head {
-      font-size: 17px;
-    }
-    .window-head {
-      min-height: 30px;
-      padding: 5px 9px;
-    }
-    .duet,
-    .duet.linked {
-      --pad: 8px;
-      --g: 6px;
-      --body: 14.5px;
-      gap: 8px;
-    }
-    .speech {
-      padding: 5px 8px;
-    }
-    .window-body:has(.mini-flow) {
-      row-gap: 6px;
-    }
-    .animating .atlas {
-      --space: 8px;
-    }
-    .reel-cross .hub .who {
-      display: none;
-    }
   }
 }
 @media screen and (max-height: 750px) {
   @container (max-width:560px) {
-    .assignment {
-      padding-block: 8px;
-    }
-    .assignment .speaker span {
-      display: none;
-    }
-    .lea {
-      width: 24px;
-    }
-    .prompt {
-      font-size: 14.5px;
-      line-height: 1.28;
-    }
-    .animating .beats li {
-      padding: 8px;
-      row-gap: 7px;
-    }
-    .animating .beat-head {
-      font-size: 16px;
-    }
-    .window-head {
-      min-height: 28px;
-      padding-block: 4px;
-    }
-    .window-head .brandMark {
-      width: 16px;
-      height: 16px;
-    }
-    .duet,
-    .duet.linked {
-      --pad: 7px;
-      --g: 5px;
-      --body: 14px;
-      --fs: 12.5px;
-      gap: 6px;
-    }
-    .film-pane {
-      line-height: 1.27;
-    }
-    .speech {
-      padding: 4px 6px;
-    }
-    .docket {
-      padding: 5px;
-    }
-    .docket .stub-head {
-      padding-bottom: 4px;
-    }
-    .changes > div {
-      padding: 3px 6px;
-    }
     .waypoint b {
       display: none;
     }
@@ -1600,16 +1353,6 @@
       width: 30px;
       height: 30px;
     }
-    .animating .atlas {
-      --space: 8px;
-      --node: 21px;
-    }
-    .shop-window .invoice {
-      grid-template-columns: 74px minmax(0, 1fr);
-    }
-    .hub .who {
-      display: none;
-    }
   }
 }
 @container (max-width:330px) {
@@ -1617,39 +1360,6 @@
     font-size: 12px;
     padding-inline: 4px;
     gap: 4px;
-  }
-}
-@media screen and (max-width: 400px) and (max-height: 750px) {
-  article:has(> .reel.animating) {
-    padding-top: 10px;
-  }
-  article:has(> .reel.animating) > h1 {
-    font-size: clamp(18.5px, 5.75vw, 22px);
-  }
-  .reel.animating:not(.reel-express) {
-    margin-top: 9px;
-  }
-}
-@media screen and (max-width: 360px) and (max-height: 670px) {
-  .animating .atlas {
-    display: none;
-  }
-}
-.reel-team .who small {
-  display: none;
-}
-@media (min-height: 685px) {
-  @container (min-width:702px) {
-    .animating .atlas:has([data-node='consult']) {
-      grid-template-columns: 0.87fr 1.27fr 1.18fr 1.1fr 1fr 1.28fr 0.75fr 0.99fr 0.8fr 0.76fr;
-    }
-    .reel-team .who small {
-      display: block;
-      margin-top: 3px;
-      font-size: 12px;
-      font-weight: 400;
-      line-height: 1.28;
-    }
   }
 }
 .shown .speech:is(:not([data-at]), .arrived) .prepared > span {
@@ -1856,18 +1566,7 @@
     display: none;
   }
 }
-.now .model::before {
-  content: '';
-  position: absolute;
-  inset: -4px;
-  border-radius: inherit;
-  padding: 2px;
-  background: conic-gradient(var(--action) calc(var(--progress, 0) * 1turn), transparent 0);
-  mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  mask-composite: exclude;
-}
+
 .file-found {
   font-size: var(--fs);
 }
@@ -1900,5 +1599,990 @@
   to {
     opacity: 1;
     clip-path: inset(0 round 8px);
+  }
+}
+
+/* Causal links between scenes. The speaker and destination stay put while
+   the packet crosses the line. A chapter jump lands after delivery. */
+.beat-head {
+  justify-content: flex-start;
+  gap: 12px;
+}
+.beat-head small {
+  margin-left: auto;
+}
+.actor {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 5px 9px;
+  border-radius: 20px;
+  letter-spacing: 0;
+  font: 600 13px/1.2 var(--sans);
+  color: var(--lavender);
+  background: var(--violet-wash);
+}
+.actor.person {
+  color: var(--action);
+  background: var(--accent-soft);
+}
+.actor.done {
+  color: var(--go-ink);
+  background: var(--go-soft);
+}
+@media screen {
+  .animating .beats li:has(.handoff, .takeaway) {
+    grid-template-rows: auto 1fr auto;
+  }
+  .animating .beats li:not(.shown) :is(.handoff, .takeaway) {
+    visibility: hidden;
+  }
+  .animating .handoff,
+  .animating .takeaway {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .animating .handoff {
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.26;
+    justify-content: center;
+    min-height: 31px;
+  }
+  .animating .takeaway {
+    font-size: 16px;
+    line-height: 1.4;
+    padding-inline: 3px;
+    font-weight: 500;
+    text-wrap: pretty;
+  }
+  .takeaway svg {
+    color: var(--action);
+    flex-shrink: 0;
+  }
+  .handoff > b {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    transition: color 0.35s;
+  }
+  .handoff > b:first-child {
+    color: var(--action);
+  }
+  .handoff > b:last-child {
+    color: var(--sub);
+  }
+  .received .handoff > b:last-child {
+    color: var(--go-ink);
+  }
+  .handoff > b:first-child:before,
+  .handoff > b:last-child:after {
+    content: '';
+    border-radius: 50%;
+    width: 7px;
+    height: 7px;
+    background: currentColor;
+    box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 13%, transparent);
+  }
+  .parcel {
+    display: flex;
+    gap: 0;
+    align-items: center;
+    flex: 1;
+    max-width: 390px;
+    position: relative;
+    isolation: isolate;
+  }
+  .parcel i {
+    flex: 1;
+    min-width: 16px;
+    height: 2px;
+    position: relative;
+    background: var(--edge);
+  }
+  .parcel i:last-child:after {
+    content: '';
+    position: absolute;
+    right: 2px;
+    top: -3px;
+    width: 7px;
+    height: 7px;
+    transform: rotate(45deg);
+    border: solid var(--quiet);
+    border-width: 2px 2px 0 0;
+  }
+  .shown:not(.dispatched) .parcel strong {
+    visibility: hidden;
+  }
+  .shown:not(.dispatched) .parcel .pending {
+    position: absolute;
+    inset-inline: 0;
+    margin-inline: auto;
+    width: 5px;
+    height: 5px;
+    color: var(--action);
+    background: currentColor;
+    border-radius: 50%;
+    box-shadow:
+      -11px 0,
+      11px 0;
+    animation: thinking 1.3s infinite;
+  }
+  .parcel strong {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 12px;
+    border: 1px solid var(--edge);
+    background: var(--paper);
+    place-content: center;
+    text-align: center;
+    z-index: 1;
+    border-radius: 20px;
+    font-weight: 500;
+    transition:
+      color 0.25s,
+      background 0.25s;
+    color: var(--sub);
+  }
+  .parcel .brandMark,
+  .parcel svg {
+    width: 17px;
+    height: 17px;
+    flex-shrink: 0;
+  }
+  .parcel:after,
+  .parcel:before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 0;
+    z-index: 0;
+    background: var(--action);
+    width: calc(100% * var(--along, 0));
+    height: 2px;
+    transform: translateY(-50%);
+  }
+  .parcel:before {
+    width: 9px;
+    height: 9px;
+    left: clamp(6px, 100% * var(--along, 0), 100% - 6px);
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    box-shadow: 0 0 0 4px var(--accent-soft);
+    opacity: 0;
+  }
+  .shown.dispatched:not(.received) .parcel:before {
+    opacity: 1;
+  }
+  .shown.dispatched .parcel strong {
+    color: var(--action);
+    background: color-mix(in srgb, var(--accent-soft) 100%, var(--paper));
+  }
+  .shown.received .parcel strong {
+    color: var(--go-ink);
+    background: var(--go-soft);
+  }
+  .received .parcel:after {
+    background: var(--go);
+    z-index: 0;
+  }
+  .received .parcel i:last-child:after {
+    border-color: var(--go);
+  }
+}
+.result-row.failure,
+.result-row.bad-run,
+.result-row.failure b,
+.result-row.failure svg,
+.result-row.bad-run svg {
+  color: var(--stop);
+}
+.result-row.failure {
+  background: var(--stop-soft);
+  border-radius: 8px;
+  padding: 7px 8px;
+}
+.result-row.draft-row b,
+.result-row.todo b {
+  color: var(--warn);
+}
+.speech.identical {
+  align-self: flex-end;
+  background: var(--accent-soft);
+}
+.speech.identical b {
+  color: var(--action);
+}
+.push {
+  border: 1px solid var(--edge);
+  background: var(--card-hi);
+  box-shadow: var(--lift);
+  border-radius: 11px;
+  padding: 10px 12px;
+}
+.push .result-row {
+  color: var(--action);
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+.shown .push.arrived {
+  animation: deliver 0.66s var(--ease);
+}
+@keyframes deliver {
+  from {
+    opacity: 0;
+    transform: translate(20px, -8px) scale(0.91);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* A seek shows the selected state immediately. Local motion will start
+   again on entry to the next chapter. */
+.seeked.shown *,
+.seeked.shown ::before,
+.seeked.shown ::after {
+  animation: none !important;
+  transition: none !important;
+}
+.seeked.shown .courier i {
+  display: none;
+}
+.seeked.shown .added code,
+.seeked.shown .sample code {
+  clip-path: none;
+}
+.seeked.shown .prepared span {
+  opacity: 1;
+}
+@media screen {
+  .animating .transport {
+    display: grid;
+    gap: 10px;
+    padding: 8px 18px 15px;
+    border-top: 1px solid var(--edge);
+  }
+}
+.chapters {
+  display: flex;
+  gap: 4px;
+}
+.hub {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-width: 0;
+  flex: 1 1 0;
+  padding: 7px 1px 5px;
+  color: var(--sub);
+  border-radius: 7px;
+  font: 500 13px/1.2 var(--sans);
+}
+.hub::before {
+  content: '';
+  width: 100%;
+  height: 4px;
+  border-radius: 6px;
+  background: var(--track);
+  transition: background 0.38s;
+  margin-bottom: 6px;
+}
+.hub.passed::before {
+  background: var(--go);
+}
+.hub.now::before {
+  background: var(--accent);
+}
+.hub.now {
+  color: var(--action);
+  font-weight: 600;
+}
+.hub:hover,
+.hub:focus-visible {
+  color: var(--ink);
+  background: var(--soft);
+}
+.hub:hover::before {
+  background: var(--accent);
+}
+.chapter-number {
+  display: none;
+}
+.player {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font: 500 14px/1.14 var(--sans);
+}
+.player button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 5px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 20px;
+  background: var(--soft);
+  border: 1px solid var(--edge);
+  transition:
+    transform 0.16s,
+    background 0.16s;
+}
+.player button:active {
+  transform: scale(0.97);
+}
+.player button:hover {
+  background: var(--soft-2);
+}
+.player .step-next {
+  flex-direction: row-reverse;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 600;
+}
+.player .step-next:hover {
+  background: color-mix(in srgb, var(--ink) 88%, var(--sub));
+}
+.player .toggle {
+  min-width: 94px;
+  color: var(--action);
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+.player .toggle:hover {
+  background: color-mix(in srgb, var(--accent) 21%, var(--card));
+}
+.paused .toggle svg:first-of-type,
+.reel:not(.paused) .toggle svg:nth-of-type(2) {
+  display: none;
+}
+.ruler {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 10px;
+  min-width: 0;
+  margin-inline: 8px;
+}
+.ruler time {
+  white-space: nowrap;
+  flex-shrink: 0;
+  font: 500 12px/1 var(--mono);
+  color: var(--sub);
+}
+.ruler input {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+  position: relative;
+  width: 100%;
+  height: 34px;
+  margin: 0;
+  background: linear-gradient(
+      to right,
+      var(--action) 0 var(--complete, 0%),
+      var(--track) var(--complete, 0%) 100%
+    )
+    center/100% 5px no-repeat;
+  border-radius: 8px;
+  touch-action: pan-y;
+}
+.ruler input::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--action);
+  border: 2px solid var(--card);
+  box-shadow: 0 0 0 1px var(--action);
+}
+.ruler input::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--action);
+  border: 2px solid var(--card);
+  box-shadow: 0 0 0 1px var(--action);
+}
+.ruler input:focus-visible {
+  outline-offset: 0;
+}
+@container (max-width:740px) {
+  .reel-protected .chapter-label {
+    display: none;
+  }
+  .reel-protected .chapter-number {
+    display: block;
+  }
+  .animating .transport {
+    padding: 5px 13px 12px;
+    gap: 6px;
+  }
+  .player {
+    gap: 6px;
+  }
+  .player button {
+    padding-inline: 10px;
+  }
+  .ruler {
+    margin-inline: 4px;
+  }
+  .animating .takeaway {
+    font-size: 15px;
+    line-height: 1.29;
+  }
+  .animating .handoff {
+    gap: 9px;
+    font-size: 13px;
+  }
+  .parcel strong {
+    padding: 5px 8px;
+    gap: 4px;
+  }
+  .handoff > b:first-child:before,
+  .handoff > b:last-child:after {
+    display: none;
+  }
+  .hub {
+    font-size: 12px;
+  }
+  .beat-head {
+    gap: 8px;
+  }
+  .actor {
+    padding: 4px 7px;
+    font-size: 12px;
+  }
+}
+@container (max-width:630px) {
+  .chapter-label {
+    display: none;
+  }
+  .chapter-number {
+    display: block;
+  }
+  .player {
+    font-size: 13px;
+  }
+  .player .toggle {
+    min-width: 80px;
+  }
+  .ruler time {
+    display: none;
+  }
+  .animating .beat-head {
+    font-size: 17px;
+  }
+  .beat-head small {
+    font-size: 12px;
+  }
+  .window-head small {
+    white-space: normal;
+    text-align: right;
+  }
+  .parcel i {
+    min-width: 10px;
+  }
+  .parcel strong {
+    font-size: 12px;
+  }
+  .animating .handoff {
+    gap: 5px;
+  }
+  .takeaway {
+    gap: 4px;
+  }
+}
+@container (max-width:520px) {
+  .player {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .ruler {
+    grid-column: 1/-1;
+    grid-row: 1;
+    margin: 0 3px;
+  }
+  .ruler time {
+    display: block;
+    font-size: 11.5px;
+  }
+  .ruler input {
+    height: 24px;
+  }
+  .player button {
+    font-size: 14px;
+    padding-inline: 5px;
+    min-height: 38px;
+    gap: 3px;
+  }
+  .player .toggle {
+    min-width: 0;
+  }
+  .animating .transport {
+    padding: 5px 10px 10px;
+    gap: 2px;
+  }
+  .animating .takeaway {
+    font-size: 14px;
+    gap: 6px;
+  }
+  .actor {
+    font-size: 11.5px;
+    gap: 3px;
+  }
+  .parcel {
+    max-width: none;
+  }
+  .parcel .brandMark,
+  .parcel svg {
+    display: none;
+  }
+  .parcel strong {
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.12;
+    padding-inline: 6px;
+  }
+  .animating .handoff {
+    font-size: 12.5px;
+    line-height: 1.1;
+  }
+  .handoff b {
+    max-width: 29%;
+  }
+  .animating .beat-head {
+    font-size: 16.5px;
+  }
+  .beat-head small {
+    display: none;
+  }
+  .push {
+    padding: 6px 9px;
+  }
+}
+@container (max-width:340px) {
+  .player button {
+    font-size: 12.5px;
+    padding-inline: 2px;
+    gap: 0;
+  }
+  .player button svg {
+    width: 16px;
+  }
+  .hub {
+    font-size: 11.5px;
+  }
+  .animating .handoff {
+    gap: 4px;
+    font-size: 11.5px;
+  }
+  .parcel strong {
+    font-size: 11.5px;
+    padding: 4px;
+  }
+  .parcel i {
+    min-width: 7px;
+  }
+  .parcel i:last-child:after {
+    width: 6px;
+    height: 6px;
+    top: -2px;
+  }
+  .actor svg {
+    display: none;
+  }
+  .result-row.failure {
+    padding: 4px;
+  }
+}
+@media screen and (max-height: 850px) {
+  .animating .transport {
+    gap: 5px;
+    padding-block: 5px 10px;
+  }
+  .animating .beats li {
+    row-gap: 10px;
+  }
+  .animating .takeaway {
+    font-size: 15px;
+    line-height: 1.28;
+  }
+}
+@media screen and (max-height: 835px), screen and (max-width: 755px) {
+  article:has(> .reel.animating) {
+    display: flex;
+    flex-direction: column;
+    padding-top: 12px;
+  }
+  article:has(> .reel.animating) > h1 {
+    order: -3;
+    font-size: clamp(21px, 5.75vw, 27px);
+  }
+  .reel.animating:not(.reel-express, .reel-protected) {
+    order: -1;
+    margin: 11px 0;
+  }
+  article:has(> .reel.animating) > .intro {
+    margin: 0 0 14px;
+  }
+}
+@media screen and (max-height: 725px) {
+  .animating .transport {
+    gap: 1px;
+    padding-block: 3px 8px;
+  }
+  .animating .beats li {
+    row-gap: 8px;
+  }
+  .animating .takeaway {
+    font-size: 14px;
+  }
+  .animating .handoff {
+    min-height: 25px;
+  }
+  .player button {
+    min-height: 34px;
+  }
+}
+@media screen and (max-height: 675px) {
+  .hub {
+    padding-block: 3px;
+  }
+  .hub::before {
+    height: 3px;
+    margin-bottom: 3px;
+  }
+  .animating .transport {
+    padding-block: 3px 7px;
+  }
+  .animating .beats li {
+    row-gap: 7px;
+  }
+  .animating .takeaway {
+    font-size: 13px;
+    line-height: 1.21;
+  }
+}
+.animating:has(.shown.seeked) .prompt q {
+  animation: none;
+}
+
+/* On phones the two windows stack. Keep the controls directly underneath
+   both of them without making a second scroll area. */
+
+@media screen and (max-height: 965px) {
+  @container (max-width:560px) {
+    .assignment {
+      padding: 9px 12px;
+      gap: 3px 8px;
+    }
+    .lea {
+      width: 26px;
+    }
+    .prompt {
+      font-size: 15px;
+      line-height: 1.26;
+    }
+    .animating .beats li {
+      padding: 8px;
+      row-gap: 7px;
+    }
+    .animating .beat-head {
+      font-size: 16px;
+    }
+    .window-head {
+      min-height: 29px;
+      padding: 4px 9px;
+    }
+    .duet,
+    .duet.linked {
+      --pad: 8px;
+      --g: 6px;
+      --body: 14.5px;
+      gap: 7px;
+    }
+    .speech {
+      padding: 5px 8px;
+    }
+    .window-body:has(.mini-flow) {
+      row-gap: 6px;
+    }
+    .film-pane {
+      line-height: 1.3;
+    }
+    .animating .transport {
+      gap: 1px;
+      padding-block: 3px 7px;
+    }
+    .window-head .brandMark {
+      height: 18px;
+      width: 18px;
+    }
+    .docket {
+      padding: 7px;
+    }
+    .animating .takeaway {
+      font-size: 14px;
+    }
+    .player button {
+      min-height: 36px;
+    }
+  }
+}
+@media screen and (max-width: 352px) and (max-height: 884px),
+  screen and (max-width: 595px) and (max-height: 835px),
+  screen and (max-height: 615px) {
+  article:has(> .reel.animating) > h1 {
+    position: absolute;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+  }
+  article:has(> .reel.animating) {
+    padding-top: 6px;
+  }
+  .reel.animating:not(.reel-express, .reel-protected) {
+    margin-top: 0;
+  }
+}
+@media screen and (max-height: 818px) {
+  @container (max-width:560px) {
+    .assignment .speaker span {
+      display: none;
+    }
+    .lea {
+      width: 24px;
+    }
+    .assignment {
+      padding-block: 7px;
+    }
+    .prompt {
+      font-size: 14.5px;
+      line-height: 1.27;
+    }
+    .animating .beats li {
+      padding: 8px;
+      row-gap: 7px;
+    }
+    .duet,
+    .duet.linked {
+      --pad: 7px;
+      --g: 5px;
+      --body: 14px;
+      --fs: 12.5px;
+      gap: 6px;
+    }
+    .speech {
+      padding: 4px 6px;
+    }
+    .docket {
+      padding: 5px;
+    }
+    .docket .stub-head {
+      padding-bottom: 4px;
+    }
+    .changes > div {
+      padding: 4px 5px;
+    }
+    .hub {
+      padding-block: 4px;
+    }
+    .hub::before {
+      margin-bottom: 3px;
+    }
+    .shop-window .invoice {
+      grid-template-columns: 74px minmax(0, 1fr);
+    }
+    .film-pane {
+      line-height: 1.26;
+    }
+  }
+}
+@media screen and (max-height: 740px) {
+  @container (max-width:560px) {
+    .assignment {
+      grid-template-columns: 27px 1fr;
+      align-items: center;
+      padding: 7px 9px;
+      gap: 2px 6px;
+    }
+    .assignment .speaker b {
+      font-size: 0;
+    }
+    .assignment .speaker b:before {
+      content: 'Léa';
+      font-size: 12px;
+    }
+    .assignment .speaker {
+      grid-column: 1;
+      grid-row: 2;
+    }
+    .assignment .prompt {
+      grid-column: 2;
+      grid-row: 1/3;
+      font-size: 14px;
+      line-height: 1.23;
+    }
+    .animating .beats li {
+      row-gap: 6px;
+    }
+    .result-row.failure {
+      padding-block: 2px;
+    }
+    .window-head {
+      font-size: 13px;
+      min-height: 24px;
+      padding-block: 3px;
+    }
+    .duet,
+    .duet.linked {
+      --pad: 6px;
+      --g: 4px;
+      gap: 5px;
+    }
+    .window-head small,
+    .conversation:not(.alert-pane) .window-head small {
+      font-size: 11.5px;
+    }
+    .push {
+      padding: 4px 7px;
+    }
+    .animating .transport {
+      padding-block: 2px 7px;
+    }
+    .player {
+      row-gap: 2px;
+    }
+    .player button {
+      min-height: 34px;
+    }
+    .animating .handoff {
+      min-height: 24px;
+    }
+    .animating .takeaway {
+      font-size: 13.5px;
+      line-height: 1.2;
+    }
+    .parcel strong {
+      padding-block: 3px;
+    }
+  }
+}
+@media screen and (max-height: 698px) {
+  @container (max-width:560px) {
+    .chapters {
+      display: none;
+    }
+    .player .ruler {
+      display: flex;
+    }
+    .ruler input {
+      height: 22px;
+    }
+    .duet,
+    .duet.linked {
+      --body: 13.5px;
+    }
+    .animating .beat-head {
+      font-size: 15px;
+      line-height: 1.17;
+    }
+    .assignment .prompt {
+      font-size: 13.75px;
+      line-height: 1.21;
+    }
+    .animating .beats li {
+      padding: 6px;
+      row-gap: 5px;
+    }
+    .window-head {
+      min-height: 24px;
+    }
+    .window-head svg {
+      width: 16px;
+      height: 16px;
+    }
+  }
+}
+
+/* A narrow viewport with a short usable height needs the space for the
+   panels. The seek bar and named buttons remain available at all times. */
+@media screen and (max-height: 630px) {
+  .reel.animating[data-guide-anchor] {
+    scroll-margin-top: -20px;
+  }
+  @container (max-width:560px) {
+    .duet,
+    .duet.linked {
+      --pad: 4px;
+      --g: 2px;
+      gap: 3px;
+    }
+    .animating .handoff {
+      min-height: 20px;
+    }
+    .parcel strong {
+      padding-block: 2px;
+    }
+    .session-launch .compose {
+      padding-block: 1px;
+    }
+    .animating .beats li {
+      padding-block: 4px;
+      row-gap: 4px;
+    }
+    .window-head {
+      padding-block: 1px;
+      min-height: 20px;
+    }
+    .pass {
+      width: 16px;
+      height: 16px;
+    }
+    .speech {
+      padding: 3px 6px;
+    }
+    .docket {
+      padding: 4px;
+    }
+    .sample code {
+      padding: 4px 6px;
+    }
+    .assignment {
+      padding-block: 5px;
+    }
+    .animating .transport {
+      padding-block: 0 6px;
+    }
+    .ruler input {
+      height: 20px;
+    }
+    .animating .takeaway {
+      font-size: 13px;
+    }
+  }
+}
+@media screen and (max-height: 590px) {
+  @container (width>560px) {
+    .chapters {
+      display: none;
+    }
+    .animating .beats li {
+      padding-block: 6px;
+      row-gap: 6px;
+    }
+    .duet {
+      --pad: 8px;
+      --g: 5px;
+    }
   }
 }
