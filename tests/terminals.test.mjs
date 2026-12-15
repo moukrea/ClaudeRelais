@@ -6,8 +6,9 @@ import { createInterface } from 'node:readline';
 import { once } from 'node:events';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { writeFileSync } from 'node:fs';
-import { bin, fixture } from './fixtures/native.mjs';
+import { pathToFileURL } from 'node:url';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { bin, claude, fixture } from './fixtures/native.mjs';
 import { terminal } from './fixtures/pty.mjs';
 
 // Jaunt classifies a foreground process group by its leader. An interactive
@@ -80,6 +81,97 @@ if (process.env.RELAIS_CHILD && process.env.SIGNAL) {
     assert.match(output, /PROBE lead false true/, output);
   },
 );
+
+// Run the actual supervisor and worker pipeline behind a local, private PTY.
+// The simulated portal has no access to Jaunt. Use distinct marker strings
+// for the lead and the tab and never record any credential values.
+for (const plugin of [true, false]) {
+  test(
+    'A delegated Jaunt tab ' +
+      (plugin ? 'loads only its own rich-view plugin' : 'ignores an unrelated plugin directory'),
+    { skip: process.platform !== 'linux', timeout: 30000 },
+    async (t) => {
+      const { tmp, cwd, env, draft } = fixture(t);
+      const channel = join(tmp, 'portal.sock');
+      const mod = join(tmp, 'agent plugin');
+      const witness = join(tmp, 'witness.json');
+      const probe = join(tmp, 'observe.mjs');
+      writeFileSync(
+        probe,
+        `#!/usr/bin/env node
+import { readFileSync, writeFileSync } from 'node:fs';
+if(process.env.RELAIS_TTY){
+  const stat=readFileSync('/proc/self/stat','utf8').split(') ')[1].split(' ');
+  const {JAUNT_SESSION_ID:id,CLAUDE_CODE_PLUGIN_DIRS:dirs, JAUNT_MOD_SOCKET:socket, JAUNT_MOD_TOKEN:token}=process.env;
+  writeFileSync(${JSON.stringify(witness)},JSON.stringify({
+    foreground:process.pid===+stat[2] && process.pid===+stat[5],
+    ownTab:id==='fixture-agent',
+    plugin:dirs===${JSON.stringify(mod)},
+    ownConnection:socket==='agent-socket'&&token==='agent-marker',
+    absent:!dirs&&!socket&&!token
+  }));
+}
+await import(${JSON.stringify(pathToFileURL(claude).href)});
+`,
+        { mode: 0o700 },
+      );
+      const clients = [];
+      const gate = createServer((socket) => {
+        socket.on('error', () => {});
+        createInterface({ input: socket }).once('line', (line) => {
+          const request = JSON.parse(line);
+          const child = terminal('exec "$TEST_RELAIS" __terminal "$TEST_FOLDER"', {
+            cwd: request.cwd,
+            env: {
+              PATH: env.PATH,
+              HOME: tmp,
+              TEST_RELAIS: bin,
+              TEST_FOLDER: request.folder,
+              JAUNT_SESSION_ID: 'fixture-agent',
+              JAUNT_MOD_DIR: mod,
+              CLAUDE_CODE_PLUGIN_DIRS: plugin ? '/unrelated:' + mod : '/unrelated',
+              JAUNT_MOD_SOCKET: 'agent-socket',
+              JAUNT_MOD_TOKEN: 'agent-marker',
+            },
+            stdio: ['pipe', 'ignore', 'ignore'],
+          });
+          clients.push(child);
+          socket.end('{"ok":true}\n');
+        });
+      });
+      gate.listen(channel);
+      await once(gate, 'listening');
+      t.after(() => {
+        gate.close();
+        for (const child of clients) if (child.exitCode === null) child.kill();
+      });
+      const { id } = draft();
+      const { stdout } = await promisify(execFile)(bin, ['go', id, '--json'], {
+        cwd,
+        timeout: 22000,
+        env: {
+          ...env,
+          RELAIS_CLAUDE: probe,
+          RELAIS_PORTAL: channel,
+          RELAIS_TERMINAL: 'jaunt',
+          JAUNT_SESSION_ID: 'fixture-lead',
+          CLAUDE_CODE_PLUGIN_DIRS: '/lead',
+          JAUNT_MOD_SOCKET: 'lead-socket',
+          JAUNT_MOD_TOKEN: 'lead-marker',
+        },
+      });
+      assert.equal(clients.length, 1);
+      assert.deepEqual(JSON.parse(readFileSync(witness, 'utf8')), {
+        foreground: true,
+        ownTab: true,
+        plugin,
+        ownConnection: plugin,
+        absent: !plugin,
+      });
+      assert.equal(JSON.parse(stdout).state, 'delivered');
+    },
+  );
+}
 
 test('A refusal at the Jaunt boundary cannot start an agent, retry silently or spend a request', async (t) => {
   const { cwd, env, tmp, draft, cli, git } = fixture(t);
