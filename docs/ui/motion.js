@@ -307,7 +307,8 @@
       else target.scrollIntoView({ block: 'start' });
     };
     restore();
-    requestAnimationFrame(restore);
-    window.addEventListener('pageshow', restore, { once: true });
+    // On reload Chromium can restore an offset from the previous chapter
+    // after pageshow. Reapply the fragment on the next painted frame.
+    window.addEventListener('pageshow', () => requestAnimationFrame(restore), { once: true });
   }
 })();

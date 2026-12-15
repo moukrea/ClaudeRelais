@@ -132,6 +132,33 @@ test('Savings distinguish whole conversations from implementation-only compariso
   }
 });
 
+test('A restored scroll offset cannot hide the linked film after a reload', async ({ page }) => {
+  // Some Chromium builds restore the previous chapter's offset between
+  // pageshow and the next frame when the page loads before its fonts.
+  await page.addInitScript(() => {
+    window.addEventListener(
+      'pageshow',
+      () => {
+        requestAnimationFrame(() => {
+          window.scrollTo(0, location.hash === '#demo-question' ? document.body.scrollHeight : 0);
+        });
+      },
+      { once: true },
+    );
+  });
+  for (const [hash, selector] of [
+    ['express', '#express'],
+    ['protected', '#protected'],
+    ['demo-question', '.reel-team'],
+  ]) {
+    await page.goto(host.url + 'fr/#' + hash);
+    await page.reload();
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    await expect(page.locator(selector)).toBeInViewport();
+    if (hash === 'demo-question') await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  }
+});
+
 for (const lang of ['en', 'fr']) {
   test('All chapters fit from phone to desktop · ' + lang, async ({ page }) => {
     const errors = [];
