@@ -240,11 +240,22 @@ impl Runner<'_> {
         }
         Ok(())
     }
-    pub fn finish(mut self, summary: &str, assumptions: &V, findings: &V) -> Result<V> {
+    pub fn finish(
+        mut self,
+        summary: &str,
+        assumptions: &V,
+        findings: &V,
+        report: &str,
+    ) -> Result<V> {
         self.protect(|s| {
             s.w = git::checked(s.c, &s.t)?;
             s.ownership()?;
             s.executing = true;
+            // A report ticket has no check to run: its result is the text.
+            if s.t["proof"] == "report" {
+                let text = sanitize(report, 12000).trim().to_owned();
+                return s.report(summary, &text, assumptions);
+            }
             s.submit(
                 summary,
                 assumptions,

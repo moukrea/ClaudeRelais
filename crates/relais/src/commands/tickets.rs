@@ -437,6 +437,8 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
     match cmd {
         "show" => Ok(details),
         "go" => start(c, t, o),
+        // A report ticket changed no file: what there is to read is its report.
+        "diff" if t["proof"] == "report" => Ok(json!(t["evidence"].s("report"))),
         "diff" => Ok(json!(agent::local_diff(c, t)?)),
         "stop" => {
             if jobs::interrupt(c, &id)? {
@@ -476,7 +478,37 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
         "finish" => {
             manual()?;
             let findings = o.fields.get("finding").cloned().unwrap_or_default();
-            runner()?.finish(text()?, &json!(o.many("assumptions")), &json!(findings))
+            check!(
+                !(o.has("report") && o.has("file")),
+                400,
+                "Choose --report or --file."
+            );
+            let report = match o.get("file") {
+                Some(path) => std::fs::read_to_string(path)
+                    .map_err(|_| fault(400, "The report file cannot be read."))?,
+                None => o.s("report").to_owned(),
+            };
+            // Refused before the work is touched: a wrong argument must not
+            // pause the ticket.
+            if t["proof"] == "report" {
+                check!(
+                    !report.trim().is_empty(),
+                    400,
+                    "A report ticket ends with its report. Pass --report or --file."
+                )
+            } else {
+                check!(
+                    report.is_empty(),
+                    400,
+                    "Only a report ticket takes --report or --file."
+                )
+            }
+            runner()?.finish(
+                text()?,
+                &json!(o.many("assumptions")),
+                &json!(findings),
+                &report,
+            )
         }
         "follow" => {
             let index = o

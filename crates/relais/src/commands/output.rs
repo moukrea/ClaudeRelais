@@ -190,10 +190,12 @@ fn ticket(data: &V) -> String {
         }
         let e = &t["evidence"];
         if e.is_object() {
-            rows.extend([
-                format!("{}{}", tr("Result · "), e.s("summary")),
-                format!("Commit · {}", e.s("sha")),
-            ]);
+            rows.push(format!("{}{}", tr("Result · "), e.s("summary")));
+            if e.has("report") {
+                rows.push(format!("{}\n{}", tr("Report ·"), e.s("report")))
+            } else {
+                rows.push(format!("Commit · {}", e.s("sha")))
+            }
             if !e["assumptions"].list().is_empty() {
                 rows.push(format!(
                     "{}{}",
@@ -265,6 +267,11 @@ fn ticket(data: &V) -> String {
     let id = t.s("id");
     let commit = t["evidence"].s("sha");
     match (t.s("state"), t["point"].s("kind")) {
+        ("approval", "delivery") if t["proof"] == "report" => rows.push(format!(
+            "{}{id}{}{id}",
+            tr("Read the report with claude-relais show "),
+            tr(" then claude-relais approve ")
+        )),
         ("approval", "delivery") => rows.push(format!(
             "{}{id}{}{id} --commit {commit}",
             tr("Read with claude-relais diff "),

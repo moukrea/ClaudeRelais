@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import {
   client,
   home,
@@ -77,4 +77,66 @@ test('A report ticket that changed a file is not accepted as a report', async ()
   assert.equal((await client.get(held.id)).ticket.evidence, undefined);
   assert.equal(git(dir, 'show', 'main:answer.cjs'), 'module.exports = 40');
   assert.equal(cmd(dir, 'approve', held.id).status, 1);
+});
+
+test('A report ticket worked by hand ends with finish, and the terminal shows the report', async () => {
+  const dir = join(home, 'manual');
+  repo(dir, 'report');
+  cli(dir, 'init');
+  const made = cli(
+    dir,
+    'ticket',
+    'Compare the two values',
+    '--criteria',
+    'Say which value to keep and why',
+    '--proof',
+    'report',
+    '--no-run',
+  );
+  const id = made.id;
+  cli(dir, 'go', id, '--manual');
+  cli(dir, 'plan', id, 'Read both values and compare them.');
+  // Without its text a report ticket has nothing to hand over.
+  const empty = cmd(dir, 'finish', id, 'Forty-two is the one to keep.');
+  assert.equal(empty.status, 1);
+  assert.match(empty.stderr, /Pass --report or --file/);
+  const report = '# Comparison\n\nForty-two passes the check, forty does not.';
+  const file = join(home, 'manual-report.md');
+  writeFileSync(file, report);
+  const done = cli(dir, 'finish', id, 'Forty-two is the one to keep.', '--file', file);
+  assert.deepEqual(
+    [done.state, done.point.kind, done.evidence.report, done.evidence.files, done.evidence.gates],
+    ['approval', 'delivery', report, [], []],
+  );
+  const shown = cmd(dir, 'show', id).stdout;
+  assert.match(shown, /Report ·\n# Comparison\n\nForty-two passes the check/);
+  assert.match(
+    shown,
+    new RegExp(`Read the report with claude-relais show ${id} then claude-relais approve ${id}`),
+  );
+  assert.doesNotMatch(shown, /claude-relais diff|Commit · /);
+  assert.equal(cmd(dir, 'diff', id).stdout.trim(), report);
+  assert.equal(cli(dir, 'approve', id).state, 'delivered');
+});
+
+test('Only a report ticket takes a report at finish', async () => {
+  const dir = join(home, 'coded');
+  repo(dir);
+  cli(dir, 'init', '--check', 'node --check answer.cjs');
+  const { id } = cli(
+    dir,
+    'ticket',
+    'Keep forty-two',
+    '--criteria',
+    'answer.cjs exports 42',
+    '--scope',
+    'answer.cjs',
+    '--proof',
+    'command',
+    '--no-run',
+  );
+  cli(dir, 'go', id, '--manual');
+  const refused = cmd(dir, 'finish', id, 'Done.', '--report', 'A text instead of a change.');
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /Only a report ticket takes --report or --file/);
 });
