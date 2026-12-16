@@ -2,7 +2,7 @@ use crate::common::*;
 use std::collections::BTreeMap;
 
 const SWITCHES:&str="help json read-only manual findings relais audit background retry auto-land review-all trusted sandbox high low all discover released ready start dedicated accept standard open stdin yes real apply bootstrap force no-run local dry-run verbose mine journal delegate fresh full chrome global experimental no-experimental no-patch no-deps patch exact debug";
-const VALUES:&str="expected-rev commit project space name topic criteria scope proof priority depends deps assignee external title route summary base sensitive check regression prepare delivery model effort ttl subagent-ttl timeout turns budget max-chars lead-window worker-window lead-output worker-output mcp plugins profile account label port q limit offset state risk order path session save file days runs output only arms choices reason from url branch test-paths assumptions finding design mode agents commit-subject branch-name";
+const VALUES:&str="expected-rev max-decisions max-runs parallel commit project space name topic criteria scope proof priority depends deps assignee external title route summary base sensitive check regression prepare delivery model effort ttl subagent-ttl timeout turns budget max-chars lead-window worker-window lead-output worker-output mcp plugins profile account label port q limit offset state risk order path session save file days runs output only arms choices reason from url branch test-paths assumptions finding design mode agents commit-subject branch-name";
 
 /// Strip global flags before any threads are started. Everything after a
 /// literal '--' belongs to Claude or the positional argument list.

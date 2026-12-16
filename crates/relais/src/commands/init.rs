@@ -38,6 +38,8 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
     }
     for (flag, k) in [
         ("turns", "maxTurns"),
+        ("max-decisions", "maxDecisions"),
+        ("max-runs", "maxRuns"),
         ("timeout", "timeoutSeconds"),
         ("max-chars", "dossierChars"),
         ("lead-window", "leadWindow"),
@@ -100,6 +102,8 @@ pub(super) fn tune(o: &Opts) -> Result<V> {
         "agents",
         "commitSubject",
         "branchName",
+        "maxDecisions",
+        "maxRuns",
     ];
     let diff = patch(o)?;
     let keys = diff.as_object().unwrap();
@@ -156,6 +160,11 @@ pub(crate) fn init(c: &Client, o: &Opts, validate_only: bool) -> Result<V> {
     let space_root =
         !discover && !requested.is_empty() && !o.has("project") && git::project(&cwd)?.is_none();
     let changes = patch(o)?;
+    check!(
+        !changes.has("maxRuns"),
+        400,
+        "The run limit belongs to the machine. Set it with tune --max-runs."
+    );
     if space_root || (discover && !requested.is_empty()) {
         check!(
             requested.len() == 1,

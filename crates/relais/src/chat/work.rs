@@ -40,6 +40,12 @@ impl Conversation {
         let mut data = self.present(&t, turn, false, if code == Some(0) { ask } else { None })?;
         if code.is_some_and(|s| s != 0) {
             data["error"]=json!("Job interrupted or refused. Check commands, budget and dependencies. No automatic retry.");
+            // The launcher's last words say why: a limit, a budget, a missing check.
+            let log = std::fs::read_to_string(jobs::dir(&self.c, id)?.join("launcher.log"))
+                .unwrap_or_default();
+            if let Some(line) = log.lines().rev().map(str::trim).find(|l| !l.is_empty()) {
+                data["reason"] = json!(line.chars().take(300).collect::<String>());
+            }
         } else if (self.workers.contains_key(id) || jobs::running(&self.c, t.s("id"))?.is_object())
             && !t.has("point")
             && t["state"] != "delivered"

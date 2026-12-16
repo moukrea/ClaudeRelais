@@ -227,7 +227,7 @@ fn step(c: &Client, id: &str, portal: Option<&str>) -> Result<Option<V>> {
     }
     if c.list(json!({"inbox":1,"mine":t["assignee"],"limit":1}))?
         .i("total")
-        >= 5
+        >= c.recipe(t.s("project"))?.i("maxDecisions")
     {
         return Ok(None);
     }

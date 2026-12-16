@@ -331,6 +331,8 @@ impl State {
         for (k, min, max) in [
             ("timeoutSeconds", 1, 7200),
             ("maxTurns", 1, 500),
+            ("maxDecisions", 1, 500),
+            ("maxRuns", 1, 16),
             ("dossierChars", 1000, 94000),
             ("leadWindow", 100000, 1000000),
             ("workerWindow", 100000, 1000000),
@@ -347,7 +349,7 @@ pub(crate) fn defaults() -> V {
         "tests":["test","tests","__tests__","spec"],"timeoutSeconds":600,"maxTurns":85,"budget":12,"dossierChars":56000,
         "sessionTTL":"1h","subagentTTL":"5m","delivery":"integration","expressPatch":true,"autoLand":false,"sandbox":"linux",
         "codeMode":false,"leadWindow":300000,"workerWindow":250000,"leadOutput":8000,"workerOutput":20000,"mcpConfig":"","keepPlugins":[],
-        "agents":"open","commitSubject":"","branchName":""})
+        "agents":"open","commitSubject":"","branchName":"","maxDecisions":5,"maxRuns":3})
 }
 fn pin_file(path: &Path) -> Result<PathBuf> {
     Ok(home()?.join("folder-profiles").join(format!(

@@ -294,9 +294,9 @@ impl<'a> Runner<'a> {
                 .c
                 .list(json!({"inbox":1,"mine":self.c.me()?["actor"]["account"],"limit":1}))?;
             check!(
-                points.i("total") < 5,
+                points.i("total") < self.r.i("maxDecisions"),
                 409,
-                "Five or more decisions need a reply."
+                "Too many decisions wait for a reply. Answer some before starting more work."
             );
         }
         let old = git::read(self.c, t.s("id"))?;

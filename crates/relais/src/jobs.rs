@@ -66,7 +66,11 @@ pub(crate) fn slots<T>(c: &State, run: impl FnOnce(&Connection) -> Result<T>) ->
     tx.commit()?;
     Ok(out)
 }
-fn available(db: &Connection, path: &str) -> Result<bool> {
+/// Runs allowed at once on this machine, from the profile settings.
+fn limit(c: &State) -> Result<i64> {
+    Ok(c.recipe("")?.i("maxRuns"))
+}
+fn available(db: &Connection, path: &str, limit: i64) -> Result<bool> {
     let mut n = 0;
     for row in crate::store::all(db, "SELECT path FROM slots", [])? {
         if active(Path::new(row.s("path")))?.is_object() {
@@ -85,12 +89,13 @@ fn available(db: &Connection, path: &str) -> Result<bool> {
             db.execute("DELETE FROM starting WHERE path=?", [row.s("path")])?;
         }
     }
-    Ok(n < 3)
+    Ok(n < limit)
 }
 pub(crate) fn can_launch(c: &State, id: &str) -> Result<bool> {
     let path = marker(c, id)?;
+    let most = limit(c)?;
     slots(c, |db| {
-        Ok(!path.exists() && available(db, &path.to_string_lossy())?)
+        Ok(!path.exists() && available(db, &path.to_string_lossy(), most)?)
     })
 }
 pub(crate) fn interrupt(c: &State, id: &str) -> Result<bool> {
@@ -142,6 +147,7 @@ impl Lock {
         let pid = std::process::id() as i64;
         let token = Cancel::default();
         let signals = token.signals()?;
+        let most = limit(c)?;
         slots(c, |db| {
             if path.exists() {
                 check!(
@@ -160,9 +166,9 @@ impl Lock {
                 params![name.as_ref(), pid],
             )?;
             check!(
-                available(db, &name)?,
+                available(db, &name, most)?,
                 409,
-                "Three jobs are already running on this machine"
+                "This machine already runs as many jobs as its settings allow"
             );
             db.execute("INSERT INTO slots(path) VALUES(?)", [name.as_ref()])?;
             write_json(
@@ -295,9 +301,10 @@ pub(crate) fn detached(c: &State, t: &V, cwd: Option<&Path>, options: &V) -> Res
 /// Acquire capacity before consuming a single-use resume grant.
 pub(crate) fn when_free(c: &State, t: &V, permit: &Path, options: &V) -> Result<Option<Task>> {
     let path = marker(c, t.s("id"))?;
+    let most = limit(c)?;
     slots(c, |db| {
         let name = path.to_string_lossy();
-        if path.exists() || !available(db, &name)? {
+        if path.exists() || !available(db, &name, most)? {
             return Ok(None);
         }
         let _file = fs::File::create_new(permit)?;

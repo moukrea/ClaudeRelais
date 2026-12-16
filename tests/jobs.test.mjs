@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
+import { join } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { suite } from './fixtures/bridge.mjs';
 const { serve, home } = suite('slots');
 test(
-  'Concurrent launches share three slots and reclaim a slot after abrupt termination',
+  'Concurrent launches share the allowed slots and reclaim one after abrupt termination',
   { timeout: 14000 },
   async () => {
     const worker = async (n) => {
@@ -19,7 +21,7 @@ test(
     const first = await Promise.all([0, 1, 2, 3, 4, 5].map(worker));
     const active = first.filter((c) => c.result === 'ready');
     assert.equal(active.length, 3, first.map((c) => c.result).join(' / '));
-    assert.equal(first.filter((c) => c.result.startsWith('Three')).length, 3);
+    assert.equal(first.filter((c) => c.result.startsWith('This machine already runs')).length, 3);
     const dead = active.pop();
     dead.child.kill('SIGKILL');
     await dead.done;
@@ -32,5 +34,25 @@ test(
     const again = await worker(6);
     assert.equal(again.result, 'ready');
     await again.close();
+    // The profile that starts a job brings its own limit.
+    const settings = join(home, 'state', 'profiles', 'local');
+    mkdirSync(settings, { recursive: true });
+    writeFileSync(join(settings, 'defaults.json'), JSON.stringify({ maxRuns: 5 }));
+    const start = async (n, profile) => {
+      try {
+        return await serve('slot', { id: 'R-00000000A' + n }, home, { RELAIS_PROFILE: profile });
+      } catch (error) {
+        return { value: error.message };
+      }
+    };
+    const wide = await Promise.all([1, 2, 3, 4, 5, 6].map((n) => start(n, 'local')));
+    assert.equal(
+      wide.filter((c) => c.value === 'ready').length,
+      5,
+      wide.map((c) => c.value).join(' / '),
+    );
+    // Another profile keeps the default of three.
+    assert.match((await start(7, 'team')).value, /This machine already runs/);
+    await Promise.all(wide.filter((c) => c.close).map((c) => c.close()));
   },
 );
