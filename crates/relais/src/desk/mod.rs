@@ -18,7 +18,7 @@ use crate::{
 };
 pub(crate) use attach::{attach, retain, show};
 use panel::Panel;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::FileTypeExt;
 use std::sync::mpsc::{self, Sender};
 type Tx = Sender<Event>;
@@ -122,6 +122,8 @@ struct Desk {
     ps: Vec<V>,
     rows: Vec<V>,
     questions: Vec<V>,
+    /// Deliveries seen waiting for an approval. None until the first look.
+    deliveries: Option<BTreeSet<String>>,
     scope: V,
     since: BTreeMap<String, i64>,
     offline: bool,
@@ -249,6 +251,8 @@ impl Desk {
             self.reopen = true
         }
         self.owners.insert(key, Owner { params, socket });
+        // A new lead may allow a delivery that nobody could start before.
+        self.deliveries = None;
         self.schedule();
         Ok(true)
     }
@@ -416,6 +420,20 @@ impl Desk {
                 continuation::resume(&self.c, std::slice::from_ref(*row), self.portal(row))?;
             }
         }
+        // An approval given elsewhere takes its delivery out of the feed.
+        let waiting: BTreeSet<String> = recent
+            .iter()
+            .filter(|s| s["kind"] == "delivery")
+            .map(|s| s.s("id").to_owned())
+            .collect();
+        let settled = self
+            .deliveries
+            .as_ref()
+            .is_none_or(|seen| !seen.is_subset(&waiting));
+        self.deliveries = Some(waiting);
+        if settled {
+            continuation::deliver(&self.c, |t| self.can_launch(t), |t| self.portal(t))?;
+        }
         let announce = recent
             .into_iter()
             .filter(|s| {
@@ -547,6 +565,7 @@ pub(crate) fn serve(c: Client) -> Result<()> {
         ps: vec![],
         rows: vec![],
         questions: vec![],
+        deliveries: None,
         scope: V::Null,
         since: BTreeMap::new(),
         offline: false,

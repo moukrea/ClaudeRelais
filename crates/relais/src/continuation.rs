@@ -125,6 +125,40 @@ pub(crate) fn resume(c: &Client, rows: &[V], portal: Option<&str>) -> Result<Vec
     }
     Ok(resumed)
 }
+/// A delivery approved away from this device, from the dashboard for
+/// instance, is delivered here: this device holds the verified commit. The
+/// runner checks the commit, recipe and base again before it delivers.
+pub(crate) fn deliver<'a>(
+    c: &Client,
+    may: impl Fn(&V) -> bool,
+    portal: impl Fn(&V) -> Option<&'a str>,
+) -> Result<Vec<V>> {
+    let mut started = vec![];
+    let page = c.list(json!({"state":"landing","limit":100}))?;
+    for t in page["tickets"].list() {
+        let id = t.s("id");
+        if t["claim"]["device"] != c.device()
+            || !t["evidence"].has("approval")
+            || !may(t)
+            || !jobs::running(c, id)?.is_null()
+        {
+            continue;
+        }
+        // One attempt per approved revision: a failed delivery waits for the person.
+        let used = spent(
+            &jobs::dir(c, id)?.join("land"),
+            &digest(format!("{}/{}", c.device(), t.i("rev"))),
+        );
+        if used.exists() {
+            continue;
+        }
+        let options = json!({"land":true,"portal":portal(t)}).compact();
+        if let Ok(Some(task)) = jobs::when_free(c, t, &used, &options) {
+            started.push(task.data)
+        }
+    }
+    Ok(started)
+}
 fn next(c: &State, id: &str) -> Result<PathBuf> {
     Ok(jobs::dir(c, id)?.join("next.json"))
 }

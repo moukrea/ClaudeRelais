@@ -177,6 +177,58 @@ test('A reply on a second device resumes exactly once on the original worktree, 
   assert.equal(git(dir, 'show', 'main:answer.cjs'), 'module.exports = 40');
   assert.deepEqual(call('resume', { rows }), []);
 });
+test('An approval given away from the machine is delivered by its companion, before or after it starts', async (t) => {
+  const env = { ...process.env, RELAIS_NOTIFY: 'terminal' };
+  const elsewhere = await otherDevice('camille');
+  const ready = async (name) => {
+    const dir = join(home, name);
+    repo(dir);
+    cli(dir, 'init', ...checks);
+    const scope = await resolveScope(client, dir);
+    const { say, api } = conversation(scope.projects, dir, true, scope);
+    say('Fix the value.');
+    const made = await api.draft({ ...draft(name), route: 'delegated' });
+    assert.equal(made.point.kind, 'delivery');
+    return { dir, name, id: made.id };
+  };
+  const approve = async (id) => {
+    const { ticket } = await elsewhere.get(id);
+    await elsewhere.change(ticket, 'approve', { sha: ticket.evidence.sha });
+    const approved = (await client.get(id)).ticket;
+    assert.equal(approved.state, 'landing');
+    assert.equal(approved.claim.device, client.profile.device);
+    return approved;
+  };
+  const branch = ({ dir, name }) => git(dir, 'branch', '--list', 'relais/' + name + '/integration');
+  const delivered = async (w) => {
+    await until(async () => (await client.get(w.id)).ticket.state === 'delivered');
+    assert.equal(
+      git(w.dir, 'show', 'relais/' + w.name + '/integration:answer.cjs'),
+      'module.exports = 42',
+    );
+  };
+  // Nobody is at the machine: the approval waits there.
+  const late = await ready('late');
+  await approve(late.id);
+  await pause(300);
+  assert.equal((await client.get(late.id)).ticket.state, 'landing');
+  assert.equal(branch(late), '');
+  await connectDesk(t, late.dir, env, client.profile, ['late']);
+  await delivered(late);
+  // The companion is running: the approval is delivered as it arrives.
+  const live = await ready('live');
+  const desk = await connectDesk(t, live.dir, env, client.profile, ['live']);
+  await until(() => desk.line.includes(live.id));
+  await approve(live.id);
+  await delivered(live);
+  // A lead without delegation leaves an approved delivery alone.
+  const kept = await ready('kept');
+  await connectDesk(t, kept.dir, env, client.profile, ['kept'], { delegate: false });
+  await approve(kept.id);
+  await pause(600);
+  assert.equal((await client.get(kept.id)).ticket.state, 'landing');
+  assert.equal(branch(kept), '');
+});
 test('A reply survives a saturated machine and keeps its one-use permission until a slot is free', async () => {
   const canLaunchHere = (id) => call('canLaunch', { id });
   const dir = join(home, 'capacity');
