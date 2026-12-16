@@ -155,7 +155,7 @@ fn normalize(row: &V, a: &V, previous: &[String]) -> Result<Record> {
     for (i, e) in raw.iter().enumerate() {
         check!(e.i("rev") == i as i64 + 1 && e["action"] != "migrate");
         events.push(json!({"rev":i+1,"at":integer(&e["at"],0,MAX)?,"actor":slug(e.s("actor"))?,"device":field(&e["device"],64,1)?,
-            "action":field(&e["action"],40,1)?,"detail":field(&e["detail"],12000,0)?}));
+            "action":field(&e["action"],40,1)?,"detail":verbatim(&e["detail"],12000)?}));
     }
     Ok(Record {
         id,
@@ -300,7 +300,13 @@ pub(super) fn import(db: &Connection, a: &V, ps: &[V], body: &V) -> Result<V> {
             row.i("created") == first.created
                 && stored.len() as i64 == row.i("rev") - 1
                 && stored.len() < first.events.len()
-                && stored.iter().zip(&first.events).all(|(e, f)| e == f),
+                && stored.iter().zip(&first.events).all(|(e, f)| {
+                    ["rev", "at", "actor", "device", "action"]
+                        .iter()
+                        .all(|k| e[*k] == f[*k])
+                        // Earlier versions trimmed each event on import.
+                        && (e["detail"] == f["detail"] || e.s("detail") == f.s("detail").trim())
+                }),
             409,
             different
         );

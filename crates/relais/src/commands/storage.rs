@@ -205,11 +205,11 @@ fn snapshot(c: &Client, picked: Option<&str>) -> Result<Snapshot> {
                 .cloned()
                 .collect::<Vec<_>>();
             check!(
-                serde_json::to_vec(group)?.len() < 190000,
+                serde_json::to_vec(group)?.len() < IMPORT_BYTES - 4096,
                 413,
                 format!(
                     "{}{id}{}",
-                    tr("History exceeds 190 KB for "),
+                    tr("History exceeds 4 MB for "),
                     tr(". Keep a local backup.")
                 )
             );
@@ -335,7 +335,8 @@ fn migrate(c: &Client, o: &Opts) -> Result<V> {
         c.post("/api/interfaces", &card)?;
     }
     for group in ordered {
-        let reply = c.post("/api/admin/import", &group)?;
+        // A long history takes longer to send than a ticket.
+        let reply = c.bounded("/api/admin/import", Some(&group), 120000)?;
         for k in ["imported", "skipped", "updated"] {
             result[k] = json!(result.i(k) + reply.i(k))
         }

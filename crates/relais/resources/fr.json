@@ -461,7 +461,7 @@
   "Cycle in the local store": "Cycle dans le magasin local",
   "Complete bundle ": "Finir le chantier ",
   " before migrating.": " avant migration.",
-  "History exceeds 190 KB for ": "Historique supérieur à 190 ko pour ",
+  "History exceeds 4 MB for ": "Historique supérieur à 4 Mo pour ",
   ". Keep a local backup.": ". Conserver une sauvegarde locale.",
   "Set --profile to the name of the remote store": "Indiquer --profile avec le nom du magasin distant",
   "Migration starts from the local profile": "La migration part du profil local",

@@ -209,8 +209,12 @@ async fn route(
     method: Method,
     uri: Uri,
     h: HeaderMap,
-    body: Bytes,
+    body: Result<Bytes, axum::extract::rejection::BytesRejection>,
 ) -> Response {
+    // A body over the largest limit is refused in the words of the API.
+    let Ok(body) = body else {
+        return secure(fail(413, "Request too large"), &s.board.host);
+    };
     let ctx = s.clone();
     let result =
         tokio::task::spawn_blocking(move || handle(&ctx.board, method, uri, h, body)).await;
@@ -316,7 +320,7 @@ pub(crate) async fn serve(listener: Local, board: Board) -> Result<()> {
     let router = Router::new()
         .route("/api/live", get(subscribe))
         .fallback(route)
-        .layer(DefaultBodyLimit::max(2000000))
+        .layer(DefaultBodyLimit::max(IMPORT_BYTES))
         .with_state(mounted);
     axum::serve(TcpListener::from_std(listener)?, router).await?;
     Ok(())

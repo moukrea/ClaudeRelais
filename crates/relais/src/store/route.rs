@@ -4,17 +4,19 @@ pub(super) fn handle(db: &Connection, req: &Request) -> Result<Response> {
     let q = Query::new(raw);
     let post = req.body.is_some();
     let b = req.body.unwrap_or(&V::Null);
-    // Only an attachment may weigh more than a ticket.
+    // Only an attachment or an imported history may weigh more than a ticket.
     let attachment = re!(r"^/api/tickets/(R-[A-F0-9]{10})/media(?:/([1-7]))?$").captures(path);
     if post {
         check!(b.is_object(), 400, "Invalid JSON");
+        let limit = if attachment.is_some() {
+            1500000
+        } else if path == "/api/admin/import" {
+            IMPORT_BYTES
+        } else {
+            196608
+        };
         check!(
-            serde_json::to_vec(b)?.len()
-                <= if attachment.is_some() {
-                    1500000
-                } else {
-                    196608
-                },
+            serde_json::to_vec(b)?.len() <= limit,
             413,
             "Request too large"
         );

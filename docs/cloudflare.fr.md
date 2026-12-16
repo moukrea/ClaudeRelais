@@ -170,7 +170,7 @@ claude-relais store migrate --profile equipe --project catalogue --apply
 claude-relais status --profile equipe --project catalogue --all
 ```
 
-Sans `--apply`, le client présente la cible, les projets et le nombre de tickets. Utiliser `--all` à la place de `--project ID` pour inclure les projets dont les dépendances traversent plusieurs dépôts. Un projet existant doit avoir la même définition. Terminer ou rendre les prises. Finir les chantiers partiellement assemblés. Un ticket ou chantier dont la représentation dépasse 190 ko demande un traitement d’archive séparé.
+Sans `--apply`, le client présente la cible, les projets et le nombre de tickets. Utiliser `--all` à la place de `--project ID` pour inclure les projets dont les dépendances traversent plusieurs dépôts. Un projet existant doit avoir la même définition. Terminer ou rendre les prises. Finir les chantiers partiellement assemblés. Un ticket ou chantier dont la représentation dépasse 4 Mo demande un traitement d’archive séparé.
 
 Utiliser `--all` pour les chantiers d’espace et les fiches partagées. L’aperçu liste chaque fournisseur et son destinataire. Vérifier le texte de chaque fiche et l’autorisation des demandes avant la copie. Si une fiche existe déjà sur la cible, elle doit être identique. Migrer un seul projet ne republie aucune fiche. Terminer chaque étape en cours ou libérer sa prise. Une demande en attente reste soumise au responsable du projet destinataire.
 

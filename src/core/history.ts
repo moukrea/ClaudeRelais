@@ -10,6 +10,7 @@ import {
   slug,
   str,
   ticketId,
+  verbatim,
   type Store,
   type Stmt,
 } from './foundation.js';
@@ -151,12 +152,36 @@ function normalize(raw: unknown, a: Actor, previous: string[]) {
       actor: slug(row.actor),
       device: str(row.device, 64),
       action: str(row.action, 40),
-      detail: str(row.detail, 12000, 0),
+      // Kept as written: a quoted text must come out unchanged.
+      detail: verbatim(row.detail, 12000),
     };
   });
   return { id, t, created, updated, events };
 }
 const different = 'This ID already has a different history. No data was overwritten.';
+const added = `INSERT INTO events SELECT ?,json_extract(value,'$.rev'),json_extract(value,'$.at'),json_extract(value,'$.actor'),json_extract(value,'$.device'),json_extract(value,'$.action'),json_extract(value,'$.detail') FROM json_each(?)`;
+/**
+ * D1 takes two megabytes at most in one bound value, so a long history is
+ * written by several statements of the same batch.
+ */
+function slices(events: EventRow[]) {
+  const parts: string[] = [];
+  let part: EventRow[] = [],
+    size = 0;
+  for (const e of events) {
+    // Three bytes at most for each UTF-16 unit, escaped or not.
+    const weight = 3 * e.detail.length + 600;
+    if (part.length && size + weight > 900000) {
+      parts.push(JSON.stringify(part));
+      part = [];
+      size = 0;
+    }
+    part.push(e);
+    size += weight;
+  }
+  if (part.length) parts.push(JSON.stringify(part));
+  return parts;
+}
 export async function importHistory(db: Store, a: Actor, ps: Project[], body: Record<string, unknown>) {
   ensure(a.admin && a.kind === 'device', 403, 'Only the administrator can migrate tickets');
   const project = slug(body.project);
@@ -228,11 +253,14 @@ export async function importHistory(db: Store, a: Actor, ps: Project[], body: Re
       row.created === first.created &&
         stored.length === row.rev - 1 &&
         stored.length < first.events.length &&
-        stored.every((e, k) =>
-          (['rev', 'at', 'actor', 'device', 'action', 'detail'] as const).every(
-            (key) => e[key] === first.events[k]![key],
-          ),
-        ),
+        stored.every((e, k) => {
+          const next = first.events[k]!;
+          return (
+            (['rev', 'at', 'actor', 'device', 'action'] as const).every((key) => e[key] === next[key]) &&
+            // Earlier versions trimmed each event on import.
+            (e.detail === next.detail || e.detail === next.detail.trim())
+          );
+        }),
       409,
       different,
     );
@@ -295,32 +323,30 @@ export async function importHistory(db: Store, a: Actor, ps: Project[], body: Re
       a.device,
       now,
     ];
-    const [, , changed] = await db.batch([
-      [
-        `DELETE FROM events WHERE ticket=? AND rev=? AND action='migrate' AND ${guard}`,
-        first.id,
-        grown.rev,
-        ...held,
-      ],
-      [
-        `INSERT INTO events SELECT ?,json_extract(value,'$.rev'),json_extract(value,'$.at'),json_extract(value,'$.actor'),json_extract(value,'$.device'),json_extract(value,'$.action'),json_extract(value,'$.detail') FROM json_each(?) WHERE ${guard}`,
-        first.id,
-        JSON.stringify(first.events.slice(grown.rev - 1)),
-        ...held,
-      ],
-      [
-        `UPDATE tickets SET updated=?,rev=?,data=?,actor=?,device=?,action='migrate',detail=? WHERE id=? AND ${guard}`,
-        now,
-        first.events.length + 1,
-        JSON.stringify(first.t),
-        a.account,
-        a.label,
-        fingerprint,
-        first.id,
-        ...held,
-      ],
-      logged,
-    ]);
+    const parts = slices(first.events.slice(grown.rev - 1));
+    const changed = (
+      await db.batch([
+        [
+          `DELETE FROM events WHERE ticket=? AND rev=? AND action='migrate' AND ${guard}`,
+          first.id,
+          grown.rev,
+          ...held,
+        ],
+        ...parts.map((part): Stmt => [`${added} WHERE ${guard}`, first.id, part, ...held]),
+        [
+          `UPDATE tickets SET updated=?,rev=?,data=?,actor=?,device=?,action='migrate',detail=? WHERE id=? AND ${guard}`,
+          now,
+          first.events.length + 1,
+          JSON.stringify(first.t),
+          a.account,
+          a.label,
+          fingerprint,
+          first.id,
+          ...held,
+        ],
+        logged,
+      ])
+    )[parts.length + 1];
     ensure(changed, 409, 'State changed. Refresh and retry.');
     return { imported: 0, skipped: 0, updated: 1 };
   }
@@ -341,11 +367,7 @@ export async function importHistory(db: Store, a: Actor, ps: Project[], body: Re
       a.device,
       now,
     ]);
-    batch.push([
-      `INSERT INTO events SELECT ?,json_extract(value,'$.rev'),json_extract(value,'$.at'),json_extract(value,'$.actor'),json_extract(value,'$.device'),json_extract(value,'$.action'),json_extract(value,'$.detail') FROM json_each(?)`,
-      id,
-      JSON.stringify(events),
-    ]);
+    for (const part of slices(events)) batch.push([added, id, part]);
   }
   batch.push([
     "INSERT INTO access_log(at,actor,action,detail) VALUES(?,?,'migrate',?)",

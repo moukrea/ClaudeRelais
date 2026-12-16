@@ -298,6 +298,22 @@ pub(crate) fn validate(s: &str, max: usize, min: usize) -> Result<&str> {
     );
     Ok(s)
 }
+/// A text kept exactly as it was written: nothing is trimmed.
+pub(crate) fn verbatim(v: &V, max: usize) -> Result<&str> {
+    let s = v.as_str().ok_or_else(|| fault(400, "Expected text"))?;
+    check!(
+        !s.chars()
+            .any(|c| matches!(c,'\0'..='\u{8}'|'\u{b}'|'\u{c}'|'\u{e}'..='\u{1f}'|'\u{7f}')),
+        400,
+        "Expected text"
+    );
+    check!(
+        units(s) <= max,
+        400,
+        format!("Expected between 0 and {max} characters")
+    );
+    Ok(s)
+}
 pub(crate) fn field(v: &V, max: usize, min: usize) -> Result<&str> {
     validate(
         v.as_str().ok_or_else(|| fault(400, "Expected text"))?,
@@ -499,6 +515,8 @@ pub(crate) fn key_for(text: &str) -> String {
     digest(text)[..20].to_owned()
 }
 
+/// The largest request an import may send: a long history weighs more than a ticket.
+pub(crate) const IMPORT_BYTES: usize = 4194304;
 /// The largest image or sound a question may show.
 pub(crate) const MEDIA_BYTES: usize = 1048576;
 /// The type of an attachment, read from its first bytes. A declared type is

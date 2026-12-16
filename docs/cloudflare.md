@@ -172,7 +172,7 @@ claude-relais store migrate --profile team --project catalog --apply
 claude-relais status --profile team --project catalog --all
 ```
 
-Without `--apply` the command previews the destination, projects and ticket count. Use `--all` instead of `--project ID` for cross-project dependencies. An existing project must have the same definition. Finish or release claims and complete partially assembled bundles. A ticket or bundle larger than 190 KB requires separate archival handling.
+Without `--apply` the command previews the destination, projects and ticket count. Use `--all` instead of `--project ID` for cross-project dependencies. An existing project must have the same definition. Finish or release claims and complete partially assembled bundles. A ticket or bundle larger than 4 MB requires separate archival handling.
 
 Use `--all` for workspace plans and shared interfaces. The preview lists each provider and consumer. Check the contents of every card and whether it accepts incoming requests before applying. An existing remote interface must match. A single-project migration never republishes a card. Finish each active step or release its claim before copying a plan. The receiving manager still has to accept a pending request.
 

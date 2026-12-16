@@ -793,5 +793,24 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   );
   const untouched = (await request('tickets/' + touched, null, a)).data.ticket;
   assert.deepEqual([untouched.rev, untouched.state], [noted.rev, 'open']);
+  // A long history weighs more than a ticket, and each event is kept as it
+  // was written, spaces at both ends included.
+  const line = (k) => ({ action: 'note', detail: ' ' + k + ' ' + 'é'.repeat(10990) + '\n' });
+  const heavy = 'R-00000000A3';
+  const lengthy = [...begun, ...Array.from({ length: 150 }, (_, k) => line(k))];
+  assert.deepEqual(await bring([thread(heavy, lengthy)]), { imported: 1, skipped: 0, updated: 0 });
+  const written = (await request('tickets/' + heavy, null, a)).data.events;
+  assert.equal(written.length, 152);
+  assert.deepEqual(
+    [written.at(-2).detail === line(0).detail, written[1].detail === line(149).detail],
+    [true, true],
+  );
+  assert.deepEqual(
+    await bring([thread(heavy, [...lengthy, { action: 'retire', detail: 'Dropped' }], 'retired')]),
+    { imported: 0, skipped: 0, updated: 1 },
+  );
+  assert.equal((await request('tickets/' + heavy, null, a)).data.events[1].detail, 'Dropped');
+  const beyond = [...begun, ...Array.from({ length: 200 }, (_, k) => line(k))];
+  await bring([thread('R-00000000A4', beyond)], 413);
   return { a, request };
 }

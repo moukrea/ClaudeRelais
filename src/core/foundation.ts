@@ -37,6 +37,16 @@ export function str(value: unknown, max = 180, min = 1): string {
   );
   return s;
 }
+/** A text kept exactly as it was written: nothing is trimmed. */
+export function verbatim(value: unknown, max: number): string {
+  ensure(
+    typeof value === 'string' && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value),
+    400,
+    'Expected text',
+  );
+  ensure(value.length <= max, 400, 'Expected between 0 and ' + max + ' characters');
+  return value;
+}
 export function slug(value: unknown) {
   const s = str(value, 48);
   ensure(/^[a-z0-9][a-z0-9._-]*$/.test(s), 400, 'Use a lowercase ID without spaces');
@@ -99,6 +109,8 @@ export function pathSpec(v: unknown) {
   return path;
 }
 
+/** The largest request an import may send: a long history weighs more than a ticket. */
+export const IMPORT_BYTES = 4194304;
 /** The largest image or sound a question may show. */
 export const MEDIA_BYTES = 1048576;
 const ascii = (b: Uint8Array, at: number, s: string) =>

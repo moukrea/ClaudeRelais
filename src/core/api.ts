@@ -5,7 +5,7 @@ import { costs, overview } from './metrics.js';
 import { attention } from './attention.js';
 import { cards, interfaceFor, publishCard } from './links.js';
 import { createRequest, createWorkspacePlan } from './workspace.js';
-import { ensure, Fault, json, obj, one, type Store } from './foundation.js';
+import { ensure, Fault, IMPORT_BYTES, json, obj, one, type Store } from './foundation.js';
 import type { DeviceUsage, Project } from './types.js';
 export type Service = {
   db: Store;
@@ -79,9 +79,10 @@ async function route(req: Request, service: Service) {
   }
   const origin = req.headers.get('origin');
   if (origin) ensure(origin === u.origin, 403, 'Origin denied');
-  // Only an attachment may weigh more than a ticket.
+  // Only an attachment or an imported history may weigh more than a ticket.
   const attachment = /^\/api\/tickets\/R-[A-F0-9]{10}\/media(?:\/([1-7]))?$/.exec(path);
-  const b = post ? await body(req, attachment ? 1500000 : 196608) : {};
+  const limit = attachment ? 1500000 : path === '/api/admin/import' ? IMPORT_BYTES : 196608;
+  const b = post ? await body(req, limit) : {};
   if (path === '/api/health' && get) return json({ ok: true, version: 1 });
   if (post && ['/api/auth/bootstrap', '/api/auth/enroll', '/api/auth/login'].includes(path)) {
     return exchange(db, req, path.split('/').pop()!, b, service.bootstrap);
