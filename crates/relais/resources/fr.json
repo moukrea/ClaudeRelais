@@ -218,6 +218,7 @@
   "Incomplete bundle": "Chantier incomplet",
   "Invalid bundle order": "Ordre de chantier corrompu",
   "This ID already has a different history. No data was overwritten.": "Identifiant existant avec un historique différent. Aucun écrasement.",
+  "This ticket changed here since its import. No data was overwritten.": "Ce ticket a changé ici depuis son import. Aucun écrasement.",
   "Invalid Git commit": "Commit Git invalide",
   "Choose command to run existing tests without changing them.": "Choisir command pour exécuter les tests existants sans les modifier.",
   "General": "Général",

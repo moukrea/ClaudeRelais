@@ -276,7 +276,7 @@ fn migrate(c: &Client, o: &Opts) -> Result<V> {
         .flat_map(|group| group["records"].list().iter().map(|r| r.s("id")))
         .collect::<BTreeSet<_>>();
     let mut result=json!({"interfaces":(!interfaces.is_empty()).then_some(interfaces),"target":c.url(),"projects":ids,"tickets":expected.len(),
-        "created":0,"imported":0,"skipped":0,"preview":!o.has("apply")}).compact();
+        "created":0,"imported":0,"skipped":0,"updated":0,"preview":!o.has("apply")}).compact();
     for p in &projects {
         if let Some(remote) = known(p.s("id")) {
             check!(
@@ -336,7 +336,7 @@ fn migrate(c: &Client, o: &Opts) -> Result<V> {
     }
     for group in ordered {
         let reply = c.post("/api/admin/import", &group)?;
-        for k in ["imported", "skipped"] {
+        for k in ["imported", "skipped", "updated"] {
             result[k] = json!(result.i(k) + reply.i(k))
         }
     }

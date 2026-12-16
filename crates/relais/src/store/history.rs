@@ -155,7 +155,7 @@ fn normalize(row: &V, a: &V, previous: &[String]) -> Result<Record> {
     for (i, e) in raw.iter().enumerate() {
         check!(e.i("rev") == i as i64 + 1 && e["action"] != "migrate");
         events.push(json!({"rev":i+1,"at":integer(&e["at"],0,MAX)?,"actor":slug(e.s("actor"))?,"device":field(&e["device"],64,1)?,
-            "action":field(&e["action"],40,1)?,"detail":field(&e["detail"],3000,0)?}));
+            "action":field(&e["action"],40,1)?,"detail":field(&e["detail"],12000,0)?}));
     }
     Ok(Record {
         id,
@@ -164,9 +164,10 @@ fn normalize(row: &V, a: &V, previous: &[String]) -> Result<Record> {
         events,
     })
 }
-fn validate_plan(db: &Connection, ps: &[V], project: &str, t: &V) -> Result<()> {
+fn validate_plan(db: &Connection, ps: &[V], project: &str, t: &V, grown: bool) -> Result<()> {
     let plan = &t["workspacePlan"];
-    let rows=all(db,"SELECT project,id,data FROM tickets WHERE json_extract(data,'$.workspacePlan.id')=? ORDER BY json_extract(data,'$.workspacePlan.position')",[plan.s("id")])?;
+    // The steps before this one. A ticket being extended is already among the stored ones.
+    let rows=all(db,"SELECT project,id,data FROM tickets WHERE json_extract(data,'$.workspacePlan.id')=? AND (?=0 OR json_extract(data,'$.workspacePlan.position')<?) ORDER BY json_extract(data,'$.workspacePlan.position')",params![plan.s("id"),grown,plan.i("position")])?;
     let error = "Incomplete workspace plan";
     check!(
         access(ps, project, "reader")?["spaces"]
@@ -265,24 +266,70 @@ pub(super) fn import(db: &Connection, a: &V, ps: &[V], body: &V) -> Result<V> {
     check!(ids.iter().collect::<BTreeSet<_>>().len() == ids.len(), 409);
     let hash = digest(json!({"project":project,"rows":rows}).to_string());
     let known=all(db,"SELECT t.id,t.project,e.detail AS hash FROM tickets t LEFT JOIN events e ON e.ticket=t.id AND e.action='migrate' WHERE t.id IN (SELECT value FROM json_each(?))",[json!(ids).to_string()])?;
+    // A ticket already imported is only ever extended, and only alone: the
+    // history known here must be the beginning of the new one, and nothing may
+    // have happened to the ticket in this store since.
+    let different = "This ID already has a different history. No data was overwritten.";
+    let mut grown = None;
     if !known.is_empty() {
         check!(
-            known.len() == ids.len()
-                && known
-                    .iter()
-                    .all(|r| r["hash"] == hash && r["project"] == project),
+            known.len() == ids.len() && known.iter().all(|r| r["project"] == project),
             409,
-            "This ID already has a different history. No data was overwritten."
+            different
         );
-        return Ok(json!({"imported":0,"skipped":known.len()}));
+        if known.iter().all(|r| r["hash"] == hash) {
+            return Ok(json!({"imported":0,"skipped":known.len(),"updated":0}));
+        }
+        check!(parsed.len() == 1, 409, different);
+        let row = &all(
+            db,
+            "SELECT rev,created,action,detail FROM tickets WHERE id=?",
+            [&first.id],
+        )?[0];
+        check!(
+            row["action"] == "migrate",
+            409,
+            "This ticket changed here since its import. No data was overwritten."
+        );
+        let stored = all(
+            db,
+            "SELECT rev,at,actor,device,action,detail FROM events WHERE ticket=? AND rev<? ORDER BY rev",
+            params![first.id, row.i("rev")],
+        )?;
+        check!(
+            row.i("created") == first.created
+                && stored.len() as i64 == row.i("rev") - 1
+                && stored.len() < first.events.len()
+                && stored.iter().zip(&first.events).all(|(e, f)| e == f),
+            409,
+            different
+        );
+        grown = Some((row.i("rev"), row.s("detail").to_owned()));
     }
     if first.body.has("workspacePlan") {
-        validate_plan(db, ps, project, &first.body)?;
+        validate_plan(db, ps, project, &first.body, grown.is_some())?;
     }
     let mut check_body = first.body.clone();
     check_body.without(&["uses"]);
     tickets::graph(db, ps, &check_body, &first.id, project)?;
     let now = now();
+    if let Some((rev, old)) = grown {
+        let events = json!(first.events[rev as usize - 1..]).to_string();
+        db.execute(
+            "DELETE FROM events WHERE ticket=? AND rev=? AND action='migrate'",
+            params![first.id, rev],
+        )?;
+        db.execute("INSERT INTO events SELECT ?,json_extract(value,'$.rev'),json_extract(value,'$.at'),json_extract(value,'$.actor'),json_extract(value,'$.device'),json_extract(value,'$.action'),json_extract(value,'$.detail') FROM json_each(?)",params![first.id,events])?;
+        let changed=db.execute("UPDATE tickets SET updated=?,rev=?,data=?,actor=?,device=?,action='migrate',detail=? WHERE id=? AND rev=? AND action='migrate' AND detail=?",
+            params![now,first.events.len()+1,first.body.to_string(),a.s("account"),a.s("label"),hash,first.id,rev,old])?;
+        // An error leaves the store as it was: the request runs in one transaction.
+        check!(changed == 1, 409, "State changed. Refresh and retry.");
+        db.execute(
+            "INSERT INTO access_log(at,actor,action,detail) VALUES(?,?,'migrate',?)",
+            params![now, a.s("account"), format!("{project} {}", ids.join(" "))],
+        )?;
+        return Ok(json!({"imported":0,"skipped":0,"updated":1}));
+    }
     for row in &parsed {
         db.execute("INSERT INTO tickets(id,project,author,created,updated,rev,data,actor,device,action,detail) VALUES(?,?,?,?,?,?,?,?,?,'migrate',?)",params![row.id,project,a.s("account"),row.created,now,row.events.len()+1,row.body.to_string(),a.s("account"),a.s("label"),hash])?;
         db.execute("INSERT INTO events SELECT ?,json_extract(value,'$.rev'),json_extract(value,'$.at'),json_extract(value,'$.actor'),json_extract(value,'$.device'),json_extract(value,'$.action'),json_extract(value,'$.detail') FROM json_each(?)",params![row.id,json!(row.events).to_string()])?;
@@ -291,5 +338,5 @@ pub(super) fn import(db: &Connection, a: &V, ps: &[V], body: &V) -> Result<V> {
         "INSERT INTO access_log(at,actor,action,detail) VALUES(?,?,'migrate',?)",
         params![now, a.s("account"), format!("{project} {}", ids.join(" "))],
     )?;
-    Ok(json!({"imported":ids.len(),"skipped":0}))
+    Ok(json!({"imported":ids.len(),"skipped":0,"updated":0}))
 }

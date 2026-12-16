@@ -1,6 +1,7 @@
 import { access } from './access.js';
 import {
   digest,
+  one,
   list,
   ensure,
   number,
@@ -150,11 +151,12 @@ function normalize(raw: unknown, a: Actor, previous: string[]) {
       actor: slug(row.actor),
       device: str(row.device, 64),
       action: str(row.action, 40),
-      detail: str(row.detail, 3000, 0),
+      detail: str(row.detail, 12000, 0),
     };
   });
   return { id, t, created, updated, events };
 }
+const different = 'This ID already has a different history. No data was overwritten.';
 export async function importHistory(db: Store, a: Actor, ps: Project[], body: Record<string, unknown>) {
   ensure(a.admin && a.kind === 'device', 403, 'Only the administrator can migrate tickets');
   const project = slug(body.project);
@@ -198,19 +200,52 @@ export async function importHistory(db: Store, a: Actor, ps: Project[], body: Re
     `SELECT t.id,t.project,e.detail AS hash FROM tickets t LEFT JOIN events e ON e.ticket=t.id AND e.action='migrate' WHERE t.id IN (SELECT value FROM json_each(?))`,
     JSON.stringify(ids),
   );
+  // A ticket already imported is only ever extended, and only alone: the
+  // history known here must be the beginning of the new one, and nothing may
+  // have happened to the ticket in this store since.
+  let grown: { rev: number; hash: string } | undefined;
   if (known.length) {
+    ensure(known.length === ids.length && known.every((r) => r.project === project), 409, different);
+    if (known.every((r) => r.hash === fingerprint))
+      return { imported: 0, skipped: known.length, updated: 0 };
+    ensure(normalized.length === 1, 409, different);
+    const row = (await one<{ rev: number; created: number; action: string; detail: string }>(
+      db,
+      'SELECT rev,created,action,detail FROM tickets WHERE id=?',
+      first.id,
+    ))!;
     ensure(
-      known.length === ids.length && known.every((r) => r.hash === fingerprint && r.project === project),
+      row.action === 'migrate',
       409,
-      'This ID already has a different history. No data was overwritten.',
+      'This ticket changed here since its import. No data was overwritten.',
     );
-    return { imported: 0, skipped: known.length };
+    const stored = await db.all<EventRow>(
+      'SELECT rev,at,actor,device,action,detail FROM events WHERE ticket=? AND rev<? ORDER BY rev',
+      first.id,
+      row.rev,
+    );
+    ensure(
+      row.created === first.created &&
+        stored.length === row.rev - 1 &&
+        stored.length < first.events.length &&
+        stored.every((e, k) =>
+          (['rev', 'at', 'actor', 'device', 'action', 'detail'] as const).every(
+            (key) => e[key] === first.events[k]![key],
+          ),
+        ),
+      409,
+      different,
+    );
+    grown = { rev: row.rev, hash: row.detail };
   }
   const plan = first.t.workspacePlan;
   if (plan) {
+    // The steps before this one. A ticket being extended is already among the stored ones.
     const previous = await db.all<{ project: string; id: string; data: string }>(
-      `SELECT project,id,data FROM tickets WHERE json_extract(data,'$.workspacePlan.id')=? ORDER BY json_extract(data,'$.workspacePlan.position')`,
+      `SELECT project,id,data FROM tickets WHERE json_extract(data,'$.workspacePlan.id')=? AND (?=0 OR json_extract(data,'$.workspacePlan.position')<?) ORDER BY json_extract(data,'$.workspacePlan.position')`,
       plan.id,
+      +!!grown,
+      plan.position,
     );
     const ids = previous.map((p) => p.id);
     ensure(
@@ -243,6 +278,52 @@ export async function importHistory(db: Store, a: Actor, ps: Project[], body: Re
   await checkGraph(db, ps, { ...first.t, uses: undefined }, first.id, project);
   const batch: Stmt[] = [],
     now = Date.now();
+  const logged: Stmt = [
+    "INSERT INTO access_log(at,actor,action,detail) SELECT ?,?,'migrate',? WHERE changes()>0",
+    now,
+    a.account,
+    project + ' ' + ids.join(' '),
+  ];
+  if (grown) {
+    // Every statement carries the same guard, so the batch lands whole or not at all.
+    const guard = `EXISTS(SELECT 1 FROM tickets g WHERE g.id=? AND g.rev=? AND g.action='migrate' AND g.detail=?)
+      AND EXISTS(SELECT 1 FROM credentials c JOIN accounts a ON c.account=a.id WHERE c.id=? AND c.kind='device' AND c.expires>? AND a.admin=1)`;
+    const held: [string, number, string, string, number] = [
+      first.id,
+      grown.rev,
+      grown.hash,
+      a.device,
+      now,
+    ];
+    const [, , changed] = await db.batch([
+      [
+        `DELETE FROM events WHERE ticket=? AND rev=? AND action='migrate' AND ${guard}`,
+        first.id,
+        grown.rev,
+        ...held,
+      ],
+      [
+        `INSERT INTO events SELECT ?,json_extract(value,'$.rev'),json_extract(value,'$.at'),json_extract(value,'$.actor'),json_extract(value,'$.device'),json_extract(value,'$.action'),json_extract(value,'$.detail') FROM json_each(?) WHERE ${guard}`,
+        first.id,
+        JSON.stringify(first.events.slice(grown.rev - 1)),
+        ...held,
+      ],
+      [
+        `UPDATE tickets SET updated=?,rev=?,data=?,actor=?,device=?,action='migrate',detail=? WHERE id=? AND ${guard}`,
+        now,
+        first.events.length + 1,
+        JSON.stringify(first.t),
+        a.account,
+        a.label,
+        fingerprint,
+        first.id,
+        ...held,
+      ],
+      logged,
+    ]);
+    ensure(changed, 409, 'State changed. Refresh and retry.');
+    return { imported: 0, skipped: 0, updated: 1 };
+  }
   for (const { id, t, created, events } of normalized) {
     batch.push([
       `INSERT INTO tickets(id,project,author,created,updated,rev,data,actor,device,action,detail)
@@ -273,5 +354,5 @@ export async function importHistory(db: Store, a: Actor, ps: Project[], body: Re
     project + ' ' + ids.join(' '),
   ]);
   await db.batch(batch);
-  return { imported: ids.length, skipped: 0 };
+  return { imported: ids.length, skipped: 0, updated: 0 };
 }

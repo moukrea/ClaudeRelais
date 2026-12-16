@@ -710,5 +710,70 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   shown = await change(shown, 'ask', choice);
   assert.equal(shown.point.media, undefined);
   await request(media + '/1?json=1', null, a, 404);
+  // A history imported from elsewhere can be sent again, and extended when it
+  // grew: what is known here must be the beginning of what arrives, and the
+  // ticket must not have moved in this store since.
+  const thread = (id, events, state = 'open') => ({
+    id,
+    rev: events.length,
+    created: 1000,
+    updated: 1000 + events.length,
+    data: {
+      title: 'Imported thread',
+      criteria: 'Kept as it was',
+      origin: 'thread-' + id,
+      proof: 'command',
+      scope: ['src'],
+      usage: {},
+      state,
+    },
+    events: events.map((e, k) => ({
+      rev: k + 1,
+      at: 1000 + k,
+      actor: 'alice',
+      device: 'Elsewhere',
+      ...e,
+    })),
+  });
+  const bring = async (records, status) =>
+    (await request('admin/import', { project: 'talk', records }, a, status)).data;
+  const begun = [{ action: 'create', detail: 'Imported thread' }];
+  const longer = [
+    ...begun,
+    { action: 'note', detail: 'One more line' },
+    { action: 'retire', detail: 'Dropped' },
+  ];
+  const kept = 'R-00000000A1',
+    touched = 'R-00000000A2';
+  assert.deepEqual(await bring([thread(kept, begun)]), { imported: 1, skipped: 0, updated: 0 });
+  assert.deepEqual(await bring([thread(kept, begun)]), { imported: 0, skipped: 1, updated: 0 });
+  await bring([thread(kept, [{ action: 'create', detail: 'Another start' }, longer[1]])], 409);
+  assert.deepEqual(await bring([thread(kept, longer, 'retired')]), {
+    imported: 0,
+    skipped: 0,
+    updated: 1,
+  });
+  const extended = (await request('tickets/' + kept, null, a)).data;
+  assert.deepEqual(
+    [extended.ticket.state, extended.ticket.rev, extended.events.map((e) => e.action)],
+    ['retired', 4, ['migrate', 'retire', 'note', 'create']],
+  );
+  assert.deepEqual(await bring([thread(kept, longer, 'retired')]), {
+    imported: 0,
+    skipped: 1,
+    updated: 0,
+  });
+  // The shorter history is no longer the one known here.
+  await bring([thread(kept, begun)], 409);
+  await bring([thread(touched, begun)]);
+  const noted = await change((await request('tickets/' + touched, null, a)).data.ticket, 'note', {
+    text: 'Seen here',
+  });
+  assert.match(
+    (await bring([thread(touched, longer, 'retired')], 409)).error,
+    /changed here since its import/,
+  );
+  const untouched = (await request('tickets/' + touched, null, a)).data.ticket;
+  assert.deepEqual([untouched.rev, untouched.state], [noted.rev, 'open']);
   return { a, request };
 }
