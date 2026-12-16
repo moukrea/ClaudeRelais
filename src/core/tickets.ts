@@ -39,7 +39,7 @@ type RecordRow = {
 type Data = Record<string, unknown>;
 const fields = 'id,project,author,created,updated,rev,data';
 const conflict = 'State changed. Refresh and retry.';
-const unique = 'Another ticket is already active in this project';
+const unique = 'This project already runs as many tickets as it allows';
 const roleFor = (kinds: string) =>
   `EXISTS(SELECT 1 FROM credentials c JOIN accounts a ON c.account=a.id WHERE c.id=? AND c.expires>? AND c.kind IN (${kinds})
  AND (a.admin=1 OR EXISTS(SELECT 1 FROM memberships m WHERE m.account=c.account AND m.project=? AND m.role=? AND m.role IN ('member','manager'))))`;
@@ -48,7 +48,8 @@ const roleCheck = roleFor("'device'");
 export const decisions = ['answer', 'approve', 'correct'];
 const stateExpr = "json_extract(data,'$.state')";
 const blockedExpr = `(SELECT count(*) ${outstanding})`;
-const busyExpr = `EXISTS(SELECT 1 FROM tickets x WHERE x.project=t.project AND x.id!=t.id AND json_extract(x.data,'$.state') IN ('working','review','landing'))`;
+// A project is busy once its other active tickets fill the places it allows.
+const busyExpr = `((SELECT count(*) FROM tickets x WHERE x.project=t.project AND x.id!=t.id AND json_extract(x.data,'$.state') IN ('working','review','landing'))>=coalesce((SELECT parallel FROM capacity c WHERE c.project=t.project),1))`;
 const computed = `${blockedExpr} AS blocked, ${busyExpr} AS busy, (SELECT seen FROM activity a WHERE a.ticket=t.id AND a.device=json_extract(t.data,'$.claim.device') AND a.session=json_extract(t.data,'$.session')) AS pulse`;
 export async function heartbeat(db: Store, ps: Project[], a: Actor, id: string, session: unknown) {
   ensure(a.kind === 'device' && typeof session === 'string', 403);
@@ -439,6 +440,8 @@ export async function change(
       const perm = access(ps, row.project, 'member');
       ensure(b.rev === row.rev, 409, conflict);
       const t: TicketBody = JSON.parse(row.data);
+      // Only a ticket that becomes active needs a free place in its project.
+      const entering = !active(t);
       const prior = action === 'submit' && finale(t) ? await attachSeriesProof(db, t, b) : [];
       const detailText = evolve(t, action, b, a, row.author, perm.role === 'manager', at, prior);
       if (
@@ -471,21 +474,23 @@ export async function change(
           ensure(previous?.device === a.device, 403, 'Continue on the device that owns the bundle');
         }
       }
-      if (active(t)) {
-        const running = await one(
+      const admitted = entering && active(t);
+      if (admitted) {
+        const full = await one<{ busy: number }>(
           db,
-          `SELECT 1 FROM tickets WHERE project=? AND id!=? AND ${stateExpr} IN ('working','review','landing')`,
-          row.project,
+          `SELECT ${busyExpr} AS busy FROM tickets t WHERE id=?`,
           id,
         );
-        ensure(!running, 409, unique);
+        ensure(!full?.busy, 409, unique);
       }
       ensure(JSON.stringify(t).length < 120000, 400, 'Ticket too long');
       // Only a graph edit needs an unchanged global snapshot. On claim/resume,
       // the revision pins the ticket and its dependency list. Check the parents
       // atomically with the write, so independent projects can start together.
       const admission = action === 'claim' || action === 'resume';
-      const ready = admission ? ` AND ${blockedExpr}=0` : '';
+      // The place is checked again with the write: two starts cannot share the last one.
+      const ready =
+        (admission ? ` AND ${blockedExpr}=0` : '') + (admitted ? ` AND NOT ${busyExpr}` : '');
       [count] = await db.batch([
         [
           `UPDATE tickets AS t SET updated=?,rev=rev+1,data=?,actor=?,device=?,action=?,detail=? WHERE id=? AND rev=? AND (?=0 OR (SELECT version FROM clock WHERE id=1)=?) AND ${browser ? roleFor("'device','web'") : roleCheck}${ready}`,

@@ -65,7 +65,8 @@ export async function identity(db: Store, req: Request): Promise<Actor> {
 }
 export async function projects(db: Store, a: Actor): Promise<Project[]> {
   const rows = await db.all<Omit<Project, 'spaces'> & { spaces: string }>(
-    `SELECT p.id,p.name,p.summary,p.spaces,CASE WHEN ?=1 THEN 'manager' ELSE m.role END AS role
+    `SELECT p.id,p.name,p.summary,p.spaces,CASE WHEN ?=1 THEN 'manager' ELSE m.role END AS role,
+ coalesce((SELECT parallel FROM capacity c WHERE c.project=p.id),1) AS parallel
  FROM projects p LEFT JOIN memberships m ON m.project=p.id AND m.account=?
  WHERE ?=1 OR m.account IS NOT NULL ORDER BY p.name COLLATE NOCASE,p.id`,
     +a.admin,
@@ -406,6 +407,12 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
       summary = str(b.summary ?? '', 400, 0);
     const spaces = list(b.spaces ?? ['default'], 12, 60);
     ensure(spaces.length, 400, 'A workspace is required');
+    const parallel = b.parallel === undefined ? undefined : Number(b.parallel);
+    ensure(
+      parallel === undefined || (Number.isInteger(parallel) && parallel >= 1 && parallel <= 8),
+      400,
+      'Choose between 1 and 8 tickets at once',
+    );
     let changes;
     try {
       [changes] = await db.batch([
@@ -429,6 +436,18 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
               a.device,
               now,
             ],
+        ...(parallel === undefined
+          ? []
+          : ([
+              [
+                `INSERT INTO capacity(project,parallel) SELECT ?,? WHERE EXISTS(SELECT 1 FROM projects WHERE id=?) AND ${activeAdmin} ON CONFLICT(project) DO UPDATE SET parallel=excluded.parallel`,
+                id,
+                parallel,
+                id,
+                a.device,
+                now,
+              ],
+            ] as Stmt[])),
         log(id),
       ]);
     } catch (e) {

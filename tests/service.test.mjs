@@ -125,7 +125,7 @@ test('Simultaneous claims admit independent projects while excluding another cla
   const rejected = claims.filter((r) => r.status === 'rejected');
   assert.equal(rejected.length, 1);
   assert.equal(rejected[0].reason.status, 409);
-  assert.match(rejected[0].reason.message, /active/);
+  assert.match(rejected[0].reason.message, /as many tickets as it allows|State changed/);
   const admitted = claims.filter((r) => r.status === 'fulfilled').map((r) => r.value.ticket.project);
   assert.deepEqual(admitted.sort(), ['app', 'docs', 'server']);
 });

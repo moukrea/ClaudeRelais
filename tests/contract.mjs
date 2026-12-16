@@ -516,5 +516,41 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   const browser = s.cookie.split(';')[0];
   await request('auth/logout', {}, browser);
   await request('me', null, browser, 401);
+  // A project runs one ticket at a time until its administrator opens more places.
+  await admin('project', { project: 'wide', spaces: ['studio'] });
+  const places = async () =>
+    (await request('me', null, a)).data.projects.find((p) => p.id === 'wide').parallel;
+  assert.equal(await places(), 1);
+  const wide = [];
+  for (const title of ['First', 'Second', 'Third'])
+    wide.push(await create({ title, project: 'wide', origin: 'wide-' + title }));
+  wide[0] = await take(wide[0]);
+  assert.match(
+    (
+      await request(
+        'tickets/' + wide[1].id + '/claim',
+        { session: randomUUID(), rev: wide[1].rev },
+        a,
+        409,
+      )
+    ).data.error,
+    /as many tickets as it allows/,
+  );
+  await admin('update-project', { project: 'wide', parallel: 9 }, a, 400);
+  await admin('update-project', { project: 'wide', parallel: 2 }, b, 200);
+  assert.equal(await places(), 2);
+  wide[1] = await take(wide[1]);
+  assert.equal((await request('tickets/' + wide[2].id, null, a)).data.ticket.busy, true);
+  await take(wide[2], a, 409);
+  // Closing places never stops a ticket that already runs.
+  await admin('update-project', { project: 'wide', parallel: 1 });
+  wide[0] = await change(wide[0], 'ask', {
+    text: 'Which one?',
+    choices: ['A', 'B'],
+    recommendation: 'A',
+  });
+  wide[1] = await change(wide[1], 'note', { text: 'Still running' });
+  assert.equal(wide[1].state, 'working');
+  await take(wide[2], a, 409);
   return { a, request };
 }

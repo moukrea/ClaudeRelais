@@ -2,7 +2,8 @@ use super::*;
 use links::{CONFLICT, OUTSTANDING};
 use rusqlite::params_from_iter;
 
-const BUSY:&str="EXISTS(SELECT 1 FROM tickets x WHERE x.project=t.project AND x.id!=t.id AND json_extract(x.data,'$.state') IN ('working','review','landing'))";
+// A project is busy once its other active tickets fill the places it allows.
+const BUSY:&str="((SELECT count(*) FROM tickets x WHERE x.project=t.project AND x.id!=t.id AND json_extract(x.data,'$.state') IN ('working','review','landing'))>=coalesce((SELECT parallel FROM capacity c WHERE c.project=t.project),1))";
 const STATE: &str = "json_extract(data,'$.state')";
 const MISSING: &str = "Ticket not found";
 fn fields() -> String {
@@ -389,6 +390,8 @@ pub(super) fn change(
     let p = access(ps, project, "member")?;
     check!(b["rev"] == row["rev"], 409, CONFLICT);
     let mut t: V = serde_json::from_str(row.s("data"))?;
+    // Only a ticket that becomes active needs a free place in its project.
+    let entering = !active(&t);
     let prior = if action == "submit" && finale(&t) {
         attach_proof(db, &t, &mut b)?
     } else {
@@ -440,8 +443,16 @@ pub(super) fn change(
             )
         }
     }
-    if active(&t) {
-        check!(!exists(db,"SELECT 1 FROM tickets WHERE project=? AND id!=? AND json_extract(data,'$.state') IN ('working','review','landing')",[project,id])?,409,"Another ticket is already active in this project");
+    if entering && active(&t) {
+        check!(
+            !exists(
+                db,
+                &format!("SELECT 1 FROM tickets t WHERE id=? AND {BUSY}"),
+                [id]
+            )?,
+            409,
+            "This project already runs as many tickets as it allows"
+        );
     }
     let raw = t.to_string();
     check!(raw.encode_utf16().count() < 120000, 400, "Ticket too long");

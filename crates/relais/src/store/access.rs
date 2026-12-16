@@ -24,7 +24,8 @@ pub(crate) fn identity(db: &Connection, secret: &str, web: bool) -> Result<V> {
 pub(crate) fn projects(db: &Connection, a: &V) -> Result<Vec<V>> {
     let mut rows = all(
         db,
-        "SELECT p.id,p.name,p.summary,p.spaces,CASE WHEN ?=1 THEN 'manager' ELSE m.role END AS role
+        "SELECT p.id,p.name,p.summary,p.spaces,CASE WHEN ?=1 THEN 'manager' ELSE m.role END AS role,
+      coalesce((SELECT parallel FROM capacity c WHERE c.project=p.id),1) AS parallel
       FROM projects p LEFT JOIN memberships m ON m.project=p.id AND m.account=?
       WHERE ?=1 OR m.account IS NOT NULL ORDER BY p.name COLLATE NOCASE,p.id",
         params![a.b("admin"), a.s("account"), a.b("admin")],
@@ -270,6 +271,11 @@ pub(super) fn administer(db: &Connection, a: &V, ps: &[V], b: &V) -> Result<V> {
                 check!(db.execute("INSERT OR IGNORE INTO projects VALUES(?,?,?,?,?)",params![id,name.unwrap_or(id),spaces.as_deref().unwrap_or(r#"["default"]"#),summary.unwrap_or(""),now])?==1,409,"Project already exists");
             }else{
                 check!(db.execute("UPDATE projects SET name=coalesce(?,name),spaces=coalesce(?,spaces),summary=coalesce(?,summary) WHERE id=?",params![name,spaces,summary,id])?>0,404,"Project not found");
+            }
+            if b.has("parallel"){
+                let n=b["parallel"].as_i64().filter(|n|(1..=8).contains(n));
+                check!(n.is_some(),400,"Choose between 1 and 8 tickets at once");
+                db.execute("INSERT INTO capacity(project,parallel) VALUES(?,?) ON CONFLICT(project) DO UPDATE SET parallel=excluded.parallel",params![id,n])?;
             }
             log(id)?;Ok(json!({"id":id}))
         }

@@ -7,7 +7,15 @@ export type Actor = {
   kind: 'device' | 'web';
   expires: number;
 };
-export type Project = { id: string; name: string; summary: string; spaces: string[]; role: Role };
+export type Project = {
+  id: string;
+  name: string;
+  summary: string;
+  spaces: string[];
+  role: Role;
+  /** Tickets this project may run at once. */
+  parallel: number;
+};
 export type Me = { actor: Actor; projects: Project[] };
 export type Totals = {
   total: number;
