@@ -576,6 +576,14 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   assert.equal(study.evidence.report, result.report);
   study = await change(study, 'approve', { sha: head });
   assert.deepEqual([study.state, study.delivery, study.claim], ['delivered', 'Report', undefined]);
+  // A note can still be added once the ticket is closed, and may be long.
+  const remark = 'Read again a month later.\n' + 'x'.repeat(11900);
+  await change(study, 'note', { text: 'x'.repeat(12001) }, a, 400);
+  study = await change(study, 'note', { text: remark });
+  assert.equal(study.state, 'delivered');
+  const [last] = (await request('tickets/' + study.id, null, a)).data.events;
+  assert.deepEqual([last.action, last.detail], ['note', remark]);
+  await change(study, 'stop', {}, a, 409);
   // A project sets how many questions a ticket may ask. One more pauses the
   // ticket for a rewrite. A question may be long and offer up to six options.
   await admin('project', { project: 'talk', spaces: ['studio'] });

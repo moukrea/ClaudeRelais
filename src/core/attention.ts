@@ -32,6 +32,8 @@ export async function attention(
   const owner =
     "(t.author=? OR json_extract(t.data,'$.assignee')=? OR json_extract(t.data,'$.claim.account')=?)";
   const account = actor.account;
+  // A delivery stays in view for a week. A note added later does not bring it back.
+  const recent = observedAt - 7 * 86400000;
   const rows = await db.all<Signal & { payload: string | null }>(
     `WITH eligible AS (
       SELECT t.id,t.project,t.rev,t.updated,t.data,
@@ -46,7 +48,8 @@ export async function attention(
             AND t.project IN (SELECT value FROM json_each(?)))) END)
         AND (json_extract(t.data,'$.point') IS NOT NULL
           OR (json_extract(t.data,'$.state')='paused' AND json_extract(t.data,'$.claim.account')=?)
-          OR (json_extract(t.data,'$.state')='delivered' AND t.updated>=?)
+          OR (json_extract(t.data,'$.state')='delivered' AND t.updated>=?
+            AND (SELECT max(e.at) FROM events e WHERE e.ticket=t.id AND e.action NOT IN ('note','usage','attest'))>=?)
           OR (json_extract(t.data,'$.state')='open' AND json_array_length(t.data,'$.depends')>0))
     ), signals AS (
       SELECT t.id,t.project,t.rev,t.updated,
@@ -85,7 +88,8 @@ export async function attention(
     account,
     JSON.stringify(managers),
     account,
-    Date.now() - 7 * 86400000,
+    recent,
+    recent,
     actor.device,
     +(query.get('questions') === '1'),
   );

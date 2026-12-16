@@ -347,6 +347,11 @@ pub(super) fn evolve(
         t.without(&["planOK", "point", "link", "evidence"]);
         return Ok("Returned to the backlog".into());
     }
+    // A note changes nothing on the ticket: it is kept even once the ticket is closed.
+    if action == "note" {
+        check!(owns, 403);
+        return Ok(field(&b["text"], 12000, 1)?.into());
+    }
     check!(!closed(t), 409, "Closed ticket");
     match action {
         "edit" => {
@@ -531,10 +536,6 @@ pub(super) fn evolve(
             }
             t["state"] = json!("landing");
             Ok(format!("Approval of {commit}"))
-        }
-        "note" => {
-            check!(owns, 403);
-            Ok(field(&b["text"], 2000, 1)?.into())
         }
         _ => {
             check!(mine, 403, "Another device owns this claim");

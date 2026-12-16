@@ -459,7 +459,21 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
         }
         "release" | "reopen" | "launch" => c.change(t, cmd, json!({})),
         "retire" => c.change(t, cmd, json!({"text":o.get("reason")}).compact()),
-        "note" | "correct" => c.change(t, cmd, json!({"text":text()?})),
+        "correct" => c.change(t, cmd, json!({"text":text()?})),
+        "note" => {
+            // A note may be long: like a report, it can come from a file.
+            check!(
+                !(o.has("file") && !raw.trim().is_empty()),
+                400,
+                "Choose a text or --file."
+            );
+            let body = match o.get("file") {
+                Some(path) => std::fs::read_to_string(path)
+                    .map_err(|_| fault(400, "The note file cannot be read."))?,
+                None => raw.clone(),
+            };
+            c.change(t, cmd, json!({"text":validate(&body, 12000, 1)?}))
+        }
         "edit" => c.change(t, cmd, common(o)),
         "plan" => {
             manual()?;

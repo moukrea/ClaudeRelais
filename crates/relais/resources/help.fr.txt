@@ -51,6 +51,7 @@ Tickets
   claude-relais stop ID | recover ID | retire ID | release ID | reopen ID
   claude-relais answer ID "Réponse" | approve ID --start | correct ID "Précision"
   claude-relais approve ID --commit SHA  Valider le résultat vérifié avant land
+  claude-relais note ID "Texte" | --file chemin   Une ligne d’historique, 12 000 caractères, même une fois clos
   claude-relais review ID | land ID | sync ID | recheck ID
   claude-relais review ID --manual --commit SHA [--summary accord | --reason refus]
   claude-relais plan ID "Plan" | red ID | check ID | finish ID "Résumé"  (mode manuel, plan d’abord)

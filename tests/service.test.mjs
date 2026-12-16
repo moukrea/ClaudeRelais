@@ -20,6 +20,56 @@ test('Shared contract for devices, browser sessions, access and concurrent claim
     0,
   );
 });
+test('A note on an old delivery does not bring it back among the recent ones', async (t) => {
+  const db = new LocalStore(':memory:');
+  t.after(() => db.close());
+  const bootstrap = randomBytes(32).toString('hex');
+  const call = async (path, body, token) => {
+    const res = await serve(
+      new Request('https://relais.test/api/' + path, {
+        method: body ? 'POST' : 'GET',
+        headers: {
+          'content-type': 'application/json',
+          ...(token ? { authorization: 'Bearer ' + token } : {}),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      }),
+      { db, bootstrap },
+    );
+    const data = await res.json();
+    assert.ok(res.status < 300, path + ' ' + JSON.stringify(data));
+    return data;
+  };
+  const { token } = await call('auth/bootstrap', { account: 'alice', label: 'Home', code: bootstrap });
+  await call('admin', { action: 'project', project: 'notes', spaces: ['studio'] }, token);
+  const head = 'e'.repeat(40);
+  let { ticket } = await call(
+    'tickets',
+    {
+      project: 'notes',
+      proof: 'report',
+      scope: [],
+      origin: 'study-1',
+      title: 'Compare the two queues',
+      criteria: 'A text that compares them',
+    },
+    token,
+  );
+  const act = async (action, body) =>
+    (ticket = (await call('tickets/' + ticket.id + '/' + action, { ...body, rev: ticket.rev }, token))
+      .ticket);
+  await act('claim', { session: randomUUID() });
+  await act('plan', { text: 'Read both, then compare' });
+  await act('submit', { summary: 'Done', report: 'The second one.', sha: head, base: head });
+  await act('approve', { sha: head });
+  const recent = async () =>
+    (await call('attention', null, token)).rows.filter((x) => x.kind === 'delivered').map((x) => x.id);
+  assert.deepEqual(await recent(), [ticket.id]);
+  await db.batch([['UPDATE events SET at=at-? WHERE ticket=?', 8 * 86400000, ticket.id]]);
+  await act('note', { text: 'Read again later' });
+  assert.equal(ticket.state, 'delivered');
+  assert.deepEqual(await recent(), []);
+});
 test('Two administrators revoking devices concurrently keep at least one active', async (t) => {
   const db = new LocalStore(':memory:');
   t.after(() => db.close());

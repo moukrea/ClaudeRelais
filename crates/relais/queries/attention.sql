@@ -11,7 +11,8 @@ WITH eligible AS (
             AND t.project IN (SELECT value FROM json_each(?)))) END)
         AND (json_extract(t.data,'$.point') IS NOT NULL
           OR (json_extract(t.data,'$.state')='paused' AND json_extract(t.data,'$.claim.account')=?)
-          OR (json_extract(t.data,'$.state')='delivered' AND t.updated>=?)
+          OR (json_extract(t.data,'$.state')='delivered' AND t.updated>=?
+            AND (SELECT max(e.at) FROM events e WHERE e.ticket=t.id AND e.action NOT IN ('note','usage','attest'))>=?)
           OR (json_extract(t.data,'$.state')='open' AND json_array_length(t.data,'$.depends')>0))
     ), signals AS (
       SELECT t.id,t.project,t.rev,t.updated,

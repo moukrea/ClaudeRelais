@@ -70,6 +70,8 @@ pub(super) fn attention(db: &Connection, ps: &[V], a: &V, q: &Query) -> Result<V
             account,
             managers,
             account,
+            // A delivery stays in view for a week. A note added later does not bring it back.
+            observed - 7 * DAY,
             observed - 7 * DAY,
             a.s("device"),
             q.get("questions") == "1"

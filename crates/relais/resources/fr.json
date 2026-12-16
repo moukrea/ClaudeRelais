@@ -313,6 +313,8 @@
   " are kept, this note included. Ask for a shorter report or split the ticket.": " sont gardés, cette note comprise. Demande un rapport plus court ou découpe le ticket.",
   "Choose --report or --file.": "Choisis --report ou --file.",
   "The report file cannot be read.": "Le fichier du rapport est illisible.",
+  "Choose a text or --file.": "Choisis un texte ou --file.",
+  "The note file cannot be read.": "Le fichier de la note est illisible.",
   "Report ·": "Rapport ·",
   "Read the report with claude-relais show ": "Lire le rapport avec claude-relais show ",
   "The run limit belongs to the machine. Set it with tune --max-runs.": "La limite d’exécutions appartient au poste. Règle-la avec tune --max-runs.",

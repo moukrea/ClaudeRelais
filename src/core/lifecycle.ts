@@ -292,6 +292,11 @@ export function evolve(
     delete t.planOK;
     return 'Returned to the backlog';
   }
+  // A note changes nothing on the ticket: it is kept even once the ticket is closed.
+  if (action === 'note') {
+    ensure(owns, 403);
+    return str(b.text, 12000);
+  }
   ensure(!closed(t), 409, 'Closed ticket');
   switch (action) {
     case 'edit': {
@@ -437,9 +442,6 @@ export function evolve(
       invalidate();
       return pause('pause', t.lastAnswer);
     }
-    case 'note':
-      ensure(owns, 403);
-      return str(b.text, 2000);
   }
   owner();
   switch (action) {
