@@ -1940,27 +1940,56 @@
 .player button:hover {
   background: var(--soft-2);
 }
+/* A single prominent action takes the reader to a named destination.
+   Let the arrow draw attention once the work has finished, then rest. */
 .player .step-next {
-  flex-direction: row-reverse;
-  background: var(--ink);
+  background: var(--action);
   color: var(--on-ink);
   font-weight: 600;
+  min-width: 154px;
+  min-height: 42px;
+  padding-inline: 18px;
+  gap: 10px;
+  border: none;
+  border-radius: 24px;
+  box-shadow: 0 2px 6px var(--accent-soft);
+  white-space: nowrap;
 }
 .player .step-next:hover {
-  background: color-mix(in srgb, var(--ink) 88%, var(--sub));
+  background: color-mix(in srgb, var(--action) 90%, var(--ink));
+}
+.player .step-next:not(.again) svg:last-child,
+.player .again svg:first-of-type,
+.player .toggle svg {
+  display: none;
+}
+.complete .toggle svg:nth-of-type(3),
+.paused:not(.complete) .toggle svg:nth-of-type(2),
+:is(.feature, .reel):not(.complete, .paused) .toggle svg:first-of-type {
+  display: block;
 }
 .player .toggle {
-  min-width: 94px;
-  color: var(--action);
-  background: var(--accent-soft);
+  min-width: 111px;
+  background: transparent;
   border-color: transparent;
+  color: var(--sub);
 }
 .player .toggle:hover {
-  background: color-mix(in srgb, var(--accent) 21%, var(--card));
+  color: var(--ink);
+  background: var(--soft);
 }
-.paused .toggle svg:first-of-type,
-:is(.reel, .feature):not(.paused) .toggle svg:nth-of-type(2) {
-  display: none;
+.complete .step-next {
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .complete.in-view .step-next:not(.again) svg:first-of-type {
+    animation: point-ahead 0.75s ease-in-out 2;
+  }
+}
+@keyframes point-ahead {
+  45% {
+    transform: translateX(4px);
+  }
 }
 .ruler {
   display: flex;
@@ -1970,12 +1999,7 @@
   min-width: 0;
   margin-inline: 8px;
 }
-.ruler time {
-  white-space: nowrap;
-  flex-shrink: 0;
-  font: 500 12px/1 var(--mono);
-  color: var(--sub);
-}
+
 .ruler input {
   flex: 1;
   min-width: 0;
@@ -2071,10 +2095,18 @@
     font-size: 13px;
   }
   .player .toggle {
-    min-width: 80px;
+    min-width: 100px;
   }
-  .ruler time {
+  .player .step-prev span {
     display: none;
+  }
+  .player .step-prev {
+    width: 38px;
+    padding: 0;
+  }
+  .player .step-next {
+    padding-inline: 13px;
+    gap: 6px;
   }
   .animating .beat-head {
     font-size: 17px;
@@ -2102,17 +2134,14 @@
 @container (max-width:520px) {
   .player {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: auto auto minmax(0, 1fr);
   }
   .ruler {
     grid-column: 1/-1;
     grid-row: 1;
     margin: 0 3px;
   }
-  .ruler time {
-    display: block;
-    font-size: 11.5px;
-  }
+
   .ruler input {
     height: 24px;
   }
@@ -2123,7 +2152,13 @@
     gap: 3px;
   }
   .player .toggle {
+    min-width: 88px;
+  }
+  .player .step-next {
     min-width: 0;
+    min-height: 40px;
+    padding-inline: 6px;
+    font-size: 14px;
   }
   .animating .transport {
     padding: 5px 10px 10px;
@@ -2167,7 +2202,22 @@
     padding: 6px 9px;
   }
 }
+@container (max-width:405px) {
+  .player .toggle span {
+    display: none;
+  }
+  .player .toggle {
+    min-width: 0;
+    width: 38px;
+    border: 1px solid var(--edge);
+  }
+}
 @container (max-width:340px) {
+  .player .step-next {
+    font-size: 13px;
+    gap: 3px;
+    padding-inline: 3px;
+  }
   .player button {
     font-size: 12.5px;
     padding-inline: 2px;
@@ -2249,6 +2299,9 @@
   }
   .player button {
     min-height: 34px;
+  }
+  .player .step-next {
+    min-height: 37px;
   }
 }
 @media screen and (max-height: 675px) {

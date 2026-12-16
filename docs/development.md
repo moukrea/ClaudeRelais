@@ -114,7 +114,7 @@ RELAIS_GUIDE_URL=https://moukrea.github.io/ClaudeRelais/ npx playwright test tes
 
 The first command starts an isolated preview. The second runs the same browser checks against the published guide.
 
-Visit `#start`, `#demo`, `#measured-cost`, `#overnight`, `#joint-check`, `#checkout`, `#solo`, `#protected`, `#express`, `#questions` and `#cross-project`. Each example loops without input. Pause, jump to a step and drag the timeline back before a reply. The question must be visible and the reply hidden. Check the ordered text with reduced motion and with JavaScript disabled.
+Visit `#start`, `#demo`, `#measured-cost`, `#overnight`, `#joint-check`, `#checkout`, `#solo`, `#protected`, `#express`, `#questions` and `#cross-project`. Each step must stop on its result. Check that the forward button works before and after the animation finishes. Replay the current step, then pause and drag the slider back before a reply. The question must be visible and the reply hidden. Check the ordered text with reduced motion and with JavaScript disabled.
 
 After editing a dialogue, rebuild and run `node --test tests/feature.test.mjs tests/walkthrough.test.mjs`. The Rust CLI runs the guide’s prompts against isolated Git repositories with scripted agent replies. The first suite verifies the price fix without an extra implementation call, the shipping resumption and the correction from $55 to $50. The second covers the draft example. `tests/remote-reply.mjs` exercises the cross-device transport during `npm run test:cloud`. Only the [archived trials](benchmarks/README.md) supply cost figures.
 

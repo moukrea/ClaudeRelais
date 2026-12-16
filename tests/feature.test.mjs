@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { rmSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { kit } from '../scripts/guide/kit.mjs';
-import { priceTask } from '../scripts/guide/price.mjs';
+import { priceTask, pricePatch } from '../scripts/guide/price.mjs';
 import {
   consent,
   approveCommit,
@@ -56,8 +56,7 @@ for (const lang of ['fr', 'en'])
       const dir = join(home, project);
       const title = 'Preserve a zero price';
       const file = 'price.js';
-      const before = 'product.price || null',
-        after = 'product.price ?? null';
+      const { before, after } = pricePatch;
       const unit = 'price.test.cjs';
       const checks = `const assert = require('node:assert/strict')
 const price = require('./price.js')

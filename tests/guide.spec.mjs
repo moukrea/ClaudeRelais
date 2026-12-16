@@ -46,7 +46,7 @@ test('English and dark are the fallbacks when system preferences are unavailable
   await page.goto(host.url);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-  await expect(page.locator('#start h1')).toHaveText('Claude Code with and without Relais');
+  await expect(page.locator('#start h1')).toHaveText('What does Relais add to Claude Code?');
   await page.close();
 });
 
@@ -74,7 +74,7 @@ test('Folder map, walkthrough, filters, copy and search use only local resources
   }
   await page.locator('#modes [href="#demo"]').click();
   await expect(page.locator('#demo .transport:visible')).toHaveCount(0);
-  await expect(page.locator('#demo .feature .f-scene:visible')).toHaveCount(19);
+  await expect(page.locator('#demo .feature .f-scene:visible')).toHaveCount(21);
   await page.locator('#demo a[href="#solo"]').click();
   await expect(page.locator('.reel-protected .beats li:visible')).toHaveCount(11);
   await expect(page.locator('.reel-team .beats li:visible')).toHaveCount(8);
@@ -239,6 +239,9 @@ test('A single HTML response can play, seek and switch films without any subreso
   await page.goto(host.url + 'fr/#start');
   const feature = page.locator('.feature');
   await expect(feature).toHaveClass(/playing/);
+  await expect(feature).toHaveAttribute('data-phase', 'launch');
+  await feature.locator('.step-next').click();
+  await expect(feature).toHaveAttribute('data-phase', 'gift');
   await feature.locator('.step-next').click();
   await expect(feature).toHaveAttribute('data-phase', 'paths');
   await page.locator('#start a[href="#checkout"]').click();
@@ -289,7 +292,7 @@ test('The full guide remains available with scripts disabled', async ({ browser 
   await expect(page.locator('#access')).toBeVisible();
   await expect(page.locator('#access [data-view="2"]')).toContainText('web-code');
   await expect(page.locator('#access [data-view="2"]')).toBeVisible();
-  await expect(page.locator('.feature .f-scene:visible')).toHaveCount(19);
+  await expect(page.locator('.feature .f-scene:visible')).toHaveCount(21);
   await expect(page.locator('.feature [data-beat="cost"] .f-description')).toContainText('35,5');
   await expect(page.locator('.feature [data-beat="night"] .f-caption')).toContainText('WebSocket');
   await expect(page.locator('[data-reel=team] .beats li:visible')).toHaveCount(8);
@@ -322,7 +325,7 @@ test('The question channels have stable links and explain who may resume work', 
   }
 });
 
-test('All films run through reply, checks and approval without clicks and loop on their own', async ({
+test('All examples animate each action and hold its result until the reader advances', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -368,7 +371,7 @@ test('All films run through reply, checks and approval without clicks and loop o
           : ['request', 'plan', 'consult', 'ask', 'approve'],
       );
     }
-    expect(Math.min(...times)).toBeGreaterThanOrEqual(14000);
+    expect(Math.min(...times)).toBeGreaterThanOrEqual(1500);
     const held = await reel
       .locator('[data-beat]')
       .evaluateAll((scenes) =>
@@ -378,7 +381,7 @@ test('All films run through reply, checks and approval without clicks and loop o
             Math.max(0, ...[...scene.querySelectorAll('[data-at]')].map((e) => Number(e.dataset.at))),
         ),
       );
-    expect(Math.min(...held)).toBeGreaterThanOrEqual(11000);
+    expect(Math.min(...held)).toBeGreaterThanOrEqual(1500);
     const masks = await reel
       .locator('.brandMark')
       .first()
@@ -408,10 +411,15 @@ test('All films run through reply, checks and approval without clicks and loop o
         await expect(reel.locator('.shown .invoice.fixed .sum b')).toContainText('50 €');
       const box = await reel.boundingBox();
       expect(Math.abs(box.height - firstBox.height)).toBeLessThan(2);
+      await page.clock.runFor(64);
       await page.clock.fastForward(times[index]);
+      await expect(reel).toHaveClass(/complete/);
+      await expect(reel.locator('.shown [data-at]:not(.arrived),.shown .writing')).toHaveCount(0);
+      await page.clock.fastForward(300000);
+      await expect(reel).toHaveAttribute('data-phase', name);
+      await reel.locator('.step-next').click();
     }
     await expect(reel).toHaveAttribute('data-phase', sequence[0]);
-    await expect(reel).toHaveAttribute('data-cycle', '1');
   }
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(page.locator('#checkout .beats li:visible')).toHaveCount(6);
@@ -445,6 +453,8 @@ test('Both commands get the same request, edit and test the same rule, and leave
       .locator('[data-beat]')
       .evaluateAll((list) => list.map((el) => [el.dataset.beat, Number(el.dataset.ms)]));
     for (const [name, time] of shots) {
+      await page.clock.runFor(64);
+      await page.clock.fastForward(time);
       await expect(reel).toHaveAttribute('data-phase', name);
       await expect(request).toBeVisible();
       expect(await request.innerText()).toBe(prompt);
@@ -515,7 +525,7 @@ test('Both commands get the same request, edit and test the same rule, and leave
         );
         await expect(delegated.locator('.seal.arrived')).toContainText('a9c280b');
       }
-      await page.clock.fastForward(time);
+      await reel.locator('.step-next').click();
     }
   }
 });
@@ -569,6 +579,8 @@ test('Léa opens the project, types her request, sends it and keeps it in view d
     await expect(typed).not.toHaveClass(/writing/);
     const length = Number(await film.locator('.shown').getAttribute('data-ms'));
     await page.clock.fastForward(length - 12600);
+    await expect(film).toHaveAttribute('data-phase', 'request');
+    await film.locator('.step-next').click();
     await expect(film).toHaveAttribute('data-phase', 'lead');
     await expect(message).toBeVisible();
     expect(await message.innerText()).toBe(original);
@@ -593,11 +605,16 @@ test('The home screen shows a question, a zero-call wait and a reply that resume
   await page.clock.install({ time: new Date('2026-03-07T10:00:00Z') });
   await page.clock.pauseAt(new Date('2026-03-07T10:00:01Z'));
   await page.goto(host.url + 'en/#questions');
+  await page.evaluate(() => document.fonts.ready);
   const film = page.locator('.reel-questions');
   const current = film.locator('.shown');
   await expect(film).toHaveClass(/in-view/);
-  const next = async (elapsed = 0) =>
-    page.clock.fastForward(Number(await current.getAttribute('data-ms')) - elapsed);
+  const next = async (elapsed = 0) => {
+    await page.clock.fastForward(Math.max(0, Number(await current.getAttribute('data-ms')) - elapsed));
+    await film.locator('.step-next').click();
+    await expect(film).toHaveClass(/playing/);
+    await page.clock.runFor(64);
+  };
   await page.clock.runFor(64);
   await expect(current.locator('.window-head b')).toHaveText(['Home · Terminal', 'Work · Terminal']);
   await next();
@@ -659,7 +676,9 @@ test('Menus and tooltips stay inside a phone viewport and support the keyboard',
   );
 });
 
-test('A direct link to the old question scene plays the answer automatically', async ({ page }) => {
+test('The answer animates by itself but the question stays until the reader advances', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   test.setTimeout(36000);
@@ -671,7 +690,10 @@ test('A direct link to the old question scene plays the answer automatically', a
     timeout: 12500,
   });
   await expect(film.locator('.shown .movie-answer')).toContainText('discounted amount');
-  await expect(film).toHaveAttribute('data-phase', 'resume', { timeout: 21000 });
+  await expect(film).toHaveClass(/complete/, { timeout: 11000 });
+  await expect(film).toHaveAttribute('data-phase', 'ask');
+  await film.locator('.step-next').click();
+  await expect(film).toHaveAttribute('data-phase', 'resume');
   await expect(film.locator('.shown')).toContainText('wakes only the implementer');
   await expect(film.locator('.beats :is(button,a,input)')).toHaveCount(0);
 });
@@ -725,6 +747,7 @@ test('The discount answer reaches the code, regression test, review and delivery
     .evaluateAll((els) => els.map((e) => [e.dataset.beat, Number(e.dataset.ms)]));
   await page.clock.runFor(64);
   for (const [name, duration] of beats) {
+    await page.clock.runFor(64);
     await page.clock.fastForward(9900);
     const shot = film.locator('.shown');
     await expect(shot).toHaveAttribute('data-beat', name);
@@ -753,13 +776,14 @@ test('The discount answer reaches the code, regression test, review and delivery
       await expect(shot.locator('.sum b')).toHaveCSS('opacity', '1');
       await expect(shot.locator('.sum b')).toContainText('50 €');
     }
-    await page.clock.fastForward(duration - 9900);
+    await page.clock.fastForward(Math.max(0, duration - 9900));
+    if (name !== 'done') await film.locator('.step-next').click();
   }
-  await expect(film).toHaveAttribute('data-cycle', '1');
+  await expect(film).toHaveAttribute('data-phase', 'done');
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expect(film).not.toHaveClass(/in-view/);
   await page.clock.fastForward(300000);
-  await expect(film).toHaveAttribute('data-cycle', '1');
+  await expect(film).toHaveAttribute('data-phase', 'done');
 });
 test('The question changes from idle to sent to resuming as the scripted reply arrives', async ({
   page,
@@ -823,30 +847,34 @@ test('Playback buttons and chapters work in both directions without waiting for 
     await expect(film).toHaveClass(/playing/);
     const controls = film.locator('.transport');
     const prev = controls.getByRole('button', { name: fr ? 'Précédent' : 'Previous', exact: true });
-    const next = controls.getByRole('button', { name: fr ? 'Suivant' : 'Next', exact: true });
+    const next = controls.locator('.step-next');
     const pause = controls.getByRole('button', { name: 'Pause', exact: true });
-    const play = controls.getByRole('button', { name: fr ? 'Lecture' : 'Play', exact: true });
+    const play = controls.getByRole('button', { name: fr ? 'Revoir' : 'Replay', exact: true });
     const phases = await film
       .locator('[data-beat]')
       .evaluateAll((nodes) => nodes.map((el) => el.dataset.beat));
-    const current = async (index) => {
+    const current = async (index, finished = true) => {
       const id = phases.at(index);
       await expect(film).toHaveAttribute('data-phase', id);
       await expect(controls.locator('[aria-current=step]')).toHaveAttribute('data-node', id);
-      await expect(film.locator('.shown [data-at]:not(.arrived),.shown .writing')).toHaveCount(0);
+      if (finished)
+        await expect(film.locator('.shown [data-at]:not(.arrived),.shown .writing')).toHaveCount(0);
       await expect(film.locator('.shown .film-pane:visible')).toHaveCount(2);
       await expect(controls.getByRole('status')).toContainText(
         await film.locator('.shown .voice').textContent(),
       );
     };
     await next.click();
-    await current(1);
+    await current(1, false);
     await expect(film).toHaveClass(/playing/);
     await pause.click();
     await expect(film).toHaveClass(/paused/);
     await prev.click();
     await current(0);
-    await prev.click();
+    await expect(prev).toBeDisabled();
+    await page.keyboard.press('ArrowLeft');
+    await current(0);
+    await controls.locator('.hub').last().click();
     await current(-1);
     await next.click();
     await current(0);
@@ -877,20 +905,16 @@ test('Seeking across the reply preserves pause and reverses the typing, message 
   const film = page.locator('.reel-team');
   await expect(film).toHaveClass(/in-view/);
   await page.clock.runFor(64);
-  const control = film.getByRole('slider', { name: 'Position de lecture' });
+  const control = film.getByRole('slider', { name: 'Position dans l’étape' });
   const answer = film.locator('[data-beat=ask]');
-  const total = Number(await control.getAttribute('max'));
-  const start = await film.locator('li[data-beat]').evaluateAll((list) => {
-    const i = list.findIndex((e) => e.dataset.beat === 'ask');
-    return list.slice(0, i).reduce((sum, e) => sum + Number(e.dataset.ms), 0) / 1000;
-  });
-  const coordinate = (box, t) => box.x + 7 + ((box.width - 14) * t) / total;
-  const seek = async (seconds) => {
-    await control.fill(String(start + seconds));
-    await expect(film).toHaveAttribute('data-phase', 'ask');
-  };
   await film.locator('.toggle').click();
   await film.locator('[data-node=ask]').click();
+  const total = Number(await control.getAttribute('max'));
+  const coordinate = (box, t) => box.x + 7 + ((box.width - 14) * t) / total;
+  const seek = async (seconds) => {
+    await control.fill(String(Math.min(seconds, total)));
+    await expect(film).toHaveAttribute('data-phase', 'ask');
+  };
   await expect(answer.locator('.movie-answer')).toHaveCSS('opacity', '1');
   await expect(answer.locator('.waking')).toHaveCSS('opacity', '1');
   await expect(answer.locator('.parcel strong')).toBeVisible();
@@ -927,15 +951,16 @@ test('Seeking across the reply preserves pause and reverses the typing, message 
   await page.mouse.move(coordinate(box, 5), y, { steps: 10 });
   await expect(film).not.toHaveClass(/playing/);
   await page.clock.fastForward(45000);
-  await expect(film).toHaveAttribute('data-phase', 'request');
+  await expect(film).toHaveAttribute('data-phase', 'ask');
   await page.mouse.move(coordinate(box, total - 3), y, { steps: 7 });
   await page.mouse.up();
   await expect(film).toHaveClass(/playing/);
-  await expect(film).toHaveAttribute('data-phase', 'done');
+  await expect(film).toHaveAttribute('data-phase', 'ask');
   await page.clock.runFor(64);
   await page.clock.fastForward(6000);
-  await expect(film).toHaveAttribute('data-phase', 'request');
-  await expect(film).toHaveAttribute('data-cycle', '1');
+  await expect(film).toHaveAttribute('data-phase', 'ask');
+  await expect(film).toHaveClass(/complete/);
+  await expect(film).not.toHaveClass(/playing/);
 });
 
 test('A small phone can skip and read a complete step without scrolling', async ({ page }) => {
@@ -960,6 +985,6 @@ test('A small phone can skip and read a complete step without scrolling', async 
   await expect(film.locator('.shown .waking')).toHaveCSS('opacity', '1');
   await expect(film).toHaveClass(/paused/);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
-  await button('Lecture');
+  await button('Revoir');
   await expect(film).toHaveClass(/playing/);
 });

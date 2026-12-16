@@ -21,7 +21,7 @@ export const tile = (style, head, body) =>
 export const pair = (first, second, style = '') =>
   `<div class="f-pair ${style}">${first}${second}</div>`;
 export const lea = (speech, from = 500, to = 4900) =>
-  `<div class="lea-says">${portrait}<div><b>Léa</b><div>${type(speech, from, to)}</div></div></div>`;
+  `<div class="lea-says" data-at="1100">${portrait}<div><b>Léa · Claude Code</b><div>${type(speech, from, to)}</div></div></div>`;
 export const exchange = (
   left,
   via,
@@ -32,13 +32,13 @@ export const exchange = (
   </div>`;
 export const digits = (value, start, end, lang) =>
   `<b data-tween="${start},${end}" data-count="${value}">${value.toLocaleString(lang)}</b>`;
-export const shot = (id, label, stamp, title, art, opening, caption, description) => ({
+export const shot = (id, label, stamp, title, art, fact, caption, description) => ({
   id,
   label,
   stamp,
   title,
   art,
-  opening,
+  fact,
   caption,
   description,
 });

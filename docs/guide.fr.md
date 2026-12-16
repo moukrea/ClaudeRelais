@@ -10,6 +10,8 @@
 claude-relais
 ```
 
+Cette commande ouvre une session interactive de Claude Code. Relais y ajoute les tickets, les contrôles et les alertes. Tu peux configurer le projet directement dans le chat.
+
 > Configure ce projet comme boutique. Propose les contrôles à exécuter et limite chaque ticket à 2 $.
 
 Vérifie le dossier, la branche, les tests et le plafond avant de confirmer. Pour plusieurs dépôts, ouvre le [dossier parent](#lier-plusieurs-dépôts). Pour un projet partagé, connecte-toi d’abord au [magasin de ton équipe](cloudflare.fr.md).
@@ -22,10 +24,10 @@ Le terminal et le navigateur suivent la langue du système. Si le français est 
 
 ## 2. Travailler au quotidien
 
-- [Coût et qualité](https://moukrea.github.io/ClaudeRelais/fr/#start) suit une correction de prix avec et sans Relais. [Les mesures archivées](https://moukrea.github.io/ClaudeRelais/fr/#measured-cost) comparent trois paires d’essais de la version 0.1. [Un autre essai](https://moukrea.github.io/ClaudeRelais/fr/#extra-turn) montre pourquoi un message de plus peut effacer le gain.
+- [Un petit correctif](https://moukrea.github.io/ClaudeRelais/fr/#start) suit une correction de prix avec et sans Relais. [Les mesures archivées](https://moukrea.github.io/ClaudeRelais/fr/#measured-cost) comparent trois paires d’essais de la version 0.1. [Un autre essai](https://moukrea.github.io/ClaudeRelais/fr/#extra-turn) montre pourquoi un message de plus peut effacer le gain.
 - [Une nuit, deux projets](https://moukrea.github.io/ClaudeRelais/fr/#demo) suit une règle de livraison de l’API à la boutique. Passe directement à [l’alerte](https://moukrea.github.io/ClaudeRelais/fr/#question-routes), à [la réponse depuis la maison](https://moukrea.github.io/ClaudeRelais/fr/#remote-reply) ou au [test commun](https://moukrea.github.io/ClaudeRelais/fr/#joint-check). L’attente de quatorze heures est illustrée.
 
-Les exemples défilent seuls. **Précédent** et **Suivant** affichent une étape complète. Déplace la barre pour revoir une action. Tu peux aussi [comparer deux copies de travail](https://moukrea.github.io/ClaudeRelais/fr/#checkout) et [suivre une revue](https://moukrea.github.io/ClaudeRelais/fr/#protected).
+Chaque étape s’anime et reste à l’écran. Le bouton orange indique la suite. **Revoir** rejoue uniquement l’étape en cours. Les flèches ← et → permettent de reculer et d’avancer. Tu peux aussi [comparer deux copies de travail](https://moukrea.github.io/ClaudeRelais/fr/#checkout) et [suivre une revue](https://moukrea.github.io/ClaudeRelais/fr/#protected).
 
 Ouvrir un terminal dans le dossier voulu. Un seul lancement suffit. Les deux exemples ci-dessous montrent deux points de départ.
 

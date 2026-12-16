@@ -2,6 +2,7 @@
 // The clock only skips the wait, it never clicks an on-screen decision.
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
+import { pick } from './pick.mjs';
 import { preview } from '../scripts/guide/preview.mjs';
 
 let host;
@@ -11,14 +12,14 @@ test.beforeAll(async () => {
 test.afterAll(() => host?.close?.());
 test.use({ locale: 'fr-FR', colorScheme: 'dark', reducedMotion: 'no-preference' });
 const sequence =
-  'gift paths same tokens cost overhead mission native plan brief block alerts night wake api share joint fix receipt'.split(
+  'launch gift paths patch same tokens cost overhead mission native plan brief block alerts night wake api share joint fix receipt'.split(
     ' ',
   );
 const price = JSON.parse(
   readFileSync(new URL('../docs/benchmarks/conversation.json', import.meta.url)),
 ).rows;
 
-test('Both parts play without interaction, with time to read after every result', async ({ page }) => {
+test('Animations stop on every result until the reader chooses the next step', async ({ page }) => {
   test.setTimeout(45000);
   await page.clock.install({ time: new Date('2026-03-07T10:00:00Z') });
   await page.clock.pauseAt(new Date('2026-03-07T10:00:01Z'));
@@ -28,17 +29,28 @@ test('Both parts play without interaction, with time to read after every result'
   const scene = film.locator('.f-scene.shown');
   const chapters = film.locator('.chapters .hub:visible');
   await expect(film.locator('.f-scenes :is(button,input,select,a,textarea,[tabindex])')).toHaveCount(0);
-  await page.clock.runFor(64);
+  const forward = film.locator('.step-next');
+  const labels = new Set();
   for (const [i, name] of sequence.entries()) {
+    await page.clock.runFor(64);
     await expect(scene).toHaveAttribute('data-beat', name);
     await expect(film.locator('.chapters [aria-current=step]')).toHaveAttribute('data-node', name);
-    await expect(chapters).toHaveCount(i < 6 ? 6 : 13);
-    await expect(film.locator('[aria-pressed=true]')).toHaveAttribute('data-part', i < 6 ? '0' : '1');
+    await expect(chapters).toHaveCount(i < 8 ? 8 : 13);
+    await expect(film.locator('[aria-pressed=true]')).toHaveAttribute('data-part', i < 8 ? '0' : '1');
     const duration = Number(await scene.getAttribute('data-ms'));
-    const hold = Number(await scene.getAttribute('data-settled'));
-    expect(duration - hold).toBeGreaterThanOrEqual(10000);
-    await expect(scene.locator('.f-comment .arrived')).toHaveCount(0);
-    await page.clock.fastForward(hold);
+    const takeaway = await scene.locator('.f-comment').innerText();
+    expect(takeaway.length).toBeGreaterThan(30);
+    expect(duration).toBeGreaterThan(1000);
+    await expect(film).toHaveClass(/playing/);
+    await expect(forward).toBeEnabled();
+    await expect(forward).toBeInViewport({ ratio: 0.99 });
+    const label = await forward.innerText();
+    await expect(forward).toHaveAccessibleName(label);
+    labels.add(label);
+    await page.clock.fastForward(duration);
+    await expect(film).toHaveClass(/complete/);
+    await expect(film).not.toHaveClass(/playing/);
+    await expect(film.locator('.toggle')).toHaveAccessibleName('Revoir');
     await expect(scene.locator('[data-at]:not(.arrived),.writing')).toHaveCount(0);
     if (name === 'block') await expect(scene.locator('[data-status]').first()).toHaveText('Question');
     if (name === 'night') await expect(scene.locator('[data-clock]')).toHaveText('08:00');
@@ -49,10 +61,15 @@ test('Both parts play without interaction, with time to read after every result'
     if (name === 'fix') await expect(scene.locator('[data-status]').last()).toHaveText('À valider');
     if (name === 'receipt')
       await expect(scene.locator('[data-status]')).toHaveText(['Intégrée', 'Intégrée']);
-    await page.clock.fastForward(duration - hold);
+    await page.clock.fastForward(300000);
+    await expect(film).toHaveAttribute('data-phase', name);
+    await expect(scene.locator('.f-comment')).toHaveText(takeaway);
+    await expect(forward).toHaveText(label);
+    await forward.click();
   }
-  await expect(film).toHaveAttribute('data-cycle', '1');
-  await expect(film).toHaveAttribute('data-phase', 'gift');
+  expect(labels.size).toBe(sequence.length);
+  await expect(film).toHaveAttribute('data-phase', 'launch');
+  await expect(film.locator('.step-prev')).toBeDisabled();
 });
 
 for (const lang of ['fr', 'en'])
@@ -71,8 +88,12 @@ for (const lang of ['fr', 'en'])
       const current = film.locator('.shown');
       await go('paths');
       await expect(current.locator('.f-amount')).toHaveText(
-        pairs[0].map((r) => r.turns + (fr ? ' tours' : ' turns')),
+        pairs[0].map((r) => r.turns + (fr ? ' appels' : ' calls')),
       );
+      await go('patch');
+      await expect(current.locator('.tile code').last()).toContainText('product.price ?? null');
+      await expect(current.locator('.tile s')).toContainText('product.price || null');
+      await expect(current.locator('.tile .f-row')).toHaveCount(3);
       await go('same');
       await expect(current.locator('.f-proofline b')).toHaveText(
         fr
@@ -108,23 +129,16 @@ for (const lang of ['fr', 'en'])
 test('Seeking in the overnight story rewinds both the reply and the device state', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(host.url + 'fr/#demo');
-  const film = page.locator('#demo .feature');
+  const film = page.locator('.feature');
+  await expect(page.locator('#demo .feature')).toBeVisible();
   await expect(film).toHaveAttribute('data-phase', 'mission');
   await film.locator('.toggle').click();
   const slider = film.getByRole('slider');
-  const offsets = await film.locator('.f-scene[data-act="1"]').evaluateAll((list) => {
-    let t = 0;
-    return Object.fromEntries(
-      list.map((e) => {
-        const offset = t;
-        t += Number(e.dataset.ms);
-        return [e.dataset.beat, offset / 1000];
-      }),
-    );
-  });
   const scene = film.locator('.shown');
   const seek = async (name, s) => {
-    await slider.fill(String((offsets[name] + s).toFixed(1)));
+    if ((await film.getAttribute('data-phase')) !== name)
+      await film.locator('[data-node="' + name + '"]').click();
+    await slider.fill(String(Math.min(Number(await slider.getAttribute('max')), s)));
     await expect(film).toHaveAttribute('data-phase', name);
   };
   await seek('alerts', 10);
@@ -165,13 +179,82 @@ test('Seeking in the overnight story rewinds both the reply and the device state
   await page.keyboard.press('Home');
   await expect(film).toHaveAttribute('data-phase', 'mission');
   await film.locator('[data-part="0"]').click();
-  await expect(film).toHaveAttribute('data-phase', 'gift');
+  await expect(film).toHaveAttribute('data-phase', 'launch');
   await expect(film).toHaveClass(/paused/);
   await film.locator('.toggle').click();
   await film.locator('[data-part="1"]').click();
   await expect(film).toHaveClass(/playing/);
   await expect(film).toHaveAttribute('data-phase', 'mission');
   expect(Number(await slider.inputValue())).toBeLessThan(3);
+});
+
+test('The launch wraps a real Claude Code session, then waits for a deliberate click', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date('2026-03-07T10:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-03-07T10:00:01Z'));
+  await page.goto(host.url + 'fr/#start');
+  const film = page.locator('.feature');
+  await expect(film).toHaveClass(/playing/);
+  const scene = film.locator('.shown');
+  const callToAction = film.getByRole('button', { name: 'Comparer les méthodes' });
+  await page.clock.runFor(64);
+  await page.clock.fastForward(480);
+  await expect(callToAction).toBeEnabled();
+  await expect(scene.locator('.f-command code .writing')).toHaveCount(1);
+  await expect(scene.locator('.f-core')).toHaveCSS('opacity', '0');
+  await page.clock.fastForward(1400);
+  await expect(scene.locator('.f-command code')).toContainText('claude-relais');
+  await expect(scene.locator('.f-shell .f-core')).toHaveCSS('opacity', '1');
+  await expect(scene.locator('.f-core .flag')).toHaveText('Claude Code');
+  await expect(scene.locator('.f-layer .arrived')).toHaveCount(0);
+  await page.clock.fastForward(2100);
+  await expect(scene.locator('.f-layer .arrived')).toHaveCount(2);
+  await expect(scene.locator('.f-core-prompt .writing')).toHaveCount(1);
+  await page.clock.fastForward(5000);
+  await expect(scene.locator('.f-layer .arrived')).toHaveText(['Tickets', 'Tests', 'Alertes']);
+  await expect(scene.locator('.f-core-prompt')).toContainText('Prix inconnu');
+  await expect(film).toHaveClass(/complete/);
+  await film.getByRole('button', { name: 'Revoir' }).click();
+  await expect(film).toHaveClass(/playing/);
+  await page.clock.runFor(64);
+  await expect(scene.locator('.f-core')).toHaveCSS('opacity', '0');
+  await page.clock.fastForward(86400000);
+  await expect(film).toHaveAttribute('data-phase', 'launch');
+  await expect(film).toHaveClass(/complete/);
+  await callToAction.click();
+  await expect(film).toHaveAttribute('data-phase', 'gift');
+  await expect(film).toHaveClass(/playing/);
+});
+
+test('A step remains shareable across examples, reloads and language switches', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(host.url + 'fr/#extra-turn');
+  const film = page.locator('.feature');
+  const forward = film.locator('.step-next');
+  await forward.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#shipping-request$/);
+  await expect(page.locator('#demo .feature')).toBeVisible();
+  await expect(page.locator('#modes [aria-current]')).toHaveAttribute('href', '#demo');
+  await expect(forward).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page).toHaveURL(/#extra-turn$/);
+  await expect(page.locator('#start .feature')).toBeVisible();
+  await film.locator('[data-part="1"]').click();
+  await expect(film).toHaveAttribute('data-phase', 'mission');
+  await film.locator('[data-node="wake"]').click();
+  await expect(page).toHaveURL(/#remote-reply$/);
+  await expect(page.locator('#switchLanguage')).toHaveAttribute('href', host.url + 'en/#remote-reply');
+  await pick(page, 'language', 'English');
+  await expect(page).toHaveURL(/en\/#remote-reply$/);
+  await expect(film).toHaveAttribute('data-phase', 'wake');
+  await expect(forward).toHaveAccessibleName('See the API tests');
+  await page.reload();
+  await expect(page.locator('#demo .feature')).toHaveAttribute('data-phase', 'wake');
+  await expect(forward).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('ArrowRight');
+  await expect(page).toHaveURL(/#api-approval$/);
 });
 
 test('Links to an explanation start the right scene or reach the matching static text', async ({
@@ -251,6 +334,7 @@ for (const lang of ['fr', 'en'])
             const ledger = scene.querySelector('.f-ledger');
             const caption = rect(scene.querySelector('.f-comment'));
             const controls = rect(el.querySelector('.player'));
+            const next = el.querySelector('.step-next');
             const header = rect(document.querySelector('header'));
             const check = (bad, why) => {
               if (bad) clipped.push(beat + ' · ' + why);
@@ -258,6 +342,7 @@ for (const lang of ['fr', 'en'])
             check(box.left < -1 || box.right > innerWidth + 1, 'width');
             check(box.top < header.bottom - 2 || box.bottom > innerHeight + 2 || scrollY > 1, 'page');
             check(controls.bottom > innerHeight + 2 || controls.top < caption.bottom - 2, 'controls');
+            check(next.scrollWidth > next.clientWidth + 2 || rect(next).right > box.right, 'action');
             check(visual.top < frame.top - 2 || visual.bottom > frame.bottom + 2, 'illustration');
             check(ledger?.offsetHeight && rect(ledger).bottom > visual.top + 2, 'status');
             for (const target of scene.querySelectorAll('.f-stage,.tile,.f-comment,.f-heading')) {

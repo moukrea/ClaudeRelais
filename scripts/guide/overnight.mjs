@@ -90,24 +90,21 @@ export function overnightStory({ l }) {
       'mission',
       l('Départ', 'Start'),
       '17:45',
-      l('Deux projets doivent appliquer le même tarif', 'Two projects need the same shipping rule'),
+      l('Léa veut un panier à 50 €, port compris', 'Léa wants a $50 total, shipping included'),
       pair(
         `<div class="checkout-start">${cart()}${cue(1400, flag('arrow', l('Total voulu · 50 €', 'Target total · $50'), 'green'))}</div>`,
-        `<div class="write-me"><div class="launch-line">${ink('terminal')}<code>claude-relais</code> <small>~/Studio</small></div>
-         ${lea(ask, 900, 7200)}</div>`,
+        `<div class="write-me f-workspace"><div class="launch-line">${mark}<code>${type('claude-relais', 120, 1000)}</code> <small>~/Studio</small></div>
+         ${lea(ask, 1450, 7580)}</div>`,
         'cart-and-request',
       ),
+      l('Un chat, deux projets.', 'One chat, two projects.'),
       l(
-        'Ce soir, une question va bloquer le travail. Léa pourra fermer le chat et répondre de chez elle, 14 h plus tard.',
-        'Tonight a question will block work. Léa can close the chat and reply from home 14 hours later.',
+        'L’API calcule le port, la boutique l’affiche. Relais suit les deux tickets même si Léa ferme Claude Code.',
+        'The API calculates shipping. The shop displays it. Relais tracks both tickets even if Léa closes Claude Code.',
       ),
       l(
-        'L’API calcule le port. La boutique doit afficher le même tarif. Un seul chat suffit pour piloter les deux dépôts.',
-        'The API calculates shipping. The shop must display the same fee. Léa can manage both repositories from one chat.',
-      ),
-      l(
-        'Dans son espace Studio, Léa ouvre claude-relais. Le panier indique 55 € au lieu de 50 €. Elle écrit ceci.',
-        'Léa opens claude-relais in the Studio workspace. Checkout shows $55 instead of $50. She writes the following request.',
+        'Dans son espace Studio, Léa lance claude-relais pour ouvrir Claude Code. Le panier indique 55 € au lieu de 50 €. Elle écrit ceci.',
+        'Léa runs claude-relais to open Claude Code in the Studio workspace. Checkout shows $55 instead of $50. She writes the following request.',
       ) +
         ' ' +
         ask,
@@ -118,8 +115,8 @@ export function overnightStory({ l }) {
       l('Claude', 'Claude'),
       '17:46',
       l(
-        'Claude Code sait déjà déléguer. Que fait Relais ?',
-        'Claude Code already delegates. What does Relais add?',
+        'Claude délègue. Relais suit les deux livraisons.',
+        'Claude delegates. Relais tracks both changes.',
       ),
       `<div class="f-compare">
         <div class="native-map iris">
@@ -139,13 +136,10 @@ export function overnightStory({ l }) {
          </div><span class="green" data-at="5300">${l('Les décisions restent sur les tickets.', 'Decisions stay on the tickets.')}</span>
         </div>
      </div>`,
+      l('Le suivi continue hors du chat.', 'Tracking continues outside chat.'),
       l(
-        'Un sous-agent Claude Code a déjà son propre contexte. Il peut explorer du code et rendre un résumé.',
-        'Claude Code subagents already have separate context. They can explore code and return a summary.',
-      ),
-      l(
-        'Claude peut aussi travailler en équipe et isoler le code. Relais ajoute un suivi partagé des droits, du budget et des versions à tester.',
-        'Claude also supports teams and isolated checkouts. Relais adds shared records of permissions, budgets and versions to test.',
+        'Les agents sont des sessions Claude Code. Relais garde les décisions et l’ordre de livraison sur les tickets.',
+        'The agents run in Claude Code sessions. Relais keeps decisions and the delivery order on linked tickets.',
       ),
       l(
         'Un sous-agent Claude Code a son propre contexte. Les équipes natives peuvent aussi échanger. Avec Relais, le lanceur Rust suit les dépendances des tickets même si le chat se ferme.',
@@ -160,7 +154,10 @@ export function overnightStory({ l }) {
       'plan',
       l('Accord', 'Plan'),
       '17:47',
-      l('Deux tickets, un seul agent au travail', 'Two tickets, only one active agent'),
+      l(
+        'Léa donne son accord. L’API démarre en premier.',
+        'Léa approves the plan. The API starts first.',
+      ),
       pair(
         tile(
           'peach',
@@ -188,13 +185,10 @@ export function overnightStory({ l }) {
             cue(5700, shopId + brief(l('Affichage', 'Display fee'), wait), 'f-stub amber'),
         ),
       ),
+      l('Deux tickets, un seul agent actif.', 'Two tickets, one active agent.'),
       l(
-        'Le budget des tickets concerne les agents. La conversation de Léa avec Claude est comptée à part.',
-        'Ticket budgets cover the agents. Léa’s conversation with Claude is counted separately.',
-      ),
-      l(
-        'Léa valide un plafond total de 4 $. Relais attend la livraison du calcul avant de lancer un agent pour l’affichage.',
-        'Léa agrees to a $4 total cap. Relais waits for the calculation to land before starting an agent for the display.',
+        'Le second attend le nouveau calcul. Léa autorise 2 $ par ticket, hors conversation avec Claude.',
+        'The second waits for the new calculation. Léa allows $2 per ticket. Chat usage is separate.',
       ),
       l(
         'Dans cet exemple, Léa autorise les deux tickets dans cet ordre. Le plafond concerne les agents. Le chat se compte à part.',
@@ -206,7 +200,7 @@ export function overnightStory({ l }) {
       'brief',
       l('Ticket', 'Brief'),
       '17:49',
-      l('Que reçoit l’agent qui modifie l’API ?', 'What reaches the API agent?'),
+      l('L’agent API reçoit juste ce qui lui sert', 'The API agent gets only what it needs'),
       `<div class="f-envelope">${pair(
         tile(
           'f-control',
@@ -230,13 +224,10 @@ export function overnightStory({ l }) {
             row('edit', l('Fichiers utiles', 'Relevant files'), 'fee.js', '', 4900),
         ),
       )}${exchange(lead, l('Règle + tests', 'Rule + tests'), agent, 1500)}</div>`,
+      l('Moins de contexte à relire.', 'Less context to reread.'),
       l(
-        'Léa discutait d’un autre sujet. Son historique entier serait inutile pour calculer des frais de port.',
-        'Léa was working on something else. Her entire chat would be unnecessary for a shipping calculation.',
-      ),
-      l(
-        'Le ticket emporte la règle et les critères. L’agent lit le code utile dans sa copie Git. Le long chat de Léa reste sur son poste.',
-        'The ticket carries the rule and acceptance criteria. The agent reads the relevant code in its own checkout. Léa’s long chat stays local.',
+        'L’agent reçoit la règle et ses critères. Il lit le code dans sa copie Git. L’historique de Léa reste privé.',
+        'The agent gets the rule and its criteria, then reads code in its own checkout. Léa’s chat history stays private.',
       ),
       l(
         'Le ticket fournit les éléments nécessaires à la correction. Isoler la copie écarte le brouillon. Relais ne transmet pas le journal complet à chaque agent.',
@@ -251,7 +242,7 @@ export function overnightStory({ l }) {
       'block',
       l('Seuil', 'Rule'),
       '17:59',
-      l('Le seuil de 50 € s’applique quand ?', 'When does the $50 threshold apply?'),
+      l('Avec une remise, le panier passe de 52 à 48 €', 'A coupon drops the cart from $52 to $48'),
       pair(
         `<div class="coupon-card"><div class="receipt-head">${ink('tickets', 22)}${l('Panier avec remise', 'Discounted cart')}</div>
        <div class="f-math"><b>${money(52)}</b>${cue(980, '− ' + money(4), 'f-coupon')}${cue(2350, '= ' + money(48), 'f-after')}</div>
@@ -263,13 +254,10 @@ export function overnightStory({ l }) {
             cue(6200, flag('pause', l('Question enregistrée', 'Question saved'), 'amber')),
         ),
       ),
+      l('La consigne laisse un doute.', 'One rule is unclear.'),
       l(
-        'À 52 €, le port serait offert. Mais après une remise de 4 €, le total tombe sous le seuil.',
-        'At $52 shipping would be free. A $4 coupon brings the cart below the threshold.',
-      ),
-      l(
-        'La consigne laisse deux choix. L’agent enregistre son travail et s’arrête. Le ticket et sa copie Git restent au bureau.',
-        'Both choices fit the request. The agent saves its progress and stops. The ticket stays assigned to Work with its checkout.',
+        'Avant remise, le port serait offert. Après remise, il coûte 5 €. L’agent pose la question, enregistre son travail et s’arrête.',
+        'Shipping is free before the discount and $5 after. The agent asks which rule to use, saves its work and stops.',
       ),
       l(
         'Un panier de 52 € passe à 48 € après remise. Le ticket API porte une question et deux choix. L’agent libère sa place.',
@@ -281,7 +269,7 @@ export function overnightStory({ l }) {
       'alerts',
       l('Alerte', 'Alerts'),
       '18:00',
-      l('La question arrive sans la réclamer', 'The question comes to Léa automatically'),
+      l('Léa reçoit la question sans avoir à la demander', 'The question reaches Léa automatically'),
       `<div class="routes-map">
        <div class="f-signal">${ink('point', 20)} <b>API · #31</b><span>${l('Avant ou après remise ?', 'Before or after the coupon?')}</span></div>
        <div class="f-routes">
@@ -306,13 +294,10 @@ export function overnightStory({ l }) {
           .join('')}
        </div>
       </div>`,
+      l('Une alerte pour le ticket API.', 'One alert for the API ticket.'),
       l(
-        'Une seule alerte pour le ticket. Léa peut aussi répondre depuis un autre poste connecté au même service.',
-        'One alert per question. Léa can also answer from another device on the same service.',
-      ),
-      l(
-        'Sur le bureau, Questions s’ouvre. Sans interface graphique, le terminal prend le relais. Une permission se décide dans l’onglet de l’agent.',
-        'Questions opens on desktop. Without a graphical interface, use the terminal. Tool permissions belong in the agent tab.',
+        'La fenêtre Questions permet de répondre, même chat fermé. Les permissions d’outils restent dans l’onglet de l’agent.',
+        'Léa can answer in Questions with chat closed. Requests for tool permissions stay in the agent tab.',
       ),
       l(
         'Jaunt ou le bureau signale le blocage. Léa peut répondre dans Questions ou le chat concerné. Sur son autre poste, elle retrouve la question avec le même compte et le même service. Le tableau est en lecture seule.',
@@ -324,7 +309,7 @@ export function overnightStory({ l }) {
       'night',
       l('La nuit', 'Night'),
       '18:00 → 08:00',
-      l('Quatorze heures passent. Qui reste éveillé ?', 'Fourteen hours pass. What stays awake?'),
+      l('14 h d’attente sans relancer Claude', '14 hours without asking Claude for updates'),
       `<div class="f-night" data-tween="900,8800">
          <div class="window-sky">${skyline()}<strong data-tween="900,8800" data-clock="1080,1920">08:00</strong></div>
          <div class="f-idle">
@@ -333,13 +318,10 @@ export function overnightStory({ l }) {
           ${row('pulse', l('Service Rust', 'Rust service'), l('À l’écoute', 'Listening'), 'green', 2300)}
          </div>
        </div>`,
+      l('Le bureau reste allumé.', 'Work stays online.'),
       l(
-        'Léa ferme le chat. Attendre ne coûte rien non plus dans Claude Code. Ce sont les demandes de suivi qui coûtent.',
-        'Léa closes the chat. An idle Claude Code session also uses no tokens. Asking for updates costs tokens.',
-      ),
-      l(
-        'Le poste reste allumé. Relais écoute le service partagé par WebSocket. Inutile de demander « du nouveau ? » à Claude.',
-        'Work stays on. A WebSocket event will notify Relais. No one needs to ask Claude for updates.',
+        'Relais écoute par WebSocket. Un chat inactif est déjà gratuit. Ce qu’on évite, ce sont les demandes de suivi à Claude.',
+        'Relais listens over WebSocket. An idle chat is already free. The saving comes from skipping repeated status prompts.',
       ),
       l(
         'Durée illustrée. Une session Claude inactive ne consomme rien non plus. Le gain vient des relances évitées. En mode local, le système de fichiers signale la modification.',
@@ -354,7 +336,10 @@ export function overnightStory({ l }) {
       'wake',
       l('Reprise', 'Resume'),
       '08:00',
-      l('Une réponse à la maison, une reprise au bureau', 'One reply at home, one resumption at work'),
+      l(
+        'Léa répond chez elle. L’agent reprend au bureau.',
+        'Léa replies at home. Work resumes at the office.',
+      ),
       `<div class="f-envelope">${pair(
         tile(
           'peach',
@@ -371,13 +356,10 @@ export function overnightStory({ l }) {
             row('refresh', l('Même session', 'Same session'), l('1 reprise', '1 resume'), 'green', 7100),
         ),
       )}${exchange(home, l('Réponse #31', 'Reply #31'), work, 4050)}</div>`,
+      l('Un seul réveil.', 'One wake-up.'),
       l(
-        'Chez elle, Léa ouvre le même espace. Dans Questions, elle choisit « Répondre et reprendre ».',
-        'At home Léa opens the same workspace. In Questions, she selects “Reply and resume”.',
-      ),
-      l(
-        'Même compte, service partagé. Seul le poste qui détient le ticket relance l’agent. La réponse ne valide aucune livraison.',
-        'Same account and shared service. Only the device holding the ticket resumes the agent. Answering never approves delivery.',
+        'Même compte, service partagé. Le poste du bureau vérifie les droits, le code et le budget avant de relancer l’agent API.',
+        'Same account, shared service. Work checks permissions, code and budget before resuming the API agent.',
       ),
       l(
         'Léa répond dans Questions à la maison. Le service transmet la décision. Le bureau vérifie les droits, la version, les fichiers et le budget. La maison n’exécute aucun agent.',
@@ -395,7 +377,7 @@ export function overnightStory({ l }) {
       'api',
       l('API', 'API'),
       '08:22',
-      l('De retour au bureau, Léa vérifie le nouveau tarif', 'Back at work, Léa checks the new fee'),
+      l('La réponse devient un test pour l’API', 'The answer becomes an API test'),
       pair(
         tile(
           'f-control',
@@ -417,13 +399,10 @@ export function overnightStory({ l }) {
           ) + response(approveCommit(l), 6900, 8250),
         ),
       ),
+      l('48 € après remise, donc 5 € de port.', '$48 after the coupon means $5 shipping.'),
       l(
-        'La réponse doit aussi protéger les prochains paniers. L’agent en fait un test de non-régression.',
-        'Léa’s answer should protect future carts too. The agent turns the decision into a regression test.',
-      ),
-      l(
-        'Le cas qui a bloqué l’agent devient un test. Léa autorise cette version de l’API. Le travail de la boutique peut commencer.',
-        'The blocking question becomes a test. Léa approves this API revision. Work on the shop can now begin.',
+        'Au bureau, Léa valide la version testée. Relais peut lancer l’agent de la boutique.',
+        'Back at work, Léa approves the tested code. Relais can now start the shop agent.',
       ),
       l(
         'Le seuil est calculé après remise. Le test du panier remisé vérifie que le port reste à 5 €. Léa valide le commit testé depuis le poste du bureau.',
@@ -435,7 +414,7 @@ export function overnightStory({ l }) {
       'share',
       l('Équipe', 'Team'),
       '08:24',
-      l('Que partage Noé avec la boutique ?', 'What does Noé share with the shop?'),
+      l('Noé explique comment lire le tarif de l’API', 'Noé explains how to read the shipping fee'),
       `<div class="f-envelope">${pair(
         tile(
           'peach',
@@ -465,13 +444,10 @@ export function overnightStory({ l }) {
             row('branch', l('Version de l’API', 'API revision'), 'f2ad3e6', '', 5700),
         ),
       )}${exchange('API', l('Fiche d’interface', 'API contract'), shop, 2200)}</div>`,
+      l('Zéro veut dire « offert ».', 'Zero means free.'),
       l(
-        'La boutique demande la fiche de Noé. Partager cette règle ne lui donne aucun droit sur le dépôt Git de l’API.',
-        'The shop ticket requests Noé’s interface card. Sharing this rule grants no access to the API repository.',
-      ),
-      l(
-        'Noé a partagé la règle « zéro = offert ». La boutique utilise cette règle sans voir les autres tickets de l’API.',
-        'Noé shared the rule “zero means free”. The shop can use the rule without access to the other API tickets.',
+        'Noé partage cette règle avec la boutique. Ses autres tickets et son dépôt Git gardent leurs propres droits d’accès.',
+        'Noé shares that rule with the shop. Other API tickets and the Git repository keep their own access rules.',
       ),
       l(
         'Le ticket de la boutique demande cette fiche. Il reçoit le contrat et la référence de la version livrée. Partager la fiche ne donne pas accès à Git. Léa a déjà accès aux deux dépôts pour le test commun.',
@@ -486,7 +462,10 @@ export function overnightStory({ l }) {
       'joint',
       l('Test', 'Block'),
       '08:39',
-      l('Deux projets au vert, un panier encore faux', 'Both projects pass. The cart is still wrong.'),
+      l(
+        'Les tests passent séparément. Le panier est faux.',
+        'Both projects pass alone. Checkout is wrong.',
+      ),
       `<div class="f-joint">
        <div class="joint-sources">${cue(400, flag('check', 'API · f2ad3e6', 'green'))}
          ${cue(1350, flag('check', l('Boutique · tests locaux', 'Shop · local tests'), 'green'))}</div>
@@ -495,13 +474,10 @@ export function overnightStory({ l }) {
         ${cue(5550, `<b>Total</b><strong class="red">${money(55)} ≠ ${money(50)}</strong>`)}</div>
        ${cue(6700, flag('lock', l('Test commun en échec · boutique bloquée', 'Joint check failed · shop blocked'), 'red'), 'proof-stamp')}
      </div>`,
+      l('55 € au lieu de 50 €.', '$55 instead of $50.'),
       l(
-        'Les tests de la boutique couvrent un prix manquant et un port payant. Ils oublient le zéro renvoyé par l’API.',
-        'The shop tests cover a missing fee and paid shipping. They miss the zero returned by the API.',
-      ),
-      l(
-        'La boutique remplace 0 par 5. Le test avec l’API livrée bloque la boutique. L’API déjà intégrée reste en place.',
-        'The shop replaces zero with five. A joint check against the actual API revision blocks shop delivery. The integrated API stays in place.',
+        'La boutique remplace le zéro de l’API par 5 €. Le test commun détecte l’erreur et bloque la livraison de la boutique.',
+        'The shop replaces the API’s zero with $5. The joint test catches the mistake and blocks the shop change.',
       ),
       l(
         'Les tests séparés ont oublié cette combinaison. Le test commun configuré par l’équipe charge la version API livrée et la modification proposée. Le total est de 55 € au lieu de 50 €.',
@@ -517,7 +493,7 @@ export function overnightStory({ l }) {
       'fix',
       l('Correctif', 'Fix'),
       '08:44',
-      l('Le même agent corrige et repasse le test', 'The same agent fixes the bug and reruns the test'),
+      l('Relais renvoie l’erreur au même agent', 'Relais sends the error back to the same agent'),
       pair(
         tile(
           'peach',
@@ -535,13 +511,10 @@ export function overnightStory({ l }) {
             row('check', l('Test commun', 'Joint check'), money(50), 'green', 6300),
         ),
       ),
+      l('Léa n’a rien à relancer.', 'Nothing for Léa to restart.'),
       l(
-        'Relais signale l’échec au même agent. Le nouvel essai consomme du budget. Léa n’a rien à relancer.',
-        'Relais reports the failure to the same agent. The retry uses budget. Léa has nothing to restart.',
-      ),
-      l(
-        'Le repli à 5 € ne sert plus que si le tarif manque. Relais vérifie le nouveau code avant de demander l’accord.',
-        'The $5 fallback now applies only when the fee is missing. Checks run on the corrected code before approval.',
+        'La boutique garde le zéro. Relais teste à nouveau les deux projets ensemble. La correction consomme du budget.',
+        'The shop keeps the zero. Relais tests both projects together again. This fix uses some of the budget.',
       ),
       l(
         'Relais indique l’échec à l’agent. Celui-ci corrige le cas du zéro. Le journal du test commun reste local. Relais vérifie à nouveau les deux projets ensemble avant de proposer le commit de la boutique.',
@@ -556,7 +529,7 @@ export function overnightStory({ l }) {
       'receipt',
       l('Bilan', 'Result'),
       '08:48',
-      l('Le même panier, cette fois à 50 €', 'The same cart, now $50'),
+      l('Léa valide le total de 50 €, port compris', 'Léa approves the $50 total, shipping included'),
       pair(
         `<div class="checkout-start">${cart(true)}${cue(4250, flag('circle', l('Deux versions intégrées', 'Both revisions integrated'), 'green'))}</div>`,
         `<div class="write-me">${response(approveCommit(l), 250, 2200)}
@@ -565,13 +538,10 @@ export function overnightStory({ l }) {
        ${row('lock', l('Erreur à 5 €', '$5 error'), l('Interceptée', 'Caught'), 'green', 5550)}</div>`,
         'cart-and-request',
       ),
+      l('Deux tickets, deux versions vérifiées.', 'Two tickets, two verified revisions.'),
       l(
-        'Léa valide la version testée de la boutique. Chaque ticket garde la décision et le code vérifié.',
-        'Léa approves the tested shop revision. Each ticket records the approval and the verified commit.',
-      ),
-      l(
-        'Deux branches d’intégration, deux accords. La réponse et le correctif coûtent des tokens. Les 14 h d’attente sont illustratives.',
-        'Two approvals, two integration branches. The reply and the correction use tokens. The 14-hour wait is illustrative.',
+        'L’équipe retrouve les décisions sur les tickets. Les agents ont consommé des tokens uniquement pendant le travail.',
+        'The team can find both decisions on the tickets. The agents used tokens only while working.',
       ),
       l(
         'La boutique rejoint sa branche d’intégration après l’accord de Léa. Chaque ticket conserve sa décision et sa version. Il n’y a pas de déploiement automatique. Le scénario de nuit est illustratif.',

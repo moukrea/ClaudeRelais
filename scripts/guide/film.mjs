@@ -5,12 +5,7 @@ import { story } from './story.mjs';
 const euros = (text) => text.replaceAll(/(\d+) €/g, '$1 €');
 const number = (n) => String(n).padStart(2, '0');
 
-function timing({ title, art, id, relay }, composed) {
-  // Leave time after the last result or line of dialogue. A chapter jump
-  // goes directly to that complete frame, even when playback is paused.
-  const words = (title + ' ' + art.replace(/<[^>]+>/g, ' '))
-    .split(/\s+/)
-    .filter((w) => /[\p{L}\d]/u.test(w)).length;
+function timing({ art, id, relay }, composed) {
   const last = Math.max(
     composed,
     art.includes('data-minutes') ? 7500 : 0,
@@ -19,8 +14,10 @@ function timing({ title, art, id, relay }, composed) {
   // Sending the request, raising the question and sending its answer cause
   // a visible receipt in the same scene. Start each transfer before that receipt.
   const sendAt = { request: 10800, issue: 4650, ask: 9900 }[id] ?? last;
-  const settled = Math.max(last + 1500, relay ? sendAt + 1300 : 0);
-  return { settled, sendAt, ms: Math.max(14000, last + 11000, Math.ceil(words / 3.2) * 1000 + 1000) };
+  // Include the final transition and handoff. The reader decides how
+  // long to look at the result, so no artificial reading delay is needed.
+  const finalCue = Math.max(last + 1500, relay ? sendAt + 1300 : 0);
+  return { sendAt, ms: Math.ceil(finalCue / 100) * 100 };
 }
 
 function handoff(l, step) {
@@ -37,22 +34,20 @@ function handoff(l, step) {
 export function controls(l, steps) {
   const prev = l('Précédent', 'Previous'),
     next = l('Suivant', 'Next');
-  const play = l('Lecture', 'Play'),
+  const play = l('Reprendre', 'Resume'),
     pause = 'Pause';
-  const skip = (dir, name, arrow, key) =>
-    `<button type="button" class="step-${dir}" data-move="${dir}" aria-keyshortcuts="${key}" aria-label="${name}" data-tip="${name}" data-tip-sub="${key === 'ArrowLeft' ? '←' : '→'}">${icon(arrow, 19)}<span>${name}</span></button>`;
   return `<div class="transport" role="group" aria-label="${l('Commandes de lecture', 'Playback controls')}">
     <div class="chapters" role="group" aria-label="${l('Aller à une étape', 'Jump to a step')}">
-      ${steps.map(({ id, title, label, index: chapter }, index) => `<button type="button" class="hub" data-node="${id}" data-tip="${number(chapter ?? index + 1)} · ${esc(label)}" data-tip-sub="${euros(esc(title))}" aria-label="${number(chapter ?? index + 1)} · ${esc(label)} · ${euros(esc(title))}"><span class="chapter-number">${number(chapter ?? index + 1)}</span><span class="chapter-label">${esc(label)}</span></button>`).join('')}
+      ${steps.map(({ id, title, label, forward, index: chapter }, index) => `<button type="button" class="hub" data-node="${id}" data-forward="${esc(forward || '')}" data-tip="${number(chapter ?? index + 1)} · ${esc(label)}" data-tip-sub="${euros(esc(title))}" aria-label="${number(chapter ?? index + 1)} · ${esc(label)} · ${euros(esc(title))}"><span class="chapter-number">${number(chapter ?? index + 1)}</span><span class="chapter-label">${esc(label)}</span></button>`).join('')}
     </div>
     <div class="player">
-      ${skip('prev', prev, 'left', 'ArrowLeft')}
-      <button type="button" class="toggle" data-move="toggle" aria-keyshortcuts="Space" aria-label="${pause}" data-tip="${pause}" data-tip-sub="${l('Espace', 'Space')}" data-play="${play}" data-pause="${pause}">
-        ${icon('pause', 18)}${icon('play', 18)}<span>${pause}</span></button>
+      <button type="button" class="step-prev" data-move="prev" aria-keyshortcuts="ArrowLeft" aria-label="${prev}" data-tip="${prev}">${icon('left', 19)}<span>${prev}</span></button>
+      <button type="button" class="toggle" data-move="toggle" aria-keyshortcuts="Space" aria-label="${pause}" data-tip="${pause}" data-tip-sub="${l('Espace', 'Space')}" data-replay="${l('Revoir', 'Replay')}" data-play="${play}" data-pause="${pause}">
+        ${icon('pause', 18)}${icon('play', 18)}${icon('refresh', 18)}<span>${pause}</span></button>
       <div class="ruler">
-        <time>0:00</time><input type="range" min="0" max="1" value="0" step="0.1" aria-label="${l('Position de lecture', 'Playback position')}"><time>0:00</time>
+        <input type="range" min="0" max="1" value="0" step="0.1" aria-label="${l('Position dans l’étape', 'Position in this step')}">
       </div>
-      ${skip('next', next, 'right', 'ArrowRight')}
+      <button type="button" class="step-next" data-move="next" aria-keyshortcuts="ArrowRight" aria-label="${next}" data-next="${next}" data-again="${l('Retour au début', 'Back to start')}"><span>${next}</span>${icon('arrow', 20)}${icon('refresh', 19)}</button>
     </div>
     <span class="announce" role="status" aria-atomic="true"></span>
   </div>`;
@@ -86,7 +81,7 @@ export function relay(k, kind = 'team') {
     <ol class="beats">
     ${steps
       .map((step, i) => {
-        const { settled, sendAt, ms } = timing(step, i === 0 && compose ? 5900 : 0);
+        const { sendAt, ms } = timing(step, i === 0 && compose ? 5900 : 0);
         const mode = step.relay?.mode;
         const who =
           mode === 'person'
@@ -94,7 +89,7 @@ export function relay(k, kind = 'team') {
             : mode === 'done'
               ? l('Terminé', 'Done')
               : l('Automatique', 'Automatic');
-        return `<li data-beat="${step.id}" data-ms="${ms}" data-settled="${settled}"${mode ? ' data-send-at="' + sendAt + '"' : ''}>
+        return `<li data-beat="${step.id}" data-ms="${ms}"${mode ? ' data-send-at="' + sendAt + '"' : ''}>
           <div class="beat-head">
             ${mode ? `<span class="actor ${mode}">${icon(mode === 'person' ? 'chat' : mode === 'done' ? 'check' : 'bolt', 15)}${who}</span>` : ''}
             <span class="voice">${euros(esc(step.title))}</span><small aria-hidden="true">${number(i + 1)} / ${number(steps.length)}</small>

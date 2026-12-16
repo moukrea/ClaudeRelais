@@ -18,8 +18,9 @@
   </picture>
 </p>
 
-Claude Relais lets you **work across projects from one Claude Code conversation**.
-Run **`claude-relais`** in a project or its workspace and describe what you need.
+Claude Relais adds **tickets, checks and notifications to Claude Code**.
+Run **`claude-relais`** in a project or workspace. It opens an interactive Claude Code
+session where you can work across projects. Describe what you need in chat.
 Relais gives each agent a focused ticket without forwarding the whole conversation.
 
 - **Small fixes** can reuse an edit from chat. When a fix needs tools, an agent picks up

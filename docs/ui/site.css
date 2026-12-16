@@ -444,6 +444,11 @@ article + article {
   margin-top: 0;
   animation: page-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+/* The same player remains under the pointer when crossing examples.
+   Animate the new scene and the rail, not the entire page underneath. */
+[data-enhanced] article[data-continuing] {
+  animation: none;
+}
 .crumb {
   color: var(--sub);
   font-size: 13px;

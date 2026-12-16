@@ -108,7 +108,7 @@ RELAIS_GUIDE_URL=https://moukrea.github.io/ClaudeRelais/ npx playwright test tes
 
 La première commande lance la prévisualisation isolée. La seconde rejoue les contrôles sur le site publié.
 
-Ouvrir `#start`, `#demo`, `#measured-cost`, `#overnight`, `#joint-check`, `#checkout`, `#solo`, `#protected`, `#express`, `#questions` et `#cross-project`. Chaque exemple tourne en boucle sans intervention. Mettre en pause, choisir une étape et ramener la barre de lecture juste avant la réponse. La question doit être visible et la réponse masquée. Vérifier le récit complet avec les animations réduites et sans JavaScript.
+Ouvrir `#start`, `#demo`, `#measured-cost`, `#overnight`, `#joint-check`, `#checkout`, `#solo`, `#protected`, `#express`, `#questions` et `#cross-project`. Chaque étape doit rester sur son résultat. Vérifier le bouton de poursuite avant et après la fin de l’animation. Rejouer l’étape, la mettre en pause et ramener la barre de lecture juste avant la réponse. La question doit être visible et la réponse masquée. Vérifier le récit complet avec les animations réduites et sans JavaScript.
 
 Après une modification des dialogues, reconstruire le binaire et lancer `node --test tests/feature.test.mjs tests/walkthrough.test.mjs`. La CLI Rust rejoue les consignes dans des dépôts Git isolés avec des réponses d’agents prédéfinies. Le premier test vérifie la correction du prix sans appel d’implémentation supplémentaire, la reprise du calcul du port et le passage du panier de 55 € à 50 €. Le second vérifie le cas du brouillon. `tests/remote-reply.mjs` couvre le transport entre postes lors de `npm run test:cloud`. Les coûts viennent uniquement des [essais archivés](benchmarks/README.fr.md).
 

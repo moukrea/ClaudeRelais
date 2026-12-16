@@ -10,6 +10,8 @@
 claude-relais
 ```
 
+The command opens an interactive Claude Code session. Relais adds tickets, checks and notifications. You can set up the project directly in chat.
+
 > Set up this project as shop. Suggest the checks to run and limit each ticket to $2.
 
 Review the folder, branch, checks and budget before confirming. For several repositories, start in the [parent folder](#link-multiple-repositories). For a shared project, sign in to your [team store](cloudflare.md) first.
@@ -22,10 +24,10 @@ The terminal and browser follow your system language with an English fallback. T
 
 ## 2. Daily use
 
-- [Cost and quality](https://moukrea.github.io/ClaudeRelais/en/#start) follows a price fix with and without Relais. [Archived measurements](https://moukrea.github.io/ClaudeRelais/en/#measured-cost) compare three pairs of version 0.1 runs. [A separate trial](https://moukrea.github.io/ClaudeRelais/en/#extra-turn) shows how another chat message can erase the saving.
+- [A small fix](https://moukrea.github.io/ClaudeRelais/en/#start) follows a price fix with and without Relais. [Archived measurements](https://moukrea.github.io/ClaudeRelais/en/#measured-cost) compare three pairs of version 0.1 runs. [A separate trial](https://moukrea.github.io/ClaudeRelais/en/#extra-turn) shows how another chat message can erase the saving.
 - [Overnight, two projects](https://moukrea.github.io/ClaudeRelais/en/#demo) follows a shipping rule from the API to the shop. Skip to [the alert](https://moukrea.github.io/ClaudeRelais/en/#question-routes), [a reply from home](https://moukrea.github.io/ClaudeRelais/en/#remote-reply) or [the joint check](https://moukrea.github.io/ClaudeRelais/en/#joint-check). The fourteen-hour wait is illustrative.
 
-Every example plays automatically. **Previous** and **Next** show a complete step. Drag the timeline to replay an action. You can also [compare two checkouts](https://moukrea.github.io/ClaudeRelais/en/#checkout) and [follow a review](https://moukrea.github.io/ClaudeRelais/en/#protected).
+Each step plays once and stays on screen. The orange button names the next step. **Replay** repeats only the current step. Use ← and → to go back and forward. You can also [compare two checkouts](https://moukrea.github.io/ClaudeRelais/en/#checkout) and [follow a review](https://moukrea.github.io/ClaudeRelais/en/#protected).
 
 From the workspace
 

@@ -5,8 +5,10 @@ import { overnightStory } from './overnight.mjs';
 
 export const anchors = {
   start: {
+    'claude-code': 'launch',
     'price-demo': 'gift',
     'short-path': 'paths',
+    'express-ticket': 'patch',
     'same-code': 'same',
     'token-count': 'tokens',
     'measured-cost': 'cost',
@@ -132,26 +134,62 @@ export function itinerary(k) {
     .join('')}</nav>`;
 }
 
+// The forward button names the destination, not an action on behalf of Léa.
+// None of the simulated approvals in the illustrations are controls.
+const transitions = {
+  gift: ['Comparer les méthodes', 'Compare approaches'],
+  paths: ['Comparer les appels', 'Compare model calls'],
+  patch: ['Suivre le ticket', 'Follow the ticket'],
+  same: ['Vérifier le résultat', 'Check the result'],
+  tokens: ['Compter les tokens', 'Count the tokens'],
+  cost: ['Comparer les coûts', 'Compare costs'],
+  overhead: ['Voir le contre-exemple', 'See the counterexample'],
+  mission: ['Suivre deux projets', 'Follow two projects'],
+  native: ['Voir le rôle de Relais', 'See what Relais adds'],
+  plan: ['Voir les deux tickets', 'See both tickets'],
+  brief: ['Ouvrir le ticket API', 'Open the API ticket'],
+  block: ['Voir le cas ambigu', 'See the edge case'],
+  alerts: ['Suivre l’alerte', 'Follow the alert'],
+  night: ['Avancer de 14 h', 'Skip ahead 14 h'],
+  wake: ['Suivre la réponse', 'Follow the reply'],
+  api: ['Voir les tests API', 'See the API tests'],
+  share: ['Passer à la boutique', 'Follow the shop'],
+  joint: ['Voir le test commun', 'See the joint test'],
+  fix: ['Voir le correctif', 'See the fix'],
+  receipt: ['Voir le bilan', 'See the outcome'],
+};
+
 export function feature(k) {
   const { l } = k;
   const acts = [
-    [l('Coût et qualité', 'Cost and quality'), 'chart', priceStory(k)],
+    [l('Un petit correctif', 'A small fix'), 'chart', priceStory(k)],
     [l('Une nuit, deux projets', 'Overnight, two projects'), 'moon', overnightStory(k)],
   ];
-  const all = acts.flatMap(([, , steps], act) => steps.map((s, i) => ({ ...s, act, index: i + 1 })));
-  const picker = `<div class="f-switch" data-rail="film" role="group" aria-label="${l('Les deux parties du film', 'Two parts of the film')}">
+  const all = acts.flatMap(([, , steps], act) =>
+    steps.map((s, i) => ({
+      ...s,
+      act,
+      index: i + 1,
+      forward: s.id === 'launch' ? '' : l(...transitions[s.id]),
+    })),
+  );
+  const picker = `<div class="f-switch" data-rail="film" role="group" aria-label="${l('Choisir un exemple', 'Choose an example')}">
     ${acts.map(([label, shape, steps], i) => `<button data-part="${i}" aria-pressed="${i === 0}" data-tip="${label}" data-tip-sub="${steps[0].title}">${icon(shape, 17)}<span>${label}</span></button>`).join('')}</div>`;
   const timeline = all
-    .map(({ act, id, label, index, title, stamp, description, opening, caption, art, ledger }) => {
+    .map(({ act, id, label, index, title, stamp, description, fact, caption, art, ledger }) => {
       const ends = [...art.matchAll(/data-(?:type|tween|at)="([\d,]+)"/g)].map(([, s]) =>
         Number(s.split(',').at(-1)),
       );
-      const explainAt = Math.max(7400, ...ends, ledger?.at(-1)[0] ?? 0);
-      const settled = explainAt + 600;
-      // Leave ten seconds to read the completed frame even when the last
-      // word or a late ticket state moves the explanation further out.
-      const ms = settled + 10000;
-      const purpose = act === 0 ? l('Mesure', 'Measured') : l('Scénario', 'Scenario');
+      const last = Math.max(...ends, ledger?.at(-1)[0] ?? 0);
+      const ms = Math.ceil((last + 650) / 100) * 100;
+      const purpose =
+        id === 'launch'
+          ? l('Dans ton projet', 'In your project')
+          : id === 'patch'
+            ? l('Exemple', 'Example')
+            : act === 0
+              ? l('Mesure', 'Measured')
+              : l('Scénario', 'Scenario');
       const status = ledger
         ? `<div class="f-ledger">${[1, 2]
             .map((i) => {
@@ -162,14 +200,14 @@ export function feature(k) {
             })
             .join('')}</div>`
         : '';
-      return `<li class="f-scene" data-act="${act}" data-beat="${id}" data-ms="${ms}" data-settled="${settled}">
+      return `<li class="f-scene" data-act="${act}" data-beat="${id}" data-ms="${ms}">
     <div class="f-heading">
       <span class="f-scene-meta"><span>${purpose} · ${esc(stamp)}</span><b>${index} / ${acts[act][2].length} · ${esc(label)}</b></span>
       <strong class="voice">${esc(title)}</strong>
     </div>
     <div class="f-stage" aria-hidden="true">${status}<div class="f-visual">${art}</div></div>
     <div class="f-description">${esc(description)}</div>
-    <div class="f-caption">${icon('arrow', 21)}<span class="f-comment"><span>${esc(opening)}</span><span data-at="${explainAt}">${esc(caption)}</span></span></div>
+    <div class="f-caption"><span class="f-comment"><b>${esc(fact)}</b> ${esc(caption).replace('claude-relais', '<code>claude-relais</code>')}</span></div>
     </li>`;
     })
     .join('');

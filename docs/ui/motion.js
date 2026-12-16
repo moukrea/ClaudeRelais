@@ -1,5 +1,6 @@
-/* One clock per story. The same content is an ordered, static transcript
-   for assistive technology, printing, reduced motion and devices without JS. */
+/* Each step owns its clock. Only the reader can select another step.
+   Assistive technology, print, reduced motion and devices without JS
+   get the same content as an ordered transcript. */
 (() => {
   'use strict';
   // Read once, then use the change event. Querying the live MediaQueryList
@@ -98,21 +99,14 @@
       ...[...s.querySelectorAll('[data-tween]')].map(tween),
       ...[...s.querySelectorAll('[data-status]')].map(statusTrack),
     ]);
+    // A long frame, a hidden tab or the end of the slider can only finish
+    // this step. There is deliberately no movie-wide offset or timer.
     const timings = scenes.map((s) => Number(s.dataset.ms));
-    const starts = [];
-    let duration = 0;
-    for (const ms of timings) {
-      starts.push(duration);
-      duration += ms;
-    }
-    // The two parts play consecutively. Give each its own time ruler so a
-    // link to the second part starts at 0:00 and End still reaches its result.
-    const segments = parts.map((part) => {
-      const first = scenes.findIndex((s) => s.dataset.act === part.dataset.part);
-      const end = scenes.findLastIndex((s) => s.dataset.act === part.dataset.part);
-      return { first, end, start: starts[first], length: starts[end] + timings[end] - starts[first] };
-    });
-    let segment = { first: 0, end: scenes.length - 1, start: 0, length: duration };
+    const segments = parts.map((part) => ({
+      first: scenes.findIndex((s) => s.dataset.act === part.dataset.part),
+      end: scenes.findLastIndex((s) => s.dataset.act === part.dataset.part),
+    }));
+    let segment = { first: 0, end: scenes.length - 1 };
     const cues = scenes.map((s) =>
       [...s.querySelectorAll('[data-at]')].map((e) => [e, Number(e.dataset.at)]),
     );
@@ -139,63 +133,73 @@
     const timer = el.querySelector('[data-minutes]');
     const player = el.querySelector('.transport');
     const toggle = player.querySelector('.toggle');
-    const [elapsed, length] = player.querySelectorAll('time');
+    const previous = player.querySelector('.step-prev');
+    const next = player.querySelector('.step-next');
     const slider = player.querySelector('input');
     const announce = player.querySelector('.announce');
-    length.textContent = clock(duration);
-    slider.max = duration / 1000;
     let inside = false,
       paused = false,
       scrubbing = false;
     let frame = 0,
       last = null,
       time = 0,
-      phase = -1,
-      cycle = 0,
+      phase = 0,
       visibleTenth = -1;
 
-    function draw(seeking = false) {
-      const i = starts.findLastIndex((start) => time >= start);
-      const scene = scenes[i];
-      const at = time - starts[i];
-      const transition = i !== phase;
-      if (transition || seeking) {
-        phase = i;
-        if (!reducedMotion) prepareSpeech(scene);
-        el.dataset.phase = scene.dataset.beat;
-        el.dataset.cycle = String(cycle);
-        for (const link of indexLinks) {
-          if (!reducedMotion && link.dataset.chapter === scene.dataset.beat)
-            link.setAttribute('aria-current', 'step');
-          else link.removeAttribute('aria-current');
-        }
-        if (parts.length && el.dataset.act !== scene.dataset.act) {
-          el.dataset.act = scene.dataset.act;
-          segment = segments[Number(scene.dataset.act)];
-          length.textContent = clock(segment.length);
-          slider.max = segment.length / 1000;
-          for (const part of parts) {
-            part.setAttribute('aria-pressed', String(part.dataset.part === scene.dataset.act));
-          }
-          chapters.forEach((button, j) => {
-            button.hidden = scenes[j].dataset.act !== scene.dataset.act;
-          });
-          document.dispatchEvent(new Event('relais:paint'));
-        }
-        scenes.forEach((s, n) => {
-          s.classList.toggle('shown', n === i);
-          s.classList.toggle('seeked', seeking && n === i);
-          chapters[n].classList.toggle('now', n === i);
-          chapters[n].classList.toggle('passed', n < i);
-          if (n === i) chapters[n].setAttribute('aria-current', 'step');
-          else chapters[n].removeAttribute('aria-current');
-          if (n !== i) for (const [e] of cues[n]) e.classList.remove('arrived');
-        });
-        player.querySelector('.step-prev').dataset.tipSub =
-          '←  ' + titles[(i + scenes.length - 1) % scenes.length];
-        player.querySelector('.step-next').dataset.tipSub = titles[(i + 1) % scenes.length] + '  →';
+    function markIndex() {
+      for (const link of indexLinks) {
+        if (!reducedMotion && link.dataset.chapter === el.dataset.phase)
+          link.setAttribute('aria-current', 'step');
+        else link.removeAttribute('aria-current');
       }
-      const current = reducedMotion ? Infinity : at;
+    }
+    function select(i, atEnd = false) {
+      phase = i;
+      time = atEnd ? timings[i] : 0;
+      last = null;
+      const scene = scenes[i];
+      if (!reducedMotion) prepareSpeech(scene);
+      el.dataset.phase = scene.dataset.beat;
+      slider.max = timings[i] / 1000;
+      markIndex();
+      if (parts.length && el.dataset.act !== scene.dataset.act) {
+        el.dataset.act = scene.dataset.act;
+        segment = segments[Number(scene.dataset.act)];
+        for (const part of parts) {
+          part.setAttribute('aria-pressed', String(part.dataset.part === scene.dataset.act));
+        }
+        chapters.forEach((button, j) => {
+          button.hidden = scenes[j].dataset.act !== scene.dataset.act;
+        });
+        document.dispatchEvent(new Event('relais:paint'));
+      }
+      scenes.forEach((s, n) => {
+        s.classList.toggle('shown', n === i);
+        s.classList.remove('seeked');
+        chapters[n].classList.toggle('now', n === i);
+        chapters[n].classList.toggle('passed', n < i);
+        if (n === i) chapters[n].setAttribute('aria-current', 'step');
+        else chapters[n].removeAttribute('aria-current');
+        if (n !== i) for (const [e] of cues[n]) e.classList.remove('arrived');
+      });
+      previous.disabled = i === 0;
+      previous.dataset.tipSub = i === 0 ? '' : '←  ' + titles[i - 1];
+      const following = (i + 1) % scenes.length;
+      const label =
+        following === 0 ? next.dataset.again : chapters[following].dataset.forward || next.dataset.next;
+      next.dataset.tip = label;
+      next.dataset.tipSub = titles[following] + '  →';
+      next.setAttribute('aria-label', label);
+      next.querySelector('span').textContent = label;
+      next.classList.toggle('again', following === 0);
+      draw(true);
+      sync();
+    }
+    function draw(changed = false, seeking = false) {
+      const i = phase;
+      const scene = scenes[i];
+      const current = reducedMotion ? Infinity : time;
+      if (seeking || time === timings[i]) scene.classList.add('seeked');
       for (const move of tracks[i]) move(current);
       writePrompt?.(i === 0 ? current : Infinity);
       for (const write of inputs[i]) write(current);
@@ -209,38 +213,42 @@
       // handoff from the same clock makes rewind and pause deterministic.
       transfers[i]?.(current);
       const currentTenth = Math.floor(time / 100);
-      if (currentTenth !== visibleTenth || transition || seeking) {
+      if (currentTenth !== visibleTenth || changed || seeking || time === timings[i]) {
         visibleTenth = currentTenth;
-        const progress = time - segment.start;
-        const formatted = clock(progress);
-        if (elapsed.textContent !== formatted) elapsed.textContent = formatted;
-        if (!scrubbing) slider.value = progress / 1000;
-        slider.style.setProperty('--complete', (progress / segment.length) * 100 + '%');
-        slider.setAttribute('aria-valuetext', formatted + ' · ' + titles[i]);
+        if (!scrubbing) slider.value = time / 1000;
+        slider.style.setProperty('--complete', (time / timings[i]) * 100 + '%');
+        slider.setAttribute('aria-valuetext', clock(time) + ' · ' + titles[i]);
       }
     }
 
-    function tick(now) {
-      if (last !== null) time += Math.max(0, now - last);
+    function tick() {
+      const now = performance.now();
+      if (last !== null) time = Math.min(timings[phase], time + Math.max(0, now - last));
       last = now;
-      if (time >= duration) {
-        cycle += Math.floor(time / duration);
-        time %= duration;
-      }
       draw();
-      frame = requestAnimationFrame(tick);
+      if (time === timings[phase]) sync();
+      else frame = requestAnimationFrame(tick);
     }
     function sync() {
       const visible = inside && !document.hidden && !el.closest('[hidden]') && !reducedMotion;
-      const run = visible && !paused && !scrubbing;
+      const complete = time === timings[phase];
+      const run = visible && !paused && !scrubbing && !complete;
+      el.classList.toggle('complete', complete);
       el.classList.toggle('animating', !reducedMotion);
       el.classList.toggle('in-view', visible);
       el.classList.toggle('playing', run);
       el.classList.toggle('paused', paused);
-      const label = paused ? toggle.dataset.play : toggle.dataset.pause;
+      const label = complete
+        ? toggle.dataset.replay
+        : paused
+          ? toggle.dataset.play
+          : toggle.dataset.pause;
       toggle.setAttribute('aria-label', label);
       toggle.dataset.tip = label;
       toggle.querySelector('span').textContent = label;
+      // Count from the click or resume event, even when the first paint
+      // is delayed. A suspended tab must never count its hidden time.
+      if (run && last === null) last = performance.now();
       if (!run) {
         cancelAnimationFrame(frame);
         frame = 0;
@@ -250,24 +258,8 @@
         frame = requestAnimationFrame(tick);
       }
     }
-    function setTime(next) {
-      time = Math.max(0, Math.min(next, duration));
-      last = null;
-      draw(true);
-    }
-    for (const part of parts) {
-      part.addEventListener('click', () => {
-        const target = scenes.findIndex((s) => s.dataset.act === part.dataset.part);
-        if (paused) jump(target);
-        else {
-          showFrame();
-          time = starts[target];
-          last = null;
-          phase = -1;
-          draw();
-        }
-        announce.textContent = chapters[target].getAttribute('aria-label');
-      });
+    for (const [i, part] of parts.entries()) {
+      part.addEventListener('click', () => jump(segments[i].first));
     }
     // Focusing a button can centre just the controls in some browsers,
     // leaving the question off screen and the visibility observer stopped.
@@ -284,16 +276,25 @@
       window.scrollTo({ top, behavior: 'instant' });
     }
     function jump(index) {
+      if (index < 0) return;
+      const target = index % scenes.length;
+      // Pausing is also a reading mode. Jump straight to the completed
+      // illustration until Replay is requested. Otherwise play just this step.
+      select(target, paused);
+      if (parts.length) el.dispatchEvent(new Event('relais:step'));
       showFrame();
-      const target = (index + scenes.length) % scenes.length;
-      setTime(starts[target] + Number(scenes[target].dataset.settled));
       announce.textContent = chapters[target].getAttribute('aria-label');
     }
     function action(name) {
       if (name === 'toggle') {
         showFrame();
-        paused = !paused;
-        sync();
+        if (time === timings[phase]) {
+          paused = false;
+          select(phase);
+        } else {
+          paused = !paused;
+          sync();
+        }
       } else jump(phase + (name === 'prev' ? -1 : 1));
     }
     player.addEventListener('click', (event) => {
@@ -312,9 +313,12 @@
       scrubbing = true;
       sync();
     });
-    slider.addEventListener('input', () =>
-      setTime(segment.start + Math.min(segment.length - 1, slider.valueAsNumber * 1000)),
-    );
+    slider.addEventListener('input', () => {
+      time = Math.max(0, Math.min(timings[phase], Math.round(slider.valueAsNumber * 1000)));
+      last = null;
+      draw(false, true);
+      sync();
+    });
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur', 'change'])
       slider.addEventListener(event, scrub);
     window.addEventListener('pointerup', scrub);
@@ -331,7 +335,7 @@
       )
         return;
       const focused = event.target;
-      const here = player.contains(focused);
+      const here = player.contains(focused) || parts.includes(focused);
       if (
         focused === slider ||
         (!here && focused !== document.body && focused !== el.closest('article'))
@@ -355,20 +359,16 @@
         sync();
         return;
       }
-      phase = -1;
-      cycle = 0;
-      last = null;
-      time = 0;
       paused = false;
       scrubbing = false;
-      if (location.hash === '#demo-question' && el.dataset.reel === 'team') {
-        time = starts[scenes.findIndex((s) => s.dataset.beat === 'ask')];
-      } else if (parts.length) {
-        time = starts[scenes.findIndex((s) => s.dataset.beat === el.dataset.opening)] ?? 0;
-      }
-      el.classList.toggle('animating', !reducedMotion);
-      draw();
-      sync();
+      const initial =
+        location.hash === '#demo-question' && el.dataset.reel === 'team' ? 'ask' : el.dataset.opening;
+      select(
+        Math.max(
+          0,
+          scenes.findIndex((s) => s.dataset.beat === initial),
+        ),
+      );
       if (reducedMotion && parts.length) revealTranscript();
     }
     new IntersectionObserver(
@@ -398,13 +398,13 @@
         const heights = scenes.map((s) => visible(s.getBoundingClientRect()));
         // Prefer the current chapter if it is still fully readable.
         if (heights[phase] < Math.min(120, scenes[phase].offsetHeight)) {
-          time = starts[heights.indexOf(Math.max(...heights))];
+          select(heights.indexOf(Math.max(...heights)), true);
         }
       }
       last = null;
-      phase = -1;
-      el.classList.toggle('animating', !reducedMotion);
-      draw();
+      if (!reducedMotion) prepareSpeech(scenes[phase]);
+      markIndex();
+      draw(true);
       sync();
       if (!watching) return;
       if (reducedMotion) scenes[phase].scrollIntoView({ block: 'start', behavior: 'instant' });

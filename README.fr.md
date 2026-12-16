@@ -18,8 +18,9 @@
   </picture>
 </p>
 
-Claude Relais te permet de **travailler sur plusieurs projets depuis une conversation Claude Code**.
-Lance **`claude-relais`** dans un projet ou son espace et décris le résultat attendu.
+Claude Relais ajoute **les tickets, les contrôles et les alertes à Claude Code**.
+Lance **`claude-relais`** dans un projet ou son espace. Tu retrouves une session interactive
+de Claude Code, d’où tu peux piloter plusieurs projets. Décris le résultat attendu dans le chat.
 Relais confie à chaque agent un ticket ciblé, sans lui renvoyer toute la conversation.
 
 - **Une petite correction** peut reprendre la ligne proposée dans le chat. Si des outils sont

@@ -263,9 +263,12 @@
   // Both entry points show the same film, beginning at different chapters.
   // Move the existing player so there is only one clock and one focus order.
   const feature = one('.feature');
-  function navigate(focus = true) {
-    const target = destinations.get(location.hash) || articles[0];
+  const stepLinks = new Map(
+    all('[data-feature-target]').map((marker) => [marker.dataset.featureTarget, marker]),
+  );
+  function showArticle(target, continuing = false) {
     const current = target.closest('article');
+    current.toggleAttribute('data-continuing', continuing);
     expand(false);
     for (const el of articles) el.hidden = el !== current;
     const cinema = one('[data-cinema]', current);
@@ -284,6 +287,33 @@
     }
     document.title = current.dataset.title + ' · Claude Relais';
     one('#switchLanguage').hash = target.id;
+    return current;
+  }
+  // An intentional step is a shareable position, including after a language
+  // switch. Replace the fragment without scrolling or restarting the player.
+  // Never write history just because the animation has run or stopped.
+  let pendingStep;
+  feature.addEventListener('relais:step', () => {
+    const target = stepLinks.get(feature.dataset.phase);
+    if (!target) return;
+    if (target.closest('article') !== feature.closest('article')) {
+      const focused = document.activeElement;
+      const keepFocus = feature.contains(focused);
+      showArticle(target, true);
+      if (keepFocus && !focused.disabled) focused.focus({ preventScroll: true });
+      syncControls();
+    } else {
+      one('#switchLanguage').hash = target.id;
+    }
+    cancelAnimationFrame(pendingStep);
+    pendingStep = requestAnimationFrame(() => {
+      if (location.hash !== '#' + target.id) history.replaceState(null, '', '#' + target.id);
+    });
+  });
+  function navigate(focus = true) {
+    cancelAnimationFrame(pendingStep);
+    const target = destinations.get(location.hash) || articles[0];
+    const current = showArticle(target);
     if (focus) current.focus({ preventScroll: true });
     if (
       target.matches('[data-guide-anchor]') &&

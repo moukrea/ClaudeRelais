@@ -379,8 +379,8 @@
     transform: translateY(9px) scale(0.99);
   }
 }
-.feature:not(.playing) *,
-.feature:not(.playing) :is(::before, ::after) {
+.feature:not(.playing) .f-stage *,
+.feature:not(.playing) .f-stage :is(::before, ::after) {
   animation-play-state: paused !important;
 }
 .feature [data-tween] {
@@ -389,38 +389,15 @@
 .feature .f-caption span {
   max-width: 76ch;
 }
-.feature .f-comment > span:first-child {
-  display: none;
+.feature .f-comment code {
+  font-size: 0.91em;
+  color: var(--ink);
+  white-space: nowrap;
 }
-.feature .f-comment [data-at] {
-  opacity: 1;
-  transform: none;
+.feature .f-comment b {
+  color: var(--accent-ink);
 }
 @media screen {
-  .feature.animating .f-comment {
-    display: grid;
-  }
-  .feature.animating .f-comment > span {
-    grid-area: 1/1;
-    display: block;
-    transition:
-      opacity 0.27s,
-      transform 0.35s var(--ease),
-      visibility 0.27s;
-  }
-  .feature.animating .f-comment > span[data-at]:not(.arrived) {
-    visibility: hidden;
-    transform: translateY(4px);
-    opacity: 0;
-  }
-  .feature.animating .f-comment:has(.arrived) > span:first-child {
-    visibility: hidden;
-    transform: translateY(-4px);
-    opacity: 0;
-  }
-  .feature.animating .f-comment > span.arrived {
-    transition-delay: 0.18s;
-  }
   .feature:not(.animating)[data-act='1'] .f-scenes {
     display: flex;
     flex-direction: column;
@@ -455,8 +432,31 @@
 .launch-line {
   font-size: 17px;
 }
-.launch-line svg {
-  color: var(--action);
+.feature .f-workspace {
+  border-color: color-mix(in srgb, var(--action) 48%, var(--edge));
+  background: var(--accent-soft);
+}
+.f-workspace .lea-says {
+  background: var(--paper);
+  border-radius: 9px;
+  box-shadow:
+    0 0 0 7px var(--paper),
+    0 0 0 8px var(--edge);
+}
+
+.f-workspace .launch-line .brandMark {
+  width: 19px;
+  height: 19px;
+}
+@media (max-height: 700px), (max-width: 755px) {
+  .f-workspace .lea-says {
+    box-shadow: 0 0 0 3px var(--paper);
+    border-radius: 6px;
+  }
+  .f-workspace .launch-line .brandMark {
+    width: 16px;
+    height: 16px;
+  }
 }
 .f-start {
   grid-template-columns: 0.75fr 1.25fr;
@@ -501,6 +501,301 @@
   transform-origin: 114px 90px;
   transform: rotate(calc(8deg + (var(--progress) - 1) * 52deg));
 }
+/* The command opens one native conversation. The growing outer frame
+   represents the services provided by Relais around that conversation. */
+.f-launch {
+  max-width: 650px;
+  display: grid;
+  gap: var(--gap);
+}
+.f-command,
+.f-command .cue,
+.f-shell .f-core-prompt,
+.f-shell .f-layer,
+.f-shell .f-layer strong {
+  display: flex;
+  align-items: center;
+}
+.f-command {
+  justify-content: center;
+  font: 500 1.17em/1.26 var(--mono);
+  gap: 10px;
+}
+.f-launch > .f-command {
+  transform: translateY(calc((1 - var(--progress)) * min(10vh, 85px)));
+}
+.f-command b {
+  color: var(--action);
+}
+.f-command > svg {
+  color: var(--sub);
+}
+.f-command .cue {
+  color: var(--go-ink);
+}
+.f-shell {
+  position: relative;
+  padding: 12px;
+  isolation: isolate;
+}
+.f-shell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(120deg, var(--accent-soft), var(--paper) 158%);
+  border: 1px solid color-mix(in srgb, var(--accent) 53%, transparent);
+  border-radius: 21px;
+  box-shadow: 0 6px 26px -9px var(--accent-soft);
+  transform: scaleY(calc(0.55 + 0.45 * var(--progress))) scaleX(calc(0.92 + 0.08 * var(--progress)));
+  transform-origin: 50% 12%;
+  opacity: var(--progress);
+  z-index: -1;
+}
+.f-core {
+  opacity: var(--progress);
+  transform: translateY(calc((1 - var(--progress)) * 16px));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  background: var(--paper);
+  border-radius: 14px;
+  border: 1px solid var(--edge-f);
+  padding: 14px 18px;
+  box-shadow: var(--shadow);
+}
+.f-core small {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.f-core small::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--go);
+}
+.f-core-prompt {
+  flex-basis: 100%;
+  gap: 12px;
+  border-top: 1px solid var(--edge);
+  padding-top: 12px;
+}
+.f-core-prompt .lea {
+  align-self: flex-start;
+  width: 34px;
+}
+.f-core-prompt b {
+  display: block;
+  font-size: var(--small);
+  color: var(--sub);
+}
+.f-layer {
+  opacity: var(--progress);
+  gap: 14px;
+  padding: 12px 8px 0;
+  font-size: var(--small);
+  line-height: 1;
+}
+.f-layer strong {
+  gap: 7px;
+  color: var(--action);
+  margin-right: auto;
+  font-size: 1.12em;
+}
+.f-layer .flag {
+  font-weight: 500;
+}
+.f-layer .flag > svg {
+  color: var(--action);
+}
+.f-tally {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+  margin-bottom: 5px;
+}
+.f-tally i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.f-lane .f-amount {
+  white-space: nowrap;
+}
+@container (max-width:620px) {
+  .f-command {
+    font-size: 1.02em;
+    gap: 7px;
+  }
+  .f-shell {
+    padding: 9px;
+  }
+  .f-core {
+    padding: 12px;
+    gap: 9px;
+  }
+  .f-core-prompt {
+    gap: 9px;
+    padding-top: 10px;
+  }
+  .f-layer {
+    padding: 10px 4px 1px;
+    gap: 9px;
+  }
+  .f-layer .flag {
+    gap: 4px;
+  }
+  .f-layer .flag svg {
+    width: 15px;
+  }
+  .f-lane .f-amount {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .f-tally {
+    margin: 0;
+    gap: 3px;
+  }
+  .f-tally i {
+    width: 6px;
+    height: 6px;
+  }
+}
+@container (max-width:450px) {
+  .f-layer {
+    gap: 7px;
+    padding-inline: 1px;
+    font-size: 12px;
+  }
+  .f-layer .flag {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+  }
+  .f-layer strong {
+    gap: 4px;
+  }
+  .f-core-prompt .lea {
+    width: 28px;
+  }
+  .f-command > svg {
+    display: none;
+  }
+  .f-command {
+    gap: 6px;
+  }
+  .f-command code {
+    font-size: 14px;
+  }
+}
+@container (max-width:360px) {
+  .f-core {
+    padding: 10px;
+  }
+  .f-core small {
+    font-size: 11.5px;
+  }
+  .f-command small {
+    font-size: 11.5px;
+  }
+  .f-command .cue {
+    display: none;
+  }
+  .f-command code {
+    font-size: 13px;
+  }
+  .f-launch .f-layer {
+    gap: 8px;
+  }
+  .f-launch .f-layer strong {
+    font-size: 12px;
+  }
+  .f-lane .f-tally {
+    display: none;
+  }
+}
+@media (max-height: 700px) {
+  .f-launch {
+    gap: 8px;
+  }
+  .f-core {
+    gap: 7px;
+    padding: 9px 12px;
+  }
+  .f-core-prompt {
+    padding-top: 7px;
+  }
+  .f-layer {
+    padding-top: 8px;
+  }
+  .f-shell {
+    padding: 8px;
+  }
+}
+@media (min-width: 540px) and (max-height: 600px) and (orientation: landscape) {
+  .f-launch {
+    gap: 6px;
+  }
+  .f-shell {
+    padding: 7px;
+  }
+  .f-core {
+    padding: 7px 10px;
+    gap: 5px;
+  }
+  .f-core-prompt {
+    padding-top: 5px;
+    line-height: 1.2;
+  }
+  .f-layer {
+    gap: 6px;
+    padding: 7px 2px 0;
+    font-size: 12px;
+  }
+  .f-layer .flag {
+    gap: 4px;
+  }
+  .f-layer .flag svg {
+    width: 14px;
+  }
+  .f-command > svg {
+    display: none;
+  }
+  .f-command {
+    font-size: 14px;
+    gap: 7px;
+  }
+  .feature .f-amount {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .f-lane .f-tally {
+    margin: 0;
+  }
+  .f-lane .f-tally i {
+    width: 7px;
+    height: 7px;
+  }
+}
+@media (min-width: 540px) and (max-width: 650px) and (max-height: 600px) and (orientation: landscape) {
+  .f-launch .f-layer .flag svg,
+  .f-tally {
+    display: none;
+  }
+  .f-launch .f-core-prompt .lea {
+    width: 25px;
+  }
+  .f-launch .f-layer strong {
+    gap: 4px;
+  }
+}
+
 .f-lanes,
 .f-meters {
   display: flex;
@@ -509,7 +804,7 @@
 }
 .f-lane {
   display: grid;
-  grid-template-columns: 1fr 3fr 0.63fr;
+  grid-template-columns: 1.15fr 2.85fr 0.63fr;
   align-items: center;
   gap: 8px;
   position: relative;
@@ -706,6 +1001,9 @@
 .lea-says b {
   color: var(--action);
   font-weight: 600;
+}
+.f-workspace .lea-says b {
+  color: var(--iris);
 }
 .f-reply .lea {
   width: 27px;
@@ -2137,7 +2435,7 @@
   }
 }
 
-@media screen and (max-width: 755px) and (max-height: 835px) {
+@media screen and (max-width: 755px) and (max-height: 884px) {
   article:has(.feature.animating) > h1 {
     position: absolute;
     clip-path: inset(50%);
@@ -2362,6 +2660,14 @@
   }
 }
 
+@media screen and (max-width: 355px) and (max-height: 624px) {
+  .feature .f-visual .f-proofline {
+    padding-block: 3.5px;
+  }
+  .feature .f-visual .f-proof {
+    padding-block: 4px;
+  }
+}
 @media screen and (max-width: 355px) and (max-height: 900px) {
   article:has(.feature.animating) > h1 {
     position: absolute;

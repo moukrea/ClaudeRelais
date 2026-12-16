@@ -11,13 +11,13 @@ export function personal(k, page) {
     0,
     'book',
     l('Premiers pas', 'Start here'),
-    l('Claude Code avec et sans Relais', 'Claude Code with and without Relais'),
+    l('Qu’ajoute Relais à Claude Code ?', 'What does Relais add to Claude Code?'),
     l(
-      'Tu parles à Claude. Relais tient les tickets, lance les contrôles et réveille le bon agent. Quel travail peut-on éviter sans sacrifier les tests ?',
-      'You talk to Claude. Relais tracks tickets, runs checks and wakes the right agent. Which work can we skip while keeping the tests?',
+      'Une fois le projet configuré, lance `claude-relais`. Tu retrouves le chat de Claude Code. Relais suit le travail jusqu’à la validation, même si tu fermes le chat.',
+      'Once your project is set up, run `claude-relais`. You get the Claude Code chat. Relais tracks the work through approval, even after you close the chat.',
     ),
     markers('start'),
-    `<div data-cinema="gift">${feature(k)}</div>`,
+    `<div data-cinema="launch">${feature(k)}</div>`,
     `<div class="after">${link('#install', l('Installer Relais', 'Install Relais'), 'download')}${link('#demo', l('Suivre deux projets', 'Follow two projects'), 'moon')}${link('#measured-cost', l('Voir les chiffres', 'Jump to results'), 'chart')}</div>`,
     section(
       l('Quand utiliser Relais ?', 'When does Relais help?'),
@@ -59,8 +59,8 @@ export function personal(k, page) {
       l('Comment lire les chiffres ?', 'How should I read the numbers?'),
       p(
         l(
-          'Le premier film reconstitue un essai sur la version 0.1. Il inclut la conversation, les lectures et écritures du cache et la validation. Le second montre le fonctionnement de la version 0.2. Les horaires et les montants du panier sont illustratifs.',
-          'The first film reconstructs a version 0.1 trial. It includes chat, cache reads and writes, and approval. The second illustrates version 0.2. Times and cart prices are illustrative.',
+          'Les chiffres du petit correctif viennent de la version 0.1. Ils incluent le chat, les lectures et écritures du cache et la validation. L’exemple de nuit illustre la version 0.2. Les horaires et les montants du panier sont fictifs.',
+          'The small fix uses measurements from version 0.1 including chat, cache reads and writes, and approval. The overnight example illustrates version 0.2 with fictional times and prices.',
         ),
       ),
       link('#savings', l('Mesurer sur mes projets', 'Measure my own projects'), 'chart'),
@@ -560,7 +560,7 @@ export function personal(k, page) {
     -1,
     'play',
     l('Démonstration', 'Walkthrough'),
-    l('Du correctif au travail en équipe', 'From quick fixes to team projects'),
+    l('Une nuit avec Claude Code et Relais', 'Overnight with Claude Code and Relais'),
     l(
       'Suis le panier à 50 € de Léa pendant une nuit, du calcul à l’affichage. L’autre exemple compare le coût d’une petite correction avec et sans Relais.',
       'Follow Léa’s $50 cart overnight, from calculation to checkout. The other example compares the cost of a small fix with and without Relais.',

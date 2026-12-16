@@ -2,7 +2,20 @@
 // earlier, non-matched approval example out of the three-pair calculation.
 import { readFileSync } from 'node:fs';
 import { esc } from './kit.mjs';
-import { shot, cue, flag, ink, pair, type, digits, gift } from './stage.mjs';
+import {
+  shot,
+  cue,
+  flag,
+  ink,
+  pair,
+  type,
+  digits,
+  gift,
+  exchange,
+  row,
+  tile,
+  waiting,
+} from './stage.mjs';
 import { portrait } from './illustrations.mjs';
 
 const { rows } = JSON.parse(
@@ -16,6 +29,8 @@ if (rows.length !== 6 || pairs.length !== 3 || pairs.some(([d, r]) => !r || r.to
 }
 const middle = (key) => pairs.map(([d, r]) => 100 * (1 - r[key] / d[key])).sort((a, b) => a - b)[1];
 const [direct, relay] = pairs[0];
+// The illustrated line is also exercised by the current Rust fixture.
+export const pricePatch = { before: 'product.price || null', after: 'product.price ?? null' };
 export const priceTask = (l) =>
   l(
     'Corrige price.js pour garder 0 pour un cadeau. Sans prix, renvoie null. Si le produit manque, garde l’erreur. Lance les tests sans les modifier.',
@@ -33,14 +48,14 @@ export function priceStory({ lang, l }) {
   const zero = l('0 €', '$0');
   const comparison = l('Essai 1 sur 3 · v0.1', 'Trial 1 of 3 · v0.1');
   const benchmark = l('3 paires · v0.1', '3 pairs · v0.1');
-  const command = l('Même demande · même code initial', 'Same request · same starting code');
+  const command = l('Tests d’origine à conserver', 'Keep the original tests');
   const prompt = priceTask(l);
   const tokens = direct.tokens - relay.tokens,
     cached = direct.hit - relay.hit;
-  const lane = (label, steps, result, color, start) =>
+  const lane = (label, steps, calls, color, start) =>
     `<div class="f-lane ${color}"><div class="lane-tag">${label}</div><div class="lane-steps">
       <i data-tween="${start},${start + 2600}"></i>${steps.map(([shape, name], i) => cue(start + i * 1250, `<i>${ink(shape, 21)}</i><span>${esc(name)}</span>`, 'station')).join('')}</div>
-      ${cue(start + 2850, result, 'f-amount')}</div>`;
+      ${cue(start + 2850, `<span class="f-tally" aria-hidden="true">${Array.from({ length: calls }, (_, i) => `<i data-at="${start + 2850 + i * 165}"></i>`).join('')}</span>${calls} ${l('appels', 'calls')}`, 'f-amount')}</div>`;
   const quality = (label, result, at) =>
     cue(
       at,
@@ -58,32 +73,60 @@ export function priceStory({ lang, l }) {
     before = 19347,
     after = 40265;
   const directName = flag('terminal', 'Claude Code', 'iris'),
-    relaisName = flag('brand', 'Claude Relais', 'peach');
+    relaisName = flag('brand', 'Claude Code + Relais', 'peach');
   return [
+    shot(
+      'launch',
+      l('Principe', 'Start'),
+      'v0.2',
+      l('Tu parles toujours à Claude Code', 'You still talk to Claude Code'),
+      `<div class="f-launch" data-tween="1150,1770">
+        <div class="f-command">${ink('folder', 18)}<small>~/Studio/${l('boutique', 'shop')}</small><code><b>❯</b> ${type('claude-relais', 140, 1220)}</code>${cue(1280, ink('enter', 18))}</div>
+        <div class="f-shell" data-tween="2050,2800">
+          <div class="f-core" data-tween="1300,1840">
+            ${flag('terminal', 'Claude Code', 'iris')}
+            <small>${l('Session interactive', 'Interactive session')}</small>
+            <div class="f-core-prompt">${portrait}<span><b>Léa</b>${type(l('Les cadeaux à 0 € affichent « Prix inconnu ». Corrige ça et teste le panier.', 'The shop shows “Price unknown” for $0 gifts. Fix it and run the tests.'), 2000, 5290)}</span></div>
+          </div>
+          <div class="f-layer" data-tween="2020,2540">
+            <strong>${ink('brand')}Relais</strong>
+            ${cue(2600, flag('tickets', l('Tickets', 'Tickets')))}
+            ${cue(3350, flag('circle', l('Tests', 'Checks')))}
+            ${cue(4100, flag('point', l('Alertes', 'Alerts')))}
+          </div>
+        </div>
+      </div>`,
+      l('Une seule commande.', 'One command.'),
+      l(
+        'Dans ton projet, claude-relais ouvre Claude Code. Autour du chat, Relais suit les tickets, lance les tests et te prévient.',
+        'Run claude-relais to open Claude Code in your project. Around the chat, Relais tracks tickets, runs checks and sends alerts.',
+      ),
+      l(
+        'Dans son projet, Léa tape claude-relais. Elle demande à Claude Code de corriger un bug. La boutique affiche « Prix inconnu » pour les cadeaux à 0 €.',
+        'In her project, Léa types claude-relais. She asks Claude Code to fix a bug. The shop shows “Price unknown” for $0 gifts.',
+      ),
+    ),
     shot(
       'gift',
       l('Le bug', 'The bug'),
-      l('Dépôt test · v0.1', 'Synthetic repo · v0.1'),
-      l('Pourquoi un cadeau à 0 € perd-il son prix ?', 'Why does a $0 gift lose its price?'),
+      l('Dépôt test · v0.1', 'Test repo · v0.1'),
+      l('Combien coûte la même correction ?', 'What does the same fix cost?'),
       pair(
         `<div class="f-offer" data-tween="0,1700">${gift(zero)}<div><b>${l('Cadeau dans le panier', 'Gift in cart')}</b>
       ${cue(750, flag('point', l('Prix inconnu', 'Price unknown'), 'red'), 'wrong-tag')}</div></div>`,
-        `<div class="write-me"><div class="write-top">${portrait} <strong>Léa</strong><small>${l('Demande reformulée', 'Request paraphrased')}</small></div>
+        `<div class="write-me"><div class="write-top">${portrait} <strong>Léa</strong><small>${l('Consigne du test', 'Test request')}</small></div>
       <div class="large-dialog">${type(prompt, 1050, 7100)}</div>
       ${cue(7250, flag('check', command, 'green'))}</div>`,
         'f-start',
       ),
+      l('Avec et sans Relais.', 'With and without Relais.'),
       l(
-        `Même correction. Sur trois comparaisons, la baisse médiane est de ${reduction} en tokens et de ${saving} en coût équivalent API.`,
-        `Same edit. Over three pairs, the median reduction is ${reduction} in tokens and ${saving} in API-equivalent cost.`,
+        'On donne la même consigne à Claude Code sur deux copies identiques. Même modèle, mêmes tests.',
+        'Claude Code gets the same request on two clean copies. Same model, same tests.',
       ),
       l(
-        'Le code confond zéro et prix absent. Léa envoie la même demande au même modèle, avec et sans Relais.',
-        'The code treats zero as a missing price. Léa gives the same model the same task with and without Relais.',
-      ),
-      l(
-        'Un cadeau gratuit affiche « Prix inconnu ». Léa donne la même consigne à Claude Code et à Claude Relais.',
-        'A free gift shows “Price unknown”. Léa gives Claude Code and Relais the same request.',
+        'Un cadeau gratuit affiche « Prix inconnu ». Léa donne la même consigne à Claude Code, avec et sans Relais.',
+        'A free gift shows “Price unknown”. Léa gives Claude Code the same request with and without Relais.',
       ) +
         ' ' +
         prompt,
@@ -92,59 +135,88 @@ export function priceStory({ lang, l }) {
       'paths',
       l('Méthode', 'Method'),
       comparison,
-      l('Qui applique la correction et lance les tests ?', 'Who applies the edit and runs the tests?'),
+      l(
+        `Le modèle reçoit ${relay.turns} appels au lieu de ${direct.turns}`,
+        `The model gets ${relay.turns} calls instead of ${direct.turns}`,
+      ),
       `<div class="f-lanes">${lane(
-        flag('terminal', 'claude'),
+        flag('terminal', l('Claude Code seul', 'Claude Code alone')),
         [
-          ['search', l('Cherche le code', 'Finds the code')],
-          ['edit', l('Modifie le fichier', 'Edits the file')],
-          ['terminal', l('Lance les tests', 'Runs tests')],
+          ['search', l('Claude lit', 'Claude reads')],
+          ['edit', l('Claude modifie', 'Claude edits')],
+          ['terminal', l('Claude teste', 'Claude tests')],
         ],
-        l(direct.turns + ' tours', direct.turns + ' turns'),
+        direct.turns,
         'iris',
         350,
       )}
        ${lane(
-         flag('brand', 'claude-relais'),
+         relaisName,
          [
-           ['box', l('Fichier fourni', 'File included')],
-           ['tickets', l('Ticket + correctif', 'Ticket + edit')],
+           ['box', l('Relais lit', 'Relais reads')],
+           ['tickets', l('Claude propose', 'Claude proposes')],
            ['bolt', l('Relais teste', 'Relais tests')],
          ],
-         l(relay.turns + ' tours', relay.turns + ' turns'),
+         relay.turns,
          'peach',
          3950,
        )}</div>`,
+      l('Le petit fichier est déjà là.', 'The small file is already there.'),
       l(
-        'Chaque tour est une requête au modèle. En direct, Claude utilise ses outils pour lire, modifier et tester.',
-        'A turn here means a model request. In the direct run Claude uses tools to explore, edit and test.',
+        'Léa a nommé price.js dans sa demande. Relais le fournit à Claude, puis exécute les tests en local.',
+        'Léa named price.js in the request. Relais includes it for Claude, then runs tests locally.',
       ),
       l(
-        'Claude donne la modification exacte avec le ticket. Relais l’applique et teste en local, sans ouvrir de deuxième session.',
-        'Claude includes the exact edit in the ticket. Relais applies and tests it locally without starting a second session.',
+        'Claude Code explore, modifie et vérifie avec ses outils en quatre tours. Aucun agent supplémentaire ne démarre. Pour ce petit fichier nommé, Relais fournit le code au chat. Deux tours de modèle suffisent, validation comprise.',
+        'Claude Code explores, edits and checks with tools in four turns. No additional agent starts. For this small named file, Relais includes the code in chat. Two model turns cover the request and approval.',
+      ),
+    ),
+    shot(
+      'patch',
+      l('Ticket', 'Ticket'),
+      l('Reconstitution · v0.1', 'Reconstruction · v0.1'),
+      l('Claude envoie le correctif dans le ticket', 'Claude sends the edit in the ticket'),
+      `<div class="f-envelope">${pair(
+        tile(
+          'iris',
+          flag('terminal', 'Claude Code') + '<code>price.js</code>',
+          cue(350, l('Zéro est un prix valide.', 'Zero is a valid price.'), 'f-message') +
+            cue(1000, `<s>− ${pricePatch.before}</s>`, 'red') +
+            cue(1650, `<code>+ ${type(pricePatch.after, 1650, 2850)}</code>`, 'green'),
+        ),
+        tile(
+          'peach',
+          flag('brand', l('Relais · Ticket', 'Relais · Ticket')),
+          waiting(l('En attente de la correction', 'Waiting for the edit')) +
+            row('branch', l('Copie isolée', 'Isolated copy'), l('Modifiée', 'Patched'), '', 4900) +
+            row('circle', 'node --test', l('Réussi', 'Passed'), 'green', 6000) +
+            row('check', l('Accord de Léa', 'Léa approves'), l('Intégré', 'Integrated'), 'green', 7550),
+        ),
+      )}${exchange('Claude Code', l('Ticket + correctif', 'Ticket + edit'), 'Relais', 2900)}</div>`,
+      l('Aucun autre agent.', 'No extra agent.'),
+      l(
+        'Claude donne la ligne exacte. Relais applique la correction, lance les tests et attend l’accord de Léa avant d’intégrer.',
+        'Claude supplies the exact line. Relais applies the edit, runs tests and waits for Léa’s approval before integrating it.',
       ),
       l(
-        'Claude Code explore, modifie et vérifie avec ses outils en quatre tours. Pour ce petit fichier nommé, Relais fournit le code au chat. Deux tours de modèle suffisent, validation comprise.',
-        'Claude Code explores, edits and checks with tools in four turns. For this small named file, Relais includes the code in chat. Two model turns cover the request and approval.',
+        'Le code confondait 0 et un prix absent. La correction remplace || par ?? dans price.js. Relais vérifie le changement dans une copie Git et garde le résultat sur le ticket.',
+        'The code treated zero like a missing price. The fix replaces || with ?? in price.js. Relais tests it in an isolated checkout and keeps the result on the ticket.',
       ),
     ),
     shot(
       'same',
       l('Qualité', 'Quality'),
       benchmark,
-      l('Le même résultat, y compris les erreurs ?', 'Same result, including errors?'),
-      `<div class="f-proof"><div class="f-proofline f-label"><span>${l('Vérification indépendante', 'Independent check')}</span>${directName}${relaisName}</div>
+      l('Moins d’appels, le même fichier corrigé', 'Fewer calls, the same corrected file'),
+      `<div class="f-proof"><div class="f-proofline f-label"><span>${l('Cas testé', 'Test case')}</span>${directName}${relaisName}</div>
       ${quality(l('Prix à zéro', 'Zero price'), zero, 300)}
       ${quality(l('Prix absent', 'Missing price'), 'null', 1700)}
-      ${quality(l('Produit absent', 'No product'), l('Erreur', 'Error'), 3100)}
+      ${quality(l('Sans produit', 'No product'), l('Erreur', 'Error'), 3100)}
       ${cue(5000, flag('circle', l('6 sur 6 · tests intacts', '6 of 6 · tests unchanged'), 'green'), 'proof-stamp')}</div>`,
+      l('Six corrections identiques.', 'Six identical fixes.'),
       l(
-        'Un raccourci qui renverrait aussi null pour un produit inexistant serait une régression. On teste les deux cas.',
-        'Returning null for a missing product would be a regression. The independent check tests both cases.',
-      ),
-      l(
-        'Trois essais par méthode. Les six corrections sont identiques, octet par octet. Les mêmes contrôles passent sur les six.',
-        'Three runs per method. All six edits match byte for byte and pass the same independent checks.',
+        'Trois essais par méthode. On compare chaque fichier octet par octet et on vérifie les cas limites séparément.',
+        'Three runs per method. Each result matches byte for byte and passes the same independent edge cases.',
       ),
       l(
         'Les deux méthodes gardent zéro, renvoient null pour un prix absent et conservent l’erreur si le produit manque. Les vérifications couvrent aussi les prix positifs, négatifs et décimaux.',
@@ -155,15 +227,12 @@ export function priceStory({ lang, l }) {
       'tokens',
       l('Tokens', 'Tokens'),
       comparison,
-      l('Combien de tokens ont circulé ?', 'How many tokens did it take?'),
+      l('Deux appels en moins, moins de contexte relu', 'Two fewer calls mean less context to reread'),
       `<div class="f-meters">${bar(direct, directName, 'iris') + bar(relay, relaisName, 'peach')}
        ${cue(4200, flag('chart', l(n(tokens) + ' tokens de moins', n(tokens) + ' fewer tokens'), 'green'), 'f-delta')}</div>`,
+      l('Les hachures indiquent le cache.', 'Stripes show cache reads.'),
       l(
-        'Un nouveau tour peut relire du contexte. Les hachures représentent les tokens relus depuis le cache.',
-        'A new turn may reread context. Stripes show the tokens read from cache.',
-      ),
-      l(
-        `Sur les ${n(tokens)} tokens évités, ${n(cached)} étaient des lectures du cache. Elles coûtent moins cher que les entrées neuves.`,
+        `Sur ${n(tokens)} tokens évités, ${n(cached)} étaient des relectures moins chères que du texte neuf.`,
         `Of the ${n(tokens)} fewer tokens, ${n(cached)} were cache reads. Those cost less than fresh input.`,
       ),
       l(
@@ -175,7 +244,7 @@ export function priceStory({ lang, l }) {
       'cost',
       l('Coût', 'Cost'),
       benchmark,
-      l('Quelle économie à résultat identique ?', 'How much did the same result save?'),
+      l('Le coût baisse moins que le nombre de tokens', 'Cost falls less than the token count'),
       `<div class="f-study">
       <div class="study-grid">
         <div><small>${l('Écart par paire', 'Per pair')}</small><strong>Tokens</strong><strong>${l('Coût API', 'API cost')}</strong></div>
@@ -184,12 +253,12 @@ export function priceStory({ lang, l }) {
       </div>
       ${cue(5300, flag('circle', l('Même correctif vérifié · 6 sur 6', 'Same verified edit · 6 of 6'), 'green'), 'proof-stamp')}</div>`,
       l(
-        'Pour chaque paire, on compare les volumes, puis les montants en dollars estimés par Claude Code.',
-        'Within each pair, compare the token totals and then the dollar estimates reported by Claude Code.',
+        `${pct(middle('tokens'))} de tokens, ${pct(middle('usd'))} en coût API.`,
+        `${pct(middle('tokens'))} tokens, ${pct(middle('usd'))} API cost.`,
       ),
       l(
-        'Le chat et l’accord sont compris. Sur ce seul fichier, le gain en dollars est inférieur au gain en tokens à cause du cache.',
-        'Chat and approval count. In this small example, cheaper cache reads explain why the dollar saving is smaller.',
+        'Cette médiane inclut le chat et la validation. Le quota d’abonnement n’est pas mesuré.',
+        'This median includes chat and approval. The trials did not measure subscription usage.',
       ),
       l(
         `Sur trois paires, la baisse médiane est de ${reduction} en tokens et de ${saving} en coût équivalent API. Il s’agit de la version 0.1, avant les agents interactifs.`,
@@ -200,7 +269,7 @@ export function priceStory({ lang, l }) {
       'overhead',
       l('Limite', 'Trade-off'),
       l('Autre essai · v0.1', 'Separate trial · v0.1'),
-      l('Un message en plus peut effacer le gain', 'One extra message can erase the saving'),
+      l('Un « oui » dans le chat peut effacer le gain', 'A “yes” in chat can erase the saving'),
       `<div class="f-meters f-extra">
        <div class="f-meter iris"><div class="meter-label">${directName}<strong>${n(chatOnly)} tokens</strong></div>
        <div class="measure"><i data-tween="150,1450" style="width:${(100 * chatOnly) / after}%"></i></div></div>
@@ -208,13 +277,10 @@ export function priceStory({ lang, l }) {
        <div class="measure"><i data-tween="900,2000" style="width:${(100 * before) / after}%"></i><i class="extra" data-tween="4050,6250" style="width:${100 * (1 - before / after)}%"></i></div>
        <div class="meter-note"><span>${n(before)} ${l('avant accord', 'before approval')}</span><span class="red" data-at="4100">+${n(after - before)} · ${l('accord par chat', 'chat approval')}</span></div></div>
        ${cue(6800, flag('point', l('Plus cher en tokens cette fois', 'More tokens this time'), 'red'), 'f-delta')}</div>`,
+      l('Un autre essai.', 'A separate trial.'),
       l(
-        'Autre essai, hors du calcul. Relais a déjà le correctif. Léa l’approuve dans un nouveau message.',
-        'A separate trial, outside those three pairs. The edit is ready. Léa approves it in a new message.',
-      ),
-      l(
-        'Si le terminal propose la validation, lis le correctif et confirme ici. Un message de plus peut faire relire le contexte.',
-        'When the terminal offers approval, check the change and confirm there. A new chat message can reread the context.',
+        'Un message fait relire le contexte à Claude. Si le terminal propose de valider, vérifie et confirme sur place.',
+        'When Léa replies in chat, Claude rereads context. If the terminal offers approval, review the edit and confirm there.',
       ),
       l(
         'Sur un essai exploratoire distinct, la validation par message porte le total de 19 347 à 40 265 tokens. Claude Code seul en utilisait 29 575. Les conditions diffèrent des trois paires.',
