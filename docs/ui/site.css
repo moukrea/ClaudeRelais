@@ -444,11 +444,6 @@ article + article {
   margin-top: 0;
   animation: page-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-/* The same player remains under the pointer when crossing examples.
-   Animate the new scene and the rail, not the entire page underneath. */
-[data-enhanced] article[data-continuing] {
-  animation: none;
-}
 .crumb {
   color: var(--sub);
   font-size: 13px;
@@ -1358,6 +1353,231 @@ dialog::backdrop {
     transition: none !important;
     scroll-behavior: auto !important;
   }
+}
+/* Folder map, reply channels and the storage diagram. */
+.directories {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+}
+.directories > div {
+  display: grid;
+  grid-template-columns: 18px 1.25fr 16px 1fr;
+  gap: 12px;
+  line-height: 1.35;
+  font-size: 14px;
+}
+.directories svg,
+.channel-row > span {
+  display: flex;
+  align-items: center;
+  color: var(--accent-ink);
+}
+.directories code {
+  background: transparent;
+  padding: 0;
+}
+.channel-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+}
+.channel-row + .channel-row {
+  margin-top: 20px;
+  border-top: 1px solid var(--edge);
+  padding-top: 18px;
+}
+.channel-row > span {
+  flex: none;
+  padding: 9px;
+  background: var(--accent-soft);
+  border-radius: 11px;
+}
+.channel-row p {
+  margin: 4px 0 0;
+}
+@media (max-width: 550px) {
+  .directories > div {
+    gap: 7px;
+    grid-template-columns: 16px minmax(0, 1fr);
+  }
+  .directories > div svg:nth-child(3) {
+    display: none;
+  }
+  .directories span {
+    grid-column: 2;
+    color: var(--sub);
+  }
+}
+/* Only a ticket crosses the cable. The source and checks stay on the devices. */
+.network {
+  min-height: 186px;
+  padding: 22px 18px;
+  background:
+    radial-gradient(color-mix(in srgb, var(--ink) 9%, transparent) 0.8px, transparent 1px) center / 15px
+      15px,
+    var(--hover);
+}
+.node {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  text-align: center;
+  min-width: 0;
+}
+.node .machine {
+  width: 76px;
+  height: 71px;
+  margin-bottom: 7px;
+  transform: none;
+  display: grid;
+  place-items: center;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-radius: 20px;
+}
+.node small {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.wire {
+  position: relative;
+  width: 18%;
+  min-width: 28px;
+  max-width: 142px;
+  flex-shrink: 4;
+  height: 2px;
+  margin: 0 6px 56px;
+  background: repeating-linear-gradient(90deg, var(--quiet) 0 3px, transparent 3px 7px);
+}
+.wire i {
+  position: absolute;
+  top: -12px;
+  left: calc(50% - 13px);
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+  color: var(--on-ink);
+  background: var(--action);
+  box-shadow: 0 3px 8px #db5b2744;
+  animation: transfer 1.75s ease-in-out 0.37s 2 alternate;
+}
+.wire + .node + .wire i {
+  animation-delay: 0.75s;
+  animation-direction: alternate-reverse;
+}
+@keyframes transfer {
+  0% {
+    left: -4px;
+    transform: scale(0.85) rotate(-12deg);
+  }
+  55% {
+    transform: translateY(-8px) rotate(7deg);
+  }
+  100% {
+    left: calc(100% - 22px);
+    transform: scale(0.85) rotate(-12deg);
+  }
+}
+@media (max-width: 610px) {
+  .network {
+    gap: 4px;
+    padding: 14px 10px;
+  }
+  .node strong {
+    font-size: 14px;
+  }
+  .node .machine {
+    width: 63px;
+    height: 58px;
+  }
+  .network.group {
+    display: grid;
+    grid-template-columns: 1fr;
+    justify-items: center;
+    padding: 16px;
+  }
+  .network.group .node {
+    grid-template-columns: 66px 1fr;
+    align-items: center;
+    text-align: left;
+    justify-items: start;
+    gap: 0 16px;
+    width: 200px;
+  }
+  .network.group .node .machine {
+    grid-row: span 2;
+    margin-bottom: 0;
+  }
+  .network.group .node strong {
+    align-self: end;
+  }
+  .network.group .node small {
+    align-self: start;
+  }
+  .network.group .wire {
+    width: 38px;
+    transform: translateX(-67px) rotate(90deg);
+    margin: 18px 0;
+  }
+  .wire i {
+    animation-name: transfer-narrow;
+  }
+}
+@keyframes transfer-narrow {
+  0% {
+    left: 0;
+    transform: scale(0.77) rotate(-8deg);
+  }
+  50% {
+    transform: scale(0.95);
+  }
+  100% {
+    left: calc(100% - 26px);
+    transform: scale(0.77) rotate(8deg);
+  }
+}
+.tableWrap {
+  margin-top: 18px;
+  overflow-x: auto;
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: var(--lift);
+}
+.measures {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14.5px;
+  font-variant-numeric: tabular-nums;
+}
+.measures :is(th, td) {
+  padding: 12px 18px;
+  text-align: right;
+  white-space: nowrap;
+}
+.measures :is(th, td):first-child {
+  text-align: left;
+}
+.measures thead th {
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 600;
+}
+.measures tbody tr {
+  border-top: 1px solid var(--edge);
+}
+.measures td:last-child {
+  color: var(--go-ink);
+  font-weight: 600;
+}
+.measures small {
+  display: block;
+  color: var(--sub);
+  font-size: 12.5px;
+  font-weight: 400;
 }
 @media print {
   :root {

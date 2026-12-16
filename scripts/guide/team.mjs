@@ -1,4 +1,5 @@
 import { topology } from './scenes.mjs';
+import { walk } from './walk.mjs';
 export function team(k, page) {
   const { l, section, p, link, docs, terminal: sh, note, steps, choices, details, say, list } = k;
   page(
@@ -431,7 +432,7 @@ export function team(k, page) {
       'Les postes se coordonnent par le ticket partagé. Git transporte les modifications. Les recettes et les conversations restent propres à chaque poste.',
       'Devices coordinate through the shared ticket. Git carries code changes. Checks and conversations remain local to each device.',
     ),
-
+    walk(k, 'team'),
     steps(
       [
         l('Attribuer le travail', 'Assign the work'),

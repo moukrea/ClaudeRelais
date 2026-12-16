@@ -36,9 +36,8 @@ const theme = web('style.css').toString().split('\n* {')[0].replaceAll("url('/fo
 if (!theme.includes('--accent:') || theme.includes('main {'))
   throw new Error('Review the shared dashboard theme');
 emit('ui/theme.css', theme);
-// Keep the player, layout and controls in the same response as the scenes.
-// Without its CSS the player measures the entire transcript as a single frame
-// and can pause when a reader clicks Next. Fonts and screenshots are optional.
+// Keep the layout, the walkthroughs and their script in the same response as
+// the text. Fonts and screenshots are optional.
 const ui = (name) => readFileSync('docs/ui/' + name, 'utf8');
 const site = ui('site.css').replace(
   /url\('\.\/(squircle|logo)\.svg'\)/g,
@@ -111,8 +110,7 @@ function render(lang, auto = false) {
 <style>${theme.replaceAll("url('./fonts/", `url('${prefix}ui/fonts/`)}
 ${site}
 ${web('controls.css')}
-${ui('motion.css')}
-${ui('feature.css')}</style>
+${ui('walk.css')}</style>
 </head>
 <body>
 <a class="skip" href="#content">${l('Aller au contenu', 'Skip to content')}</a>
@@ -151,10 +149,9 @@ ${pages.map(renderPage).join('\n')}
 <p class="srOnly" role="status" id="resultCount"></p>
 <div id="results"></div>
 </dialog><div class="toast" id="toast" role="status"></div>
-<template id="replay">${icon('refresh', 16)} ${l('Revoir', 'Replay')}</template><template id="pause">${icon('pause')} Pause</template><template id="play">${icon('play')} ${l('Lire', 'Play')}</template>
 <script>${web('controls.js')}</script>
+<script>${ui('walk.js')}</script>
 <script>${ui('site.js')}</script>
-<script>${ui('motion.js')}</script>
 </body>
 </html>
 `;

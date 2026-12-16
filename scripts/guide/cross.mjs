@@ -1,4 +1,4 @@
-import { relay } from './film.mjs';
+import { walk } from './walk.mjs';
 export function cross(k, page) {
   const { l, say, details, section, link, p, list, terminal } = k;
   page(
@@ -11,8 +11,8 @@ export function cross(k, page) {
       'Ouvre `claude-relais` à la racine de l’espace. Décris le résultat voulu et les projets concernés. Relais demande ton accord avant de partager le travail.',
       'Open `claude-relais` at the workspace root. Describe the outcome and name the projects involved. Relais asks before sharing work.',
     ),
-    relay(k, 'cross'),
-    `<div class="after">${link('#shared-contract', l('Ce qui passe entre projets', 'What crosses projects'), 'people')}${link('#joint-check', l('Voir les deux versions échouer ensemble', 'See the joint check fail'), 'branch')}</div>`,
+    walk(k, 'cross'),
+    `<div class="after">${link('#shared-contract', l('Ce qui passe entre projets', 'What crosses projects'), 'people')}${link('#joint-check', l('Préparer le test commun', 'Set up the joint test'), 'branch')}</div>`,
     section(
       l('Que dire à Relais ?', 'What do I say?'),
       say(
@@ -90,6 +90,7 @@ export function cross(k, page) {
         ),
       ),
     ),
+    `<span id="joint-check" data-guide-anchor></span>`,
     details(
       l('Préparer le test d’ensemble une fois', 'Set up the joint test once'),
       p(
@@ -114,6 +115,7 @@ export function cross(k, page) {
         ),
       ),
     ),
+    `<span id="shared-contract" data-guide-anchor></span>`,
     details(
       l('Qu’est-ce qui est partagé ?', 'What is shared?'),
       p(

@@ -47,7 +47,6 @@
         el.hidden = Number(el.dataset.view) !== i;
       });
     if (root.dataset.enhanced) syncControls();
-    if (root.dataset.enhanced) group.dispatchEvent(new CustomEvent('relais:switch', { bubbles: true }));
   }
   for (const group of all('[data-switch]')) {
     const buttons = controls(group);
@@ -159,7 +158,11 @@
       if (p.hasAttribute('data-view')) select(p.closest('[data-switch]'), Number(p.dataset.view));
     }
     if (el.hasAttribute('data-index')) select(el.closest('[data-switch]'), Number(el.dataset.index));
-    if (el.closest('.reel')) el = el.closest('.reel');
+    // A walkthrough shows one step at a time: open the one that matched.
+    if (el.closest('.walk-steps')) {
+      el.dispatchEvent(new CustomEvent('relais:show', { bubbles: true }));
+      el = el.closest('.walk');
+    }
     const target = el.closest('.snippet,.notice,.say,details,.commandRow') || el;
     target.tabIndex = target.matches('button') ? 0 : -1;
     target.focus({ preventScroll: true });
@@ -260,26 +263,13 @@
   });
 
   const destinations = new Map(all('article,[data-guide-anchor]').map((el) => ['#' + el.id, el]));
-  // Both entry points show the same film, beginning at different chapters.
-  // Move the existing player so there is only one clock and one focus order.
-  const feature = one('.feature');
-  const stepLinks = new Map(
-    all('[data-feature-target]').map((marker) => [marker.dataset.featureTarget, marker]),
-  );
-  function showArticle(target, continuing = false) {
+  function showArticle(target) {
     const current = target.closest('article');
-    current.toggleAttribute('data-continuing', continuing);
     expand(false);
     for (const el of articles) el.hidden = el !== current;
-    const cinema = one('[data-cinema]', current);
-    if (cinema) {
-      feature.dataset.opening = target.dataset.featureTarget || cinema.dataset.cinema;
-      if (feature.parentNode !== cinema) cinema.append(feature);
-    }
     const panel = target.closest('[data-view]');
     if (panel) select(panel.closest('[data-switch]'), Number(panel.dataset.view));
-    const section =
-      current.id === 'solo' ? 'demo' : ['commands', 'demo'].includes(current.id) ? current.id : 'start';
+    const section = ['commands', 'demo'].includes(current.id) ? current.id : 'start';
     for (const link of all('#chapters a,#modes a')) {
       const selected = link.hash === '#' + (link.closest('#modes') ? section : current.id);
       if (selected) link.setAttribute('aria-current', 'page');
@@ -289,43 +279,19 @@
     one('#switchLanguage').hash = target.id;
     return current;
   }
-  // An intentional step is a shareable position, including after a language
-  // switch. Replace the fragment without scrolling or restarting the player.
-  // Never write history just because the animation has run or stopped.
-  let pendingStep;
-  feature.addEventListener('relais:step', () => {
-    const target = stepLinks.get(feature.dataset.phase);
-    if (!target) return;
-    if (target.closest('article') !== feature.closest('article')) {
-      const focused = document.activeElement;
-      const keepFocus = feature.contains(focused);
-      showArticle(target, true);
-      if (keepFocus && !focused.disabled) focused.focus({ preventScroll: true });
-      syncControls();
-    } else {
-      one('#switchLanguage').hash = target.id;
-    }
-    cancelAnimationFrame(pendingStep);
-    pendingStep = requestAnimationFrame(() => {
-      if (location.hash !== '#' + target.id) history.replaceState(null, '', '#' + target.id);
-    });
-  });
   function navigate(focus = true) {
-    cancelAnimationFrame(pendingStep);
     const target = destinations.get(location.hash) || articles[0];
     const current = showArticle(target);
     if (focus) current.focus({ preventScroll: true });
-    if (
-      target.matches('[data-guide-anchor]') &&
-      target.id !== 'demo-question' &&
-      !target.dataset.featureTarget
-    )
-      target.scrollIntoView({ block: 'start' });
-    else window.scrollTo(0, 0);
+    if (target.matches('[data-guide-anchor]')) {
+      // An anchor placed before a folded answer opens it.
+      const answer = target.nextElementSibling;
+      if (answer?.tagName === 'DETAILS') answer.open = true;
+      (target.matches('span') && answer ? answer : target).scrollIntoView({ block: 'start' });
+    } else window.scrollTo(0, 0);
     if (focusTarget && current.contains(focusTarget)) reveal(focusTarget);
     focusTarget = undefined;
     syncControls();
-    document.dispatchEvent(new Event('relais:navigate'));
   }
   document.addEventListener('click', (event) => {
     const link = event.target.closest('a[href^="#"]');
@@ -346,4 +312,16 @@
   window.addEventListener('hashchange', () => navigate());
   root.dataset.enhanced = 'true';
   navigate(false);
+  // On reload Chromium can restore an offset from the previous chapter after
+  // pageshow. Reapply the fragment on the next painted frame.
+  const opened = location.hash;
+  if (destinations.get(opened)?.matches('[data-guide-anchor]'))
+    window.addEventListener(
+      'pageshow',
+      () =>
+        requestAnimationFrame(() => {
+          if (location.hash === opened) navigate(false);
+        }),
+      { once: true },
+    );
 })();

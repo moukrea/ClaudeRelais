@@ -1,5 +1,5 @@
 import { icon } from './kit.mjs';
-import { relay } from './film.mjs';
+import { walk } from './walk.mjs';
 
 export function questions(k, page) {
   const { l, link, details, list, p, section, say } = k;
@@ -15,8 +15,10 @@ export function questions(k, page) {
       'Tu n’as rien à demander. Sur ton bureau, la fenêtre **Questions** s’ouvre quand un agent a besoin de toi. Choisis une option ou écris ta réponse. L’agent s’arrête pendant l’attente.',
       'No need to ask for updates. On desktop, the **Questions** window opens when an agent needs you. Pick an option or write your own answer. The agent stops while it waits.',
     ),
-    relay(k, 'questions'),
-    `<div class="after">${link('#question-routes', l('Suivre l’alerte', 'Follow the alert'), 'point')}${link('#remote-reply', l('Répondre depuis un autre poste', 'Reply on another device'), 'monitor')}</div>`,
+    `<span id="overnight" data-guide-anchor></span>`,
+    walk(k, 'question', 'remote-reply'),
+    `<div class="after">${link('#question-device', l('Répondre depuis un autre poste', 'Reply on another device'), 'monitor')}${link('#question-inbox', l('Répondre dans le tableau de bord', 'Answer on the dashboard'), 'inbox')}</div>`,
+    `<span id="question-routes" data-guide-anchor></span>`,
     section(
       l('Où répondre ?', 'Where can I reply?'),
       channel(
@@ -76,6 +78,32 @@ export function questions(k, page) {
         ),
       ),
       say(l('Ouvre la session de l’agent.', 'Open the agent terminal.')),
+    ),
+    details(
+      l('Répondre à distance : les conditions', 'Replying from elsewhere: the conditions'),
+      list(
+        [
+          l('Le poste qui a le code', 'The device with the code'),
+          l(
+            'Le ticket a été lancé depuis le chat et le poste reste en ligne. Relais garde la question et écoute les changements du ticket. Sur un seul poste, SQLite et une notification du système de fichiers suffisent.',
+            'Chat started the ticket and the device stays online. Relais keeps the question and listens for ticket changes. On a single device, SQLite and filesystem notifications suffice.',
+          ),
+        ],
+        [
+          l('Le poste d’où tu réponds', 'The device you reply from'),
+          l(
+            'Même compte, même service partagé. Un autre responsable peut aussi trancher une question produit, sans rien dépenser sur ton compte.',
+            'Same account, same shared service. Another manager can also settle a product question, without spending anything on your account.',
+          ),
+        ],
+        [
+          l('À la reprise', 'On resumption'),
+          l(
+            'Si le poste est éteint, rouvre Relais à son retour. Si le budget, les droits ou les fichiers ont changé, la réponse reste enregistrée pour une reprise manuelle.',
+            'If the device is off, reopen Relais there later. If budget, access or files have changed, the reply remains on the ticket for a manual resume.',
+          ),
+        ],
+      ),
     ),
     details(
       l('Qui peut répondre ?', 'Who can reply?'),

@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { kit } from '../scripts/guide/kit.mjs';
-import { relay } from '../scripts/guide/film.mjs';
+import { kinds, script, walk } from '../scripts/guide/walk.mjs';
 import {
   cli,
   client,
@@ -21,12 +21,22 @@ import {
 // The words in the bubbles, including punctuation, must work at the prompt.
 // Only the model responses are scripted. The chat hooks, sessions, worktrees,
 // budget, decisions, checks and integration branch belong to the native CLI.
-function lines(lang, film) {
-  const html = relay(kit(lang, ''), film);
-  return [...html.matchAll(/data-utterance="(?:request|reply)">([^<]+)/g)].map((match) =>
-    match[1].replaceAll('\u00a0', ' '),
-  );
+function lines(lang, kind) {
+  const say = script(lang);
+  return {
+    team: [say.request, say.answer, say.delivery],
+    protected: [say.request, say.opinion, say.yes, say.plan, say.answer, say.delivery],
+    express: [say.typo, say.delivery],
+    cross: [say.cross, say.yes, say.delivery, say.delivery],
+  }[kind];
 }
+// What a reader sees, with the typographic spaces and entities undone.
+const shownIn = (lang) =>
+  kinds
+    .map((kind) => walk(kit(lang, ''), kind))
+    .join('\n')
+    .replaceAll('\u00a0', ' ')
+    .replaceAll('&amp;', '&');
 
 for (const lang of ['fr', 'en']) {
   for (const kind of ['team', 'protected'])
@@ -99,7 +109,6 @@ for (const lang of ['fr', 'en']) {
       assert.equal(turns.length, sensitive ? 6 : 3);
       const [request, opinion, yes, plan] = turns;
       const [answer, delivery] = turns.slice(-2);
-      for (const kind of ['overview', 'questions']) assert.equal(lines(lang, kind)[0], request);
       say(request);
       const job = await api.draft({
         ...draft(project),
@@ -128,12 +137,7 @@ for (const lang of ['fr', 'en']) {
         work = await api.respond({ id });
       }
       assert.equal(work.point.kind, 'question');
-      for (const kind of ['team', 'protected', 'questions']) {
-        const question = relay(kit(lang, ''), kind).match(
-          /class="speech asking"[^>]*><b>Agent<\/b><span>([^<]+)/,
-        );
-        assert.equal(question[1].replaceAll('\u00a0', ' '), work.point.text);
-      }
+      assert.equal(script(lang).question, work.point.text);
       const before = cli(cwd, 'runs', id);
       const roles = sensitive ? ['plan', 'consult', 'worker'] : ['worker'];
       assert.deepEqual(
@@ -203,9 +207,12 @@ for (const lang of ['fr', 'en']) {
         assert.equal(intent.approvalFor, replies[index], text);
       }
     }
-    assert.deepEqual(lines(lang, 'overview'), lines(lang, 'team'));
-    const [, answer] = lines(lang, 'questions');
-    assert.equal(answer, lines(lang, 'team').at(-2));
-    assert.equal(turnIntent(answer).canAnswer, true);
+    assert.equal(turnIntent(script(lang).answer).canAnswer, true);
+  });
+
+  test(`Every sentence replayed here is one the guide shows (${lang})`, () => {
+    const page = shownIn(lang);
+    for (const [name, sentence] of Object.entries(script(lang)))
+      assert.ok(page.includes(sentence), `${name} is not shown: ${sentence}`);
   });
 }

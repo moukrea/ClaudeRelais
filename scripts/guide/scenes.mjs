@@ -1,5 +1,9 @@
 import { icon, esc } from './kit.mjs';
-import { machine } from './illustrations.mjs';
+
+function machine(kind) {
+  const shape = { database: 'layers', terminal: 'terminal', cloud: 'cloud' }[kind];
+  return `<span class="machine tile-${kind}">${icon(shape, 34)}</span>`;
+}
 
 export function tree({ l, terminal }) {
   const shop = l('boutique', 'shop');

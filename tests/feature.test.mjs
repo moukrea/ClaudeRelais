@@ -1,4 +1,4 @@
-// Play the illustrated two-project handoff against the Rust CLI. The model
+// Play a one-line fix and a two-project handoff against the Rust CLI. The model
 // replies are scripted. Git, ticket claims, the shared API contract and both
 // test commands run for real. The separate remote-reply fixture tests transport.
 import { test } from 'node:test';
@@ -7,14 +7,7 @@ import { join } from 'node:path';
 import { rmSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { kit } from '../scripts/guide/kit.mjs';
-import { priceTask, pricePatch } from '../scripts/guide/price.mjs';
-import {
-  consent,
-  approveCommit,
-  shippingTask,
-  shippingQuestion,
-  shippingAnswer,
-} from '../scripts/guide/overnight.mjs';
+import { script } from '../scripts/guide/walk.mjs';
 import {
   client,
   draft,
@@ -27,6 +20,27 @@ import {
   root,
   sandbox,
 } from './fixtures/chat.mjs';
+// The approvals are the ones the guide shows. The requests are this test's own.
+const consent = (l) => script(l('fr', 'en')).yes;
+const approveCommit = (l) => script(l('fr', 'en')).delivery;
+const pricePatch = { before: 'product.price || null', after: 'product.price ?? null' };
+const priceTask = (l) =>
+  l(
+    'Corrige price.js pour garder 0 pour un cadeau. Sans prix, renvoie null. Si le produit manque, garde l’erreur. Lance les tests sans les modifier.',
+    'Fix price.js to keep 0 for a gift. Return null for a missing price. Keep the error for a missing product. Run the tests unchanged.',
+  );
+const shippingTask = (l) =>
+  l(
+    'Offre le port dès 50 € d’achats, garde 5 € en dessous. Modifie l’API et la boutique, puis teste-les ensemble.',
+    'Make shipping free from $50. Keep $5 below that. Change the API and shop, then test them together.',
+  );
+const shippingAnswer = (l) =>
+  l('Après remise. À 48 €, on paie 5 € de port.', 'After discounts. At $48, charge $5 for shipping.');
+const shippingQuestion = (l) =>
+  l(
+    '52 € avant remise, 48 € après. Le port est offert ?',
+    '$52 before the coupon, $48 after. Is shipping free?',
+  );
 const seed = (dir, mode, files) => {
   repo(dir, mode);
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
@@ -44,12 +58,12 @@ const seed = (dir, mode, files) => {
     'Initial checkout',
   );
 };
-// Recheck the illustrated contract on today's CLI. Model replies are scripted.
+// Recheck the express contract on today's CLI. Model replies are scripted.
 // Historical conversation costs are loaded from the archived trials, never
 // inferred from these local fixtures.
 for (const lang of ['fr', 'en'])
   test(
-    'The price film keeps the ticket and checks with no extra implementation call · ' + lang,
+    'A named one-line fix keeps the ticket and checks with no extra implementation call · ' + lang,
     async () => {
       const { l } = kit(lang, '');
       const project = 'gifts-' + lang;
@@ -123,7 +137,7 @@ const settle = async (id) => {
 };
 for (const lang of ['fr', 'en'])
   test(
-    'The overnight film rejects a five-unit overcharge across two real repositories · ' + lang,
+    'A two-project handoff rejects a five-unit overcharge across two real repositories · ' + lang,
     async () => {
       const { l } = kit(lang, '');
       const workspace = 'Studio-' + lang;
