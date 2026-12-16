@@ -71,7 +71,7 @@ fn normalize(row: &V, a: &V, previous: &[String]) -> Result<Record> {
     t["usage"] = lifecycle::usage(&data["usage"])?;
     if data.has("afterReply") {
         let raw = &data["afterReply"];
-        let runs = integer(&raw["runs"], 1, t.i("questions").min(2))?;
+        let runs = integer(&raw["runs"], 1, t.i("questions").min(100))?;
         let partial = integer(&raw["partial"], 0, runs)?;
         let usage = lifecycle::usage(&raw["usage"])?;
         check!(

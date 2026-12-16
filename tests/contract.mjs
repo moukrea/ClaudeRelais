@@ -628,6 +628,10 @@ export async function contract(send, secret, origin = 'https://relais.test') {
     ],
     ['waiting', 'question', 3970, 6, 4],
   );
+  // The statistics follow the limit of the project, not a fixed one.
+  const talked = (await request('usage?project=talk', null, a)).data;
+  const told = (key) => talked.reduce((sum, row) => sum + (row.coordination?.[key] ?? 0), 0);
+  assert.deepEqual([told('questions'), told('returned'), told('waiting')], [7, 0, 1]);
   // A question may show images and one sound. The device working on the
   // ticket uploads them one by one, then names them in its question.
   const png =

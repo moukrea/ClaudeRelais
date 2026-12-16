@@ -42,7 +42,7 @@ function coordination(rows: CostRow[], delivered: number) {
   const values = [
     [tr('Questions posées', 'Questions asked'), num(total('questions'))],
     [tr('En attente', 'Waiting'), num(total('waiting'))],
-    [tr('Retour à la 3ᵉ question', 'Third-question stops'), num(total('returned'))],
+    [tr('Renvois pour trop de questions', 'Stops for too many questions'), num(total('returned'))],
     [
       tr('Livrés après question', 'Delivered after a question'),
       num(total('deliveredWithQuestion')) + ' / ' + num(delivered),

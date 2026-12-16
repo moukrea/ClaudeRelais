@@ -76,7 +76,7 @@ function normalize(raw: unknown, a: Actor, previous: string[]) {
   addUsage(t.usage, data.usage);
   if (data.afterReply) {
     const raw = obj(data.afterReply);
-    const runs = number(raw.runs, 1, Math.min(t.questions, 2)),
+    const runs = number(raw.runs, 1, Math.min(t.questions, 100)),
       partial = number(raw.partial, 0, runs);
     const usage = emptyUsage();
     addUsage(usage, raw.usage);
