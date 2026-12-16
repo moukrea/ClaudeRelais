@@ -752,6 +752,34 @@ export function personal(k, page) {
         'claude-relais admin update-project boutique --parallel 3\nclaude-relais tune --max-runs 6\nclaude-relais tune --max-decisions 10',
       ),
     ),
+    details(
+      l('Tout mettre en pause', 'Pause everything'),
+      p(
+        l(
+          'L’administrateur retient d’un coup tout lancement et toute reprise, sur tous les postes. Les réponses et les notes restent enregistrées. Le travail qu’elles libèrent démarre quand la pause est levée. Une session déjà en cours va jusqu’à son terme.',
+          'The administrator holds every launch and resumption at once, on every device. Answers and notes are still recorded. The work they free starts when the pause is lifted. A session already running goes on to its end.',
+        ),
+      ),
+      sh('claude-relais admin pause\nclaude-relais admin pause --off'),
+    ),
+    details(
+      l(
+        'Choisir le modèle et les consignes des agents',
+        'Choose the model and instructions of the agents',
+      ),
+      p(
+        l(
+          'Le projet fixe le modèle et l’effort de ses agents, et à part ceux de la relecture. Un ticket peut nommer les siens. Un fichier de consignes rangé hors du dépôt est donné à chaque agent : sa copie de travail vit sous l’état de Relais, où le `CLAUDE.md` d’un dossier parent n’est pas lu.',
+          'The project sets the model and effort of its agents, and those of the review apart. A ticket can name its own. An instruction file kept outside the repository is handed to every agent: its working copy lives under the state of Relais, where the `CLAUDE.md` of a parent folder is not read.',
+        ),
+      ),
+      sh(
+        l(
+          'claude-relais init --project boutique --model sonnet --effort medium --review-effort high\nclaude-relais init --project boutique --instructions ../CLAUDE.md\nclaude-relais quick "Garder zéro" --criteria "Rendre 0 si le prix vaut 0" --scope src/prix.cjs --model opus --effort high',
+          'claude-relais init --project boutique --model sonnet --effort medium --review-effort high\nclaude-relais init --project boutique --instructions ../CLAUDE.md\nclaude-relais quick "Keep zero" --criteria "Return 0 for a zero price" --scope src/price.cjs --model opus --effort high',
+        ),
+      ),
+    ),
   );
 
   questions(k, page);

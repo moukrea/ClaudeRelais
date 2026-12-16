@@ -32,7 +32,7 @@ curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8788/api/me
 ```
 
 - Only `GET` and `POST` exist.
-- A `POST` carries a JSON object with `Content-Type: application/json`, of 196,608 bytes at most (1,500,000 for an attachment).
+- A `POST` carries a JSON object with `Content-Type: application/json`, of 196,608 bytes at most (1,500,000 for an attachment, 4,194,304 for an import).
 - Leave the `Origin` header out. When present, it must be the address of the store.
 - Answers are JSON. An error is `{"error":"message"}`.
 - Text is trimmed and must not hold control characters. Unless a limit is given, a text field takes 1 to 180 characters.
@@ -70,6 +70,7 @@ Each ticket has a revision number, `rev`. Every action sends the `rev` it read, 
 | `proof`                            | `tests`, `regression`, `command`, `visual` or `report`                                                                      |
 | `route`, `risk`, `priority`        | `delegated` or `express`, `low` or `high`, 1 to 3                                                                           |
 | `scope`, `depends`, `assignee`     | Paths, tickets to deliver first, and the account that may take it (`*` for anyone)                                          |
+| `model`, `effort`                  | The model and the effort of its agents, when the ticket names its own                                                       |
 | `claim`                            | Who works on it: `account`, `device`, `label`, `session`, `since`                                                           |
 | `plan`, `planOK`                   | The plan, and whether a sensitive plan was approved                                                                         |
 | `point`                            | What waits for a person: `kind`, `text`, `choices`, and for a question `recommendation`, `audience`, `media`                |
@@ -89,7 +90,7 @@ No token. Answers `{"ok":true,"version":1}`.
 
 ### `GET /api/me`
 
-Answers `{"actor":…,"projects":[…]}`: the account and device behind the token, and the projects it sees. Each project gives `id`, `name`, `summary`, `spaces`, `role` (`reader`, `member` or `manager`), `parallel` (tickets run at once) and `questions` (questions a ticket may ask).
+Answers `{"actor":…,"projects":[…]}`: the account and device behind the token, and the projects it sees. Each project gives `id`, `name`, `summary`, `spaces`, `role` (`reader`, `member` or `manager`), `parallel` (tickets run at once) and `questions` (questions a ticket may ask). `paused` is `true` while the [general pause](#post-apiadmin) is on, and absent otherwise.
 
 ### `GET /api/tickets`
 
@@ -111,23 +112,25 @@ Lists tickets, most recently changed first. Answers `{"tickets":[…],"total":n,
 
 Creates a ticket. Answers 201 with `{"ticket":…,"events":[…]}`.
 
-| Field       | Content                                                                                 |
-| ----------- | --------------------------------------------------------------------------------------- |
-| `project`   | Required. A project where the account is member or manager                              |
-| `title`     | Required. 180 characters                                                                |
-| `criteria`  | Required. 3,000 characters                                                              |
-| `origin`    | Required. 200 characters. Your own key for the ticket                                   |
-| `proof`     | Required. `tests`, `regression`, `command`, `visual` or `report`                        |
-| `scope`     | Up to 32 relative paths, `file` or `file:10-20`                                         |
-| `topic`     | 100 characters, `General` by default                                                    |
-| `route`     | `delegated` (default) or `express`                                                      |
-| `risk`      | `low` (default) or `high`. Forced to `high` without scope or on sensitive paths         |
-| `priority`  | 1, 2 (default) or 3                                                                     |
-| `depends`   | Up to 16 ticket IDs                                                                     |
-| `assignee`  | An account, or `*`. Your own account by default. Only a manager assigns to someone else |
-| `external`  | 240 characters                                                                          |
-| `design`    | 4,000 characters                                                                        |
-| `keepTests` | `true` to forbid changes to tests. Not with `proof: "tests"`                            |
+| Field       | Content                                                                                     |
+| ----------- | ------------------------------------------------------------------------------------------- |
+| `project`   | Required. A project where the account is member or manager                                  |
+| `title`     | Required. 180 characters                                                                    |
+| `criteria`  | Required. 3,000 characters                                                                  |
+| `origin`    | Required. 200 characters. Your own key for the ticket                                       |
+| `proof`     | Required. `tests`, `regression`, `command`, `visual` or `report`                            |
+| `scope`     | Up to 32 relative paths, `file` or `file:10-20`                                             |
+| `topic`     | 100 characters, `General` by default                                                        |
+| `route`     | `delegated` (default) or `express`                                                          |
+| `risk`      | `low` (default) or `high`. Forced to `high` without scope or on sensitive paths             |
+| `priority`  | 1, 2 (default) or 3                                                                         |
+| `depends`   | Up to 16 ticket IDs                                                                         |
+| `assignee`  | An account, or `*`. Your own account by default. Only a manager assigns to someone else     |
+| `external`  | 240 characters                                                                              |
+| `design`    | 4,000 characters                                                                            |
+| `keepTests` | `true` to forbid changes to tests. Not with `proof: "tests"`                                |
+| `model`     | 128 characters. The model of its agents, in place of the one of the project                 |
+| `effort`    | `low`, `medium`, `high`, `xhigh` or `max`. Their effort, in place of the one of the project |
 
 A `report` ticket changes no file: it is always `delegated`, `low` and outside a bundle.
 
@@ -141,23 +144,23 @@ Changes one ticket. The body always carries `rev`. The answer is the same as `GE
 
 **Any account with rights on the ticket** (its author, its holder, a manager):
 
-| Action    | Body                                           | From state → to state                               | Notes                                                                                             |
-| --------- | ---------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `edit`    | Fields of a ticket                             | `open`, `paused`                                    | Drops the plan and the evidence                                                                   |
-| `launch`  |                                                | `open`                                              | Marks the ticket as wanted. A device still has to claim it                                        |
-| `claim`   | `session`                                      | `open` → `working`                                  | `session` is a UUID in lower case. 409 while a dependency is not delivered or the project is full |
-| `stop`    | `text` (400)                                   | `working`, `review`, `landing` → `paused`           | The holding device or a manager                                                                   |
-| `release` |                                                | `paused`, `waiting`, `approval` → `open`            | The holding device or a manager. Drops the claim, the plan approval and the evidence              |
-| `retire`  | `text` (600)                                   | any inactive state → `retired`                      |                                                                                                   |
-| `reopen`  |                                                | `retired` → `open`                                  |                                                                                                   |
-| `answer`  | `text` (1,500), `approve`, `resume`            | `waiting` → `paused`                                | See below                                                                                         |
-| `approve` | `sha`                                          | `approval` → `landing`, or `delivered` for a report | `sha` is the commit of the evidence                                                               |
-| `correct` | `text` (1,500)                                 | `approval` → `paused`                               | Sends the delivery back. Drops the evidence                                                       |
-| `note`    | `text` (2,000)                                 | any open state                                      | Adds a line to the history                                                                        |
-| `follow`  | `index`, `criteria`, `title`, `scope`, `proof` | `delivered`                                         | Opens a ticket for finding number `index`                                                         |
-| `accept`  |                                                | `open`                                              | A manager takes a request from another project                                                    |
-| `decline` |                                                | `open` → `retired`                                  | A manager refuses it                                                                              |
-| `attest`  | `sha`, `stage`, `reference`                    | `delivered`                                         | A manager records `merged`, `published` or `deployed`                                             |
+| Action    | Body                                           | From state → to state                               | Notes                                                                                                                  |
+| --------- | ---------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `edit`    | Fields of a ticket                             | `open`, `paused`                                    | Drops the plan and the evidence. An empty `model` or `effort` removes it                                               |
+| `launch`  |                                                | `open`                                              | Marks the ticket as wanted. A device still has to claim it                                                             |
+| `claim`   | `session`                                      | `open` → `working`                                  | `session` is a UUID in lower case. 409 while a dependency is not delivered, the project is full or launches are paused |
+| `stop`    | `text` (400)                                   | `working`, `review`, `landing` → `paused`           | The holding device or a manager                                                                                        |
+| `release` |                                                | `paused`, `waiting`, `approval` → `open`            | The holding device or a manager. Drops the claim, the plan approval and the evidence                                   |
+| `retire`  | `text` (600)                                   | any inactive state → `retired`                      |                                                                                                                        |
+| `reopen`  |                                                | `retired` → `open`                                  |                                                                                                                        |
+| `answer`  | `text` (1,500), `approve`, `resume`            | `waiting` → `paused`                                | See below                                                                                                              |
+| `approve` | `sha`                                          | `approval` → `landing`, or `delivered` for a report | `sha` is the commit of the evidence                                                                                    |
+| `correct` | `text` (1,500)                                 | `approval` → `paused`                               | Sends the delivery back. Drops the evidence                                                                            |
+| `note`    | `text` (12,000)                                | any state                                           | Adds a line to the history, on a delivered or retired ticket too                                                       |
+| `follow`  | `index`, `criteria`, `title`, `scope`, `proof` | `delivered`                                         | Opens a ticket for finding number `index`                                                                              |
+| `accept`  |                                                | `open`                                              | A manager takes a request from another project                                                                         |
+| `decline` |                                                | `open` → `retired`                                  | A manager refuses it                                                                                                   |
+| `attest`  | `sha`, `stage`, `reference`                    | `delivered`                                         | A manager records `merged`, `published` or `deployed`                                                                  |
 
 `answer` settles a question or a plan. Who may answer follows `point.audience`: `manager` for a project manager, `holder` for the account holding the ticket, otherwise anyone with rights on the ticket. For a plan, `approve: true` accepts it and anything else drops it. `resume: true`, from the account holding the ticket, asks its device to start again. The ticket then waits in `paused` for `resume`.
 
@@ -165,7 +168,7 @@ Changes one ticket. The body always carries `rev`. The answer is the same as `GE
 
 | Action           | Body                                                                   | From state → to state                         | Notes                                                           |
 | ---------------- | ---------------------------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------- |
-| `resume`         | `session`                                                              | `paused` → `working`                          |                                                                 |
+| `resume`         | `session`                                                              | `paused` → `working`                          | 409 while launches are paused                                   |
 | `session`        | `session`                                                              | `working`                                     | Records a new work session                                      |
 | `plan`           | `text` (1,600), `high`                                                 | `working`, or → `waiting` when sensitive      | A `high` risk plan waits for `answer` with `approve: true`      |
 | `ask`            | `text` (4,000), `choices`, `recommendation` (600), `audience`, `media` | `working` → `waiting`                         | See below                                                       |
@@ -249,12 +252,15 @@ Answers measured usage by project and route. `project`, `space` and `days` limit
 | `devices`        |                                                                                                | Any account, for its own                                |
 | `revoke-device`  | `device`                                                                                       | The account, or an administrator                        |
 | `log`            |                                                                                                | Administrator                                           |
+| `pause`          | `on`                                                                                           | Administrator                                           |
+
+`pause` with `on: true` holds every launch and resumption of the store, and `on: false` lifts it. Meanwhile `claim` and `resume` answer 409. Everything else still works: answers, notes and corrections are recorded, and the work they free starts when the pause ends. A session already running goes on to its end.
 
 ### `POST /api/admin/import`
 
-Imports the history of tickets that ran elsewhere. The administrator only, from a device.
+Imports the history of tickets that ran elsewhere. The administrator only, from a device. The request takes 4,194,304 bytes.
 
-`{"project":"…","records":[…]}` with 1 to 12 records: one ticket alone, or one whole bundle. Each record gives `id`, `rev`, `created`, `updated`, `data` (the fields of a ticket, with its `state` and a `usage` object, `{}` when nothing was measured) and `events` (one per revision, numbered from 1, with a `detail` of 12,000 characters at most). A record is `open`, `retired` or `delivered`, and holds no claim. A delivered one carries its `evidence` and `delivery`.
+`{"project":"…","records":[…]}` with 1 to 12 records: one ticket alone, or one whole bundle. Each record gives `id`, `rev`, `created`, `updated`, `data` (the fields of a ticket, with its `state` and a `usage` object, `{}` when nothing was measured) and `events` (one per revision, numbered from 1, with a `detail` of 12,000 characters at most, kept as written, spaces at both ends included). A record is `open`, `retired` or `delivered`, and holds no claim. A delivered one carries its `evidence` and `delivery`.
 
 Answers `{"imported":n,"skipped":n,"updated":n}`. Sending the same records again changes nothing and answers `skipped`.
 

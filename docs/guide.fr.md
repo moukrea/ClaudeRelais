@@ -74,14 +74,19 @@ Le mode normal charge les outils Relais, son plugin et le MCP explicitement conf
 
 Un agent qui réalise, relit, planifie ou répond à une consultation est une session Claude Code ordinaire, ouverte dans le worktree du ticket. Elle dispose du shell, des skills, des règles du projet (`CLAUDE.md`, `AGENTS.md`, `.claude/`) et de la mémoire du dépôt. Elle charge les mêmes plugins et serveurs MCP que l’orchestrateur : ceux de `--plugins` et de `--mcp`. Relais lui donne le ticket, le dossier de travail et l’ordre des étapes. Il ne remplace pas le harnais de Claude Code.
 
-| Réglage           | Effet                                                                                                                             |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `--agents open`   | Par défaut. Session complète, plugins de `--plugins`, serveurs de `--mcp`.                                                        |
-| `--agents full`   | Session complète avec tous tes plugins et serveurs MCP habituels, comme `claude-relais --full`.                                   |
-| `--agents sealed` | Outils de lecture et d’édition seulement, sans shell, sans règles du projet ni réglages. Écritures limitées au périmètre déclaré. |
-| `--plugins '*'`   | Garder tous les plugins, pour l’orchestrateur comme pour les agents.                                                              |
+| Réglage                             | Effet                                                                                                                                              |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--agents open`                     | Par défaut. Session complète, plugins de `--plugins`, serveurs de `--mcp`.                                                                         |
+| `--agents full`                     | Session complète avec tous tes plugins et serveurs MCP habituels, comme `claude-relais --full`.                                                    |
+| `--agents sealed`                   | Outils de lecture et d’édition seulement, sans shell, sans règles du projet ni réglages. Écritures limitées au périmètre déclaré.                  |
+| `--plugins '*'`                     | Garder tous les plugins, pour l’orchestrateur comme pour les agents.                                                                               |
+| `--model`, `--effort`               | Modèle et effort des agents de ticket. Un ticket nomme les siens : `ticket … --model opus --effort high`, ou `edit ID --model ''` pour y renoncer. |
+| `--review-model`, `--review-effort` | Modèle et effort de la seule relecture, quoi que nomme le ticket.                                                                                  |
+| `--instructions FICHIER`            | Consignes données à chaque agent de ticket, 24 000 caractères au plus. `--instructions ''` les retire.                                             |
 
 Ces réglages se posent avec `tune` pour le profil ou avec `init` pour un dépôt.
+
+Un worktree vit sous l’état de Relais, hors de tes dossiers. Un `CLAUDE.md` rangé dans un dossier au-dessus du dépôt n’y est donc pas lu. Nomme ce fichier avec `--instructions` : chaque agent reçoit son texte avec son rôle, et le fichier est relu à chaque session. Un fichier absent ou trop long arrête le lancement avant la prise du ticket.
 
 Quatre garde-fous subsistent en mode ouvert, parce qu’ils tiennent le contrat du ticket :
 
@@ -175,22 +180,22 @@ Au terminal, utiliser `claude-relais profile pin equipe` à la racine liée et `
 
 Une session de projet suit ses tickets. Depuis le dossier parent, elle peut suivre tous les projets accessibles de l’espace. Demande « Suis aussi le sujet Exports » pour recevoir ses changements dans ce chat. En option, `--name Exports` sur la conversation et `--topic Exports` sur un ticket permettent d’imposer le même nom. Les alertes à l’écran et les résumés envoyés au modèle sont indépendants.
 
-| Paramètre de `init`      | Comportement                                                                                                                                                     |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--check`                | Commande rapide. Obligatoire pour une preuve rouge puis verte.                                                                                                   |
-| `--regression`           | Vérification globale, obligatoire pour les chantiers et une livraison automatique.                                                                               |
-| `--prepare`              | Préparation du worktree. Elle doit réussir sans modifier de fichier suivi ni laisser de nouveau fichier non ignoré.                                              |
-| `--test-paths`           | Dossiers de tests supplémentaires selon le dépôt. Les conventions usuelles sont aussi détectées.                                                                 |
-| `--sensitive`            | Chemins à haut risque, séparés par des virgules. La CI, l’infrastructure et des manifestes de dépendances déclenchent déjà des contrôles.                        |
-| `--budget` et `--turns`  | Budget cumulé du ticket en équivalent API et seuil de requêtes par session d’agent. Par défaut, 12 $ et 85. Réduis-les pour débuter.                             |
-| `--timeout`              | Durée maximale en secondes pour chaque commande de preuve.                                                                                                       |
-| `--max-decisions`        | Décisions en attente pour ton compte avant que ce projet suspende les nouveaux départs. Par défaut, 5.                                                           |
-| `--review-all`           | Conserver un accord humain de livraison, comportement par défaut.                                                                                                |
-| `--auto-land`            | Autoriser l’intégration locale automatique à bas risque si la recette contient une non-régression et des chemins sensibles, sans hypothèse ni exigence visuelle. |
-| `--delivery integration` | Branches locales dédiées. `github` et `gitlab` demandent une publication explicite après accord.                                                                 |
-| `--no-patch` / `--patch` | Désactiver ou réactiver la correction directe pour les tickets express.                                                                                          |
-| `--sandbox`              | Lancer les commandes de preuve via Bubblewrap. Les commandes s’exécutent sous `/work` sans réseau ni dossier personnel.                                          |
-| `--trusted --accept`     | Exception explicite qui exécute la recette hors du bac à sable. Réserver aux dépôts maîtrisés.                                                                   |
+| Paramètre de `init`      | Comportement                                                                                                                                                                               |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--check`                | Commande rapide. Obligatoire pour une preuve rouge puis verte.                                                                                                                             |
+| `--regression`           | Vérification globale, obligatoire pour les chantiers et une livraison automatique.                                                                                                         |
+| `--prepare`              | Préparation du worktree. Elle doit réussir sans modifier de fichier suivi ni laisser de nouveau fichier non ignoré.                                                                        |
+| `--test-paths`           | Dossiers de tests supplémentaires selon le dépôt. Les conventions usuelles sont aussi détectées.                                                                                           |
+| `--sensitive`            | Chemins à haut risque, séparés par des virgules. La CI, l’infrastructure et des manifestes de dépendances déclenchent déjà des contrôles.                                                  |
+| `--budget` et `--turns`  | Budget cumulé du ticket en équivalent API et seuil de requêtes par session d’agent. Par défaut, 12 $ et 85. Réduis-les pour débuter.                                                       |
+| `--timeout`              | Durée maximale en secondes pour chaque commande de preuve.                                                                                                                                 |
+| `--max-decisions`        | Décisions en attente pour ton compte avant que ce projet suspende les nouveaux départs. Par défaut, 5.                                                                                     |
+| `--review-all`           | Conserver un accord humain de livraison, comportement par défaut.                                                                                                                          |
+| `--auto-land`            | Autoriser l’intégration locale automatique à bas risque si la recette contient une non-régression et des chemins sensibles, sans hypothèse ni exigence visuelle.                           |
+| `--delivery integration` | Branches locales dédiées. `github` et `gitlab` demandent une publication explicite après accord.                                                                                           |
+| `--no-patch` / `--patch` | Désactiver ou réactiver la correction directe pour les tickets express.                                                                                                                    |
+| `--sandbox`              | Lancer les commandes de preuve via Bubblewrap. Les commandes s’exécutent sous `/work` sans réseau ni dossier personnel. `localhost` s’y résout, pour un test qui lance son propre serveur. |
+| `--trusted --accept`     | Exception explicite qui exécute la recette hors du bac à sable. Réserver aux dépôts maîtrisés.                                                                                             |
 
 Par défaut, un worktree neuf ne réutilise pas les dépendances ignorées du checkout principal. Bubblewrap ne donne pas accès au cache npm personnel. Prévoir des dépendances livrées avec le code ou une préparation hors ligne adaptée. Si l’environnement exige des identifiants de production, privilégier une session pilotée avec permissions normales.
 
@@ -352,7 +357,9 @@ claude-relais diff ID
 
 Une question laisse une prise nominative et libère le projet. Un ticket peut poser deux questions, ou le nombre réglé avec `claude-relais admin update-project ID --questions 10`, jusqu’à 100. Une de plus demande une reformulation. Deux refus de revue arrêtent la correction automatique. Après huit vérifications rouges, un retour humain est requis. À partir de cinq points en attente pour le compte, traiter la file avant de prendre un nouveau ticket, ou relever le seuil avec `--max-decisions` sur un projet ou dans `tune`. Un seul ticket est en exécution, revue ou livraison à la fois par projet. Un administrateur du magasin ouvre d’autres places avec `claude-relais admin update-project ID --parallel 3`, jusqu’à 8 : chaque ticket garde son worktree, et une livraison qui trouve la base déplacée demande une nouvelle vérification. Sur le poste, trois exécutions de tickets peuvent tourner simultanément pour un même répertoire d’état, tous profils confondus, ou le nombre réglé avec `claude-relais tune --max-runs`, jusqu’à 16. Un processus mort libère de la capacité sans transférer sa prise.
 
-`consult ID "Pourquoi ce choix ?"` démarre une consultation locale en lecture seule. Elle est facturable séparément, avec un budget de 0,75 $ par défaut, au maximum 3 $. La consultation utilise une copie de la session si une reprise est possible, sinon la note et le code. `show`, `runs`, `diff` et `note ID "…"` ne lancent aucun modèle.
+`consult ID "Pourquoi ce choix ?"` démarre une consultation locale en lecture seule. Elle est facturable séparément, avec un budget de 0,75 $ par défaut, au maximum 3 $. La consultation utilise une copie de la session si une reprise est possible, sinon la note et le code. `show`, `runs`, `diff` et `note ID "…"` ne lancent aucun modèle. Une note admet 12 000 caractères, sur la ligne de commande ou avec `note ID --file notes.md`, et se pose aussi sur un ticket livré ou retiré.
+
+**Pause générale.** `claude-relais admin pause` retient tout lancement et toute reprise du magasin, sur tous les postes, et `admin pause --off` la lève. Elle revient à l’administrateur. Les réponses, les notes et les corrections restent enregistrées, et le travail qu’elles libèrent démarre à la fin de la pause. Une session déjà en cours va jusqu’à son terme, puis son ticket attend. `status` et le tableau de bord montrent la pause.
 
 ### Relecture d’un changement volumineux
 
@@ -394,7 +401,7 @@ claude-relais follow ID 1 --scope src --criteria "Afficher la date du second rap
 
 Définir `init --project catalogue --delivery github` ou `--delivery gitlab`. Installer et connecter respectivement [GitHub CLI](https://cli.github.com/manual/gh_pr_create) ou [GitLab CLI](https://docs.gitlab.com/cli/mr/create/). Vérifier que le dépôt a un `origin` correct, que sa base locale est à jour et que le compte peut y publier une branche. Une approbation sur le commit est requise avant la publication.
 
-`land ID` publie le contenu vérifié en un seul commit posé sur la base, à ton identité Git, ouvre une demande et garde son URL. Le sujet du commit sert aussi de titre à la demande. Il vient, dans cet ordre, du modèle `--commit-subject`, du nom que l’agent a tiré des règles du projet, puis du titre du ticket. La branche publiée suit la même règle avec `--branch-name`. Sans convention, c’est la branche du ticket. Un nom mal formé, égal à la base ou déjà pris sur le dépôt distant est écarté. Exemple : `tune --commit-subject "fix: {external} {title}" --branch-name "fix/{external}-{slug}"`. Les commits de travail restent sur la branche locale du ticket. Une livraison corrigée remplace la précédente sur sa branche, uniquement si celle-ci porte encore le commit publié par Relais. Un chantier garde l’historique de ses étapes.
+`land ID` publie le contenu vérifié en un seul commit posé sur la base, à ton identité Git, ouvre une demande et garde son URL. Le sujet du commit sert aussi de titre à la demande. Il vient, dans cet ordre, du modèle `--commit-subject`, du nom que l’agent a tiré des règles du projet, puis du titre du ticket. La branche publiée suit la même règle avec `--branch-name`. Sans convention, c’est la branche du ticket. Un nom mal formé, égal à la base ou déjà pris sur le dépôt distant est écarté. Exemple : `tune --commit-subject "fix: {external} {title}" --branch-name "fix/{external}-{slug}"`. `{slug}` est le titre en minuscules, accents repliés : « Garder le prix zéro » donne `garder-le-prix-zero`. Les commits de travail restent sur la branche locale du ticket. Une livraison corrigée remplace la précédente sur sa branche, uniquement si celle-ci porte encore le commit publié par Relais. Un chantier garde l’historique de ses étapes.
 
 Les hooks Git du dépôt ne s’exécutent pas sur les commits de Relais. Placer leurs vérifications dans la commande `--check`. Un changement sensible part en brouillon. `sync ID` consulte l’état de la demande à la demande. Si la forge indique une fusion du bon commit vers la bonne base, le ticket est livré. Relais ne fusionne aucune PR ou MR. Si le pipeline est rouge ou qu’une revue exige une modification, utiliser `sync ID --retry --reason "Correction attendue"` puis `go ID`. La correction repasse les contrôles et redemande une validation avant publication. Le suivi des pipelines n’est pas continu.
 

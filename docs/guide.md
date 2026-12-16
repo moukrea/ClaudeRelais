@@ -74,14 +74,19 @@ The default mode loads the Relais plugin, ticket tools and explicitly configured
 
 An agent that implements, reviews, plans or answers a consultation is an ordinary Claude Code session opened in the ticket worktree. It has the shell, skills, the project's rules (`CLAUDE.md`, `AGENTS.md`, `.claude/`) and the repository memory. It loads the same plugins and MCP servers as the orchestrator: those of `--plugins` and `--mcp`. Relais gives it the ticket, the working folder and the order of the steps. It does not replace the Claude Code harness.
 
-| Setting           | Effect                                                                                                       |
-| ----------------- | ------------------------------------------------------------------------------------------------------------ |
-| `--agents open`   | Default. Full session, plugins from `--plugins`, servers from `--mcp`                                        |
-| `--agents full`   | Full session with all your usual plugins and MCP servers, like `claude-relais --full`                        |
-| `--agents sealed` | Read and edit tools only, without shell, project rules or settings. Writes are limited to the declared scope |
-| `--plugins '*'`   | Keep every plugin, for the orchestrator and for agents                                                       |
+| Setting                             | Effect                                                                                                                                   |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `--agents open`                     | Default. Full session, plugins from `--plugins`, servers from `--mcp`                                                                    |
+| `--agents full`                     | Full session with all your usual plugins and MCP servers, like `claude-relais --full`                                                    |
+| `--agents sealed`                   | Read and edit tools only, without shell, project rules or settings. Writes are limited to the declared scope                             |
+| `--plugins '*'`                     | Keep every plugin, for the orchestrator and for agents                                                                                   |
+| `--model`, `--effort`               | Model and effort of the ticket agents. A ticket names its own: `ticket … --model opus --effort high`, or `edit ID --model ''` to drop it |
+| `--review-model`, `--review-effort` | Model and effort of the review alone, whatever the ticket names                                                                          |
+| `--instructions FILE`               | Instructions handed to every ticket agent, 24,000 characters at most. `--instructions ''` removes them                                   |
 
 Set these with `tune` for the profile or `init` for one repository.
+
+A worktree lives under the state of Relais, outside your folders. A `CLAUDE.md` kept in a folder above the repository is therefore not read there. Name that file with `--instructions`: each agent receives its text with its role, and the file is read again at every session. A file that is missing or too long stops the launch before the ticket is taken.
 
 Four guards remain in open mode because they hold the ticket contract:
 
@@ -177,22 +182,22 @@ The closest root wins. A project conversation follows you into subdirectories. A
 
 A project session follows its own tickets. A workspace session can follow all accessible projects linked here. Ask “Follow the Exports topic too” to get those updates in this chat. For optional terminal control, use `--name Exports` for a conversation and `--topic Exports` for a ticket. On-screen alerts and model summaries are independent.
 
-| Option for `init`        | Effect                                                                                                                       |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `--check`                | Fast command, required for a failing test followed by a passing test                                                         |
-| `--regression`           | Full check, required for bundles and automatic delivery                                                                      |
-| `--prepare`              | Offline setup. Leave tracked files unchanged and create no unignored files                                                   |
-| `--test-paths`           | Additional test directories, alongside common conventions                                                                    |
-| `--sensitive`            | Comma-separated high-risk paths. CI, infrastructure and certain dependency files already trigger checks                      |
-| `--budget` and `--turns` | Cumulative ticket budget in API-equivalent USD and request threshold per agent session. Defaults are $12 and 85. Start lower |
-| `--timeout`              | Seconds per check                                                                                                            |
-| `--max-decisions`        | Pending decisions for your account before this project pauses new starts. Default 5                                          |
-| `--review-all`           | Require human delivery approval, the default                                                                                 |
-| `--auto-land`            | Permit low-risk local integration with regression checks, sensitive paths, no assumptions and no visual requirement          |
-| `--delivery integration` | Local integration branch. Use `github` or `gitlab` for explicit publication after approval                                   |
-| `--no-patch` / `--patch` | Disable or enable the one-request express attempt                                                                            |
-| `--sandbox`              | Run checks with Bubblewrap in `/work` without network or home access                                                         |
-| `--trusted --accept`     | Run the recipe outside the sandbox. Reserve this for code you control                                                        |
+| Option for `init`        | Effect                                                                                                                                  |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `--check`                | Fast command, required for a failing test followed by a passing test                                                                    |
+| `--regression`           | Full check, required for bundles and automatic delivery                                                                                 |
+| `--prepare`              | Offline setup. Leave tracked files unchanged and create no unignored files                                                              |
+| `--test-paths`           | Additional test directories, alongside common conventions                                                                               |
+| `--sensitive`            | Comma-separated high-risk paths. CI, infrastructure and certain dependency files already trigger checks                                 |
+| `--budget` and `--turns` | Cumulative ticket budget in API-equivalent USD and request threshold per agent session. Defaults are $12 and 85. Start lower            |
+| `--timeout`              | Seconds per check                                                                                                                       |
+| `--max-decisions`        | Pending decisions for your account before this project pauses new starts. Default 5                                                     |
+| `--review-all`           | Require human delivery approval, the default                                                                                            |
+| `--auto-land`            | Permit low-risk local integration with regression checks, sensitive paths, no assumptions and no visual requirement                     |
+| `--delivery integration` | Local integration branch. Use `github` or `gitlab` for explicit publication after approval                                              |
+| `--no-patch` / `--patch` | Disable or enable the one-request express attempt                                                                                       |
+| `--sandbox`              | Run checks with Bubblewrap in `/work` without network or home access. `localhost` resolves there, for a test that starts its own server |
+| `--trusted --accept`     | Run the recipe outside the sandbox. Reserve this for code you control                                                                   |
 
 ### Read-only local dependencies
 
@@ -352,7 +357,9 @@ claude-relais diff ID
 
 A question releases the project while keeping the named claim. A ticket may ask two questions, or the number set with `claude-relais admin update-project ID --questions 10`, up to 100. One more requests a rewrite. Two failed reviews stop automatic correction. Eight red checks require human intervention. With five decisions pending for your account, clear the inbox before claiming another ticket, or raise the threshold with `--max-decisions` on a project or in `tune`. One ticket can execute, await review or deliver at a time per project. A store administrator opens more places with `claude-relais admin update-project ID --parallel 3`, up to 8: each ticket keeps its own worktree, and a delivery that finds the base moved asks for a recheck. A state directory allows three simultaneous ticket runs across all profiles, or the number set with `claude-relais tune --max-runs`, up to 16. Dead processes release capacity without transferring their claim.
 
-`consult ID "Why this approach?"` starts a separately billed read-only consultation, $0.75 by default and $3 maximum. It uses a session fork when possible, otherwise the note and code. `show`, `runs`, `diff` and `note ID "…"` do not start a model.
+`consult ID "Why this approach?"` starts a separately billed read-only consultation, $0.75 by default and $3 maximum. It uses a session fork when possible, otherwise the note and code. `show`, `runs`, `diff` and `note ID "…"` do not start a model. A note takes 12,000 characters, from the command line or with `note ID --file notes.md`, and also goes on a delivered or retired ticket.
+
+**General pause.** `claude-relais admin pause` holds every launch and resumption of the store, on every device, and `admin pause --off` lifts it. It is for the administrator. Answers, notes and corrections are still recorded, and the work they free starts when the pause ends. A session already running goes on to its end, then its ticket waits. `status` and the dashboard show the pause.
 
 ### Review a large change
 
@@ -394,7 +401,7 @@ claude-relais follow ID 1 --scope src --criteria "Show the second reminder date"
 
 Set `init --project catalog --delivery github` or `--delivery gitlab`. Install and sign in to [GitHub CLI](https://cli.github.com/manual/gh_pr_create) or [GitLab CLI](https://docs.gitlab.com/cli/mr/create/). Check `origin`, the local base and your permission to push a branch. Approve the exact commit before publishing.
 
-`land ID` publishes the verified content as one commit on top of the base, under your Git identity, opens a request and records the URL. The commit subject is also the request title. It comes, in this order, from the `--commit-subject` template, from the name the agent derived from the project's rules, then from the ticket title. The published branch follows the same rule with `--branch-name`. Without a convention it is the ticket branch. A malformed name, the base itself or a name already taken on the remote is set aside. Example: `tune --commit-subject "fix: {external} {title}" --branch-name "fix/{external}-{slug}"`. Working commits stay on the local ticket branch. A corrected delivery replaces the previous one on its branch, only while that branch still holds the commit Relais published. A bundle keeps the history of its steps.
+`land ID` publishes the verified content as one commit on top of the base, under your Git identity, opens a request and records the URL. The commit subject is also the request title. It comes, in this order, from the `--commit-subject` template, from the name the agent derived from the project's rules, then from the ticket title. The published branch follows the same rule with `--branch-name`. Without a convention it is the ticket branch. A malformed name, the base itself or a name already taken on the remote is set aside. Example: `tune --commit-subject "fix: {external} {title}" --branch-name "fix/{external}-{slug}"`. `{slug}` is the title in lower case with its accents folded: “Garder le prix zéro” gives `garder-le-prix-zero`. Working commits stay on the local ticket branch. A corrected delivery replaces the previous one on its branch, only while that branch still holds the commit Relais published. A bundle keeps the history of its steps.
 
 The repository's Git hooks do not run on Relais commits. Put their checks in the `--check` command. Sensitive changes start as drafts. `sync ID` checks for a merge of the correct commit into the intended base. Relais never merges requests. If CI or a reviewer needs a change, use `sync ID --retry --reason "Fix requested"` then `go ID`. The correction goes through checks and approval again. There is no continuous polling.
 

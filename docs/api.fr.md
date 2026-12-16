@@ -32,7 +32,7 @@ curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8788/api/me
 ```
 
 - Seuls `GET` et `POST` existent.
-- Un `POST` porte un objet JSON avec `Content-Type: application/json`, de 196 608 octets au plus (1 500 000 pour une pièce jointe).
+- Un `POST` porte un objet JSON avec `Content-Type: application/json`, de 196 608 octets au plus (1 500 000 pour une pièce jointe, 4 194 304 pour un import).
 - N’envoie pas l’en-tête `Origin`. S’il est présent, il doit être l’adresse du magasin.
 - Les réponses sont en JSON. Une erreur s’écrit `{"error":"message"}`.
 - Les textes sont débarrassés des espaces de début et de fin et ne contiennent aucun caractère de contrôle. Sans limite indiquée, un champ de texte prend 1 à 180 caractères.
@@ -70,6 +70,7 @@ Chaque ticket porte un numéro de révision, `rev`. Toute action envoie le `rev`
 | `proof`                            | `tests`, `regression`, `command`, `visual` ou `report`                                                                    |
 | `route`, `risk`, `priority`        | `delegated` ou `express`, `low` ou `high`, 1 à 3                                                                          |
 | `scope`, `depends`, `assignee`     | Chemins, tickets à livrer d’abord, et compte qui peut le prendre (`*` pour tous)                                          |
+| `model`, `effort`                  | Le modèle et l’effort de ses agents, quand le ticket nomme les siens                                                      |
 | `claim`                            | Qui y travaille : `account`, `device`, `label`, `session`, `since`                                                        |
 | `plan`, `planOK`                   | Le plan, et si un plan sensible a été approuvé                                                                            |
 | `point`                            | Ce qui attend une personne : `kind`, `text`, `choices`, et pour une question `recommendation`, `audience`, `media`        |
@@ -89,7 +90,7 @@ Sans jeton. Répond `{"ok":true,"version":1}`.
 
 ### `GET /api/me`
 
-Répond `{"actor":…,"projects":[…]}` : le compte et l’appareil derrière le jeton, et les projets qu’il voit. Chaque projet donne `id`, `name`, `summary`, `spaces`, `role` (`reader`, `member` ou `manager`), `parallel` (tickets exécutés à la fois) et `questions` (questions qu’un ticket peut poser).
+Répond `{"actor":…,"projects":[…]}` : le compte et l’appareil derrière le jeton, et les projets qu’il voit. Chaque projet donne `id`, `name`, `summary`, `spaces`, `role` (`reader`, `member` ou `manager`), `parallel` (tickets exécutés à la fois) et `questions` (questions qu’un ticket peut poser). `paused` vaut `true` tant que la [pause générale](#post-apiadmin) est posée, et manque sinon.
 
 ### `GET /api/tickets`
 
@@ -128,6 +129,8 @@ Crée un ticket. Répond 201 avec `{"ticket":…,"events":[…]}`.
 | `external`  | 240 caractères                                                                                |
 | `design`    | 4 000 caractères                                                                              |
 | `keepTests` | `true` pour interdire de modifier les tests. Pas avec `proof: "tests"`                        |
+| `model`     | 128 caractères. Le modèle de ses agents, à la place de celui du projet                        |
+| `effort`    | `low`, `medium`, `high`, `xhigh` ou `max`. Leur effort, à la place de celui du projet         |
 
 Un ticket `report` ne change aucun fichier : il est toujours `delegated`, `low` et hors d’un lot.
 
@@ -141,23 +144,23 @@ Change un ticket. Le corps porte toujours `rev`. La réponse est celle de `GET /
 
 **Tout compte qui a des droits sur le ticket** (son auteur, son détenteur, un responsable) :
 
-| Action    | Corps                                          | État de départ → d’arrivée                             | Remarques                                                                                                   |
-| --------- | ---------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `edit`    | Champs d’un ticket                             | `open`, `paused`                                       | Abandonne le plan et le résultat remis                                                                      |
-| `launch`  |                                                | `open`                                                 | Marque le ticket comme voulu. Un appareil doit encore le prendre                                            |
-| `claim`   | `session`                                      | `open` → `working`                                     | `session` est un UUID en minuscules. 409 tant qu’une dépendance n’est pas livrée ou que le projet est plein |
-| `stop`    | `text` (400)                                   | `working`, `review`, `landing` → `paused`              | L’appareil détenteur ou un responsable                                                                      |
-| `release` |                                                | `paused`, `waiting`, `approval` → `open`               | L’appareil détenteur ou un responsable. Abandonne la prise, l’accord sur le plan et le résultat             |
-| `retire`  | `text` (600)                                   | tout état inactif → `retired`                          |                                                                                                             |
-| `reopen`  |                                                | `retired` → `open`                                     |                                                                                                             |
-| `answer`  | `text` (1 500), `approve`, `resume`            | `waiting` → `paused`                                   | Voir plus bas                                                                                               |
-| `approve` | `sha`                                          | `approval` → `landing`, ou `delivered` pour un rapport | `sha` est le commit du résultat remis                                                                       |
-| `correct` | `text` (1 500)                                 | `approval` → `paused`                                  | Renvoie la livraison. Abandonne le résultat remis                                                           |
-| `note`    | `text` (2 000)                                 | tout état ouvert                                       | Ajoute une ligne à l’historique                                                                             |
-| `follow`  | `index`, `criteria`, `title`, `scope`, `proof` | `delivered`                                            | Ouvre un ticket pour le constat numéro `index`                                                              |
-| `accept`  |                                                | `open`                                                 | Un responsable prend une demande venue d’un autre projet                                                    |
-| `decline` |                                                | `open` → `retired`                                     | Un responsable la refuse                                                                                    |
-| `attest`  | `sha`, `stage`, `reference`                    | `delivered`                                            | Un responsable consigne `merged`, `published` ou `deployed`                                                 |
+| Action    | Corps                                          | État de départ → d’arrivée                             | Remarques                                                                                                                                     |
+| --------- | ---------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `edit`    | Champs d’un ticket                             | `open`, `paused`                                       | Abandonne le plan et le résultat remis. Un `model` ou un `effort` vide le retire                                                              |
+| `launch`  |                                                | `open`                                                 | Marque le ticket comme voulu. Un appareil doit encore le prendre                                                                              |
+| `claim`   | `session`                                      | `open` → `working`                                     | `session` est un UUID en minuscules. 409 tant qu’une dépendance n’est pas livrée, que le projet est plein ou que les lancements sont en pause |
+| `stop`    | `text` (400)                                   | `working`, `review`, `landing` → `paused`              | L’appareil détenteur ou un responsable                                                                                                        |
+| `release` |                                                | `paused`, `waiting`, `approval` → `open`               | L’appareil détenteur ou un responsable. Abandonne la prise, l’accord sur le plan et le résultat                                               |
+| `retire`  | `text` (600)                                   | tout état inactif → `retired`                          |                                                                                                                                               |
+| `reopen`  |                                                | `retired` → `open`                                     |                                                                                                                                               |
+| `answer`  | `text` (1 500), `approve`, `resume`            | `waiting` → `paused`                                   | Voir plus bas                                                                                                                                 |
+| `approve` | `sha`                                          | `approval` → `landing`, ou `delivered` pour un rapport | `sha` est le commit du résultat remis                                                                                                         |
+| `correct` | `text` (1 500)                                 | `approval` → `paused`                                  | Renvoie la livraison. Abandonne le résultat remis                                                                                             |
+| `note`    | `text` (12 000)                                | tout état                                              | Ajoute une ligne à l’historique, aussi sur un ticket livré ou retiré                                                                          |
+| `follow`  | `index`, `criteria`, `title`, `scope`, `proof` | `delivered`                                            | Ouvre un ticket pour le constat numéro `index`                                                                                                |
+| `accept`  |                                                | `open`                                                 | Un responsable prend une demande venue d’un autre projet                                                                                      |
+| `decline` |                                                | `open` → `retired`                                     | Un responsable la refuse                                                                                                                      |
+| `attest`  | `sha`, `stage`, `reference`                    | `delivered`                                            | Un responsable consigne `merged`, `published` ou `deployed`                                                                                   |
 
 `answer` règle une question ou un plan. Qui peut répondre dépend de `point.audience` : `manager` pour un responsable du projet, `holder` pour le compte qui tient le ticket, sinon toute personne ayant des droits sur le ticket. Pour un plan, `approve: true` l’accepte et toute autre valeur l’abandonne. `resume: true`, envoyé par le compte qui tient le ticket, demande à son appareil de repartir. Le ticket attend ensuite `resume` dans l’état `paused`.
 
@@ -165,7 +168,7 @@ Change un ticket. Le corps porte toujours `rev`. La réponse est celle de `GET /
 
 | Action           | Corps                                                                  | État de départ → d’arrivée                    | Remarques                                                               |
 | ---------------- | ---------------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------- |
-| `resume`         | `session`                                                              | `paused` → `working`                          |                                                                         |
+| `resume`         | `session`                                                              | `paused` → `working`                          | 409 tant que les lancements sont en pause                               |
 | `session`        | `session`                                                              | `working`                                     | Consigne une nouvelle session de travail                                |
 | `plan`           | `text` (1 600), `high`                                                 | `working`, ou → `waiting` s’il est sensible   | Un plan à risque `high` attend `answer` avec `approve: true`            |
 | `ask`            | `text` (4 000), `choices`, `recommendation` (600), `audience`, `media` | `working` → `waiting`                         | Voir plus bas                                                           |
@@ -249,12 +252,15 @@ Répond la consommation mesurée par projet et par route. `project`, `space` et 
 | `devices`        |                                                                                               | Tout compte, pour les siens                                  |
 | `revoke-device`  | `device`                                                                                      | Le compte, ou un administrateur                              |
 | `log`            |                                                                                               | Administrateur                                               |
+| `pause`          | `on`                                                                                          | Administrateur                                               |
+
+`pause` avec `on: true` retient tout lancement et toute reprise du magasin, et `on: false` la lève. Pendant ce temps, `claim` et `resume` répondent 409. Tout le reste fonctionne : les réponses, les notes et les corrections sont enregistrées, et le travail qu’elles libèrent démarre à la fin de la pause. Une session déjà en cours va jusqu’à son terme.
 
 ### `POST /api/admin/import`
 
-Importe l’historique de tickets traités ailleurs. Seulement l’administrateur, depuis un appareil.
+Importe l’historique de tickets traités ailleurs. Seulement l’administrateur, depuis un appareil. La requête admet 4 194 304 octets.
 
-`{"project":"…","records":[…]}` avec 1 à 12 enregistrements : un ticket seul, ou un lot entier. Chaque enregistrement donne `id`, `rev`, `created`, `updated`, `data` (les champs d’un ticket, avec son `state` et un objet `usage`, `{}` si rien n’a été mesuré) et `events` (un par révision, numérotés à partir de 1, avec un `detail` de 12 000 caractères au plus). Un enregistrement est `open`, `retired` ou `delivered`, et ne porte aucune prise. Un ticket livré porte son `evidence` et sa `delivery`.
+`{"project":"…","records":[…]}` avec 1 à 12 enregistrements : un ticket seul, ou un lot entier. Chaque enregistrement donne `id`, `rev`, `created`, `updated`, `data` (les champs d’un ticket, avec son `state` et un objet `usage`, `{}` si rien n’a été mesuré) et `events` (un par révision, numérotés à partir de 1, avec un `detail` de 12 000 caractères au plus, gardé tel qu’il est écrit, espaces de début et de fin compris). Un enregistrement est `open`, `retired` ou `delivered`, et ne porte aucune prise. Un ticket livré porte son `evidence` et sa `delivery`.
 
 Répond `{"imported":n,"skipped":n,"updated":n}`. Renvoyer les mêmes enregistrements ne change rien et répond `skipped`.
 

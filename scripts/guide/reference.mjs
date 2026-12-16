@@ -106,6 +106,13 @@ export function reference(k, page) {
           l('Régler le nombre de questions par ticket', 'Set how many questions a ticket may ask'),
         ],
         [
+          'claude-relais admin pause',
+          l(
+            'Retenir tout lancement et toute reprise, `--off` pour lever',
+            'Hold every launch and resumption, `--off` to lift',
+          ),
+        ],
+        [
           'claude-relais admin log',
           l('Voir les opérations administratives', 'Inspect the administrative log'),
         ],
