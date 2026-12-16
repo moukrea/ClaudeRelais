@@ -27,8 +27,14 @@ pub(super) fn handle(db: &Connection, req: &Request) -> Result<Response> {
     if post && path == "/api/auth/logout" {
         return access::logout(db, &a);
     }
+    // A browser session reads the board and settles what waits for its
+    // account: an answer, an approval or a correction on one ticket. It never
+    // creates, starts, administers or signs anything in.
     check!(
-        !post || a["kind"] == "device",
+        !post
+            || a["kind"] == "device"
+            || (!req.read_only
+                && re!(r"^/api/tickets/R-[A-F0-9]{10}/(answer|approve|correct)$").is_match(path)),
         403,
         "The dashboard is read-only"
     );
@@ -52,6 +58,9 @@ pub(super) fn handle(db: &Connection, req: &Request) -> Result<Response> {
             }
             if measure()? {
                 v["deviceUsage"] = json!(true)
+            }
+            if req.read_only {
+                v["readOnly"] = json!(true)
             }
             v
         }

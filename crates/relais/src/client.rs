@@ -165,6 +165,7 @@ impl Client {
                     live: None,
                     owner: None,
                     bootstrap: None,
+                    read_only: false,
                 },
             )?
             .data)

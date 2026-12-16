@@ -66,7 +66,7 @@ export function settings(m?: Dashboard) {
     m
       ? `<div class="account">
     <div><strong>${safe(m.actor.account)}</strong>
-    <small>${m.actor.admin ? tr('Administrateur', 'Administrator') : tr('Membre', 'Member')} · ${msg.readOnly()}</small>
+    <small>${m.actor.admin ? tr('Administrateur', 'Administrator') : tr('Membre', 'Member')}${m.readOnly ? ' · ' + msg.readOnly() : ''}</small>
     <small>${m.source === 'demo' ? tr('Démonstration temporaire', 'Temporary demo') : m.source === 'local' ? tr('Sur ce poste', 'On this device') : tr('Tableau partagé', 'Shared dashboard')}</small></div>
     <button class="secondary" data-action="logout">${i('logout', 16)} ${tr('Déconnexion', 'Sign out')}</button>
   </div>`
@@ -103,7 +103,7 @@ function nav(m: Dashboard, projects: ProjectSummary[]) {
   <nav class="tabs pills" data-rail="main" aria-label="${tr('Navigation principale', 'Main navigation')}">
    ${tab('all', totals('total'))}${tab('inbox', totals('inbox'))}${tab('projects', projects.length)}${tab('metrics')}
   </nav><div class="bar-end">
-   <span class="pill readonly" data-tip="${msg.readOnly()}" data-tip-sub="${tr('Répondez dans la fenêtre Questions ou dans le chat.', 'Reply in the Questions window or in chat.')}">${i('eye', 15)} ${msg.readOnly()}</span>
+   ${m.readOnly ? `<span class="pill readonly" data-tip="${msg.readOnly()}" data-tip-sub="${tr('Répondez dans la fenêtre Questions ou dans le chat.', 'Reply in the Questions window or in chat.')}">${i('eye', 15)} ${msg.readOnly()}</span>` : ''}
    <span class="pill identity" data-tip="${safe(m.actor.account)}"><b class="lamp"></b><span class="ellipsis">${safe(m.actor.account)}</span></span>
    ${button(msg.settings(), 'settings', 'settings')}
   </div></header>`;

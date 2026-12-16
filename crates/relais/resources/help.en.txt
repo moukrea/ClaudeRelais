@@ -54,7 +54,7 @@ Tickets
   claude-relais consult ID "Question"     Bounded review of a local session
 
 Team and usage
-  claude-relais dashboard [--port 8788] [--open] [--global] | web-code
+  claude-relais dashboard [--port 8788] [--open] [--read-only] [--global] | web-code
   claude-relais-app                      The dashboard in its own window, with its update button
   claude-relais login https://… --profile team [--bootstrap --account name]
   claude-relais admin invite account | grant account project reader|member|manager

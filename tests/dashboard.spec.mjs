@@ -85,8 +85,10 @@ for (const [width, height] of [
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(page.getByText('Consommation mesurée')).toBeVisible();
     await expect(page.getByText('Découvertes hors périmètre')).toBeVisible();
-    const message = page.locator('.callout .chatline span');
-    await expect(message).toHaveText(/^Montre-moi la décision en attente sur R-[A-F0-9]{10}\.$/);
+    // The delivery is settled here. Its diff stays on the device, one command away.
+    await expect(page.getByRole('button', { name: 'Approuver la livraison' })).toBeVisible();
+    const message = page.locator('.callout .command code');
+    await expect(message).toHaveText(/^claude-relais diff R-[A-F0-9]{10}$/);
     await page.evaluate(() =>
       Object.defineProperty(navigator, 'clipboard', {
         configurable: true,
@@ -97,7 +99,7 @@ for (const [width, height] of [
         },
       }),
     );
-    await page.getByRole('button', { name: 'Copier le message' }).click();
+    await page.getByRole('button', { name: 'Copier la commande' }).click();
     expect(await page.evaluate(() => window.copiedMessage)).toEqual(await message.textContent());
     await capture(page, info, 'detail-' + width);
     expect(await overflow()).toBe(false);
@@ -464,4 +466,146 @@ test('The read-only inbox follows incoming questions, updates a visible decision
   await c.change(t, 'resume', { session: randomUUID() });
   await expect(page.locator('button.row')).toHaveCount(0);
   expect(userWrites).toEqual([]);
+});
+test('A question, a plan and a delivery are settled from the board. A read-only board only shows them', async ({
+  page,
+  browser,
+}) => {
+  const { randomUUID } = await import('node:crypto');
+  const sha = 'c'.repeat(40);
+  await c.admin('project', { project: 'quay', spaces: ['Messenger'] });
+  let t = await c.create({
+    project: 'quay',
+    origin: 'chat',
+    title: 'Export the quay list',
+    criteria: 'One useful file',
+    scope: ['src'],
+    proof: 'command',
+  });
+  const read = async () => (await c.request('/api/tickets/' + t.id)).ticket;
+  const start = async () =>
+    (t = await c.change(await read(), t.started ? 'resume' : 'claim', { session: randomUUID() }));
+  const dialog = page.getByRole('dialog');
+  // While a ticket is open, messages appear inside it.
+  const toast = dialog.getByRole('status');
+  const { account } = (await c.request('/api/me')).actor;
+  await start();
+  t = await c.change(t, 'ask', {
+    text: 'Which format?',
+    choices: ['CSV', 'JSON'],
+    recommendation: 'CSV',
+  });
+  const code = (await c.request('/api/auth/code', {})).code;
+  await page.goto(url + '/?project=quay&inbox=1#code=' + code);
+  await expect(page.locator('.readonly')).toHaveCount(0);
+  await page.locator('button.row').first().click();
+  await expect(dialog).toContainText('Which format?');
+  // Nothing is sent without an answer.
+  await dialog.getByRole('button', { name: 'Répondre' }).click();
+  await expect(toast).toContainText('Choisis une réponse');
+  await dialog.getByText('JSON', { exact: true }).click();
+  await dialog.getByRole('button', { name: 'Répondre' }).click();
+  await expect(dialog).toContainText('Réponse reçue');
+  t = await read();
+  expect([t.state, t.lastAnswer, t.resumeRequested]).toEqual(['paused', 'JSON', true]);
+
+  await start();
+  t = await c.change(t, 'plan', { text: 'Write the exporter, then its test', high: true });
+  await expect(dialog).toContainText('Write the exporter');
+  await dialog.getByRole('button', { name: 'Refuser' }).click();
+  await expect(toast).toContainText('Dis ce qui ne va pas');
+  await dialog.getByRole('button', { name: 'Approuver le plan' }).click();
+  await expect(dialog).toContainText('Réponse reçue');
+  t = await read();
+  expect([t.state, t.planOK]).toEqual(['paused', true]);
+
+  const evidence = {
+    sha,
+    base: 'd'.repeat(40),
+    files: ['src/export.ts'],
+    gates: ['check', 'regression'],
+    summary: 'Exports the list',
+    complete: true,
+  };
+  await start();
+  t = await c.change(t, 'submit', evidence);
+  t = await c.change(t, 'review', { sha, ok: true, text: 'Review passed' });
+  expect(t.point.kind).toBe('delivery');
+  await expect(dialog).toContainText('ne montre pas le diff');
+  await expect(dialog).toContainText(sha.slice(0, 12));
+  await dialog.getByRole('button', { name: 'Demander une correction' }).click();
+  await expect(toast).toContainText('Décris la correction');
+  const draft = dialog.getByPlaceholder('Correction à demander');
+  await draft.fill('Rename the file');
+  // A live update redraws the ticket and keeps what is being written.
+  t = await c.change(await read(), 'note', { text: 'Seen from the device' });
+  await expect(dialog.locator('.timeline')).toContainText('Seen from the device');
+  await expect(draft).toHaveValue('Rename the file');
+  await expect(draft).toBeFocused();
+  await dialog.getByRole('button', { name: 'Demander une correction' }).click();
+  await expect(toast).toContainText('Correction demandée');
+  t = await read();
+  expect([t.state, t.lastAnswer, t.evidence]).toEqual(['paused', 'Rename the file', undefined]);
+
+  await start();
+  t = await c.change(t, 'submit', evidence);
+  t = await c.change(t, 'review', { sha, ok: true, text: 'Review passed' });
+  await expect(dialog.getByRole('button', { name: 'Approuver la livraison' })).toBeVisible();
+  // A decision on an older revision is refused.
+  const stale = await page.evaluate(
+    async ([id, commit]) =>
+      (
+        await fetch('/api/tickets/' + id + '/approve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sha: commit, rev: 1 }),
+        })
+      ).status,
+    [t.id, sha],
+  );
+  expect(stale).toBe(409);
+  await dialog.getByRole('button', { name: 'Approuver la livraison' }).click();
+  await expect(toast).toContainText('Livraison approuvée');
+  t = await read();
+  expect([t.state, t.evidence.approval]).toEqual(['landing', account]);
+  await expect(dialog.locator('.decide')).toHaveCount(0);
+
+  // The same store behind a read-only board.
+  t = await c.change(t, 'land', { sha, delivery: 'integration' });
+  let u = await c.create({
+    project: 'quay',
+    origin: 'chat',
+    title: 'Sort the quay list',
+    criteria: 'Sorted',
+    scope: ['src'],
+    proof: 'command',
+  });
+  u = await c.change(u, 'claim', { session: randomUUID() });
+  u = await c.change(u, 'ask', {
+    text: 'Which order?',
+    choices: ['Name', 'Date'],
+    recommendation: 'Name',
+  });
+  const closed = (await serve({ source: 'local', readOnly: true })).value.url;
+  const visit = await browser.newPage({ locale: 'fr-FR' });
+  await visit.goto(
+    closed + '/?project=quay&inbox=1#code=' + (await c.request('/api/auth/code', {})).code,
+  );
+  await expect(visit.locator('.readonly')).toBeVisible();
+  await visit.locator('button.row').first().click();
+  await expect(visit.getByRole('dialog')).toContainText('Which order?');
+  await expect(visit.locator('.decide')).toHaveCount(0);
+  const refused = await visit.evaluate(
+    async ([id, rev]) =>
+      (
+        await fetch('/api/tickets/' + id + '/answer', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: 'Name', rev }),
+        })
+      ).status,
+    [u.id, u.rev],
+  );
+  expect(refused).toBe(403);
+  await visit.close();
 });

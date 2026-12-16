@@ -12,6 +12,8 @@ export type Service = {
   bootstrap?: string;
   assets?: (req: Request) => Promise<Response>;
   source?: 'demo' | 'local';
+  /** Keep browser sessions from deciding anything. */
+  readOnly?: boolean;
   meter?: { owner: string; read: (projects: Project[], query: URLSearchParams) => Promise<DeviceUsage> };
 };
 async function body(req: Request) {
@@ -84,7 +86,17 @@ async function route(req: Request, service: Service) {
   }
   const a = await identity(db, req);
   if (post && path === '/api/auth/logout') return manage(db, req, a, 'logout', b);
-  ensure(!post || a.kind === 'device', 403, 'The dashboard is read-only');
+  // A browser session reads the board and settles what waits for its
+  // account: an answer, an approval or a correction on one ticket. It never
+  // creates, starts, administers or signs anything in.
+  if (post && a.kind === 'web')
+    ensure(
+      !service.readOnly &&
+        origin === u.origin &&
+        /^\/api\/tickets\/R-[A-F0-9]{10}\/(answer|approve|correct)$/.test(path),
+      403,
+      'The dashboard is read-only',
+    );
   if (post && path === '/api/auth/code') return manage(db, req, a, 'code', b);
   if (post && path === '/api/admin') return manage(db, req, a, 'admin', b);
   const ps = await projects(db, a);
@@ -118,6 +130,7 @@ async function route(req: Request, service: Service) {
         actor: a,
         projects: await overview(db, ps),
         source: service.source ?? 'shared',
+        ...(service.readOnly ? { readOnly: true } : {}),
         ...((await canMeasure()) ? { deviceUsage: true } : {}),
       });
     return json({ actor: a, projects: ps });

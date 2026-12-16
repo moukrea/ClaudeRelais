@@ -40,8 +40,12 @@ type Data = Record<string, unknown>;
 const fields = 'id,project,author,created,updated,rev,data';
 const conflict = 'State changed. Refresh and retry.';
 const unique = 'Another ticket is already active in this project';
-const roleCheck = `EXISTS(SELECT 1 FROM credentials c JOIN accounts a ON c.account=a.id WHERE c.id=? AND c.expires>? AND c.kind='device'
+const roleFor = (kinds: string) =>
+  `EXISTS(SELECT 1 FROM credentials c JOIN accounts a ON c.account=a.id WHERE c.id=? AND c.expires>? AND c.kind IN (${kinds})
  AND (a.admin=1 OR EXISTS(SELECT 1 FROM memberships m WHERE m.account=c.account AND m.project=? AND m.role=? AND m.role IN ('member','manager'))))`;
+const roleCheck = roleFor("'device'");
+/** What a browser session may settle on a ticket that waits for its account. */
+export const decisions = ['answer', 'approve', 'correct'];
 const stateExpr = "json_extract(data,'$.state')";
 const blockedExpr = `(SELECT count(*) ${outstanding})`;
 const busyExpr = `EXISTS(SELECT 1 FROM tickets x WHERE x.project=t.project AND x.id!=t.id AND json_extract(x.data,'$.state') IN ('working','review','landing'))`;
@@ -359,7 +363,8 @@ export async function change(
   existing?: string,
   at = Date.now(),
 ): Promise<Detail> {
-  ensure(a.kind === 'device', 403, 'The dashboard is read-only');
+  const browser = a.kind === 'web';
+  ensure(!browser || (existing && decisions.includes(action)), 403, 'The dashboard is read-only');
   // Only the local demo supplies an event time. Always evaluate credentials
   // against the real clock, independently of the timeline being illustrated.
   const now = Date.now();
@@ -483,7 +488,7 @@ export async function change(
       const ready = admission ? ` AND ${blockedExpr}=0` : '';
       [count] = await db.batch([
         [
-          `UPDATE tickets AS t SET updated=?,rev=rev+1,data=?,actor=?,device=?,action=?,detail=? WHERE id=? AND rev=? AND (?=0 OR (SELECT version FROM clock WHERE id=1)=?) AND ${roleCheck}${ready}`,
+          `UPDATE tickets AS t SET updated=?,rev=rev+1,data=?,actor=?,device=?,action=?,detail=? WHERE id=? AND rev=? AND (?=0 OR (SELECT version FROM clock WHERE id=1)=?) AND ${browser ? roleFor("'device','web'") : roleCheck}${ready}`,
           at,
           JSON.stringify(t),
           a.account,

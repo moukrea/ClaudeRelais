@@ -164,7 +164,9 @@ export function evolve(
   previous: string[] = [],
 ): string {
   const mine = t.claim?.device === a.device;
-  const owns = manager || author === a.account || mine;
+  // In a browser the person holds the ticket through their account.
+  const holder = a.kind === 'web' && t.claim?.account === a.account;
+  const owns = manager || author === a.account || mine || holder;
   const ready = () => ensure(t.state === 'open', 409, 'Ticket already claimed or closed');
   const owner = () => ensure(mine, 403, 'Another device owns this claim');
   const allowed = (...states: TicketBody['state'][]) =>

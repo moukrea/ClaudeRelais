@@ -255,6 +255,7 @@ impl Views {
                 owner: Some(c.device().to_owned()),
                 source: "local",
                 bootstrap: None,
+                read_only: false,
             };
             self.rt()?.spawn(web::serve(listener, board));
         }

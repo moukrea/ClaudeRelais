@@ -161,8 +161,9 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   };
   const create = async (edit = {}, auth = a, status = 201) =>
     (await request('tickets', { ...draft, ...edit }, auth, status)).data.ticket;
-  const change = async (t, action, body = {}, auth = a, status = 200) =>
-    (await request('tickets/' + t.id + '/' + action, { ...body, rev: t.rev }, auth, status)).data.ticket;
+  const change = async (t, action, body = {}, auth = a, status = 200, extra) =>
+    (await request('tickets/' + t.id + '/' + action, { ...body, rev: t.rev }, auth, status, extra)).data
+      .ticket;
   const take = async (t, auth = a, status = 200) =>
     change(t, 'claim', { session: randomUUID() }, auth, status);
   await create({ criteria: '' }, a, 400);
@@ -223,7 +224,18 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   await request(pulse, { session: t.session }, holder, 409);
   assert.equal(t.lastSeen, undefined);
   let u = await take(second, m);
-  t = await change(t, 'answer', { text: 'Name', resume: true }, other);
+  // A visit session settles what waits for its account, from the service's
+  // own page: an answer, an approval or a correction. Nothing else.
+  const page = { origin };
+  const visit = (await request('auth/login', { code: await loginCode(other) })).cookie.split(';')[0];
+  const reply = { text: 'Name', resume: true };
+  await change(t, 'answer', reply, cookie, 403, page);
+  await change(t, 'answer', reply, visit, 403);
+  await change(t, 'answer', reply, visit, 403, { origin: 'https://example.org' });
+  await change(t, 'stop', {}, visit, 403, page);
+  await request('tickets', draft, visit, 403, page);
+  await request('auth/code', {}, visit, 403, page);
+  t = await change(t, 'answer', reply, visit, 200, page);
   assert.equal(
     (await request('attention', null, holder)).data.rows.find((x) => x.id === t.id).resume,
     1,
@@ -272,7 +284,11 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   t = await change(t, 'review', { sha, ok: true, text: 'Review passed' }, holder);
   await change(t, 'approve', { sha: base }, a, 409);
   await change(t, 'approve', { sha }, r, 403);
-  t = await change(t, 'approve', { sha }, a);
+  await change(t, 'approve', { sha }, cookie, 403, page);
+  await change(t, 'correct', { text: 'Rename it' }, cookie, 403, page);
+  t = await change(t, 'approve', { sha }, visit, 200, page);
+  assert.equal(t.evidence.approval, 'alice');
+  await request('auth/logout', {}, visit);
   await change(t, 'land', { sha: base, delivery: 'main' }, holder, 409);
   t = await change(t, 'land', { sha, delivery: 'integration' }, holder);
   assert.equal(t.state, 'delivered');

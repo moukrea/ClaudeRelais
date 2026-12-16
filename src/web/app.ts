@@ -23,12 +23,15 @@ function syncControls() {
   document.dispatchEvent(new Event('relais:paint'));
 }
 
+const messageLine = () =>
+  document.querySelector<HTMLElement>('dialog[open] [role=status]') ?? $('#toast');
 function notify(text: string) {
-  const toast = document.querySelector<HTMLElement>('dialog[open] [role=status]') ?? $('#toast');
+  const toast = messageLine();
   toast.hidden = false;
   toast.textContent = text;
   clearTimeout(timeout);
-  timeout = window.setTimeout(() => (toast.hidden = true), 4500);
+  // The open ticket may be drawn again meanwhile: hide the line shown then.
+  timeout = window.setTimeout(() => (messageLine().hidden = toast.hidden = true), 4500);
 }
 
 class ApiError extends Error {
@@ -54,8 +57,17 @@ async function api<T>(url: string, body?: object): Promise<T> {
         : res.status === 404
           ? msg.missing()
           : res.status === 400
-            ? tr('Filtres invalides.', 'Invalid filters.')
-            : msg.offline();
+            ? body
+              ? tr('Réponse refusée. Vérifie le texte.', 'Answer refused. Check the text.')
+              : tr('Filtres invalides.', 'Invalid filters.')
+            : res.status === 403
+              ? tr('Cette décision ne te revient pas.', 'This decision is not yours to take.')
+              : res.status === 409
+                ? tr(
+                    'Le ticket a changé entre-temps. Relis-le.',
+                    'The ticket changed meanwhile. Read it again.',
+                  )
+                : msg.offline();
     throw new ApiError(res.status, reason);
   }
   return res.json();
@@ -365,12 +377,21 @@ async function load(quiet = false) {
           else if (html !== dialog.innerHTML) {
             const opened = Array.from(dialog.querySelectorAll('details')).map((d) => d.open);
             const focused = (document.activeElement as HTMLElement)?.dataset.action;
+            const started = draft();
+            const said = messageLine();
             dialog.innerHTML = html;
+            // A message shown in the ticket outlives the redraw.
+            if (!said.hidden && !said.isConnected) {
+              const line = messageLine();
+              line.textContent = said.textContent;
+              line.hidden = false;
+            }
             dialog.querySelectorAll('details').forEach((el, k) => (el.open = !!opened[k]));
             dialog.scrollTop = top;
-            dialog
-              .querySelector<HTMLElement>('[data-action="' + (focused || 'close') + '"]')
-              ?.focus({ preventScroll: true });
+            if (!resume(started))
+              dialog
+                .querySelector<HTMLElement>('[data-action="' + (focused || 'close') + '"]')
+                ?.focus({ preventScroll: true });
           }
         }
       } else if (selected)
@@ -395,10 +416,102 @@ async function copy(value: string, success: string, manual: string) {
   }
 }
 
+const decisionParts = (box: HTMLElement) => ({
+  area: box.querySelector('textarea'),
+  radios: Array.from(box.querySelectorAll<HTMLInputElement>('input[name=choice]')),
+  // The same buttons and the same proposed answers make the same decision.
+  same: Array.from(box.querySelectorAll('[data-decide],label'), (x) => x.textContent).join('\n'),
+});
+/** What the person has started in the decision of the open ticket. */
+function draft() {
+  const box = dialog.querySelector<HTMLElement>('.decide');
+  if (!box) return;
+  const { area, radios, same } = decisionParts(box);
+  const at = document.activeElement;
+  return {
+    same,
+    text: area?.value ?? '',
+    picked: radios.findIndex((r) => r.checked),
+    focus: at === area ? -2 : radios.indexOf(at as HTMLInputElement),
+    caret: [area?.selectionStart ?? 0, area?.selectionEnd ?? 0] as const,
+  };
+}
+/** A live update redraws the ticket. Put the draft back when the decision is unchanged. */
+function resume(d: ReturnType<typeof draft>) {
+  const box = dialog.querySelector<HTMLElement>('.decide');
+  if (!d || !box) return false;
+  const { area, radios, same } = decisionParts(box);
+  if (same !== d.same) return false;
+  if (area) area.value = d.text;
+  if (radios[d.picked]) radios[d.picked]!.checked = true;
+  const target = d.focus === -2 ? area : radios[d.focus];
+  target?.focus({ preventScroll: true });
+  if (target && target === area) area.setSelectionRange(...d.caret);
+  return !!target;
+}
+/** Settle the decision shown in the open ticket: an answer, a plan, a delivery. */
+async function decide(el: HTMLButtonElement) {
+  const box = el.closest<HTMLElement>('.decide');
+  if (!box || box.dataset.busy) return;
+  const id = box.dataset.id!,
+    rev = Number(box.dataset.rev);
+  const field = box.querySelector('textarea');
+  const written = field?.value.trim() ?? '';
+  const picked = box.querySelector<HTMLInputElement>('input[name=choice]:checked');
+  const kind = el.dataset.decide!;
+  const data = (await api<Detail>('tickets/' + id)).ticket;
+  // Send the choice as the agent wrote it, whatever the display language.
+  const chosen = picked ? data.point?.choices[Number(picked.value)] : undefined;
+  const need = (text: string) => {
+    notify(text);
+    field?.focus();
+  };
+  let action = kind,
+    body: Record<string, unknown>;
+  if (kind === 'answer') {
+    if (!written && !chosen)
+      return need(tr('Choisis une réponse ou écris-la.', 'Pick an answer or write one.'));
+    body = { text: written || chosen, resume: true };
+  } else if (kind === 'plan') {
+    action = 'answer';
+    body = { text: written || tr('Plan approuvé', 'Plan approved'), approve: true, resume: true };
+  } else if (kind === 'refuse') {
+    if (!written)
+      return need(tr('Dis ce qui ne va pas dans le plan.', 'Say what is wrong with the plan.'));
+    action = 'answer';
+    body = { text: written, approve: false };
+  } else if (kind === 'approve') {
+    body = { sha: box.dataset.sha };
+  } else {
+    if (!written)
+      return need(tr('Décris la correction attendue.', 'Describe the correction you expect.'));
+    body = { text: written };
+  }
+  box.dataset.busy = '1';
+  let said: string;
+  try {
+    await api('tickets/' + id + '/' + action, { ...body, rev });
+    said =
+      kind === 'approve'
+        ? tr('Livraison approuvée.', 'Delivery approved.')
+        : kind === 'correct'
+          ? tr('Correction demandée.', 'Correction requested.')
+          : kind === 'answer'
+            ? tr('Réponse envoyée.', 'Answer sent.')
+            : tr('Décision enregistrée.', 'Decision saved.');
+  } catch (e) {
+    said = errorText(e);
+  }
+  // The ticket is drawn again first: its message line is part of it.
+  await openTicket(id);
+  await load(true);
+  notify(said);
+}
 document.addEventListener('click', async (e) => {
   const el = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
   if (!el) return;
   const d = el.dataset;
+  if (d.decide) return decide(el);
   if (d.cost) reset({ project: d.cost, route: d.route ?? '', days: val('days') });
   if (d.project) reset({ project: d.project });
   if (d.inbox) reset({ project: d.inbox, inbox: '1' });

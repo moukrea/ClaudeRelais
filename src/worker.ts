@@ -17,6 +17,8 @@ interface Bindings {
     get(id: unknown): { fetch(request: Request): Promise<Response> };
   };
   RELAIS_BOOTSTRAP?: string;
+  /** "1" keeps browser sessions from deciding anything. */
+  RELAIS_READ_ONLY?: string;
 }
 function store(env: Bindings): Store {
   const prepare = (sql: string, args: Scalar[]) =>
@@ -118,6 +120,7 @@ export default {
     const response = await serve(req, {
       db,
       bootstrap: env.RELAIS_BOOTSTRAP,
+      readOnly: env.RELAIS_READ_ONLY === '1',
       assets: (req) => env.ASSETS.fetch(req),
     });
     if (response.ok && env.LIVE && changesTickets(req)) {

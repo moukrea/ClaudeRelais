@@ -67,6 +67,7 @@ fn dashboard(c: &Client, o: &Opts, demo: bool) -> Result<()> {
             owner: (!demo).then(|| c.device().into()),
             source: if demo { "demo" } else { "local" },
             bootstrap: None,
+            read_only: o.has("read-only"),
         };
         web::runtime()?.block_on(async {
             use tokio::signal::unix::{signal, SignalKind};

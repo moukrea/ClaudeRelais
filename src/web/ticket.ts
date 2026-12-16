@@ -6,6 +6,7 @@ import { tr, messages as msg, proofName, reasonName, routeName, num, qty, date, 
 import {
   badge,
   button,
+  copyCommand,
   copyMessage,
   owner,
   pending,
@@ -156,6 +157,58 @@ function link(id: string) {
 export function ticketHeader(id: string) {
   return `<header class="dialogbar">${i('tickets', 19)}<span class="mono">${safe(id)}</span>${button(tr('Copier le lien', 'Copy link'), 'link', 'copy')}${button(msg.close(), 'close', 'close')}</header><div role="status" class="toast" hidden></div>`;
 }
+/** What the signed-in person can settle here. The service checks again. */
+function decision(t: Ticket, m: Dashboard) {
+  const p = t.point;
+  const role = m.projects.find((x) => x.id === t.project)?.role;
+  if (!p || m.readOnly || m.source === 'demo' || !role || role === 'reader') return '';
+  const me = m.actor.account;
+  const holder = t.claim?.account === me;
+  const owns = role === 'manager' || t.author === me || holder;
+  const allowed =
+    p.audience === 'manager' ? role === 'manager' : p.audience === 'holder' ? holder : owns;
+  if (!allowed || !['question', 'plan', 'delivery'].includes(p.kind)) return '';
+  const send = (label: string, action: string, style = 'primary') =>
+    `<button type="button" class="${style}" data-decide="${action}">${label}</button>`;
+  const text = (label: string) =>
+    `<textarea maxlength="1500" rows="3" autocomplete="off" aria-label="${label}" placeholder="${label}…"></textarea>`;
+  const where = t.claim?.label ? safe(t.claim.label) : tr('le poste de travail', 'the working device');
+  let body = '';
+  if (p.kind === 'question') {
+    const labels = decisionText(p, language()).choices;
+    body =
+      (labels.length
+        ? `<div class="options" role="radiogroup" aria-label="${tr('Réponses proposées', 'Suggested answers')}">${labels
+            .map(
+              (c, k) =>
+                `<label><input type="radio" name="choice" value="${k}"><span>${safe(c)}</span></label>`,
+            )
+            .join('')}</div>`
+        : '') +
+      text(
+        labels.length
+          ? tr('Ou écris ta réponse', 'Or write your answer')
+          : tr('Ta réponse', 'Your answer'),
+      ) +
+      `<div class="sends">${send(tr('Répondre', 'Answer'), 'answer')}</div>
+      <small>${tr('Le travail reprend sur ', 'Work resumes on ')}${where}${tr(' dès que Relais y tourne.', ' as soon as Relais runs there.')}</small>`;
+  } else if (p.kind === 'plan') {
+    body =
+      text(tr('Remarque, obligatoire pour refuser', 'Comment, required to refuse')) +
+      `<div class="sends">${send(tr('Approuver le plan', 'Approve the plan'), 'plan')}${send(tr('Refuser', 'Refuse'), 'refuse', 'secondary')}</div>`;
+  } else if (t.evidence) {
+    const n = t.evidence.files.length;
+    body =
+      `<p>${tr('Le tableau ne montre pas le diff : le code reste sur les postes. Tu valides le commit vérifié ', 'The dashboard does not show the diff: code stays on the devices. You approve the verified commit ')}<code>${safe(t.evidence.sha.slice(0, 12))}</code> · ${num(n)} ${n === 1 ? tr('fichier', 'file') : tr('fichiers', 'files')}. ${tr('Pour le lire sur ', 'To read it on ')}${where}</p>` +
+      copyCommand('claude-relais diff ' + t.id) +
+      text(tr('Correction à demander', 'Correction to ask for')) +
+      `<div class="sends">${send(tr('Approuver la livraison', 'Approve the delivery'), 'approve')}${send(tr('Demander une correction', 'Ask for a correction'), 'correct', 'secondary')}</div>
+      <small>${tr('La livraison part de ', 'Delivery starts from ')}${where}${tr(' dès que Relais y tourne.', ' as soon as Relais runs there.')}</small>`;
+  }
+  return body
+    ? `<div class="decide" data-id="${t.id}" data-rev="${t.rev}"${t.evidence ? ` data-sha="${safe(t.evidence.sha)}"` : ''}>${body}</div>`
+    : '';
+}
 function proof(t: Ticket) {
   const e = t.evidence;
   if (!e) return '';
@@ -218,6 +271,7 @@ export function detail(d: Detail, m: Dashboard) {
       return link(id) + (condition ? ' · ' + stageName(condition.stage, language() === 'fr') : '');
     })
     .join(' ');
+  const form = decision(t, m);
   return `<div class="inside">
     <div class="tags">${badge(t)}<span class="projectCol">${projectTag(project)}</span></div>
     <h2 id="ticketTitle">${safe(t.title)}</h2>
@@ -237,9 +291,9 @@ export function detail(d: Detail, m: Dashboard) {
       t.point
         ? `<section class="callout"><h3>${i('point')}${reasonName(t.point.kind)}</h3>${paragraph(decisionText(t.point, language()).text)}
        ${t.point.audience === 'manager' || t.point.kind === 'request' ? paragraph(tr('Décision d’un responsable du projet', 'For a project manager')) : t.point.audience === 'holder' ? paragraph(tr('Question technique pour ', 'Technical question for ') + (t.claim?.account ?? '')) : ''}
-       ${t.point.recommendation ? paragraph(t.point.recommendation) : ''}
+       ${t.point.recommendation ? paragraph(tr('Conseil de l’agent · ', 'Agent’s advice · ') + t.point.recommendation) : ''}
        ${
-         t.point.choices.length
+         t.point.choices.length && !form
            ? `<ol>${decisionText(t.point, language())
                .choices.map((c) => `<li>${safe(c)}</li>`)
                .join('')}</ol>`
@@ -247,8 +301,9 @@ export function detail(d: Detail, m: Dashboard) {
        }
        ${
          m.source === 'demo'
-           ? `<small>${tr('Ticket fictif. Sur un vrai projet, vous répondez dans la conversation.', 'Sample ticket. On a real project, reply in the conversation.')}</small>`
-           : `<small>${tr('Dans la conversation claude-relais du projet, demandez', 'In the project’s claude-relais conversation, ask')}</small>
+           ? `<small>${tr('Ticket fictif. Sur un vrai projet, vous répondez ici ou dans la conversation.', 'Sample ticket. On a real project, reply here or in the conversation.')}</small>`
+           : form ||
+             `<small>${tr('Dans la conversation claude-relais du projet, demandez', 'In the project’s claude-relais conversation, ask')}</small>
           ${copyMessage(tr('Montre-moi la décision en attente sur ' + t.id + '.', 'Show me the pending decision on ' + t.id + '.'))}`
        }</section>`
         : ''

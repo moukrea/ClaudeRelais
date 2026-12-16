@@ -129,6 +129,7 @@ fn run(b: &V) -> Result<V> {
                 owner: (source == "local").then(|| c.device().into()),
                 source,
                 bootstrap: None,
+                read_only: b.b("readOnly"),
             };
             let rt = web::runtime()?;
             rt.spawn(web::serve(listener, board));

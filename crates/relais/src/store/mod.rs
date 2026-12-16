@@ -141,6 +141,8 @@ pub(crate) struct Request<'a> {
     pub live: Option<&'a V>,
     pub owner: Option<&'a str>,
     pub bootstrap: Option<&'a str>,
+    /// Keep browser sessions from deciding anything.
+    pub read_only: bool,
 }
 pub(crate) struct Response {
     pub data: V,

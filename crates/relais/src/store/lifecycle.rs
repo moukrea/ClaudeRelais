@@ -266,7 +266,9 @@ pub(super) fn evolve(
         at: now,
     } = revision;
     let mine = t["claim"]["device"] == a["device"];
-    let owns = manager || author == a["account"] || mine;
+    // In a browser the person holds the ticket through their account.
+    let holder = a["kind"] == "web" && t["claim"]["account"] == a["account"];
+    let owns = manager || author == a["account"] || mine || holder;
     if action == "attest" {
         check!(manager, 403, "Only a project manager can attest a release");
         check!(

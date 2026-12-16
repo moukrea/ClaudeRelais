@@ -122,6 +122,7 @@ pub(crate) struct Board {
     pub live: Option<V>,
     pub source: &'static str,
     pub bootstrap: Option<String>,
+    pub read_only: bool,
 }
 struct Mounted {
     board: Board,
@@ -134,7 +135,11 @@ fn handle(
     headers: HeaderMap,
     raw: Bytes,
 ) -> Result<Response> {
-    if !valid(&headers, &board.host, false)
+    let (token, web) = credentials(&headers);
+    // A write that carries the cookie must say which page sent it.
+    let writes =
+        web && !token.is_empty() && method == Method::POST && uri.path() != "/api/auth/logout";
+    if !valid(&headers, &board.host, writes)
         || uri.path().starts_with("//")
         || uri.authority().is_some()
     {
@@ -144,7 +149,6 @@ fn handle(
         check!(method == Method::GET, 405, "Method not allowed");
         return Ok(static_page(uri.path(), false));
     }
-    let (token, web) = credentials(&headers);
     let b = if method == Method::POST {
         check!(
             headers
@@ -171,6 +175,7 @@ fn handle(
             live: board.live.as_ref(),
             owner: board.owner.as_deref(),
             bootstrap: board.bootstrap.as_deref(),
+            read_only: board.read_only,
         },
     )?;
     let mut res = (
@@ -322,6 +327,7 @@ mod tests {
             owner: None,
             source: "shared",
             bootstrap: Some(secret.clone()),
+            read_only: false,
         };
         let runtime = runtime()?;
         let server = runtime.spawn(serve(socket, board));

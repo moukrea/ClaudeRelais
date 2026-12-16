@@ -23,6 +23,8 @@ export type Dashboard = {
   projects: ProjectSummary[];
   source: 'local' | 'demo' | 'shared';
   deviceUsage?: boolean;
+  /** Decisions are closed to browser sessions on this service. */
+  readOnly?: true;
 };
 export type DeviceUsage = {
   tokens: number;
