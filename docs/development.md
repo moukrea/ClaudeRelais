@@ -13,7 +13,7 @@ npm run test:terminal
 
 `npm ci` prepares `build/web/`. Rust embeds those files when it builds `target/debug/claude-relais`. Use that binary to test a change. `npm run build` leaves your installed command alone. To install a release build from a checkout, use `./install.sh --from-source --no-setup` after finishing active jobs. End users can install the published native binary without a development toolchain.
 
-The window, `claude-relais-app`, is a second crate in `crates/relais-app`. It needs the GTK 3 and WebKitGTK 4.1 headers (`libgtk-3-dev` and `libwebkit2gtk-4.1-dev` on Debian and Ubuntu), so plain `cargo build` and `cargo test` leave it out. Build it with `cargo build -p claude-relais-app` and try it without any profile with `target/debug/claude-relais-app --demo`. Its frame, update dialog and own pages live in `crates/relais-app/ui/`. The app adds them to whatever dashboard it shows, so a team server needs no matching version.
+The window, `claude-relais-app`, is a second crate in `crates/relais-app`. It needs the GTK 3 and WebKitGTK 4.1 headers (`libgtk-3-dev` and `libwebkit2gtk-4.1-dev` on Debian and Ubuntu), so plain `cargo build` and `cargo test` leave it out. Build it with `cargo build -p claude-relais-app` and try it without any profile with `target/debug/claude-relais-app --demo`. Its frame, update dialog and own pages live in `crates/relais-app/ui/`. The app adds them to whatever dashboard it shows, so a team server needs no matching version. `RELAIS_APP_TRACE=1` prints the start of each message the page sends to the window.
 
 The suite uses a system Chrome or Chromium under `/usr/bin`. Set `CHROME_BIN` to select another executable,
 or run `npx playwright install --only-shell chromium` when no system browser is available. The HTTPS
