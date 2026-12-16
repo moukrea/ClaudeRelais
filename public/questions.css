@@ -115,6 +115,13 @@
   white-space: pre-line;
   text-wrap: pretty;
 }
+/* A long question reads as text, not as a headline. */
+.q-main .q-card h2.long {
+  font-weight: 500;
+  font-size: 16px;
+  line-height: 1.55;
+  letter-spacing: 0;
+}
 .q-meta {
   flex-wrap: wrap;
   gap: 6px 12px;

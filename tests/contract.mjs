@@ -576,5 +576,57 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   assert.equal(study.evidence.report, result.report);
   study = await change(study, 'approve', { sha: head });
   assert.deepEqual([study.state, study.delivery, study.claim], ['delivered', 'Report', undefined]);
+  // A project sets how many questions a ticket may ask. One more pauses the
+  // ticket for a rewrite. A question may be long and offer up to six options.
+  await admin('project', { project: 'talk', spaces: ['studio'] });
+  const limitOf = async () =>
+    (await request('me', null, a)).data.projects.find((p) => p.id === 'talk').questions;
+  assert.equal(await limitOf(), 2);
+  const question = (n) => ({ text: 'Question ' + n + '?', choices: ['A', 'B'], recommendation: 'A' });
+  const talk = async (count) => {
+    let t = await take(await create({ project: 'talk', origin: 'talk-' + randomUUID().slice(0, 8) }));
+    for (let n = 1; n <= count; n++) {
+      t = await change(t, 'ask', question(n));
+      if (t.state !== 'waiting') break;
+      t = await change(t, 'answer', { text: 'A', resume: true });
+      t = await change(t, 'resume', { session: randomUUID() });
+    }
+    return t;
+  };
+  let third = await talk(3);
+  assert.deepEqual(
+    [third.state, third.point.kind, third.point.text, third.questions],
+    ['paused', 'return', 'One question too many. Clarify the ticket. Question 3?', 3],
+  );
+  await change(third, 'answer', { text: 'A' }, a, 409);
+  await change(third, 'retire', {});
+  await admin('update-project', { project: 'talk', questions: 0 }, a, 400);
+  await admin('update-project', { project: 'talk', questions: 101 }, a, 400);
+  await admin('update-project', { project: 'talk', questions: 4 });
+  assert.equal(await limitOf(), 4);
+  // Opening places leaves the question limit alone.
+  await admin('update-project', { project: 'talk', parallel: 2 });
+  assert.equal(await limitOf(), 4);
+  let fourth = await talk(3);
+  assert.deepEqual([fourth.state, fourth.questions], ['working', 3]);
+  const long = {
+    text: 'Context. '.repeat(440) + 'Which one?',
+    choices: ['One', 'Two', 'Three', 'Four', 'Five', 'x'.repeat(400)],
+    recommendation: 'r'.repeat(600),
+  };
+  await change(fourth, 'ask', { ...long, text: long.text + 'x'.repeat(40) }, a, 400);
+  await change(fourth, 'ask', { ...long, choices: [...long.choices, 'Seven'] }, a, 400);
+  await change(fourth, 'ask', { ...long, choices: ['x'.repeat(401), 'Two'] }, a, 400);
+  fourth = await change(fourth, 'ask', long);
+  assert.deepEqual(
+    [
+      fourth.state,
+      fourth.point.kind,
+      fourth.point.text.length,
+      fourth.point.choices.length,
+      fourth.questions,
+    ],
+    ['waiting', 'question', 3970, 6, 4],
+  );
   return { a, request };
 }

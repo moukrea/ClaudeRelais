@@ -44,6 +44,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0007_capacity.sql",
         include_str!("../../../../migrations/0007_capacity.sql"),
     ),
+    (
+        "0008_questions.sql",
+        include_str!("../../../../migrations/0008_questions.sql"),
+    ),
 ];
 
 pub(crate) fn db(path: &Path) -> Result<Connection> {

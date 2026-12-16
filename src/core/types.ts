@@ -15,6 +15,8 @@ export type Project = {
   role: Role;
   /** Tickets this project may run at once. */
   parallel: number;
+  /** Questions a ticket may ask before it is paused for a rewrite. */
+  questions: number;
 };
 export type Me = { actor: Actor; projects: Project[] };
 export type Totals = {

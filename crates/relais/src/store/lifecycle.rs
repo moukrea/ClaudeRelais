@@ -274,6 +274,8 @@ pub(super) struct Revision<'a> {
     pub author: &'a str,
     pub manager: bool,
     pub at: i64,
+    /// Questions the project lets a ticket ask.
+    pub questions: i64,
 }
 
 pub(super) fn evolve(
@@ -288,6 +290,7 @@ pub(super) fn evolve(
         author,
         manager,
         at: now,
+        questions: limit,
     } = revision;
     let mine = t["claim"]["device"] == a["device"];
     // In a browser the person holds the ticket through their account.
@@ -535,7 +538,7 @@ pub(super) fn evolve(
         }
         _ => {
             check!(mine, 403, "Another device owns this claim");
-            holder_action(t, action, b, a, now, previous)
+            holder_action(t, action, b, a, (now, limit), previous)
         }
     }
 }
@@ -545,7 +548,7 @@ fn holder_action(
     action: &str,
     b: &V,
     a: &V,
-    now: i64,
+    (now, limit): (i64, i64),
     previous: &[String],
 ) -> Result<String> {
     match action {
@@ -602,16 +605,16 @@ fn holder_action(
         "ask" => {
             allowed(t, &["working"])?;
             t.without(&["measureReply"]);
-            let text = field(&b["text"], 700, 1)?;
-            let choices = array(&b["choices"], 4, 125)?;
-            let recommendation = field(&b["recommendation"], 250, 1)?;
+            let text = field(&b["text"], 4000, 1)?;
+            let choices = array(&b["choices"], 6, 400)?;
+            let recommendation = field(&b["recommendation"], 600, 1)?;
             check!(choices.len() >= 2, 400, "Provide at least two options");
             t["questions"] = json!(t.i("questions") + 1);
-            if t.i("questions") > 2 {
+            if t.i("questions") > limit {
                 return Ok(pause(
                     t,
                     "return",
-                    &format!("Third question. Clarify the ticket. {text}"),
+                    &format!("One question too many. Clarify the ticket. {text}"),
                 ));
             }
             t.merge(json!({"state":"waiting","point":{"kind":"question","choices":choices,"recommendation":recommendation,"text":text}}));

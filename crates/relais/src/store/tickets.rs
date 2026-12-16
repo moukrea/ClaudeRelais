@@ -402,6 +402,7 @@ pub(super) fn change(
         author: row.s("author"),
         manager: p["role"] == "manager",
         at,
+        questions: p["questions"].as_i64().unwrap_or(2),
     };
     let text = lifecycle::evolve(&mut t, action, &b, revision, &prior)?;
     if joint(&t)

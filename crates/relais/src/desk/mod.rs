@@ -80,15 +80,15 @@ fn preview(s: &V) -> String {
         .strings()
         .iter()
         .enumerate()
-        .map(|(i, s)| format!("{}. {}", i + 1, clean(s, 125)))
+        .map(|(i, s)| format!("{}. {}", i + 1, clean(s, 400)))
         .collect::<Vec<_>>()
         .join("  ·  ");
-    let mut text = format!("{}\n{choices}\n", clean(q.s("text"), 700));
+    let mut text = format!("{}\n{choices}\n", clean(q.s("text"), 4000));
     if q.has("recommendation") {
         text.push_str(&format!(
             "{}{}\n",
             l("Suggested · ", "Conseil · "),
-            clean(q.s("recommendation"), 250)
+            clean(q.s("recommendation"), 600)
         ))
     }
     text

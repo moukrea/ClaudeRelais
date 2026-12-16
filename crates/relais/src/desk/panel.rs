@@ -263,7 +263,7 @@ pub(super) fn answer(
         400
     );
     let text = if b.has("choice") {
-        let idx = integer(&b["choice"], 0, 3)? as usize;
+        let idx = integer(&b["choice"], 0, 5)? as usize;
         q["choices"][idx]
             .as_str()
             .ok_or_else(|| fault(400, "Unknown choice"))?

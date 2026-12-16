@@ -443,7 +443,17 @@ export async function change(
       // Only a ticket that becomes active needs a free place in its project.
       const entering = !active(t);
       const prior = action === 'submit' && finale(t) ? await attachSeriesProof(db, t, b) : [];
-      const detailText = evolve(t, action, b, a, row.author, perm.role === 'manager', at, prior);
+      const detailText = evolve(
+        t,
+        action,
+        b,
+        a,
+        row.author,
+        perm.role === 'manager',
+        at,
+        prior,
+        perm.questions ?? 2,
+      );
       if (
         joint(t) &&
         ['claim', 'resume', 'submit', 'approve', 'land', 'published', 'merged'].includes(action)

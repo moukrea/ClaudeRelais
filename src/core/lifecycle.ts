@@ -193,6 +193,8 @@ export function evolve(
   manager: boolean,
   now = Date.now(),
   previous: string[] = [],
+  /** Questions the project lets a ticket ask. */
+  limit = 2,
 ): string {
   const mine = t.claim?.device === a.device;
   // In a browser the person holds the ticket through their account.
@@ -468,11 +470,12 @@ export function evolve(
     case 'ask': {
       allowed('working');
       delete t.measureReply;
-      const text = str(b.text, 700),
-        choices = list(b.choices, 4, 125),
-        recommendation = str(b.recommendation, 250);
+      const text = str(b.text, 4000),
+        choices = list(b.choices, 6, 400),
+        recommendation = str(b.recommendation, 600);
       ensure(choices.length >= 2, 400, 'Provide at least two options');
-      if (++t.questions > 2) return pause('return', 'Third question. Clarify the ticket. ' + text);
+      if (++t.questions > limit)
+        return pause('return', 'One question too many. Clarify the ticket. ' + text);
       t.state = 'waiting';
       t.point = {
         kind: 'question',

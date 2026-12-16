@@ -67,7 +67,7 @@ function question(r: Item) {
         );
   return `<section class="q-card card enter-part" aria-labelledby="question">
     <div class="q-meta"><span>${i('box', 16)} ${safe(r.project)}</span><span>${safe(r.topic === 'General' ? r.title : r.topic)}</span><code>${safe(r.id)}</code></div>
-    <h2 id="question">${safe(q.text)}</h2>
+    <h2 id="question" ${q.text.length > 280 ? 'class="long"' : ''}>${safe(q.text)}</h2>
     ${q.recommendation ? `<div class="q-hint">${i('bolt', 17)}<div><b>${l('Conseil de l’agent', 'Agent recommendation')}</b><p>${safe(q.recommendation)}</p></div></div>` : ''}
     <form id="answerForm"><fieldset ${sending || status !== 'online' ? 'disabled' : ''}>
       <legend>${l('Ta réponse', 'Your answer')}</legend>${options(q)}
