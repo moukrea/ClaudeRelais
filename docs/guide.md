@@ -99,6 +99,10 @@ These refusals remind the agent. They are not a sandbox: an open session has a s
 
 A ticket dossier above 9,000 characters is no longer injected into the first message: Claude Code truncates what a hook supplies at 10,000 characters. The agent receives its instructions and reads the dossier file itself.
 
+The dossier quotes the six latest entries of the ticket's thread, 500 characters each, whatever tool wrote them first. The whole thread goes with it in a file of its own, which the agent reads when an entry is cut. A session that resumes receives the notes added while it was stopped. A scope that names a folder says where the change belongs: its files are not quoted for being there, only those whose name speaks of the subject.
+
+An answer is read wherever the session wrote it in its last message, a sentence before it or not. A session that ends without its answer is asked for it once, in the same conversation. A plan or a review above 1,600 characters, or a summary above 2,000, is cut with a closing note that says so. None of these stops a ticket whose work is done.
+
 **Direct tools can change the current checkout**, including with `--no-delegate`. Only runner-managed tickets get separate worktrees and delivery checks. On a dedicated device that opted in, every Relais session uses `--dangerously-skip-permissions`. Run `claude-relais setup --standard` to restore standard permissions for future sessions on this device. Test command isolation has its own setting.
 
 ### Work in the agent terminal

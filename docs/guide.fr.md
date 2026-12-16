@@ -99,6 +99,10 @@ Ces refus sont des rappels pour l’agent, pas un bac à sable : une session ouv
 
 Un dossier de ticket de plus de 9 000 caractères n’est plus injecté dans le premier message : Claude Code tronque à 10 000 caractères ce qu’un hook lui fournit. L’agent reçoit ses consignes et lit lui-même le fichier du dossier.
 
+Le dossier cite les six dernières entrées du fil du ticket, 500 caractères chacune, quel que soit l’outil qui les a écrites à l’origine. Le fil entier l’accompagne dans un fichier à part, que l’agent lit quand une entrée est coupée. Une session qui reprend reçoit les notes ajoutées pendant son arrêt. Un périmètre qui nomme un dossier dit où le changement se place : ses fichiers ne sont pas cités parce qu’ils s’y trouvent, seulement ceux dont le nom parle du sujet.
+
+Une réponse est lue là où la session l’a écrite dans son dernier message, avec ou sans phrase avant. Une session qui finit sans sa réponse se la voit redemander une fois, dans la même conversation. Un plan ou une relecture de plus de 1 600 caractères, ou un résumé de plus de 2 000, est coupé avec une note finale qui le dit. Rien de cela n’arrête un ticket dont le travail est fait.
+
 ### Travailler dans le terminal d’un agent
 
 Si tu as activé la vue enrichie dans Jaunt, ouvre-la sur l’orchestrateur ou sur un agent en cours de travail comme avec `claude`. Pars d’un nouvel onglet de terminal. Une session déjà ouverte garde son ancienne version de Relais jusqu’à sa fermeture. Aucune option à ajouter.
