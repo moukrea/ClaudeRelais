@@ -29,6 +29,8 @@ Conversation
   Agents are ordinary Claude Code sessions in the ticket worktree.
   --agents sealed goes back to read and edit tools only.
   claude-relais tune [--commit-subject template] [--branch-name template]
+  claude-relais tune [--max-runs 3] [--max-decisions 5]
+  Runs at once on this machine, and pending decisions before new starts pause.
   Delivery templates take {id}, {external}, {title}, {slug} and {project}.
   claude-relais usage [--audit] [--session UUID | --file path | --days 7]
   claude-relais usage --relais [--project id] [--days 30]
@@ -38,6 +40,7 @@ Tickets
   claude-relais quick "Title" --scope file --criteria "Expected result"
   Use --dry-run to preview or --no-run to save without starting Claude.
   claude-relais ticket "Title" --scope src --criteria "..." --proof tests
+  claude-relais ticket "Title" --criteria "..." --proof report   A written result, no file change
   claude-relais bundle file.json | ID [--start] [--budget USD]
   claude-relais status [--all] [--project id] [--space name] [--json]
   claude-relais show ID | diff ID | inbox | triage
@@ -62,6 +65,7 @@ Team and usage
   claude-relais admin revoke account project | devices | revoke-device id
   claude-relais admin accounts | remove-account account [--apply]
   claude-relais admin project id --space Studio | update-project id --space Studio
+  claude-relais admin update-project id --parallel 3   Tickets the project runs at once, 1 to 8
   claude-relais profile use name | profiles | whoami | projects
   claude-relais profile pin [name] | profile unpin   Remember a profile at this linked root
   claude-relais store deploy | bench --real --budget USD [--runs 3]

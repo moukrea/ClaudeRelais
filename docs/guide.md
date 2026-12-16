@@ -185,6 +185,7 @@ A project session follows its own tickets. A workspace session can follow all ac
 | `--sensitive`            | Comma-separated high-risk paths. CI, infrastructure and certain dependency files already trigger checks                      |
 | `--budget` and `--turns` | Cumulative ticket budget in API-equivalent USD and request threshold per agent session. Defaults are $12 and 85. Start lower |
 | `--timeout`              | Seconds per check                                                                                                            |
+| `--max-decisions`        | Pending decisions for your account before this project pauses new starts. Default 5                                          |
 | `--review-all`           | Require human delivery approval, the default                                                                                 |
 | `--auto-land`            | Permit low-risk local integration with regression checks, sensitive paths, no assumptions and no visual requirement          |
 | `--delivery integration` | Local integration branch. Use `github` or `gitlab` for explicit publication after approval                                   |
@@ -238,6 +239,7 @@ claude-relais go ID --budget 2
 Replace `ID` with the returned `R-…` number. Add `--start` at creation for immediate execution. `--background` returns control and prints the log location. `--scope src/file.js:80-120` selects an excerpt. It does not impose a line-level Git restriction. Scope expansion triggers additional risk checks.
 
 - `command` requires a configured local check. `regression` requires the regression command.
+- `report` is for work whose outcome is a text: an analysis, an investigation, a comparison, a decision to prepare. The session works as usual and changes no file. Its report, up to 12,000 characters, is read in chat, in the dashboard or in the local file Relais names. Your approval closes the ticket: nothing is committed, checked or delivered, and the project needs no check command. A session that changed a file is refused: open a ticket with checks for that change.
 - `tests` requires a failing test before the fix and freezes those test files for subsequent work.
 - `visual` keeps available automated evidence and requires human inspection.
 - `--risk high` requires plan approval, independent review and commit approval.
@@ -345,7 +347,7 @@ claude-relais diff ID
 | Repeated failure  | Read `show ID` and local logs. Fix settings or criteria. `go ID --retry` resets the red check counter, keeping cumulative usage           |
 | Quota exhausted   | Check the ticket and run `go ID` after Claude reports that capacity is available                                                          |
 
-A question releases the project while keeping the named claim. The third question requests a rewrite. Two failed reviews stop automatic correction. Eight red checks require human intervention. With five decisions pending for your account, clear the inbox before claiming another ticket. One ticket can execute, await review or deliver at a time per project. A state directory allows three simultaneous ticket runs across all profiles. Dead processes release capacity without transferring their claim.
+A question releases the project while keeping the named claim. The third question requests a rewrite. Two failed reviews stop automatic correction. Eight red checks require human intervention. With five decisions pending for your account, clear the inbox before claiming another ticket, or raise the threshold with `--max-decisions` on a project or in `tune`. One ticket can execute, await review or deliver at a time per project. A store administrator opens more places with `claude-relais admin update-project ID --parallel 3`, up to 8: each ticket keeps its own worktree, and a delivery that finds the base moved asks for a recheck. A state directory allows three simultaneous ticket runs across all profiles, or the number set with `claude-relais tune --max-runs`, up to 16. Dead processes release capacity without transferring their claim.
 
 `consult ID "Why this approach?"` starts a separately billed read-only consultation, $0.75 by default and $3 maximum. It uses a session fork when possible, otherwise the note and code. `show`, `runs`, `diff` and `note ID "…"` do not start a model.
 

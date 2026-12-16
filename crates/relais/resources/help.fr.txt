@@ -29,6 +29,8 @@ Conversation
   Les agents sont des sessions Claude Code ordinaires dans le worktree du ticket.
   --agents sealed revient aux seuls outils de lecture et d’édition.
   claude-relais tune [--commit-subject modèle] [--branch-name modèle]
+  claude-relais tune [--max-runs 3] [--max-decisions 5]
+  Exécutions simultanées sur le poste, et décisions en attente avant de suspendre les départs.
   Modèles de livraison avec {id}, {external}, {title}, {slug} et {project}.
   claude-relais usage [--audit] [--session UUID | --file chemin | --days 7]
   claude-relais usage --relais [--project id] [--days 30]
@@ -38,6 +40,7 @@ Tickets
   claude-relais quick "Titre" --scope fichier --criteria "Résultat attendu"
   Ajouter --dry-run pour simuler, --no-run pour enregistrer sans lancer Claude.
   claude-relais ticket "Titre" --scope src --criteria "..." --proof tests
+  claude-relais ticket "Titre" --criteria "..." --proof report   Un résultat écrit, aucun fichier modifié
   claude-relais bundle fichier.json | ID [--start] [--budget USD]
   claude-relais status [--all] [--project id] [--space nom] [--json]
   claude-relais show ID | diff ID | inbox | triage
@@ -62,6 +65,7 @@ Tickets
   claude-relais admin revoke compte projet | devices | revoke-device identifiant
   claude-relais admin accounts | remove-account compte [--apply]
   claude-relais admin project id --space Studio | update-project id --space Studio
+  claude-relais admin update-project id --parallel 3   Tickets que le projet exécute à la fois, de 1 à 8
   claude-relais profile use nom | profiles | whoami | projects
   claude-relais profile pin [nom] | profile unpin   Retenir un profil pour cette racine liée
   claude-relais store deploy | bench --real --budget USD [--runs 3]

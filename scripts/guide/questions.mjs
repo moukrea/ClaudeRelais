@@ -98,8 +98,8 @@ export function questions(k, page) {
         [
           l('Limites', 'Limits'),
           l(
-            'À la troisième question, le ticket revient en clarification. Cinq décisions en attente suspendent les nouveaux départs.',
-            'A third question sends the ticket back for clarification. Five open decisions pause new starts.',
+            'À la troisième question, le ticket revient en clarification. Cinq décisions en attente suspendent les nouveaux départs, un seuil que tu peux relever.',
+            'A third question sends the ticket back for clarification. Five open decisions pause new starts, a threshold you can raise.',
           ),
         ],
       ),
