@@ -157,6 +157,6 @@ clone, settings and Claude conversations.
   your permission choice. To remove the command link while keeping your profiles, databases and
   worktrees, add `-s -- --uninstall` after `bash`.
 
-[Technical guide](docs/guide.md) · [Cloudflare operations](docs/cloudflare.md) ·
+[Technical guide](docs/guide.md) · [HTTP API](docs/api.md) · [Cloudflare operations](docs/cloudflare.md) ·
 [Design decisions](docs/proposal.md) · [Development and tests](docs/development.md) ·
 [Font licences](docs/licenses) · [MIT licence](LICENSE)

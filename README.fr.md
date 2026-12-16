@@ -165,6 +165,6 @@ son clone, ses réglages et ses conversations Claude.
   d’installation : elle garde ton choix de permissions. Pour retirer la commande et conserver les
   profils, les bases et les worktrees, ajoute `-s -- --uninstall` après `bash`.
 
-[Guide technique](docs/guide.fr.md) · [Exploitation Cloudflare](docs/cloudflare.fr.md) ·
+[Guide technique](docs/guide.fr.md) · [API HTTP](docs/api.fr.md) · [Exploitation Cloudflare](docs/cloudflare.fr.md) ·
 [Choix de conception](docs/proposal.fr.md) · [Développement et tests](docs/development.fr.md) ·
 [Licences des polices](docs/licenses) · [Licence MIT](LICENSE)

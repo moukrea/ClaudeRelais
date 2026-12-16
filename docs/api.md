@@ -1,0 +1,289 @@
+# HTTP API
+
+The command line, the dashboard and the Questions window all talk to a Relais store through one HTTP API. A script can use it too: to create tickets, work one by hand, answer a question or import a history.
+
+This page describes **version 1** of that API.
+
+## Stability
+
+`GET /api/health` answers `{"ok":true,"version":1}`.
+
+Everything on this page is the contract of version 1: the routes, the fields, the limits and the status codes.
+
+- A change that removes or renames a route or a field, lowers a limit or changes a status code raises `version` and ships in a major release.
+- New routes, new actions, new optional fields and higher limits keep the version. Ignore the fields you do not know.
+- Error messages are written for people and may be reworded. Rely on the status code.
+- The routes listed under [Not covered](#not-covered) may change in any release.
+
+The local store and the Cloudflare store pass the same contract test, `tests/contract.mjs`. A test also checks that this page names every ticket action the store accepts.
+
+## Reach the API
+
+| Store               | Address                                                              |
+| ------------------- | -------------------------------------------------------------------- |
+| Local (SQLite)      | `claude-relais dashboard --port 8788` serves `http://127.0.0.1:8788` |
+| Shared (Cloudflare) | The address of the Worker, the one given to `claude-relais login`    |
+
+Sign each request with the token of a linked device. It is the `token` field of `profile.json` in the profile folder, by default `~/.local/state/claude-relais/profiles/NAME/`. The token gives the full rights of the account: keep it out of logs and tickets.
+
+```sh
+TOKEN=$(jq -r .token ~/.local/state/claude-relais/profiles/local/profile.json)
+curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8788/api/me
+```
+
+- Only `GET` and `POST` exist.
+- A `POST` carries a JSON object with `Content-Type: application/json`, of 196,608 bytes at most (1,500,000 for an attachment).
+- Leave the `Origin` header out. When present, it must be the address of the store.
+- Answers are JSON. An error is `{"error":"message"}`.
+- Text is trimmed and must not hold control characters. Unless a limit is given, a text field takes 1 to 180 characters.
+
+| Status | Meaning                                                                 |
+| ------ | ----------------------------------------------------------------------- |
+| 200    | Done                                                                    |
+| 201    | Created (ticket, attachment)                                            |
+| 400    | A field is missing, too long or not among the allowed values            |
+| 401    | Token missing, expired or revoked                                       |
+| 403    | The account or the device may not do this                               |
+| 404    | Unknown route, ticket, project or action                                |
+| 405    | Method other than `GET` or `POST`                                       |
+| 409    | The ticket is not in the state this action needs, or its revision moved |
+| 413    | Body too large                                                          |
+| 415    | Body not sent as JSON, or attachment of an unknown type                 |
+| 500    | Fault in the store                                                      |
+
+A browser session (cookie) reads the board and may only `answer`, `approve` and `correct`. A device token does everything its account may.
+
+## Revisions
+
+Each ticket has a revision number, `rev`. Every action sends the `rev` it read, and the answer carries the ticket with the next one. When someone else changed the ticket in between, the store answers 409 with `State changed. Refresh and retry.`: read the ticket again and decide again.
+
+## A ticket
+
+| Field                              | Content                                                                                                                     |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `id`                               | `R-` followed by ten hexadecimal digits in upper case                                                                       |
+| `project`, `author`                | The project and the account that created the ticket                                                                         |
+| `rev`, `created`, `updated`        | Revision, and times in milliseconds                                                                                         |
+| `state`                            | `open`, `working`, `waiting`, `paused`, `review`, `approval`, `landing`, `delivered` or `retired`                           |
+| `title`, `criteria`, `topic`       | What is asked                                                                                                               |
+| `origin`, `external`               | A key of your choice, and a reference in another tool                                                                       |
+| `proof`                            | `tests`, `regression`, `command`, `visual` or `report`                                                                      |
+| `route`, `risk`, `priority`        | `delegated` or `express`, `low` or `high`, 1 to 3                                                                           |
+| `scope`, `depends`, `assignee`     | Paths, tickets to deliver first, and the account that may take it (`*` for anyone)                                          |
+| `claim`                            | Who works on it: `account`, `device`, `label`, `session`, `since`                                                           |
+| `plan`, `planOK`                   | The plan, and whether a sensitive plan was approved                                                                         |
+| `point`                            | What waits for a person: `kind`, `text`, `choices`, and for a question `recommendation`, `audience`, `media`                |
+| `questions`, `attempts`, `reviews` | Counters                                                                                                                    |
+| `lastAnswer`                       | The last answer or correction given                                                                                         |
+| `evidence`                         | The submitted result: `sha`, `base`, `files`, `gates`, `summary`, `complete`, `assumptions`, `report`, `review`, `approval` |
+| `delivery`, `link`                 | How it was delivered, and the address of the request on the Git host                                                        |
+| `ready`, `blocked`, `busy`         | Computed: may start now, number of dependencies not delivered, project already full                                         |
+
+`point.kind` is `question`, `plan`, `delivery`, `forge`, `request`, `return`, `machine` or `pause`.
+
+## Routes
+
+### `GET /api/health`
+
+No token. Answers `{"ok":true,"version":1}`.
+
+### `GET /api/me`
+
+Answers `{"actor":…,"projects":[…]}`: the account and device behind the token, and the projects it sees. Each project gives `id`, `name`, `summary`, `spaces`, `role` (`reader`, `member` or `manager`), `parallel` (tickets run at once) and `questions` (questions a ticket may ask).
+
+### `GET /api/tickets`
+
+Lists tickets, most recently changed first. Answers `{"tickets":[…],"total":n,"offset":n,"counts":{state:n}}`.
+
+| Parameter                                                       | Effect                                                    |
+| --------------------------------------------------------------- | --------------------------------------------------------- |
+| `project` (repeatable), `space`                                 | Limit to projects or to a workspace                       |
+| `state`                                                         | States separated by commas, or `active` for all open ones |
+| `q`                                                             | Text found in the ID, title, criteria, reference or topic |
+| `topic`, `risk`, `route`, `assignee`, `bundle`, `workspacePlan` | Exact value of the field                                  |
+| `mine`                                                          | Account that wrote, holds or is assigned the ticket       |
+| `inbox=1`, `findings=1`, `ready=1`                              | Waiting for a person, with findings, ready to start       |
+| `days`                                                          | Created in the last days, 1 to 3650                       |
+| `order=priority`                                                | By priority, then age                                     |
+| `limit`, `offset`                                               | Page of 1 to 100 tickets, 40 by default                   |
+
+### `POST /api/tickets`
+
+Creates a ticket. Answers 201 with `{"ticket":…,"events":[…]}`.
+
+| Field       | Content                                                                                 |
+| ----------- | --------------------------------------------------------------------------------------- |
+| `project`   | Required. A project where the account is member or manager                              |
+| `title`     | Required. 180 characters                                                                |
+| `criteria`  | Required. 3,000 characters                                                              |
+| `origin`    | Required. 200 characters. Your own key for the ticket                                   |
+| `proof`     | Required. `tests`, `regression`, `command`, `visual` or `report`                        |
+| `scope`     | Up to 32 relative paths, `file` or `file:10-20`                                         |
+| `topic`     | 100 characters, `General` by default                                                    |
+| `route`     | `delegated` (default) or `express`                                                      |
+| `risk`      | `low` (default) or `high`. Forced to `high` without scope or on sensitive paths         |
+| `priority`  | 1, 2 (default) or 3                                                                     |
+| `depends`   | Up to 16 ticket IDs                                                                     |
+| `assignee`  | An account, or `*`. Your own account by default. Only a manager assigns to someone else |
+| `external`  | 240 characters                                                                          |
+| `design`    | 4,000 characters                                                                        |
+| `keepTests` | `true` to forbid changes to tests. Not with `proof: "tests"`                            |
+
+A `report` ticket changes no file: it is always `delegated`, `low` and outside a bundle.
+
+### `GET /api/tickets/ID`
+
+Answers `{"ticket":…,"events":[…]}` with the last 200 events (`rev`, `at`, `actor`, `device`, `action`, `detail`). `followups` maps the number of a finding to the ticket opened for it.
+
+### `POST /api/tickets/ID/ACTION`
+
+Changes one ticket. The body always carries `rev`. The answer is the same as `GET /api/tickets/ID`.
+
+**Any account with rights on the ticket** (its author, its holder, a manager):
+
+| Action    | Body                                           | From state → to state                               | Notes                                                                                             |
+| --------- | ---------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `edit`    | Fields of a ticket                             | `open`, `paused`                                    | Drops the plan and the evidence                                                                   |
+| `launch`  |                                                | `open`                                              | Marks the ticket as wanted. A device still has to claim it                                        |
+| `claim`   | `session`                                      | `open` → `working`                                  | `session` is a UUID in lower case. 409 while a dependency is not delivered or the project is full |
+| `stop`    | `text` (400)                                   | `working`, `review`, `landing` → `paused`           | The holding device or a manager                                                                   |
+| `release` |                                                | `paused`, `waiting`, `approval` → `open`            | The holding device or a manager. Drops the claim, the plan approval and the evidence              |
+| `retire`  | `text` (600)                                   | any inactive state → `retired`                      |                                                                                                   |
+| `reopen`  |                                                | `retired` → `open`                                  |                                                                                                   |
+| `answer`  | `text` (1,500), `approve`, `resume`            | `waiting` → `paused`                                | See below                                                                                         |
+| `approve` | `sha`                                          | `approval` → `landing`, or `delivered` for a report | `sha` is the commit of the evidence                                                               |
+| `correct` | `text` (1,500)                                 | `approval` → `paused`                               | Sends the delivery back. Drops the evidence                                                       |
+| `note`    | `text` (2,000)                                 | any open state                                      | Adds a line to the history                                                                        |
+| `follow`  | `index`, `criteria`, `title`, `scope`, `proof` | `delivered`                                         | Opens a ticket for finding number `index`                                                         |
+| `accept`  |                                                | `open`                                              | A manager takes a request from another project                                                    |
+| `decline` |                                                | `open` → `retired`                                  | A manager refuses it                                                                              |
+| `attest`  | `sha`, `stage`, `reference`                    | `delivered`                                         | A manager records `merged`, `published` or `deployed`                                             |
+
+`answer` settles a question or a plan. Who may answer follows `point.audience`: `manager` for a project manager, `holder` for the account holding the ticket, otherwise anyone with rights on the ticket. For a plan, `approve: true` accepts it and anything else drops it. `resume: true`, from the account holding the ticket, asks its device to start again. The ticket then waits in `paused` for `resume`.
+
+**The device that holds the ticket only** (403 for any other):
+
+| Action           | Body                                                                   | From state → to state                         | Notes                                                           |
+| ---------------- | ---------------------------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------- |
+| `resume`         | `session`                                                              | `paused` → `working`                          |                                                                 |
+| `session`        | `session`                                                              | `working`                                     | Records a new work session                                      |
+| `plan`           | `text` (1,600), `high`                                                 | `working`, or → `waiting` when sensitive      | A `high` risk plan waits for `answer` with `approve: true`      |
+| `ask`            | `text` (4,000), `choices`, `recommendation` (600), `audience`, `media` | `working` → `waiting`                         | See below                                                       |
+| `submit`         | See below                                                              | `working` → `review`, `approval` or `landing` |                                                                 |
+| `review`         | `sha`, `text` (1,600), `ok`                                            | `review`                                      | `ok: true` records the review. Anything else pauses the ticket  |
+| `pending-review` | `sha`, `text` (700)                                                    | `review`                                      | Asks a person to review by hand                                 |
+| `refresh`        | `sha`, `text` (1,600)                                                  | `approval`, `review` → `paused`               | The base moved                                                  |
+| `incident`       | `text` (1,600), `reason`                                               | `working`, `review`, `landing` → `paused`     | `reason: "return"` asks for a person                            |
+| `usage`          | `usage`, `role`, `partial`                                             | any                                           | Adds measured usage                                             |
+| `published`      | `sha`, `link`                                                          | `landing` → `approval`                        | `link` is the `https://` address of the request on the Git host |
+| `revision`       | `sha`, `link`, `text` (1,400)                                          | `approval` → `paused`                         | The Git host asks for a change                                  |
+| `merged`         | `sha`, `link`, `delivery` (500)                                        | `approval` → `delivered`                      | The request was merged                                          |
+| `land`           | `sha`, `delivery` (500)                                                | `landing` → `delivered`                       | Delivered locally                                               |
+
+`ask` takes 2 to 6 `choices` of 400 characters at most and a `recommendation`. `audience` is `manager` or `holder`. `media` lists the numbers of the [attachments](#post-apiticketsidmedia) to show. A project lets a ticket ask 2 questions, or the number set with `update-project`. One more does not reach anyone: the ticket goes to `paused` with `One question too many. Clarify the ticket.`, and `answer` then gets 409.
+
+`submit` hands in the result.
+
+| Field         | Content                                                                            |
+| ------------- | ---------------------------------------------------------------------------------- |
+| `sha`, `base` | Full commit hashes of the result and of its base                                   |
+| `files`       | Changed paths, up to 500                                                           |
+| `gates`       | Checks that passed: `check`, `regression`                                          |
+| `summary`     | 2,000 characters                                                                   |
+| `complete`    | `true` when nothing is left to decide. Otherwise the ticket waits for approval     |
+| `assumptions` | Up to 8 lines of 400 characters. Any assumption makes the ticket wait for approval |
+| `red`         | Commit of the failing test, required with `proof: "tests"`                         |
+| `findings`    | Up to 5 lines of 400 characters                                                    |
+| `report`      | 12,000 characters. Required for a `report` ticket                                  |
+
+A plan must exist first, except on the `express` route. A `report` ticket sends `sha` equal to `base`, no `files` and no `gates`, and always waits for approval.
+
+### `POST /api/tickets/ID/pulse`
+
+`{"session":"…"}`, without `rev`. Tells the store that a watched claim is still alive. Only a device that claimed with `watch: true` needs it.
+
+### `POST /api/tickets/ID/media`
+
+Stores an image or a sound for the next question of a ticket. Only the device working on it (state `working`). Answers 201 with `{"n":…,"type":…,"name":…,"size":…}`.
+
+| Field  | Content                                                      |
+| ------ | ------------------------------------------------------------ |
+| `n`    | Number from 1 to 7. Sending a number again replaces the file |
+| `name` | File name of 120 characters, without folder                  |
+| `data` | The file in base64, 1,048,576 bytes at most once decoded     |
+
+The type is read from the file itself: PNG, JPEG, WebP or GIF image, MP3, OGG or WAV sound. A question shows at most six images and one sound. Then name the numbers in `ask`, for example `"media":[1,2]`. Files that the question does not name are deleted, and so are the files of a question once it is answered.
+
+Attachments are kept in the store with the ticket. On a shared store they are sent to it, unlike your code.
+
+### `GET /api/tickets/ID/media/N`
+
+Answers the bytes of the file with its type, for anyone who sees the ticket. `?json=1` answers JSON with the file in base64 in `data`.
+
+### `GET /api/attention`
+
+Answers what waits for this account: `{"cursor":…,"observedAt":…,"rows":[…],"more":false,"projects":[…]}`. Each row gives `id`, `project`, `rev`, `topic`, `title`, `kind` and `updated`. `questions=1` adds the pending question to each row. Send back the last `cursor` to get only `{"cursor":…}` while nothing changed. `project` and `space` limit the answer.
+
+### `GET /api/usage`
+
+Answers measured usage by project and route. `project`, `space` and `days` limit it.
+
+### `POST /api/admin`
+
+`{"action":"…",…}`. Device tokens only.
+
+| Action           | Body                                                                                           | Who                                                     |
+| ---------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `project`        | `project`, `name`, `summary`, `spaces`                                                         | Administrator                                           |
+| `update-project` | `project`, and any of `name`, `summary`, `spaces`, `parallel` (1 to 8), `questions` (1 to 100) | Administrator                                           |
+| `account`        | `account`                                                                                      | Administrator                                           |
+| `accounts`       |                                                                                                | Administrator                                           |
+| `invite`         | `account`                                                                                      | Administrator, or the account itself for another device |
+| `web-code`       | `account`                                                                                      | Administrator                                           |
+| `remove-account` | `account`, `apply`                                                                             | Administrator                                           |
+| `grant`          | `account`, `project`, `role`                                                                   | Manager of the project                                  |
+| `revoke`         | `account`, `project`                                                                           | Manager of the project                                  |
+| `members`        | `project`                                                                                      | Manager of the project                                  |
+| `devices`        |                                                                                                | Any account, for its own                                |
+| `revoke-device`  | `device`                                                                                       | The account, or an administrator                        |
+| `log`            |                                                                                                | Administrator                                           |
+
+### `POST /api/admin/import`
+
+Imports the history of tickets that ran elsewhere. The administrator only, from a device.
+
+`{"project":"…","records":[…]}` with 1 to 12 records: one ticket alone, or one whole bundle. Each record gives `id`, `rev`, `created`, `updated`, `data` (the fields of a ticket) and `events` (one per revision, numbered from 1). A record is `open`, `retired` or `delivered`, and holds no claim. A delivered one carries its `evidence` and `delivery`.
+
+Answers `{"imported":n,"skipped":n}`. Sending the same records again changes nothing and answers `skipped`. A known ID with a different history answers 409 and nothing is overwritten.
+
+## Examples
+
+Work a report ticket by hand, from creation to approval:
+
+```sh
+api() { curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' "$@"; }
+URL=http://127.0.0.1:8788
+
+ID=$(api -d '{"project":"shop","title":"Compare the two caches","criteria":"A page of findings","origin":"study-1","proof":"report"}' \
+  $URL/api/tickets | jq -r .ticket.id)
+api -d '{"rev":1,"session":"'$(uuidgen)'"}' $URL/api/tickets/$ID/claim
+api -d '{"rev":2,"text":"Read both, measure, write the page"}' $URL/api/tickets/$ID/plan
+SHA=$(git rev-parse HEAD)
+api -d '{"rev":3,"sha":"'$SHA'","base":"'$SHA'","summary":"Cache B is faster","report":"…"}' $URL/api/tickets/$ID/submit
+api -d '{"rev":4,"sha":"'$SHA'"}' $URL/api/tickets/$ID/approve
+```
+
+Ask a question with a screenshot, then answer it. The ticket is in `working` at revision 3, claimed and with its plan:
+
+```sh
+(printf '{"n":1,"name":"before.png","data":"'; base64 -w0 before.png; printf '"}') > body.json
+api -d @body.json $URL/api/tickets/$ID/media
+api -d '{"rev":3,"text":"Which layout?","choices":["Two columns","One column"],"recommendation":"Two columns","media":[1]}' \
+  $URL/api/tickets/$ID/ask
+api -d '{"rev":4,"text":"Two columns","resume":true}' $URL/api/tickets/$ID/answer
+api -d '{"rev":5,"session":"'$(uuidgen)'"}' $URL/api/tickets/$ID/resume
+```
+
+## Not covered
+
+These routes exist and may change without notice: `/api/auth/*` (linking a device, signing in a browser), `/api/bundles`, `/api/workspace-plans`, `/api/requests`, `/api/interfaces`, `/api/device-usage` and the `/api/live` event socket.

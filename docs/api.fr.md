@@ -1,0 +1,289 @@
+# API HTTP
+
+La ligne de commande, le tableau de bord et la fenêtre Questions parlent tous à un magasin Relais par une seule API HTTP. Un script peut s’en servir aussi : pour créer des tickets, en traiter un à la main, répondre à une question ou importer un historique.
+
+Cette page décrit la **version 1** de cette API.
+
+## Stabilité
+
+`GET /api/health` répond `{"ok":true,"version":1}`.
+
+Tout ce qui figure sur cette page forme le contrat de la version 1 : les routes, les champs, les limites et les codes de réponse.
+
+- Un changement qui retire ou renomme une route ou un champ, abaisse une limite ou change un code de réponse augmente `version` et sort dans une version majeure.
+- Les nouvelles routes, les nouvelles actions, les nouveaux champs facultatifs et les limites relevées gardent la version. Ignore les champs que tu ne connais pas.
+- Les messages d’erreur sont écrits pour des personnes, en anglais, et peuvent être reformulés. Appuie-toi sur le code de réponse.
+- Les routes citées sous [Hors contrat](#hors-contrat) peuvent changer à chaque version.
+
+Le magasin local et le magasin Cloudflare passent le même test de contrat, `tests/contract.mjs`. Un test vérifie aussi que cette page nomme chaque action de ticket que le magasin accepte.
+
+## Joindre l’API
+
+| Magasin              | Adresse                                                            |
+| -------------------- | ------------------------------------------------------------------ |
+| Local (SQLite)       | `claude-relais dashboard --port 8788` sert `http://127.0.0.1:8788` |
+| Partagé (Cloudflare) | L’adresse du Worker, celle donnée à `claude-relais login`          |
+
+Signe chaque requête avec le jeton d’un appareil lié. C’est le champ `token` du fichier `profile.json` dans le dossier du profil, par défaut `~/.local/state/claude-relais/profiles/NOM/`. Le jeton donne tous les droits du compte : garde-le hors des journaux et des tickets.
+
+```sh
+TOKEN=$(jq -r .token ~/.local/state/claude-relais/profiles/local/profile.json)
+curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8788/api/me
+```
+
+- Seuls `GET` et `POST` existent.
+- Un `POST` porte un objet JSON avec `Content-Type: application/json`, de 196 608 octets au plus (1 500 000 pour une pièce jointe).
+- N’envoie pas l’en-tête `Origin`. S’il est présent, il doit être l’adresse du magasin.
+- Les réponses sont en JSON. Une erreur s’écrit `{"error":"message"}`.
+- Les textes sont débarrassés des espaces de début et de fin et ne contiennent aucun caractère de contrôle. Sans limite indiquée, un champ de texte prend 1 à 180 caractères.
+
+| Code | Signification                                                                |
+| ---- | ---------------------------------------------------------------------------- |
+| 200  | Fait                                                                         |
+| 201  | Créé (ticket, pièce jointe)                                                  |
+| 400  | Un champ manque, est trop long ou n’a pas une valeur permise                 |
+| 401  | Jeton absent, expiré ou révoqué                                              |
+| 403  | Le compte ou l’appareil n’a pas ce droit                                     |
+| 404  | Route, ticket, projet ou action inconnus                                     |
+| 405  | Méthode autre que `GET` ou `POST`                                            |
+| 409  | Le ticket n’est pas dans l’état que l’action demande, ou sa révision a bougé |
+| 413  | Corps trop gros                                                              |
+| 415  | Corps qui n’est pas du JSON, ou pièce jointe d’un type inconnu               |
+| 500  | Panne du magasin                                                             |
+
+Une session de navigateur (cookie) lit le tableau et ne peut que répondre, approuver et renvoyer (`answer`, `approve`, `correct`). Un jeton d’appareil fait tout ce que son compte peut faire.
+
+## Révisions
+
+Chaque ticket porte un numéro de révision, `rev`. Toute action envoie le `rev` qu’elle a lu, et la réponse rend le ticket avec le suivant. Si quelqu’un a changé le ticket entre-temps, le magasin répond 409 avec `State changed. Refresh and retry.` : relis le ticket et décide à nouveau.
+
+## Un ticket
+
+| Champ                              | Contenu                                                                                                                   |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `id`                               | `R-` suivi de dix chiffres hexadécimaux en majuscules                                                                     |
+| `project`, `author`                | Le projet et le compte qui a créé le ticket                                                                               |
+| `rev`, `created`, `updated`        | Révision, et dates en millisecondes                                                                                       |
+| `state`                            | `open`, `working`, `waiting`, `paused`, `review`, `approval`, `landing`, `delivered` ou `retired`                         |
+| `title`, `criteria`, `topic`       | Ce qui est demandé                                                                                                        |
+| `origin`, `external`               | Une clé de ton choix, et une référence dans un autre outil                                                                |
+| `proof`                            | `tests`, `regression`, `command`, `visual` ou `report`                                                                    |
+| `route`, `risk`, `priority`        | `delegated` ou `express`, `low` ou `high`, 1 à 3                                                                          |
+| `scope`, `depends`, `assignee`     | Chemins, tickets à livrer d’abord, et compte qui peut le prendre (`*` pour tous)                                          |
+| `claim`                            | Qui y travaille : `account`, `device`, `label`, `session`, `since`                                                        |
+| `plan`, `planOK`                   | Le plan, et si un plan sensible a été approuvé                                                                            |
+| `point`                            | Ce qui attend une personne : `kind`, `text`, `choices`, et pour une question `recommendation`, `audience`, `media`        |
+| `questions`, `attempts`, `reviews` | Compteurs                                                                                                                 |
+| `lastAnswer`                       | La dernière réponse ou correction donnée                                                                                  |
+| `evidence`                         | Le résultat remis : `sha`, `base`, `files`, `gates`, `summary`, `complete`, `assumptions`, `report`, `review`, `approval` |
+| `delivery`, `link`                 | Comment il a été livré, et l’adresse de la demande sur l’hébergeur Git                                                    |
+| `ready`, `blocked`, `busy`         | Calculés : peut démarrer maintenant, nombre de dépendances non livrées, projet déjà plein                                 |
+
+`point.kind` vaut `question`, `plan`, `delivery`, `forge`, `request`, `return`, `machine` ou `pause`.
+
+## Routes
+
+### `GET /api/health`
+
+Sans jeton. Répond `{"ok":true,"version":1}`.
+
+### `GET /api/me`
+
+Répond `{"actor":…,"projects":[…]}` : le compte et l’appareil derrière le jeton, et les projets qu’il voit. Chaque projet donne `id`, `name`, `summary`, `spaces`, `role` (`reader`, `member` ou `manager`), `parallel` (tickets exécutés à la fois) et `questions` (questions qu’un ticket peut poser).
+
+### `GET /api/tickets`
+
+Liste les tickets, les derniers modifiés d’abord. Répond `{"tickets":[…],"total":n,"offset":n,"counts":{état:n}}`.
+
+| Paramètre                                                       | Effet                                                                     |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `project` (répétable), `space`                                  | Limiter à des projets ou à un espace                                      |
+| `state`                                                         | États séparés par des virgules, ou `active` pour tous les ouverts         |
+| `q`                                                             | Texte présent dans l’ID, le titre, les critères, la référence ou le sujet |
+| `topic`, `risk`, `route`, `assignee`, `bundle`, `workspacePlan` | Valeur exacte du champ                                                    |
+| `mine`                                                          | Compte qui a écrit le ticket, le tient ou en est chargé                   |
+| `inbox=1`, `findings=1`, `ready=1`                              | En attente d’une personne, avec constats, prêts à démarrer                |
+| `days`                                                          | Créés ces derniers jours, 1 à 3650                                        |
+| `order=priority`                                                | Par priorité, puis par âge                                                |
+| `limit`, `offset`                                               | Page de 1 à 100 tickets, 40 par défaut                                    |
+
+### `POST /api/tickets`
+
+Crée un ticket. Répond 201 avec `{"ticket":…,"events":[…]}`.
+
+| Champ       | Contenu                                                                                       |
+| ----------- | --------------------------------------------------------------------------------------------- |
+| `project`   | Obligatoire. Un projet dont le compte est membre ou responsable                               |
+| `title`     | Obligatoire. 180 caractères                                                                   |
+| `criteria`  | Obligatoire. 3 000 caractères                                                                 |
+| `origin`    | Obligatoire. 200 caractères. Ta propre clé pour le ticket                                     |
+| `proof`     | Obligatoire. `tests`, `regression`, `command`, `visual` ou `report`                           |
+| `scope`     | Jusqu’à 32 chemins relatifs, `fichier` ou `fichier:10-20`                                     |
+| `topic`     | 100 caractères, `General` par défaut                                                          |
+| `route`     | `delegated` (par défaut) ou `express`                                                         |
+| `risk`      | `low` (par défaut) ou `high`. Forcé à `high` sans périmètre ou sur des chemins sensibles      |
+| `priority`  | 1, 2 (par défaut) ou 3                                                                        |
+| `depends`   | Jusqu’à 16 identifiants de tickets                                                            |
+| `assignee`  | Un compte, ou `*`. Ton propre compte par défaut. Seul un responsable charge quelqu’un d’autre |
+| `external`  | 240 caractères                                                                                |
+| `design`    | 4 000 caractères                                                                              |
+| `keepTests` | `true` pour interdire de modifier les tests. Pas avec `proof: "tests"`                        |
+
+Un ticket `report` ne change aucun fichier : il est toujours `delegated`, `low` et hors d’un lot.
+
+### `GET /api/tickets/ID`
+
+Répond `{"ticket":…,"events":[…]}` avec les 200 derniers événements (`rev`, `at`, `actor`, `device`, `action`, `detail`). `followups` associe le numéro d’un constat au ticket ouvert pour lui.
+
+### `POST /api/tickets/ID/ACTION`
+
+Change un ticket. Le corps porte toujours `rev`. La réponse est celle de `GET /api/tickets/ID`.
+
+**Tout compte qui a des droits sur le ticket** (son auteur, son détenteur, un responsable) :
+
+| Action    | Corps                                          | État de départ → d’arrivée                             | Remarques                                                                                                   |
+| --------- | ---------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `edit`    | Champs d’un ticket                             | `open`, `paused`                                       | Abandonne le plan et le résultat remis                                                                      |
+| `launch`  |                                                | `open`                                                 | Marque le ticket comme voulu. Un appareil doit encore le prendre                                            |
+| `claim`   | `session`                                      | `open` → `working`                                     | `session` est un UUID en minuscules. 409 tant qu’une dépendance n’est pas livrée ou que le projet est plein |
+| `stop`    | `text` (400)                                   | `working`, `review`, `landing` → `paused`              | L’appareil détenteur ou un responsable                                                                      |
+| `release` |                                                | `paused`, `waiting`, `approval` → `open`               | L’appareil détenteur ou un responsable. Abandonne la prise, l’accord sur le plan et le résultat             |
+| `retire`  | `text` (600)                                   | tout état inactif → `retired`                          |                                                                                                             |
+| `reopen`  |                                                | `retired` → `open`                                     |                                                                                                             |
+| `answer`  | `text` (1 500), `approve`, `resume`            | `waiting` → `paused`                                   | Voir plus bas                                                                                               |
+| `approve` | `sha`                                          | `approval` → `landing`, ou `delivered` pour un rapport | `sha` est le commit du résultat remis                                                                       |
+| `correct` | `text` (1 500)                                 | `approval` → `paused`                                  | Renvoie la livraison. Abandonne le résultat remis                                                           |
+| `note`    | `text` (2 000)                                 | tout état ouvert                                       | Ajoute une ligne à l’historique                                                                             |
+| `follow`  | `index`, `criteria`, `title`, `scope`, `proof` | `delivered`                                            | Ouvre un ticket pour le constat numéro `index`                                                              |
+| `accept`  |                                                | `open`                                                 | Un responsable prend une demande venue d’un autre projet                                                    |
+| `decline` |                                                | `open` → `retired`                                     | Un responsable la refuse                                                                                    |
+| `attest`  | `sha`, `stage`, `reference`                    | `delivered`                                            | Un responsable consigne `merged`, `published` ou `deployed`                                                 |
+
+`answer` règle une question ou un plan. Qui peut répondre dépend de `point.audience` : `manager` pour un responsable du projet, `holder` pour le compte qui tient le ticket, sinon toute personne ayant des droits sur le ticket. Pour un plan, `approve: true` l’accepte et toute autre valeur l’abandonne. `resume: true`, envoyé par le compte qui tient le ticket, demande à son appareil de repartir. Le ticket attend ensuite `resume` dans l’état `paused`.
+
+**Seulement l’appareil qui tient le ticket** (403 pour tout autre) :
+
+| Action           | Corps                                                                  | État de départ → d’arrivée                    | Remarques                                                               |
+| ---------------- | ---------------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------- |
+| `resume`         | `session`                                                              | `paused` → `working`                          |                                                                         |
+| `session`        | `session`                                                              | `working`                                     | Consigne une nouvelle session de travail                                |
+| `plan`           | `text` (1 600), `high`                                                 | `working`, ou → `waiting` s’il est sensible   | Un plan à risque `high` attend `answer` avec `approve: true`            |
+| `ask`            | `text` (4 000), `choices`, `recommendation` (600), `audience`, `media` | `working` → `waiting`                         | Voir plus bas                                                           |
+| `submit`         | Voir plus bas                                                          | `working` → `review`, `approval` ou `landing` |                                                                         |
+| `review`         | `sha`, `text` (1 600), `ok`                                            | `review`                                      | `ok: true` consigne la revue. Toute autre valeur met le ticket en pause |
+| `pending-review` | `sha`, `text` (700)                                                    | `review`                                      | Demande à une personne de relire à la main                              |
+| `refresh`        | `sha`, `text` (1 600)                                                  | `approval`, `review` → `paused`               | La base a bougé                                                         |
+| `incident`       | `text` (1 600), `reason`                                               | `working`, `review`, `landing` → `paused`     | `reason: "return"` demande une personne                                 |
+| `usage`          | `usage`, `role`, `partial`                                             | tous                                          | Ajoute une consommation mesurée                                         |
+| `published`      | `sha`, `link`                                                          | `landing` → `approval`                        | `link` est l’adresse `https://` de la demande sur l’hébergeur Git       |
+| `revision`       | `sha`, `link`, `text` (1 400)                                          | `approval` → `paused`                         | L’hébergeur Git demande un changement                                   |
+| `merged`         | `sha`, `link`, `delivery` (500)                                        | `approval` → `delivered`                      | La demande a été fusionnée                                              |
+| `land`           | `sha`, `delivery` (500)                                                | `landing` → `delivered`                       | Livré en local                                                          |
+
+`ask` prend 2 à 6 `choices` de 400 caractères au plus et une `recommendation`. `audience` vaut `manager` ou `holder`. `media` liste les numéros des [pièces jointes](#post-apiticketsidmedia) à montrer. Un projet laisse un ticket poser 2 questions, ou le nombre réglé avec `update-project`. Une de plus n’arrive à personne : le ticket passe en `paused` avec `One question too many. Clarify the ticket.`, et `answer` reçoit alors 409.
+
+`submit` remet le résultat.
+
+| Champ         | Contenu                                                                           |
+| ------------- | --------------------------------------------------------------------------------- |
+| `sha`, `base` | Empreintes complètes du commit du résultat et de sa base                          |
+| `files`       | Chemins modifiés, jusqu’à 500                                                     |
+| `gates`       | Vérifications passées : `check`, `regression`                                     |
+| `summary`     | 2 000 caractères                                                                  |
+| `complete`    | `true` s’il ne reste rien à décider. Sinon le ticket attend une approbation       |
+| `assumptions` | Jusqu’à 8 lignes de 400 caractères. Toute hypothèse fait attendre une approbation |
+| `red`         | Commit du test en échec, obligatoire avec `proof: "tests"`                        |
+| `findings`    | Jusqu’à 5 lignes de 400 caractères                                                |
+| `report`      | 12 000 caractères. Obligatoire pour un ticket `report`                            |
+
+Il faut d’abord un plan, sauf sur la route `express`. Un ticket `report` envoie `sha` égal à `base`, sans `files` ni `gates`, et attend toujours une approbation.
+
+### `POST /api/tickets/ID/pulse`
+
+`{"session":"…"}`, sans `rev`. Dit au magasin qu’une prise surveillée est toujours vivante. Seul un appareil qui a pris le ticket avec `watch: true` en a besoin.
+
+### `POST /api/tickets/ID/media`
+
+Enregistre une image ou un son pour la prochaine question d’un ticket. Seulement l’appareil qui y travaille (état `working`). Répond 201 avec `{"n":…,"type":…,"name":…,"size":…}`.
+
+| Champ  | Contenu                                                        |
+| ------ | -------------------------------------------------------------- |
+| `n`    | Numéro de 1 à 7. Renvoyer un numéro remplace le fichier        |
+| `name` | Nom de fichier de 120 caractères, sans dossier                 |
+| `data` | Le fichier en base64, 1 048 576 octets au plus une fois décodé |
+
+Le type est lu dans le fichier lui-même : image PNG, JPEG, WebP ou GIF, son MP3, OGG ou WAV. Une question montre au plus six images et un son. Nomme ensuite les numéros dans `ask`, par exemple `"media":[1,2]`. Les fichiers que la question ne nomme pas sont supprimés, et ceux d’une question le sont dès qu’elle a sa réponse.
+
+Les pièces jointes sont gardées dans le magasin avec le ticket. Sur un magasin partagé elles lui sont envoyées, contrairement à ton code.
+
+### `GET /api/tickets/ID/media/N`
+
+Répond les octets du fichier avec son type, à toute personne qui voit le ticket. `?json=1` répond du JSON avec le fichier en base64 dans `data`.
+
+### `GET /api/attention`
+
+Répond ce qui attend ce compte : `{"cursor":…,"observedAt":…,"rows":[…],"more":false,"projects":[…]}`. Chaque ligne donne `id`, `project`, `rev`, `topic`, `title`, `kind` et `updated`. `questions=1` ajoute à chaque ligne la question en attente. Renvoie le dernier `cursor` pour ne recevoir que `{"cursor":…}` tant que rien n’a changé. `project` et `space` limitent la réponse.
+
+### `GET /api/usage`
+
+Répond la consommation mesurée par projet et par route. `project`, `space` et `days` la limitent.
+
+### `POST /api/admin`
+
+`{"action":"…",…}`. Jetons d’appareil seulement.
+
+| Action           | Corps                                                                                         | Qui                                                          |
+| ---------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `project`        | `project`, `name`, `summary`, `spaces`                                                        | Administrateur                                               |
+| `update-project` | `project`, et au choix `name`, `summary`, `spaces`, `parallel` (1 à 8), `questions` (1 à 100) | Administrateur                                               |
+| `account`        | `account`                                                                                     | Administrateur                                               |
+| `accounts`       |                                                                                               | Administrateur                                               |
+| `invite`         | `account`                                                                                     | Administrateur, ou le compte lui-même pour un autre appareil |
+| `web-code`       | `account`                                                                                     | Administrateur                                               |
+| `remove-account` | `account`, `apply`                                                                            | Administrateur                                               |
+| `grant`          | `account`, `project`, `role`                                                                  | Responsable du projet                                        |
+| `revoke`         | `account`, `project`                                                                          | Responsable du projet                                        |
+| `members`        | `project`                                                                                     | Responsable du projet                                        |
+| `devices`        |                                                                                               | Tout compte, pour les siens                                  |
+| `revoke-device`  | `device`                                                                                      | Le compte, ou un administrateur                              |
+| `log`            |                                                                                               | Administrateur                                               |
+
+### `POST /api/admin/import`
+
+Importe l’historique de tickets traités ailleurs. Seulement l’administrateur, depuis un appareil.
+
+`{"project":"…","records":[…]}` avec 1 à 12 enregistrements : un ticket seul, ou un lot entier. Chaque enregistrement donne `id`, `rev`, `created`, `updated`, `data` (les champs d’un ticket) et `events` (un par révision, numérotés à partir de 1). Un enregistrement est `open`, `retired` ou `delivered`, et ne porte aucune prise. Un ticket livré porte son `evidence` et sa `delivery`.
+
+Répond `{"imported":n,"skipped":n}`. Renvoyer les mêmes enregistrements ne change rien et répond `skipped`. Un identifiant connu avec un autre historique répond 409 et rien n’est écrasé.
+
+## Exemples
+
+Traiter un ticket rapport à la main, de la création à l’approbation :
+
+```sh
+api() { curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' "$@"; }
+URL=http://127.0.0.1:8788
+
+ID=$(api -d '{"project":"boutique","title":"Comparer les deux caches","criteria":"Une page de constats","origin":"etude-1","proof":"report"}' \
+  $URL/api/tickets | jq -r .ticket.id)
+api -d '{"rev":1,"session":"'$(uuidgen)'"}' $URL/api/tickets/$ID/claim
+api -d '{"rev":2,"text":"Lire les deux, mesurer, écrire la page"}' $URL/api/tickets/$ID/plan
+SHA=$(git rev-parse HEAD)
+api -d '{"rev":3,"sha":"'$SHA'","base":"'$SHA'","summary":"Le cache B est plus rapide","report":"…"}' $URL/api/tickets/$ID/submit
+api -d '{"rev":4,"sha":"'$SHA'"}' $URL/api/tickets/$ID/approve
+```
+
+Poser une question avec une capture d’écran, puis y répondre. Le ticket est dans l’état `working` à la révision 3, pris et avec son plan :
+
+```sh
+(printf '{"n":1,"name":"avant.png","data":"'; base64 -w0 avant.png; printf '"}') > corps.json
+api -d @corps.json $URL/api/tickets/$ID/media
+api -d '{"rev":3,"text":"Quelle mise en page ?","choices":["Deux colonnes","Une colonne"],"recommendation":"Deux colonnes","media":[1]}' \
+  $URL/api/tickets/$ID/ask
+api -d '{"rev":4,"text":"Deux colonnes","resume":true}' $URL/api/tickets/$ID/answer
+api -d '{"rev":5,"session":"'$(uuidgen)'"}' $URL/api/tickets/$ID/resume
+```
+
+## Hors contrat
+
+Ces routes existent et peuvent changer sans préavis : `/api/auth/*` (lier un appareil, connecter un navigateur), `/api/bundles`, `/api/workspace-plans`, `/api/requests`, `/api/interfaces`, `/api/device-usage` et le canal d’événements `/api/live`.
