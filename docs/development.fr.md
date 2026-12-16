@@ -43,7 +43,9 @@ Ces vérifications ne consomment pas de quota. Le [banc réel](benchmarks/README
 
 ## Préparer une version Linux
 
-Sur la machine Linux x86_64 de compilation, installer `musl-tools` et binutils, puis la cible Rust et les notices de sa bibliothèque standard. Lancer `npm ci --include=dev` une fois dans le dépôt. Choisir un nouveau répertoire pour le résultat.
+Chaque push sur `main` est publié par `.github/workflows/release.yml`. La version vient des [Conventional Commits](https://www.conventionalcommits.org/) fusionnés depuis le dernier tag : un changement incompatible monte la majeure, `feat` la mineure, le reste le correctif (`scripts/next-version.sh`, qui écrit aussi les notes de version). Le workflow inscrit cette version dans sa copie avec `scripts/set-version.mjs`, empaquette, installe le résultat dans un dossier personnel vide et publie. Le dépôt garde une version de développement. Les pull requests lancent `.github/workflows/ci.yml`.
+
+Pour produire les mêmes fichiers à la main sur une machine Linux x86_64, installer `musl-tools`, binutils et les en-têtes de la fenêtre ci-dessus, puis la cible Rust et les notices de sa bibliothèque standard. Lancer `npm ci --include=dev` une fois dans le dépôt. Choisir un nouveau répertoire pour le résultat.
 
 ```sh
 rustup target add x86_64-unknown-linux-musl

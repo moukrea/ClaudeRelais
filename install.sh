@@ -8,7 +8,7 @@ if [ -z "${BASH_VERSION:-}" ]; then
 fi
 set -euo pipefail
 umask 077
-version=0.2.2
+version=0.2.3
 repo=moukrea/ClaudeRelais
 latest="https://github.com/$repo/releases/latest/download/install.sh"
 locale_name="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"

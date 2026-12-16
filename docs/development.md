@@ -49,7 +49,9 @@ explicit opt-in. Never use a real codebase, credentials or customer data as benc
 
 ## Build a Linux release
 
-On the Linux x86_64 packaging host, install `musl-tools` and binutils, plus the Rust target and its standard library notices. Run `npm ci --include=dev` once in this checkout. The output path must be new.
+Every push to `main` is released by `.github/workflows/release.yml`. The version comes from the [Conventional Commits](https://www.conventionalcommits.org/) merged since the last tag: a breaking change raises the major, `feat` the minor, anything else the patch (`scripts/next-version.sh`, which also writes the release notes). The workflow writes that version in its checkout with `scripts/set-version.mjs`, packages, installs the result in an empty home and publishes. The repository itself keeps a development version. Pull requests run `.github/workflows/ci.yml`.
+
+To build the same files by hand on a Linux x86_64 host, install `musl-tools`, binutils and the window headers above, plus the Rust target and its standard library notices. Run `npm ci --include=dev` once in this checkout. The output path must be new.
 
 ```sh
 rustup target add x86_64-unknown-linux-musl

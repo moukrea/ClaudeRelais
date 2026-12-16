@@ -1,0 +1,98 @@
+name: Release
+
+# Every push on main is released: the version comes from the Conventional Commits merged since
+# the last tag (scripts/next-version.sh). The repository keeps a development version, and
+# scripts/set-version.mjs writes the released one in this checkout only.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        run: |
+          version=$(scripts/next-version.sh notes.md)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Next version: ${version:-none}"
+      - if: steps.v.outputs.version != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: notes
+          path: notes.md
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    # The oldest supported Ubuntu: the window then runs on every newer glibc.
+    runs-on: ubuntu-22.04
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools libwebkit2gtk-4.1-dev libgtk-3-dev
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add x86_64-unknown-linux-musl
+      - name: Set the version
+        run: node scripts/set-version.mjs "$VERSION"
+      - name: Package
+        run: |
+          npm ci --include=dev --no-fund --no-audit
+          scripts/package-linux.sh out
+      - name: The packaged release installs
+        run: |
+          export HOME=$(mktemp -d)
+          export RELAIS_HOME=$HOME/state XDG_DATA_HOME=$HOME/.local/share
+          out/install.sh --release-dir out --no-setup
+          test "$("$HOME/.local/bin/claude-relais" --version)" = "claude-relais $VERSION"
+          test "$("$HOME/.local/bin/claude-relais-app" --version)" = "claude-relais-app $VERSION"
+          test -f "$XDG_DATA_HOME/applications/claude-relais.desktop"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-linux
+          path: out/*
+
+  publish:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dl
+      - name: Publish the release
+        run: |
+          (cd dl/build-linux && sha256sum --check SHA256SUMS)
+          gh release create "v$VERSION" dl/build-linux/* \
+            --target "$GITHUB_SHA" \
+            --title "Claude Relais $VERSION" \
+            --notes-file dl/notes/notes.md
