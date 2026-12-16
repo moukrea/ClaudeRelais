@@ -426,6 +426,11 @@ pub(super) fn change(
         graph(db, ps, &t, id, project)?;
     }
     if matches!(action, "claim" | "resume") {
+        check!(
+            !paused(db)?,
+            409,
+            "Launches are paused. Lift the pause with claude-relais admin pause --off."
+        );
         links::validate_uses(db, ps, &t, project)?;
         check!(
             !exists(

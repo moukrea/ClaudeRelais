@@ -41,6 +41,7 @@ Tickets
   Ajouter --dry-run pour simuler, --no-run pour enregistrer sans lancer Claude.
   claude-relais ticket "Titre" --scope src --criteria "..." --proof tests
   claude-relais ticket "Titre" --criteria "..." --proof report   Un résultat écrit, aucun fichier modifié
+  claude-relais ticket "Titre" ... [--model nom] [--effort low|medium|high|xhigh|max]   Pour ce ticket seulement
   claude-relais bundle fichier.json | ID [--start] [--budget USD]
   claude-relais status [--all] [--project id] [--space nom] [--json]
   claude-relais show ID | diff ID | inbox | triage
@@ -72,6 +73,7 @@ Tickets
   claude-relais admin project id --space Studio | update-project id --space Studio
   claude-relais admin update-project id --parallel 3   Tickets que le projet exécute à la fois, de 1 à 8
   claude-relais admin update-project id --questions 10   Questions qu’un ticket peut poser, de 1 à 100
+  claude-relais admin pause | pause --off   Rien ne démarre ni ne reprend ; les réponses restent enregistrées
   claude-relais profile use nom | profiles | whoami | projects
   claude-relais profile pin [nom] | profile unpin   Retenir un profil pour cette racine liée
   claude-relais store deploy | bench --real --budget USD [--runs 3]

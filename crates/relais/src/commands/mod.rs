@@ -284,7 +284,14 @@ fn connected(cmd: &str, o: &mut Opts) -> Result<V> {
         "bundle" => tickets::bundle(&c, o),
         "queue" => tickets::queue(&c, o),
         "inbox" => tickets::inbox(&c, o),
-        "status" | "list" => tickets::listing(&c, o, false),
+        "status" | "list" => {
+            let mut page = tickets::listing(&c, o, false)?;
+            // Said with the list: a paused store explains why nothing moves.
+            if c.me()?.b("paused") {
+                page["paused"] = json!(true)
+            }
+            Ok(page)
+        }
         "triage" => tickets::triage(&c, o, None),
         name if ACTIONS.split_whitespace().any(|a| a == name) => tickets::action(&c, cmd, o),
         _ => bail!("Unknown command"),

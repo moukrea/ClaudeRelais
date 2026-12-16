@@ -104,6 +104,7 @@ function nav(m: Dashboard, projects: ProjectSummary[]) {
    ${tab('all', totals('total'))}${tab('inbox', totals('inbox'))}${tab('projects', projects.length)}${tab('metrics')}
   </nav><div class="bar-end">
    ${m.readOnly ? `<span class="pill readonly" data-tip="${msg.readOnly()}" data-tip-sub="${tr('Répondez dans la fenêtre Questions ou dans le chat.', 'Reply in the Questions window or in chat.')}">${i('eye', 15)} ${msg.readOnly()}</span>` : ''}
+   ${m.paused ? `<span class="pill held" data-tip="${tr('Lancements en pause', 'Launches paused')}" data-tip-sub="${tr('Rien ne démarre ni ne reprend. Vos réponses restent enregistrées.', 'Nothing starts or resumes. Your answers are still recorded.')}">${i('pause', 15)} ${tr('En pause', 'Paused')}</span>` : ''}
    <span class="pill identity" data-tip="${safe(m.actor.account)}"><b class="lamp"></b><span class="ellipsis">${safe(m.actor.account)}</span></span>
    ${button(msg.settings(), 'settings', 'settings')}
   </div></header>`;

@@ -92,6 +92,12 @@ impl Runner<'_> {
             self.set("session", json!({"session":uid()}))?
         }
         self.ownership()?;
+        // A general pause also holds the next session of a run already under way.
+        check!(
+            !self.c.me()?.b("paused"),
+            409,
+            "Launches are paused. Lift the pause with claude-relais admin pause --off."
+        );
         let (t, w, r) = (&self.t, &self.w, &self.r);
         let id = t.s("id");
         let details = self.c.get(id)?;

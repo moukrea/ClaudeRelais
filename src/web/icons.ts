@@ -14,6 +14,7 @@ const paths = {
   inbox: 'M3 13 6 5h12l3 8v6H3v-6Zm0 0h5l1 3h6l1-3h5',
   logout: 'M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5',
   eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  pause: 'M9 5v14m6-14v14',
   down: 'm6 9 6 6 6-6',
   right: 'm9 6 6 6-6 6',
   left: 'm15 6-6 6 6 6',

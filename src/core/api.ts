@@ -1,4 +1,4 @@
-import { exchange, identity, manage, projects } from './access.js';
+import { exchange, identity, manage, paused, projects } from './access.js';
 import { attach, change, createBundle, detail, media, search, heartbeat } from './tickets.js';
 import { importHistory } from './history.js';
 import { costs, overview } from './metrics.js';
@@ -135,8 +135,9 @@ async function route(req: Request, service: Service) {
         source: service.source ?? 'shared',
         ...(service.readOnly ? { readOnly: true } : {}),
         ...((await canMeasure()) ? { deviceUsage: true } : {}),
+        ...((await paused(db)) ? { paused: true } : {}),
       });
-    return json({ actor: a, projects: ps });
+    return json({ actor: a, projects: ps, ...((await paused(db)) ? { paused: true } : {}) });
   }
   if (post && path === '/api/bundles') return json(await createBundle(db, ps, a, b), 201);
   if (post && path === '/api/workspace-plans') return json(await createWorkspacePlan(db, ps, a, b), 201);

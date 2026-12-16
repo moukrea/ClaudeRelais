@@ -48,6 +48,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0008_questions.sql",
         include_str!("../../../../migrations/0008_questions.sql"),
     ),
+    (
+        "0009_pause.sql",
+        include_str!("../../../../migrations/0009_pause.sql"),
+    ),
 ];
 
 pub(crate) fn db(path: &Path) -> Result<Connection> {
@@ -234,4 +238,8 @@ pub(crate) fn live_cursor(db: &Connection, device: &str) -> Result<Option<String
         params![json!([device]).to_string(), now, now],
     )?;
     Ok(row["scope"].as_str().map(digest))
+}
+/// Whether the administrator paused every launch and resumption.
+pub(crate) fn paused(db: &Connection) -> Result<bool> {
+    exists(db, "SELECT 1 FROM installation WHERE id=1 AND paused=1", [])
 }

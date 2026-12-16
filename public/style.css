@@ -343,6 +343,10 @@ footer {
   color: var(--ink-2);
   white-space: nowrap;
 }
+.held {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
 .identity {
   max-width: 164px;
 }

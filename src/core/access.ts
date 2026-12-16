@@ -393,6 +393,21 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
       notice: 'Access revoked. Review outstanding claims and reassign remaining tickets.',
     });
   }
+  if (action === 'pause') {
+    const on = b.on !== false;
+    const [changed] = await db.batch([
+      [`UPDATE installation SET paused=? WHERE id=1 AND ${activeAdmin}`, +on, a.device, now],
+      log(on ? 'on' : 'off'),
+      // Every client and board is told: the pause shows, and the work that waited resumes when it ends.
+      [
+        `INSERT INTO project_activity SELECT id,1 FROM projects WHERE ${activeAdmin} ON CONFLICT(project) DO UPDATE SET version=version+1`,
+        a.device,
+        now,
+      ],
+    ]);
+    ensure(changed, 409, 'Permissions changed');
+    return json({ paused: on });
+  }
   if (action === 'account') {
     const account = slug(b.account);
     const [created] = await db.batch([
@@ -487,4 +502,8 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
       await db.all('SELECT at,actor,action,detail FROM access_log ORDER BY id DESC LIMIT 200'),
     );
   throw new Fault(404, 'Unknown operation');
+}
+/** Whether the administrator paused every launch and resumption. */
+export async function paused(db: Store) {
+  return !!(await one<{ paused: number }>(db, 'SELECT paused FROM installation WHERE id=1'))?.paused;
 }

@@ -24,6 +24,17 @@ fn signature(v: &V) -> String {
     normalize(&mut copy);
     digest(copy.to_string())
 }
+/// The recipe as a grant records it. A setting added since the grant was
+/// written does not void it while it is unset.
+fn settled(r: &V) -> V {
+    let mut copy = r.clone();
+    for k in ["reviewModel", "reviewEffort", "instructions"] {
+        if copy.s(k).is_empty() {
+            copy.without(&[k])
+        }
+    }
+    copy
+}
 pub(crate) fn held(c: &Client, t: &V) -> Result<bool> {
     let p = read(c, t.s("id"))?;
     if p["device"] != c.device()
@@ -45,7 +56,7 @@ pub(crate) fn remember(c: &State, t: &V, w: &V, r: &V, limit: Option<f64>) -> Re
         write_json(
             path(c, t.s("id"))?,
             &json!({"rev":t["rev"],"device":t["claim"]["device"],"session":t["claim"]["session"],
-            "sha":git::at(git::tree(w),"HEAD")?,"budget":limit.unwrap_or(r.n("budget")).min(r.n("budget")),"recipe":signature(r),"parents":t["depends"]}),
+            "sha":git::at(git::tree(w),"HEAD")?,"budget":limit.unwrap_or(r.n("budget")).min(r.n("budget")),"recipe":signature(&settled(r)),"parents":t["depends"]}),
         )?;
     }
     Ok(())
@@ -64,7 +75,7 @@ pub(crate) fn reply_budget(c: &State, t: &V) -> Result<Option<f64>> {
         return Ok(None);
     }
     let r = c.recipe(t.s("project"))?;
-    if p["recipe"] != signature(&r) {
+    if p["recipe"] != signature(&settled(&r)) {
         return Ok(None);
     }
     let w = git::checked(c, t)?;
@@ -113,6 +124,10 @@ pub(crate) fn resume(c: &Client, rows: &[V], portal: Option<&str>) -> Result<Vec
             || !t.b("resumeRequested")
             || (!t.has("lastAnswer") && !t.has("waitingOnRequest"))
         {
+            continue;
+        }
+        // The grant is kept for the end of a general pause.
+        if c.me()?.b("paused") {
             continue;
         }
         if let Ok(Some(budget)) = reply_budget(c, &t) {
@@ -169,7 +184,7 @@ pub(crate) fn fingerprint(c: &State, project: &str, r: &V) -> Result<String> {
         &["remote", "get-url", "--push", "origin"],
     )?;
     let ordered=json!({"repo":base["repo"],"baseRef":base["baseRef"],"main":base["main"],"target":base["target"],"targetSha":base["targetSha"],"start":base["start"],"stageHead":base["stageHead"],"initial":base["initial"]}).compact();
-    Ok(signature(&json!([r, ordered, origin])))
+    Ok(signature(&json!([settled(r), ordered, origin])))
 }
 pub(crate) fn remember_plan(c: &Client, tickets: &[V], expected: &[String]) -> Result<bool> {
     if tickets.len() != expected.len() {
@@ -214,7 +229,8 @@ fn step(c: &Client, id: &str, portal: Option<&str>) -> Result<Option<V>> {
         return Ok(None);
     }
     let me = c.me()?;
-    if t["assignee"] != me["actor"]["account"]
+    if me.b("paused")
+        || t["assignee"] != me["actor"]["account"]
         || !me["projects"].list().iter().any(|entry| {
             entry["id"] == t["project"]
                 && entry["role"] != "reader"

@@ -338,6 +338,8 @@ fn ticket(data: &V) -> String {
     }
     rows.join("\n")
 }
+/// What a person reads while the general pause lasts.
+pub(crate) const PAUSED: &str = "Launches are paused: nothing starts or resumes. Answers are still recorded. Lift the pause with claude-relais admin pause --off.";
 pub(super) fn format(o: &Opts, data: &V) -> String {
     match data {
         V::Null => String::new(),
@@ -365,6 +367,9 @@ pub(super) fn format(o: &Opts, data: &V) -> String {
             let list = data["tickets"].list();
             let mut rows = vec![];
             let mut last = "";
+            if data.b("paused") {
+                rows.push(tr(PAUSED).to_owned())
+            }
             if list.is_empty() {
                 rows.push(tr("No tickets.").to_owned())
             }

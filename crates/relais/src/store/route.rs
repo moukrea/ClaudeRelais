@@ -83,9 +83,14 @@ pub(super) fn handle(db: &Connection, req: &Request) -> Result<Response> {
             if req.read_only {
                 v["readOnly"] = json!(true)
             }
+            if paused(db)? {
+                v["paused"] = json!(true)
+            }
             v
         }
-        (false, "/api/me") => json!({"actor":a,"projects":ps}),
+        (false, "/api/me") => {
+            json!({"actor":a,"projects":ps,"paused":paused(db)?.then_some(true)}).compact()
+        }
         (false, "/api/attention") => metrics::attention(db, &ps, &a, &q)?,
         (false, "/api/usage") => metrics::costs(db, &ps, &q)?,
         (false, "/api/device-usage") if measure()? => crate::usage::device(&ps, &q, req.live)?,

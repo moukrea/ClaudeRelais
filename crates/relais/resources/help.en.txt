@@ -41,6 +41,7 @@ Tickets
   Use --dry-run to preview or --no-run to save without starting Claude.
   claude-relais ticket "Title" --scope src --criteria "..." --proof tests
   claude-relais ticket "Title" --criteria "..." --proof report   A written result, no file change
+  claude-relais ticket "Title" ... [--model name] [--effort low|medium|high|xhigh|max]   For this ticket only
   claude-relais bundle file.json | ID [--start] [--budget USD]
   claude-relais status [--all] [--project id] [--space name] [--json]
   claude-relais show ID | diff ID | inbox | triage
@@ -72,6 +73,7 @@ Team and usage
   claude-relais admin project id --space Studio | update-project id --space Studio
   claude-relais admin update-project id --parallel 3   Tickets the project runs at once, 1 to 8
   claude-relais admin update-project id --questions 10   Questions a ticket may ask, 1 to 100
+  claude-relais admin pause | pause --off   Nothing starts or resumes; answers are still recorded
   claude-relais profile use name | profiles | whoami | projects
   claude-relais profile pin [name] | profile unpin   Remember a profile at this linked root
   claude-relais store deploy | bench --real --budget USD [--runs 3]

@@ -139,7 +139,7 @@ pub(super) fn logout(c: &Client) -> Result<V> {
     Ok(json!(tr("Device signed out and token revoked.")))
 }
 pub(super) fn manage(c: &Client, o: &Opts) -> Result<V> {
-    let cmd=o.need(0,"account, invite, web-code, grant, revoke, devices, accounts, members, project, revoke-device, remove-account, log")?;
+    let cmd=o.need(0,"account, invite, web-code, grant, revoke, devices, accounts, members, project, revoke-device, remove-account, pause, log")?;
     let arg = |k| o.need(k, "account or project");
     let params=match cmd{
         "remove-account"=>{
@@ -155,8 +155,18 @@ pub(super) fn manage(c: &Client, o: &Opts) -> Result<V> {
             "parallel":if o.has("parallel"){json!(o.int("parallel",1,1,8)?)}else{V::Null},
             "questions":if o.has("questions"){json!(o.int("questions",2,1,100)?)}else{V::Null}}).compact(),
         "members"=>json!({"project":arg(1)?}),
+        // A general pause: nothing is claimed or resumed until --off.
+        "pause"=>json!({"on":!o.has("off")}),
         "log"|"accounts"|"devices"=>json!({}),
         _=>bail!("Unknown admin command"),
     };
-    c.admin(cmd, params)
+    let result = c.admin(cmd, params)?;
+    if cmd == "pause" && !o.has("json") {
+        return Ok(json!(tr(if result.b("paused") {
+            super::output::PAUSED
+        } else {
+            "Pause lifted. Work that waited for it resumes."
+        })));
+    }
+    Ok(result)
 }

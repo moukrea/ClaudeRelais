@@ -256,6 +256,14 @@ pub(super) fn administer(db: &Connection, a: &V, ps: &[V], b: &V) -> Result<V> {
             log(target)?;
             Ok(json!({"account":target,"removed":true,"claims":info["claims"],"notice":"Access revoked. Review outstanding claims and reassign remaining tickets."}))
         }
+        "pause"=>{
+            let on=b["on"]!=false;
+            db.execute("UPDATE installation SET paused=? WHERE id=1",[on])?;
+            log(if on{"on"}else{"off"})?;
+            // Every client and board is told: the pause shows, and the work that waited resumes when it ends.
+            db.execute("INSERT INTO project_activity SELECT id,1 FROM projects WHERE true ON CONFLICT(project) DO UPDATE SET version=version+1",[])?;
+            Ok(json!({"paused":on}))
+        }
         "account"=>{
             check!(db.execute("INSERT OR IGNORE INTO accounts VALUES(?,0,?)",params![target,now])?==1,409,"Account already exists or permissions changed.");
             log(target)?; Ok(json!({"account":target}))

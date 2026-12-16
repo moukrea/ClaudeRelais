@@ -1,4 +1,4 @@
-import { access } from './access.js';
+import { access, paused } from './access.js';
 import {
   codes,
   number,
@@ -44,6 +44,7 @@ type Data = Record<string, unknown>;
 const fields = 'id,project,author,created,updated,rev,data';
 const conflict = 'State changed. Refresh and retry.';
 const unique = 'This project already runs as many tickets as it allows';
+const onHold = 'Launches are paused. Lift the pause with claude-relais admin pause --off.';
 const roleFor = (kinds: string) =>
   `EXISTS(SELECT 1 FROM credentials c JOIN accounts a ON c.account=a.id WHERE c.id=? AND c.expires>? AND c.kind IN (${kinds})
  AND (a.admin=1 OR EXISTS(SELECT 1 FROM memberships m WHERE m.account=c.account AND m.project=? AND m.role=? AND m.role IN ('member','manager'))))`;
@@ -474,6 +475,7 @@ export async function change(
       }
       if (action === 'edit') await checkGraph(db, ps, t, id, row.project);
       if (action === 'claim' || action === 'resume') {
+        ensure(!(await paused(db)), 409, onHold);
         await validateUses(db, ps, t, row.project);
         const block = await one<{ blocked: number }>(
           db,
@@ -506,7 +508,8 @@ export async function change(
       const admission = action === 'claim' || action === 'resume';
       // The place is checked again with the write: two starts cannot share the last one.
       const ready =
-        (admission ? ` AND ${blockedExpr}=0` : '') + (admitted ? ` AND NOT ${busyExpr}` : '');
+        (admission ? ` AND ${blockedExpr}=0 AND (SELECT paused FROM installation WHERE id=1)=0` : '') +
+        (admitted ? ` AND NOT ${busyExpr}` : '');
       // A ticket keeps the attachments of its pending question only. They go
       // with this write, and only if this write is the one that landed.
       const keep = t.point?.media?.map((m) => m.n) ?? [];

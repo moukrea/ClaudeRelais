@@ -156,6 +156,11 @@ test('A reply on a second device resumes exactly once on the original worktree, 
   const rows = (await feed(client)).rows;
   assert.equal(rows.find((x) => x.id === id).resume, 1);
   assert.equal((await feed(remote)).rows.find((x) => x.id === id).resume, 0);
+  // A general pause keeps the permission: the answer is recorded, nothing resumes until it is lifted.
+  await client.admin('pause');
+  assert.deepEqual(call('resume', { rows }), []);
+  assert.equal((await client.get(id)).ticket.state, 'paused');
+  await client.admin('pause', { on: false });
   const jobs = await race(rows);
   assert.equal(jobs.length, 1);
   await until(async () => (await client.get(id)).ticket.state === 'approval');

@@ -35,6 +35,8 @@ export type Dashboard = {
   deviceUsage?: boolean;
   /** Decisions are closed to browser sessions on this service. */
   readOnly?: true;
+  /** The administrator paused every launch and resumption. */
+  paused?: true;
 };
 export type DeviceUsage = {
   tokens: number;

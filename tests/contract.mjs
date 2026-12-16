@@ -66,6 +66,7 @@ export async function contract(send, secret, origin = 'https://relais.test') {
     'studio',
   ]);
   await admin('account', { account: 'webreader' }, m, 403);
+  await admin('pause', {}, m, 403);
   const former = await invite('ancien', 'Former');
   await admin('grant', { account: 'ancien', project: 'engine', role: 'member' });
   const beforeExit = (
@@ -827,5 +828,29 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   assert.equal((await request('tickets/' + heavy, null, a)).data.events[1].detail, 'Dropped');
   const beyond = [...begun, ...Array.from({ length: 200 }, (_, k) => line(k))];
   await bring([thread('R-00000000A4', beyond)], 413);
+  // A general pause: nothing is claimed or resumed, and answers are still recorded.
+  await admin('project', { project: 'hold', spaces: ['studio'], parallel: 2 });
+  const held = (n) => create({ project: 'hold', origin: 'hold-' + n });
+  let waiting = await change(await take(await held(1)), 'ask', question(1));
+  const idle = await held(2);
+  const watch = async () => (await request('attention', null, a)).data.cursor;
+  const quiet = await watch();
+  assert.deepEqual(await admin('pause'), { paused: true });
+  assert.equal((await request('me', null, a)).data.paused, true);
+  assert.equal((await request('me?overview=1', null, a)).data.paused, true);
+  assert.notEqual(await watch(), quiet);
+  assert.match(
+    (await request('tickets/' + idle.id + '/claim', { session: randomUUID(), rev: idle.rev }, a, 409))
+      .data.error,
+    /Launches are paused/,
+  );
+  waiting = await change(waiting, 'answer', { text: 'A', resume: true });
+  assert.deepEqual([waiting.state, waiting.lastAnswer], ['paused', 'A']);
+  await change(waiting, 'resume', { session: randomUUID() }, a, 409);
+  assert.deepEqual(await admin('pause', { on: false }), { paused: false });
+  assert.equal((await request('me', null, a)).data.paused, undefined);
+  waiting = await change(waiting, 'resume', { session: randomUUID() });
+  assert.equal(waiting.state, 'working');
+  assert.equal((await take(idle)).state, 'working');
   return { a, request };
 }

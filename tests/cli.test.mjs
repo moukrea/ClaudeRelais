@@ -70,6 +70,28 @@ test('A question frees the project. Choosing by number resumes work.', (t) => {
   assert.equal(answer.state, 'delivered');
   assert.equal(answer.lastAnswer, 'Choice forty-two');
 });
+test('A general pause holds every launch and keeps the answers', (t) => {
+  const { cli, run, draft } = fixture(t, 'ask');
+  const { id } = draft();
+  assert.equal(cli('go', id).point.kind, 'question');
+  const other = draft();
+  assert.match(run('admin', 'pause').stdout, /Launches are paused/);
+  assert.equal(cli('status').paused, true);
+  assert.match(run('status').stdout, /Launches are paused/);
+  // The answer is recorded, the resumption waits.
+  const held = run('answer', id, '1', '--start');
+  assert.equal(held.status, 1);
+  assert.match(held.stderr, /Launches are paused/);
+  assert.deepEqual(
+    [cli('show', id).ticket.lastAnswer, cli('show', id).ticket.state],
+    ['Choice forty-two', 'paused'],
+  );
+  assert.match(run('go', other.id).stderr, /Launches are paused/);
+  assert.equal(cli('show', other.id).ticket.state, 'open');
+  assert.match(run('admin', 'pause', '--off').stdout, /Pause lifted/);
+  assert.equal(cli('status').paused, undefined);
+  assert.equal(cli('go', id).state, 'delivered');
+});
 test('A failure preserves an unverified commit. Retirement never restarts it', (t) => {
   const { cli, draft, run, git } = fixture(t, 'halt');
   const { id } = draft();
