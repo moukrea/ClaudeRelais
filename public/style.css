@@ -1403,6 +1403,9 @@ details p {
 .timeline p {
   margin-top: 3px;
   font-size: 13px;
+  /* A question keeps its options, one per line. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 #toast,
 .toast {

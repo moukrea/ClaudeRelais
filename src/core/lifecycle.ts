@@ -177,6 +177,22 @@ function verify(t: TicketBody) {
   }
   t.state = 'landing';
 }
+/**
+ * A question as it was asked. The history keeps it whole once the answer has
+ * replaced it on the ticket: the options left aside, the recommendation and
+ * the names of the files it showed.
+ */
+function asked(text: string, choices: string[], recommendation: string, b: Data) {
+  const media = Array.isArray(b.media) ? (b.media as Media[]) : [];
+  return [
+    text,
+    '',
+    ...choices.map((choice, k) => k + 1 + '. ' + choice),
+    'Recommended: ' + recommendation,
+    ...(b.audience ? ['Audience: ' + b.audience] : []),
+    ...(media.length ? ['Attached: ' + media.map((m) => m.name).join(', ')] : []),
+  ].join('\n');
+}
 export function addUsage(total: Usage, record: unknown) {
   const b = obj(record);
   for (const key of Object.keys(total) as (keyof Usage)[]) {
@@ -475,19 +491,24 @@ export function evolve(
         choices = list(b.choices, 6, 400),
         recommendation = str(b.recommendation, 600);
       ensure(choices.length >= 2, 400, 'Provide at least two options');
-      if (++t.questions > limit)
-        return pause('return', 'One question too many. Clarify the ticket. ' + text);
+      if (b.audience) pick(b.audience, ['manager', 'holder'] as const);
+      const whole = asked(text, choices, recommendation, b);
+      if (++t.questions > limit) {
+        const stop = 'One question too many. Clarify the ticket. ';
+        pause('return', stop + text);
+        return stop + whole;
+      }
       t.state = 'waiting';
       t.point = {
         kind: 'question',
         text,
         choices,
         recommendation,
-        ...(b.audience ? { audience: pick(b.audience, ['manager', 'holder'] as const) } : {}),
+        ...(b.audience ? { audience: b.audience as 'manager' | 'holder' } : {}),
         // Checked against the stored attachments before this transition runs.
         ...(Array.isArray(b.media) && b.media.length ? { media: b.media as Media[] } : {}),
       };
-      return text;
+      return whole;
     }
     case 'submit':
       allowed('working');

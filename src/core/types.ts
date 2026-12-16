@@ -503,6 +503,17 @@ export function eventText(action: string, raw: string, lang: 'en' | 'fr') {
       case 'review':
         detail = raw.replace(/^Manual review · /, 'Relecture humaine · ');
         break;
+      case 'ask':
+        detail = raw
+          .replace(
+            /^One question too many\. Clarify the ticket\. /,
+            'Une question de trop. Préciser le ticket. ',
+          )
+          .replace(/^Recommended: /m, 'Recommandé : ')
+          .replace(/^Audience: manager$/m, 'Pour : un responsable')
+          .replace(/^Audience: holder$/m, 'Pour : le titulaire')
+          .replace(/^Attached: /m, 'Joint : ');
+        break;
     }
   return { name, detail };
 }

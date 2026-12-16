@@ -599,6 +599,10 @@ export async function contract(send, secret, origin = 'https://relais.test') {
     ['paused', 'return', 'One question too many. Clarify the ticket. Question 3?', 3],
   );
   await change(third, 'answer', { text: 'A' }, a, 409);
+  assert.equal(
+    (await request('tickets/' + third.id, null, a)).data.events[0].detail,
+    'One question too many. Clarify the ticket. Question 3?\n\n1. A\n2. B\nRecommended: A',
+  );
   await change(third, 'retire', {});
   await admin('update-project', { project: 'talk', questions: 0 }, a, 400);
   await admin('update-project', { project: 'talk', questions: 101 }, a, 400);
@@ -704,6 +708,20 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   // The attachments leave with the question.
   shown = await change(shown, 'answer', { text: 'After', resume: true });
   assert.equal(shown.point, undefined);
+  // The history keeps the question whole: the option left aside, the
+  // recommendation and the names of the files it showed.
+  assert.deepEqual(
+    (await request('tickets/' + shown.id, null, a)).data.events
+      .slice(0, 2)
+      .map((e) => [e.action, e.detail]),
+    [
+      ['answer', 'After'],
+      [
+        'ask',
+        'Which screen?\n\n1. Before\n2. After\nRecommended: After\nAttached: before.png, 2.png, tone.wav',
+      ],
+    ],
+  );
   await request(media + '/1?json=1', null, a, 404);
   shown = await change(shown, 'resume', { session: randomUUID() });
   await request(media, { n: 1, name: 'again.png', data: png }, a, 201);

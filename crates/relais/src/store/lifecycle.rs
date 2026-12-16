@@ -609,13 +609,37 @@ fn holder_action(
             let choices = array(&b["choices"], 6, 400)?;
             let recommendation = field(&b["recommendation"], 600, 1)?;
             check!(choices.len() >= 2, 400, "Provide at least two options");
+            if b.has("audience") {
+                choice(b.s("audience"), &["manager", "holder"])?;
+            }
+            // The question as it was asked. The history keeps it whole once
+            // the answer has replaced it on the ticket: the options left
+            // aside, the recommendation and the names of the files it showed.
+            let mut whole = vec![text.to_owned(), String::new()];
+            whole.extend(
+                choices
+                    .iter()
+                    .enumerate()
+                    .map(|(k, choice)| format!("{}. {choice}", k + 1)),
+            );
+            whole.push(format!("Recommended: {recommendation}"));
+            if b.has("audience") {
+                whole.push(format!("Audience: {}", b.s("audience")))
+            }
+            let names = b["media"]
+                .list()
+                .iter()
+                .map(|m| m.s("name"))
+                .collect::<Vec<_>>();
+            if !names.is_empty() {
+                whole.push(format!("Attached: {}", names.join(", ")))
+            }
+            let whole = whole.join("\n");
             t["questions"] = json!(t.i("questions") + 1);
             if t.i("questions") > limit {
-                return Ok(pause(
-                    t,
-                    "return",
-                    &format!("One question too many. Clarify the ticket. {text}"),
-                ));
+                let stop = "One question too many. Clarify the ticket. ";
+                pause(t, "return", &format!("{stop}{text}"));
+                return Ok(format!("{stop}{whole}"));
             }
             t.merge(json!({"state":"waiting","point":{"kind":"question","choices":choices,"recommendation":recommendation,"text":text}}));
             if b.has("audience") {
@@ -625,7 +649,7 @@ fn holder_action(
             if !b["media"].list().is_empty() {
                 t["point"]["media"] = b["media"].clone()
             }
-            Ok(text.into())
+            Ok(whole)
         }
         "submit" => {
             allowed(t, &["working"])?;

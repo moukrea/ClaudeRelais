@@ -57,6 +57,16 @@ pub(crate) fn event(action: &str, raw: &str) -> String {
             "session" => "Nouvelle session de travail".into(),
             "refresh" => "Mise à jour de la branche et des contrôles avant validation.".into(),
             "review" => raw.replacen("Manual review · ", "Relecture humaine · ", 1),
+            "ask" => raw
+                .replacen(
+                    "One question too many. Clarify the ticket. ",
+                    "Une question de trop. Préciser le ticket. ",
+                    1,
+                )
+                .replacen("\nRecommended: ", "\nRecommandé : ", 1)
+                .replacen("\nAudience: manager", "\nPour : un responsable", 1)
+                .replacen("\nAudience: holder", "\nPour : le titulaire", 1)
+                .replacen("\nAttached: ", "\nJoint : ", 1),
             _ => raw.into(),
         }
     } else {
