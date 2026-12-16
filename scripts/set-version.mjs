@@ -10,14 +10,15 @@ if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('Usage: node scripts/set-versi
 function edit(file, pattern, expected) {
   const before = readFileSync(file, 'utf8');
   let count = 0;
-  const after = before.replace(pattern, (_, head, tail = '') => (count++, head + version + tail));
+  // The pattern captures what stands before the version and what follows it.
+  const after = before.replace(pattern, (_, head, tail) => (count++, head + version + tail));
   if (count !== expected)
     throw Error(`Expected ${expected} version field(s) in ${file}, found ${count}`);
   writeFileSync(file, after);
 }
 edit('Cargo.toml', /(\[workspace\.package\]\nversion = ")[^"]*(")/, 1);
 edit('Cargo.lock', /(\nname = "claude-relais(?:-app)?"\nversion = ")[^"]*(")/g, 2);
-edit('install.sh', /(\nversion=)[^\n]*/, 1);
+edit('install.sh', /(\nversion=)[^\n]*(\n)/, 1);
 for (const file of ['package.json', 'package-lock.json']) {
   const data = JSON.parse(readFileSync(file, 'utf8'));
   data.version = version;
