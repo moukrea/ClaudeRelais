@@ -189,10 +189,19 @@ export async function clients(tmp, url, { a, request }) {
   assert.deepEqual(nextTicket.ticket.depends, [parent.id]);
   assert.equal(nextTicket.events[1].detail, 'Lasting decision');
   assert.equal((await work.cli('bundle', chain.tickets[1].id)).total, 2);
+  // A ticket that moved on at the source is extended at the destination.
   await local('note', child.id, 'New note');
+  const again = await home.cli(...migrate, '--apply');
+  assert.deepEqual([again.imported, again.skipped, again.updated], [0, 3, 1]);
+  const longer = await work.cli('show', child.id);
+  assert.equal(longer.ticket.rev, nextTicket.ticket.rev + 1);
+  assert.equal(longer.events[1].detail, 'New note');
+  // Once it changed at the destination too, nothing is overwritten.
+  await work.cli('note', child.id, 'Seen at the destination');
+  await local('note', child.id, 'Another note');
   await assert.rejects(home.cli(...migrate, '--apply'), /No data was overwritten/);
-  assert.equal((await work.cli('show', child.id)).ticket.rev, nextTicket.ticket.rev);
-  console.log('SQLite to D1 backup, preview, import, repeat and collision verified');
+  assert.equal((await work.cli('show', child.id)).ticket.rev, longer.ticket.rev + 1);
+  console.log('SQLite to D1 backup, preview, import, repeat, extension and collision verified');
   await work.cli('admin', 'revoke', 'eve', 'tools');
   assert.deepEqual((await request('usage', null, cookie)).data, []);
   assert.deepEqual(await guest.cli('projects'), []);

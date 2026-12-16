@@ -196,6 +196,11 @@ test('Workspace chat shares a scoped card, sequences isolated jobs after approva
     assert.deepEqual(restored, [delivered.milestones[0], { ...older, at }]);
     assert.deepEqual((await client.get(a.id)).ticket.milestones[1], older);
     assert.equal((await dest.get(dependent.id)).ticket.blocked, 0);
+    // A ticket that moved on at the source is extended at the destination.
+    await client.change((await client.get(dependent.id)).ticket, 'note', { text: 'One more line' });
+    const again = await migrate('--apply');
+    assert.deepEqual([again.imported, again.skipped, again.updated], [0, 2, 1]);
+    assert.equal((await dest.get(dependent.id)).events[1].detail, 'One more line');
   } finally {
     await close();
   }
