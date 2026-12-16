@@ -21,6 +21,12 @@ pub(crate) fn portal_path() -> PathBuf {
         .cloned()
         .unwrap_or_else(|| PathBuf::from(envvar("RELAIS_PORTAL")))
 }
+/// Open delegates are ordinary Claude Code sessions in the ticket worktree:
+/// shell, skills, project rules and the plugins and servers of the recipe.
+/// The exact-replacement patch role never has tools, whatever the recipe says.
+pub(crate) fn open(r: &V, role: &str) -> bool {
+    !matches!(role, "lead" | "patch") && r["agents"] != "sealed"
+}
 pub(crate) fn environment(r: &V, role: &str) -> Result<V> {
     let lead = role == "lead";
     let mut vars = json!({});
@@ -62,14 +68,28 @@ pub(crate) fn environment(r: &V, role: &str) -> Result<V> {
                 if re!(r"^(ANTHROPIC_|_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL|CLAUDE_CODE_GATEWAY_HINT_HEADERS)").is_match(k)&&v.is_string()&&!vars.has(k){vars[k]=v.clone()}
             }
         }
-        vars.merge(json!({"CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION":"false","CLAUDE_CODE_DISABLE_CLAUDE_MDS":"1","CLAUDE_CODE_DISABLE_AUTO_MEMORY":"1"}));
-        vars.as_object_mut().unwrap().retain(|k,_|!re!(r"^(?:RELAIS_|CLOUDFLARE_|GH_|GITHUB_|GITLAB_|AWS_SECRET|KUBE|CF_API_|JAUNT_|jaunt_|TMUX|CLAUDECODE|CODEX_)").is_match(k));
+        vars["CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"] = json!("false");
+        if open(r, role) {
+            // Keep the person's own tooling reachable. Only drop what would
+            // tie the session to the launcher or to another agent runtime.
+            vars.as_object_mut().unwrap().retain(|k, _| {
+                !re!(r"^(?:RELAIS_|JAUNT_|jaunt_|TMUX|CLAUDECODE|CODEX_)").is_match(k)
+            });
+        } else {
+            vars.merge(
+                json!({"CLAUDE_CODE_DISABLE_CLAUDE_MDS":"1","CLAUDE_CODE_DISABLE_AUTO_MEMORY":"1"}),
+            );
+            vars.as_object_mut().unwrap().retain(|k,_|!re!(r"^(?:RELAIS_|CLOUDFLARE_|GH_|GITHUB_|GITLAB_|AWS_SECRET|KUBE|CF_API_|JAUNT_|jaunt_|TMUX|CLAUDECODE|CODEX_)").is_match(k));
+        }
     }
     vars["RELAIS_CHILD"] = json!(role);
     Ok(vars)
 }
 pub(crate) fn muted_plugins(keep: &V) -> V {
     let mut result = json!({});
+    if keep.strings().contains(&"*") {
+        return result;
+    }
     if let Ok(settings) =
         usage::claude_root().and_then(|d| read_json(d.join("settings.json"), V::Null))
     {
@@ -114,11 +134,11 @@ pub(crate) fn base_args(r: &V, role: &str) -> Result<Vec<String>> {
     if config::machine()?.b("dedicated") {
         args.push("--dangerously-skip-permissions".into())
     } else if role != "lead" {
-        args.extend([
-            "--restricted".into(),
-            "--permission-mode".into(),
-            "default".into(),
-        ])
+        // Restricted mode removes the shell and ignores every settings file.
+        if !open(r, role) {
+            args.push("--restricted".into())
+        }
+        args.extend(["--permission-mode".into(), "default".into()])
     }
     Ok(args)
 }
@@ -152,6 +172,7 @@ pub(crate) struct Run {
     pub scope: V,
     pub keep_tests: bool,
     pub red_file: Option<PathBuf>,
+    pub source: Option<PathBuf>,
     pub portal: PathBuf,
 }
 impl Run {
@@ -178,10 +199,13 @@ impl Run {
             scope: json!([]),
             keep_tests: false,
             red_file: None,
+            source: None,
             portal: portal_path(),
         }
     }
     fn args(&self) -> Result<Vec<String>> {
+        let open = open(&self.r, self.role);
+        let full = open && self.r["agents"] == "full";
         let mut allowed: Vec<String> = vec![];
         if self.role != "patch" {
             allowed.extend(["Read", "Grep", "Glob"].map(str::to_owned));
@@ -197,17 +221,34 @@ impl Run {
             process::quote(&current_exe()?.to_string_lossy())
         );
         let event = json!({"hooks":[{"type":"command","command":pulse,"timeout":10}]});
+        // Sealed sessions pass every file tool through the guard. Open ones
+        // only meet it where the ticket contract is at stake.
+        let guarded = if open {
+            "Edit|Write|MultiEdit|NotebookEdit|Bash"
+        } else {
+            "Read|Glob|Grep|Edit|Write"
+        };
         let mut settings = json!({
             "hooks":{
-                "PreToolUse":[{"matcher":"Read|Glob|Grep|Edit|Write","hooks":[hook("guard",true)?]},event],
+                "PreToolUse":[{"matcher":guarded,"hooks":[hook("guard",true)?]},event],
                 "UserPromptSubmit":[event],"Stop":[event],"StopFailure":[event],"PermissionRequest":[event],
                 "Notification":[event],"PostToolUse":[event],"PostToolUseFailure":[event],
                 "PreCompact":[{"hooks":[hook("precompact",true)?]}],
                 "SessionStart":[event,{"matcher":"compact","hooks":[hook("work-compact",true)?]}]
             },
             "statusLine":{"type":"command","command":pulse},
-            "autoContinueAtUsageLimit":false,"autoMemoryEnabled":false,"attribution":{"commit":"","pr":""},"enableAllProjectMcpServers":false
+            "autoContinueAtUsageLimit":false,"attribution":{"commit":"","pr":""},"enableAllProjectMcpServers":false
         });
+        if open {
+            if !full {
+                settings["enabledPlugins"] = muted_plugins(&self.r["keepPlugins"])
+            }
+            if let Some(mcp) = &self.rpc {
+                settings["permissions"] = json!({"allow":mcp.names})
+            }
+        } else {
+            settings["autoMemoryEnabled"] = json!(false)
+        }
         let mut args = base_args(&self.r, self.role)?;
         if args.iter().any(|a| a == "--dangerously-skip-permissions") {
             settings["skipDangerousModePermissionPrompt"] = json!(true)
@@ -216,15 +257,24 @@ impl Run {
             .find(&self.name)
             .map_or("Relais", |m| m.as_str());
         let title = terminals::role_title(self.role);
+        if !full {
+            args.push("--strict-mcp-config".into())
+        }
+        if !open {
+            args.extend(
+                [
+                    "--setting-sources",
+                    "",
+                    "--no-chrome",
+                    "--tools",
+                    &allowed.join(","),
+                    "--disable-slash-commands",
+                ]
+                .map(str::to_owned),
+            )
+        }
         args.extend(
             [
-                "--strict-mcp-config",
-                "--setting-sources",
-                "",
-                "--no-chrome",
-                "--tools",
-                &allowed.join(","),
-                "--disable-slash-commands",
                 "--settings",
                 &settings.to_string(),
                 "--name",
@@ -241,10 +291,18 @@ impl Run {
         if self.resume && self.fork {
             args.push("--fork-session".into())
         }
+        let mut servers = json!({});
+        if open && !self.r.s("mcpConfig").is_empty() {
+            servers = read_json(self.r.s("mcpConfig"), V::Null)?["mcpServers"].take();
+            check!(servers.is_object(), 400, "Invalid MCP configuration");
+        }
         if let Some(rpc) = &self.rpc {
+            servers["relais"] = rpc.config.clone()
+        }
+        if servers.as_object().is_some_and(|m| !m.is_empty()) {
             args.extend([
                 "--mcp-config".into(),
-                json!({"mcpServers":{"relais":rpc.config}}).to_string(),
+                json!({"mcpServers":servers}).to_string(),
             ])
         }
         args.extend(["--".into(), format!("Relais · {prefix} · {title}")]);
@@ -269,7 +327,8 @@ impl Run {
             ])
         }
         vars.merge(json!({"RELAIS_WORKDIR":self.cwd,"RELAIS_CONTEXT":self.context,"RELAIS_FROZEN":self.frozen.to_string(),"RELAIS_WRITE_SCOPE":self.scope.to_string(),
-            "RELAIS_PROTECTED_TESTS":self.keep_tests.then(||self.r["tests"].to_string()),"RELAIS_RED_FILE":self.red_file}).compact());
+            "RELAIS_PROTECTED_TESTS":self.keep_tests.then(||self.r["tests"].to_string()),"RELAIS_RED_FILE":self.red_file,
+            "RELAIS_AGENTS":open(&self.r,self.role).then_some("open"),"RELAIS_SOURCE":self.source}).compact());
         let start = json!({"type":"start","command":process::claude(),"args":self.args()?,"env":vars,"cwd":self.cwd});
         controller::execute(self, start)
     }

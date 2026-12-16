@@ -36,6 +36,7 @@ if [[ "$2" == tests ]]; then
 else
   job=(quick "$title" "${args[@]}")
 fi
+echo "An open agent asks once whether you trust this new repository. Answer in its terminal." >&2
 status=0
 claude-relais "${job[@]}" > "$work/result.json" || status=$?
 claude-relais status --all --json | jq -ce '.tickets[0]|{state,proof,usage,gates:.evidence.gates,red:(.evidence.red!=null),reason:.point.kind}'

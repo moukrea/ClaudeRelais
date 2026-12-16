@@ -1,5 +1,104 @@
 use crate::{common::*, git};
+fn list(key: &str) -> Result<V> {
+    Ok(serde_json::from_str(
+        &env::var(key).unwrap_or_else(|_| "[]".into()),
+    )?)
+}
+/// Tests a ticket must leave alone: all of them when the ticket says so, and
+/// in any case those frozen by the red step.
+fn locked_test(file: &str) -> Result<Option<&'static str>> {
+    if env::var_os("RELAIS_PROTECTED_TESTS").is_some()
+        && git::is_test(file, &json!({"tests":list("RELAIS_PROTECTED_TESTS")?}))
+    {
+        return Ok(Some("Tests are read-only for this ticket."));
+    }
+    let frozen = list("RELAIS_FROZEN")?;
+    let red = if let Some(path) = env::var_os("RELAIS_RED_FILE") {
+        read_json(path, json!([]))?
+    } else {
+        V::Null
+    };
+    Ok(
+        (frozen.strings().contains(&file) || red.strings().contains(&file))
+            .then_some("This test was frozen by red"),
+    )
+}
+/// Resolve a path without requiring it to exist. Symbolic links in the
+/// existing part are followed so a link cannot hide the real target.
+fn resolve(base: &Path, file: &str) -> PathBuf {
+    let mut path = PathBuf::new();
+    for part in base.join(file).components() {
+        match part {
+            std::path::Component::ParentDir => {
+                path.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => path.push(other),
+        }
+    }
+    let mut rest = vec![];
+    let mut known = path.as_path();
+    while !known.exists() {
+        let Some(parent) = known.parent() else { break };
+        rest.push(known.file_name().unwrap_or_default().to_owned());
+        known = parent
+    }
+    let mut real = known.canonicalize().unwrap_or_else(|_| known.to_owned());
+    real.extend(rest.into_iter().rev());
+    real
+}
+/// Open sessions keep the whole Claude Code toolset. The guard only holds
+/// the ticket contract: delivery belongs to the launcher, work happens in the
+/// ticket worktree, read-only roles and locked tests stay untouched.
+fn open_guard(data: &V) -> Result<Option<String>> {
+    let input = &data["tool_input"];
+    let name = data.s("tool_name");
+    if name == "Bash" {
+        let delivery = re!(
+            r"\bgit(?:\s+(?:-[cC]\s+\S+|--?[\w-]+(?:=\S+)?))*\s+push\b|\b(?:glab\s+mr|gh\s+pr)\s+(?:create|merge|close|approve)\b"
+        );
+        return Ok(delivery.is_match(input.s("command")).then(|| {
+            "Relais delivers this ticket after the checks and the holder's approval. Do not push, merge or open a request. Finish the work and report.".to_owned()
+        }));
+    }
+    let file = input["file_path"]
+        .as_str()
+        .or_else(|| input["notebook_path"].as_str())
+        .unwrap_or_default();
+    let base = PathBuf::from(envvar("RELAIS_WORKDIR"));
+    if file.is_empty() || !base.is_absolute() {
+        return Ok(None);
+    }
+    let from = Path::new(data.s("cwd"));
+    let path = resolve(if from.is_absolute() { from } else { &base }, file);
+    let Ok(rel) = path.strip_prefix(&base) else {
+        let source = envvar("RELAIS_SOURCE");
+        return Ok((!source.is_empty() && path.starts_with(&source)).then(|| {
+            format!(
+                "This ticket has its own worktree. Edit the copy under {} and leave the main checkout alone.",
+                base.display()
+            )
+        }));
+    };
+    if envvar("RELAIS_CHILD") != "worker" {
+        return Ok(Some(
+            "This role reads and reports. It does not change the ticket worktree.".into(),
+        ));
+    }
+    Ok(locked_test(&rel.to_string_lossy())?.map(str::to_owned))
+}
 fn guard(data: &V) -> Result<()> {
+    if envvar("RELAIS_AGENTS") == "open" {
+        if let Some(reason) = open_guard(data)? {
+            // A structured denial reaches the model with its reason and
+            // leaves every other permission decision to Claude Code.
+            println!(
+                "{}",
+                json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":reason}})
+            )
+        }
+        return Ok(());
+    }
     let base = PathBuf::from(envvar("RELAIS_WORKDIR"));
     check!(
         base.is_absolute() && base.canonicalize()? == base,
@@ -9,6 +108,13 @@ fn guard(data: &V) -> Result<()> {
     let name = data.s("tool_name");
     if name.starts_with("mcp__relais__") {
         return Ok(());
+    }
+    // A dossier too long for the opening message is read from its own file.
+    if name == "Read" {
+        let context = envvar("RELAIS_CONTEXT");
+        if !context.is_empty() && data["tool_input"].s("file_path") == context {
+            return Ok(());
+        }
     }
     check!(
         matches!(name, "Read" | "Write" | "Edit" | "Glob" | "Grep"),
@@ -58,35 +164,15 @@ fn guard(data: &V) -> Result<()> {
     );
     if matches!(name, "Write" | "Edit") {
         check!(envvar("RELAIS_CHILD") == "worker", 403, "Read-only role");
-        let list = |k| -> Result<V> {
-            Ok(serde_json::from_str(
-                &env::var(k).unwrap_or_else(|_| "[]".into()),
-            )?)
-        };
         let scope = list("RELAIS_WRITE_SCOPE")?;
         check!(
             scope.list().is_empty() || in_scope(file, &scope),
             403,
             "Write outside ticket scope. Report what you need instead of editing this file."
         );
-        if env::var_os("RELAIS_PROTECTED_TESTS").is_some() {
-            check!(
-                !git::is_test(file, &json!({"tests":list("RELAIS_PROTECTED_TESTS")?})),
-                403,
-                "Tests are read-only for this ticket."
-            );
+        if let Some(reason) = locked_test(file)? {
+            return Err(fault(403, reason));
         }
-        let frozen = list("RELAIS_FROZEN")?;
-        let red = if let Some(path) = env::var_os("RELAIS_RED_FILE") {
-            read_json(path, json!([]))?
-        } else {
-            V::Null
-        };
-        check!(
-            !frozen.strings().contains(&file) && !red.strings().contains(&file),
-            403,
-            "This test was frozen by red"
-        );
     }
     Ok(())
 }

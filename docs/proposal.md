@@ -102,7 +102,7 @@ Count sends and the first requests following incoming messages separately from w
 3. Low-risk automatic integration requires a regression command, sensitive paths and explicit opt-in. Visual work, assumptions, high risk, incomplete checks and forge publication require approval. Intermediate bundle steps stay on their private branch. Final approval covers the combined assumptions.
 4. Approval targets a full SHA. Before delivery the runner checks the commit, recipe, destination and base. Local integration uses an atomic comparison against the previous branch value. A moved base requires fresh evidence. Forge checks match the request, base and commit.
 5. Tests only establish what they cover. A red check can fail for unrelated reasons. Read the diff and logs for sensitive changes. Remote evidence is reported by the device. Require protected CI and external review if devices cannot be trusted.
-6. Dedicated-device consent applies to every Relais session. Permission bypass is powerful. Tool lists and hooks reduce exposure. Bubblewrap isolates check commands only. Keep standard permissions elsewhere. Avoid unknown repositories and production access on unrestricted sessions.
+6. Dedicated-device consent applies to every Relais session. Permission bypass is powerful. Open agents are ordinary Claude Code sessions: hooks only hold the ticket contract. Sealed agents add a tool list. Bubblewrap isolates check commands only. Keep standard permissions elsewhere. Avoid unknown repositories and production access on unrestricted sessions.
 
 ## 6. Defaults and decisions to revisit
 

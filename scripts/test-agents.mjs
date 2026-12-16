@@ -37,6 +37,11 @@ const cwd = join(tmp, 'repo'),
   conf = join(tmp, 'config'),
   state = join(tmp, 'state');
 const privateTask = 'PRIVATE_TASK_' + randomUUID();
+// A dossier too long for a hook lives outside the worktree and is read by
+// the session itself.
+const dossierMark = 'DOSSIER_' + randomUUID();
+const dossier = join(state, 'dossier.txt');
+const refusal = 'Relais delivers this ticket';
 let calls = [],
   scenario = '',
   blockUntilTyping;
@@ -60,6 +65,8 @@ const provider = createServer(async (req, res) => {
     count,
     manual: history.includes('HUMAN_FOLLOW_UP'),
     results: history.includes('tool_result'),
+    refused: history.includes(refusal),
+    dossier: history.includes(dossierMark),
   };
   if (count > 0 || item.manual) {
     calls.push(item);
@@ -76,6 +83,12 @@ const provider = createServer(async (req, res) => {
     } else if (['tools', 'turns'].includes(scenario) && !item.results && tools.includes('Read')) {
       name = 'Read';
       payload = { file_path: join(cwd, 'answer.cjs') };
+    } else if (scenario === 'guard' && !item.results && tools.includes('Bash')) {
+      name = 'Bash';
+      payload = { command: 'git push origin main' };
+    } else if (scenario.startsWith('dossier') && !item.results && tools.includes('Read')) {
+      name = 'Read';
+      payload = { file_path: dossier };
     } else if (scenario === 'mcp' && !item.results && tools.includes('mcp__relais__test')) {
       name = 'mcp__relais__test';
       payload = {};
@@ -132,6 +145,7 @@ await once(provider, 'listening');
 for (const folder of [cwd, conf, state]) mkdirSync(folder, { mode: 0o700 });
 writeFileSync(join(tmp, 'tmp-test'), '');
 writeFileSync(join(cwd, 'answer.cjs'), 'module.exports = 40\n');
+writeFileSync(dossier, 'Quoted ticket · ' + dossierMark + '\n');
 writeFileSync(
   join(conf, '.claude.json'),
   JSON.stringify({
@@ -281,6 +295,21 @@ async function run(name, opts = {}) {
       if (name === 'standard')
         assert.equal(readFileSync(join(cwd, 'answer.cjs'), 'utf8'), 'module.exports = 42\n');
       if (name === 'mcp') assert.ok(calls[0].tools.includes('mcp__relais__test'));
+      // An open agent has the shell. Only delivery gestures are refused, and
+      // the model is told why.
+      if (name === 'guard') {
+        assert.ok(calls[0].tools.includes('Bash') && calls[0].tools.includes('Skill'));
+        assert.ok(calls.some((x) => x.refused));
+      }
+      if (name.startsWith('dossier')) assert.ok(calls.some((x) => x.dossier));
+      if (name === 'dossier-sealed')
+        assert.deepEqual(calls[0].tools.filter((x) => !x.startsWith('mcp__')).sort(), [
+          'Edit',
+          'Glob',
+          'Grep',
+          'Read',
+          'Write',
+        ]);
       if (name === 'tools' || name === 'mcp') {
         assert.ok(calls.some((x) => x.results));
         assert.equal(data.usage.requests, 2);
@@ -337,6 +366,10 @@ try {
       assert.ok(Math.abs(next.usage.usd - first.usage.usd / 2) < 1e-8);
     }
     await run('mcp', { mcp: true });
+    await run('guard');
+    const handover = privateTask + ' The ticket is in the file ' + dossier + '. Read it whole.';
+    await run('dossier', { prompt: handover });
+    await run('dossier-sealed', { prompt: handover, agents: 'sealed', context: dossier });
     await run('human');
     await run('turns', { turns: 1 });
     await run('standard');

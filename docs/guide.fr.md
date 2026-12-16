@@ -69,6 +69,30 @@ Le mode normal charge les outils Relais, son plugin et le MCP explicitement conf
 
 **Les outils directs peuvent modifier le dossier courant**, y compris avec `--no-delegate`. Seuls les tickets exécutés par le lanceur disposent du worktree séparé et des contrôles de livraison. Sur un poste dédié ayant accepté le contournement, `--dangerously-skip-permissions` s’applique à toutes les sessions Relais. `claude-relais setup --standard` rétablit les permissions normales pour les lancements suivants sur ce poste. Les commandes de preuve ont un réglage d’isolation distinct.
 
+### Ce que peut faire un agent
+
+Un agent qui réalise, relit, planifie ou répond à une consultation est une session Claude Code ordinaire, ouverte dans le worktree du ticket. Elle dispose du shell, des skills, des règles du projet (`CLAUDE.md`, `AGENTS.md`, `.claude/`) et de la mémoire du dépôt. Elle charge les mêmes plugins et serveurs MCP que l’orchestrateur : ceux de `--plugins` et de `--mcp`. Relais lui donne le ticket, le dossier de travail et l’ordre des étapes. Il ne remplace pas le harnais de Claude Code.
+
+| Réglage           | Effet                                                                                                                             |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `--agents open`   | Par défaut. Session complète, plugins de `--plugins`, serveurs de `--mcp`.                                                        |
+| `--agents full`   | Session complète avec tous tes plugins et serveurs MCP habituels, comme `claude-relais --full`.                                   |
+| `--agents sealed` | Outils de lecture et d’édition seulement, sans shell, sans règles du projet ni réglages. Écritures limitées au périmètre déclaré. |
+| `--plugins '*'`   | Garder tous les plugins, pour l’orchestrateur comme pour les agents.                                                              |
+
+Ces réglages se posent avec `tune` pour le profil ou avec `init` pour un dépôt.
+
+Quatre garde-fous subsistent en mode ouvert, parce qu’ils tiennent le contrat du ticket :
+
+- la livraison appartient à Relais : `git push`, la création et la fusion d’une demande sont refusés à l’agent ;
+- le travail se fait dans le worktree du ticket : une édition du checkout principal est refusée ;
+- un rôle de relecture, de plan ou de consultation ne modifie pas le worktree ;
+- un test gelé par l’étape rouge, ou tous les tests si le ticket l’exige, restent intacts.
+
+Ces refus sont des rappels pour l’agent, pas un bac à sable : une session ouverte a un shell. Le lanceur revérifie ensuite ce qui compte, sur le commit exact : tests gelés, fichiers hors périmètre, fichiers sensibles. Un changement hors du périmètre déclaré reste possible. Il envoie la livraison en relecture. Sur un poste qui n’est pas dédié, Claude Code demande ses permissions habituelles dans le terminal de l’agent. Pour un dépôt jamais ouvert dans Claude Code, la première session pose aussi la question de confiance du dossier : y répondre une fois dans ce terminal.
+
+Un dossier de ticket de plus de 9 000 caractères n’est plus injecté dans le premier message : Claude Code tronque à 10 000 caractères ce qu’un hook lui fournit. L’agent reçoit ses consignes et lit lui-même le fichier du dossier.
+
 ### Travailler dans le terminal d’un agent
 
 Si tu as activé la vue enrichie dans Jaunt, ouvre-la sur l’orchestrateur ou sur un agent en cours de travail comme avec `claude`. Pars d’un nouvel onglet de terminal. Une session déjà ouverte garde son ancienne version de Relais jusqu’à sa fermeture. Aucune option à ajouter.

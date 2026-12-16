@@ -69,6 +69,30 @@ Ask Relais directly about work, usage or the dashboard. For example, “Save a h
 
 The default mode loads the Relais plugin, ticket tools and explicitly configured MCP servers. It limits user plugins that can be disabled to the configured keep list. The local journal normally records prompt hashes and metadata. Claude Code manages its own transcripts independently.
 
+### What an agent can do
+
+An agent that implements, reviews, plans or answers a consultation is an ordinary Claude Code session opened in the ticket worktree. It has the shell, skills, the project's rules (`CLAUDE.md`, `AGENTS.md`, `.claude/`) and the repository memory. It loads the same plugins and MCP servers as the orchestrator: those of `--plugins` and `--mcp`. Relais gives it the ticket, the working folder and the order of the steps. It does not replace the Claude Code harness.
+
+| Setting           | Effect                                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------------------------ |
+| `--agents open`   | Default. Full session, plugins from `--plugins`, servers from `--mcp`                                        |
+| `--agents full`   | Full session with all your usual plugins and MCP servers, like `claude-relais --full`                        |
+| `--agents sealed` | Read and edit tools only, without shell, project rules or settings. Writes are limited to the declared scope |
+| `--plugins '*'`   | Keep every plugin, for the orchestrator and for agents                                                       |
+
+Set these with `tune` for the profile or `init` for one repository.
+
+Four guards remain in open mode because they hold the ticket contract:
+
+- delivery belongs to Relais: `git push`, creating and merging a request are refused to the agent
+- work happens in the ticket worktree: an edit of the main checkout is refused
+- a review, plan or consultation role does not change the worktree
+- a test frozen by the red step, or every test when the ticket says so, stays untouched
+
+These refusals remind the agent. They are not a sandbox: an open session has a shell. The runner then rechecks what matters on the exact commit: frozen tests, files outside the scope, sensitive files. A change outside the declared scope stays possible. It sends the delivery to review. On a device that is not dedicated, Claude Code asks for its usual permissions in the agent terminal. For a repository never opened in Claude Code, the first session also asks whether you trust the folder: answer once in that terminal.
+
+A ticket dossier above 9,000 characters is no longer injected into the first message: Claude Code truncates what a hook supplies at 10,000 characters. The agent receives its instructions and reads the dossier file itself.
+
 **Direct tools can change the current checkout**, including with `--no-delegate`. Only runner-managed tickets get separate worktrees and delivery checks. On a dedicated device that opted in, every Relais session uses `--dangerously-skip-permissions`. Run `claude-relais setup --standard` to restore standard permissions for future sessions on this device. Test command isolation has its own setting.
 
 ### Work in the agent terminal

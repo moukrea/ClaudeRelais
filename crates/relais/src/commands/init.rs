@@ -18,6 +18,7 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
         ("ttl", "sessionTTL"),
         ("subagent-ttl", "subagentTTL"),
         ("mcp", "mcpConfig"),
+        ("agents", "agents"),
     ] {
         if let Some(v) = o.get(flag) {
             changes[k] = json!(v)
@@ -93,6 +94,8 @@ pub(super) fn tune(o: &Opts) -> Result<V> {
         "codeMode",
         "expressPatch",
         "keepPlugins",
+        "mcpConfig",
+        "agents",
     ];
     let diff = patch(o)?;
     let keys = diff.as_object().unwrap();
@@ -346,7 +349,7 @@ pub(super) fn doctor(o: &Opts) -> Result<V> {
         "compatible":process::supports_claude().is_ok(),"profile":c.name,"jaunt":in_jaunt,"tmux":tmux,
         "permissions":if config::machine()?.b("dedicated"){tr("bypass on dedicated machine")}else{"standard"},
         "sandbox":if r["sandbox"]=="linux"{json!(process::sandbox())}else{json!(tr("outside sandbox"))},
-        "model":r["model"],"effort":r["effort"],"sessionTTL":r["sessionTTL"],"subagentTTL":r["subagentTTL"]});
+        "model":r["model"],"effort":r["effort"],"sessionTTL":r["sessionTTL"],"subagentTTL":r["subagentTTL"],"agents":r["agents"]});
     if !id.is_empty() {
         data.merge(json!({"project":id,"path":c.project_path(&id)?,"recipe":c.recipe_path(&id)?,
         "proof":!r.s("check").is_empty()||!r.s("regression").is_empty(),"dependencies":r["deps"],"delivery":r["delivery"],"automatic":automatic(&r)}))

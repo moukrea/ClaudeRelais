@@ -66,8 +66,23 @@ const pulse = (type, detail = {}) => exchange({ type, session, transcript, ...de
 await pulse('SessionStart');
 await pulse('Status', { usd: previous });
 const prompt = randomUUID();
-const { text: input } = await pulse('UserPromptSubmit', { prompt });
-assert.ok(input);
+const { text: opening } = await pulse('UserPromptSubmit', { prompt });
+assert.ok(opening);
+// Tests can inspect exactly what a delegate was started with.
+if (process.env.FAKE_CLAUDE_RECORD)
+  writeFileSync(
+    process.env.FAKE_CLAUDE_RECORD + '.' + role + '.json',
+    JSON.stringify({
+      args,
+      opening,
+      agents: process.env.RELAIS_AGENTS ?? null,
+      source: process.env.RELAIS_SOURCE ?? null,
+      rules: process.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS ?? null,
+    }),
+  );
+// A long dossier arrives as a file the session reads itself.
+const handed = /The ticket is in the file (.+?)\. Read it whole/.exec(opening);
+const input = handed ? opening + '\n' + readFileSync(handed[1], 'utf8') : opening;
 const file = join(process.cwd(), 'answer.cjs');
 const mode = existsSync('mode.txt') ? readFileSync('mode.txt', 'utf8').trim() : 'normal';
 let result;

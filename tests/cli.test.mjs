@@ -250,6 +250,61 @@ for (const delivery of ['github', 'gitlab'])
       assert.equal(git('status', '--porcelain'), '');
     },
   );
+test('Agents are open sessions with a few guards. A long dossier is handed over as a file', (t) => {
+  const { tmp, cwd, git, cli, run, draft, env } = fixture(t);
+  env.FAKE_CLAUDE_RECORD = join(tmp, 'seen');
+  const seen = () => {
+    const data = JSON.parse(readFileSync(join(tmp, 'seen.worker.json'), 'utf8'));
+    rmSync(join(tmp, 'seen.worker.json'));
+    return data;
+  };
+  // Later launches only show how the session starts: the fix already landed.
+  const launch = () =>
+    run(
+      'ticket',
+      'Again',
+      '--criteria',
+      'Return 42',
+      '--scope',
+      'answer.cjs',
+      '--scope',
+      'big.cjs',
+      '--start',
+    );
+  const flag = (list, name) => list[list.indexOf(name) + 1];
+  writeFileSync(join(cwd, 'AGENTS.md'), 'Project conventions\n'.repeat(360));
+  writeFileSync(join(cwd, 'big.cjs'), ('// ' + 'filler '.repeat(9) + '\n').repeat(300));
+  git('add', '.');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-qm', 'Context');
+  const go = () => draft('--scope', 'big.cjs', '--start').state;
+  assert.equal(go(), 'delivered');
+  const open = seen();
+  // Claude Code truncates hook output above 10,000 characters.
+  assert.ok(open.opening.length < 9000, 'opening message of ' + open.opening.length);
+  const file = /The ticket is in the file (.+?)\. Read it whole/.exec(open.opening)[1];
+  const dossier = readFileSync(file, 'utf8');
+  assert.ok(dossier.length > 9000 && dossier.includes('"title":"Expected result"'));
+  for (const sealed of ['--tools', '--setting-sources', '--disable-slash-commands', '--restricted'])
+    assert.ok(!open.args.includes(sealed), sealed);
+  assert.ok(open.args.includes('--strict-mcp-config'));
+  assert.equal(open.agents, 'open');
+  assert.equal(open.source, cwd);
+  assert.equal(open.rules, null);
+  const settings = JSON.parse(flag(open.args, '--settings'));
+  assert.equal(settings.hooks.PreToolUse[0].matcher, 'Edit|Write|MultiEdit|NotebookEdit|Bash');
+  assert.deepEqual(settings.permissions.allow, ['mcp__relais__check']);
+  cli('tune', '--agents', 'full');
+  launch();
+  assert.ok(!seen().args.includes('--strict-mcp-config'));
+  cli('tune', '--agents', 'sealed');
+  launch();
+  const sealed = seen();
+  assert.match(sealed.opening, /The ticket is in the file/);
+  assert.equal(flag(sealed.args, '--tools'), 'Read,Grep,Glob,Edit,Write,mcp__relais__check');
+  assert.ok(sealed.args.includes('--restricted') && sealed.args.includes('--setting-sources'));
+  assert.equal(sealed.agents, null);
+  assert.equal(sealed.rules, '1');
+});
 test('A repository that holds the Relais state is not the project of its folders', (t) => {
   const { tmp, env } = fixture(t);
   const group = join(tmp, 'group');

@@ -25,8 +25,14 @@ fn interactive() -> Result<()> {
         "patch" => "patch",
         _ => "worker",
     };
-    let r = defaults().with(json!({"model":"sonnet","effort":"medium","budget":0.1}));
+    let mut r = defaults().with(json!({"model":"sonnet","effort":"medium","budget":0.1}));
+    if request.has("agents") {
+        r["agents"] = request["agents"].clone()
+    }
     let mut run = Run::new(&c, role, &r, &cwd, &Cancel::default());
+    if request.has("context") {
+        run.context = Some(request.s("context").into())
+    }
     run.name = "R-AABBCCDDEE private title".into();
     run.project = Some("test".into());
     run.prompt = request.s("prompt").to_owned();
