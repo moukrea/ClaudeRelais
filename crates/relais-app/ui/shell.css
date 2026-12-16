@@ -1,0 +1,583 @@
+/* The window has no system frame. This sheet turns the dashboard into the
+   window, with the same frame, buttons and update dialog as Claude Bascule
+   and Claude Passerelle. It is added by the app to whatever version of the
+   dashboard it shows, and every rule is scoped to the class the app sets. */
+html.relais-app {
+  --win-r: 14px;
+  --frame-line: rgba(0, 0, 0, 0.14);
+  background: transparent;
+  overflow: hidden;
+}
+html.relais-app[data-theme='dark'] {
+  --frame-line: rgba(255, 255, 255, 0.09);
+}
+html.relais-app.relais-square {
+  --win-r: 0px;
+}
+html.relais-app body {
+  background: transparent;
+}
+html.relais-app #root {
+  position: fixed;
+  inset: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+  border-radius: var(--win-r);
+}
+html.relais-app #root::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--frame-line);
+  pointer-events: none;
+}
+html.relais-app dialog::backdrop {
+  border-radius: var(--win-r);
+}
+html.relais-app dialog {
+  max-height: calc(100vh - 48px);
+}
+
+/* The top bar is the title bar: full width, and not selectable so a drag
+   moves the window. Only the page below it scrolls. */
+html.relais-app .bar {
+  flex: none;
+  width: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+}
+html.relais-app .relais-bar {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  min-height: 64px;
+  padding: 12px 22px;
+}
+html.relais-app main {
+  width: 100%;
+  min-height: 0;
+  overflow: auto;
+  padding-inline: max(var(--pad), calc((100% - 1180px) / 2 + var(--pad)));
+}
+html.relais-app #root > footer {
+  flex: none;
+}
+html.relais-app #settings [data-action='logout'] {
+  display: none;
+}
+
+/* Window buttons */
+.wc {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  padding-left: 6px;
+  margin-left: -10px;
+}
+@media (max-width: 875px) {
+  .wc {
+    margin-left: 0;
+  }
+}
+.wc button {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  line-height: 0;
+  color: rgba(0, 0, 0, 0.62);
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2);
+  transition: filter 0.12s;
+}
+.wc button:hover {
+  filter: brightness(1.05);
+}
+.wc .c {
+  background: #ff5f57;
+}
+.wc .n {
+  background: #febc2e;
+}
+.wc .x {
+  background: #28c840;
+}
+.wc svg {
+  display: block;
+  width: 10px;
+  height: 10px;
+  opacity: 0.55;
+  transition: opacity 0.12s;
+}
+.wc:hover svg {
+  opacity: 1;
+}
+html.relais-unfocused .wc button:not(:hover) {
+  background: var(--soft-2, #d9d9d6);
+  box-shadow: none;
+}
+html.relais-unfocused .wc:not(:hover) svg {
+  opacity: 0;
+}
+/* A page that is not the dashboard keeps its own look and gets the buttons. */
+html.relais-plain .relais-float {
+  position: fixed;
+  z-index: 2147483000;
+  top: 10px;
+  right: 14px;
+  padding: 8px 10px;
+  margin: 0;
+  border-radius: 999px;
+  background: rgba(127, 127, 127, 0.18);
+}
+
+/* Resize handles at the window's edges */
+.relais-rz span {
+  position: fixed;
+  z-index: 90;
+}
+.relais-rz .n,
+.relais-rz .s {
+  left: 12px;
+  right: 12px;
+  height: 5px;
+  cursor: ns-resize;
+}
+.relais-rz .n {
+  top: 0;
+}
+.relais-rz .s {
+  bottom: 0;
+}
+.relais-rz .e,
+.relais-rz .w {
+  top: 12px;
+  bottom: 12px;
+  width: 5px;
+  cursor: ew-resize;
+}
+.relais-rz .e {
+  right: 0;
+}
+.relais-rz .w {
+  left: 0;
+}
+.relais-rz .nw,
+.relais-rz .ne,
+.relais-rz .sw,
+.relais-rz .se {
+  width: 12px;
+  height: 12px;
+}
+.relais-rz .nw {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+.relais-rz .se {
+  bottom: 0;
+  right: 0;
+  cursor: nwse-resize;
+}
+.relais-rz .ne {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+}
+.relais-rz .sw {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
+}
+html.relais-fixed .relais-rz {
+  display: none;
+}
+
+/* Update button */
+#relais-upd {
+  display: flex;
+  align-items: center;
+}
+html.relais-app .bar > #relais-upd {
+  margin-left: auto;
+}
+html.relais-app .bar > #relais-upd:not([hidden]) + .icon {
+  margin-left: 0;
+}
+.upd-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 13px 0 11px;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background 0.15s,
+    transform 0.15s;
+  animation: relais-pop-in 0.35s cubic-bezier(0.3, 0.7, 0.2, 1.2);
+}
+.upd-pill:hover {
+  background: color-mix(in srgb, var(--accent) 20%, var(--card));
+}
+.upd-pill:active {
+  transform: scale(0.97);
+}
+@keyframes relais-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Update dialog */
+#relais-dialog {
+  width: min(500px, calc(100% - 32px));
+}
+#relais-dialog .dialogbar {
+  padding: 24px 22px 6px 28px;
+}
+#relais-dialog .dialogbar .icon {
+  margin-left: auto;
+}
+.relais-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  padding: 12px 28px 8px;
+  overflow-wrap: anywhere;
+}
+.relais-body > p {
+  color: var(--ink-2);
+}
+.relais-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 18px 24px 24px;
+}
+.relais-foot:empty {
+  padding: 0 0 20px;
+}
+.relais-wait {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+.relais-spinner {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--soft-2);
+  border-top-color: var(--accent);
+  animation: relais-spin 0.8s linear infinite;
+}
+@keyframes relais-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.upd-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.upd-hero-t {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.upd-v {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.upd-hero .muted {
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.mark.big {
+  width: 56px;
+  height: 56px;
+}
+.upd-notes {
+  background: var(--soft);
+  border-radius: 18px;
+  padding: 16px 20px;
+  max-height: 260px;
+  overflow: auto;
+}
+.upd-h {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.notes-ver {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--ink);
+  margin: 14px 0 2px;
+}
+.notes-ver:first-child {
+  margin-top: 0;
+}
+.notes h5 {
+  margin: 12px 0 4px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.notes h5:first-child {
+  margin-top: 0;
+}
+.notes ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink-2);
+}
+.notes li {
+  margin: 2px 0;
+}
+.notes p {
+  margin: 4px 0;
+  color: var(--ink-2);
+}
+.relais-progress {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--track);
+  overflow: hidden;
+}
+.relais-progress span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 40%;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: relais-indet 1.3s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+@keyframes relais-indet {
+  from {
+    left: -40%;
+  }
+  to {
+    left: 100%;
+  }
+}
+.relais-small {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* About, at the end of Settings */
+#relais-about {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.about {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 16px;
+  align-items: center;
+  padding: 18px 20px;
+  background: var(--soft);
+  border-radius: 22px;
+}
+.about .mark.big {
+  width: 48px;
+  height: 48px;
+}
+.about-name {
+  font-weight: 600;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+.about-st {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.about-st.fresh {
+  color: var(--accent);
+  font-weight: 500;
+}
+.about-st.failed {
+  color: var(--stop);
+}
+.about-act {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.about-act .secondary {
+  background: var(--card);
+}
+.about-act .secondary:hover {
+  background: var(--soft-2);
+}
+.relais-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.relais-setting > div {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.relais-setting strong {
+  font-weight: 500;
+}
+.relais-toggle {
+  display: inline-flex;
+  flex: none;
+  position: relative;
+  cursor: pointer;
+}
+.relais-toggle input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.relais-toggle span {
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--soft-2);
+  position: relative;
+  transition: background 0.25s ease;
+}
+.relais-toggle span::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.25s cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+.relais-toggle input:checked + span {
+  background: var(--accent);
+}
+.relais-toggle input:checked + span::after {
+  transform: translateX(18px);
+}
+.relais-toggle input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.relais-link {
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 500;
+  border-radius: 6px;
+  text-decoration: underline;
+}
+
+/* Before the dashboard answers, and when it does not */
+.relais-standby {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+}
+.relais-standby .card {
+  width: min(440px, 100%);
+  padding: 32px;
+  box-shadow: var(--lift);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.relais-standby h1 {
+  margin-top: 12px;
+  font-size: 22px;
+}
+.relais-standby p {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.relais-standby .relais-foot {
+  padding: 14px 0 0;
+  justify-content: flex-start;
+}
+.relais-boot {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 14px;
+}
+.relais-profiles {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.relais-profiles button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  align-items: center;
+  width: 100%;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--soft);
+  text-align: left;
+}
+.relais-profiles button:hover {
+  background: var(--soft-2);
+}
+.relais-profiles button[aria-current] {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.relais-profiles strong {
+  font-weight: 600;
+}
+.relais-profiles small {
+  grid-column: 1;
+}
+.relais-profiles svg {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  color: var(--accent);
+}
+
+/* A narrow window keeps its buttons on the first row. */
+@media (max-width: 720px) {
+  html.relais-app .bar-end .readonly,
+  html.relais-app .bar-end .identity {
+    display: none;
+  }
+}

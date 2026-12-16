@@ -85,5 +85,46 @@ test(
     assert.equal(existsSync(entry), false);
     assert.equal(existsSync(versionDir), false);
     assert.equal(readFileSync(file, 'utf8'), consent);
+    // The documented one-liner pipes the script: no file, no terminal, any folder.
+    const script = readFileSync('install.sh');
+    const piped = (shell, ...args) =>
+      spawnSync(shell, ['-s', '--', ...args], { cwd: root, env, input: script, encoding: 'utf8' });
+    rmSync(file);
+    checksum();
+    const fresh = piped('bash', '--release-dir', files);
+    assert.equal(fresh.status, 0, fresh.stderr);
+    assert.match(fresh.stdout, /Permissions stay standard/);
+    assert.equal(existsSync(file), false);
+    assert.equal(realpathSync(entry), before);
+    assert.match(piped('bash', '--from-source').stderr, /from a ClaudeRelais checkout/);
+    assert.match(piped('sh').stderr, /needs bash/);
+    assert.equal(piped('bash', '--uninstall').status, 0);
+    assert.equal(existsSync(entry), false);
+    // A release with the window links it beside the command and lets it add
+    // its own launcher. A machine where it cannot start keeps the command.
+    const window = join(dir, 'claude-relais-app'),
+      launcher = join(home, 'launcher');
+    const pack = (starts) => {
+      const body = `#!/bin/sh\n${starts ? '' : 'exit 127\n'}case "$1" in\n --register) printf %s "$2" > "$HOME/launcher" ;;\n --unregister) rm -f "$HOME/launcher" ;;\nesac\n`;
+      writeFileSync(join(files, name.replace('relais', 'relais-app')), body);
+      checksum();
+      const sum = createHash('sha256').update(body).digest('hex');
+      writeFileSync(
+        join(files, 'SHA256SUMS'),
+        readFileSync(join(files, 'SHA256SUMS'), 'utf8') +
+          sum +
+          '  ' +
+          name.replace('relais', 'relais-app') +
+          '\n',
+      );
+      return setup('--release-dir', files, '--no-setup');
+    };
+    assert.match(pack(false).stdout, /needs WebKitGTK 4\.1/);
+    assert.equal(realpathSync(window), join(versionDir, 'claude-relais-app'));
+    assert.equal(existsSync(launcher), false);
+    assert.match(pack(true).stdout, /in your applications menu/);
+    assert.equal(readFileSync(launcher, 'utf8'), window);
+    assert.equal(setup('--uninstall').status, 0);
+    for (const path of [entry, window, launcher, versionDir]) assert.equal(existsSync(path), false);
   },
 );

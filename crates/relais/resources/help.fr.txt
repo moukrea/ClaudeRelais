@@ -55,6 +55,7 @@ Tickets
 
 Équipe et mesure
   claude-relais dashboard [--port 8788] [--open] [--global] | web-code
+  claude-relais-app                      Le tableau dans sa propre fenêtre, avec son bouton de mise à jour
   claude-relais login https://… --profile equipe [--bootstrap --account nom]
   claude-relais admin invite compte | grant compte projet reader|member|manager
   claude-relais admin account nom | web-code nom | members projet

@@ -26,8 +26,8 @@
     "dev": "npm run build:web && wrangler d1 migrations apply DB --local && wrangler dev --local",
     "deploy": "npm run build:web && node scripts/deploy.mjs",
     "check": "npm run format:check && npm test && cargo clippy --locked --all-targets -- -D warnings && npm run guide:check && node scripts/test-cloud.mjs && playwright test",
-    "format": "cargo fmt --all && prettier --write src tests scripts public docs README*.md examples plugin tsconfig.json package.json playwright.config.mjs",
-    "format:check": "cargo fmt --all -- --check && prettier --check src tests scripts public docs README*.md examples plugin tsconfig.json package.json playwright.config.mjs"
+    "format": "cargo fmt --all && prettier --write src crates/relais-app/ui tests scripts public docs README*.md examples plugin tsconfig.json package.json playwright.config.mjs",
+    "format:check": "cargo fmt --all -- --check && prettier --check src crates/relais-app/ui tests scripts public docs README*.md examples plugin tsconfig.json package.json playwright.config.mjs"
   },
   "devDependencies": {
     "@fontsource/ibm-plex-mono": "5.2.6",

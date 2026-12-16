@@ -1,0 +1,16 @@
+[package]
+name = "claude-relais-app"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+publish.workspace = true
+repository.workspace = true
+description = "The Claude Relais dashboard in its own window"
+rust-version = "1.91"
+
+[dependencies]
+gtk = "0.18"
+javascriptcore-rs = "1"
+libc = "0.2"
+serde_json = "1"
+webkit2gtk = { version = "2.0", features = ["v2_38"] }

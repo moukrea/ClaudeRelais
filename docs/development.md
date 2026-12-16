@@ -13,6 +13,8 @@ npm run test:terminal
 
 `npm ci` prepares `build/web/`. Rust embeds those files when it builds `target/debug/claude-relais`. Use that binary to test a change. `npm run build` leaves your installed command alone. To install a release build from a checkout, use `./install.sh --from-source --no-setup` after finishing active jobs. End users can install the published native binary without a development toolchain.
 
+The window, `claude-relais-app`, is a second crate in `crates/relais-app`. It needs the GTK 3 and WebKitGTK 4.1 headers (`libgtk-3-dev` and `libwebkit2gtk-4.1-dev` on Debian and Ubuntu), so plain `cargo build` and `cargo test` leave it out. Build it with `cargo build -p claude-relais-app` and try it without any profile with `target/debug/claude-relais-app --demo`. Its frame, update dialog and own pages live in `crates/relais-app/ui/`. The app adds them to whatever dashboard it shows, so a team server needs no matching version.
+
 The suite uses a system Chrome or Chromium under `/usr/bin`. Set `CHROME_BIN` to select another executable,
 or run `npx playwright install --only-shell chromium` when no system browser is available. The HTTPS
 test also uses OpenSSL and curl.
@@ -55,7 +57,7 @@ rustup target add x86_64-unknown-linux-musl
 (cd target/package && sha256sum --check SHA256SUMS)
 ```
 
-The script checks versions, builds a static executable, collects dependency licences and creates a checksum list. It never publishes. If your distribution keeps the musl notice elsewhere, set `MUSL_COPYRIGHT` to its path. Test the files with an isolated home and `./install.sh --release-dir target/package --no-setup`. Publish all five files together with the corresponding Git tag. A disconnected machine can use the same installer and release directory.
+The script checks versions, builds a static executable and the window, collects dependency licences and creates a checksum list. It never publishes. If your distribution keeps the musl notice elsewhere, set `MUSL_COPYRIGHT` to its path. Test the files with an isolated home and `./install.sh --release-dir target/package --no-setup`. The six files go out together with the corresponding Git tag, as the latest release: the install command downloads `install.sh` from `releases/latest`, and that script installs the version it was packaged with. A disconnected machine can use the same installer and release directory.
 
 ## Local coordination accounting
 

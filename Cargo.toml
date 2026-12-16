@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/relais"]
+members = ["crates/relais", "crates/relais-app"]
+# The window needs the GTK and WebKitGTK headers: build it by name (-p claude-relais-app).
+default-members = ["crates/relais"]
 
 [workspace.package]
 version = "0.2.2"

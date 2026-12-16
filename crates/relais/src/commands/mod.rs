@@ -44,11 +44,21 @@ fn dashboard(c: &Client, o: &Opts, demo: bool) -> Result<()> {
         &json!({"project":o.get("project"),"space":o.get("space")}),
     );
     let code = c.post("/api/auth/code", &json!({}))?;
-    println!("{}{url}", tr("Dashboard · "));
-    if o.has("open") && !process::browser(&sign_in(&url, code.s("code"))) {
-        eprintln!("{}", tr("Open the link manually."))
+    let embedded = o.has("json");
+    if embedded {
+        // One line for a program that shows the dashboard itself, such as the app.
+        println!(
+            "{}",
+            json!({"url":url,"code":code.s("code"),"local":local.is_some(),"profile":c.name})
+        );
+        io::stdout().flush()?;
+    } else {
+        println!("{}{url}", tr("Dashboard · "));
+        if o.has("open") && !process::browser(&sign_in(&url, code.s("code"))) {
+            eprintln!("{}", tr("Open the link manually."))
+        }
+        println!("{}{}", tr("Single-use code (5 min) · "), code.s("code"));
     }
-    println!("{}{}", tr("Single-use code (5 min) · "), code.s("code"));
     if let Some((listener, host)) = local {
         let board = web::Board {
             db: c.db(),
@@ -62,8 +72,10 @@ fn dashboard(c: &Client, o: &Opts, demo: bool) -> Result<()> {
             use tokio::signal::unix::{signal, SignalKind};
             let mut interrupt = signal(SignalKind::interrupt())?;
             let mut terminate = signal(SignalKind::terminate())?;
-            println!("{}", tr("Press Ctrl+C to stop."));
-            io::stdout().flush()?;
+            if !embedded {
+                println!("{}", tr("Press Ctrl+C to stop."));
+                io::stdout().flush()?;
+            }
             tokio::select! {
                 result=web::serve(listener,board)=>result?,
                 _=interrupt.recv()=>{},

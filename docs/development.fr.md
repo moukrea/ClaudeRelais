@@ -13,6 +13,8 @@ npm run test:terminal
 
 `npm ci` prépare `build/web/`. Rust embarque ces fichiers dans `target/debug/claude-relais`. Utiliser ce binaire pour essayer une modification. `npm run build` laisse la commande installée intacte. Pour installer une version optimisée depuis les sources, terminer les travaux actifs puis lancer `./install.sh --from-source --no-setup`. Le binaire publié s’installe sans outils de développement.
 
+La fenêtre, `claude-relais-app`, est une seconde crate dans `crates/relais-app`. Elle a besoin des en-têtes de GTK 3 et de WebKitGTK 4.1 (`libgtk-3-dev` et `libwebkit2gtk-4.1-dev` sous Debian et Ubuntu) : `cargo build` et `cargo test` seuls la laissent donc de côté. La compiler avec `cargo build -p claude-relais-app` et l’essayer sans aucun profil avec `target/debug/claude-relais-app --demo`. Son cadre, son dialogue de mise à jour et ses propres pages sont dans `crates/relais-app/ui/`. L’app les ajoute au tableau qu’elle affiche, quel qu’il soit : un serveur d’équipe n’a pas besoin d’être à la même version.
+
 La suite utilise Chrome ou Chromium dans `/usr/bin`. Définir `CHROME_BIN` pour choisir un autre exécutable ou lancer `npx playwright install --only-shell chromium` en l’absence de navigateur système. Le test HTTPS utilise aussi OpenSSL et curl.
 
 Pour Firefox et WebKit, installer les moteurs Playwright et leurs dépendances Linux. Seules les captures de diagnostic facultatives sont ignorées sur WebKit, car Playwright y injecte un style en ligne. Les assertions et la politique de sécurité du tableau restent actives.
@@ -49,7 +51,7 @@ rustup target add x86_64-unknown-linux-musl
 (cd target/package && sha256sum --check SHA256SUMS)
 ```
 
-Le script vérifie les versions, compile un exécutable statique, réunit les licences et calcule les empreintes. Il ne publie rien. Si ta distribution place la notice de musl ailleurs, indiquer son chemin dans `MUSL_COPYRIGHT`. Essayer les fichiers dans un dossier personnel isolé avec `./install.sh --release-dir target/package --no-setup`. Publier les cinq fichiers ensemble avec le tag Git correspondant. Un poste hors ligne peut utiliser le même installateur et le dossier de la version.
+Le script vérifie les versions, compile un exécutable statique et la fenêtre, réunit les licences et calcule les empreintes. Il ne publie rien. Si ta distribution place la notice de musl ailleurs, indiquer son chemin dans `MUSL_COPYRIGHT`. Essayer les fichiers dans un dossier personnel isolé avec `./install.sh --release-dir target/package --no-setup`. Les six fichiers partent ensemble avec le tag Git correspondant, comme dernière version : la commande d’installation télécharge `install.sh` depuis `releases/latest`, et ce script installe la version avec laquelle il a été empaqueté. Un poste hors ligne peut utiliser le même installateur et le dossier de la version.
 
 ## Mesure locale des échanges
 
