@@ -263,6 +263,23 @@ test('A single HTML response can play, seek and switch films without any subreso
   await expect(team).toHaveClass(/playing/);
 });
 
+test('A streamed language switch never flashes the full transcript before the requested chapter', async ({
+  page,
+}) => {
+  // Sample the layout mid-parse, before the scripts at the end of the page
+  // have reached the browser. The preview server usually delivers it at once.
+  await page.route('**/en/', async (route) => {
+    const response = await route.fetch();
+    const html = await response.text();
+    const sample = `<script>window.duringLoad = Array.from(document.querySelectorAll('article')).filter(a => a.offsetHeight).map(a => a.id)</script>`;
+    await route.fulfill({ response, body: html.replace('</main>', '</main>' + sample) });
+  });
+  await page.goto(host.url + 'en/#space');
+  expect(await page.evaluate(() => window.duringLoad)).toEqual([]);
+  await expect(page.locator('article:visible h1')).toHaveText('Create a workspace');
+  await expect(page.locator('html[data-loading]')).toHaveCount(0);
+});
+
 test('The full guide remains available with scripts disabled', async ({ browser }) => {
   const page = await browser.newPage({
     javaScriptEnabled: false,
@@ -272,6 +289,9 @@ test('The full guide remains available with scripts disabled', async ({ browser 
   await expect(page.locator('#access')).toBeVisible();
   await expect(page.locator('#access [data-view="2"]')).toContainText('web-code');
   await expect(page.locator('#access [data-view="2"]')).toBeVisible();
+  await expect(page.locator('.feature .f-scene:visible')).toHaveCount(19);
+  await expect(page.locator('.feature [data-beat="cost"] .f-description')).toContainText('35,5');
+  await expect(page.locator('.feature [data-beat="night"] .f-caption')).toContainText('WebSocket');
   await expect(page.locator('[data-reel=team] .beats li:visible')).toHaveCount(8);
   await expect(page.locator('.reel-protected .beats li:visible')).toHaveCount(11);
   await expect(page.locator('.reel .transport:visible')).toHaveCount(0);

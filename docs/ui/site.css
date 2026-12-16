@@ -5,6 +5,9 @@
 [hidden] {
   display: none !important;
 }
+:root[data-loading]:not([data-enhanced]) .layout {
+  display: none;
+}
 :root {
   --top: 69px;
   --gutter: 28px;

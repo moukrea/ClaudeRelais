@@ -9,6 +9,17 @@
    language links can be shared without changing a reader's saved preference. */
 (() => {
   const root = document.documentElement;
+  // The guide is one streamed document. Avoid painting unrelated chapters
+  // before the router has selected the requested one. Always leave the
+  // static guide available if a later script fails.
+  root.dataset.loading = '';
+  document.addEventListener(
+    'DOMContentLoaded',
+    () => {
+      delete root.dataset.loading;
+    },
+    { once: true },
+  );
   const read = (key) => {
     try {
       return localStorage.getItem('claude-relais-guide-' + key);
@@ -208,6 +219,9 @@
 }
 [hidden] {
   display: none !important;
+}
+:root[data-loading]:not([data-enhanced]) .layout {
+  display: none;
 }
 :root {
   --top: 69px;
