@@ -194,6 +194,9 @@ export type Evidence = {
   /** The written result of a ticket that changes no file. */
   report?: string;
 };
+/** How hard a session thinks, as Claude Code names it. */
+export const efforts = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type Effort = (typeof efforts)[number];
 export type TicketBody = {
   title: string;
   criteria: string;
@@ -240,6 +243,9 @@ export type TicketBody = {
   steps?: number;
   stageDevice?: string;
   design?: string;
+  /** The model and effort of this ticket's sessions, when they differ from the project's. */
+  model?: string;
+  effort?: Effort;
 };
 export type Ticket = TicketBody & {
   id: string;

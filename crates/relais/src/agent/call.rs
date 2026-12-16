@@ -186,7 +186,7 @@ impl Runner<'_> {
         sent += units(&prompt);
         let red_file = jobs::dir(self.c, id)?.join("frozen.json");
         write_json(&red_file, &json!(w["red"]["files"].list()))?;
-        let mut run = Run::new(self.c, role, r, tree(w), &self.stop);
+        let mut run = Run::new(self.c, role, &tuned(r, t, role), tree(w), &self.stop);
         run.project = Some(t.s("project").into());
         if role == "patch"
             || (role == "worker"

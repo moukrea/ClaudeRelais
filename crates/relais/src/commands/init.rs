@@ -13,6 +13,8 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
         ("base", "base"),
         ("model", "model"),
         ("effort", "effort"),
+        ("review-model", "reviewModel"),
+        ("review-effort", "reviewEffort"),
         ("delivery", "delivery"),
         ("prepare", "prepare"),
         ("ttl", "sessionTTL"),
@@ -86,6 +88,8 @@ pub(super) fn tune(o: &Opts) -> Result<V> {
     let fields = [
         "model",
         "effort",
+        "reviewModel",
+        "reviewEffort",
         "sessionTTL",
         "subagentTTL",
         "maxTurns",

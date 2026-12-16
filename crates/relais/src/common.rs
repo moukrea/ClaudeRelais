@@ -354,6 +354,8 @@ pub(crate) fn array(v: &V, limit: usize, max: usize) -> Result<Vec<String>> {
     }
     Ok(out)
 }
+/// How hard a session thinks, as Claude Code names it.
+pub(crate) const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 pub(crate) fn choice<'a>(v: &'a str, allowed: &[&str]) -> Result<&'a str> {
     check!(
         allowed.contains(&v),

@@ -57,6 +57,25 @@ pub(crate) fn validate_recipe(r: &V, t: &V) -> Result<()> {
     );
     Ok(())
 }
+/// The settings of one call. The ticket's own model and effort replace the
+/// project's when it names them, and a review takes what the project sets
+/// apart for it.
+pub(crate) fn tuned(r: &V, t: &V, role: &str) -> V {
+    let mut out = r.clone();
+    for k in ["model", "effort"] {
+        if !t.s(k).is_empty() {
+            out[k] = t[k].clone()
+        }
+    }
+    if role == "review" {
+        for (k, own) in [("model", "reviewModel"), ("effort", "reviewEffort")] {
+            if !r.s(own).is_empty() {
+                out[k] = r[own].clone()
+            }
+        }
+    }
+    out
+}
 pub(crate) fn high(t: &V, r: &V) -> bool {
     t["risk"] == "high"
         || git::sensitive(

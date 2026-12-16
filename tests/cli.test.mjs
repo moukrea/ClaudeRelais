@@ -320,6 +320,50 @@ test('Agents are open sessions with a few guards. A long dossier is handed over 
   assert.equal(sealed.agents, null);
   assert.equal(sealed.rules, '1');
 });
+test('A ticket names its own model and effort, and the project those of the review', (t) => {
+  const { tmp, cli, run, draft, env } = fixture(t);
+  env.FAKE_CLAUDE_RECORD = join(tmp, 'seen');
+  const pair = (role) => {
+    const { args } = JSON.parse(readFileSync(join(tmp, 'seen.' + role + '.json'), 'utf8'));
+    return [args[args.indexOf('--model') + 1], args[args.indexOf('--effort') + 1]];
+  };
+  cli('init', '--project', 'demo', '--review-model', 'haiku', '--review-effort', 'low');
+  const { id } = draft('--high', '--model', 'sonnet', '--effort', 'medium');
+  assert.deepEqual([cli('show', id).ticket.model, cli('show', id).ticket.effort], ['sonnet', 'medium']);
+  assert.match(run('show', id).stdout, /Model · sonnet · medium/);
+  assert.equal(cli('go', id).point.kind, 'plan');
+  assert.equal(cli('approve', id, '--start').state, 'approval');
+  assert.deepEqual(['plan', 'worker', 'review'].map(pair), [
+    ['sonnet', 'medium'],
+    ['sonnet', 'medium'],
+    ['haiku', 'low'],
+  ]);
+  // Without its own, a ticket runs with the project's; the review keeps what is set apart for it.
+  cli('init', '--project', 'demo', '--review-model', '');
+  const plain = draft('--high', '--scope', 'answer.cjs');
+  assert.equal(plain.model, undefined);
+  cli('go', plain.id);
+  cli('approve', plain.id, '--start');
+  assert.deepEqual(
+    [pair('worker'), pair('review')],
+    [
+      ['opus', 'high'],
+      ['opus', 'low'],
+    ],
+  );
+  // The ticket's own choice can be changed or dropped while it is not running.
+  const later = draft('--model', 'sonnet');
+  assert.equal(cli('edit', later.id, '--model', '', '--effort', 'xhigh').model, undefined);
+  assert.equal(cli('show', later.id).ticket.effort, 'xhigh');
+  for (const wrong of [
+    ['--model', '-p'],
+    ['--effort', 'huge'],
+  ])
+    assert.equal(
+      run('ticket', 'Other', '--criteria', 'Return 42', '--scope', 'answer.cjs', ...wrong).status,
+      1,
+    );
+});
 test('A repository that holds the Relais state is not the project of its folders', (t) => {
   const { tmp, env } = fixture(t);
   const group = join(tmp, 'group');

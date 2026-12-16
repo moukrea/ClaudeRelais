@@ -246,6 +246,17 @@ fn ticket(data: &V) -> String {
                 rows.push(t.s(k).into())
             }
         }
+        if t.has("model") || t.has("effort") {
+            rows.push(format!(
+                "{}{}",
+                tr("Model · "),
+                [t.s("model"), t.s("effort")]
+                    .into_iter()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            ))
+        }
         let u = &t["usage"];
         if u.i("requests") > 0 {
             rows.push(format!(

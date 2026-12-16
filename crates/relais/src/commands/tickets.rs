@@ -12,7 +12,7 @@ fn common(o: &Opts) -> V {
     let mut params = json!({});
     for k in [
         "title", "criteria", "topic", "proof", "assignee", "priority", "external", "route", "risk",
-        "design",
+        "design", "model", "effort",
     ] {
         if let Some(v) = o.get(k) {
             params[k] = json!(v)
@@ -59,7 +59,7 @@ fn preview(c: &Client, t: &V, project: &str, o: &Opts) -> Result<V> {
         (budget(o)?.unwrap_or(r.n("budget")).min(r.n("budget")) - t["usage"].n("usd")).max(0.);
     Ok(
         json!({"simulation":true,"project":project,"mode":tr(mode),"proof":t["proof"],"configured":proof,
-        "risk":if high{"high"}else{"low"},"base":base["start"],"delivery":r["delivery"],"budgetRemaining":remaining,"model":r["model"]}),
+        "risk":if high{"high"}else{"low"},"base":base["start"],"delivery":r["delivery"],"budgetRemaining":remaining,"model":agent::tuned(&r,t,"worker")["model"]}),
     )
 }
 fn print_title(o: &Opts, t: &V) {
@@ -361,7 +361,13 @@ pub(crate) fn consult(c: &Client, t: &V, question: &str, budget: f64) -> Result<
     let original = session::resume_here(&w, &r);
     let text=json!({"title":t["title"],"criteria":t["criteria"],"plan":t["plan"],"summary":t["evidence"]["summary"],"answer":t["lastAnswer"]}).compact();
     let lock = jobs::Lock::take(c, t)?;
-    let mut run = Run::new(c, "consult", &r, git::tree(&w), &lock.token);
+    let mut run = Run::new(
+        c,
+        "consult",
+        &agent::tuned(&r, t, "consult"),
+        git::tree(&w),
+        &lock.token,
+    );
     if original {
         run.session = w.s("session").into();
         run.fork = true;

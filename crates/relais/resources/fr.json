@@ -438,6 +438,8 @@
   "Result · ": "Résultat · ",
   "Assumptions · ": "Hypothèses · ",
   "Dependencies · ": "Dépendances · ",
+  "Model · ": "Modèle · ",
+  "Invalid model name": "Nom de modèle invalide",
   " hidden dependency or dependencies": " dépendance(s) masquée(s)",
   "Usage · ": "Mesure · ",
   " USD API equivalent": " $ équivalent API",

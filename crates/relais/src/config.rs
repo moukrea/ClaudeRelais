@@ -307,7 +307,12 @@ impl State {
         }
         choice(r.s("agents"), &["open", "full", "sealed"])?;
         field(&r["model"], 128, 1)?;
-        choice(r.s("effort"), &["low", "medium", "high", "xhigh", "max"])?;
+        choice(r.s("effort"), EFFORTS)?;
+        // Empty, the review runs with the model and effort of the work.
+        field(&r["reviewModel"], 128, 0)?;
+        if !r.s("reviewEffort").is_empty() {
+            choice(r.s("reviewEffort"), EFFORTS)?;
+        }
         for k in ["sessionTTL", "subagentTTL"] {
             choice(r.s(k), &["5m", "1h"])?;
         }
@@ -349,7 +354,7 @@ pub(crate) fn defaults() -> V {
         "tests":["test","tests","__tests__","spec"],"timeoutSeconds":600,"maxTurns":85,"budget":12,"dossierChars":56000,
         "sessionTTL":"1h","subagentTTL":"5m","delivery":"integration","expressPatch":true,"autoLand":false,"sandbox":"linux",
         "codeMode":false,"leadWindow":300000,"workerWindow":250000,"leadOutput":8000,"workerOutput":20000,"mcpConfig":"","keepPlugins":[],
-        "agents":"open","commitSubject":"","branchName":"","maxDecisions":5,"maxRuns":3})
+        "agents":"open","commitSubject":"","branchName":"","maxDecisions":5,"maxRuns":3,"reviewModel":"","reviewEffort":""})
 }
 fn pin_file(path: &Path) -> Result<PathBuf> {
     Ok(home()?.join("folder-profiles").join(format!(

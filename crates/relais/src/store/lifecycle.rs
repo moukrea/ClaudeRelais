@@ -76,6 +76,19 @@ pub(crate) fn spec(b: &V, a: &V) -> Result<V> {
     if b.has("bundle") {
         value["bundle"] = json!(ticket_id(b.s("bundle"))?)
     }
+    // Left out, the project's own model and effort apply.
+    if b.has("model") && b["model"] != "" {
+        let model = field(&b["model"], 128, 1)?;
+        check!(
+            re!(r"^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]*$").is_match(model),
+            400,
+            "Invalid model name"
+        );
+        value["model"] = json!(model)
+    }
+    if b.has("effort") && b["effort"] != "" {
+        value["effort"] = json!(choice(b.s("effort"), EFFORTS)?)
+    }
     Ok(value)
 }
 pub(super) fn proof(t: &mut V, b: &V, at: i64, previous: &[String]) -> Result<V> {
@@ -406,6 +419,8 @@ pub(super) fn evolve(
                 "external",
                 "route",
                 "design",
+                "model",
+                "effort",
             ] {
                 if s.has(k) {
                     t[k] = s[k].clone()

@@ -352,6 +352,7 @@ export function detail(d: Detail, m: Dashboard) {
     ${fact(tr('Preuve', 'Evidence'), proofName(t.proof))}
     ${fact(tr('Ouverture', 'Opened'), date(t.created) + ' · ' + safe(t.author))}
     ${t.external ? fact(tr('Référence', 'Reference'), safe(t.external)) : ''}
+    ${t.model || t.effort ? fact(tr('Modèle', 'Model'), safe([t.model, t.effort].filter(Boolean).join(' · '))) : ''}
     ${
       t.depends.length || t.hidden
         ? fact(

@@ -2,6 +2,7 @@ import { ensure, Fault, list, number, obj, pathSpec, pick, slug, str, ticketId }
 import {
   active,
   closed,
+  efforts,
   emptyUsage,
   runCounts,
   highRiskPath,
@@ -29,6 +30,12 @@ const sha = (v: unknown) => {
 const uuid = (v: unknown) => {
   const s = str(v, 36);
   ensure(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(s));
+  return s;
+};
+/** A model as the `--model` option of Claude Code takes it: an alias, a full name or a provider's identifier. */
+const model = (v: unknown) => {
+  const s = str(v, 128);
+  ensure(/^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]*$/.test(s), 400, 'Invalid model name');
   return s;
 };
 export function specification(b: Data, a: Actor): TicketBody {
@@ -87,6 +94,9 @@ export function specification(b: Data, a: Actor): TicketBody {
     reviews: 0,
     ...(b.design ? { design: str(b.design, 4000) } : {}),
     ...(b.bundle ? { bundle: ticketId(b.bundle) } : {}),
+    // Left out, the project's own model and effort apply.
+    ...(b.model ? { model: model(b.model) } : {}),
+    ...(b.effort ? { effort: pick(b.effort, efforts) } : {}),
   };
 }
 export function proof(t: TicketBody, b: Data, now: number, previous: string[]): Evidence {
@@ -338,6 +348,8 @@ export function evolve(
         'external',
         'route',
         'design',
+        'model',
+        'effort',
       ] as const)
         Object.assign(t, { [k]: spec[k] });
       t.started = false;

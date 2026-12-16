@@ -552,6 +552,13 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   wide[1] = await change(wide[1], 'note', { text: 'Still running' });
   assert.equal(wide[1].state, 'working');
   await take(wide[2], a, 409);
+  // A ticket may name the model and effort of its sessions, and drop them later.
+  await create({ origin: 'tuned-0', model: '--help' }, a, 400);
+  await create({ origin: 'tuned-0', effort: 'huge' }, a, 400);
+  let tuned = await create({ origin: 'tuned-1', model: 'claude-sonnet-5-5', effort: 'medium' });
+  assert.deepEqual([tuned.model, tuned.effort], ['claude-sonnet-5-5', 'medium']);
+  tuned = await change(tuned, 'edit', { model: '', effort: 'low' });
+  assert.deepEqual([tuned.model, tuned.effort], [undefined, 'low']);
   // A report ticket ends with a text. It changes no file and approving it closes it.
   await admin('project', { project: 'notes', spaces: ['studio'] });
   const head = 'e'.repeat(40);
