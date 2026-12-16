@@ -24,10 +24,11 @@ The terminal and browser follow your system language with an English fallback. T
 
 ## 2. Daily use
 
-- [A small fix](https://moukrea.github.io/ClaudeRelais/en/#start) follows a price fix with and without Relais. [Archived measurements](https://moukrea.github.io/ClaudeRelais/en/#measured-cost) compare three pairs of version 0.1 runs. [A separate trial](https://moukrea.github.io/ClaudeRelais/en/#extra-turn) shows how another chat message can erase the saving.
-- [Overnight, two projects](https://moukrea.github.io/ClaudeRelais/en/#demo) follows a shipping rule from the API to the shop. Skip to [the alert](https://moukrea.github.io/ClaudeRelais/en/#question-routes), [a reply from home](https://moukrea.github.io/ClaudeRelais/en/#remote-reply) or [the joint check](https://moukrea.github.io/ClaudeRelais/en/#joint-check). The fourteen-hour wait is illustrative.
+- [A fix, from your message to delivery](https://moukrea.github.io/ClaudeRelais/en/#start) follows one request across six stations: you, the ticket, the agent, the checks, your approval, the delivery. Every other walkthrough uses the same track.
+- [The other walkthroughs](https://moukrea.github.io/ClaudeRelais/en/#demo) cover [a sensitive file with a plan and a review](https://moukrea.github.io/ClaudeRelais/en/#protected), [a typo](https://moukrea.github.io/ClaudeRelais/en/#express), [an agent's question](https://moukrea.github.io/ClaudeRelais/en/#remote-reply), [an approval from the dashboard](https://moukrea.github.io/ClaudeRelais/en/#review), [a ticket without code](https://moukrea.github.io/ClaudeRelais/en/#report-ticket), [two linked projects](https://moukrea.github.io/ClaudeRelais/en/#cross-project) and [a team](https://moukrea.github.io/ClaudeRelais/en/#team).
+- [Archived measurements](https://moukrea.github.io/ClaudeRelais/en/#measured-cost) compare three pairs of version 0.1 runs. [A separate trial](https://moukrea.github.io/ClaudeRelais/en/#extra-turn) shows how another chat message can erase the saving.
 
-Each step plays once and stays on screen. The orange button names the next step. **Replay** repeats only the current step. Use ← and → to go back and forward. You can also [compare two checkouts](https://moukrea.github.io/ClaudeRelais/en/#checkout) and [follow a review](https://moukrea.github.io/ClaudeRelais/en/#protected).
+A walkthrough plays once by itself and waits while the pointer rests on it. **Next** and **Previous**, the marks between them or ← and → move one step at a time. Without motion or without JavaScript, the same steps read as a numbered list. You can also [compare two checkouts](https://moukrea.github.io/ClaudeRelais/en/#checkout), [see where a question reaches you](https://moukrea.github.io/ClaudeRelais/en/#question-routes) and [set up the joint check](https://moukrea.github.io/ClaudeRelais/en/#joint-check).
 
 From the workspace
 

@@ -91,15 +91,15 @@ Keep the dashboard allowlists in `crates/relais/src/web.rs` and `src/core/api.ts
 
 ## Preview the guide
 
-Edit English and French together in `scripts/guide/`. Rebuild the generated pages, theme and local assets before committing. Each guide page includes its own styles, navigation and player. Only the fonts, screenshots and browser icons need separate downloads.
+Edit English and French together in `scripts/guide/`. Rebuild the generated pages, theme and local assets before committing. Each guide page includes its own styles, navigation and walkthroughs. Only the fonts, screenshots and browser icons need separate downloads.
 
-| What you want to change                  | Where to edit                                                                                    |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Menus, tooltips and sliding selections   | `public/controls.css` and `public/controls.js`. Both the guide and the proposal embed them.      |
-| Navigation, search and directory picker  | `docs/ui/site.js` and `docs/ui/site.css`                                                         |
-| Cost comparison and overnight work       | `scripts/guide/feature.mjs`, `stage.mjs`, `price.mjs`, `overnight.mjs` and `docs/ui/feature.css` |
-| Walkthrough, question routes and artwork | `scripts/guide/story.mjs`, `film.mjs`, `questions.mjs` and `illustrations.mjs`                   |
-| Motion and scene timing                  | `docs/ui/motion.css` and `docs/ui/motion.js`                                                     |
+| What you want to change                   | Where to edit                                                                               |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Menus, tooltips and sliding selections    | `public/controls.css` and `public/controls.js`. Both the guide and the proposal embed them. |
+| Navigation, search and directory picker   | `docs/ui/site.js` and `docs/ui/site.css`                                                    |
+| Walkthroughs: texts and displayed objects | `scripts/guide/walk.mjs`. A story is a list of steps on six fixed stations.                 |
+| Walkthroughs: track, panel and playback   | `docs/ui/walk.css` and `docs/ui/walk.js`                                                    |
+| Diagrams in the other chapters            | `scripts/guide/scenes.mjs` and `docs/ui/site.css`                                           |
 
 Use `data-picker` around a labelled select, `data-rail` on a selection group and `data-tip` for short hints. Dispatch `relais:paint` when replacing controls. A stable rail name preserves the indicator's position across a dashboard redraw.
 
@@ -118,9 +118,9 @@ RELAIS_GUIDE_URL=https://moukrea.github.io/ClaudeRelais/ npx playwright test tes
 
 The first command starts an isolated preview. The second runs the same browser checks against the published guide.
 
-Visit `#start`, `#demo`, `#measured-cost`, `#overnight`, `#joint-check`, `#checkout`, `#solo`, `#protected`, `#express`, `#questions` and `#cross-project`. Each step must stop on its result. Check that the forward button works before and after the animation finishes. Replay the current step, then pause and drag the slider back before a reply. The question must be visible and the reply hidden. Check the ordered text with reduced motion and with JavaScript disabled.
+Visit `#start`, `#demo`, `#protected`, `#express`, `#questions`, `#review`, `#report-ticket`, `#cross-project` and `#team`. A walkthrough shows one step at a time on the same track of six stations. It plays once by itself, waits under the pointer and stops as soon as the reader chooses a step. Check **Next**, **Previous**, the marks and the arrow keys, then the numbered list with reduced motion and with JavaScript disabled. Earlier links (`#solo`, `#overnight`, `#remote-reply`, `#question-routes`, `#joint-check`, `#measured-cost`) must still land.
 
-After editing a dialogue, rebuild and run `node --test tests/feature.test.mjs tests/walkthrough.test.mjs`. The Rust CLI runs the guide’s prompts against isolated Git repositories with scripted agent replies. The first suite verifies the price fix without an extra implementation call, the shipping resumption and the correction from $55 to $50. The second covers the draft example. `tests/remote-reply.mjs` exercises the cross-device transport during `npm run test:cloud`. Only the [archived trials](benchmarks/README.md) supply cost figures.
+A step is one title, one sentence and one or two concrete objects. After editing a sentence spoken in a walkthrough (`script()` in `walk.mjs`), rebuild and run `node --test tests/feature.test.mjs tests/walkthrough.test.mjs`. The Rust CLI replays those sentences against isolated Git repositories with scripted agent replies. The first suite verifies a one-line fix without an extra implementation call and the correction of a cart from $55 to $50 across two repositories. The second covers the draft example and checks that every replayed sentence is shown in the guide. `tests/remote-reply.mjs` exercises the cross-device transport during `npm run test:cloud`. Only the [archived trials](benchmarks/README.md) supply cost figures.
 
 ## Product assets
 
