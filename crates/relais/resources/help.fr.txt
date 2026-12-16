@@ -13,6 +13,7 @@ Démarrage
   claude-relais space list | space detach Studio [--apply]
   claude-relais doctor                   Vérifier le poste et la recette
   claude-relais verify                   Tester la recette sur une copie de la base sans modèle
+  claude-relais update [--apply]         Comparer avec la dernière version publiée, ou l’installer
 
 Conversation
   claude-relais [--name sujet] [-c] [--direct | --full] [--journal] [--no-delegate]

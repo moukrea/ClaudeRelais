@@ -13,6 +13,7 @@ Start here
   claude-relais space list | space detach Studio [--apply]
   claude-relais doctor                   Check the device and project settings
   claude-relais verify                   Run checks on a copy of the base without inference
+  claude-relais update [--apply]         Compare this build with the newest release, or install it
 
 Conversation
   claude-relais [--name topic] [-c] [--direct | --full] [--journal] [--no-delegate]
