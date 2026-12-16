@@ -717,6 +717,41 @@ export function personal(k, page) {
         ),
       ),
     ),
+    details(
+      l('Combien de tickets à la fois ?', 'How many tickets at once?'),
+      p(
+        l(
+          'Trois limites gardent le rythme sous ton contrôle. Chacune se relève quand elle te freine.',
+          'Three limits keep the pace in your hands. Raise one when it slows you down.',
+        ),
+      ),
+      list(
+        [
+          l('Par projet', 'Per project'),
+          l(
+            'Un ticket à la fois en exécution, revue ou livraison. Un administrateur ouvre jusqu’à 8 places. Chaque ticket garde sa propre copie.',
+            'One ticket at a time running, in review or being delivered. An administrator opens up to 8 places. Each ticket keeps its own copy.',
+          ),
+        ],
+        [
+          l('Par poste', 'Per machine'),
+          l(
+            'Trois exécutions en même temps, tous projets confondus. Tu peux monter jusqu’à 16.',
+            'Three runs at the same time across all projects. You can go up to 16.',
+          ),
+        ],
+        [
+          l('Décisions en attente', 'Pending decisions'),
+          l(
+            'À cinq décisions en attente pour ton compte, les nouveaux départs attendent que tu traites la file.',
+            'With five decisions pending for your account, new starts wait until you clear the inbox.',
+          ),
+        ],
+      ),
+      sh(
+        'claude-relais admin update-project boutique --parallel 3\nclaude-relais tune --max-runs 6\nclaude-relais tune --max-decisions 10',
+      ),
+    ),
   );
 
   questions(k, page);
