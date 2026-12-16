@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
-# Install a native release without changing the user’s Claude configuration.
+# Install or update a native release without changing the user’s Claude configuration.
+#   curl -fsSL https://github.com/moukrea/ClaudeRelais/releases/latest/download/install.sh | bash
+# Options follow `bash -s --`, for example `| bash -s -- --uninstall`.
+if [ -z "${BASH_VERSION:-}" ]; then
+  echo 'Claude Relais · this installer needs bash. Pipe it to bash instead of sh.' >&2
+  exit 1
+fi
 set -euo pipefail
 umask 077
 version=0.2.2
 repo=moukrea/ClaudeRelais
+latest="https://github.com/$repo/releases/latest/download/install.sh"
 locale_name="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"
 case "${RELAIS_LANG:-system}" in
   en|fr) locale_name="$RELAIS_LANG" ;;
@@ -21,10 +28,14 @@ relais_abort() {
   exit 1
 }
 relais_usage() {
-  echo 'Usage · ./install.sh [--standard | --dedicated | --no-setup] [--from-source | --release-dir DIR]'
+  echo "Usage · curl -fsSL $latest | bash"
+  echo "        curl -fsSL $latest | bash -s -- [--standard | --dedicated | --no-setup | --uninstall]"
+  echo '        ./install.sh [--standard | --dedicated | --no-setup] [--from-source | --release-dir DIR]'
   echo '        ./install.sh --uninstall'
 }
-source_dir="$(cd -- "$(dirname -- "$0")" && pwd -P)"
+# Piped from curl there is no script file: the current folder stands in and
+# is only used to recognise a link left by an old checkout.
+source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-.}")" && pwd -P)"
 bin_dir="${RELAIS_BIN_DIR:-$HOME/.local/bin}"
 mode=
 source_type=download
@@ -82,6 +93,9 @@ stage="$(mktemp -d "$managed/.install.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 asset="claude-relais-linux-$(uname -m)"
 if [[ $source_type == source ]]; then
+  [[ -f $source_dir/Cargo.toml && -f $source_dir/package.json ]] || relais_abort \
+    'Run --from-source from a ClaudeRelais checkout.\n' \
+    'Lancer --from-source depuis un clone de ClaudeRelais.\n'
   (
     cd "$source_dir"
     npm ci --include=dev --no-fund --no-audit
@@ -92,6 +106,9 @@ else
   [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || relais_abort \
     'The release targets Linux x86_64. On other Linux hosts, build with --from-source.\n' \
     'Le binaire cible Linux x86_64. Sur un autre Linux, compiler avec --from-source.\n'
+  for tool in sha256sum awk $([[ $source_type == files ]] || echo curl); do
+    command -v "$tool" >/dev/null || relais_abort 'Install %s first.\n' 'Installer %s au préalable.\n' "$tool"
+  done
   for file in SHA256SUMS "$asset" LICENSE THIRD_PARTY_NOTICES.txt; do
     if [[ $file != SHA256SUMS ]]; then
       expected="$(awk -v file="$file" '$2==file {print $1}' "$stage/SHA256SUMS")"
@@ -102,7 +119,9 @@ else
       cp -- "$release_dir/$file" "$stage/$file"
     else
       curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 2 \
-        "https://github.com/$repo/releases/download/v$version/$file" -o "$stage/$file"
+        "https://github.com/$repo/releases/download/v$version/$file" -o "$stage/$file" || relais_abort \
+        'Version %s could not be downloaded. In a checkout, build with --from-source.\n' \
+        'Téléchargement de la version %s impossible. Dans un clone, compiler avec --from-source.\n' "$version"
     fi
     if [[ $file != SHA256SUMS && $(sha256sum "$stage/$file" | cut -d' ' -f1) != "$expected" ]]; then
       relais_abort 'Checksum mismatch. Nothing installed.\n' 'Somme de contrôle incorrecte. Installation annulée.\n'
@@ -138,8 +157,15 @@ case "$mode" in
        relais_message 'Use permission bypass on this dedicated machine? [y/N] ' 'Activer le contournement des permissions sur ce poste dédié ? [o/N] '
        read -r choice || choice=
        if [[ $choice =~ ^[oOyY]$ ]]; then "$target" setup --dedicated; else "$target" setup --standard; fi
+     elif [[ ! -f $state/machine.json ]]; then
+       # Nothing can be asked when the script comes through a pipe.
+       relais_message 'Permissions stay standard. On a dedicated machine you trust · claude-relais setup --dedicated\n' \
+         'Les permissions restent normales. Sur un poste dédié de confiance · claude-relais setup --dedicated\n'
      fi ;;
 esac
 if ! command -v claude-relais >/dev/null; then relais_message 'Add this folder to your PATH · %s\n' 'Ajouter ce dossier au PATH · %s\n' "$bin_dir"; fi
+missing=
+for tool in git claude tmux bwrap; do command -v "$tool" >/dev/null || missing+=" $tool"; done
+[[ ! $missing ]] || relais_message 'Not found on this machine ·%s. See claude-relais doctor.\n' 'Introuvable sur ce poste ·%s. Voir claude-relais doctor.\n' "$missing"
 "$target" --version
 relais_message 'Open your project and run claude-relais.\n' 'Ouvrez votre projet et lancez claude-relais.\n'
