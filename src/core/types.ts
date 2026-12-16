@@ -85,7 +85,7 @@ export const stageName = (stage: Stage, fr: boolean) =>
   })[stage];
 export const joint = (t: Pick<TicketBody, 'workspacePlan'>) =>
   !!t.workspacePlan && t.workspacePlan.position === t.workspacePlan.size;
-export type Proof = 'command' | 'tests' | 'regression' | 'visual';
+export type Proof = 'command' | 'tests' | 'regression' | 'visual' | 'report';
 export type Claim = {
   account: string;
   label: string;
@@ -186,6 +186,8 @@ export type Evidence = {
   review?: string;
   approval?: string;
   peers?: Peer[];
+  /** The written result of a ticket that changes no file. */
+  report?: string;
 };
 export type TicketBody = {
   title: string;
@@ -324,6 +326,7 @@ export const proofLabels: Record<Proof, string> = {
   tests: 'Red then green',
   regression: 'Regression test',
   visual: 'Visual check',
+  report: 'Written report',
 };
 export const reasonLabels: Record<Reason, string> = {
   request: 'Project request',
@@ -357,6 +360,7 @@ export const proofLabelsFr: Record<Proof, string> = {
   tests: 'Test rouge puis vert',
   regression: 'Non-régression',
   visual: 'Constat visuel',
+  report: 'Rapport écrit',
 };
 export const reasonLabelsFr: Record<Reason, string> = {
   request: 'Demande de projet',
@@ -369,6 +373,7 @@ export const reasonLabelsFr: Record<Reason, string> = {
   forge: 'Fusion',
 };
 
+export const reportDecision = 'Approve the report after reading it.';
 /** Localise system decisions only. Free-form choices and notes belong to the author. */
 export function decisionText(p: Point, lang: 'fr' | 'en'): Point {
   if (p.kind === 'question') return p;
@@ -413,6 +418,8 @@ export function decisionText(p: Point, lang: 'fr' | 'en'): Point {
     text = fr
       ? 'Valider le commit ' + sha + ' après lecture du diff et des preuves.'
       : 'Approve commit ' + sha + ' after reading the diff and the evidence.';
+  if (p.kind === 'delivery' && (text === reportDecision || text === 'Valider le rapport après lecture.'))
+    text = fr ? 'Valider le rapport après lecture.' : reportDecision;
   if (p.kind === 'forge')
     text = fr ? 'Vérifier la fusion sur la forge' : 'Check the merge on the Git host';
   return { ...p, text, choices: choices[p.kind][fr ? 1 : 0] };

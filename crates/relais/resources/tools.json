@@ -333,9 +333,10 @@
           "command",
           "tests",
           "regression",
-          "visual"
+          "visual",
+          "report"
         ],
-        "description": "command runs existing checks. tests writes a new failing test first, include its path in scope."
+        "description": "command runs existing checks. tests writes a new failing test first, include its path in scope. report is for work whose outcome is a text and no file change (analysis, investigation, comparison, decision to prepare): scope is optional and the person approves the text."
       },
       "route": {
         "type": "string",
@@ -448,9 +449,10 @@
           "command",
           "tests",
           "regression",
-          "visual"
+          "visual",
+          "report"
         ],
-        "description": "command runs existing checks. tests writes a new failing test first, include its path in scope."
+        "description": "command runs existing checks. tests writes a new failing test first, include its path in scope. report is for work whose outcome is a text and no file change (analysis, investigation, comparison, decision to prepare): scope is optional and the person approves the text."
       },
       "route": {
         "type": "string",
@@ -671,9 +673,10 @@
           "command",
           "tests",
           "regression",
-          "visual"
+          "visual",
+          "report"
         ],
-        "description": "command runs existing checks. tests writes a new failing test first, include its path in scope."
+        "description": "command runs existing checks. tests writes a new failing test first, include its path in scope. report is for work whose outcome is a text and no file change (analysis, investigation, comparison, decision to prepare): scope is optional and the person approves the text."
       }
     },
     "required": [

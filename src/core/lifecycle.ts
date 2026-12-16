@@ -16,6 +16,7 @@ import {
   type Evidence,
   type TicketBody,
   reportableCheck,
+  reportDecision,
   type Usage,
 } from './types.js';
 type Data = Record<string, unknown>;
@@ -53,16 +54,24 @@ export function specification(b: Data, a: Actor): TicketBody {
     400,
     'Choose command to run existing tests without changing them.',
   );
+  // A report ticket ends with a text the person reads. It changes no file, so
+  // it has no checks to pass, no diff to review and nothing to chain.
+  const report = b.proof === 'report';
+  ensure(!report || (!b.bundle && b.keepTests !== true), 400, 'A report ticket stands alone');
   return {
     title: str(b.title, 180),
     criteria: str(b.criteria, 3000),
     origin: str(b.origin, 200),
     topic: str(b.topic ?? 'General', 100),
-    route: pick(b.route ?? 'delegated', ['delegated', 'express'] as const),
-    proof: pick(b.proof, ['tests', 'regression', 'command', 'visual'] as const),
+    route: report ? 'delegated' : pick(b.route ?? 'delegated', ['delegated', 'express'] as const),
+    proof: pick(b.proof, ['tests', 'regression', 'command', 'visual', 'report'] as const),
     ...(b.keepTests === true ? { keepTests: true as const } : {}),
     scope,
-    risk: !scope.length || scope.some((s) => highRiskPath(s.split(':')[0]!)) ? 'high' : risk,
+    risk: report
+      ? 'low'
+      : !scope.length || scope.some((s) => highRiskPath(s.split(':')[0]!))
+        ? 'high'
+        : risk,
     depends,
     ...(conditions.length ? { conditions } : {}),
     ...(b.uses !== undefined ? { uses: list(b.uses, 6).map(slug) } : {}),
@@ -80,6 +89,25 @@ export function specification(b: Data, a: Actor): TicketBody {
   };
 }
 export function proof(t: TicketBody, b: Data, now: number, previous: string[]): Evidence {
+  if (t.proof === 'report') {
+    const at = sha(b.sha);
+    ensure(
+      at === sha(b.base) && !list(b.files ?? [], 500, 500).length,
+      409,
+      'A report ticket changes no file',
+    );
+    return {
+      sha: at,
+      base: at,
+      files: [],
+      gates: [],
+      complete: false,
+      assumptions: list(b.assumptions ?? [], 8, 400),
+      summary: str(b.summary, 2000),
+      report: str(b.report, 12000),
+      checkedAt: now,
+    };
+  }
   const files = list(b.files, 500, 500),
     gates = list(b.gates, 16);
   ensure(files.length && gates.length, 409, 'No changes or missing evidence');
@@ -138,7 +166,10 @@ function verify(t: TicketBody) {
     t.state = 'approval';
     t.point = {
       kind: 'delivery',
-      text: 'Approve commit ' + e.sha.slice(0, 12) + ' after reading the diff and the evidence.',
+      text:
+        t.proof === 'report'
+          ? reportDecision
+          : 'Approve commit ' + e.sha.slice(0, 12) + ' after reading the diff and the evidence.',
       choices: ['Approve', 'Correct'],
     };
     return;
@@ -370,6 +401,13 @@ export function evolve(
       ensure(t.evidence && t.evidence.sha === sha(b.sha), 409, 'Review the commit again');
       t.evidence.approval = a.account;
       delete t.point;
+      if (t.proof === 'report') {
+        // Nothing to integrate: the approved text is the delivery.
+        t.delivery = 'Report';
+        t.state = 'delivered';
+        delete t.claim;
+        return 'Approval of the report';
+      }
       t.state = 'landing';
       return 'Approval of ' + t.evidence.sha;
     case 'correct': {

@@ -552,5 +552,29 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   wide[1] = await change(wide[1], 'note', { text: 'Still running' });
   assert.equal(wide[1].state, 'working');
   await take(wide[2], a, 409);
+  // A report ticket ends with a text. It changes no file and approving it closes it.
+  await admin('project', { project: 'notes', spaces: ['studio'] });
+  const head = 'e'.repeat(40);
+  const asked = { project: 'notes', proof: 'report', scope: [], route: 'express', risk: 'high' };
+  await create({ ...asked, origin: 'study-0', keepTests: true }, a, 400);
+  let study = await create({ ...asked, origin: 'study-1', title: 'Compare the two queues' });
+  assert.deepEqual([study.route, study.risk], ['delegated', 'low']);
+  study = await take(study);
+  study = await change(study, 'plan', { text: 'Read both queues, then compare' });
+  const result = {
+    summary: 'The second queue is simpler',
+    report: '# Result\n\nKeep the second queue.',
+  };
+  await change(study, 'submit', { ...result, sha: head, base: 'f'.repeat(40) }, a, 409);
+  await change(study, 'submit', { ...result, sha: head, base: head, files: ['queue.ts'] }, a, 409);
+  await change(study, 'submit', { summary: 'No text', sha: head, base: head }, a, 400);
+  study = await change(study, 'submit', { ...result, sha: head, base: head });
+  assert.deepEqual(
+    [study.state, study.point.kind, study.point.text],
+    ['approval', 'delivery', 'Approve the report after reading it.'],
+  );
+  assert.equal(study.evidence.report, result.report);
+  study = await change(study, 'approve', { sha: head });
+  assert.deepEqual([study.state, study.delivery, study.claim], ['delivered', 'Report', undefined]);
   return { a, request };
 }

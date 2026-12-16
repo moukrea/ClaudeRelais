@@ -196,6 +196,12 @@ function decision(t: Ticket, m: Dashboard) {
     body =
       text(tr('Remarque, obligatoire pour refuser', 'Comment, required to refuse')) +
       `<div class="sends">${send(tr('Approuver le plan', 'Approve the plan'), 'plan')}${send(tr('Refuser', 'Refuse'), 'refuse', 'secondary')}</div>`;
+  } else if (t.evidence?.report) {
+    body =
+      `<pre class="report">${safe(t.evidence.report)}</pre>
+      <p>${tr('Ton accord clôt le ticket : rien n’est modifié ni livré dans le code.', 'Your approval closes the ticket: nothing is changed or delivered in the code.')}</p>` +
+      text(tr('Correction à demander', 'Correction to ask for')) +
+      `<div class="sends">${send(tr('Approuver le rapport', 'Approve the report'), 'approve')}${send(tr('Demander une correction', 'Ask for a correction'), 'correct', 'secondary')}</div>`;
   } else if (t.evidence) {
     const n = t.evidence.files.length;
     body =
@@ -206,12 +212,24 @@ function decision(t: Ticket, m: Dashboard) {
       <small>${tr('La livraison part de ', 'Delivery starts from ')}${where}${tr(' dès que Relais y tourne.', ' as soon as Relais runs there.')}</small>`;
   }
   return body
-    ? `<div class="decide" data-id="${t.id}" data-rev="${t.rev}"${t.evidence ? ` data-sha="${safe(t.evidence.sha)}"` : ''}>${body}</div>`
+    ? `<div class="decide" data-id="${t.id}" data-rev="${t.rev}"${t.evidence ? ` data-sha="${safe(t.evidence.sha)}"` : ''}${t.evidence?.report ? ' data-report' : ''}>${body}</div>`
     : '';
 }
-function proof(t: Ticket) {
+function proof(t: Ticket, deciding: boolean) {
   const e = t.evidence;
   if (!e) return '';
+  // A ticket without code: its result is the text, shown as written. While
+  // the person decides, the text sits with the decision.
+  if (e.report)
+    return section(
+      tr('Rapport', 'Report'),
+      paragraph(e.summary) +
+        (deciding ? '' : `<pre class="report">${safe(e.report)}</pre>`) +
+        (e.approval ? paragraph(tr('Validation', 'Approval') + ' · ' + e.approval) : '') +
+        (e.assumptions.length
+          ? paragraph(tr('Hypothèses', 'Assumptions') + ' · ' + e.assumptions.join('\n'))
+          : ''),
+    );
   return section(
     tr('Vérification', 'Verification'),
     paragraph(e.summary) +
@@ -357,7 +375,7 @@ export function detail(d: Detail, m: Dashboard) {
           )
         : ''
     }
-    ${proof(t)}${consumption(t)}
+    ${proof(t, !!form)}${consumption(t)}
     ${section(
       tr('Activité', 'Activity'),
       `<ul class="timeline">${d.events

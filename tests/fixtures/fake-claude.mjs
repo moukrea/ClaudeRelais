@@ -186,7 +186,19 @@ if (mode.startsWith('overnight-') && role === 'worker') {
       choices: ['Choice forty-two', 'Zero'],
       recommendation: 'Choice forty-two',
     };
-  else if (mode === 'halt') {
+  else if (mode.startsWith('report')) {
+    // A ticket that asks for a text. One variant breaks the rule and edits a file.
+    assert.match(input, /written result, not a change/);
+    if (mode === 'report-edit') writeFileSync(file, 'module.exports = 42\n');
+    result = {
+      plan: 'Read then compare',
+      summary: 'Forty-two is the better value',
+      report:
+        '# Comparison\n\nForty-two passes the check. Read in answer.cjs.' +
+        (mode === 'report-long' ? '\n' + 'One more line of evidence.\n'.repeat(240) : ''),
+      assumptions: [],
+    };
+  } else if (mode === 'halt') {
     writeFileSync(file, 'module.exports = 41\n');
     process.exit(1);
   } else if (mode === 'wait') {

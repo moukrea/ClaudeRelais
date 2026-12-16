@@ -609,3 +609,40 @@ test('A question, a plan and a delivery are settled from the board. A read-only 
   expect(refused).toBe(403);
   await visit.close();
 });
+
+test('A ticket without code shows its report, and approving it closes the ticket', async ({ page }) => {
+  const { randomUUID } = await import('node:crypto');
+  const head = 'e'.repeat(40);
+  await c.admin('project', { project: 'almanac', spaces: ['Messenger'] });
+  let t = await c.create({
+    project: 'almanac',
+    origin: 'chat',
+    title: 'Compare the two map providers',
+    criteria: 'Say which one to keep',
+    proof: 'report',
+  });
+  t = await c.change(t, 'claim', { session: randomUUID() });
+  t = await c.change(t, 'plan', { text: 'Read both, then compare' });
+  t = await c.change(t, 'submit', {
+    sha: head,
+    base: head,
+    summary: 'The second provider is cheaper',
+    report: '# Result\n\nKeep the second provider.\n\n- half the price\n- same coverage <b>checked</b>',
+  });
+  const dialog = page.getByRole('dialog');
+  await page.goto(
+    url + '/?project=almanac&inbox=1#code=' + (await c.request('/api/auth/code', {})).code,
+  );
+  await page.locator('button.row').first().click();
+  // The text is shown as written, never as markup.
+  await expect(dialog.locator('.report')).toHaveText(/Keep the second provider\.\s+- half the price/);
+  await expect(dialog.locator('.report')).toHaveCount(1);
+  await expect(dialog.locator('.report b')).toHaveCount(0);
+  await expect(dialog).toContainText('rien n’est modifié ni livré');
+  await expect(dialog).not.toContainText('ne montre pas le diff');
+  if (process.env.RELAIS_SHOT) await dialog.screenshot({ path: process.env.RELAIS_SHOT });
+  await dialog.getByRole('button', { name: 'Approuver le rapport' }).click();
+  await expect(dialog.getByRole('status')).toContainText('Rapport approuvé');
+  t = (await c.request('/api/tickets/' + t.id)).ticket;
+  expect([t.state, t.delivery]).toEqual(['delivered', 'Report']);
+});

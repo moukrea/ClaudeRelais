@@ -20,7 +20,8 @@
       "command": "Command",
       "tests": "Red then green",
       "regression": "Regression test",
-      "visual": "Visual check"
+      "visual": "Visual check",
+      "report": "Written report"
     },
     "reason": {
       "request": "Project request",
@@ -116,7 +117,8 @@
       "command": "Commande",
       "tests": "Test rouge puis vert",
       "regression": "Non-régression",
-      "visual": "Constat visuel"
+      "visual": "Constat visuel",
+      "report": "Rapport écrit"
     },
     "reason": {
       "request": "Demande de projet",

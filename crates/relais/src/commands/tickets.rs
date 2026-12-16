@@ -560,7 +560,7 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
                 "No delivery pending approval"
             );
             check!(
-                o.s("commit") == t["evidence"].s("sha"),
+                t["proof"] == "report" || o.s("commit") == t["evidence"].s("sha"),
                 409,
                 format!(
                     "{}{}",

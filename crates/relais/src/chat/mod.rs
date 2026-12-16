@@ -38,7 +38,10 @@ fn info(t: &V) -> V {
 fn compact(t: &V) -> V {
     let e = &t["evidence"];
     let mut out=info(t).with(json!({"point":t["point"],"summary":e["summary"],"delivery":t["delivery"],"link":t["link"]})).compact();
-    if e.is_object() {
+    if e.has("report") {
+        out["instruction"] =
+            json!("This ticket delivers a written report and no file change. No check ran on it.");
+    } else if e.is_object() {
         out["verified"]=json!({"sha":e["sha"],"passed":e["gates"],"peers":e["peers"],"checkedAt":e["checkedAt"],
             "commands":(!e["commands"].list().is_empty()).then_some(&e["commands"]),"testsUnchanged":t.b("keepTests").then_some(true)}).compact();
         if e.b("inline") {

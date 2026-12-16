@@ -104,6 +104,26 @@ impl Runner<'_> {
             "red":w["red"]["sha"]
         }).compact()))
     }
+    /// The result of a ticket that asks for a text. The folder must be as the
+    /// ticket found it: a change belongs to a ticket with checks.
+    pub(super) fn report(&mut self, summary: &str, report: &str, assumptions: &V) -> Result<()> {
+        let dir = tree(&self.w);
+        let base = self.w.s("base").to_owned();
+        check!(
+            !git::dirty(dir)? && git::at(dir, "HEAD")? == base,
+            409,
+            "A report ticket changes no file. Open a ticket with checks for these changes."
+        );
+        check!(
+            !report.is_empty(),
+            422,
+            "The session ended without its report."
+        );
+        self.set(
+            "submit",
+            json!({"sha":base,"base":base,"summary":summary,"report":report,"assumptions":assumptions}),
+        )
+    }
     fn review(&mut self) -> Result<()> {
         let commit = sha(self.t["evidence"].s("sha"))?.to_owned();
         git::assert_clean(self.c, &self.w, &commit)?;

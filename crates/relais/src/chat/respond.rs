@@ -98,7 +98,8 @@ impl Conversation {
             409,
             "Confirm the plan explicitly."
         );
-        if kind != "plan" {
+        let report = t["proof"] == "report";
+        if kind != "plan" && !report {
             self.verify(t)?;
         }
         self.spend(turn, t)?;
@@ -116,7 +117,11 @@ impl Conversation {
             }
             return self.resume_reply(&next, turn);
         }
-        let next = if kind == "human-review" {
+        let next = if report {
+            // The approved text is the delivery: nothing to integrate.
+            self.c
+                .change(t, "approve", json!({"sha":t["evidence"]["sha"]}))?
+        } else if kind == "human-review" {
             Runner::new(&self.c,t,json!({}))?.deliver(Some(json!({"ok":true,"sha":t["evidence"]["sha"],"text":"Human review confirmed in conversation."})))?
         } else {
             let approved = self
@@ -156,8 +161,10 @@ impl Conversation {
         );
         let kind = p.s("kind");
         let matching = !turn.has("approvalFor") || turn["approvalFor"] == kind;
+        let report = t["proof"] == "report";
         let external = matches!(kind, "delivery" | "land")
             && p["delivery"] != "integration"
+            && !report
             && !intermediate(&t);
         let approved = matching
             && turn["decision"] == (if external { "publish" } else { "approve" })
@@ -198,7 +205,7 @@ impl Conversation {
                 json!({}),
             )?));
         }
-        if delivery || review {
+        if (delivery || review) && !report {
             check!(mine, 403, "The verified files belong to another device.")
         }
         if approved && (delivery || review || kind == "plan") {

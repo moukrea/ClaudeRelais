@@ -26,6 +26,10 @@ pub(crate) fn validate_recipe(r: &V, t: &V) -> Result<()> {
             "The joint regression must use RELAIS_PROJECTS."
         )
     }
+    // A report ticket changes no file: it has no check to run.
+    if t["proof"] == "report" {
+        return Ok(());
+    }
     check!(
         !r.s("check").is_empty() || !r.s("regression").is_empty(),
         400,
@@ -450,6 +454,10 @@ impl<'a> Runner<'a> {
         let summary = field(&data["summary"], 2000, 1)?;
         let assumptions = opt_array(&data["assumptions"], 8, 400)?;
         self.ownership()?;
+        if self.t["proof"] == "report" {
+            let report = sanitize(data.s("report"), 12000).trim().to_owned();
+            return self.report(summary, &report, &json!(assumptions));
+        }
         // Names the session derived from the project's own rules. They are
         // checked again when the delivery is published.
         let names =

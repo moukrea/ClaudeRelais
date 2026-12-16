@@ -1246,6 +1246,19 @@ dialog::backdrop {
   margin-top: 0;
   background: var(--card);
 }
+/* The result of a ticket without code, as its session wrote it */
+.report {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--card);
+  font: inherit;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 60vh;
+  overflow: auto;
+}
 /* A decision taken from the board */
 .decide {
   display: grid;

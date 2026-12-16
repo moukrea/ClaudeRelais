@@ -493,7 +493,9 @@ async function decide(el: HTMLButtonElement) {
     await api('tickets/' + id + '/' + action, { ...body, rev });
     said =
       kind === 'approve'
-        ? tr('Livraison approuvée.', 'Delivery approved.')
+        ? 'report' in box.dataset
+          ? tr('Rapport approuvé.', 'Report approved.')
+          : tr('Livraison approuvée.', 'Delivery approved.')
         : kind === 'correct'
           ? tr('Correction demandée.', 'Correction requested.')
           : kind === 'answer'

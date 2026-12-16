@@ -18,6 +18,8 @@ fn reply(mut data: V, text: &str) -> V {
 fn instruction(kind: &str, pending: &V) -> &'static str {
     match kind{
         "request"=>"Present the requested scope. Explicit yes accepts the draft, no declines it. Neither answer starts work.",
+        "delivery" if pending.b("long")=>"The report is longer than this message. Give its summary, show the beginning as such, and name the file and the dashboard ticket where it reads in full. “yes” or “oui” accepts it and closes the ticket.",
+        "delivery" if pending.b("report")=>"Show the report in full, as written. “yes” or “oui” accepts it and closes the ticket. Nothing is integrated or published.",
         "delivery" if pending["delivery"]!="integration"=>"Explicit “publish” or “publie” opens the remote pull or merge request after review.",
         "delivery" if pending.b("manual")=>"After the complete local review, require “I reviewed and approve” or “J’ai relu et je valide” to integrate this commit.",
         "delivery"=>"Show the diff, checks, SHA and target. “yes” or “oui” integrates this local commit.",
@@ -65,7 +67,11 @@ impl Conversation {
                 "The person who holds this ticket must answer the technical question.",
             ));
         }
-        if t["claim"]["device"] != self.c.device() && (manual || point["kind"] == "delivery") {
+        let report = t["proof"] == "report";
+        if !report
+            && t["claim"]["device"] != self.c.device()
+            && (manual || point["kind"] == "delivery")
+        {
             basic["workingDevice"] = t["claim"]["label"].clone();
             return Ok(reply(basic,"The working device must inspect and deliver this commit. No transfer or delivery here."));
         }
@@ -77,7 +83,21 @@ impl Conversation {
         let mut p = self.decision(t, turn, kind, V::Null)?;
         let e = &t["evidence"];
         let mut evidence = V::Null;
-        if (kind == "delivery" || manual) && e.is_object() {
+        if report && kind == "delivery" && e.is_object() {
+            // The text is the whole delivery: it is read here, on any device.
+            p["report"] = json!(true);
+            let text = e.s("report");
+            let file = jobs::dir(&self.c, t.s("id"))?.join("report.md");
+            std::fs::write(&file, text)?;
+            evidence =
+                json!({"summary":e["summary"],"assumptions":e["assumptions"],"reportFile":file});
+            if units(text) > 4200 {
+                p["long"] = json!(true);
+                evidence["beginning"] = json!(excerpt(text, 2400))
+            } else {
+                evidence["report"] = json!(text)
+            }
+        } else if (kind == "delivery" || manual) && e.is_object() {
             let w = self.verify(t)?;
             let base = w["combinedBase"].as_str().unwrap_or(w.s("base"));
             let diff = git::git(
@@ -162,7 +182,7 @@ impl Conversation {
         }
         if e.is_object() && units(&data.to_string()) > 5950 {
             let ev =
-                json!({"sha":e["sha"],"localReview":data["evidence"]["localReview"]}).compact();
+                json!({"sha":e["sha"],"localReview":data["evidence"]["localReview"],"reportFile":data["evidence"]["reportFile"]}).compact();
             return Ok(info(t).with(json!({"pointKind":kind,"evidence":ev,"reply":hint})));
         }
         Ok(data)

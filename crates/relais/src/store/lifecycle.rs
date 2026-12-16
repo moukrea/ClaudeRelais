@@ -36,6 +36,14 @@ pub(crate) fn spec(b: &V, a: &V) -> Result<V> {
         400,
         "Choose command to run existing tests without changing them."
     );
+    // A report ticket ends with a text the person reads. It changes no file, so
+    // it has no checks to pass, no diff to review and nothing to chain.
+    let report = b["proof"] == "report";
+    check!(
+        !report || (!b.has("bundle") && !b.b("keepTests")),
+        400,
+        "A report ticket stands alone"
+    );
     let assignee = value_str(b, "assignee", a.s("account"))?;
     if assignee != "*" {
         slug(assignee)?;
@@ -43,9 +51,9 @@ pub(crate) fn spec(b: &V, a: &V) -> Result<V> {
     let mut value = json!({
         "title":field(&b["title"],180,1)?,"criteria":field(&b["criteria"],3000,1)?,"origin":field(&b["origin"],200,1)?,
         "topic":validate(value_str(b,"topic","General")?,100,1)?,
-        "route":choice(value_str(b,"route","delegated")?,&["delegated","express"])?,
-        "proof":choice(b.s("proof"),&["tests","regression","command","visual"])?,
-        "scope":scope,"risk":if high{"high"}else{risk},"depends":depends,"priority":priority,
+        "route":if report{"delegated"}else{choice(value_str(b,"route","delegated")?,&["delegated","express"])?},
+        "proof":choice(b.s("proof"),&["tests","regression","command","visual","report"])?,
+        "scope":scope,"risk":if report{"low"}else if high{"high"}else{risk},"depends":depends,"priority":priority,
         "assignee":assignee,"external":validate(value_str(b,"external","")?,240,0)?,
         "state":"open","started":false,"usage":empty_usage(),"questions":0,"attempts":0,"reviews":0
     });
@@ -71,6 +79,18 @@ pub(crate) fn spec(b: &V, a: &V) -> Result<V> {
     Ok(value)
 }
 pub(super) fn proof(t: &mut V, b: &V, at: i64, previous: &[String]) -> Result<V> {
+    if t["proof"] == "report" {
+        let head = sha(b.s("sha"))?;
+        check!(
+            head == sha(b.s("base"))? && opt_array(&b["files"], 500, 500)?.is_empty(),
+            409,
+            "A report ticket changes no file"
+        );
+        return Ok(
+            json!({"sha":head,"base":head,"files":[],"gates":[],"complete":false,"assumptions":opt_array(&b["assumptions"],8,400)?,
+            "summary":field(&b["summary"],2000,1)?,"report":field(&b["report"],12000,1)?,"checkedAt":at}),
+        );
+    }
     let files = array(&b["files"], 500, 500)?;
     let gates = array(&b["gates"], 16, 220)?;
     check!(
@@ -156,10 +176,14 @@ fn verify(t: &mut V) {
             || !e.b("complete")
             || t["proof"] == "visual")
     {
-        let text = format!(
-            "Approve commit {} after reading the diff and the evidence.",
-            cut(e.s("sha"), 12)
-        );
+        let text = if t["proof"] == "report" {
+            "Approve the report after reading it.".to_owned()
+        } else {
+            format!(
+                "Approve commit {} after reading the diff and the evidence.",
+                cut(e.s("sha"), 12)
+            )
+        };
         t.merge(json!({"state":"approval","point":{"kind":"delivery","text":text,"choices":["Approve","Correct"]}}));
         return;
     }
@@ -496,6 +520,12 @@ pub(super) fn evolve(
             );
             t["evidence"]["approval"] = a["account"].clone();
             t.without(&["point"]);
+            if t["proof"] == "report" {
+                // Nothing to integrate: the approved text is the delivery.
+                t.merge(json!({"delivery":"Report","state":"delivered"}));
+                t.without(&["claim"]);
+                return Ok("Approval of the report".into());
+            }
             t["state"] = json!("landing");
             Ok(format!("Approval of {commit}"))
         }
