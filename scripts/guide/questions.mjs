@@ -126,8 +126,15 @@ export function questions(k, page) {
         [
           l('Limites', 'Limits'),
           l(
-            'À la troisième question, le ticket revient en clarification. Cinq décisions en attente suspendent les nouveaux départs, un seuil que tu peux relever.',
-            'A third question sends the ticket back for clarification. Five open decisions pause new starts, a threshold you can raise.',
+            'Un ticket pose deux questions, ou le nombre réglé avec `claude-relais admin update-project boutique --questions 10`. Une de plus le renvoie en clarification. Cinq décisions en attente suspendent les nouveaux départs, un seuil que tu peux relever.',
+            'A ticket asks two questions, or the number set with `claude-relais admin update-project boutique --questions 10`. One more sends it back for clarification. Five open decisions pause new starts, a threshold you can raise.',
+          ),
+        ],
+        [
+          l('Images et son', 'Images and sound'),
+          l(
+            'Une question peut montrer six images et un son de 1 Mo chacun. Ils s’affichent dans la fenêtre Questions et sur le tableau de bord, et restent avec le ticket jusqu’à ta réponse.',
+            'A question can show six images and one sound of 1 MB each. They appear in the Questions window and on the dashboard, and stay with the ticket until you answer.',
           ),
         ],
       ),

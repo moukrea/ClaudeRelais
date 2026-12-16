@@ -54,6 +54,10 @@ Tickets
   claude-relais review ID | land ID | sync ID | recheck ID
   claude-relais review ID --manual --commit SHA [--summary text | --reason issue]
   claude-relais red ID | check ID | finish ID "Summary"  (manual mode)
+  claude-relais finish ID "Summary" --report "Text" | --file path   A report ticket, manual mode
+  claude-relais ask ID "Question" --choice A --choice B [--recommendation A]   (manual mode)
+  claude-relais ask ID "Question" ... [--image file]... [--sound file]   Six images and one sound, 1 MB each
+  claude-relais media ID [--output folder]   Save the files attached to a question
   claude-relais consult ID "Question"     Bounded review of a local session
 
 Team and usage
@@ -66,6 +70,7 @@ Team and usage
   claude-relais admin accounts | remove-account account [--apply]
   claude-relais admin project id --space Studio | update-project id --space Studio
   claude-relais admin update-project id --parallel 3   Tickets the project runs at once, 1 to 8
+  claude-relais admin update-project id --questions 10   Questions a ticket may ask, 1 to 100
   claude-relais profile use name | profiles | whoami | projects
   claude-relais profile pin [name] | profile unpin   Remember a profile at this linked root
   claude-relais store deploy | bench --real --budget USD [--runs 3]
@@ -77,3 +82,4 @@ Lists, usage statistics and dashboard follow this folder. --global shows the who
 Use lowercase profile and project IDs without spaces.
 Language follows the system. Override with --lang en|fr|system or RELAIS_LANG.
 Illustrated guide · https://moukrea.github.io/ClaudeRelais/en/
+HTTP API · https://github.com/moukrea/ClaudeRelais/blob/main/docs/api.md

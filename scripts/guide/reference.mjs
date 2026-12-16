@@ -63,6 +63,13 @@ export function reference(k, page) {
         ],
         ['claude-relais diff ID', l('Examiner le changement local', 'Inspect local changes')],
         [
+          'claude-relais media ID',
+          l(
+            'Enregistrer les images et le son d’une question',
+            'Save the images and sound of a question',
+          ),
+        ],
+        [
           'claude-relais usage --relais --days 7',
           l('Mesurer les sessions du poste', 'Measure sessions on this machine'),
         ],
@@ -93,6 +100,10 @@ export function reference(k, page) {
         [
           'claude-relais admin remove-account lea',
           l('Prévisualiser un retrait', 'Preview account removal'),
+        ],
+        [
+          'claude-relais admin update-project boutique --questions 10',
+          l('Régler le nombre de questions par ticket', 'Set how many questions a ticket may ask'),
         ],
         [
           'claude-relais admin log',
@@ -268,5 +279,6 @@ export function reference(k, page) {
       ),
     ),
     docs('guide.md', l('Guide technique complet', 'Full technical guide')),
+    docs('api.md', l('API HTTP pour les scripts', 'HTTP API for scripts')),
   );
 }

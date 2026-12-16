@@ -300,6 +300,8 @@ Le test reçoit des copies temporaires, sans métadonnées Git, liens symbolique
 
 **La question arrive toute seule.** L’agent enregistre son travail et s’arrête. Sur un bureau graphique, [Questions](https://moukrea.github.io/ClaudeRelais/fr/#question-window) s’ouvre dans ton navigateur. Vérifie le projet et le ticket, puis choisis une option ou écris ta réponse. Aucun choix n’est coché au départ. Chaque question conserve son brouillon dans cette fenêtre. **Répondre et reprendre** demande une seule reprise. **Envoyer la réponse** enregistre uniquement la décision.
 
+**Images et son.** Une question peut montrer jusqu’à six images et un son de 1 Mo chacun : PNG, JPEG, WebP ou GIF, et MP3, OGG ou WAV. Ils s’affichent dans la fenêtre Questions et sur le tableau de bord. Dans le chat et au terminal, Relais nomme les fichiers, et `claude-relais media ID` les enregistre dans un dossier. Ils restent avec le ticket jusqu’à la réponse. Sur un magasin partagé ils lui sont envoyés, contrairement à ton code.
+
 | Où                                                                                | Ce qui se passe                                                                                                                                                                                                 |
 | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Jaunt ou bureau](https://moukrea.github.io/ClaudeRelais/fr/#question-background) | Une alerte signale le ticket. Sous Linux, Relais peut utiliser `notify-send` et, à défaut, le terminal.                                                                                                         |
@@ -348,7 +350,7 @@ claude-relais diff ID
 | Échecs répétés                | `show ID`, lire les logs locaux, corriger la recette ou les critères. `go ID --retry` remet à zéro le compteur des vérifications rouges. La dépense cumulée reste comptée   |
 | Quota épuisé                  | Attendre la réouverture annoncée par Claude. Vérifier le ticket, puis `go ID` au moment choisi                                                                              |
 
-Une question laisse une prise nominative et libère le projet. À la troisième question, le ticket demande une reformulation. Deux refus de revue arrêtent la correction automatique. Après huit vérifications rouges, un retour humain est requis. À partir de cinq points en attente pour le compte, traiter la file avant de prendre un nouveau ticket, ou relever le seuil avec `--max-decisions` sur un projet ou dans `tune`. Un seul ticket est en exécution, revue ou livraison à la fois par projet. Un administrateur du magasin ouvre d’autres places avec `claude-relais admin update-project ID --parallel 3`, jusqu’à 8 : chaque ticket garde son worktree, et une livraison qui trouve la base déplacée demande une nouvelle vérification. Sur le poste, trois exécutions de tickets peuvent tourner simultanément pour un même répertoire d’état, tous profils confondus, ou le nombre réglé avec `claude-relais tune --max-runs`, jusqu’à 16. Un processus mort libère de la capacité sans transférer sa prise.
+Une question laisse une prise nominative et libère le projet. Un ticket peut poser deux questions, ou le nombre réglé avec `claude-relais admin update-project ID --questions 10`, jusqu’à 100. Une de plus demande une reformulation. Deux refus de revue arrêtent la correction automatique. Après huit vérifications rouges, un retour humain est requis. À partir de cinq points en attente pour le compte, traiter la file avant de prendre un nouveau ticket, ou relever le seuil avec `--max-decisions` sur un projet ou dans `tune`. Un seul ticket est en exécution, revue ou livraison à la fois par projet. Un administrateur du magasin ouvre d’autres places avec `claude-relais admin update-project ID --parallel 3`, jusqu’à 8 : chaque ticket garde son worktree, et une livraison qui trouve la base déplacée demande une nouvelle vérification. Sur le poste, trois exécutions de tickets peuvent tourner simultanément pour un même répertoire d’état, tous profils confondus, ou le nombre réglé avec `claude-relais tune --max-runs`, jusqu’à 16. Un processus mort libère de la capacité sans transférer sa prise.
 
 `consult ID "Pourquoi ce choix ?"` démarre une consultation locale en lecture seule. Elle est facturable séparément, avec un budget de 0,75 $ par défaut, au maximum 3 $. La consultation utilise une copie de la session si une reprise est possible, sinon la note et le code. `show`, `runs`, `diff` et `note ID "…"` ne lancent aucun modèle.
 
@@ -408,11 +410,15 @@ claude-relais check ID
 claude-relais finish ID "Correction et vérifications effectuées"
 ```
 
+Un ticket rapport se termine par son texte : `finish ID "Résumé" --report "Texte"` ou `--file rapport.md`. `show ID` affiche ensuite le rapport à approuver. `ask ID "Quelle mise en page ?" --choice "Deux colonnes" --choice "Une colonne" --image avant.png` pose une question à une personne, avec jusqu’à six `--image` et un `--sound`.
+
+Un script peut faire la même chose par le magasin : voir l’[API HTTP](api.fr.md).
+
 `red` concerne les seuls tickets `tests`. Un plan haut risque passe par `approve ID` puis `go ID --manual`. Si le résultat passe à l’état « En revue », `review ID` lance **explicitement** le relecteur Claude. Les autres étapes ci-dessus ne nécessitent aucune inférence. Une commande de recette reste du code exécutable.
 
 ## 6. Mesurer, adapter, sauvegarder
 
-Demande « Combien de tickets ont nécessité une réponse cette semaine ? Combien de tokens ont consommé les reprises, dont les lectures en cache ? » Le tableau **Consommation → Questions et reprises** compte les questions bloquantes, les retours à la troisième question et les tickets livrés après une question. Les demandes entre projets et les étapes d’un chantier sont comptées séparément.
+Demande « Combien de tickets ont nécessité une réponse cette semaine ? Combien de tokens ont consommé les reprises, dont les lectures en cache ? » Le tableau **Consommation → Questions et reprises** compte les questions bloquantes, les renvois pour trop de questions et les tickets livrés après une question. Les demandes entre projets et les étapes d’un chantier sont comptées séparément.
 
 Une reprise mesurée correspond au premier lancement de l’implémenteur ou de la planification après une réponse à une question bloquante. Elle peut comprendre plusieurs requêtes et du travail sur le code. Les tokens et l’équivalent API sont déjà inclus dans le total du ticket. Les exécutions antérieures à l’ajout de ce compteur restent sans mesure de reprise. La période porte sur la création des tickets.
 

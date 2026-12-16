@@ -54,6 +54,10 @@ Tickets
   claude-relais review ID | land ID | sync ID | recheck ID
   claude-relais review ID --manual --commit SHA [--summary accord | --reason refus]
   claude-relais red ID | check ID | finish ID "Résumé"  (mode manuel)
+  claude-relais finish ID "Résumé" --report "Texte" | --file chemin   Ticket rapport, mode manuel
+  claude-relais ask ID "Question" --choice A --choice B [--recommendation A]   (mode manuel)
+  claude-relais ask ID "Question" ... [--image fichier]... [--sound fichier]   Six images et un son, 1 Mo chacun
+  claude-relais media ID [--output dossier]   Enregistrer les fichiers joints à une question
   claude-relais consult ID "Question"      Relecture bornée de session locale
 
 Équipe et mesure
@@ -66,6 +70,7 @@ Tickets
   claude-relais admin accounts | remove-account compte [--apply]
   claude-relais admin project id --space Studio | update-project id --space Studio
   claude-relais admin update-project id --parallel 3   Tickets que le projet exécute à la fois, de 1 à 8
+  claude-relais admin update-project id --questions 10   Questions qu’un ticket peut poser, de 1 à 100
   claude-relais profile use nom | profiles | whoami | projects
   claude-relais profile pin [nom] | profile unpin   Retenir un profil pour cette racine liée
   claude-relais store deploy | bench --real --budget USD [--runs 3]
@@ -76,3 +81,4 @@ Tickets
 Les identifiants de profil et de projet sont en minuscules sans espaces.
 La langue suit le système. Choisis --lang fr|en|system ou RELAIS_LANG pour la modifier.
 Guide illustré · https://moukrea.github.io/ClaudeRelais/fr/
+API HTTP · https://github.com/moukrea/ClaudeRelais/blob/main/docs/api.fr.md

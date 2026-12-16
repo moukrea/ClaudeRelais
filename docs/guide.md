@@ -300,6 +300,8 @@ The check receives temporary snapshots without Git metadata, symlinks, submodule
 
 **A question comes to you.** The agent saves its work and exits. On a desktop, [Questions](https://moukrea.github.io/ClaudeRelais/en/#question-window) opens in your browser. Select a ticket, read the recommendation and choose an option or write a reply. Nothing is selected initially. Each question keeps its own draft in that window. **Reply and resume** requests a single restart. **Send answer** only records the decision.
 
+**Images and a sound.** A question can show up to six images and one sound of 1 MB each: PNG, JPEG, WebP or GIF, and MP3, OGG or WAV. They appear in the Questions window and on the dashboard. In chat and at the terminal Relais names the files, and `claude-relais media ID` saves them to a folder. They stay with the ticket until the question is answered. On a shared store they are sent to it, unlike your code.
+
 | Where                                                                              | What happens                                                                                                                                                         |
 | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Jaunt or desktop](https://moukrea.github.io/ClaudeRelais/en/#question-background) | An alert points to the ticket. On Linux, Relais can use `notify-send`. A terminal alert is the fallback.                                                             |
@@ -348,7 +350,7 @@ claude-relais diff ID
 | Repeated failure  | Read `show ID` and local logs. Fix settings or criteria. `go ID --retry` resets the red check counter, keeping cumulative usage           |
 | Quota exhausted   | Check the ticket and run `go ID` after Claude reports that capacity is available                                                          |
 
-A question releases the project while keeping the named claim. The third question requests a rewrite. Two failed reviews stop automatic correction. Eight red checks require human intervention. With five decisions pending for your account, clear the inbox before claiming another ticket, or raise the threshold with `--max-decisions` on a project or in `tune`. One ticket can execute, await review or deliver at a time per project. A store administrator opens more places with `claude-relais admin update-project ID --parallel 3`, up to 8: each ticket keeps its own worktree, and a delivery that finds the base moved asks for a recheck. A state directory allows three simultaneous ticket runs across all profiles, or the number set with `claude-relais tune --max-runs`, up to 16. Dead processes release capacity without transferring their claim.
+A question releases the project while keeping the named claim. A ticket may ask two questions, or the number set with `claude-relais admin update-project ID --questions 10`, up to 100. One more requests a rewrite. Two failed reviews stop automatic correction. Eight red checks require human intervention. With five decisions pending for your account, clear the inbox before claiming another ticket, or raise the threshold with `--max-decisions` on a project or in `tune`. One ticket can execute, await review or deliver at a time per project. A store administrator opens more places with `claude-relais admin update-project ID --parallel 3`, up to 8: each ticket keeps its own worktree, and a delivery that finds the base moved asks for a recheck. A state directory allows three simultaneous ticket runs across all profiles, or the number set with `claude-relais tune --max-runs`, up to 16. Dead processes release capacity without transferring their claim.
 
 `consult ID "Why this approach?"` starts a separately billed read-only consultation, $0.75 by default and $3 maximum. It uses a session fork when possible, otherwise the note and code. `show`, `runs`, `diff` and `note ID "…"` do not start a model.
 
@@ -408,11 +410,15 @@ claude-relais check ID
 claude-relais finish ID "Fix verified"
 ```
 
+A report ticket ends with its text: `finish ID "Summary" --report "Text"` or `--file report.md`. `show ID` then prints the report to approve. `ask ID "Which layout?" --choice "Two columns" --choice "One column" --image before.png` puts a question to a person, with up to six `--image` and one `--sound`.
+
+A script can do the same through the store: see the [HTTP API](api.md).
+
 Use `red` only with `tests`. For a sensitive plan run `approve ID` then `go ID --manual`. If a review is required, `review ID` explicitly starts Claude. The manual steps above require no inference. Recipe commands still execute code.
 
 ## 6. Measure, tune and back up
 
-Ask “How many tickets needed a reply this week? How many tokens did resumes use, including cache reads?” The dashboard under **Usage → Questions and resumes** counts blocking questions, third-question stops and tickets delivered after a question. Cross-project requests and workspace plan steps have separate counts.
+Ask “How many tickets needed a reply this week? How many tokens did resumes use, including cache reads?” The dashboard under **Usage → Questions and resumes** counts blocking questions, stops for too many questions and tickets delivered after a question. Cross-project requests and workspace plan steps have separate counts.
 
 A measured resume is the first implementation or planning run after a reply to a blocking question. It can include several requests and work on the code. These tokens and the API equivalent are already included in the ticket total. Earlier runs have no retrospective resume measurement. Date filters use the ticket creation time.
 
