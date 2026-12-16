@@ -469,7 +469,7 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
         "note" => {
             // A note may be long: like a report, it can come from a file.
             check!(
-                !(o.has("file") && !raw.trim().is_empty()),
+                !o.has("file") || raw.trim().is_empty(),
                 400,
                 "Choose a text or --file."
             );
