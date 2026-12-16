@@ -468,6 +468,17 @@ test('Checking a clean base uses no ticket or model and leaves the checkout alon
   assert.equal(readFileSync(join(cwd, 'answer.cjs'), 'utf8'), 'module.exports = 42\n');
   assert.equal(cli('status', '--all').total, 0);
 });
+test('A check reaches a server it starts itself by the name localhost in the sandbox', (t) => {
+  if (spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', '/bin/true']).status !== 0)
+    return t.skip('Bubblewrap unavailable');
+  const { cli } = fixture(t);
+  const probe =
+    "node -e \"const n=require('net');const s=n.createServer(c=>c.end('ok')).listen(0,'localhost',()=>n.connect(s.address().port,'localhost').on('data',()=>process.exit(0)).on('error',()=>process.exit(1)))\"";
+  cli('init', '--project', 'demo', '--check', probe, '--regression', probe);
+  const green = cli('verify');
+  assert.equal(green.sandbox, 'linux');
+  assert.equal(green.controls.length, 1);
+});
 test('A finding creates one separate draft only on request', (t) => {
   const { cli, run, draft } = fixture(t, 'finding');
   const t1 = draft();

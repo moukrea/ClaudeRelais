@@ -98,7 +98,17 @@ fn dependencies(w: &V, r: &V) -> Result<Vec<String>> {
     }
     Ok(args)
 }
-fn confined(w: &V, r: &V, peers: Option<&Path>) -> Result<Command> {
+/// The sandbox has no network beyond its own loopback, and an empty `/etc`.
+/// These two files let a check reach a server it starts itself by the name
+/// `localhost`, without showing it the names known to the machine.
+const HOSTS: [(&str, &str); 2] = [
+    (
+        "hosts",
+        "127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n",
+    ),
+    ("nsswitch.conf", "hosts: files\n"),
+];
+fn confined(c: &State, w: &V, r: &V, peers: Option<&Path>) -> Result<Command> {
     let mut cmd = Command::new("bwrap");
     cmd.args([
         "--die-with-parent",
@@ -137,6 +147,13 @@ fn confined(w: &V, r: &V, peers: Option<&Path>) -> Result<Command> {
         })
         .arg(real)
         .arg(path);
+    }
+    for (name, text) in HOSTS {
+        let file = c.root.join("sandbox").join(name);
+        if fs::read_to_string(&file).ok().as_deref() != Some(text) {
+            atomic(&file, text)?
+        }
+        cmd.arg("--ro-bind").arg(file).arg(format!("/etc/{name}"));
     }
     let mut bins = vec![];
     // Node is optional and is only needed when the project itself uses it.
@@ -243,7 +260,7 @@ pub(crate) fn execute(
         "Bubblewrap unavailable. Install bwrap and enable Linux user namespaces."
     );
     let mut cmd = if sandbox {
-        confined(w, r, peers)?
+        confined(c, w, r, peers)?
     } else {
         Command::new("/bin/sh")
     };
