@@ -58,10 +58,7 @@ impl Meter {
             return;
         }
         let mut data = BufReader::new(file.take(info.len() - self.offset));
-        loop {
-            let Ok(size) = data.read_until(b'\n', &mut self.tail) else {
-                break;
-            };
+        while let Ok(size) = data.read_until(b'\n', &mut self.tail) {
             if size == 0 {
                 break;
             }
