@@ -727,8 +727,8 @@ export function personal(k, page) {
     link('#questions', l('Voir comment les questions te parviennent', 'See how questions reach you')),
     note(
       l(
-        'Le tableau de bord est en lecture seule. En local, garde le terminal ouvert. L’URL avec le code de connexion est privée.',
-        'The dashboard is read-only. Keep the terminal open for local use. Treat the URL containing the sign-in code as private.',
+        'Depuis un ticket du tableau, tu réponds à une question, valides un plan et approuves une livraison. Le reste se fait dans une session. En local, garde le terminal ouvert. L’URL avec le code de connexion est privée.',
+        'From a ticket on the dashboard you answer a question, approve a plan and approve a delivery. Everything else happens in a session. Keep the terminal open for local use. Treat the URL containing the sign-in code as private.',
       ),
     ),
     details(

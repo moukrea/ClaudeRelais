@@ -31,8 +31,8 @@ Relais gives each agent a focused ticket without forwarding the whole conversati
   the delivered commits. [Watch two projects work together](https://moukrea.github.io/ClaudeRelais/en/#cross-project).
 - **Independent work** runs in a separate Git worktree. The ticket keeps the diff, test
   results and exact commit together.
-- **One read-only dashboard** shows tickets and measured usage. Run it locally or share
-  it across devices with project roles.
+- **One dashboard** shows tickets and measured usage, and takes your answers and approvals.
+  Run it locally or share it across devices with project roles.
 
 <p align="center">
   <a href="README.fr.md">Français</a> · <a href="https://moukrea.github.io/ClaudeRelais/en/">Illustrated guide</a> · <a href="https://moukrea.github.io/ClaudeRelais/en/#demo">Animated walkthrough</a> · <a href="#install">Install</a> · <a href="#your-first-ticket">First ticket</a>

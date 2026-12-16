@@ -31,7 +31,7 @@ RELAIS_UI_BROWSER=webkit npm run test:ui
 | `npm test`              | Tests unitaires Rust, contrat du service SQLite et tests d’intégration de la CLI           |
 | `npm run test:ui`       | Tableau jetable, fenêtre Questions, guide et proposition sous Playwright                   |
 | `npm run test:cloud`    | Wrangler local, D1, Durable Object, relais entre deux postes et déploiement à blanc        |
-| `npm run test:https`    | Connexion, lecture seule, signaux WSS pour Rust et Chromium et retrait de droits           |
+| `npm run test:https`    | Connexion, écritures refusées, signaux WSS pour Rust et Chromium et retrait de droits      |
 | `npm run check`         | Format, tests, Clippy, cohérence du guide, Cloudflare local et Chromium                    |
 | `npm run test:terminal` | Claude Code installé, fournisseur sur la boucle locale, vrais terminaux et réglages isolés |
 

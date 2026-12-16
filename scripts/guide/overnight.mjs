@@ -282,7 +282,7 @@ export function overnightStory({ l }) {
           ],
           ['chat', l('Fenêtre Questions', 'Questions window'), l('Répondre', 'Reply'), 'green'],
           ['terminal', l('Terminal ou chat', 'Terminal or chat'), l('Répondre', 'Reply'), 'green'],
-          ['eye', l('Tableau de bord', 'Dashboard'), l('Lecture seule', 'Read only'), 'iris'],
+          ['eye', l('Tableau de bord', 'Dashboard'), l('Répondre', 'Reply'), 'green'],
         ]
           .map(
             (
@@ -300,8 +300,8 @@ export function overnightStory({ l }) {
         'Léa can answer in Questions with chat closed. Requests for tool permissions stay in the agent tab.',
       ),
       l(
-        'Jaunt ou le bureau signale le blocage. Léa peut répondre dans Questions ou le chat concerné. Sur son autre poste, elle retrouve la question avec le même compte et le même service. Le tableau est en lecture seule.',
-        'Jaunt or the desktop signals the blocker. Léa can reply in Questions or the relevant chat. A second device on the same account and service receives the question too. The dashboard is read-only.',
+        'Jaunt ou le bureau signale le blocage. Léa peut répondre dans Questions ou le chat concerné. Sur son autre poste, elle retrouve la question avec le même compte et le même service. Le tableau de bord reçoit aussi sa réponse.',
+        'Jaunt or the desktop signals the blocker. Léa can reply in Questions or the relevant chat. A second device on the same account and service receives the question too. The dashboard takes her answer as well.',
       ),
     ),
     moment(

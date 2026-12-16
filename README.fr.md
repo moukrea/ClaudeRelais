@@ -31,8 +31,8 @@ Relais confie à chaque agent un ticket ciblé, sans lui renvoyer toute la conve
   les commits livrés. [Voir les deux projets en action](https://moukrea.github.io/ClaudeRelais/fr/#cross-project).
 - **Un ticket autonome** s’exécute dans une copie Git séparée. Le diff, les tests et le commit
   restent associés au ticket.
-- **Le tableau de bord** affiche les tickets et la consommation par projet, en local ou à
-  plusieurs, avec des droits par projet.
+- **Le tableau de bord** affiche les tickets et la consommation par projet, et reçoit tes
+  réponses et tes accords. En local ou à plusieurs, avec des droits par projet.
 
 <p align="center">
   <a href="README.md">English</a> · <a href="https://moukrea.github.io/ClaudeRelais/fr/">Guide illustré</a> · <a href="https://moukrea.github.io/ClaudeRelais/fr/#demo">Parcours animé</a> · <a href="#installation">Installation</a> · <a href="#premier-ticket">Premier ticket</a>

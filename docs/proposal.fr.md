@@ -58,7 +58,7 @@ Toi ── claude-relais ── conversation de l’espace ou du projet
            réponse autorisée        ├── SQLite + événement local
                   └─▶ reprise       └── Worker + D1 + WebSocket
                                      │
-                                Tableau en lecture seule
+                      Tableau · lecture et décisions en attente
 ```
 
 Tu peux continuer à discuter avec l’orchestrateur pendant qu’un agent travaille sur son ticket. Son onglet Jaunt ou sa session tmux permet de suivre le travail et de taper une consigne. En mode standard, les permissions se valident ou se refusent dans ce terminal. Le mode dédié demande un accord explicite sur le poste. Les [seuils de coût](guide.fr.md#ce-que-couvre-le-budget) dépendent des relevés reçus. Une requête en cours peut les dépasser.
@@ -68,7 +68,7 @@ Tu peux continuer à discuter avec l’orchestrateur pendant qu’un agent trava
 - **Magasin** — Le service Rust pour SQLite et le Worker pour D1 vérifient le même contrat de tickets. Un événement est inscrit avec chaque révision. La prise appartient à un compte et à un poste. La version, les dépendances et un index unique empêchent la double prise. Une attente libère l’exécution du projet tout en conservant la prise. Une perte de signal n’attribue jamais le travail à un autre.
 - **Implémenteur** — Il reçoit la demande, les critères, les extraits utiles, les décisions et les preuves disponibles. Il peut demander une clarification. Les outils éditent les fichiers du worktree. Les commandes de test sont fournies par la recette locale. Le modèle ne choisit pas sa commande de publication.
 - **Relecteur** — Une session distincte intervient au risque haut, sur le diff et les critères. Un premier refus permet une correction, le suivant renvoie la décision à la personne. Le lanceur redétermine le risque à partir des fichiers réellement modifiés. Retirer des lignes de tests existants engage la revue. Le diff peut passer en plusieurs morceaux. Sa transmission incomplète ou une modification binaire impose une relecture humaine liée au SHA.
-- **Navigation** — Un compte ne voit que ses projets. Un espace est un filtre de regroupement, les droits sont portés par le projet. Même un responsable en session web consulte seulement. L’administration reste au terminal. Un lien partagé vers un ticket ne transporte aucun droit.
+- **Navigation** — Un compte ne voit que ses projets. Un espace est un filtre de regroupement, les droits sont portés par le projet. Une session web consulte, et tranche une question, un plan ou une livraison en attente avec les droits de son compte. Le travail, la livraison et l’administration restent sur un poste. Un lien partagé vers un ticket ne transporte aucun droit.
 
 ### Qui est prévenu quand l’agent s’arrête ?
 

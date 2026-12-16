@@ -58,7 +58,7 @@ You ── claude-relais ── workspace or project chat
            authorized reply       ├── SQLite + local event
                   └─▶ resume      └── Worker + D1 + WebSocket
                                    │
-                              Read-only dashboard
+                    Dashboard · reads and settles decisions
 ```
 
 An independent session can work on a focused ticket while you continue talking to the orchestrator. Follow the agent in its Jaunt tab or tmux session and type there if needed. In standard mode, approve or refuse tool permissions in that terminal. Dedicated mode requires explicit consent on that device. The [interactive budget](guide.md#what-the-budget-controls) is checked after reported usage and can overshoot by work in flight.
@@ -68,7 +68,7 @@ An independent session can work on a focused ticket while you continue talking t
 - **Store.** The Rust SQLite service and the D1 Worker implement the same ticket contract. Each revision has an event. A claim belongs to an account and device. Revision checks, dependencies and a unique index prevent duplicate work. Waiting frees execution capacity while retaining the claim. A lost heartbeat never transfers ownership.
 - **Implementer.** It receives criteria, selected excerpts, decisions and available evidence. It can ask for clarification. File tools work in the worktree. The local recipe supplies test commands. The runner controls publication.
 - **Reviewer.** At high risk a separate session reviews the diff against the criteria. A first rejection allows a correction. The next asks for human help. The launcher checks actual changes for risk, including deleted test lines. Incomplete diff transport or binary changes require human review pinned to the hash.
-- **Browser.** Workspaces group projects. Project roles control visibility. Even managers have read-only browser access. Administration remains in the CLI. Sharing a ticket URL confers no permissions.
+- **Browser.** Workspaces group projects. Project roles control visibility. A browser session reads, and settles a pending question, plan or delivery with the rights of its account. Work, delivery and administration remain on a device. Sharing a ticket URL confers no permissions.
 
 ### Who wakes up when a worker stops?
 

@@ -58,10 +58,10 @@ export function questions(k, page) {
       channel(
         'inbox',
         'inbox',
-        l('Consulter le tableau de bord', 'Checking the dashboard'),
+        l('Répondre dans le tableau de bord', 'Answering on the dashboard'),
         l(
-          '**À traiter** regroupe les questions, plans et livraisons par sujet. Le tableau reste en lecture seule. La fenêtre Questions ne peut ni autoriser un outil ni valider une livraison.',
-          '**Inbox** groups questions, plans and deliveries by topic. The board stays read-only. The Questions window cannot grant a tool permission or approve a delivery.',
+          '**À traiter** regroupe les questions, plans et livraisons par sujet. Ouvre un ticket pour répondre, valider un plan ou approuver une livraison. La fenêtre Questions ne peut ni autoriser un outil ni valider une livraison.',
+          '**Inbox** groups questions, plans and deliveries by topic. Open a ticket to answer, approve a plan or approve a delivery. The Questions window cannot grant a tool permission or approve a delivery.',
         ),
       ),
     ),

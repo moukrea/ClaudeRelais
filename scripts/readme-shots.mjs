@@ -152,7 +152,7 @@ try {
   await brand(browser);
   await import('./build.mjs');
   for (const lang of ['en', 'fr']) await shoot(browser, lang);
-  console.log('Brand assets and read-only dashboard screenshots updated from disposable demo data.');
+  console.log('Brand assets and dashboard screenshots updated from disposable demo data.');
 } finally {
   await browser?.close();
   rmSync(tmp, { force: true, recursive: true });

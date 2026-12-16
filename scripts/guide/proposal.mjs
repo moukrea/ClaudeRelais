@@ -96,8 +96,8 @@ export function proposal(lang) {
       l('Suivi · zéro appel Claude', 'Monitoring · no Claude calls'),
       l('Interroger le magasin', 'Read the store'),
       l(
-        'Cherche un ticket, consulte les décisions en attente et filtre les mesures par espace, projet ou période. Le navigateur utilise une session de lecture authentifiée.',
-        'Find a ticket, check pending decisions and filter usage by workspace, project or period. The browser uses an authenticated read-only session.',
+        'Cherche un ticket, consulte les décisions en attente et filtre les mesures par espace, projet ou période. Le navigateur utilise une session authentifiée, qui lit et tranche les décisions en attente.',
+        'Find a ticket, check pending decisions and filter usage by workspace, project or period. The browser uses an authenticated session that reads and settles pending decisions.',
       ),
       'claude-relais inbox\nclaude-relais dashboard --open\nclaude-relais stats --days 7',
       l(
@@ -194,8 +194,8 @@ export function proposal(lang) {
     [
       l('Diffusion et droits', 'Distribution and roles'),
       l(
-        'Le code est public sous licence MIT. Les tickets restent locaux par défaut. Les rôles lecteur, membre et responsable sont attribués par projet. Le navigateur reste en consultation pour tous.',
-        'The code is public under MIT. Tickets stay local by default. Reader, member and manager roles belong to projects. The browser is read-only for everyone.',
+        'Le code est public sous licence MIT. Les tickets restent locaux par défaut. Les rôles lecteur, membre et responsable sont attribués par projet. Le navigateur consulte et tranche les décisions en attente, rien d’autre.',
+        'The code is public under MIT. Tickets stay local by default. Reader, member and manager roles belong to projects. The browser reads and settles pending decisions, nothing else.',
       ),
     ],
     [

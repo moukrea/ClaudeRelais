@@ -312,7 +312,7 @@ test('The question channels have stable links and explain who may resume work', 
       lang === 'fr' ? 'Un responsable' : 'A project manager',
     );
     await expect(page.locator('#questions')).toContainText(
-      lang === 'fr' ? 'lecture seule' : 'read-only',
+      lang === 'fr' ? 'approuver une livraison' : 'approve a delivery',
     );
     await expect(page.locator('.reel-questions')).toContainText(
       lang === 'fr' ? 'après remise' : 'discounted amount',

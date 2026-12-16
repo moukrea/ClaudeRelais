@@ -242,7 +242,7 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(offsite, []);
   console.log(
-    'Wrangler HTTPS, D1, native CLI and Chromium passed · login, __Host- cookie, read-only access, single-use code, rejected writes, private WSS alerts and automatic revocation. No cross-origin requests.',
+    'Wrangler HTTPS, D1, native CLI and Chromium passed · login, __Host- cookie, single-use code, rejected writes, private WSS alerts and automatic revocation. No cross-origin requests.',
   );
 } catch (e) {
   const redact = (raw) => raw.replace(/[0-9a-f]{48,}/gi, '…');

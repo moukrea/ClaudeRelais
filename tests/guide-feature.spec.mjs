@@ -146,7 +146,7 @@ test('Seeking in the overnight story rewinds both the reply and the device state
     'Notification',
     'Répondre',
     'Répondre',
-    'Lecture seule',
+    'Répondre',
   ]);
   await seek('night', 0.8);
   await expect(scene.locator('[data-clock]')).toHaveText('18:00');

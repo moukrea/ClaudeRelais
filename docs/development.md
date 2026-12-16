@@ -30,15 +30,15 @@ RELAIS_UI_BROWSER=firefox npm run test:ui
 RELAIS_UI_BROWSER=webkit npm run test:ui
 ```
 
-| Command                 | What it exercises                                                                              |
-| ----------------------- | ---------------------------------------------------------------------------------------------- |
-| `npm run build`         | Web assets, IBM Plex fonts and the Rust CLI                                                    |
-| `npm test`              | Rust unit tests, local SQLite service contract and CLI integration tests                       |
-| `npm run test:ui`       | Playwright with a disposable dashboard, Questions window, guide and proposal                   |
-| `npm run test:cloud`    | Local Wrangler, D1, Durable Object, two-device handoff and a deployment dry run                |
-| `npm run test:https`    | Browser sign-in, read-only access, WSS signals to Rust and Chromium and loss of project access |
-| `npm run check`         | Formatting, tests, Clippy, guide consistency, local Cloudflare and Chromium                    |
-| `npm run test:terminal` | Installed Claude Code, a loopback provider, real terminals and isolated settings               |
+| Command                 | What it exercises                                                                            |
+| ----------------------- | -------------------------------------------------------------------------------------------- |
+| `npm run build`         | Web assets, IBM Plex fonts and the Rust CLI                                                  |
+| `npm test`              | Rust unit tests, local SQLite service contract and CLI integration tests                     |
+| `npm run test:ui`       | Playwright with a disposable dashboard, Questions window, guide and proposal                 |
+| `npm run test:cloud`    | Local Wrangler, D1, Durable Object, two-device handoff and a deployment dry run              |
+| `npm run test:https`    | Browser sign-in, refused writes, WSS signals to Rust and Chromium and loss of project access |
+| `npm run check`         | Formatting, tests, Clippy, guide consistency, local Cloudflare and Chromium                  |
+| `npm run test:terminal` | Installed Claude Code, a loopback provider, real terminals and isolated settings             |
 
 The terminal suite uses a temporary home and synthetic Git repositories. Five interactive runs check startup inside a project, a workspace, first use, idle alerts, deferral, approval and the actual integration commit. The agent checks cover terminal input, native permission prompts, resumption and the request limit. The final fixture run uses a local test double.
 
