@@ -212,6 +212,8 @@ for (const delivery of ['github', 'gitlab'])
       env.RELAIS_FORGE_FILE = file;
       git('init', '--bare', '-q', remote);
       git('remote', 'add', 'origin', remote);
+      git('config', 'user.name', 'Dev');
+      git('config', 'user.email', 'dev@example.test');
       cli('init', '--project', 'demo', '--delivery', delivery);
       const item = cli('quick', 'The answer', '--scope', 'answer.cjs', '--risk', 'high');
       const id = item.id;
@@ -223,6 +225,15 @@ for (const delivery of ['github', 'gitlab'])
       cli('approve', id, '--commit', ready.evidence.sha);
       const live = cli('land', id);
       assert.equal(live.point.kind, 'forge');
+      // One delivery commit on the base: the verified tree, the ticket title
+      // and the repository identity, never the working snapshots.
+      const published = () => git('ls-remote', 'origin').split(/\s/)[0];
+      const first = published();
+      assert.notEqual(first, ready.evidence.sha);
+      assert.equal(git('rev-parse', first + ':'), git('rev-parse', ready.evidence.sha + ':'));
+      assert.equal(git('rev-parse', first + '^'), git('rev-parse', 'main'));
+      assert.equal(git('log', '-1', '--format=%s', first), 'The answer');
+      assert.equal(git('log', '-1', '--format=%an <%ae>', first), 'Dev <dev@example.test>');
       assert.equal(cli('sync', id).state, 'open');
       const meta = JSON.parse(readFileSync(file, 'utf8'));
       assert.ok(meta.draft);
@@ -240,7 +251,11 @@ for (const delivery of ['github', 'gitlab'])
       assert.notEqual(approval.evidence.sha, ready.evidence.sha);
       cli('approve', id, '--commit', approval.evidence.sha);
       cli('land', id);
-      assert.ok(git('ls-remote', 'origin').includes(approval.evidence.sha));
+      // The corrected delivery replaces the first one on the same branch.
+      assert.equal(git('ls-remote', 'origin').trim().split('\n').length, 1);
+      assert.notEqual(published(), first);
+      assert.equal(git('rev-parse', published() + ':'), git('rev-parse', approval.evidence.sha + ':'));
+      assert.equal(git('rev-parse', published() + '^'), git('rev-parse', 'main'));
       writeFileSync(file, JSON.stringify({ ...meta, status: 'merged', sha: ready.evidence.sha }));
       assert.match(run('sync', id).stderr, /changed/);
       writeFileSync(file, JSON.stringify({ ...meta, status: 'merged' }));
@@ -321,6 +336,47 @@ test('A repository that holds the Relais state is not the project of its folders
     space: 'Studio',
     path: group,
   });
+});
+test('A published delivery is named by the recipe, then the session, then the ticket', (t) => {
+  const { tmp, cli, git, draft, env } = fixture(t, 'normal', false);
+  const binDir = join(tmp, 'cli'),
+    remote = join(tmp, 'origin.git');
+  mkdirSync(binDir);
+  symlinkSync(resolve('tests/fixtures/forge.mjs'), join(binDir, 'glab'));
+  env.PATH = binDir + ':' + env.PATH;
+  env.RELAIS_FORGE_FILE = join(tmp, 'request.json');
+  git('init', '--bare', '-q', remote);
+  git('remote', 'add', 'origin', remote);
+  cli('init', '--project', 'demo', '--delivery', 'gitlab');
+  const ship = (names) => {
+    env.FAKE_CLAUDE_NAMES = JSON.stringify(names);
+    const ready = draft('--start');
+    assert.equal(ready.point.kind, 'delivery');
+    cli('approve', ready.id, '--commit', ready.evidence.sha);
+    assert.equal(cli('land', ready.id).point.kind, 'forge');
+    return ready.id;
+  };
+  const subject = (branch) =>
+    git('log', '-1', '--format=%s', git('ls-remote', 'origin', branch).split(/\s/)[0]);
+  ship({ commit: 'fix(answer): AD-1 return 42', branch: 'fix/AD-1-answer' });
+  assert.equal(subject('refs/heads/fix/AD-1-answer'), 'fix(answer): AD-1 return 42');
+  cli(
+    'init',
+    '--project',
+    'demo',
+    '--commit-subject',
+    'chore: {title}',
+    '--branch-name',
+    'chore/{slug}',
+  );
+  ship({ commit: 'fix(answer): AD-2 return 42', branch: 'fix/AD-2-answer' });
+  assert.equal(subject('refs/heads/chore/expected-result'), 'chore: Expected result');
+  assert.equal(git('ls-remote', 'origin', 'refs/heads/fix/AD-2-answer'), '');
+  // The base, a taken name or several lines are never used.
+  cli('init', '--project', 'demo', '--commit-subject', '', '--branch-name', '');
+  const id = ship({ commit: 'two\nlines', branch: 'main' });
+  assert.equal(subject('refs/heads/relais/demo/' + id), 'Expected result');
+  assert.equal(git('ls-remote', 'origin', 'refs/heads/main'), '');
 });
 test('Dry run creates no calls, tickets or worktrees. Large instructions exclude express', (t) => {
   const { cwd, git, cli, run } = fixture(t);

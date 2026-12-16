@@ -450,6 +450,15 @@ impl<'a> Runner<'a> {
         let summary = field(&data["summary"], 2000, 1)?;
         let assumptions = opt_array(&data["assumptions"], 8, 400)?;
         self.ownership()?;
+        // Names the session derived from the project's own rules. They are
+        // checked again when the delivery is published.
+        let names =
+            json!({"commit":forge::line(data.s("commit")),"branch":forge::line(data.s("branch"))})
+                .compact();
+        if names != self.w["proposal"] && names.as_object().is_some_and(|m| !m.is_empty()) {
+            self.w["proposal"] = names;
+            git::save(self.c, &self.w)?
+        }
         let findings = data["findings"]
             .strings()
             .into_iter()

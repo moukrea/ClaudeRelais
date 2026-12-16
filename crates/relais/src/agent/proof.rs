@@ -145,7 +145,10 @@ impl Runner<'_> {
                 409,
                 "Human approval required before publication."
             );
-            let link = forge::publish(w, t, r)?;
+            let (link, delivery) = forge::publish(w, t, r)?;
+            let commit = commit.to_owned();
+            self.w["delivery"] = delivery;
+            git::save(self.c, &self.w)?;
             self.set("published", json!({"sha":commit,"link":link}))
         }
     }
@@ -162,9 +165,16 @@ impl Runner<'_> {
             "No pending merge"
         );
         let info = forge::info(&w, r).unwrap_or_default();
+        // The request carries the delivery commit, which holds the verified
+        // tree under the project's own commit conventions.
+        let published = if w["delivery"].has("sha") {
+            &w["delivery"]["sha"]
+        } else {
+            &t["evidence"]["sha"]
+        };
         check!(
             info["url"] == t["link"]
-                && info["sha"] == t["evidence"]["sha"]
+                && info["sha"] == *published
                 && format!("refs/heads/{}", info.s("base")) == w.s("baseRef"),
             409,
             "Merge request changed or unavailable. Review again."

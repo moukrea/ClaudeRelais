@@ -18,8 +18,73 @@ fn remote(w: &V, cli: &str, args: &[&str]) -> Result<String> {
     );
     Ok(out.out.trim().into())
 }
+/// A single printable line, or nothing. Used for names a session proposes.
+pub(crate) fn line(text: &str) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty() && units(text) <= 200 && !text.chars().any(char::is_control))
+        .then(|| text.to_owned())
+}
+fn fill(template: &str, w: &V, t: &V) -> String {
+    let title = one_line(t.s("title"), 200);
+    let words = re!("[^a-z0-9]+")
+        .replace_all(&title.to_lowercase(), "-")
+        .trim_matches('-')
+        .to_owned();
+    template
+        .replace("{id}", t.s("id"))
+        .replace("{project}", w.s("project"))
+        .replace("{external}", t.s("external"))
+        .replace("{slug}", cut(&words, 48).trim_end_matches('-'))
+        .replace("{title}", &title)
+}
+/// The recipe template wins, then the name the session derived from the
+/// project's rules, then the ticket title.
+pub(crate) fn subject(w: &V, t: &V, r: &V) -> String {
+    [
+        fill(r.s("commitSubject"), w, t),
+        w["proposal"].s("commit").to_owned(),
+        t.s("title").to_owned(),
+    ]
+    .iter()
+    .find_map(|s| line(&one_line(s, 200)))
+    .unwrap_or_else(|| t.s("id").to_owned())
+}
+/// The branch a request lives on. The ticket branch is the fallback
+/// whenever a chosen name is malformed, is the delivery base or already
+/// belongs to something else on the remote.
+fn remote_branch(w: &V, t: &V, r: &V, base: &str, head: &str) -> Result<String> {
+    let dir = git::source(w);
+    for name in [
+        fill(r.s("branchName"), w, t),
+        w["proposal"].s("branch").to_owned(),
+    ] {
+        let Some(name) = line(&name) else { continue };
+        if name == base
+            || name.starts_with('-')
+            || git::try_git(dir, &["check-ref-format", "--branch", &name])?.is_empty()
+        {
+            continue;
+        }
+        let listed = git::git(
+            dir,
+            &[
+                "ls-remote",
+                "--heads",
+                "origin",
+                &format!("refs/heads/{name}"),
+            ],
+        )?;
+        let live = listed.split_whitespace().next().unwrap_or_default();
+        if live.is_empty() || live == head || w["delivery"]["branch"] == name {
+            return Ok(name);
+        }
+    }
+    Ok(w.s("branch").to_owned())
+}
 pub(crate) fn info(w: &V, r: &V) -> Option<V> {
-    let branch = w.s("branch");
+    let branch = w["delivery"]["branch"]
+        .as_str()
+        .unwrap_or_else(|| w.s("branch"));
     match r.s("delivery") {
         "github" => {
             let out = remote(
@@ -58,7 +123,10 @@ pub(crate) fn info(w: &V, r: &V) -> Option<V> {
         _ => None,
     }
 }
-pub(crate) fn publish(w: &V, t: &V, r: &V) -> Result<String> {
+/// Publish the verified tree as one commit that follows the project's
+/// conventions. Bundles keep their step history. Returns the request link and
+/// the delivery record to keep with the worktree.
+pub(crate) fn publish(w: &V, t: &V, r: &V) -> Result<(String, V)> {
     let base = w
         .s("baseRef")
         .strip_prefix("refs/heads/")
@@ -72,24 +140,40 @@ pub(crate) fn publish(w: &V, t: &V, r: &V) -> Result<String> {
     let cli = if github { "gh" } else { "glab" };
     remote(w, cli, &["--version"])?;
     let commit = sha(t["evidence"].s("sha"))?;
-    let branch = w.s("branch");
+    let dir = git::source(w);
+    let title = subject(w, t, r);
+    let head = if w.has("bundle") {
+        commit.to_owned()
+    } else {
+        git::delivery_commit(dir, commit, &git::at(dir, w.s("baseRef"))?, &title)?
+    };
+    let branch = remote_branch(w, t, r, base, &head)?;
+    let delivery = json!({"sha":head,"branch":branch});
     let body = format!(
         "{}\n\n{}\n\nCommit {commit}\n{}",
         t.s("id"),
         t["evidence"].s("summary"),
         t["evidence"]["gates"].strings().join(" · ")
     );
-    git::git(
-        git::source(w),
-        &["push", "origin", &format!("{commit}:refs/heads/{branch}")],
-    )?;
-    if let Some(existing) = info(w, r).filter(|v| !v.b("closed") && !v.b("merged")) {
+    // A corrected delivery replaces the previous one on its own branch. The
+    // lease names the commit Relais published, so nothing else can be lost.
+    let previous = w["delivery"].s("sha");
+    let lease = format!("--force-with-lease=refs/heads/{branch}:{previous}");
+    let target = format!("{head}:refs/heads/{branch}");
+    let mut push = vec!["push"];
+    if w["delivery"]["branch"] == branch && !previous.is_empty() && previous != head {
+        push.push(&lease)
+    }
+    push.extend(["origin", &target]);
+    git::git(dir, &push)?;
+    let known = w.clone().with(json!({"delivery":delivery}));
+    if let Some(existing) = info(&known, r).filter(|v| !v.b("closed") && !v.b("merged")) {
         check!(
-            existing["sha"] == commit && existing["base"] == base,
+            existing["sha"] == head && existing["base"] == base,
             409,
             "The existing request does not match the expected commit or base."
         );
-        return Ok(existing.s("url").into());
+        return Ok((existing.s("url").into(), delivery));
     }
     let mut args = vec![if github { "pr" } else { "mr" }, "create"];
     if t["risk"] == "high" {
@@ -97,23 +181,16 @@ pub(crate) fn publish(w: &V, t: &V, r: &V) -> Result<String> {
     }
     if github {
         args.extend([
-            "--base",
-            base,
-            "--head",
-            branch,
-            "--title",
-            t.s("title"),
-            "--body",
-            &body,
+            "--base", base, "--head", &branch, "--title", &title, "--body", &body,
         ])
     } else {
         args.extend([
             "--source-branch",
-            branch,
+            &branch,
             "--target-branch",
             base,
             "--title",
-            t.s("title"),
+            &title,
             "--description",
             &body,
             "--yes",
@@ -121,10 +198,11 @@ pub(crate) fn publish(w: &V, t: &V, r: &V) -> Result<String> {
     }
     let result = remote(w, cli, &args)?;
     let link = re!(r"https://\S+/(?:pull|merge_requests)/[0-9]+").find(&result);
-    link.map(|m| m.as_str().into()).ok_or_else(|| {
+    let link = link.map(|m| m.as_str().to_owned()).ok_or_else(|| {
         fault(
             409,
             "Pull or merge request URL unavailable. Check your Git host.",
         )
-    })
+    })?;
+    Ok((link, delivery))
 }

@@ -27,6 +27,8 @@ Conversation
   claude-relais tune [--agents open|full|sealed] [--plugins liste|*] [--mcp fichier]
   Les agents sont des sessions Claude Code ordinaires dans le worktree du ticket.
   --agents sealed revient aux seuls outils de lecture et d’édition.
+  claude-relais tune [--commit-subject modèle] [--branch-name modèle]
+  Modèles de livraison avec {id}, {external}, {title}, {slug} et {project}.
   claude-relais usage [--audit] [--session UUID | --file chemin | --days 7]
   claude-relais usage --relais [--project id] [--days 30]
   claude-relais stats [--project id] [--space nom] [--days 30]

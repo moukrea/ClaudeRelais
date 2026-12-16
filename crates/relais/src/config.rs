@@ -297,6 +297,14 @@ impl State {
         for k in ["check", "regression", "prepare", "mcpConfig", "base"] {
             field(&r[k], 3000, 0)?;
         }
+        for k in ["commitSubject", "branchName"] {
+            let text = field(&r[k], 200, 0)?;
+            check!(
+                !text.chars().any(char::is_control),
+                400,
+                "Use a single line for delivery names."
+            );
+        }
         choice(r.s("agents"), &["open", "full", "sealed"])?;
         field(&r["model"], 128, 1)?;
         choice(r.s("effort"), &["low", "medium", "high", "xhigh", "max"])?;
@@ -339,7 +347,7 @@ pub(crate) fn defaults() -> V {
         "tests":["test","tests","__tests__","spec"],"timeoutSeconds":600,"maxTurns":85,"budget":12,"dossierChars":56000,
         "sessionTTL":"1h","subagentTTL":"5m","delivery":"integration","expressPatch":true,"autoLand":false,"sandbox":"linux",
         "codeMode":false,"leadWindow":300000,"workerWindow":250000,"leadOutput":8000,"workerOutput":20000,"mcpConfig":"","keepPlugins":[],
-        "agents":"open"})
+        "agents":"open","commitSubject":"","branchName":""})
 }
 fn pin_file(path: &Path) -> Result<PathBuf> {
     Ok(home()?.join("folder-profiles").join(format!(

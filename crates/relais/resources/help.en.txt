@@ -27,6 +27,8 @@ Conversation
   claude-relais tune [--agents open|full|sealed] [--plugins list|*] [--mcp file]
   Agents are ordinary Claude Code sessions in the ticket worktree.
   --agents sealed goes back to read and edit tools only.
+  claude-relais tune [--commit-subject template] [--branch-name template]
+  Delivery templates take {id}, {external}, {title}, {slug} and {project}.
   claude-relais usage [--audit] [--session UUID | --file path | --days 7]
   claude-relais usage --relais [--project id] [--days 30]
   claude-relais stats [--project id] [--space name] [--days 30]

@@ -352,6 +352,7 @@
   "Unknown command": "Commande inconnue",
   "--trusted runs checks outside the sandbox. Confirm with --accept.": "--trusted exécute la recette hors du bac à sable. Confirmer avec --accept.",
   "Use init for repository-specific settings.": "Utiliser init pour les réglages propres au dépôt.",
+  "Use a single line for delivery names.": "Utiliser une seule ligne pour les noms de livraison.",
   "Open a linked project or add --project ID": "Se placer dans un projet lié ou ajouter --project IDENTIFIANT",
   "Enter a workspace name.": "Indiquer un nom d’espace.",
   "A root folder maps to a single workspace.": "Un dossier racine correspond à un seul espace.",

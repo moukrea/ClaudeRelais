@@ -218,6 +218,9 @@ if (input.includes('label(1)') || existsSync('src/format.cjs')) {
     result = { plan: 'Handle singular count', summary: 'Check the singular form', assumptions: [] };
   }
 }
+// Names a session would derive from the project's rules.
+if (role === 'worker' && process.env.FAKE_CLAUDE_NAMES && result && !result.question)
+  Object.assign(result, JSON.parse(process.env.FAKE_CLAUDE_NAMES));
 const usage = { input_tokens: 100, output_tokens: 6, cache_read_input_tokens: 400 };
 appendFileSync(
   transcript,

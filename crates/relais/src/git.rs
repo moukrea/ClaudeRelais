@@ -82,6 +82,43 @@ pub(crate) fn project(cwd: &Path) -> Result<Option<PathBuf>> {
     let home = crate::config::home()?;
     Ok(repo(cwd)?.filter(|top| !home.starts_with(top)))
 }
+/// Commits carry the person's Git identity. The neutral one is only a
+/// fallback for machines where Git has none.
+pub(crate) fn identity(cwd: &Path) -> Vec<&'static str> {
+    let known = |key| try_git(cwd, &["config", key]).is_ok_and(|v| !v.is_empty());
+    if (known("user.email") || env::var_os("GIT_AUTHOR_EMAIL").is_some())
+        && (known("user.name") || env::var_os("GIT_AUTHOR_NAME").is_some())
+    {
+        vec![]
+    } else {
+        vec![
+            "-c",
+            "user.name=Claude Relais",
+            "-c",
+            "user.email=relais@localhost",
+        ]
+    }
+}
+/// One commit holding the verified tree on top of the delivery base. Its
+/// dates come from the verified commit, so the same delivery always yields the
+/// same commit.
+pub(crate) fn delivery_commit(
+    dir: &Path,
+    commit: &str,
+    parent: &str,
+    subject: &str,
+) -> Result<String> {
+    let date = git(dir, &["show", "-s", "--format=%cI", commit])?;
+    let tree = git(dir, &["rev-parse", &format!("{commit}:")])?;
+    let mut cmd = command(dir);
+    cmd.args(identity(dir))
+        .args(["commit-tree", &tree, "-p", parent, "-m", subject])
+        .env("GIT_AUTHOR_DATE", &date)
+        .env("GIT_COMMITTER_DATE", &date);
+    let out = capture(&mut cmd, 60, 4096)?;
+    ensure!(out.ok, "Git commit-tree · {}", one_line(&out.err, 400));
+    sha(out.out.trim()).map(str::to_owned)
+}
 pub(crate) fn rev(cwd: &Path, name: &str) -> Result<String> {
     try_git(
         cwd,
@@ -422,19 +459,9 @@ pub(crate) fn prepare(c: &State, t: &V, r: &V) -> Result<V> {
             if candidate.is_empty() || ancestor(path, candidate, &at(path, "HEAD")?)? {
                 continue;
             }
-            git(
-                path,
-                &[
-                    "-c",
-                    "user.name=Claude Relais",
-                    "-c",
-                    "user.email=relais@localhost",
-                    "merge",
-                    "--no-edit",
-                    "--no-gpg-sign",
-                    candidate,
-                ],
-            )?;
+            let mut args: Vec<&str> = identity(path);
+            args.extend(["merge", "--no-edit", "--no-gpg-sign", candidate]);
+            git(path, &args)?;
         }
         let base = if !target.is_empty() && !ancestor(path, target, s.s("main"))? {
             target
@@ -485,18 +512,10 @@ pub(crate) fn snapshot(c: &State, w: &V, message: &str) -> Result<String> {
     verify(c, w)?;
     let path = tree(w);
     if !stage(path)?.is_empty() {
-        git(
-            path,
-            &[
-                "-c",
-                "user.name=Claude Relais",
-                "-c",
-                "user.email=relais@localhost",
-                "commit",
-                "-m",
-                &format!("{} · {message}", w.s("id")),
-            ],
-        )?;
+        let note = format!("{} · {message}", w.s("id"));
+        let mut args: Vec<&str> = identity(path);
+        args.extend(["commit", "-m", &note]);
+        git(path, &args)?;
     }
     check!(!dirty(path)?, 409, "Local changes after saving");
     at(path, "HEAD")

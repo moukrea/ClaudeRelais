@@ -19,6 +19,8 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
         ("subagent-ttl", "subagentTTL"),
         ("mcp", "mcpConfig"),
         ("agents", "agents"),
+        ("commit-subject", "commitSubject"),
+        ("branch-name", "branchName"),
     ] {
         if let Some(v) = o.get(flag) {
             changes[k] = json!(v)
@@ -96,6 +98,8 @@ pub(super) fn tune(o: &Opts) -> Result<V> {
         "keepPlugins",
         "mcpConfig",
         "agents",
+        "commitSubject",
+        "branchName",
     ];
     let diff = patch(o)?;
     let keys = diff.as_object().unwrap();

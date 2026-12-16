@@ -387,7 +387,9 @@ claude-relais follow ID 1 --scope src --criteria "Show the second reminder date"
 
 Set `init --project catalog --delivery github` or `--delivery gitlab`. Install and sign in to [GitHub CLI](https://cli.github.com/manual/gh_pr_create) or [GitLab CLI](https://docs.gitlab.com/cli/mr/create/). Check `origin`, the local base and your permission to push a branch. Approve the exact commit before publishing.
 
-`land ID` pushes the ticket branch, opens a request and records the URL. Sensitive changes start as drafts. `sync ID` checks for a merge of the correct commit into the intended base. Relais never merges requests. If CI or a reviewer needs a change, use `sync ID --retry --reason "Fix requested"` then `go ID`. The correction goes through checks and approval again. There is no continuous polling.
+`land ID` publishes the verified content as one commit on top of the base, under your Git identity, opens a request and records the URL. The commit subject is also the request title. It comes, in this order, from the `--commit-subject` template, from the name the agent derived from the project's rules, then from the ticket title. The published branch follows the same rule with `--branch-name`. Without a convention it is the ticket branch. A malformed name, the base itself or a name already taken on the remote is set aside. Example: `tune --commit-subject "fix: {external} {title}" --branch-name "fix/{external}-{slug}"`. Working commits stay on the local ticket branch. A corrected delivery replaces the previous one on its branch, only while that branch still holds the commit Relais published. A bundle keeps the history of its steps.
+
+The repository's Git hooks do not run on Relais commits. Put their checks in the `--check` command. Sensitive changes start as drafts. `sync ID` checks for a merge of the correct commit into the intended base. Relais never merges requests. If CI or a reviewer needs a change, use `sync ID --retry --reason "Fix requested"` then `go ID`. The correction goes through checks and approval again. There is no continuous polling.
 
 ### Manual work
 
