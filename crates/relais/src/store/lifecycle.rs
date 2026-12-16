@@ -621,6 +621,10 @@ fn holder_action(
             if b.has("audience") {
                 t["point"]["audience"] = json!(choice(b.s("audience"), &["manager", "holder"])?)
             }
+            // Checked against the stored attachments before this transition runs.
+            if !b["media"].list().is_empty() {
+                t["point"]["media"] = b["media"].clone()
+            }
             Ok(text.into())
         }
         "submit" => {

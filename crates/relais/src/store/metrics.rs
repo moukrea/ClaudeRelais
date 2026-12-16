@@ -81,7 +81,7 @@ pub(super) fn attention(db: &Connection, ps: &[V], a: &V, q: &Query) -> Result<V
         if let Some(raw) = row["payload"].as_str() {
             let payload: V = serde_json::from_str(raw)?;
             let p = &payload["point"];
-            row["question"]=json!({"text":p["text"],"choices":p["choices"],"recommendation":p["recommendation"],"audience":p["audience"],
+            row["question"]=json!({"text":p["text"],"choices":p["choices"],"recommendation":p["recommendation"],"audience":p["audience"],"media":p["media"],
             "owner":payload["owner"],"machine":payload["machine"],"own":payload["owner"]==account,"managed":payload.i("managed")==1||payload.b("managed")}).compact()
         }
         row.without(&["payload"])

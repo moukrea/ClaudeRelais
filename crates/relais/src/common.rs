@@ -499,6 +499,31 @@ pub(crate) fn key_for(text: &str) -> String {
     digest(text)[..20].to_owned()
 }
 
+/// The largest image or sound a question may show.
+pub(crate) const MEDIA_BYTES: usize = 1048576;
+/// The type of an attachment, read from its first bytes. A declared type is
+/// never trusted.
+pub(crate) fn sniff(b: &[u8]) -> Option<&'static str> {
+    let at = |i: usize, s: &[u8]| b.get(i..i + s.len()) == Some(s);
+    Some(if at(0, b"\x89PNG\r\n\x1a\n") {
+        "image/png"
+    } else if at(0, b"\xff\xd8\xff") {
+        "image/jpeg"
+    } else if at(0, b"GIF87a") || at(0, b"GIF89a") {
+        "image/gif"
+    } else if at(0, b"RIFF") && at(8, b"WEBP") {
+        "image/webp"
+    } else if at(0, b"RIFF") && at(8, b"WAVE") {
+        "audio/wav"
+    } else if at(0, b"OggS") {
+        "audio/ogg"
+    } else if at(0, b"ID3") || (b.len() > 1 && b[0] == 0xff && b[1] & 0xe0 == 0xe0) {
+        "audio/mpeg"
+    } else {
+        return None;
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

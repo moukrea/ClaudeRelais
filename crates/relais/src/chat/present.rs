@@ -25,6 +25,7 @@ fn instruction(kind: &str, pending: &V) -> &'static str {
         "delivery"=>"Show the diff, checks, SHA and target. “yes” or “oui” integrates this local commit.",
         "human-review"=>"Require a human review of all files. “I reviewed and approve” or “J’ai relu et je valide” records only the manual review. Delivery approval is separate.",
         "plan"=>"Show the sensitive plan. “yes” or “oui” approves this plan.",
+        "question" if pending.b("attached")=>"Present the options and name each attached file so the person can open it before deciding. Forward the verbatim reply or option number.",
         _=>"Present the options and forward the verbatim reply or option number.",
     }
 }
@@ -83,6 +84,14 @@ impl Conversation {
         let mut p = self.decision(t, turn, kind, V::Null)?;
         let e = &t["evidence"];
         let mut evidence = V::Null;
+        if kind == "question" && !point["media"].list().is_empty() {
+            // What the agent wants seen or heard is read here, on any device.
+            let dir = jobs::dir(&self.c, t.s("id"))?.join("media");
+            if let Ok(files) = self.c.media_files(t, &dir) {
+                p["attached"] = json!(true);
+                basic["attachments"] = json!(files);
+            }
+        }
         if report && kind == "delivery" && e.is_object() {
             // The text is the whole delivery: it is read here, on any device.
             p["report"] = json!(true);

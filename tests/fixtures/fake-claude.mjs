@@ -1,5 +1,13 @@
 #!/usr/bin/env node
-import { writeFileSync, readFileSync, existsSync, mkdirSync, appendFileSync } from 'node:fs';
+import {
+  writeFileSync,
+  readFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  appendFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { createConnection } from 'node:net';
 import { strict as assert } from 'node:assert';
@@ -186,7 +194,23 @@ if (mode.startsWith('overnight-') && role === 'worker') {
       choices: ['Choice forty-two', 'Zero'],
       recommendation: 'Choice forty-two',
     };
-  else if (mode.startsWith('report')) {
+  else if (mode === 'ask-image' && !input.includes('The second screen')) {
+    // The session shows two screens, kept outside the project. One path is wrong.
+    const dir = mkdtempSync(join(tmpdir(), 'relais-shots-'));
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    writeFileSync(join(dir, 'first.png'), png);
+    writeFileSync(join(dir, 'second.png'), png);
+    writeFileSync(join(dir, 'notes.txt'), 'Not an image');
+    result = {
+      question: 'Which screen should ship?',
+      choices: ['The first screen', 'The second screen'],
+      recommendation: 'The second screen',
+      images: [join(dir, 'first.png'), join(dir, 'second.png'), join(dir, 'notes.txt')],
+    };
+  } else if (mode.startsWith('report')) {
     // A ticket that asks for a text. One variant breaks the rule and edits a file.
     assert.match(input, /written result, not a change/);
     if (mode === 'report-edit') writeFileSync(file, 'module.exports = 42\n');

@@ -192,6 +192,57 @@ impl Client {
     pub fn list(&self, params: V) -> Result<V> {
         self.fetch(&query("/api/tickets", &params))
     }
+    /// Stores a file as attachment `n` of the next question of a ticket.
+    /// Only an image or a sound of at most 1 MB is taken.
+    pub fn attach(&self, id: &str, n: usize, path: &Path, sound: bool) -> Result<V> {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let size = fs::metadata(path)
+            .map_err(|_| fault(400, "The attachment cannot be read."))?
+            .len();
+        check!(
+            size > 0 && size <= MEDIA_BYTES as u64,
+            400,
+            "An attachment holds at most 1 MB."
+        );
+        let bytes = fs::read(path).map_err(|_| fault(400, "The attachment cannot be read."))?;
+        let kind = sniff(&bytes).unwrap_or_default();
+        check!(
+            kind.starts_with(if sound { "audio/" } else { "image/" }),
+            415,
+            if sound {
+                "A sound is an MP3, OGG or WAV file."
+            } else {
+                "An image is a PNG, JPEG, WebP or GIF file."
+            }
+        );
+        let name = path
+            .file_name()
+            .map(|s| s.to_string_lossy().replace(['"', '\\'], "_"))
+            .unwrap_or_default();
+        self.post(
+            &format!("/api/tickets/{}/media", ticket_id(id)?),
+            &json!({"n":n,"name":cut(name.trim(),120),"data":STANDARD.encode(bytes)}),
+        )
+    }
+    /// Writes the attachments of a pending question to files and returns them.
+    pub fn media_files(&self, t: &V, dir: &Path) -> Result<Vec<PathBuf>> {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let id = ticket_id(t.s("id"))?;
+        let mut files = vec![];
+        for m in t["point"]["media"].list() {
+            let found = self.fetch(&format!("/api/tickets/{id}/media/{}?json=1", m.i("n")))?;
+            let bytes = STANDARD.decode(found.s("data"))?;
+            // The name comes from another device: keep its last component only.
+            let name = Path::new(found.s("name"))
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "attachment".into());
+            let file = dir.join(format!("{}-{name}", m.i("n")));
+            atomic(&file, bytes)?;
+            files.push(file)
+        }
+        Ok(files)
+    }
     pub fn admin(&self, action: &str, params: V) -> Result<V> {
         self.post("/api/admin", &params.with(json!({"action":action})))
     }

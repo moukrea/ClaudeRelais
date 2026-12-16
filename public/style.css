@@ -1242,6 +1242,30 @@ dialog::backdrop {
 .callout ol {
   padding-left: 20px;
 }
+/* What the agent wants seen or heard before the answer. */
+.callout .media {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.callout .media a {
+  display: block;
+  flex: 1 1 200px;
+  max-width: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--card);
+}
+.callout .media img {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+}
+.callout .media audio {
+  flex: 1 1 100%;
+  width: 100%;
+}
 .callout .command {
   margin-top: 0;
   background: var(--card);

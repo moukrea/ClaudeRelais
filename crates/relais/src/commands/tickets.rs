@@ -465,6 +465,57 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
             manual()?;
             c.change(t, cmd, json!({"text":text()?}))
         }
+        // A question asked by hand, as an agent would ask it.
+        "ask" => {
+            manual()?;
+            let question = validate(&raw, 4000, 1)?;
+            // One value per flag: an answer may hold a comma.
+            let values = |k: &str| o.fields.get(k).cloned().unwrap_or_default();
+            let choices = values("choice");
+            check!(
+                choices.len() >= 2,
+                400,
+                "Give at least two answers with --choice."
+            );
+            let images = values("image");
+            check!(
+                images.len() <= 6,
+                400,
+                "A question shows at most six images."
+            );
+            let mut media = vec![];
+            for (n, path) in images.iter().enumerate() {
+                media.push(c.attach(&id, n + 1, Path::new(path), false)?["n"].clone())
+            }
+            if let Some(path) = o.get("sound") {
+                media.push(c.attach(&id, 7, Path::new(path), true)?["n"].clone())
+            }
+            c.change(
+                t,
+                cmd,
+                json!({"text":question,"choices":choices,"recommendation":o.get("recommendation").unwrap_or(&choices[0]),
+                    "audience":o.get("audience").unwrap_or("holder"),"media":if media.is_empty(){V::Null}else{json!(media)}})
+                .compact(),
+            )
+        }
+        // The images and the sound of a pending question, written to files.
+        "media" => {
+            check!(
+                !t["point"]["media"].list().is_empty(),
+                404,
+                "This ticket shows no attachment."
+            );
+            let dir = match o.get("output") {
+                Some(path) => PathBuf::from(path),
+                None => jobs::dir(c, &id)?.join("media"),
+            };
+            Ok(json!(c
+                .media_files(t, &dir)?
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join("\n")))
+        }
         "red" | "check" => {
             let mut w = manual()?;
             let lock = jobs::Lock::take(c, t)?;

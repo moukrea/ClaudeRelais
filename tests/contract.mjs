@@ -628,5 +628,83 @@ export async function contract(send, secret, origin = 'https://relais.test') {
     ],
     ['waiting', 'question', 3970, 6, 4],
   );
+  // A question may show images and one sound. The device working on the
+  // ticket uploads them one by one, then names them in its question.
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const wav = Buffer.concat([
+    Buffer.from('RIFF'),
+    Buffer.from([40, 0, 0, 0]),
+    Buffer.from('WAVEfmt '),
+    Buffer.alloc(32),
+  ]).toString('base64');
+  const { token: guest } = await invite('guest', 'Laptop');
+  let shown = await create({ project: 'talk', origin: 'talk-media' });
+  const media = 'tickets/' + shown.id + '/media';
+  await request(media, { n: 1, name: 'before.png', data: png }, a, 409);
+  shown = await take(shown);
+  await request(media, { n: 1, name: 'before.png', data: png }, b, 409);
+  await request(media, { n: 1, name: 'before.png', data: png }, guest, 404);
+  await request(media, { n: 8, name: 'before.png', data: png }, a, 400);
+  await request(media, { n: 1, name: '../before.png', data: png }, a, 400);
+  await request(media, { n: 1, name: 'page.html', data: btoa('<script>alert(1)</script>') }, a, 415);
+  await request(media, { n: 1, name: 'not.png', data: 'not base64!' }, a, 400);
+  await request(media, { n: 1, name: 'big.png', data: png.slice(0, 16) + 'A'.repeat(1398104) }, a, 400);
+  await request(media, { n: 1, name: 'huge.png', data: 'A'.repeat(1600000) }, a, 413);
+  assert.deepEqual((await request(media, { n: 1, name: 'before.png', data: png }, a, 201)).data, {
+    n: 1,
+    type: 'image/png',
+    name: 'before.png',
+    size: 70,
+  });
+  for (const n of [2, 3, 4, 5, 6]) await request(media, { n, name: n + '.png', data: png }, a, 201);
+  await request(media, { n: 7, name: 'tone.wav', data: wav }, a, 201);
+  const choice = { text: 'Which screen?', choices: ['Before', 'After'], recommendation: 'After' };
+  await change(shown, 'ask', { ...choice, media: [1, 1] }, a, 400);
+  await change(shown, 'ask', { ...choice, media: 'all' }, a, 400);
+  // Seven images is one too many: the seventh place is for a sound.
+  await request(media, { n: 7, name: '7.png', data: png }, a, 201);
+  await change(shown, 'ask', { ...choice, media: [1, 2, 3, 4, 5, 6, 7] }, a, 400);
+  await request(media, { n: 7, name: 'tone.wav', data: wav }, a, 201);
+  shown = await change(shown, 'ask', { ...choice, media: [7, 1, 2] });
+  assert.deepEqual(shown.point.media, [
+    { n: 1, type: 'image/png', name: 'before.png', size: 70 },
+    { n: 2, type: 'image/png', name: '2.png', size: 70 },
+    { n: 7, type: 'audio/wav', name: 'tone.wav', size: 48 },
+  ]);
+  // Anyone who sees the ticket reads the attachment. What was not named is gone.
+  const read = (await request(media + '/1?json=1', null, b)).data;
+  assert.deepEqual([read.type, read.name, read.size, read.data], ['image/png', 'before.png', 70, png]);
+  const raw = await send(
+    new Request(origin + '/api/' + media + '/7', { headers: { authorization: 'Bearer ' + b } }),
+  );
+  assert.deepEqual(
+    [
+      raw.status,
+      raw.headers.get('content-type'),
+      Buffer.from(await raw.arrayBuffer()).toString('base64'),
+    ],
+    [200, 'audio/wav', wav],
+  );
+  await request(media + '/3?json=1', null, a, 404);
+  await request(media + '/1?json=1', null, guest, 404);
+  await request(media + '/1?json=1', null, null, 401);
+  await request(media, { n: 3, name: 'late.png', data: png }, a, 409);
+  const seen = (await request('attention?questions=1', null, a)).data.rows.find(
+    (x) => x.id === shown.id,
+  );
+  assert.deepEqual(
+    seen.question.media.map((x) => x.n),
+    [1, 2, 7],
+  );
+  // The attachments leave with the question.
+  shown = await change(shown, 'answer', { text: 'After', resume: true });
+  assert.equal(shown.point, undefined);
+  await request(media + '/1?json=1', null, a, 404);
+  shown = await change(shown, 'resume', { session: randomUUID() });
+  await request(media, { n: 1, name: 'again.png', data: png }, a, 201);
+  shown = await change(shown, 'ask', choice);
+  assert.equal(shown.point.media, undefined);
+  await request(media + '/1?json=1', null, a, 404);
   return { a, request };
 }

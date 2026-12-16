@@ -17,7 +17,7 @@ mod update;
 mod usage;
 pub(crate) use options::Opts;
 
-const ACTIONS:&str="go stop launch plan retire release reopen recover recheck consult runs show diff edit note red check finish follow review land sync answer correct approve";
+const ACTIONS:&str="go stop launch plan retire release reopen recover recheck consult runs show diff edit note red check finish follow review land sync answer correct approve ask media";
 const COMMANDS:&str="init doctor verify setup tune profile profiles login logout usage topics stats bench report demo lab admin projects where space guide whoami dashboard web-code update ticket bundle queue quick inbox status triage store list lead";
 
 pub(crate) fn sign_in(url: &str, key: &str) -> String {

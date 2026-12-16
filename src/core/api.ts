@@ -1,5 +1,5 @@
 import { exchange, identity, manage, projects } from './access.js';
-import { change, createBundle, detail, search, heartbeat } from './tickets.js';
+import { attach, change, createBundle, detail, media, search, heartbeat } from './tickets.js';
 import { importHistory } from './history.js';
 import { costs, overview } from './metrics.js';
 import { attention } from './attention.js';
@@ -16,7 +16,7 @@ export type Service = {
   readOnly?: boolean;
   meter?: { owner: string; read: (projects: Project[], query: URLSearchParams) => Promise<DeviceUsage> };
 };
-async function body(req: Request) {
+async function body(req: Request, limit: number) {
   ensure(req.headers.get('content-type')?.split(';')[0] === 'application/json', 415, 'JSON required');
   const reader = req.body?.getReader();
   ensure(reader);
@@ -27,7 +27,7 @@ async function body(req: Request) {
     const chunk = await reader.read();
     if (chunk.done) break;
     len += chunk.value.byteLength;
-    ensure(len <= 196608, 413, 'Request too large');
+    ensure(len <= limit, 413, 'Request too large');
     raw += decoder.decode(chunk.value, { stream: true });
   }
   try {
@@ -79,7 +79,9 @@ async function route(req: Request, service: Service) {
   }
   const origin = req.headers.get('origin');
   if (origin) ensure(origin === u.origin, 403, 'Origin denied');
-  const b = post ? await body(req) : {};
+  // Only an attachment may weigh more than a ticket.
+  const attachment = /^\/api\/tickets\/R-[A-F0-9]{10}\/media(?:\/([1-7]))?$/.exec(path);
+  const b = post ? await body(req, attachment ? 1500000 : 196608) : {};
   if (path === '/api/health' && get) return json({ ok: true, version: 1 });
   if (post && ['/api/auth/bootstrap', '/api/auth/enroll', '/api/auth/login'].includes(path)) {
     return exchange(db, req, path.split('/').pop()!, b, service.bootstrap);
@@ -150,6 +152,17 @@ async function route(req: Request, service: Service) {
     return post
       ? json(await change(db, ps, a, 'create', b), 201)
       : json(await search(db, ps, u.searchParams));
+  if (attachment) {
+    const id = path.slice(13, 25);
+    if (post && !attachment[1]) return json(await attach(db, ps, a, id, b), 201);
+    ensure(get && attachment[1], 404, 'Route not found');
+    const found = await media(db, ps, id, Number(attachment[1]));
+    if (u.searchParams.get('json') === '1') return json(found);
+    return new Response(
+      Uint8Array.from(atob(found.data), (c) => c.charCodeAt(0)),
+      { headers: { 'content-type': found.type, 'cache-control': 'private, no-store' } },
+    );
+  }
   const m = path.match(/^\/api\/tickets\/(R-[A-F0-9]{10})(?:\/([a-z-]+))?$/);
   if (m && get && !m[2]) return json(await detail(db, ps, m[1]!));
   if (m && post && m[2] === 'pulse') return json(await heartbeat(db, ps, a, m[1]!, b.session));
@@ -173,7 +186,7 @@ export async function serve(req: Request, service: Service): Promise<Response> {
   h.set('Referrer-Policy', 'no-referrer');
   h.set(
     'Content-Security-Policy',
-    "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   );
   h.set('X-Frame-Options', 'DENY');
   h.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');

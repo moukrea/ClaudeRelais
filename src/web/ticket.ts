@@ -148,6 +148,16 @@ function section(title: string, html: string) {
 function paragraph(text: string) {
   return `<p>${safe(text)}</p>`;
 }
+/** The images and the sound a question shows, read from the service itself. */
+function shown(t: Ticket) {
+  const parts = (t.point?.media ?? []).map((m) => {
+    const url = `/api/tickets/${t.id}/media/${m.n}?rev=${t.rev}`;
+    return m.type.startsWith('image/')
+      ? `<a href="${url}" target="_blank" rel="noopener"><img loading="lazy" src="${url}" alt="${safe(m.name)}"></a>`
+      : `<audio controls preload="metadata" src="${url}" aria-label="${safe(m.name)}"></audio>`;
+  });
+  return parts.length ? `<div class="media">${parts.join('')}</div>` : '';
+}
 function fact(name: string, v: string) {
   return `<dt>${name}</dt><dd>${v}</dd>`;
 }
@@ -307,7 +317,7 @@ export function detail(d: Detail, m: Dashboard) {
     }
     ${
       t.point
-        ? `<section class="callout"><h3>${i('point')}${reasonName(t.point.kind)}</h3>${paragraph(decisionText(t.point, language()).text)}
+        ? `<section class="callout"><h3>${i('point')}${reasonName(t.point.kind)}</h3>${paragraph(decisionText(t.point, language()).text)}${shown(t)}
        ${t.point.audience === 'manager' || t.point.kind === 'request' ? paragraph(tr('Décision d’un responsable du projet', 'For a project manager')) : t.point.audience === 'holder' ? paragraph(tr('Question technique pour ', 'Technical question for ') + (t.claim?.account ?? '')) : ''}
        ${t.point.recommendation ? paragraph(tr('Conseil de l’agent · ', 'Agent’s advice · ') + t.point.recommendation) : ''}
        ${

@@ -115,6 +115,37 @@
   white-space: pre-line;
   text-wrap: pretty;
 }
+/* What the agent wants seen or heard before the answer. */
+.q-media {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 19px;
+}
+.q-media a {
+  display: block;
+  flex: 1 1 220px;
+  max-width: 100%;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--soft);
+}
+.q-media img {
+  display: block;
+  width: 100%;
+  max-height: 340px;
+  object-fit: contain;
+}
+.q-media audio {
+  flex: 1 1 100%;
+  width: 100%;
+}
+.q-more {
+  margin: -6px 0 19px;
+  line-height: 1.55;
+  white-space: pre-line;
+  color: var(--quiet);
+}
 /* A long question reads as text, not as a headline. */
 .q-main .q-card h2.long {
   font-weight: 500;

@@ -20,6 +20,41 @@ let socket: WebSocket | undefined,
   failures = 0,
   hidden = false;
 const drafts = new Map<string, Draft>();
+// What a question shows is built once: a repaint must not reload an image or
+// interrupt a sound.
+let mediaKey = '';
+const shown = new Map<string, HTMLElement>();
+function media(r: Item) {
+  const list = r.question.media ?? [];
+  if (!list.length || !mediaKey) return undefined;
+  let node = shown.get(key(r));
+  if (node) return node;
+  node = document.createElement('div');
+  node.className = 'q-media';
+  for (const m of list) {
+    const url = `/media/${mediaKey}/${r.id}/${m.n}`;
+    if (m.type.startsWith('image/')) {
+      const link = document.createElement('a'),
+        image = new Image();
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      image.src = url;
+      image.alt = m.name;
+      link.append(image);
+      node.append(link);
+    } else {
+      const sound = document.createElement('audio');
+      sound.controls = true;
+      sound.preload = 'metadata';
+      sound.src = url;
+      sound.setAttribute('aria-label', m.name);
+      node.append(sound);
+    }
+  }
+  shown.set(key(r), node);
+  return node;
+}
 const key = (r: Item) => r.id + '/' + r.rev;
 const current = () => rows.find((r) => key(r) === selected);
 function draft() {
@@ -50,6 +85,10 @@ function options(q: Question) {
 function question(r: Item) {
   const q = r.question,
     auto = q.own && q.managed;
+  // The first paragraph is the question. What follows reads as its context.
+  const cut = q.text.indexOf('\n\n');
+  const head = cut < 0 ? q.text : q.text.slice(0, cut),
+    more = cut < 0 ? '' : q.text.slice(cut + 2).trim();
   const place = safe(q.machine);
   const target = auto
     ? l(
@@ -67,7 +106,7 @@ function question(r: Item) {
         );
   return `<section class="q-card card enter-part" aria-labelledby="question">
     <div class="q-meta"><span>${i('box', 16)} ${safe(r.project)}</span><span>${safe(r.topic === 'General' ? r.title : r.topic)}</span><code>${safe(r.id)}</code></div>
-    <h2 id="question" ${q.text.length > 280 ? 'class="long"' : ''}>${safe(q.text)}</h2>
+    <h2 id="question" ${head.length > 280 ? 'class="long"' : ''}>${safe(head)}</h2>${more ? `<p class="q-more">${safe(more)}</p>` : ''}<div id="shown" hidden></div>
     ${q.recommendation ? `<div class="q-hint">${i('bolt', 17)}<div><b>${l('Conseil de l’agent', 'Agent recommendation')}</b><p>${safe(q.recommendation)}</p></div></div>` : ''}
     <form id="answerForm"><fieldset ${sending || status !== 'online' ? 'disabled' : ''}>
       <legend>${l('Ta réponse', 'Your answer')}</legend>${options(q)}
@@ -114,6 +153,8 @@ function paint() {
       </nav>${question(r)}`
         : empty()
     }</div></main>`;
+  const attached = r && media(r);
+  if (attached) $('#shown')?.replaceWith(attached);
   enable();
   if (focus && range && $('#custom') && !$('#custom').hidden) {
     const area = $<HTMLTextAreaElement>('#custom');
@@ -132,6 +173,7 @@ function update(next: Item[], online: boolean) {
   rows = online ? next : [];
   if (!current()) selected = rows[0] ? key(rows[0]) : '';
   if (online) for (const k of drafts.keys()) if (!rows.some((r) => key(r) === k)) drafts.delete(k);
+  if (online) for (const k of shown.keys()) if (!rows.some((r) => key(r) === k)) shown.delete(k);
   paint();
 }
 function ended() {
@@ -157,6 +199,8 @@ function connect() {
     if (socket !== ws) return;
     const frame = JSON.parse(e.data);
     if (frame.type === 'welcome') {
+      if (mediaKey !== frame.media) shown.clear();
+      mediaKey = frame.media ?? '';
       token = frame.resume;
       failures = 0;
     }

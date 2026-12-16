@@ -14,6 +14,7 @@ import {
   type Actor,
   type Claim,
   type Evidence,
+  type Media,
   type TicketBody,
   reportableCheck,
   reportDecision,
@@ -483,6 +484,8 @@ export function evolve(
         choices,
         recommendation,
         ...(b.audience ? { audience: pick(b.audience, ['manager', 'holder'] as const) } : {}),
+        // Checked against the stored attachments before this transition runs.
+        ...(Array.isArray(b.media) && b.media.length ? { media: b.media as Media[] } : {}),
       };
       return text;
     }

@@ -26,6 +26,8 @@ enum Event {
     Register(String, V, Socket),
     Left(String),
     Answer(V, tokio::sync::oneshot::Sender<V>),
+    /// An attachment of a question the window shows.
+    Media(String, i64, tokio::sync::oneshot::Sender<Result<V>>),
     Paint,
     Refresh,
     Offline(bool),
@@ -89,6 +91,17 @@ fn preview(s: &V) -> String {
             "{}{}\n",
             l("Suggested · ", "Conseil · "),
             clean(q.s("recommendation"), 600)
+        ))
+    }
+    let attached = q["media"].list().len();
+    if attached > 0 {
+        text.push_str(&format!(
+            "{}{attached}{}\n",
+            l("Attached · ", "Pièces jointes · "),
+            l(
+                " · open the Questions window to see them",
+                " · ouvre la fenêtre Questions pour les voir"
+            )
         ))
     }
     text
@@ -255,6 +268,17 @@ impl Desk {
         self.deliveries = None;
         self.schedule();
         Ok(true)
+    }
+    /// Only what a question on screen shows can be read through the window.
+    fn media(&self, id: &str, n: i64) -> Result<V> {
+        check!(!self.offline, 503);
+        check!(
+            self.questions.iter().any(|s| s["id"] == id
+                && s["question"]["media"].list().iter().any(|m| m["n"] == n)),
+            404,
+            "Attachment not found"
+        );
+        self.c.fetch(&format!("/api/tickets/{id}/media/{n}?json=1"))
     }
     fn answer(&self, input: &V) -> Result<V> {
         check!(!self.offline, 503);
@@ -507,6 +531,9 @@ impl Desk {
                             self.schedule();
                             update = true
                         }
+                    }
+                    Event::Media(id, n, ack) => {
+                        let _ = ack.send(self.media(&id, n));
                     }
                     Event::Answer(data, ack) => {
                         let result = self

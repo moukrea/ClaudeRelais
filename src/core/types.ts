@@ -97,12 +97,15 @@ export type Claim = {
   watched?: boolean;
   managed?: boolean;
 };
+/** An image or a sound shown with a question. Its bytes are read apart. */
+export type Media = { n: number; type: string; name: string; size: number };
 export type Point = {
   kind: Reason;
   text: string;
   choices: string[];
   recommendation?: string;
   audience?: 'manager' | 'holder';
+  media?: Media[];
 };
 export type Signal = {
   id: string;
@@ -117,7 +120,7 @@ export type Signal = {
   question?: Question;
 };
 /** Only returned to a device allowed to answer. No session or device secret. */
-export type Question = Pick<Point, 'text' | 'choices' | 'recommendation' | 'audience'> & {
+export type Question = Pick<Point, 'text' | 'choices' | 'recommendation' | 'audience' | 'media'> & {
   owner: string;
   machine: string;
   own: boolean;

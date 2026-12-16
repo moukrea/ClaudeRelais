@@ -6,20 +6,23 @@ test.beforeEach(async ({ page }) => {
   page.setDefaultTimeout(7500);
 });
 
-async function withWindow(page, exercise) {
+async function withWindow(page, exercise, mode = 'ask', question = 'Which value?') {
   const done = [];
   try {
-    const fixture = desk({
-      after(cb) {
-        done.unshift(cb);
+    const fixture = desk(
+      {
+        after(cb) {
+          done.unshift(cb);
+        },
       },
-    });
+      mode,
+    );
     const { attach, launch, opened, env, running } = fixture;
     env.RELAIS_LANG = 'system';
     const monitor = await attach();
     const { id } = launch();
     await until(
-      () => opened().length && monitor.line.includes('Which value?') && !running(id),
+      () => opened().length && monitor.line.includes(question) && !running(id),
       'question window',
     );
     const address = new URL(opened()[0]);
@@ -30,7 +33,7 @@ async function withWindow(page, exercise) {
       if (url.origin !== address.origin || url.search || url.hash) leaks.push(url.pathname);
     });
     await page.goto(address.href);
-    await expect(page.locator('#question')).toHaveText('Which value?');
+    await expect(page.locator('#question')).toContainText(question);
     expect(page.url()).toEqual(address.origin + '/');
     await exercise({ ...fixture, id, address });
     expect(leaks).toEqual([]);
@@ -114,4 +117,41 @@ test('A live second question preserves draft, focus and explicit choices in each
     expect(get(other.id).state).toBe('waiting');
     expect(opened()).toHaveLength(1);
   });
+});
+
+test('The window shows the images of a question and keeps them through a repaint', async ({ page }) => {
+  await withWindow(
+    page,
+    async ({ id, get, running }) => {
+      const images = page.locator('.q-media img');
+      await expect(images).toHaveCount(2);
+      await expect(images.first()).toHaveAttribute('alt', 'first.png');
+      for (const image of await images.all())
+        await expect.poll(() => image.evaluate((el) => el.complete && el.naturalWidth)).toBe(1);
+      // Only a joined window reads an attachment, and only one a question shows.
+      const statuses = await page.evaluate(async (ticket) => {
+        const key = document.querySelector('.q-media img').src.split('/')[4];
+        const status = async (path) => (await fetch(path)).status;
+        return [
+          await status(`/media/${'0'.repeat(64)}/${ticket}/1`),
+          await status(`/media/${key}/${ticket}/3`),
+          await status(`/media/${key}/R-0000000000/1`),
+          await status(`/media/${key}/${ticket}/1`),
+        ];
+      }, id);
+      expect(statuses).toEqual([404, 404, 404, 200]);
+      await page.evaluate(() => (window.kept = document.querySelector('.q-media')));
+      await page.locator('[data-action=settings]').click();
+      await page.locator('label:has([name=lang][value=en])').click();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+      expect(await page.evaluate(() => window.kept === document.querySelector('.q-media'))).toBe(true);
+      await page.locator('#answerForm').getByText('The second screen', { exact: true }).click();
+      await page.getByRole('button', { name: 'Reply and resume' }).click();
+      await until(() => !running(id) && get(id).state === 'approval', 'resumed agent');
+      expect(get(id).lastAnswer).toBe('The second screen');
+    },
+    'ask-image',
+    'Which screen should ship?',
+  );
 });

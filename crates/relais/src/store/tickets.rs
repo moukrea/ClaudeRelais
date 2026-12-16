@@ -397,6 +397,10 @@ pub(super) fn change(
     } else {
         vec![]
     };
+    let shown = !t["point"]["media"].list().is_empty();
+    if action == "ask" {
+        b["media"] = bound(db, id, &body["media"])?
+    }
     let revision = lifecycle::Revision {
         actor: a,
         author: row.s("author"),
@@ -460,7 +464,127 @@ pub(super) fn change(
     let n=db.execute("UPDATE tickets SET updated=?,rev=rev+1,data=?,actor=?,device=?,action=?,detail=? WHERE id=? AND rev=?",
         params![at,raw,a.s("account"),a.s("label"),action,text,id,row.i("rev")])?;
     check!(n == 1, 409, CONFLICT);
+    // A ticket keeps the attachments of its pending question only.
+    let keep = t["point"]["media"]
+        .list()
+        .iter()
+        .map(|m| m.i("n"))
+        .collect::<Vec<_>>();
+    if action == "ask" || (shown && keep.is_empty()) {
+        db.execute(
+            "DELETE FROM media WHERE ticket=? AND n NOT IN (SELECT value FROM json_each(?))",
+            params![id, json!(keep).to_string()],
+        )?;
+    }
     detail(db, ps, id)
+}
+/// The attachments a question names, as stored for its ticket.
+fn bound(db: &Connection, id: &str, wanted: &V) -> Result<V> {
+    if wanted.is_null() {
+        return Ok(json!([]));
+    }
+    let numbers = wanted.list();
+    check!(
+        wanted.is_array()
+            && numbers.len() <= 7
+            && numbers
+                .iter()
+                .enumerate()
+                .all(|(i, n)| n.is_i64() && !numbers[..i].contains(n)),
+        400,
+        "List the attachments by number"
+    );
+    let chosen = all(
+        db,
+        "SELECT n,type,name,size FROM media WHERE ticket=? ORDER BY n",
+        [id],
+    )?
+    .into_iter()
+    .filter(|r| numbers.contains(&r["n"]))
+    .collect::<Vec<_>>();
+    check!(
+        chosen.len() == numbers.len(),
+        400,
+        "Upload each attachment before asking"
+    );
+    let sounds = chosen
+        .iter()
+        .filter(|m| m.s("type").starts_with("audio/"))
+        .count();
+    check!(
+        sounds <= 1 && chosen.len() - sounds <= 6,
+        400,
+        "A question shows at most six images and one sound"
+    );
+    Ok(json!(chosen))
+}
+/// Stores an image or a sound for the next question of a ticket being worked on.
+pub(super) fn attach(db: &Connection, ps: &[V], a: &V, id: &str, b: &V) -> Result<V> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    check!(a["kind"] == "device", 403, "The dashboard is read-only");
+    let n = b["n"].as_i64().filter(|n| (1..=7).contains(n));
+    check!(n.is_some(), 400, "Number the attachment from 1 to 7");
+    let name = if b.has("name") {
+        field(&b["name"], 120, 1)?
+    } else {
+        "attachment"
+    };
+    check!(
+        !name.contains(['/', '\\', '"']),
+        400,
+        "Give a file name without its folder"
+    );
+    let data = b.s("data");
+    let bytes = if data.len() <= MEDIA_BYTES.div_ceil(3) * 4 {
+        STANDARD.decode(data).unwrap_or_default()
+    } else {
+        vec![]
+    };
+    check!(
+        !bytes.is_empty() && bytes.len() <= MEDIA_BYTES,
+        400,
+        "Expected base64 data of at most 1 MB"
+    );
+    let kind = sniff(&bytes);
+    check!(
+        kind.is_some(),
+        415,
+        "Attach a PNG, JPEG, WebP or GIF image, or an MP3, OGG or WAV sound"
+    );
+    let project = one(db, "SELECT project FROM tickets WHERE id=?", [id])?;
+    check!(
+        project.is_object() && can_see(ps, project.s("project")),
+        404,
+        MISSING
+    );
+    access(ps, project.s("project"), "member")?;
+    let stored = db.execute(
+        "INSERT INTO media(ticket,n,type,name,size,data) SELECT id,?,?,?,?,? FROM tickets
+    WHERE id=? AND json_extract(data,'$.claim.device')=? AND json_extract(data,'$.state')='working'
+    ON CONFLICT(ticket,n) DO UPDATE SET type=excluded.type,name=excluded.name,size=excluded.size,data=excluded.data",
+        params![n, kind, name, bytes.len() as i64, data, id, a.s("device")],
+    )?;
+    check!(
+        stored == 1,
+        409,
+        "Only the device working on a ticket attaches to its question"
+    );
+    Ok(json!({"n":n,"type":kind,"name":name,"size":bytes.len()}))
+}
+/// One attachment of a ticket the reader can see, with its bytes in base64.
+pub(super) fn media(db: &Connection, ps: &[V], id: &str, n: i64) -> Result<V> {
+    let mut row = one(
+        db,
+        "SELECT t.project,m.n,m.type,m.name,m.size,m.data FROM media m JOIN tickets t ON t.id=m.ticket WHERE m.ticket=? AND m.n=?",
+        params![id, n],
+    )?;
+    check!(
+        row.is_object() && can_see(ps, row.s("project")),
+        404,
+        "Attachment not found"
+    );
+    row.without(&["project"]);
+    Ok(row)
 }
 
 #[test]

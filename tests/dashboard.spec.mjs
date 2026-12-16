@@ -446,16 +446,36 @@ test('The read-only inbox follows incoming questions, updates a visible decision
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
   expect(reads).toEqual([]);
   t = await c.change(t, 'claim', { session: randomUUID() });
+  // The question shows an image and a sound, read from the service itself.
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const wav = Buffer.concat([
+    Buffer.from('RIFF'),
+    Buffer.from([40, 0, 0, 0]),
+    Buffer.from('WAVEfmt '),
+    Buffer.alloc(32),
+  ]).toString('base64');
+  const media = '/api/tickets/' + t.id + '/media';
+  await c.request(media, { n: 1, name: 'format.png', data: png });
+  await c.request(media, { n: 7, name: 'tone.wav', data: wav });
   t = await c.change(t, 'ask', {
     text: 'Which format?',
     choices: ['CSV', 'JSON'],
     recommendation: 'CSV',
     audience: 'manager',
+    media: [1, 7],
   });
   await expect(page.locator('.topic-group')).toContainText(label);
   await page.locator('button.row').first().click();
   await expect(page.getByRole('dialog')).toContainText('Which format?');
   await expect(page.getByRole('dialog')).toContainText('responsable');
+  const picture = page.getByRole('dialog').locator('.media img');
+  await expect(picture).toHaveAttribute('alt', 'format.png');
+  await expect.poll(() => picture.evaluate((el) => el.complete && el.naturalWidth)).toBe(1);
+  await expect(page.getByRole('dialog').locator('.media audio')).toHaveAttribute(
+    'aria-label',
+    'tone.wav',
+  );
   t = await c.change(t, 'answer', { text: 'CSV', resume: true });
   await expect(page.getByRole('dialog')).toContainText('Réponse reçue');
   await page.locator('#detail [data-topic]').click();

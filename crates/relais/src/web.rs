@@ -86,9 +86,18 @@ pub(crate) fn secure(mut res: Response, host: &str) -> Response {
     ] {
         h.insert(k, v.parse().unwrap());
     }
-    let csp=format!("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' ws://{host}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    let csp=format!("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self' ws://{host}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     h.insert("content-security-policy", csp.parse().expect("local host"));
     res
+}
+pub(crate) fn media_response(found: &V) -> Result<Response> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let bytes = STANDARD.decode(found.s("data"))?;
+    Ok((
+        [("content-type", found.s("type").to_owned())],
+        Body::from(bytes),
+    )
+        .into_response())
 }
 pub(crate) fn fail(status: u16, message: &str) -> Response {
     (
@@ -178,6 +187,13 @@ fn handle(
             read_only: board.read_only,
         },
     )?;
+    // A browser reads an attachment as the image or the sound it is.
+    if method == Method::GET
+        && uri.query() != Some("json=1")
+        && re!(r"^/api/tickets/R-[A-F0-9]{10}/media/[1-7]$").is_match(uri.path())
+    {
+        return media_response(&data.data);
+    }
     let mut res = (
         axum::http::StatusCode::from_u16(data.status)?,
         axum::Json(data.data),
@@ -300,7 +316,7 @@ pub(crate) async fn serve(listener: Local, board: Board) -> Result<()> {
     let router = Router::new()
         .route("/api/live", get(subscribe))
         .fallback(route)
-        .layer(DefaultBodyLimit::max(196608))
+        .layer(DefaultBodyLimit::max(2000000))
         .with_state(mounted);
     axum::serve(TcpListener::from_std(listener)?, router).await?;
     Ok(())

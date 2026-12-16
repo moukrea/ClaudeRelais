@@ -25,6 +25,8 @@ use tokio::time::{sleep, timeout};
 const MAX_AGE: i64 = 8 * 3600 * 1000;
 struct Gate {
     host: String,
+    /// Lets a joined window read the attachments of the questions it shows.
+    media: String,
     invites: Mutex<HashMap<String, i64>>,
     online: AtomicUsize,
     state: watch::Sender<V>,
@@ -47,6 +49,7 @@ impl Panel {
         let (listener, host) = web::listener(0)?;
         let gate = Arc::new(Gate {
             host,
+            media: code(32),
             invites: Mutex::new(HashMap::new()),
             online: AtomicUsize::new(0),
             state: watch::channel(json!({"type":"state","online":true,"rows":[]})).0,
@@ -121,14 +124,26 @@ impl Panel {
     }
 }
 async fn page(State(gate): State<Arc<Gate>>, h: HeaderMap, method: Method, uri: Uri) -> Response {
-    let response = if method == Method::GET
+    let allowed = method == Method::GET
         && uri.query().is_none()
         && uri.authority().is_none()
-        && web::valid(&h, &gate.host, false)
-    {
-        web::static_page(uri.path(), true)
-    } else {
-        web::fail(404, "Page not found")
+        && web::valid(&h, &gate.host, false);
+    let attachment = re!(r"^/media/([a-f0-9]{64})/(R-[A-F0-9]{10})/([1-7])$").captures(uri.path());
+    let response = match attachment {
+        _ if !allowed => web::fail(404, "Page not found"),
+        Some(m) if m[1] == gate.media => {
+            let (tx, rx) = oneshot::channel();
+            let sent =
+                gate.events
+                    .send(Event::Media(m[2].to_owned(), m[3].parse().unwrap_or(0), tx));
+            match (sent, rx.await) {
+                (Ok(()), Ok(Ok(found))) => web::media_response(&found)
+                    .unwrap_or_else(|_| web::fail(404, "Attachment not found")),
+                _ => web::fail(404, "Attachment not found"),
+            }
+        }
+        Some(_) => web::fail(404, "Page not found"),
+        None => web::static_page(uri.path(), true),
     };
     web::secure(response, &gate.host)
 }
@@ -210,7 +225,11 @@ async fn listen(gate: &Gate, ws: &mut WebSocket) -> Result<()> {
         .insert(visitor.key.clone(), visitor.expires);
     let mut state = gate.state.subscribe();
     let _ = gate.events.send(Event::Paint);
-    tell(ws, &json!({"type":"welcome","resume":visitor.key})).await?;
+    tell(
+        ws,
+        &json!({"type":"welcome","resume":visitor.key,"media":gate.media}),
+    )
+    .await?;
     let snapshot = state.borrow_and_update().clone();
     tell(ws, &snapshot).await?;
     let expiry = sleep(Duration::from_millis(MAX_AGE as u64));

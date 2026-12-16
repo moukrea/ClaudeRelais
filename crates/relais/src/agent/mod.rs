@@ -346,7 +346,37 @@ impl<'a> Runner<'a> {
         if git::dirty(tree(&self.w))? {
             git::snapshot(self.c, &self.w, "Question, unverified")?;
         }
-        self.set("ask",json!({"text":data["question"],"choices":data["choices"],"recommendation":data["recommendation"],"audience":if data["audience"]=="manager"{"manager"}else{"holder"}}).compact())?;
+        // What the session wants the person to see or hear. A file that cannot
+        // be attached never loses the question: the person is told it is missing.
+        let id = self.t.s("id").to_owned();
+        let mut media = vec![];
+        let mut missing = 0;
+        let files = data["images"]
+            .strings()
+            .into_iter()
+            .take(6)
+            .map(|p| (p, false))
+            .chain(data["sound"].as_str().map(|p| (p, true)));
+        for (n, (path, sound)) in files.enumerate() {
+            let file = tree(&self.w).join(path);
+            match self
+                .c
+                .attach(&id, if sound { 7 } else { n + 1 }, &file, sound)
+            {
+                Ok(m) => media.push(m["n"].clone()),
+                Err(_) => missing += 1,
+            }
+        }
+        let mut text = data.s("question").to_owned();
+        if missing > 0 {
+            text = format!(
+                "{}\n\n{}",
+                cut(&text, 3900),
+                tr("An attachment of this question could not be read.")
+            )
+        }
+        self.set("ask",json!({"text":text,"choices":data["choices"],"recommendation":data["recommendation"],"audience":if data["audience"]=="manager"{"manager"}else{"holder"},
+            "media":if media.is_empty(){V::Null}else{json!(media)}}).compact())?;
         if !self.opts.b("manual") && envvar("RELAIS_MANAGED") == "1" && self.t["state"] == "waiting"
         {
             self.hold()?

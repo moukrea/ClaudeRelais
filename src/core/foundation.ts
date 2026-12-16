@@ -98,3 +98,19 @@ export function pathSpec(v: unknown) {
   );
   return path;
 }
+
+/** The largest image or sound a question may show. */
+export const MEDIA_BYTES = 1048576;
+const ascii = (b: Uint8Array, at: number, s: string) =>
+  [...s].every((c, i) => b[at + i] === c.charCodeAt(0));
+/** The type of an attachment, read from its first bytes. A declared type is never trusted. */
+export function sniff(b: Uint8Array): string | undefined {
+  if (b[0] === 0x89 && ascii(b, 1, 'PNG\r\n\x1a\n')) return 'image/png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (ascii(b, 0, 'GIF87a') || ascii(b, 0, 'GIF89a')) return 'image/gif';
+  if (ascii(b, 0, 'RIFF') && ascii(b, 8, 'WEBP')) return 'image/webp';
+  if (ascii(b, 0, 'RIFF') && ascii(b, 8, 'WAVE')) return 'audio/wav';
+  if (ascii(b, 0, 'OggS')) return 'audio/ogg';
+  if (ascii(b, 0, 'ID3') || (b[0] === 0xff && ((b[1] ?? 0) & 0xe0) === 0xe0)) return 'audio/mpeg';
+  return undefined;
+}

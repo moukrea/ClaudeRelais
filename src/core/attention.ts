@@ -102,6 +102,7 @@ export async function attention(
           choices: point.choices,
           recommendation: point.recommendation,
           audience: point.audience,
+          ...(point.media ? { media: point.media } : {}),
           owner,
           machine,
           own: owner === account,

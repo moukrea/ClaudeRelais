@@ -140,7 +140,7 @@ fn pair(k: &str, v: &V) -> String {
     };
     format!("{} · {desc}", tr(k))
 }
-pub(crate) fn point(p: &V) -> String {
+pub(crate) fn point(p: &V, id: &str) -> String {
     let p = decision(p);
     let mut rows = vec![format!(
         "{} · {}",
@@ -157,6 +157,19 @@ pub(crate) fn point(p: &V) -> String {
             p.s("recommendation")
         ))
     }
+    let names = p["media"]
+        .list()
+        .iter()
+        .map(|m| m.s("name"))
+        .collect::<Vec<_>>();
+    if !names.is_empty() {
+        rows.push(format!(
+            "{}{}{}{id}",
+            tr("Attached · "),
+            names.join(", "),
+            tr(" · save them with claude-relais media ")
+        ))
+    }
     rows.join("\n")
 }
 fn ticket(data: &V) -> String {
@@ -164,7 +177,7 @@ fn ticket(data: &V) -> String {
     let t = if detail { &data["ticket"] } else { data };
     let mut rows = vec![line(t)];
     if t.has("point") {
-        rows.push(point(&t["point"]))
+        rows.push(point(&t["point"], t.s("id")))
     }
     if detail {
         rows.extend([

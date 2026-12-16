@@ -9,7 +9,10 @@ import {
   ticketId,
   obj,
   str,
+  sniff,
+  MEDIA_BYTES,
   type Scalar,
+  type Stmt,
   type Store,
 } from './foundation.js';
 import { evolve, specification } from './lifecycle.js';
@@ -23,6 +26,7 @@ import {
   type Detail,
   type EventRow,
   type List,
+  type Media,
   type Project,
   type Ticket,
   type TicketBody,
@@ -443,6 +447,8 @@ export async function change(
       // Only a ticket that becomes active needs a free place in its project.
       const entering = !active(t);
       const prior = action === 'submit' && finale(t) ? await attachSeriesProof(db, t, b) : [];
+      const shown = !!t.point?.media?.length;
+      if (action === 'ask') b = { ...b, media: await bound(db, id, b.media) };
       const detailText = evolve(
         t,
         action,
@@ -501,6 +507,21 @@ export async function change(
       // The place is checked again with the write: two starts cannot share the last one.
       const ready =
         (admission ? ` AND ${blockedExpr}=0` : '') + (admitted ? ` AND NOT ${busyExpr}` : '');
+      // A ticket keeps the attachments of its pending question only. They go
+      // with this write, and only if this write is the one that landed.
+      const keep = t.point?.media?.map((m) => m.n) ?? [];
+      const sweep: Stmt[] =
+        action === 'ask' || (shown && !keep.length)
+          ? [
+              [
+                'DELETE FROM media WHERE ticket=? AND n NOT IN (SELECT value FROM json_each(?)) AND (SELECT data FROM tickets WHERE id=?)=?',
+                id,
+                JSON.stringify(keep),
+                id,
+                JSON.stringify(t),
+              ],
+            ]
+          : [];
       [count] = await db.batch([
         [
           `UPDATE tickets AS t SET updated=?,rev=rev+1,data=?,actor=?,device=?,action=?,detail=? WHERE id=? AND rev=? AND (?=0 OR (SELECT version FROM clock WHERE id=1)=?) AND ${browser ? roleFor("'device','web'") : roleCheck}${ready}`,
@@ -524,6 +545,7 @@ export async function change(
           row.project,
           perm.role,
         ],
+        ...sweep,
       ]);
     }
   } catch (e) {
@@ -532,4 +554,80 @@ export async function change(
   }
   ensure(count, 409, conflict);
   return detail(db, ps, id);
+}
+
+/** The attachments a question names, as stored for its ticket. */
+async function bound(db: Store, id: string, wanted: unknown): Promise<Media[]> {
+  if (wanted === undefined) return [];
+  ensure(
+    Array.isArray(wanted) && wanted.length <= 7 && new Set(wanted).size === wanted.length,
+    400,
+    'List the attachments by number',
+  );
+  const rows = await db.all<Media>('SELECT n,type,name,size FROM media WHERE ticket=? ORDER BY n', id);
+  const chosen = rows.filter((r) => wanted.includes(r.n));
+  ensure(chosen.length === wanted.length, 400, 'Upload each attachment before asking');
+  const sounds = chosen.filter((m) => m.type.startsWith('audio/')).length;
+  ensure(
+    sounds <= 1 && chosen.length - sounds <= 6,
+    400,
+    'A question shows at most six images and one sound',
+  );
+  return chosen;
+}
+/** Stores an image or a sound for the next question of a ticket being worked on. */
+export async function attach(db: Store, ps: Project[], a: Actor, id: string, b: Data): Promise<Media> {
+  ensure(a.kind === 'device', 403, 'The dashboard is read-only');
+  const n = number(b.n, 1, 7);
+  ensure(Number.isInteger(n), 400, 'Number the attachment from 1 to 7');
+  const name = str(b.name ?? 'attachment', 120);
+  ensure(!/[\\/"]/.test(name), 400, 'Give a file name without its folder');
+  const data = b.data;
+  ensure(
+    typeof data === 'string' &&
+      data.length % 4 === 0 &&
+      data.length <= Math.ceil(MEDIA_BYTES / 3) * 4 &&
+      /^[A-Za-z0-9+/]*={0,2}$/.test(data),
+    400,
+    'Expected base64 data of at most 1 MB',
+  );
+  const size = (data.length / 4) * 3 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
+  ensure(size > 0 && size <= MEDIA_BYTES, 400, 'Expected base64 data of at most 1 MB');
+  const type = sniff(Uint8Array.from(atob(data.slice(0, 24)), (c) => c.charCodeAt(0)));
+  ensure(type, 415, 'Attach a PNG, JPEG, WebP or GIF image, or an MP3, OGG or WAV sound');
+  const row = await one<{ project: string }>(db, 'SELECT project FROM tickets WHERE id=?', ticketId(id));
+  ensure(row && canSee(ps, row.project), 404, 'Ticket not found');
+  const perm = access(ps, row.project, 'member');
+  const [stored] = await db.batch([
+    [
+      `INSERT INTO media(ticket,n,type,name,size,data) SELECT id,?,?,?,?,? FROM tickets
+    WHERE id=? AND json_extract(data,'$.claim.device')=? AND ${stateExpr}='working' AND ${roleCheck}
+    ON CONFLICT(ticket,n) DO UPDATE SET type=excluded.type,name=excluded.name,size=excluded.size,data=excluded.data`,
+      n,
+      type,
+      name,
+      size,
+      data,
+      id,
+      a.device,
+      a.device,
+      Date.now(),
+      row.project,
+      perm.role,
+    ],
+  ]);
+  ensure(stored, 409, 'Only the device working on a ticket attaches to its question');
+  return { n, type, name, size };
+}
+/** One attachment of a ticket the reader can see, with its bytes in base64. */
+export async function media(db: Store, ps: Project[], id: string, n: number) {
+  const row = await one<Media & { project: string; data: string }>(
+    db,
+    'SELECT t.project,m.n,m.type,m.name,m.size,m.data FROM media m JOIN tickets t ON t.id=m.ticket WHERE m.ticket=? AND m.n=?',
+    ticketId(id),
+    n,
+  );
+  ensure(row && canSee(ps, row.project), 404, 'Attachment not found');
+  const { project: _, ...found } = row;
+  return found;
 }
