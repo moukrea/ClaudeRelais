@@ -219,7 +219,8 @@ if (mode.startsWith('overnight-') && role === 'worker') {
       summary: 'Forty-two is the better value',
       report:
         '# Comparison\n\nForty-two passes the check. Read in answer.cjs.' +
-        (mode === 'report-long' ? '\n' + 'One more line of evidence.\n'.repeat(240) : ''),
+        (mode === 'report-long' ? '\n' + 'One more line of evidence.\n'.repeat(240) : '') +
+        (mode === 'report-huge' ? '\n' + 'One more line of evidence.\n'.repeat(600) : ''),
       assumptions: [],
     };
   } else if (mode === 'halt') {

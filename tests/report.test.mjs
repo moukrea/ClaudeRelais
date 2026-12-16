@@ -68,6 +68,19 @@ test('A long report is handed over as a file, and approved from the command line
   assert.equal(cli(dir, 'approve', shown.id).state, 'delivered');
 });
 
+test('A report too long for the ticket says where it was cut', async () => {
+  const { say, api } = await open('lengthy', 'report-huge');
+  say('Compare the two values at great length.');
+  const shown = await api.draft(asked('lengthy'));
+  const full = readFileSync(shown.evidence.reportFile, 'utf8');
+  assert.equal(full.length, 12000);
+  assert.match(full, /^# Comparison/);
+  assert.match(
+    full,
+    /\n\n\[Report cut by Relais: the first 12000 characters of 16261 are kept, this note included\. Ask for a shorter report or split the ticket\.\]$/,
+  );
+});
+
 test('A report ticket that changed a file is not accepted as a report', async () => {
   const { dir, say, api } = await open('strict', 'report-edit');
   say('Compare the two values.');
@@ -95,14 +108,30 @@ test('A report ticket worked by hand ends with finish, and the terminal shows th
   );
   const id = made.id;
   cli(dir, 'go', id, '--manual');
+  const report = '# Comparison\n\nForty-two passes the check, forty does not.';
+  const file = join(home, 'manual-report.md');
+  writeFileSync(file, report);
+  const still = async () => {
+    const t = (await client.get(id)).ticket;
+    return [t.state, t.point, t.evidence];
+  };
+  // Refused without a plan, and the ticket stays as it was.
+  const early = cmd(dir, 'finish', id, 'Forty-two is the one to keep.', '--file', file);
+  assert.equal(early.status, 1);
+  assert.match(early.stderr, /Write the plan first with claude-relais plan ID/);
+  assert.deepEqual(await still(), ['working', undefined, undefined]);
   cli(dir, 'plan', id, 'Read both values and compare them.');
   // Without its text a report ticket has nothing to hand over.
   const empty = cmd(dir, 'finish', id, 'Forty-two is the one to keep.');
   assert.equal(empty.status, 1);
   assert.match(empty.stderr, /Pass --report or --file/);
-  const report = '# Comparison\n\nForty-two passes the check, forty does not.';
-  const file = join(home, 'manual-report.md');
-  writeFileSync(file, report);
+  // A report too long for the ticket is refused whole, never cut.
+  const long = join(home, 'manual-long.md');
+  writeFileSync(long, 'x'.repeat(12001));
+  const cut = cmd(dir, 'finish', id, 'Forty-two is the one to keep.', '--file', long);
+  assert.equal(cut.status, 1);
+  assert.match(cut.stderr, /The report is too long: 12001 characters, for 12,000 at most/);
+  assert.deepEqual(await still(), ['working', undefined, undefined]);
   const done = cli(dir, 'finish', id, 'Forty-two is the one to keep.', '--file', file);
   assert.deepEqual(
     [done.state, done.point.kind, done.evidence.report, done.evidence.files, done.evidence.gates],

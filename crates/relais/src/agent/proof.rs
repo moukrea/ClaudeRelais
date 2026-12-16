@@ -251,10 +251,10 @@ impl Runner<'_> {
             s.w = git::checked(s.c, &s.t)?;
             s.ownership()?;
             s.executing = true;
-            // A report ticket has no check to run: its result is the text.
+            // A report ticket has no check to run: its result is the text,
+            // already checked for its length by the command.
             if s.t["proof"] == "report" {
-                let text = sanitize(report, 12000).trim().to_owned();
-                return s.report(summary, &text, assumptions);
+                return s.report(summary, report, assumptions);
             }
             s.submit(
                 summary,

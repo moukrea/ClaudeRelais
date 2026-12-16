@@ -107,6 +107,30 @@ fn sanitize(s: &str, n: usize) -> String {
     )
     .to_owned()
 }
+/// The longest report a ticket keeps, counted as the store counts it.
+pub(crate) const REPORT_CHARS: usize = 12000;
+/// A report without control characters, with its length as the store counts it.
+pub(crate) fn report_text(raw: &str) -> (String, usize) {
+    let text = sanitize(raw, usize::MAX).trim().to_owned();
+    let size = text.encode_utf16().count();
+    (text, size)
+}
+/// The report of a session, made to fit. A cut is never silent: the text the
+/// person reads ends by saying how much of it was kept.
+fn fitted_report(raw: &str) -> String {
+    let (text, size) = report_text(raw);
+    if size <= REPORT_CHARS {
+        return text;
+    }
+    let notice = format!(
+        "\n\n[{}{REPORT_CHARS}{}{size}{}]",
+        tr("Report cut by Relais: the first "),
+        tr(" characters of "),
+        tr(" are kept, this note included. Ask for a shorter report or split the ticket.")
+    );
+    let room = REPORT_CHARS.saturating_sub(notice.encode_utf16().count());
+    format!("{}{notice}", excerpt(&text, room).trim_end())
+}
 pub(crate) struct Runner<'a> {
     c: &'a Client,
     t: V,
@@ -485,7 +509,7 @@ impl<'a> Runner<'a> {
         let assumptions = opt_array(&data["assumptions"], 8, 400)?;
         self.ownership()?;
         if self.t["proof"] == "report" {
-            let report = sanitize(data.s("report"), 12000).trim().to_owned();
+            let report = fitted_report(data.s("report"));
             return self.report(summary, &report, &json!(assumptions));
         }
         // Names the session derived from the project's own rules. They are

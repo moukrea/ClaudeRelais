@@ -539,14 +539,25 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
                     .map_err(|_| fault(400, "The report file cannot be read."))?,
                 None => o.s("report").to_owned(),
             };
-            // Refused before the work is touched: a wrong argument must not
-            // pause the ticket.
+            // Refused before the work is touched: a wrong argument or a
+            // missing step must not pause the ticket.
+            let (report, size) = agent::report_text(&report);
             if t["proof"] == "report" {
                 check!(
-                    !report.trim().is_empty(),
+                    !report.is_empty(),
                     400,
                     "A report ticket ends with its report. Pass --report or --file."
-                )
+                );
+                if size > agent::REPORT_CHARS {
+                    return Err(fault(
+                        400,
+                        format!(
+                            "{}{size}{}",
+                            tr("The report is too long: "),
+                            tr(" characters, for 12,000 at most. Shorten it. Nothing was sent.")
+                        ),
+                    ));
+                }
             } else {
                 check!(
                     report.is_empty(),
@@ -554,6 +565,16 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
                     "Only a report ticket takes --report or --file."
                 )
             }
+            check!(
+                t.has("plan") || t["route"] == "express",
+                409,
+                "Write the plan first with claude-relais plan ID \"…\"."
+            );
+            check!(
+                t["risk"] != "high" || t.b("planOK"),
+                409,
+                "Approve the plan before starting"
+            );
             runner()?.finish(
                 text()?,
                 &json!(o.many("assumptions")),
