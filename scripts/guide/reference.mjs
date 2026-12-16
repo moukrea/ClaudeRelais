@@ -142,8 +142,8 @@ export function reference(k, page) {
       l('Commande introuvable', 'Command not found'),
       p(
         l(
-          'Ajoute ce dossier au PATH de ton shell puis rouvre le terminal. Si nécessaire, relance `./install.sh --no-setup` depuis le dépôt.',
-          'Add this directory to your shell PATH and restart the terminal. If needed, run `./install.sh --no-setup` again from the repository.',
+          'Ajoute `~/.local/bin` au PATH de ton shell puis rouvre le terminal. Si nécessaire, relance la commande d’installation.',
+          'Add `~/.local/bin` to your shell PATH and restart the terminal. If needed, run the install command again.',
         ),
       ),
       sh('export PATH="$HOME/.local/bin:$PATH"\ncommand -v claude-relais'),

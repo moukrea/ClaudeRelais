@@ -47,18 +47,25 @@ L’installateur vérifie la somme de contrôle du binaire. Sur une autre archit
 [compile depuis les sources](docs/development.fr.md).
 
 ```sh
-git clone https://github.com/moukrea/ClaudeRelais.git
-cd ClaudeRelais
-./install.sh
-export PATH="$HOME/.local/bin:$PATH"
-claude-relais doctor
+curl -fsSL https://github.com/moukrea/ClaudeRelais/releases/latest/download/install.sh | bash
 ```
 
-Sur une installation neuve, appuie sur **Entrée** pour les permissions normales. Réserve le
-contournement à un poste dédié de confiance. Il ajoute `--dangerously-skip-permissions` à
-**toutes** les sessions Relais du poste, y compris les discussions directes et les revues.
-Les lancements ordinaires de `claude` gardent leurs réglages. Pour désactiver le contournement,
-lance `claude-relais setup --standard`.
+La même commande met Claude Relais à jour. Elle installe pour ton compte seulement, dans
+`~/.local/bin`, et ne touche pas à ta configuration Claude. Lance ensuite `claude-relais doctor`.
+Si la commande est introuvable, ajoute `~/.local/bin` à ton `PATH`.
+
+La version apporte aussi `claude-relais-app` : le tableau de bord dans sa propre fenêtre, pour le
+stockage local comme pour un serveur d’équipe. Elle rejoint le menu des applications quand WebKitGTK 4.1
+est installé (`libwebkit2gtk-4.1-0` sous Debian et Ubuntu). La fenêtre cherche une nouvelle version
+toutes les heures et l’installe depuis son bouton de mise à jour. Dans un terminal,
+`claude-relais update` compare ta version avec la dernière publiée et `claude-relais update --apply`
+l’installe.
+
+Les permissions restent normales. Réserve le contournement à un poste dédié de confiance, avec
+`claude-relais setup --dedicated`. Il ajoute `--dangerously-skip-permissions` à **toutes** les
+sessions Relais du poste, y compris les discussions directes et les revues. Les lancements
+ordinaires de `claude` gardent leurs réglages. Pour désactiver le contournement, lance
+`claude-relais setup --standard`.
 
 ## Premiers pas
 
@@ -154,9 +161,9 @@ son clone, ses réglages et ses conversations Claude.
 - **Un contrôle échoue.** Demande à Relais de vérifier le projet et ses contrôles. Tu peux monter des
   [dépendances locales](docs/guide.fr.md#dépendances-locales-en-lecture-seule) en lecture seule.
   [Dépannage](https://moukrea.github.io/ClaudeRelais/fr/#help).
-- **Comment mettre à jour ou désinstaller ?** Termine les travaux actifs. Depuis le dépôt
-  d’installation, lance `git pull --ff-only` puis `./install.sh --no-setup`. Pour retirer la commande et
-  conserver les profils, les bases et les worktrees, lance `./install.sh --uninstall`.
+- **Comment mettre à jour ou désinstaller ?** Termine les travaux actifs, puis relance la commande
+  d’installation : elle garde ton choix de permissions. Pour retirer la commande et conserver les
+  profils, les bases et les worktrees, ajoute `-s -- --uninstall` après `bash`.
 
 [Guide technique](docs/guide.fr.md) · [Exploitation Cloudflare](docs/cloudflare.fr.md) ·
 [Choix de conception](docs/proposal.fr.md) · [Développement et tests](docs/development.fr.md) ·

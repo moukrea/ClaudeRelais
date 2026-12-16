@@ -172,11 +172,13 @@ export function personal(k, page) {
       ],
       [
         l('Choisis un dossier pour le programme', 'Choose where to install the program'),
-        sh(`git clone ${gh}.git\ncd ClaudeRelais\n./install.sh\nexport PATH="$HOME/.local/bin:$PATH"`),
+        sh(
+          `curl -fsSL ${gh}/releases/latest/download/install.sh | bash\nexport PATH="$HOME/.local/bin:$PATH"`,
+        ),
         note(
           l(
-            'Sur une installation neuve, appuie sur **Entrée** pour les permissions normales. Le mode dédié contourne les permissions de toutes les sessions Relais. Réserve-le à un poste isolé de confiance.',
-            'On a new installation, press **Enter** for standard permissions. Dedicated mode bypasses prompts for all Relais sessions. Reserve it for an isolated, trusted machine.',
+            'Les permissions restent normales. Le mode dédié, activé avec `claude-relais setup --dedicated`, contourne les permissions de toutes les sessions Relais. Réserve-le à un poste isolé de confiance.',
+            'Permissions stay standard. Dedicated mode, enabled with `claude-relais setup --dedicated`, bypasses prompts for all Relais sessions. Reserve it for an isolated, trusted machine.',
           ),
           true,
         ),
@@ -224,15 +226,21 @@ export function personal(k, page) {
       ),
       p(
         l(
-          'Termine les travaux en cours. Depuis le dépôt ClaudeRelais, mets à jour le programme.',
-          'Finish active jobs. Update from the ClaudeRelais repository.',
+          'Termine les travaux en cours, puis relance la commande d’installation. Elle garde ton choix de permissions.',
+          'Finish active jobs, then run the install command again. It keeps your permission choice.',
         ),
       ),
-      sh('git pull --ff-only\n./install.sh --no-setup'),
+      sh(`curl -fsSL ${gh}/releases/latest/download/install.sh | bash`),
       p(
         l(
-          '`./install.sh --uninstall` retire le lien de commande et conserve les données. `claude-relais setup --standard` rétablit les permissions normales pour les futures sessions.',
-          '`./install.sh --uninstall` removes the command link and keeps data. `claude-relais setup --standard` restores normal permissions for future sessions.',
+          '`claude-relais update` compare ta version avec la dernière publiée, et `claude-relais update --apply` lance cette même commande. La fenêtre `claude-relais-app` vérifie toutes les heures et propose la mise à jour dans sa barre.',
+          '`claude-relais update` compares your build with the newest release, and `claude-relais update --apply` runs that same command. The `claude-relais-app` window checks every hour and offers the update in its top bar.',
+        ),
+      ),
+      p(
+        l(
+          'Ajoute `-s -- --uninstall` après `bash` pour retirer le lien de commande en conservant les données. `claude-relais setup --standard` rétablit les permissions normales pour les futures sessions.',
+          'Add `-s -- --uninstall` after `bash` to remove the command link and keep data. `claude-relais setup --standard` restores normal permissions for future sessions.',
         ),
       ),
     ),

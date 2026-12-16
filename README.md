@@ -46,17 +46,23 @@ and tmux for sessions outside Jaunt. Sign in to [Claude Code](https://code.claud
 The installer checks the release checksum. [Build from source](docs/development.md) on other Linux architectures.
 
 ```sh
-git clone https://github.com/moukrea/ClaudeRelais.git
-cd ClaudeRelais
-./install.sh
-export PATH="$HOME/.local/bin:$PATH"
-claude-relais doctor
+curl -fsSL https://github.com/moukrea/ClaudeRelais/releases/latest/download/install.sh | bash
 ```
 
-Press **Enter** for standard permissions on a new installation. Only opt in on a dedicated
-computer you trust. This adds `--dangerously-skip-permissions` to **every** Relais session on
-that computer, including direct chats and reviews. Ordinary `claude` keeps its own settings.
-Run `claude-relais setup --standard` to turn the bypass off.
+The same command updates Claude Relais. It installs for your user only, in `~/.local/bin`, and leaves
+your Claude configuration alone. Then run `claude-relais doctor`. If the command is not found, add
+`~/.local/bin` to your `PATH`.
+
+The release also brings `claude-relais-app`: the dashboard in its own window, for the local store or
+a team server. It joins your applications menu when WebKitGTK 4.1 is installed (`libwebkit2gtk-4.1-0`
+on Debian and Ubuntu). The window looks for a new version every hour and installs it from its update
+button. From a terminal, `claude-relais update` compares your build with the newest release and
+`claude-relais update --apply` installs it.
+
+Permissions stay standard. Only opt in to the bypass on a dedicated computer you trust, with
+`claude-relais setup --dedicated`. This adds `--dangerously-skip-permissions` to **every** Relais
+session on that computer, including direct chats and reviews. Ordinary `claude` keeps its own
+settings. Run `claude-relais setup --standard` to turn the bypass off.
 
 ## First steps
 
@@ -147,9 +153,9 @@ clone, settings and Claude conversations.
   are English and dark. Use `--lang fr` or `--lang en` in the CLI and the selectors on the web.
 - **A check failed.** Ask Relais to check the project settings and baseline. [Local dependencies](docs/guide.md#read-only-local-dependencies)
   can be mounted read-only. [Troubleshooting](https://moukrea.github.io/ClaudeRelais/en/#help).
-- **How do I update or uninstall?** Finish active jobs. In the installation directory, run
-  `git pull --ff-only` then `./install.sh --no-setup`. To remove the command link while keeping your
-  profiles, databases and worktrees, run `./install.sh --uninstall`.
+- **How do I update or uninstall?** Finish active jobs, then run the install command again: it keeps
+  your permission choice. To remove the command link while keeping your profiles, databases and
+  worktrees, add `-s -- --uninstall` after `bash`.
 
 [Technical guide](docs/guide.md) · [Cloudflare operations](docs/cloudflare.md) ·
 [Design decisions](docs/proposal.md) · [Development and tests](docs/development.md) ·
