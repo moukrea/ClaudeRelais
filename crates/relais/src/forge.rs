@@ -1,4 +1,5 @@
 use crate::{common::*, git, process::capture};
+use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 fn remote(w: &V, cli: &str, args: &[&str]) -> Result<String> {
     let out = capture(
         Command::new(cli)
@@ -24,12 +25,32 @@ pub(crate) fn line(text: &str) -> Option<String> {
     (!text.is_empty() && units(text) <= 200 && !text.chars().any(char::is_control))
         .then(|| text.to_owned())
 }
+/// A title as a branch segment: accents fold to their letter (« zéro » gives
+/// « zero »), everything else that is not a letter or a digit becomes a dash.
+fn words(title: &str) -> String {
+    let folded = title
+        .to_lowercase()
+        .nfkd()
+        .filter(|c| !is_combining_mark(*c))
+        .map(|c| match c {
+            'œ' => "oe".into(),
+            'æ' => "ae".into(),
+            'ß' => "ss".into(),
+            'ø' => "o".into(),
+            'ł' => "l".into(),
+            'đ' | 'ð' => "d".into(),
+            'þ' => "th".into(),
+            other => other.to_string(),
+        })
+        .collect::<String>();
+    re!("[^a-z0-9]+")
+        .replace_all(&folded, "-")
+        .trim_matches('-')
+        .to_owned()
+}
 fn fill(template: &str, w: &V, t: &V) -> String {
     let title = one_line(t.s("title"), 200);
-    let words = re!("[^a-z0-9]+")
-        .replace_all(&title.to_lowercase(), "-")
-        .trim_matches('-')
-        .to_owned();
+    let words = words(&title);
     template
         .replace("{id}", t.s("id"))
         .replace("{project}", w.s("project"))
@@ -205,4 +226,22 @@ pub(crate) fn publish(w: &V, t: &V, r: &V) -> Result<(String, V)> {
         )
     })?;
     Ok((link, delivery))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn slug_keeps_accented_letters() {
+        assert_eq!(words("Garder le prix zéro"), "garder-le-prix-zero");
+        assert_eq!(
+            words("  Œuvre : façade Straße, ÉTÉ n°2 "),
+            "oeuvre-facade-strasse-ete-n-2"
+        );
+        let t = json!({"id":"R-0123456789","title":"Garder le prix zéro","external":""});
+        assert_eq!(
+            fill("fix/{slug}", &json!({"project":"demo"}), &t),
+            "fix/garder-le-prix-zero"
+        );
+    }
 }
