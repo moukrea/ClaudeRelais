@@ -29,6 +29,9 @@ Conversation
   Agents are ordinary Claude Code sessions in the ticket worktree.
   --agents sealed goes back to read and edit tools only.
   claude-relais tune [--commit-subject template] [--branch-name template]
+  claude-relais tune [--model name] [--effort high] [--review-model name] [--review-effort low]
+  claude-relais tune [--instructions file]   Rules handed to every agent, 24,000 characters
+  With init they apply to one project. A ticket can name its own model and effort.
   claude-relais tune [--max-runs 3] [--max-decisions 5]
   Runs at once on this machine, and pending decisions before new starts pause.
   Delivery templates take {id}, {external}, {title}, {slug} and {project}.

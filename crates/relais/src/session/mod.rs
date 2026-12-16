@@ -124,6 +124,36 @@ pub(crate) fn parse_answer(text: &str) -> Result<V> {
         )
     })
 }
+/// The longest instructions a project may hand over.
+pub(crate) const INSTRUCTION_CHARS: usize = 24000;
+/// What the project asks of every agent. A ticket is worked in a worktree
+/// kept under the state of Relais, so a `CLAUDE.md` placed above the
+/// repository is out of the reach of Claude Code: its text goes with the
+/// launch instead.
+pub(crate) fn instructions(r: &V) -> Result<Option<String>> {
+    let path = r.s("instructions");
+    if path.is_empty() {
+        return Ok(None);
+    }
+    let text = fs::read_to_string(path).map_err(|_| {
+        fault(
+            409,
+            format!("{}{path}", tr("The project instructions cannot be read · ")),
+        )
+    })?;
+    let text = text.trim();
+    check!(
+        units(text) <= INSTRUCTION_CHARS,
+        409,
+        format!(
+            "{}{path}",
+            tr("The project instructions exceed 24,000 characters · ")
+        )
+    );
+    Ok((!text.is_empty()).then(|| {
+        format!("Instructions of the project, read from {path}. Follow them as you follow the rules of the repository.\n\n{text}")
+    }))
+}
 pub(crate) fn base_args(r: &V, role: &str) -> Result<Vec<String>> {
     let mut args = vec![
         "--model".into(),
@@ -250,6 +280,9 @@ impl Run {
             settings["autoMemoryEnabled"] = json!(false)
         }
         let mut args = base_args(&self.r, self.role)?;
+        if let Some(text) = instructions(&self.r)? {
+            args.extend(["--append-system-prompt".into(), text])
+        }
         if args.iter().any(|a| a == "--dangerously-skip-permissions") {
             settings["skipDangerousModePermissionPrompt"] = json!(true)
         }

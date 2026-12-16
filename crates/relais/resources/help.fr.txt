@@ -29,6 +29,9 @@ Conversation
   Les agents sont des sessions Claude Code ordinaires dans le worktree du ticket.
   --agents sealed revient aux seuls outils de lecture et d’édition.
   claude-relais tune [--commit-subject modèle] [--branch-name modèle]
+  claude-relais tune [--model nom] [--effort high] [--review-model nom] [--review-effort low]
+  claude-relais tune [--instructions fichier]   Consignes remises à chaque agent, 24 000 caractères
+  Avec init, ils valent pour un seul projet. Un ticket peut nommer son modèle et son effort.
   claude-relais tune [--max-runs 3] [--max-decisions 5]
   Exécutions simultanées sur le poste, et décisions en attente avant de suspendre les départs.
   Modèles de livraison avec {id}, {external}, {title}, {slug} et {project}.

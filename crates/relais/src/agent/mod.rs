@@ -26,6 +26,8 @@ pub(crate) fn validate_recipe(r: &V, t: &V) -> Result<()> {
             "The joint regression must use RELAIS_PROJECTS."
         )
     }
+    // Read before the ticket is claimed: a missing file must not pause it.
+    session::instructions(r)?;
     // A report ticket changes no file: it has no check to run.
     if t["proof"] == "report" {
         return Ok(());

@@ -294,7 +294,14 @@ impl State {
             }
             r.merge(src);
         }
-        for k in ["check", "regression", "prepare", "mcpConfig", "base"] {
+        for k in [
+            "check",
+            "regression",
+            "prepare",
+            "mcpConfig",
+            "base",
+            "instructions",
+        ] {
             field(&r[k], 3000, 0)?;
         }
         for k in ["commitSubject", "branchName"] {
@@ -354,7 +361,7 @@ pub(crate) fn defaults() -> V {
         "tests":["test","tests","__tests__","spec"],"timeoutSeconds":600,"maxTurns":85,"budget":12,"dossierChars":56000,
         "sessionTTL":"1h","subagentTTL":"5m","delivery":"integration","expressPatch":true,"autoLand":false,"sandbox":"linux",
         "codeMode":false,"leadWindow":300000,"workerWindow":250000,"leadOutput":8000,"workerOutput":20000,"mcpConfig":"","keepPlugins":[],
-        "agents":"open","commitSubject":"","branchName":"","maxDecisions":5,"maxRuns":3,"reviewModel":"","reviewEffort":""})
+        "agents":"open","commitSubject":"","branchName":"","maxDecisions":5,"maxRuns":3,"reviewModel":"","reviewEffort":"","instructions":""})
 }
 fn pin_file(path: &Path) -> Result<PathBuf> {
     Ok(home()?.join("folder-profiles").join(format!(

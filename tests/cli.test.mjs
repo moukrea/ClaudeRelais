@@ -386,6 +386,41 @@ test('A ticket names its own model and effort, and the project those of the revi
       1,
     );
 });
+test('A project hands its instructions to every agent, from a file kept outside the repository', (t) => {
+  const { tmp, cli, run, draft, env } = fixture(t);
+  env.FAKE_CLAUDE_RECORD = join(tmp, 'seen');
+  const rules = join(tmp, 'CLAUDE.md');
+  const given = (role) => {
+    const { args } = JSON.parse(readFileSync(join(tmp, 'seen.' + role + '.json'), 'utf8'));
+    const at = args.indexOf('--append-system-prompt');
+    return at < 0 ? undefined : args[at + 1];
+  };
+  assert.equal(run('init', '--project', 'demo', '--instructions', rules).status, 1);
+  writeFileSync(rules, 'x'.repeat(24001));
+  assert.match(run('init', '--project', 'demo', '--instructions', rules).stderr, /24,000/);
+  writeFileSync(rules, '\nCommit subjects name the ticket of the client.\n');
+  cli('init', '--project', 'demo', '--instructions', rules);
+  assert.equal(cli('doctor', '--project', 'demo').instructions, rules);
+  const { id } = draft('--high');
+  cli('go', id);
+  cli('approve', id, '--start');
+  for (const role of ['plan', 'worker', 'review'])
+    assert.equal(
+      given(role),
+      'Instructions of the project, read from ' +
+        rules +
+        '. Follow them as you follow the rules of the repository.\n\nCommit subjects name the ticket of the client.',
+    );
+  // A file gone missing stops the launch before the ticket is claimed.
+  rmSync(rules);
+  const next = draft('--scope', 'answer.cjs');
+  assert.match(run('go', next.id).stderr, /instructions cannot be read/);
+  assert.equal(cli('show', next.id).ticket.state, 'open');
+  cli('init', '--project', 'demo', '--instructions', '');
+  rmSync(join(tmp, 'seen.worker.json'));
+  cli('go', next.id);
+  assert.equal(given('worker'), undefined);
+});
 test('A repository that holds the Relais state is not the project of its folders', (t) => {
   const { tmp, env } = fixture(t);
   const group = join(tmp, 'group');

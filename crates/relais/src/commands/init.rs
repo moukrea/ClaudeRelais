@@ -28,6 +28,20 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
             changes[k] = json!(v)
         }
     }
+    // The file is named once, from the folder where the command runs.
+    if let Some(path) = o.get("instructions") {
+        changes["instructions"] = json!(if path.is_empty() {
+            String::new()
+        } else {
+            let file = env::current_dir()?
+                .join(path)
+                .canonicalize()
+                .map_err(|_| fault(400, "The instructions file cannot be read."))?;
+            let file = file.to_string_lossy().into_owned();
+            crate::session::instructions(&json!({"instructions":file}))?;
+            file
+        })
+    }
     for (flag, k) in [
         ("sensitive", "sensitive"),
         ("test-paths", "tests"),
@@ -90,6 +104,7 @@ pub(super) fn tune(o: &Opts) -> Result<V> {
         "effort",
         "reviewModel",
         "reviewEffort",
+        "instructions",
         "sessionTTL",
         "subagentTTL",
         "maxTurns",
@@ -367,6 +382,11 @@ pub(super) fn doctor(o: &Opts) -> Result<V> {
         "permissions":if config::machine()?.b("dedicated"){tr("bypass on dedicated machine")}else{"standard"},
         "sandbox":if r["sandbox"]=="linux"{json!(process::sandbox())}else{json!(tr("outside sandbox"))},
         "model":r["model"],"effort":r["effort"],"sessionTTL":r["sessionTTL"],"subagentTTL":r["subagentTTL"],"agents":r["agents"]});
+    for k in ["reviewModel", "reviewEffort", "instructions"] {
+        if !r.s(k).is_empty() {
+            data[k] = r[k].clone()
+        }
+    }
     if !id.is_empty() {
         data.merge(json!({"project":id,"path":c.project_path(&id)?,"recipe":c.recipe_path(&id)?,
         "proof":!r.s("check").is_empty()||!r.s("regression").is_empty(),"dependencies":r["deps"],"delivery":r["delivery"],"automatic":automatic(&r)}))
