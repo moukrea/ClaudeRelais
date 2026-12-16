@@ -113,10 +113,48 @@ pub(crate) fn resume_here(w: &V, r: &V) -> bool {
     can_resume(w.i("lastRequest"), w["peak"].as_i64(), r.s("sessionTTL"))
         && usage::transcript(w.s("session")).is_some()
 }
+/// The last JSON object written in a message. A session often says a word
+/// before its answer, or adds one after: the answer is still there.
+fn last_object(text: &str) -> Option<V> {
+    // An answer closes its message: the end is enough, and bounds the search.
+    let mut from = text.len().saturating_sub(400_000);
+    while !text.is_char_boundary(from) {
+        from += 1
+    }
+    let (mut named, mut any, mut tries) = (None, None, 0);
+    while let Some(i) = text[from..].find('{') {
+        let start = from + i;
+        tries += 1;
+        if tries > 4000 {
+            break;
+        }
+        let mut stream = serde_json::Deserializer::from_str(&text[start..]).into_iter::<V>();
+        match stream.next() {
+            Some(Ok(v)) if v.is_object() => {
+                from = start + stream.byte_offset();
+                // An example quoted in passing has none of the fields an answer carries.
+                if [
+                    "question", "plan", "summary", "ok", "text", "report", "answer", "changes",
+                ]
+                .iter()
+                .any(|k| v.has(k))
+                {
+                    named = Some(v.clone())
+                }
+                any = Some(v)
+            }
+            _ => from = start + 1,
+        }
+    }
+    named.or(any)
+}
 pub(crate) fn parse_answer(text: &str) -> Result<V> {
     let head = re!(r"(?i)^```(?:json)?\s*").replace(text.trim(), "");
     let value = head.strip_suffix("```").unwrap_or(&head).trim();
-    let data = serde_json::from_str::<V>(value).ok().filter(V::is_object);
+    let data = serde_json::from_str::<V>(value)
+        .ok()
+        .filter(V::is_object)
+        .or_else(|| last_object(text));
     data.ok_or_else(|| {
         fault(
             409,
@@ -198,6 +236,7 @@ pub(crate) struct Run {
     pub turns: i64,
     pub timeout: Option<u64>,
     pub context: Option<PathBuf>,
+    pub thread: Option<PathBuf>,
     pub frozen: V,
     pub scope: V,
     pub keep_tests: bool,
@@ -225,6 +264,7 @@ impl Run {
             timeout: None,
             turns: r.i("maxTurns"),
             context: None,
+            thread: None,
             frozen: json!([]),
             scope: json!([]),
             keep_tests: false,
@@ -359,10 +399,37 @@ impl Run {
                 "BASH_MAX_OUTPUT_LENGTH",
             ])
         }
-        vars.merge(json!({"RELAIS_WORKDIR":self.cwd,"RELAIS_CONTEXT":self.context,"RELAIS_FROZEN":self.frozen.to_string(),"RELAIS_WRITE_SCOPE":self.scope.to_string(),
+        vars.merge(json!({"RELAIS_WORKDIR":self.cwd,"RELAIS_CONTEXT":self.context,"RELAIS_THREAD":self.thread,"RELAIS_FROZEN":self.frozen.to_string(),"RELAIS_WRITE_SCOPE":self.scope.to_string(),
             "RELAIS_PROTECTED_TESTS":self.keep_tests.then(||self.r["tests"].to_string()),"RELAIS_RED_FILE":self.red_file,
             "RELAIS_AGENTS":open(&self.r,self.role).then_some("open"),"RELAIS_SOURCE":self.source}).compact());
         let start = json!({"type":"start","command":process::claude(),"args":self.args()?,"env":vars,"cwd":self.cwd});
         controller::execute(self, start)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_answer_is_read_where_the_session_wrote_it() {
+        let plain = r#"{"summary":"Done","assumptions":[]}"#;
+        assert_eq!(parse_answer(plain).unwrap()["summary"], "Done");
+        assert_eq!(
+            parse_answer(&format!("```json\n{plain}\n```")).unwrap()["summary"],
+            "Done"
+        );
+        // A sentence before, a fence in the middle, a word after.
+        let said =
+            format!("The work is finished, here is my result:\n\n```json\n{plain}\n```\nThanks.");
+        assert_eq!(parse_answer(&said).unwrap()["summary"], "Done");
+        // Braces inside a text do not cut the object, and the last answer wins.
+        let two = r#"First {"question":"Old {one}?"} then {"question":"Which {value}?","choices":["a","b"]}"#;
+        assert_eq!(parse_answer(two).unwrap()["question"], "Which {value}?");
+        // An example quoted after the answer is not taken for it.
+        let quoted = r#"{"summary":"Kept","assumptions":[]} as in {"example":1}"#;
+        assert_eq!(parse_answer(quoted).unwrap()["summary"], "Kept");
+        for none in ["All done.", "{ not json", "[1,2]", ""] {
+            assert!(parse_answer(none).is_err(), "{none}")
+        }
     }
 }

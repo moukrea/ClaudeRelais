@@ -124,6 +124,14 @@ test('File guards reject external paths, secrets, frozen tests and dangling syml
     '/etc/passwd',
   ])
     assert.throws(() => tool(path));
+  // The dossier and the thread of the ticket live outside the worktree and may be read.
+  const handed = join(tmp, 'thread.txt');
+  assert.throws(() => tool(handed));
+  process.env.RELAIS_THREAD = handed;
+  t.after(() => delete process.env.RELAIS_THREAD);
+  tool(handed);
+  assert.throws(() => tool(handed, 'Edit'));
+  assert.throws(() => tool(join(tmp, 'other.txt')));
   assert.throws(() => tool('new.js', 'Write'), /[Rr]ead-only/);
   process.env.RELAIS_CHILD = 'worker';
   process.env.RELAIS_FROZEN = '["t.js"]';

@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     config::defaults,
-    dossier::{dossier, review_diff},
+    dossier::{dossier, fresh_notes, review_diff, thread},
     express,
     gates::*,
     git::*,
@@ -264,6 +264,7 @@ fn only_parent_conventions_in_handoffs_including_literal_paths() -> Result<()> {
         &[],
         false,
         &[],
+        None,
     )?;
     let second = dossier(
         &c,
@@ -273,6 +274,7 @@ fn only_parent_conventions_in_handoffs_including_literal_paths() -> Result<()> {
         &[],
         true,
         &[],
+        None,
     )?;
     for s in [&patch.prompt, &first.content, &second.content] {
         for expected in ["root-rule", "ui-rule", "nested-rule"] {
@@ -330,5 +332,109 @@ fn peers_are_exact_blobs_without_local_edits_or_metadata() -> Result<()> {
         "module.exports = 40"
     );
     assert!(!peer.join(".env").exists() && !peer.join(".git").exists());
+    Ok(())
+}
+
+#[test]
+fn the_thread_is_whole_in_its_file_and_the_dossier_says_where() -> Result<()> {
+    let Fixture {
+        c, w, r, t, _tmp, ..
+    } = fixture()?;
+    let long = format!(
+        "Keep the old rounding. {}End of the instruction.",
+        "x".repeat(2400)
+    );
+    // Latest first, as the store returns them. One entry comes from another tool.
+    let details = json!({"ticket":t,"events":[
+        {"rev":5,"at":1766000000000_i64,"actor":"camille","action":"usage","detail":"{\"usd\":0.2}"},
+        {"rev":4,"at":1765990000000_i64,"actor":"camille","action":"note","detail":long},
+        {"rev":3,"at":1765980000000_i64,"actor":"lea","action":"comment","detail":"Imported remark"},
+        {"rev":2,"at":1765970000000_i64,"actor":"camille","action":"claim","detail":""},
+        {"rev":1,"at":1765960000000_i64,"actor":"camille","action":"create","detail":"Respond with 42"}
+    ]});
+    let file = thread(&c, &details)?.unwrap();
+    let whole = fs::read_to_string(&file)?;
+    assert!(whole.contains(&long) && whole.contains("Imported remark"));
+    assert!(whole.contains("#4 · 2025-12-17") && whole.contains("· lea · comment"));
+    assert!(!whole.contains("usd"));
+    assert!(whole.find("Respond with 42") < whole.find("Imported remark"));
+    let pack = dossier(&c, &details, &w, &r, &[], false, &[], Some(&file))?;
+    // The dossier quotes the entry short, marks the cut and names the file.
+    assert!(pack.content.contains("Imported remark"));
+    assert!(pack.content.contains(" […]") && !pack.content.contains("End of the instruction."));
+    assert!(pack.content.contains(&file.to_string_lossy().to_string()));
+    assert!(pack.content.contains("holds every entry in full"));
+    // Without a thread nothing is said of one.
+    let bare = dossier(
+        &c,
+        &json!({"ticket":t,"events":[]}),
+        &w,
+        &r,
+        &[],
+        false,
+        &[],
+        None,
+    )?;
+    assert!(!bare.content.contains("thread"));
+    assert!(thread(&c, &json!({"ticket":t,"events":[]}))?.is_none());
+    Ok(())
+}
+#[test]
+fn a_resumed_session_gets_the_notes_added_since_it_stopped() {
+    let events = json!({"events":[
+        {"rev":7,"action":"resume","detail":""},
+        {"rev":6,"action":"note","detail":"Second note"},
+        {"rev":5,"action":"note","detail":format!("First note {}", "y".repeat(3000))},
+        {"rev":4,"action":"usage","detail":"{}"},
+        {"rev":3,"action":"note","detail":"Seen before"}
+    ]});
+    let notes = fresh_notes(&events, 6000);
+    assert_eq!(notes.len(), 2);
+    assert!(notes[0].starts_with("First note") && notes[0].ends_with(" […]"));
+    assert_eq!(notes[1], "Second note");
+    // Without room the notes are still announced, and read in the thread file.
+    assert_eq!(fresh_notes(&events, 0), vec!["[…]"]);
+    assert!(fresh_notes(
+        &json!({"events":[{"rev":2,"action":"usage","detail":"{}"}]}),
+        6000
+    )
+    .is_empty());
+}
+#[test]
+fn a_folder_named_as_scope_quotes_no_file_for_being_there() -> Result<()> {
+    let Fixture {
+        c,
+        mut w,
+        r,
+        t,
+        _tmp,
+        ..
+    } = fixture()?;
+    let path = tree(&w);
+    private_dir(&path.join("test"))?;
+    for name in ["a_first", "b_second", "c_third", "d_fourth", "e_fifth"] {
+        fs::write(
+            path.join(format!("test/{name}.test.js")),
+            format!("// unrelated-{name}\n{}", "const filler = 1\n".repeat(200)),
+        )?
+    }
+    fs::write(path.join("test/price.test.js"), "// price-checks\n")?;
+    git(path, &["add", "."])?;
+    git(path, &["commit", "-m", "Tests"])?;
+    w["base"] = json!(at(path, "HEAD")?);
+    let t = t.with(json!({"title":"Keep the zero price","criteria":"A price of zero stays zero","scope":["test"],"proof":"command"}));
+    let pack = dossier(
+        &c,
+        &json!({"ticket":t,"events":[]}),
+        &w,
+        &r,
+        &[],
+        false,
+        &[],
+        None,
+    )?;
+    assert!(!pack.content.contains("unrelated-"), "{}", pack.content);
+    assert!(pack.content.contains("price-checks"));
+    assert!(units(&pack.content) < 3000, "{}", units(&pack.content));
     Ok(())
 }

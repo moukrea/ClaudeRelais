@@ -152,6 +152,22 @@ fn fitted_report(raw: &str) -> String {
     let room = REPORT_CHARS.saturating_sub(notice.encode_utf16().count());
     format!("{}{notice}", excerpt(&text, room).trim_end())
 }
+/// A plan, a summary or an analysis a session wrote, made to fit its field.
+/// The work behind it is done: its text is cut, with a closing note that
+/// says so, where a refusal would throw the work away.
+pub(super) fn fitted(v: &V, max: usize) -> Result<String> {
+    let (text, size) = report_text(v.as_str().ok_or_else(|| fault(400, "Expected text"))?);
+    if size <= max {
+        return Ok(field(&json!(text), max, 1)?.to_owned());
+    }
+    let notice = format!(
+        " [{}{size}{}]",
+        tr("cut by Relais: "),
+        tr(" characters written, the first ones are kept")
+    );
+    let room = max.saturating_sub(units(&notice));
+    Ok(format!("{}{notice}", excerpt(&text, room).trim_end()))
+}
 pub(crate) struct Runner<'a> {
     c: &'a Client,
     t: V,
@@ -441,7 +457,7 @@ impl<'a> Runner<'a> {
                     if !s.question(&answer)? {
                         s.set(
                             "plan",
-                            json!({"text":field(&answer["plan"],1600,1)?,"high":true}),
+                            json!({"text":fitted(&answer["plan"],1600)?,"high":true}),
                         )?;
                         if envvar("RELAIS_MANAGED") == "1" {
                             s.hold()?
@@ -524,9 +540,9 @@ impl<'a> Runner<'a> {
             return Ok(());
         }
         if self.t["route"] != "express" && !self.t.has("plan") {
-            self.set("plan", json!({"text":field(&data["plan"],1600,1)?}))?
+            self.set("plan", json!({"text":fitted(&data["plan"],1600)?}))?
         }
-        let summary = field(&data["summary"], 2000, 1)?;
+        let summary = &fitted(&data["summary"], 2000)?;
         let assumptions = opt_array(&data["assumptions"], 8, 400)?;
         self.ownership()?;
         if self.t["proof"] == "report" {
@@ -550,5 +566,22 @@ impl<'a> Runner<'a> {
             .take(5)
             .collect::<Vec<_>>();
         self.submit(summary, &json!(assumptions), false, &json!(findings), false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_long_text_is_cut_with_a_note_and_never_refused() {
+        assert_eq!(fitted(&json!(" Short plan "), 1600).unwrap(), "Short plan");
+        let long = "Step. ".repeat(400);
+        let kept = fitted(&json!(long), 1600).unwrap();
+        assert!(units(&kept) <= 1600, "{}", units(&kept));
+        assert!(kept.starts_with("Step. Step.") && kept.ends_with(']'));
+        assert!(kept.contains("2399"), "{kept}");
+        // Nothing to keep is still an error: the session wrote no plan.
+        assert!(fitted(&json!(""), 1600).is_err());
+        assert!(fitted(&json!(null), 1600).is_err());
     }
 }

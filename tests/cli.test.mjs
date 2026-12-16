@@ -70,6 +70,78 @@ test('A question frees the project. Choosing by number resumes work.', (t) => {
   assert.equal(answer.state, 'delivered');
   assert.equal(answer.lastAnswer, 'Choice forty-two');
 });
+test('An answer written after a sentence is read where it stands', (t) => {
+  const { cli, draft } = fixture(t, 'prose');
+  const { id } = draft('--high');
+  assert.equal(cli('go', id).plan, 'Check the calculation and fix the answer.');
+  const ticket = cli('approve', id, '--start');
+  assert.equal(ticket.state, 'approval');
+  assert.equal(ticket.evidence.review, 'No defects found');
+  // No session had to be asked twice.
+  assert.deepEqual(
+    cli('runs', id).map((r) => r.role),
+    ['plan', 'worker', 'review'],
+  );
+});
+test('A session that ends without its answer is asked once, in the same conversation', (t) => {
+  const { tmp, cli, draft, env } = fixture(t, 'mute');
+  env.FAKE_CLAUDE_RECORD = join(tmp, 'seen');
+  const ticket = draft('--start');
+  assert.equal(ticket.state, 'delivered');
+  assert.equal(ticket.evidence.summary, 'Calculation fixed');
+  const runs = cli('runs', ticket.id);
+  assert.deepEqual(
+    runs.map((r) => [r.role, r.resume]),
+    [
+      ['worker', false],
+      ['worker', true],
+    ],
+  );
+  assert.equal(runs[0].session, runs[1].session);
+  const seen = JSON.parse(readFileSync(join(tmp, 'seen.worker.json'), 'utf8'));
+  assert.ok(seen.args.includes('--resume'));
+  assert.match(seen.opening, /^Your last message did not end with the JSON object/);
+  assert.ok(seen.opening.length < 300);
+});
+test('A plan, a summary and a review that run long are cut with a note, not refused', (t) => {
+  const { cli, draft } = fixture(t, 'wordy');
+  const { id } = draft('--high');
+  const planned = cli('go', id);
+  assert.equal(planned.point.kind, 'plan');
+  const cut = /One more .+ \[cut by Relais: \d+ characters written, the first ones are kept\]$/;
+  assert.match(planned.plan, cut);
+  assert.ok(planned.plan.length <= 1600);
+  const ticket = cli('approve', id, '--start');
+  assert.equal(ticket.state, 'approval');
+  assert.match(ticket.evidence.review, cut);
+  assert.match(ticket.evidence.summary, cut);
+  assert.ok(ticket.evidence.review.length <= 1600 && ticket.evidence.summary.length <= 2000);
+});
+test('The whole thread goes with the agent, and a resumed one gets the notes added meanwhile', (t) => {
+  const { tmp, cli, draft, env } = fixture(t, 'ask');
+  env.FAKE_CLAUDE_RECORD = join(tmp, 'seen');
+  const seen = () => JSON.parse(readFileSync(join(tmp, 'seen.worker.json'), 'utf8'));
+  const { id } = draft();
+  const long = 'Keep the old rounding. ' + 'x'.repeat(2400) + ' End of the instruction.';
+  cli('note', id, long);
+  assert.equal(cli('go', id).point.kind, 'question');
+  // The dossier quotes the note short and names the file that holds it whole.
+  const first = seen().opening;
+  assert.ok(first.includes('Keep the old rounding.') && !first.includes('End of the instruction.'));
+  const file = /"thread":"([^"]+thread\.txt)"/.exec(first)[1];
+  assert.match(first, /holds every entry in full/);
+  const thread = readFileSync(file, 'utf8');
+  assert.ok(thread.includes(long));
+  assert.match(thread, /#\d+ · \d{4}-\d\d-\d\d \d\d:\d\d UTC · \S+ · note\n/);
+  // A note written while the ticket waits reaches the session that resumes.
+  cli('note', id, 'Use the constant of the config file');
+  assert.equal(cli('answer', id, '1', '--start').state, 'delivered');
+  const resumed = seen();
+  assert.ok(resumed.args.includes('--resume'));
+  assert.ok(resumed.opening.includes('"notes":["Use the constant of the config file"]'));
+  assert.ok(!resumed.opening.includes('Keep the old rounding.'));
+  assert.match(resumed.opening, /added to the ticket while you were stopped/);
+});
 test('A general pause holds every launch and keeps the answers', (t) => {
   const { cli, run, draft } = fixture(t, 'ask');
   const { id } = draft();

@@ -309,6 +309,8 @@
   "The report is too long: ": "Le rapport est trop long : ",
   " characters, for 12,000 at most. Shorten it. Nothing was sent.": " caractères, pour 12 000 au plus. Raccourcis-le. Rien n’a été envoyé.",
   "Report cut by Relais: the first ": "Rapport coupé par Relais : les ",
+  "cut by Relais: ": "coupé par Relais : ",
+  " characters written, the first ones are kept": " caractères écrits, les premiers sont gardés",
   " characters of ": " premiers caractères sur ",
   " are kept, this note included. Ask for a shorter report or split the ticket.": " sont gardés, cette note comprise. Demande un rapport plus court ou découpe le ticket.",
   "Choose --report or --file.": "Choisis --report ou --file.",

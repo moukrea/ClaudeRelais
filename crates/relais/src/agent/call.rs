@@ -1,5 +1,5 @@
 use super::*;
-use crate::dossier::dossier;
+use crate::dossier::{dossier, fresh_notes, thread};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const QUESTION: &str = r#"If blocked, stop with {"question":"context and question","choices":["option and effect","alternative and effect"],"recommendation":"option and reason","audience":"holder"}. Use manager for product decisions, holder for technical ones. If another project must change, name the need here. Never message another session. Keep it under 250 tokens, in the ticket’s language. Only when the person must see or hear something to decide, add "images":["/absolute/path.png"] (up to 6 PNG, JPEG, WebP or GIF files) or "sound":"/absolute/path.mp3" (MP3, OGG or WAV), 1 MB each, saved outside the project folder."#;
@@ -13,6 +13,15 @@ const NAMES: &str = r#" Add "commit" (subject of the delivery commit) and "branc
 /// anything longer with a file path and a short preview. A longer dossier is
 /// therefore handed over as a file the session reads itself.
 const INLINE: usize = 9000;
+/// Said to each role about the texts it writes: the store keeps a bounded
+/// text, and a longer one is cut rather than refused.
+const PLAN_LIMIT: &str = r#" Keep "plan" under 1,500 characters: a longer one is cut."#;
+const REVIEW_LIMIT: &str = r#" Keep "text" under 1,500 characters: a longer one is cut."#;
+const WORK_LIMIT: &str =
+    r#" Keep "plan" under 1,500 characters and "summary" under 1,800: a longer one is cut."#;
+/// A session that ended on prose is asked once for its answer, in the same
+/// conversation: the work is done and only its result is missing.
+const REMIND: &str = r#"Your last message did not end with the JSON object your instructions ask for, so your result could not be read. Reply now with only that JSON object. Do not redo the work."#;
 const EXPRESS: &str = r#"Change only what was requested. Return short JSON {"summary":"one sentence","assumptions":[]}. Leave assumptions empty unless a real product ambiguity needs approval."#;
 
 pub(super) fn incomplete(message: impl Into<String>) -> anyhow::Error {
@@ -20,9 +29,9 @@ pub(super) fn incomplete(message: impl Into<String>) -> anyhow::Error {
 }
 fn instructions(role: &str, t: &V, w: &V, open: bool) -> String {
     match role {
-        "review" => REVIEW.into(),
-        "plan" => format!("{PLAN} {QUESTION}"),
-        "worker" if t["proof"] == "report" => format!("{REPORT} {QUESTION}"),
+        "review" => format!("{REVIEW}{REVIEW_LIMIT}"),
+        "plan" => format!("{PLAN}{PLAN_LIMIT} {QUESTION}"),
+        "worker" if t["proof"] == "report" => format!("{REPORT}{WORK_LIMIT} {QUESTION}"),
         "worker" => {
             let test = if t["proof"] == "tests" && !w.has("red") {
                 "Write only the test, call mcp__relais__red, then fix the code."
@@ -32,7 +41,7 @@ fn instructions(role: &str, t: &V, w: &V, open: bool) -> String {
             let mut s = if t["route"] == "express" {
                 format!("{EXPRESS} {QUESTION} {test} The runner verifies your result on exit. Use check only if uncertain.")
             } else {
-                format!("{} {QUESTION}\n{test} Call mcp__relais__check before reporting the result. Fix failures. Leave unrelated defects alone. Optionally add \"findings\" to your JSON with up to five short, verifiable findings containing no secrets.{NAMES}", if open { OPEN_WORK } else { WORK })
+                format!("{}{WORK_LIMIT} {QUESTION}\n{test} Call mcp__relais__check before reporting the result. Fix failures. Leave unrelated defects alone. Optionally add \"findings\" to your JSON with up to five short, verifiable findings containing no secrets.{NAMES}", if open { OPEN_WORK } else { WORK })
             };
             s.push_str(if open {
                 " The declared scope is where the change is expected. A change elsewhere is allowed when the ticket needs it and sends the delivery to review."
@@ -128,6 +137,12 @@ impl Runner<'_> {
             409,
             "A required interface is unavailable"
         );
+        // The whole thread goes with every session but the one-request patch.
+        let history = if fast.is_none() {
+            thread(self.c, &details)?
+        } else {
+            None
+        };
         let (content, path, pages, binary) = if let Some(packet) = fast {
             (packet.prompt.clone(), None, vec![], false)
         } else {
@@ -139,6 +154,7 @@ impl Runner<'_> {
                 &parents,
                 role == "review",
                 cards.list(),
+                history.as_deref(),
             )?;
             (pack.content, Some(pack.path), pack.pages, pack.binary)
         };
@@ -173,8 +189,16 @@ impl Runner<'_> {
                 .iter()
                 .map(|p| json!([p["id"], excerpt(p["evidence"].s("summary"), 250)]))
                 .collect::<Vec<_>>();
-            let summary=json!({"ticket":id,"criteria":t["criteria"],"plan":t["plan"],"answer":t["lastAnswer"],
+            let mut summary=json!({"ticket":id,"criteria":t["criteria"],"plan":t["plan"],"answer":t["lastAnswer"],
                 "interfaces":(!interfaces.is_empty()).then_some(interfaces),"dependencies":(!dependencies.is_empty()).then_some(dependencies),"retry":self.followup}).compact();
+            // This session wrote its last message before these notes existed.
+            let room = INLINE.saturating_sub(units(&prompt) + units(&summary.to_string()) + 400);
+            let notes = fresh_notes(&details, room);
+            if !notes.is_empty() {
+                summary["notes"] = json!(notes);
+                summary["thread"] = json!(history);
+                prompt.push_str(" \"notes\" holds what was added to the ticket while you were stopped: take it into account. A note that ends with […] is in full in the file named in \"thread\".")
+            }
             prompt.push_str(&format!("\n\n{summary}"));
         } else if let Some(file) = path
             .as_ref()
@@ -210,6 +234,7 @@ impl Runner<'_> {
         run.name = format!("{id} {role}");
         run.resume = resume;
         run.context = path;
+        run.thread = history;
         run.prompt = prompt;
         run.budget = self.budget();
         run.turns = limit;
@@ -240,10 +265,49 @@ impl Runner<'_> {
                 },
             )?)
         }
+        let shared = (role == "worker").then_some(&work);
+        let result = self.attempt(&run, resume, sent, shared)?;
+        let mut parsed = session::parse_answer(result.s("response"));
+        if role == "patch" {
+            return Ok(parsed.unwrap_or_else(|_| json!({"needWorker":true})));
+        }
+        // Prose in place of the answer: one reminder in the same session costs
+        // a request, where a new attempt costs the whole work again.
+        if parsed.is_err() && !result.b("partial") && self.budget() >= 0.01 {
+            run.resume = true;
+            run.session = result.s("session").into();
+            run.prompt = REMIND.into();
+            run.budget = self.budget();
+            run.turns = 2;
+            let again = self.attempt(&run, true, units(REMIND), shared)?;
+            parsed = session::parse_answer(again.s("response"))
+        }
+        drop(run.rpc.take());
+        let answer = parsed?;
+        let read = page.load(Ordering::Acquire);
+        if more && answer.b("ok") && read < count {
+            return Err(incomplete(format!(
+                "{}{read}{}{count}{}",
+                tr("Reviewer received "),
+                tr(" of "),
+                tr(" additional diff chunks.")
+            )));
+        }
+        Ok(answer)
+    }
+    /// One session of a call, with its usage recorded on the ticket.
+    fn attempt(
+        &mut self,
+        run: &Run,
+        resume: bool,
+        sent: usize,
+        work: Option<&Arc<Mutex<V>>>,
+    ) -> Result<V> {
+        let role = run.role;
+        let id = self.t.s("id").to_owned();
         let started = now();
         let result = run.execute();
-        drop(run.rpc.take());
-        if role == "worker" {
+        if let Some(work) = work {
             self.w = work.lock().unwrap().clone()
         }
         let mut result = result?;
@@ -259,8 +323,8 @@ impl Runner<'_> {
         }
         usage::record_run(
             self.c,
-            id,
-            &json!({"at":started,"project":t["project"],"role":role,"session":result["session"],"resume":resume,"characters":sent,
+            &id,
+            &json!({"at":started,"project":self.t["project"],"role":role,"session":result["session"],"resume":resume,"characters":sent,
             "usage":result["usage"],"partial":result.b("partial"),"ok":!result.has("error")}),
         )?;
         self.set(
@@ -274,20 +338,6 @@ impl Runner<'_> {
         if result.has("error") {
             bail!("{}", result.s("error"))
         }
-        let parsed = session::parse_answer(result.s("response"));
-        if role == "patch" {
-            return Ok(parsed.unwrap_or_else(|_| json!({"needWorker":true})));
-        }
-        let answer = parsed?;
-        let read = page.load(Ordering::Acquire);
-        if more && answer.b("ok") && read < count {
-            return Err(incomplete(format!(
-                "{}{read}{}{count}{}",
-                tr("Reviewer received "),
-                tr(" of "),
-                tr(" additional diff chunks.")
-            )));
-        }
-        Ok(answer)
+        Ok(result)
     }
 }

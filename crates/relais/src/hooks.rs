@@ -109,10 +109,15 @@ fn guard(data: &V) -> Result<()> {
     if name.starts_with("mcp__relais__") {
         return Ok(());
     }
-    // A dossier too long for the opening message is read from its own file.
+    // A dossier too long for the opening message is read from its own file,
+    // and so is the thread of the ticket.
     if name == "Read" {
-        let context = envvar("RELAIS_CONTEXT");
-        if !context.is_empty() && data["tool_input"].s("file_path") == context {
+        let file = data["tool_input"].s("file_path");
+        if !file.is_empty()
+            && ["RELAIS_CONTEXT", "RELAIS_THREAD"]
+                .iter()
+                .any(|k| envvar(k) == file)
+        {
             return Ok(());
         }
     }

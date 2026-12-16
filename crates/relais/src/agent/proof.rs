@@ -130,7 +130,7 @@ impl Runner<'_> {
         let result = self.call("review", None);
         git::assert_clean(self.c, &self.w, &commit)?;
         match result{
-            Ok(data)=>self.set("review",json!({"sha":commit,"ok":data.b("ok"),"text":field(&data["text"],1600,1)?})),
+            Ok(data)=>self.set("review",json!({"sha":commit,"ok":data.b("ok"),"text":fitted(&data["text"],1600)?})),
             Err(e) if status(&e)==422=>self.set("pending-review",json!({"sha":commit,"text":format!("{}{}{commit}.",local_error(&e.to_string()),tr(" Full manual review required for "))})),
             Err(e)=>Err(e)
         }

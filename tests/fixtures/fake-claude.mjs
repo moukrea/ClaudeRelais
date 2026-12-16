@@ -258,6 +258,19 @@ if (input.includes('label(1)') || existsSync('src/format.cjs')) {
 // Names a session would derive from the project's rules.
 if (role === 'worker' && process.env.FAKE_CLAUDE_NAMES && result && !result.question)
   Object.assign(result, JSON.parse(process.env.FAKE_CLAUDE_NAMES));
+// A session that writes more than its fields hold: the work is done all the same.
+if (mode === 'wordy' && result && !result.question) {
+  if (result.plan) result.plan = 'One more step of the plan. '.repeat(90);
+  if (result.summary) result.summary = 'One more word on the result. '.repeat(90);
+  if (role === 'review') result.text = 'One more remark on the diff. '.repeat(90);
+}
+// How the answer is written. A real session often says a word around its
+// JSON, and sometimes ends on that word alone until it is asked again.
+let answer = JSON.stringify(result);
+if (mode === 'prose')
+  answer = 'The checks pass, here is my result:\n\n```json\n' + answer + '\n```\nDone.';
+if (mode === 'mute' && !/did not end with the JSON object/.test(opening))
+  answer = 'The calculation is fixed and the checks pass.';
 const usage = { input_tokens: 100, output_tokens: 6, cache_read_input_tokens: 400 };
 appendFileSync(
   transcript,
@@ -268,7 +281,7 @@ appendFileSync(
     message: { model: 'synthetic-local', usage },
   }) + '\n',
 );
-await pulse('Stop', { answer: JSON.stringify(result), prompt });
+await pulse('Stop', { answer, prompt });
 if (mode !== 'cost-missing')
   await pulse('Status', { usd: previous + (mode === 'over-budget' ? 100 : 0.02), prompt });
 await new Promise((r) => setTimeout(r, 20000));
