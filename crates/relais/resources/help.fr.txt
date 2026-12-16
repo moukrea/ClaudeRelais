@@ -53,8 +53,8 @@ Tickets
   claude-relais approve ID --commit SHA  Valider le résultat vérifié avant land
   claude-relais review ID | land ID | sync ID | recheck ID
   claude-relais review ID --manual --commit SHA [--summary accord | --reason refus]
-  claude-relais red ID | check ID | finish ID "Résumé"  (mode manuel)
-  claude-relais finish ID "Résumé" --report "Texte" | --file chemin   Ticket rapport, mode manuel
+  claude-relais plan ID "Plan" | red ID | check ID | finish ID "Résumé"  (mode manuel, plan d’abord)
+  claude-relais finish ID "Résumé" --report "Texte" | --file chemin   Ticket rapport, 12 000 caractères
   claude-relais ask ID "Question" --choice A --choice B [--recommendation A]   (mode manuel)
   claude-relais ask ID "Question" ... [--image fichier]... [--sound fichier]   Six images et un son, 1 Mo chacun
   claude-relais media ID [--output dossier]   Enregistrer les fichiers joints à une question

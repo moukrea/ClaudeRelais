@@ -178,7 +178,7 @@ Use `--all` for workspace plans and shared interfaces. The preview lists each pr
 
 Open work returns to the backlog. Deliveries retain their evidence and past events. Named local assignments map to the importing administrator. Reassign work after checking it. Active session IDs, accounts, credentials and recipes are excluded. Historical text can contain names and sensitive data. Imports are marked in history.
 
-Each ticket or whole bundle is a transaction. A later failure leaves earlier units imported. Retry skips identical copies and rejects collisions or a changed source. Keep one working copy after migration. Local data remains intact.
+Each ticket or whole bundle is a transaction. A later failure leaves earlier units imported. Retry skips identical copies. A ticket that moved on at the source is extended at the destination, as long as it did not change there and stands outside a bundle. Any other collision is rejected and nothing is overwritten. Keep one working copy after migration. Local data remains intact.
 
 ## 5. Operations and backups
 

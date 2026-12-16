@@ -176,7 +176,7 @@ Utiliser `--all` pour les chantiers d’espace et les fiches partagées. L’ape
 
 Les tickets ouverts reviennent au backlog, les livraisons gardent leurs preuves et les événements antérieurs sont conservés. Les affectations nominatives locales sont rattachées au compte administrateur importateur. Réaffecter le travail à distribuer après contrôle. Les identifiants de session actifs et les comptes, jetons de poste et recettes locales ne sont pas importés. Les commentaires historiques peuvent citer des noms et des données sensibles. Les événements d’import sont identifiés.
 
-Une transaction protège un ticket ou un chantier entier. Un problème sur une unité suivante ne défait pas les unités déjà importées. Relancer la même commande ignore les copies identiques. Une collision ou une modification de la source est refusée au lieu d’écraser la destination. Ne pas continuer à travailler en parallèle sur les deux copies. Le profil local reste intact.
+Une transaction protège un ticket ou un chantier entier. Un problème sur une unité suivante ne défait pas les unités déjà importées. Relancer la même commande ignore les copies identiques. Un ticket qui a avancé à la source est complété à la destination, tant qu’il n’y a pas changé et qu’il n’est pas dans un lot. Toute autre collision est refusée et rien n’est écrasé. Ne pas continuer à travailler en parallèle sur les deux copies. Le profil local reste intact.
 
 ## 5. Exploitation et sauvegardes
 

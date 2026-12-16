@@ -182,6 +182,8 @@ Change un ticket. Le corps porte toujours `rev`. La réponse est celle de `GET /
 
 `ask` prend 2 à 6 `choices` de 400 caractères au plus et une `recommendation`. `audience` vaut `manager` ou `holder`. `media` liste les numéros des [pièces jointes](#post-apiticketsidmedia) à montrer. Un projet laisse un ticket poser 2 questions, ou le nombre réglé avec `update-project`. Une de plus n’arrive à personne : le ticket passe en `paused` avec `One question too many. Clarify the ticket.`, et `answer` reçoit alors 409.
 
+L’historique garde chaque question entière. Le `detail` de son événement `ask` contient le texte, les options numérotées, la recommandation, le destinataire et le nom des pièces jointes, un par ligne. Les fichiers eux-mêmes sont supprimés avec la réponse.
+
 `submit` remet le résultat.
 
 | Champ         | Contenu                                                                           |
@@ -252,9 +254,11 @@ Répond la consommation mesurée par projet et par route. `project`, `space` et 
 
 Importe l’historique de tickets traités ailleurs. Seulement l’administrateur, depuis un appareil.
 
-`{"project":"…","records":[…]}` avec 1 à 12 enregistrements : un ticket seul, ou un lot entier. Chaque enregistrement donne `id`, `rev`, `created`, `updated`, `data` (les champs d’un ticket) et `events` (un par révision, numérotés à partir de 1). Un enregistrement est `open`, `retired` ou `delivered`, et ne porte aucune prise. Un ticket livré porte son `evidence` et sa `delivery`.
+`{"project":"…","records":[…]}` avec 1 à 12 enregistrements : un ticket seul, ou un lot entier. Chaque enregistrement donne `id`, `rev`, `created`, `updated`, `data` (les champs d’un ticket, avec son `state` et un objet `usage`, `{}` si rien n’a été mesuré) et `events` (un par révision, numérotés à partir de 1, avec un `detail` de 12 000 caractères au plus). Un enregistrement est `open`, `retired` ou `delivered`, et ne porte aucune prise. Un ticket livré porte son `evidence` et sa `delivery`.
 
-Répond `{"imported":n,"skipped":n}`. Renvoyer les mêmes enregistrements ne change rien et répond `skipped`. Un identifiant connu avec un autre historique répond 409 et rien n’est écrasé.
+Répond `{"imported":n,"skipped":n,"updated":n}`. Renvoyer les mêmes enregistrements ne change rien et répond `skipped`.
+
+Un ticket dont l’historique a grandi est complété et compté dans `updated`. Deux conditions : les événements connus du magasin sont le début des nouveaux, et le ticket n’a pas changé dans ce magasin depuis son import. Envoie-le seul : un lot n’est pas complété. Tout autre cas sur un identifiant connu répond 409 et rien n’est écrasé.
 
 ## Exemples
 

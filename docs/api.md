@@ -182,6 +182,8 @@ Changes one ticket. The body always carries `rev`. The answer is the same as `GE
 
 `ask` takes 2 to 6 `choices` of 400 characters at most and a `recommendation`. `audience` is `manager` or `holder`. `media` lists the numbers of the [attachments](#post-apiticketsidmedia) to show. A project lets a ticket ask 2 questions, or the number set with `update-project`. One more does not reach anyone: the ticket goes to `paused` with `One question too many. Clarify the ticket.`, and `answer` then gets 409.
 
+The history keeps each question whole. The `detail` of its `ask` event holds the text, the numbered options, the recommendation, the audience and the names of the attachments, one per line. The files themselves are deleted with the answer.
+
 `submit` hands in the result.
 
 | Field         | Content                                                                            |
@@ -252,9 +254,11 @@ Answers measured usage by project and route. `project`, `space` and `days` limit
 
 Imports the history of tickets that ran elsewhere. The administrator only, from a device.
 
-`{"project":"…","records":[…]}` with 1 to 12 records: one ticket alone, or one whole bundle. Each record gives `id`, `rev`, `created`, `updated`, `data` (the fields of a ticket) and `events` (one per revision, numbered from 1). A record is `open`, `retired` or `delivered`, and holds no claim. A delivered one carries its `evidence` and `delivery`.
+`{"project":"…","records":[…]}` with 1 to 12 records: one ticket alone, or one whole bundle. Each record gives `id`, `rev`, `created`, `updated`, `data` (the fields of a ticket, with its `state` and a `usage` object, `{}` when nothing was measured) and `events` (one per revision, numbered from 1, with a `detail` of 12,000 characters at most). A record is `open`, `retired` or `delivered`, and holds no claim. A delivered one carries its `evidence` and `delivery`.
 
-Answers `{"imported":n,"skipped":n}`. Sending the same records again changes nothing and answers `skipped`. A known ID with a different history answers 409 and nothing is overwritten.
+Answers `{"imported":n,"skipped":n,"updated":n}`. Sending the same records again changes nothing and answers `skipped`.
+
+A ticket whose history grew is extended and counted in `updated`. Two conditions: the events the store knows are the beginning of the new ones, and the ticket has not changed in this store since its import. Send it alone: a bundle is not extended. Anything else on a known ID answers 409 and nothing is overwritten.
 
 ## Examples
 

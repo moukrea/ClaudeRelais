@@ -410,7 +410,7 @@ claude-relais check ID
 claude-relais finish ID "Correction et vérifications effectuées"
 ```
 
-Un ticket rapport se termine par son texte : `finish ID "Résumé" --report "Texte"` ou `--file rapport.md`. `show ID` affiche ensuite le rapport à approuver. `ask ID "Quelle mise en page ?" --choice "Deux colonnes" --choice "Une colonne" --image avant.png` pose une question à une personne, avec jusqu’à six `--image` et un `--sound`.
+Un ticket rapport se termine par son texte, après son plan : `finish ID "Résumé" --report "Texte"` ou `--file rapport.md`. `show ID` affiche ensuite le rapport à approuver. Sans plan, ou avec un texte de plus de 12 000 caractères, `finish` refuse et laisse le ticket tel quel. Le rapport trop long d’un agent est coupé, et sa dernière ligne le dit. `ask ID "Quelle mise en page ?" --choice "Deux colonnes" --choice "Une colonne" --image avant.png` pose une question à une personne, avec jusqu’à six `--image` et un `--sound`.
 
 Un script peut faire la même chose par le magasin : voir l’[API HTTP](api.fr.md).
 
