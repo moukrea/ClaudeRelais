@@ -505,7 +505,7 @@ pub(crate) fn lead(args: Vec<String>) -> Result<()> {
         scope::resolve(&c, &from)?
     };
     let root = if s["kind"] == "unbound" {
-        git::repo(&from)?.unwrap_or_else(|| PathBuf::from(s.s("root")))
+        git::project(&from)?.unwrap_or_else(|| PathBuf::from(s.s("root")))
     } else {
         c.topic_root(&from)?
     };

@@ -82,7 +82,7 @@ impl Conversation {
         }
     }
     fn location(&self) -> Result<(PathBuf, bool)> {
-        let project = git::repo(&self.cwd)?;
+        let project = git::project(&self.cwd)?;
         let single = project.is_some();
         let root = project.unwrap_or_else(|| {
             if self.scope["kind"] == "space" {

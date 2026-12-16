@@ -75,6 +75,13 @@ pub(crate) fn repo(cwd: &Path) -> Result<Option<PathBuf>> {
         Ok(Some(Path::new(&path).canonicalize()?))
     }
 }
+/// The repository a folder belongs to as a project. A repository that also
+/// holds the Relais state is a versioned home directory or a similar catch-all:
+/// its sub-folders are not one project.
+pub(crate) fn project(cwd: &Path) -> Result<Option<PathBuf>> {
+    let home = crate::config::home()?;
+    Ok(repo(cwd)?.filter(|top| !home.starts_with(top)))
+}
 pub(crate) fn rev(cwd: &Path, name: &str) -> Result<String> {
     try_git(
         cwd,

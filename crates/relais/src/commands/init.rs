@@ -147,7 +147,7 @@ pub(crate) fn init(c: &Client, o: &Opts, validate_only: bool) -> Result<V> {
         "Choose --discover or use --project for a single repository."
     );
     let space_root =
-        !discover && !requested.is_empty() && !o.has("project") && git::repo(&cwd)?.is_none();
+        !discover && !requested.is_empty() && !o.has("project") && git::project(&cwd)?.is_none();
     let changes = patch(o)?;
     if space_root || (discover && !requested.is_empty()) {
         check!(
@@ -184,7 +184,7 @@ pub(crate) fn init(c: &Client, o: &Opts, validate_only: bool) -> Result<V> {
             })
             .collect()
     } else {
-        vec![git::repo(&cwd)?.unwrap_or_else(|| cwd.clone())]
+        vec![git::project(&cwd)?.unwrap_or_else(|| cwd.clone())]
     };
     check!(!dirs.is_empty(), 404, "No repositories found");
     let mut ids = BTreeSet::new();

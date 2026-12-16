@@ -250,6 +250,23 @@ for (const delivery of ['github', 'gitlab'])
       assert.equal(git('status', '--porcelain'), '');
     },
   );
+test('A repository that holds the Relais state is not the project of its folders', (t) => {
+  const { tmp, env } = fixture(t);
+  const group = join(tmp, 'group');
+  mkdirSync(join(group, 'api'), { recursive: true });
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: tmp });
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: join(group, 'api') });
+  const out = spawnSync(bin, ['init', '--space', 'Studio', '--json'], {
+    cwd: group,
+    env,
+    encoding: 'utf8',
+  });
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual((({ space, path }) => ({ space, path }))(JSON.parse(out.stdout)), {
+    space: 'Studio',
+    path: group,
+  });
+});
 test('Dry run creates no calls, tickets or worktrees. Large instructions exclude express', (t) => {
   const { cwd, git, cli, run } = fixture(t);
   const preview = () =>
