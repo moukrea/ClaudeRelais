@@ -666,3 +666,30 @@ test('A ticket without code shows its report, and approving it closes the ticket
   t = (await c.request('/api/tickets/' + t.id)).ticket;
   expect([t.state, t.delivery]).toEqual(['delivered', 'Report']);
 });
+test('A general pause shows at every width, and leaves the board when it is lifted', async ({
+  page,
+}, info) => {
+  const held = page.locator('.pill.held');
+  await page.goto(url + '/#code=' + (await c.request('/api/auth/code', {})).code);
+  await expect(page.locator('button.row').first()).toBeVisible();
+  await expect(held).toHaveCount(0);
+  // The board learns it without a reload.
+  await c.admin('pause', { on: true });
+  try {
+    for (const [width, height] of [
+      [1440, 930],
+      [390, 844],
+      [320, 760],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await expect(held).toBeVisible();
+      await expect(held).toContainText('En pause');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+      expect(await held.evaluate((el) => el.scrollWidth > el.clientWidth + 1)).toBe(false);
+      await capture(page, info, 'pause-' + width);
+    }
+  } finally {
+    await c.admin('pause', { on: false });
+  }
+  await expect(held).toHaveCount(0);
+});
