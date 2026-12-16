@@ -190,6 +190,9 @@ test('Links to an explanation start the right scene or reach the matching static
     await expect(film).toHaveClass(/playing/);
     await expect(film.locator('.shown')).toHaveAttribute('data-beat', name);
     await expect(film.locator('.player')).toBeInViewport({ ratio: 0.98 });
+    // Switch while requestAnimationFrame is active, not only on first paint.
+    const slider = film.getByRole('slider');
+    await expect(slider).not.toHaveValue(await slider.inputValue());
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect(film.locator('.transport')).toBeHidden();
     await expect(film.locator('[data-beat="' + name + '"] .f-description')).toBeInViewport({

@@ -9850,7 +9850,14 @@ claude-relais verify</code></pre></div><a class="next" href="https://github.com/
    for assistive technology, printing, reduced motion and devices without JS. */
 (() => {
   'use strict';
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  // Read once, then use the change event. Querying the live MediaQueryList
+  // on every animation frame can consume a transition before Chromium has
+  // delivered it to the player. Update the shared flag before any film reacts.
+  const preference = matchMedia('(prefers-reduced-motion: reduce)');
+  let reducedMotion = preference.matches;
+  preference.addEventListener('change', (event) => {
+    reducedMotion = event.matches;
+  });
   // Reveal complete words at their final positions. Wrapping must never
   // move the next message, even on a narrow phone or across a line break.
   function prepareSpeech(scene) {
@@ -10002,11 +10009,11 @@ claude-relais verify</code></pre></div><a class="next" href="https://github.com/
       const transition = i !== phase;
       if (transition || seeking) {
         phase = i;
-        if (!reduce.matches) prepareSpeech(scene);
+        if (!reducedMotion) prepareSpeech(scene);
         el.dataset.phase = scene.dataset.beat;
         el.dataset.cycle = String(cycle);
         for (const link of indexLinks) {
-          if (!reduce.matches && link.dataset.chapter === scene.dataset.beat)
+          if (!reducedMotion && link.dataset.chapter === scene.dataset.beat)
             link.setAttribute('aria-current', 'step');
           else link.removeAttribute('aria-current');
         }
@@ -10036,7 +10043,7 @@ claude-relais verify</code></pre></div><a class="next" href="https://github.com/
           '←  ' + titles[(i + scenes.length - 1) % scenes.length];
         player.querySelector('.step-next').dataset.tipSub = titles[(i + 1) % scenes.length] + '  →';
       }
-      const current = reduce.matches ? Infinity : at;
+      const current = reducedMotion ? Infinity : at;
       for (const move of tracks[i]) move(current);
       writePrompt?.(i === 0 ? current : Infinity);
       for (const write of inputs[i]) write(current);
@@ -10072,9 +10079,9 @@ claude-relais verify</code></pre></div><a class="next" href="https://github.com/
       frame = requestAnimationFrame(tick);
     }
     function sync() {
-      const visible = inside && !document.hidden && !el.closest('[hidden]') && !reduce.matches;
+      const visible = inside && !document.hidden && !el.closest('[hidden]') && !reducedMotion;
       const run = visible && !paused && !scrubbing;
-      el.classList.toggle('animating', !reduce.matches);
+      el.classList.toggle('animating', !reducedMotion);
       el.classList.toggle('in-view', visible);
       el.classList.toggle('playing', run);
       el.classList.toggle('paused', paused);
@@ -10207,10 +10214,10 @@ claude-relais verify</code></pre></div><a class="next" href="https://github.com/
       } else if (parts.length) {
         time = starts[scenes.findIndex((s) => s.dataset.beat === el.dataset.opening)] ?? 0;
       }
-      el.classList.toggle('animating', !reduce.matches);
+      el.classList.toggle('animating', !reducedMotion);
       draw();
       sync();
-      if (reduce.matches && parts.length) revealTranscript();
+      if (reducedMotion && parts.length) revealTranscript();
     }
     new IntersectionObserver(
       (entries) => {
@@ -10227,7 +10234,7 @@ claude-relais verify</code></pre></div><a class="next" href="https://github.com/
     ).observe(el);
     document.addEventListener('visibilitychange', sync);
     document.addEventListener('relais:navigate', reset);
-    reduce.addEventListener('change', () => {
+    preference.addEventListener('change', () => {
       if (!parts.length || el.closest('[hidden]')) return reset();
       // Changing the system setting can collapse several screens of text.
       // Stay with the scene the reader was looking at, without scrolling a
@@ -10235,7 +10242,7 @@ claude-relais verify</code></pre></div><a class="next" href="https://github.com/
       const top = document.querySelector('header').getBoundingClientRect().bottom;
       const visible = (box) => Math.min(innerHeight, box.bottom) - Math.max(top, box.top);
       const watching = visible(el.getBoundingClientRect()) > 40;
-      if (watching && !reduce.matches && !el.classList.contains('animating')) {
+      if (watching && !reducedMotion && !el.classList.contains('animating')) {
         const heights = scenes.map((s) => visible(s.getBoundingClientRect()));
         // Prefer the current chapter if it is still fully readable.
         if (heights[phase] < Math.min(120, scenes[phase].offsetHeight)) {
@@ -10244,18 +10251,18 @@ claude-relais verify</code></pre></div><a class="next" href="https://github.com/
       }
       last = null;
       phase = -1;
-      el.classList.toggle('animating', !reduce.matches);
+      el.classList.toggle('animating', !reducedMotion);
       draw();
       sync();
       if (!watching) return;
-      if (reduce.matches) scenes[phase].scrollIntoView({ block: 'start', behavior: 'instant' });
+      if (reducedMotion) scenes[phase].scrollIntoView({ block: 'start', behavior: 'instant' });
       else window.scrollTo({ top: 0, behavior: 'instant' });
     });
     reset();
   }
   function revealTranscript() {
     const beat = document.getElementById(location.hash.slice(1))?.dataset.featureTarget;
-    if (!beat || !reduce.matches) return false;
+    if (!beat || !reducedMotion) return false;
     const scene = document.querySelector('.feature [data-beat="' + CSS.escape(beat) + '"]');
     scene?.scrollIntoView({ block: 'start' });
     return Boolean(scene);
