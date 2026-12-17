@@ -317,3 +317,16 @@ test('A delivery takes the name the session gave its own commit', (t) => {
   const sha = git('ls-remote', 'origin').split(/\s/)[0];
   assert.equal(git('log', '-1', '--format=%s', sha), 'fix(answer): return 42');
 });
+
+test('A sensitive path may be a pattern, and one that matches nothing is said', (t) => {
+  const { cli, run, draft, roles } = recorded(t);
+  const [row] = cli('init', '--project', 'demo', '--sensitive', '**/*.cjs');
+  assert.equal(row.notice, undefined);
+  const ticket = draft('--start');
+  assert.deepEqual([ticket.state, roles(ticket.id)], ['approval', ['worker', 'review']]);
+  const [late] = cli('init', '--project', 'demo', '--sensitive', '*.cjs,worker/**');
+  assert.match(late.notice, /: worker\/\*\*$/);
+  const refused = run('init', '--project', 'demo', '--sensitive', '/srv/worker');
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /src\/\*\*\/auth/);
+});

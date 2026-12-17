@@ -52,7 +52,15 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
         ("deps", "deps"),
     ] {
         if o.has(flag) {
-            changes[k] = o.list(flag)
+            changes[k] = o.list(flag);
+            check!(
+                !matches!(flag, "sensitive" | "test-paths")
+                    || o.many(flag).iter().all(|p| {
+                        !p.starts_with('/') && !p.contains('\\') && !p.split('/').any(|s| s == "..")
+                    }),
+                400,
+                "Paths are relative to the repository. A pattern such as src/**/auth or *.sql also works."
+            )
         }
     }
     for (flag, k) in [
@@ -361,6 +369,20 @@ pub(crate) fn init(c: &Client, o: &Opts, validate_only: bool) -> Result<V> {
                 }
                 write_json(row.s("recipe"), &next)?;
                 c.bind(row.s("id"), path, true)?;
+            }
+            // A sensitive path that matches nothing protects nothing.
+            let files = git::git(path, &["ls-files", "-z"]).unwrap_or_default();
+            let idle = o
+                .many("sensitive")
+                .into_iter()
+                .filter(|p| !files.split('\0').any(|f| in_scope(f, &json!([p]))))
+                .collect::<Vec<_>>();
+            if !idle.is_empty() && !files.is_empty() {
+                row["notice"] = json!(format!(
+                    "{}{}",
+                    tr("No file matches these sensitive paths yet: "),
+                    idle.join(", ")
+                ))
             }
             if inherited.is_object() && !row["spaces"].list().contains(&inherited["name"]) {
                 row["notice"] = json!(format!(

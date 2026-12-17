@@ -200,22 +200,22 @@ The closest root wins. A project conversation follows you into subdirectories. A
 
 A project session follows its own tickets. A workspace session can follow all accessible projects linked here. Ask “Follow the Exports topic too” to get those updates in this chat. For optional terminal control, use `--name Exports` for a conversation and `--topic Exports` for a ticket. On-screen alerts and model summaries are independent.
 
-| Option for `init`        | Effect                                                                                                                                  |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `--check`                | Fast command. `{tests}` stands for the test files the change touches: `node --test {tests}`                                             |
-| `--regression`           | Full check, required for bundles, automatic delivery and a check with `{tests}`                                                         |
-| `--prepare`              | Offline setup. Leave tracked files unchanged and create no unignored files                                                              |
-| `--test-paths`           | Additional test directories, alongside common conventions                                                                               |
-| `--sensitive`            | Comma-separated paths always reviewed, then approved by you. CI, infrastructure, `auth` and dependency files already are                |
-| `--budget` and `--turns` | Cumulative ticket budget in API-equivalent USD and request threshold per agent session. Defaults are $12 and 85. Start lower            |
-| `--timeout`              | Seconds per check                                                                                                                       |
-| `--max-decisions`        | Pending decisions for your account before this project pauses new starts. Default 5                                                     |
-| `--review-all`           | Require human delivery approval, the default                                                                                            |
-| `--auto-land`            | Permit low-risk local integration with regression checks, sensitive paths, no assumptions and no visual requirement                     |
-| `--delivery integration` | Local integration branch. Use `github` or `gitlab` for explicit publication after approval                                              |
-| `--no-patch` / `--patch` | Disable or enable the one-request express attempt                                                                                       |
-| `--sandbox`              | Run checks with Bubblewrap in `/work` without network or home access. `localhost` resolves there, for a test that starts its own server |
-| `--trusted --accept`     | Run the recipe outside the sandbox. Reserve this for code you control                                                                   |
+| Option for `init`        | Effect                                                                                                                                                                                            |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--check`                | Fast command. `{tests}` stands for the test files the change touches: `node --test {tests}`                                                                                                       |
+| `--regression`           | Full check, required for bundles, automatic delivery and a check with `{tests}`                                                                                                                   |
+| `--prepare`              | Offline setup. Leave tracked files unchanged and create no unignored files                                                                                                                        |
+| `--test-paths`           | Additional test directories, alongside common conventions                                                                                                                                         |
+| `--sensitive`            | Comma-separated paths always reviewed, then approved by you. A folder covers all it holds, and patterns work: `src/**/auth`, `*.sql`. CI, infrastructure, `auth` and dependency files already are |
+| `--budget` and `--turns` | Cumulative ticket budget in API-equivalent USD and request threshold per agent session. Defaults are $12 and 85. Start lower                                                                      |
+| `--timeout`              | Seconds per check                                                                                                                                                                                 |
+| `--max-decisions`        | Pending decisions for your account before this project pauses new starts. Default 5                                                                                                               |
+| `--review-all`           | Require human delivery approval, the default                                                                                                                                                      |
+| `--auto-land`            | Permit low-risk local integration with regression checks, sensitive paths, no assumptions and no visual requirement                                                                               |
+| `--delivery integration` | Local integration branch. Use `github` or `gitlab` for explicit publication after approval                                                                                                        |
+| `--no-patch` / `--patch` | Disable or enable the one-request express attempt                                                                                                                                                 |
+| `--sandbox`              | Run checks with Bubblewrap in `/work` without network or home access. `localhost` resolves there, for a test that starts its own server                                                           |
+| `--trusted --accept`     | Run the recipe outside the sandbox. Reserve this for code you control                                                                                                                             |
 
 **A long suite.** Give the suite to `--regression` and aim `--check` at the touched tests. The agent hears of a first failure within seconds, while its cache is warm, and the suite runs only once these pass.
 

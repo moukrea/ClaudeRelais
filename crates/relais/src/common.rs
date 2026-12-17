@@ -447,11 +447,39 @@ pub(crate) fn intermediate(t: &V) -> bool {
 pub(crate) fn finale(t: &V) -> bool {
     t.i("step") > 0 && t.i("step") == t.i("steps")
 }
+/// A path names a file or a folder with all it holds. In the settings of a
+/// project it may also be a pattern, read as Git reads its own: `*` stays in
+/// one folder, `**` crosses them, and a pattern without a slash applies at any
+/// depth.
 pub(crate) fn in_scope(file: &str, scope: &V) -> bool {
     scope.strings().iter().any(|s| {
-        let p = strip_line(s).trim_end_matches('/');
+        let p = strip_line(s).trim_start_matches("./").trim_end_matches('/');
+        if p.contains(['*', '?']) {
+            return pattern(p).is_ok_and(|re| re.is_match(file));
+        }
         file == p || file.strip_prefix(p).is_some_and(|x| x.starts_with('/'))
     })
+}
+fn pattern(p: &str) -> std::result::Result<regex::Regex, regex::Error> {
+    let mut re = String::from(if p.contains('/') { "^" } else { "^(?:.*/)?" });
+    let mut rest = p;
+    while let Some(c) = rest.chars().next() {
+        let (text, taken) = if rest.starts_with("**/") {
+            ("(?:.*/)?".into(), 3)
+        } else if rest.starts_with("**") {
+            (".*".into(), 2)
+        } else if c == '*' {
+            ("[^/]*".into(), 1)
+        } else if c == '?' {
+            ("[^/]".into(), 1)
+        } else {
+            (regex::escape(c.encode_utf8(&mut [0; 4])), c.len_utf8())
+        };
+        re.push_str(&text);
+        rest = &rest[taken..]
+    }
+    re.push_str("(?:/.*)?$");
+    regex::Regex::new(&re)
 }
 pub(crate) fn high_risk(file: &str) -> bool {
     re!(r"(?i)(^|/)(\.github|\.gitlab|\.circleci|\.claude|\.husky|\.vscode|\.devcontainer|ci|deploy(?:ments?)?|infra|terraform|k8s|migrations?|auth|secrets?|security)(/|$)|(^|/)(Dockerfile[^/]*|Jenkinsfile|Makefile|Procfile|\.gitlab-ci\.ya?ml|\.npmrc|\.gitattributes|package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.(toml|lock)|go\.(mod|sum)|pyproject\.toml|requirements[^/]*\.txt|wrangler\..+|.*\.(tf|pem|key))$").is_match(file)
@@ -560,6 +588,30 @@ mod tests {
             assert!(path_spec(file).is_err())
         }
         assert_eq!(strip_line(path_spec("a-b/c.ts:5-7").unwrap()), "a-b/c.ts");
+    }
+    #[test]
+    fn a_path_or_a_pattern_names_files() {
+        for (p, yes, no) in [
+            ("worker", "worker/seal.js", "src/worker/seal.js"),
+            ("worker/", "worker/a/b.js", "workers/a.js"),
+            ("./worker", "worker/seal.js", "a.js"),
+            ("worker/**", "worker/a/seal.js", "workers/seal.js"),
+            ("worker/*", "worker/seal.js", "src/seal.js"),
+            ("**/auth", "src/a/auth/x.ts", "src/author.ts"),
+            ("**/auth", "auth/x.ts", "src/oauth/x.ts"),
+            ("src/**/auth/*.ts", "src/auth/x.ts", "src/auth.ts"),
+            (
+                "packages/*/auth",
+                "packages/a/auth/x",
+                "packages/a/b/auth/x",
+            ),
+            ("*.sql", "db/a/1.sql", "db/a/1.sql.ts"),
+            ("v?.js", "src/v1.js", "src/v12.js"),
+            ("app/[id]/*.tsx", "app/[id]/page.tsx", "app/i/page.tsx"),
+        ] {
+            assert!(in_scope(yes, &json!([p])), "{p} · {yes}");
+            assert!(!in_scope(no, &json!([p])), "{p} · {no}")
+        }
     }
     #[test]
     fn catalogue() {
