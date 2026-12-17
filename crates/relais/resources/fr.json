@@ -768,5 +768,8 @@
   "No file matches these sensitive paths yet: ": "Aucun fichier ne correspond encore à ces chemins sensibles : ",
   " to keep the cache during a command": " pour garder le cache pendant une commande",
   "Check running · ": "Contrôle en cours · ",
-  "Nothing written for ": "Rien d’écrit depuis "
+  "Nothing written for ": "Rien d’écrit depuis ",
+  " · stopped before its end once, then passed": " · arrêté avant sa fin une fois, puis réussi",
+  " stops before its end, and no new failure is confirmed. Last line · ": " s’arrête avant sa fin, et aucun nouvel échec n’est confirmé. Dernière ligne · ",
+  "The session changed nothing after the failed check · ": "La session n’a rien changé après l’échec du contrôle · "
 }

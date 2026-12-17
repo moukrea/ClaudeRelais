@@ -255,9 +255,14 @@ if (mode.startsWith('overnight-') && role === 'worker') {
     // The first attempt breaks something else. Told so, the session repairs it.
     if (mode === 'breaks')
       writeFileSync('broken.txt', /these fail with the change/.test(input) ? 'no\n' : 'yes\n');
+    // Told of a failure, the session leaves its work as it is and says why.
+    if (mode === 'stubborn') writeFileSync('broken.txt', 'yes\n');
     result = {
       plan: 'Fix then test',
-      summary: 'Calculation fixed',
+      summary:
+        mode === 'stubborn' && /these fail with the change/.test(input)
+          ? 'This failure is not mine'
+          : 'Calculation fixed',
       ...(mode === 'finding' ? { findings: ['The notification omits the deadline.'] } : {}),
       assumptions: mode === 'assumption' || (mode === 'series' && !next) ? ['Integer'] : [],
     };

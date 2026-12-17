@@ -339,6 +339,102 @@ test('A sensitive path may be a pattern, and one that matches nothing is said', 
   assert.match(refused.stderr, /src\/\*\*\/auth/);
 });
 
+// A suite killed by its own runner prints failures and never their count.
+// `state` says what each run does, in order: 'short', 'whole' or 'green'.
+const stalling = (f, ...state) => {
+  writeFileSync(join(f.cwd, '.gitignore'), 'runs\n');
+  writeFileSync(
+    join(f.cwd, 'play.cjs'),
+    `const { appendFileSync, existsSync, readFileSync } = require('fs');
+// Ignored by git: it lives with the checkout of the ticket.
+appendFileSync('runs', '');
+const given = process.argv.slice(2);
+const state = ${JSON.stringify(state)};
+let mode = 'alone';
+if (!given.length) {
+  mode = state[Math.min(readFileSync('runs', 'utf8').length, state.length - 1)];
+  appendFileSync('runs', '.');
+}
+console.log('played ' + (given.join(' ') || mode));
+const failed = [];
+const say = (file, name) => failed.push('test at ' + file + ':1:1\\n\u2716 ' + name + ' (3ms)');
+const plays = (file) => !given.length || given.includes(file);
+if (plays('old.test.cjs')) say('old.test.cjs', 'an old defect');
+if (mode === 'short') say('answer.test.cjs', 'starved by the machine');
+if (plays('new.test.cjs') && existsSync('broken.txt') && readFileSync('broken.txt', 'utf8') === 'yes\\n')
+  say('new.test.cjs', 'really broken');
+if (mode !== 'green') failed.forEach((line) => console.log(line));
+if (mode === 'short') {
+  console.log('no output for 10 minutes, stopping');
+  process.exit(1);
+}
+console.log('\u2139 fail ' + (mode === 'green' ? 0 : failed.length));
+process.exit(mode !== 'green' && failed.length ? 1 : 0);
+`,
+  );
+  for (const name of ['old', 'answer', 'new']) writeFileSync(join(f.cwd, name + '.test.cjs'), '');
+  f.commit('A suite that stalls');
+  f.cli(
+    'init',
+    '--project',
+    'demo',
+    '--check',
+    'node play.cjs {tests}',
+    '--regression',
+    'node play.cjs',
+  );
+};
+
+test('A suite that stops before its end is played again, without the session', (t) => {
+  const f = recorded(t);
+  stalling(f, 'short', 'whole');
+  const ticket = f.draft('--start');
+  assert.equal(ticket.state, 'delivered', JSON.stringify(ticket.point));
+  assert.deepEqual(ticket.evidence.known, ['an old defect']);
+  assert.deepEqual(f.roles(ticket.id), ['worker']);
+});
+
+test('A suite that never ends stops the ticket, and a recheck takes it up without a model', (t) => {
+  const f = recorded(t);
+  stalling(f, 'short', 'short', 'green');
+  const out = f.run('ticket', 'Answer', '--criteria', 'Return 42', '--start');
+  assert.equal(out.status, 1);
+  const [ticket] = f.cli('status').tickets;
+  assert.deepEqual([ticket.state, ticket.point.kind], ['paused', 'machine']);
+  assert.match(
+    ticket.point.text,
+    /^regression stops before its end.* Last line · no output for 10 minutes, stopping · Log: \/.*-again\.log · claude-relais recheck R-/,
+  );
+  assert.deepEqual(f.roles(ticket.id), ['worker']);
+  f.cli('recheck', ticket.id);
+  const after = f.cli('show', ticket.id).ticket;
+  assert.deepEqual([after.state, after.evidence.summary], ['delivered', 'Calculation fixed']);
+  assert.deepEqual(f.roles(ticket.id), ['worker']);
+});
+
+test('A new failure is found in a suite that never ends, and named first', (t) => {
+  const f = recorded(t, 'breaks');
+  stalling(f, 'short');
+  f.run('ticket', 'Answer', '--criteria', 'Return 42', '--start');
+  const { opening } = f.seen();
+  assert.match(
+    opening,
+    /regression \(1\) · these fail with the change and not before it:\nreally broken\n/,
+  );
+  assert.ok(!opening.includes('starved by the machine'));
+  assert.match(opening, /does not come from your change, leave everything as it is/);
+});
+
+test('A session that changes nothing after a failed check is not asked again', (t) => {
+  const f = red(t, 'stubborn');
+  const out = f.run('ticket', 'Answer', '--criteria', 'Return 42', '--start');
+  assert.equal(out.status, 1);
+  const [ticket] = f.cli('status').tickets;
+  assert.equal(ticket.state, 'paused');
+  assert.match(ticket.point.text, /changed nothing after the failed check · This failure is not mine/);
+  assert.deepEqual(f.roles(ticket.id), ['worker', 'worker']);
+});
+
 test('A check that hangs can be seen and read before it ends', async (t) => {
   const f = recorded(t);
   const go = join(f.cwd, '..', 'go');

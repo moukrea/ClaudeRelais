@@ -101,6 +101,8 @@ These refusals remind the agent. They are not a sandbox: an open session has a s
 
 **What runs without a model.** Once the session has ended, Relais commits the work, runs the checks and reads a failure before it calls anyone. A test that already failed on the base, or that passes twice when its file is played again alone, is noted on the ticket and stops nothing. Only a new failure goes back to the agent, in the same session. Comparing requires a runner that prints the name of each failed test and ends on its count, as Node, Jest, Vitest, Playwright, pytest, unittest and cargo do.
 
+A suite that stops before that count, killed or stuck, says nothing sure about the work. Relais plays it once more, then plays the files of the failures it printed. With no new failure confirmed, the ticket stops for you with the last line and the path of the log, and no agent is called. `claude-relais recheck ID` plays the checks again without a model once the machine is free.
+
 **Who reviews.** The launcher decides from the change itself: a second agent reads it when it touches a sensitive path or has more than 400 changed lines of code. Tests, documentation, lock files and files marked `linguist-generated` do not count. A reviewed delivery waits for your approval.
 
 | Setting              | Effect                                                                                                |

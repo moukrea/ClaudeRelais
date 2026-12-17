@@ -187,6 +187,8 @@ pub(crate) struct Runner<'a> {
     opts: V,
     stop: Cancel,
     followup: String,
+    /// What the checkout held when a check sent the work back.
+    refused: Option<String>,
     executing: bool,
     lease: Arc<Mutex<V>>,
 }
@@ -200,6 +202,7 @@ impl<'a> Runner<'a> {
             opts,
             stop: Cancel::default(),
             followup: String::new(),
+            refused: None,
             executing: false,
             lease: Arc::default(),
         })
@@ -493,8 +496,9 @@ impl<'a> Runner<'a> {
                     }
                     fixes += 1;
                     s.followup = format!(
-                        "Quoted test output. Fix this failure without weakening the checks.\n{e}"
+                        "Quoted test output. Fix this failure without weakening the checks. If it does not come from your change, leave everything as it is, say so and stop: a person will look.\n{e}"
                     );
+                    s.refused = Some(git::content(tree(&s.w))?);
                     continue;
                 }
                 s.verify_or_land()?;
@@ -560,6 +564,19 @@ impl<'a> Runner<'a> {
         let data = self.call("worker", None)?;
         if self.question(&data)? {
             return Ok(());
+        }
+        // The same files would fail the same checks, for the same price.
+        if self.refused.is_some() && self.refused == Some(git::content(tree(&self.w))?) {
+            let said = if data.s("said").is_empty() {
+                data.s("summary")
+            } else {
+                data.s("said")
+            };
+            bail!(
+                "{}{}",
+                tr("The session changed nothing after the failed check · "),
+                cut(said.trim(), 1200)
+            )
         }
         if plain(&self.t, &self.r) {
             return self.close(data.s("said"));

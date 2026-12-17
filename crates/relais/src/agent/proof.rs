@@ -48,6 +48,9 @@ impl Runner<'_> {
         let green = if all {
             last.clone()
         } else {
+            // Kept for a recheck, should the checks stop on their own.
+            self.w["handed"] =
+                json!({"summary":summary,"assumptions":assumptions,"findings":findings});
             gates::check_work(self.c, &mut self.w, t, r, full, &self.stop)?
         };
         let w = &self.w;
@@ -128,7 +131,9 @@ impl Runner<'_> {
             "inline":inline,"commands":commands,"base":w["combinedBase"].as_str().unwrap_or(w.s("base")),"summary":summary,"assumptions":assumptions,"findings":findings,
             "files":files,"complete":!force&&init::automatic(r),"high":high,"plain":plain.then_some(true),
             "red":w["red"]["sha"]
-        }).compact()))
+        }).compact()))?;
+        self.w.without(&["handed"]);
+        git::save(self.c, &self.w)
     }
     /// The result of a ticket that asks for a text. The folder must be as the
     /// ticket found it: a change belongs to a ticket with checks.
@@ -296,6 +301,28 @@ impl Runner<'_> {
     }
     pub fn recheck(mut self) -> Result<V> {
         let before = self.t["evidence"].clone();
+        // The session had finished, and its checks did not go to their end.
+        if !before.is_object() && self.t["state"] == "paused" {
+            let w = git::checked(self.c, &self.t)?;
+            let handed = w["handed"].clone();
+            if handed.is_object()
+                && !git::dirty(tree(&w))?
+                && git::at(tree(&w), "HEAD")? == handed.s("sha")
+            {
+                return self.protect(|s| {
+                    s.opts["manual"] = json!(true);
+                    s.reserve()?;
+                    s.submit(
+                        handed.s("summary"),
+                        &handed["assumptions"],
+                        false,
+                        &handed["findings"],
+                        false,
+                    )?;
+                    s.verify_or_land()
+                });
+            }
+        }
         let pending = (self.t["state"] == "approval" && self.t["point"]["kind"] == "delivery")
             || self.t["state"] == "review";
         check!(

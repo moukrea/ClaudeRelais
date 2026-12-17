@@ -101,6 +101,8 @@ Ces refus sont des rappels pour l’agent, pas un bac à sable : une session ouv
 
 **Ce qui tourne sans modèle.** Une fois la session finie, Relais commite le travail, joue les contrôles et lit un échec avant d’appeler qui que ce soit. Un test qui échouait déjà sur la base, ou qui passe deux fois quand son fichier est rejoué seul, est noté sur le ticket et n’arrête rien. Seul un échec nouveau revient à l’agent, dans la même session. Pour comparer, il faut un lanceur de tests qui affiche le nom de chaque test en échec et finit sur leur nombre, comme Node, Jest, Vitest, Playwright, pytest, unittest et cargo.
 
+Une suite qui s’arrête avant ce nombre, tuée ou bloquée, ne dit rien de sûr sur le travail. Relais la rejoue une fois, puis rejoue les fichiers des échecs affichés. Si aucun nouvel échec n’est confirmé, le ticket s’arrête et t’attend, avec la dernière ligne et le chemin du journal, et aucun agent n’est appelé. `claude-relais recheck ID` rejoue les contrôles sans modèle une fois la machine libre.
+
 **Qui relit.** Le lanceur décide d’après le changement lui-même : un second agent le relit s’il touche un chemin sensible ou dépasse 400 lignes de code modifiées. Les tests, la documentation, les fichiers de verrou et ceux marqués `linguist-generated` ne comptent pas. Une livraison relue attend ton accord.
 
 | Réglage              | Effet                                                                                                               |

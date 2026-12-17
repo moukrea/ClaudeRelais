@@ -142,6 +142,14 @@ pub(crate) fn at(cwd: &Path, name: &str) -> Result<String> {
 pub(crate) fn ancestor(cwd: &Path, older: &str, newer: &str) -> Result<bool> {
     Ok(!older.is_empty() && try_git(cwd, &["merge-base", older, newer])? == older)
 }
+/// What a clean checkout holds, whatever its commits. One with changes still
+/// to commit is never equal to another.
+pub(crate) fn content(cwd: &Path) -> Result<String> {
+    if dirty(cwd)? {
+        return Ok(uid());
+    }
+    git(cwd, &["log", "-1", "--format=%T"])
+}
 pub(crate) fn dirty(cwd: &Path) -> Result<bool> {
     Ok(!git(
         cwd,

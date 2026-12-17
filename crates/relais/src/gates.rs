@@ -222,14 +222,28 @@ pub(crate) struct Outcome {
     failed: failures::Report,
     log: PathBuf,
 }
+impl Outcome {
+    /// Killed, or stopped after some failures without the count a runner ends
+    /// on: the machine or a test that hangs, as much as the work.
+    fn short(&self) -> bool {
+        !self.ok && (self.exit > 128 || !self.failed.complete && !self.failed.names.is_empty())
+    }
+}
 /// What is kept of an output to look for failures, and what its log holds.
 const OUTPUT: usize = 2_000_000;
 const LOG: usize = 64_000;
+/// The end of a text, from the start of a line where there is one.
 fn tail(s: &str, n: usize) -> &str {
-    &s[s.char_indices()
+    let from = s
+        .char_indices()
         .rev()
         .nth(n.saturating_sub(1))
-        .map_or(0, |(i, _)| i)..]
+        .map_or(0, |(i, _)| i);
+    let end = &s[from..];
+    match end.find('\n') {
+        Some(line) if from > 0 && line < end.len() / 2 => &end[line + 1..],
+        _ => end,
+    }
 }
 /// Reads to the end, and copies what comes to the log as it comes: a check
 /// that hangs can be read before it ends, and its silence measured.
@@ -408,6 +422,11 @@ fn on_copy<T>(
 const TESTS: &str = "{tests}";
 /// The most files played again alone.
 const ALONE: usize = 8;
+/// The same once the suite has stopped before its end twice: it gives no
+/// better answer.
+const PARTIAL: usize = 40;
+/// What a session reads of a failed check.
+const REPORT: usize = 2400;
 /// A check this short is played again whole, or on the base, without a second
 /// thought. A longer one has to earn it.
 const SHORT: i64 = 120_000;
@@ -456,15 +475,21 @@ fn on_base(c: &State, w: &V, r: &V, name: &str, command: &str, stop: &Cancel) ->
             )
         }
         let out = execute(c, copy, r, command, name, stop, None)?;
-        Ok(json!({"ok":out.ok,"failed":out.failed.names,"complete":out.failed.complete}))
+        Ok(
+            json!({"ok":out.ok,"failed":out.failed.names,"complete":out.failed.complete,"short":out.short()}),
+        )
     })?;
-    write_json(&file, &found)?;
+    // A run cut short says something of the machine, not of the commit.
+    if !found.b("short") {
+        write_json(&file, &found)?
+    }
     Ok(found)
 }
 /// A failed check, read against the base and against chance, without a model.
 /// A test that already failed before the change, or that passes twice when it
 /// is played again, is not this ticket's business: such names are returned
-/// when nothing else fails. Otherwise the text for the session is.
+/// when nothing else fails. Otherwise the text for the session is. A run that
+/// stops before its end is never the session's business by itself.
 fn judge(
     c: &State,
     w: &V,
@@ -473,10 +498,50 @@ fn judge(
     out: &Outcome,
     stop: &Cancel,
 ) -> Result<std::result::Result<Vec<String>, String>> {
+    let mut out = out;
+    let mut names = out.failed.names.keys().cloned().collect::<Vec<_>>();
+    let mut places = out.failed.files.clone();
+    let mut twice = names.clone();
+    let second;
+    let mut short = out.short();
+    if short {
+        second = execute(c, w, r, command, "again", stop, None)?;
+        if second.ok {
+            let once = tr(" · stopped before its end once, then passed");
+            return Ok(Ok(vec![format!("{name}{once}")]));
+        }
+        short = second.short();
+        out = &second;
+        let found = &second.failed;
+        twice.retain(|n| found.names.contains_key(n));
+        if short {
+            names.extend(found.names.keys().cloned());
+            names.sort();
+            names.dedup();
+            places.extend(found.files.clone())
+        } else {
+            names = found.names.keys().cloned().collect();
+            places = found.files.clone()
+        }
+    }
+    let stuck = || {
+        let last = out.tail.trim().lines().last().unwrap_or_default();
+        anyhow!(
+            "{name}{}{} · {}{} · claude-relais recheck {}",
+            tr(" stops before its end, and no new failure is confirmed. Last line · "),
+            cut(last, 300),
+            tr("Log: "),
+            out.log.display(),
+            w.s("id")
+        )
+    };
     let whole = format!("{name} ({}) · {}", out.exit, out.tail);
-    let names = out.failed.names.keys().cloned().collect::<Vec<_>>();
-    if names.is_empty() || !out.failed.complete {
-        let same = out.ms < SHORT && !on_base(c, w, r, name, command, stop)?.b("ok");
+    if names.is_empty() {
+        // A check that fails on the base may be the very defect to repair.
+        let same = (short || out.ms < SHORT) && !on_base(c, w, r, name, command, stop)?.b("ok");
+        if same && short {
+            return Err(stuck());
+        }
         let note = if same {
             "\n(This check also fails without the change, and no list of failed tests tells them apart.)"
         } else {
@@ -486,7 +551,8 @@ fn judge(
     }
     let files = names
         .iter()
-        .map(|n| out.failed.files.get(n).cloned())
+        .map(|n| places.get(n).cloned())
+        .filter(|file| !short || file.is_some())
         .collect::<Option<std::collections::BTreeSet<_>>>()
         .unwrap_or_default()
         .into_iter()
@@ -494,21 +560,25 @@ fn judge(
         .collect::<Vec<_>>();
     let check = r.s("check");
     // The names of this run that a new one gives again. All of them when it
-    // does not go to its end: it proves nothing.
+    // does not go to its end: it proves nothing. After a suite that does not
+    // either, nothing is held against the work without a proof.
     let again = |command: &str, names: &[String]| -> Result<Vec<String>> {
         let out = execute(c, w, r, command, "again", stop, None)?;
         Ok(names
             .iter()
-            .filter(|n| !out.ok && (!out.failed.complete || out.failed.names.contains_key(*n)))
+            .filter(|n| {
+                !out.ok && (out.failed.names.contains_key(*n) || !out.failed.complete && !short)
+            })
             .cloned()
             .collect())
     };
+    let most = if short { PARTIAL } else { ALONE };
     let (new, before, chance);
-    if targeted(check) && !files.is_empty() && files.len() <= ALONE {
+    if targeted(check) && !files.is_empty() && files.len() <= most {
         // The files that fail, alone: seconds, where the suite takes minutes.
         let alone = aimed(check, &files);
         let mut still = again(&alone, &names)?;
-        if still.len() < names.len() {
+        if still.len() < names.len() && !short {
             let twice = again(&alone, &names)?;
             still.extend(twice);
             still.sort();
@@ -526,6 +596,9 @@ fn judge(
         } else {
             on_base(c, w, r, "base", &aimed(check, &there), stop)?
         };
+        if short && found.b("short") {
+            return Err(stuck());
+        }
         let old = |n: &&String| found.b("complete") && found["failed"].i(n) > 0;
         before = still.iter().filter(old).cloned().collect::<Vec<_>>();
         new = still
@@ -544,16 +617,21 @@ fn judge(
             names.clone()
         } else if found.b("complete") {
             failures::added(&out.failed.names, &found["failed"])
+        } else if short {
+            return Err(stuck());
         } else {
             return Ok(Err(whole));
         };
+        if short {
+            left.retain(|n| twice.contains(n))
+        }
         before = names
             .iter()
             .filter(|n| !left.contains(n))
             .cloned()
             .collect::<Vec<_>>();
         let first = left.clone();
-        if !left.is_empty() && out.ms < SHORT {
+        if !left.is_empty() && out.ms < SHORT && !short {
             left = again(command, &first)?;
             if left.is_empty() {
                 left = again(command, &first)?
@@ -567,6 +645,9 @@ fn judge(
         new = left
     }
     if new.is_empty() {
+        if short {
+            return Err(stuck());
+        }
         let mut known = before;
         known.extend(
             chance
@@ -579,16 +660,17 @@ fn judge(
         "{name} ({}) · these fail with the change and not before it:\n{}",
         out.exit,
         new.iter()
-            .take(20)
-            .map(|s| cut(s, 200))
+            .take(12)
+            .map(|s| cut(s, 160))
             .collect::<Vec<_>>()
             .join("\n")
     );
-    if new.len() > 20 {
-        text.push_str(&format!("\nand {} more", new.len() - 20))
+    if new.len() > 12 {
+        text.push_str(&format!("\nand {} more", new.len() - 12))
     }
     if before.is_empty() && chance.is_empty() {
-        text = format!("{}\n{text}", out.tail)
+        let room = REPORT.saturating_sub(text.chars().count() + 2);
+        text.push_str(&format!("\n\n{}", tail(&out.tail, room)))
     }
     Ok(Err(text))
 }
@@ -766,6 +848,9 @@ pub(crate) fn check_work(
     );
     frozen(w)?;
     let commit = snapshot(c, w, "Work to verify")?;
+    if w.has("handed") {
+        w["handed"]["sha"] = json!(commit)
+    }
     check!(
         !changes(tree(w), w.s("base"))?.is_empty(),
         409,
@@ -804,6 +889,7 @@ pub(crate) fn check_work(
             Err(text) => {
                 // The session hears of it now, while its cache is warm: the
                 // longer check that follows would find the same.
+                let text = cut(&text, REPORT);
                 failed.push(format!("{text}\n{}{}", tr("Log: "), res.log.display()));
                 break;
             }
@@ -817,7 +903,7 @@ pub(crate) fn check_work(
             "{}{}/8) · {}",
             tr("Failed check ("),
             w.i("checks"),
-            tail(&failed.join("\n"), 2600)
+            failed.join("\n")
         )
     }
     w["checks"] = json!(0);
