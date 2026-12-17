@@ -84,7 +84,7 @@ pub(crate) fn host(folder: &Path) -> Result<()> {
     let pid = child.id();
     let done = Arc::new(AtomicBool::new(false));
     let finished = done.clone();
-    let control = socket.try_clone()?;
+    let (control, ended) = (socket.try_clone()?, socket.try_clone()?);
     std::thread::spawn(move || {
         for sig in signals.forever() {
             // Ctrl+C belongs to the interactive Claude Code terminal.
@@ -106,6 +106,8 @@ pub(crate) fn host(folder: &Path) -> Result<()> {
                 unsafe {
                     libc::kill(pid, libc::SIGKILL);
                 }
+                // It runs nothing more, even if a stalled disk delays its end.
+                ipc::close(&ended);
             }
         }
     });

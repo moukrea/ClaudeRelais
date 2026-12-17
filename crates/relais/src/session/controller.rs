@@ -23,6 +23,8 @@ const NEXT_TURN: u64 = 30_000;
 /// The status line gives the cost of a request after its answer, later still on
 /// a busy machine.
 const COST: u64 = 4_000;
+/// The host asks Claude Code to end, then kills it after three seconds.
+const CLOSE: u64 = 8_000;
 const BACKGROUND: u64 = 600_000;
 /// Longer for a session that cannot be asked again for its result: a whole
 /// suite may be what it waits for.
@@ -435,10 +437,10 @@ impl Controller<'_> {
                 }
             }
         }
+        let mut attached = self.host.is_some();
         if let Some(host) = self.host.as_mut() {
             let _ = ipc::send(host, &json!({"type":"finish"}));
-            // Finished work is not given up because closing takes long.
-            let expires = after(if self.failure.is_empty() { 15000 } else { 4700 });
+            let expires = after(CLOSE);
             loop {
                 match rx.recv_timeout(expires.saturating_duration_since(Instant::now())) {
                     Ok(Event::Exit) => break,
@@ -446,16 +448,17 @@ impl Controller<'_> {
                         let _ = ipc::send(&mut sock, &json!({}));
                     }
                     Ok(_) => {}
+                    // The answer is there and the session was told to end: on a
+                    // machine that stalls, closing late takes nothing away from
+                    // finished work. Its terminal is closed for it.
                     Err(_) => {
-                        if self.failure.is_empty() {
-                            self.failure = interrupted().into()
-                        }
+                        attached = false;
                         break;
                     }
                 }
             }
         }
-        terminals::finish(&self.run.state, &self.terminal, self.host.is_some());
+        terminals::finish(&self.run.state, &self.terminal, attached);
         self.meter.flush();
         let mut usage = self.meter.usage();
         usage["seconds"] = json!((now() - self.meter.since) as f64 / 1000.);

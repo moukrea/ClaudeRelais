@@ -378,4 +378,13 @@ if (late) {
   spoke();
 } else if (mode !== 'cost-missing')
   await pulse('Status', { usd: previous + (mode === 'over-budget' ? 100 : spent), prompt: turn });
+// The machine stalls: what should end this session does not answer for a while.
+// tmux would wake its own child, so it is held too.
+if (mode === 'stuck') {
+  const tmux = execFileSync('ps', ['-o', 'ppid=', '-p', String(process.ppid)], { encoding: 'utf8' });
+  const held = [Number(tmux), process.ppid];
+  for (const pid of held) process.kill(pid, 'SIGSTOP');
+  await wait(11000);
+  for (const pid of held) process.kill(pid, 'SIGCONT');
+}
 await new Promise((r) => setTimeout(r, 20000));

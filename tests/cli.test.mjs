@@ -12,6 +12,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { waitForEdit } from './fixtures/worktree.mjs';
 import { fixture, bin } from './fixtures/native.mjs';
@@ -241,6 +242,15 @@ test('Finished work goes on when its cost comes late or never', (t) => {
     assert.equal(ticket.usage.usd, usd, mode);
     assert.equal(ticket.calls.partial, partial, mode);
   }
+});
+test('Finished work goes on when its session is slow to close', async (t) => {
+  const { cli, draft, env } = fixture(t, 'stuck');
+  const ticket = cli('go', draft().id);
+  assert.deepEqual([ticket.state, ticket.calls.worker, ticket.calls.partial], ['delivered', 1, 0]);
+  // Nothing of it is left running once the machine answers again.
+  const left = () => spawnSync('tmux', ['-L', 'claude-relais', 'ls'], { env }).status === 0;
+  for (let i = 0; i < 40 && left(); i++) await pause(250);
+  assert.ok(!left());
 });
 test('A failure preserves an unverified commit. Retirement never restarts it', (t) => {
   const { cli, draft, run, git } = fixture(t, 'halt');
