@@ -97,19 +97,21 @@ Répond `{"actor":…,"projects":[…]}` : le compte et l’appareil derrière l
 
 ### `GET /api/tickets`
 
-Liste les tickets, les derniers modifiés d’abord. Répond `{"tickets":[…],"total":n,"offset":n,"counts":{état:n}}`.
+Liste les tickets, les derniers modifiés d’abord. Répond `{"tickets":[…],"total":n,"offset":n,"counts":{état:n}}`, avec `next` tant qu’il reste des tickets.
 
-| Paramètre                                                       | Effet                                                                     |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `project` (répétable), `space`                                  | Limiter à des projets ou à un espace                                      |
-| `state`                                                         | États séparés par des virgules, ou `active` pour tous les ouverts         |
-| `q`                                                             | Texte présent dans l’ID, le titre, les critères, la référence ou le sujet |
-| `topic`, `risk`, `route`, `assignee`, `bundle`, `workspacePlan` | Valeur exacte du champ                                                    |
-| `mine`                                                          | Compte qui a écrit le ticket, le tient ou en est chargé                   |
-| `inbox=1`, `findings=1`, `ready=1`                              | En attente d’une personne, avec constats, prêts à démarrer                |
-| `days`                                                          | Créés ces derniers jours, 1 à 3650                                        |
-| `order=priority`                                                | Par priorité, puis par âge                                                |
-| `limit`, `offset`                                               | Page de 1 à 100 tickets, 40 par défaut                                    |
+| Paramètre                                                       | Effet                                                                                                                                                  |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `project` (répétable), `space`                                  | Limiter à des projets ou à un espace                                                                                                                   |
+| `state`                                                         | États séparés par des virgules, ou `active` pour tous les ouverts                                                                                      |
+| `q`                                                             | Texte présent dans l’ID, le titre, les critères, la référence ou le sujet                                                                              |
+| `topic`, `risk`, `route`, `assignee`, `bundle`, `workspacePlan` | Valeur exacte du champ                                                                                                                                 |
+| `mine`                                                          | Compte qui a écrit le ticket, le tient ou en est chargé                                                                                                |
+| `inbox=1`, `findings=1`, `ready=1`                              | En attente d’une personne, avec constats, prêts à démarrer                                                                                             |
+| `days`                                                          | Créés ces derniers jours, 1 à 3650                                                                                                                     |
+| `order=priority`                                                | Par priorité, puis par âge                                                                                                                             |
+| `limit`, `offset`                                               | Page de 1 à 100 tickets, 40 par défaut                                                                                                                 |
+| `after`                                                         | Le `next` de la page précédente. Aucun ticket n’est sauté ni répété si d’autres changent entre-temps. Avec l’ordre par défaut seulement, sans `offset` |
+| `since`                                                         | Modifiés à partir de cette heure, en millisecondes                                                                                                     |
 
 ### `POST /api/tickets`
 

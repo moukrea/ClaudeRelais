@@ -13,3 +13,6 @@ CREATE TABLE files (
   data TEXT NOT NULL,
   PRIMARY KEY(ticket, n)
 );
+-- A large store lists its tickets, and finds those that run, without reading
+-- each of them.
+CREATE INDEX tickets_state ON tickets(project, json_extract(data,'$.state'), updated DESC, id);

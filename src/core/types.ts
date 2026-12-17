@@ -339,7 +339,14 @@ export type CostRow = {
   coordination?: CoordinationCost;
   usage: Usage;
 };
-export type List = { tickets: Ticket[]; total: number; offset: number; counts: Record<string, number> };
+export type List = {
+  tickets: Ticket[];
+  total: number;
+  offset: number;
+  counts: Record<string, number>;
+  /** Where the next page starts, when there is one. */
+  next?: string;
+};
 export const closed = (t: Pick<Ticket, 'state'>) => ['delivered', 'retired'].includes(t.state);
 export const intermediate = (t: Pick<TicketBody, 'step' | 'steps'>) => !!t.step && t.step !== t.steps;
 export const finale = (t: Pick<TicketBody, 'step' | 'steps'>) => !!t.step && t.step === t.steps;

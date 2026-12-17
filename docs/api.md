@@ -97,19 +97,21 @@ Answers `{"actor":…,"projects":[…]}`: the account and device behind the toke
 
 ### `GET /api/tickets`
 
-Lists tickets, most recently changed first. Answers `{"tickets":[…],"total":n,"offset":n,"counts":{state:n}}`.
+Lists tickets, most recently changed first. Answers `{"tickets":[…],"total":n,"offset":n,"counts":{state:n}}`, with `next` while tickets remain.
 
-| Parameter                                                       | Effect                                                    |
-| --------------------------------------------------------------- | --------------------------------------------------------- |
-| `project` (repeatable), `space`                                 | Limit to projects or to a workspace                       |
-| `state`                                                         | States separated by commas, or `active` for all open ones |
-| `q`                                                             | Text found in the ID, title, criteria, reference or topic |
-| `topic`, `risk`, `route`, `assignee`, `bundle`, `workspacePlan` | Exact value of the field                                  |
-| `mine`                                                          | Account that wrote, holds or is assigned the ticket       |
-| `inbox=1`, `findings=1`, `ready=1`                              | Waiting for a person, with findings, ready to start       |
-| `days`                                                          | Created in the last days, 1 to 3650                       |
-| `order=priority`                                                | By priority, then age                                     |
-| `limit`, `offset`                                               | Page of 1 to 100 tickets, 40 by default                   |
+| Parameter                                                       | Effect                                                                                                                                        |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `project` (repeatable), `space`                                 | Limit to projects or to a workspace                                                                                                           |
+| `state`                                                         | States separated by commas, or `active` for all open ones                                                                                     |
+| `q`                                                             | Text found in the ID, title, criteria, reference or topic                                                                                     |
+| `topic`, `risk`, `route`, `assignee`, `bundle`, `workspacePlan` | Exact value of the field                                                                                                                      |
+| `mine`                                                          | Account that wrote, holds or is assigned the ticket                                                                                           |
+| `inbox=1`, `findings=1`, `ready=1`                              | Waiting for a person, with findings, ready to start                                                                                           |
+| `days`                                                          | Created in the last days, 1 to 3650                                                                                                           |
+| `order=priority`                                                | By priority, then age                                                                                                                         |
+| `limit`, `offset`                                               | Page of 1 to 100 tickets, 40 by default                                                                                                       |
+| `after`                                                         | The `next` of the previous page. No ticket is skipped or repeated when others change meanwhile. With the default order only, without `offset` |
+| `since`                                                         | Changed at or after this time, in milliseconds                                                                                                |
 
 ### `POST /api/tickets`
 

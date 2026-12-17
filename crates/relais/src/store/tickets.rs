@@ -146,6 +146,7 @@ pub(super) fn selected<'a>(ps: &'a [V], q: &Query) -> Vec<&'a str> {
         .map(|p| p.s("id"))
         .collect()
 }
+const RECENT: &str = "updated DESC,id";
 pub(super) fn search(db: &Connection, ps: &[V], q: &Query) -> Result<V> {
     let mut filters = vec!["project IN (SELECT value FROM json_each(?))".to_owned()];
     use rusqlite::types::Value as Param;
@@ -154,6 +155,12 @@ pub(super) fn search(db: &Connection, ps: &[V], q: &Query) -> Result<V> {
     if days > 0 {
         filters.push("created>=?".into());
         args.push(Param::Integer(now() - days * DAY))
+    }
+    if !q.get("since").is_empty() {
+        let since = q.get("since").parse::<i64>().ok().filter(|n| *n >= 0);
+        check!(since.is_some(), 400, "Use a time in milliseconds");
+        filters.push("updated>=?".into());
+        args.push(Param::Integer(since.unwrap_or_default()))
     }
     let term = q.get("q").trim();
     if !term.is_empty() {
@@ -223,19 +230,61 @@ pub(super) fn search(db: &Connection, ps: &[V], q: &Query) -> Result<V> {
     } else if q.get("order") == "priority" {
         "json_extract(data,'$.priority'),created,id"
     } else {
-        "updated DESC,id"
+        RECENT
     };
+    // The cursor of the last ticket read: the next page starts right after it,
+    // whatever has moved to the top since.
+    let mut cond = cond;
+    let after = re!(r"^(\d{1,15})-(R-[A-F0-9]{10})$").captures(q.get("after"));
+    check!(
+        if after.is_some() {
+            order == RECENT && offset == 0
+        } else {
+            q.get("after").is_empty()
+        },
+        400,
+        "Start again without a cursor"
+    );
+    if let Some(m) = after {
+        let at = m[1].parse::<i64>()?;
+        cond.push_str(" AND (updated<? OR (updated=? AND id>?))");
+        args.extend([
+            Param::Integer(at),
+            Param::Integer(at),
+            Param::Text(m[2].into()),
+        ])
+    }
     args.extend([
         Param::Text(json!(states).to_string()),
-        Param::Integer(limit),
+        Param::Integer(limit + 1),
         Param::Integer(offset),
     ]);
-    let rows = if total == 0 {
+    // The page is chosen first. Only its tickets are then read whole and
+    // compared with the others.
+    let mut rows = if total == 0 {
         vec![]
     } else {
-        all(db,&format!("SELECT {} FROM tickets t WHERE {cond} AND {STATE} IN (SELECT value FROM json_each(?)) ORDER BY {order} LIMIT ? OFFSET ?",fields()),params_from_iter(&args))?
+        all(
+            db,
+            &format!(
+                "SELECT {} FROM tickets t WHERE id IN (
+          SELECT id FROM tickets t WHERE {cond} AND {STATE} IN (SELECT value FROM json_each(?))
+          ORDER BY {order} LIMIT ? OFFSET ?) ORDER BY {order}",
+                fields()
+            ),
+            params_from_iter(&args),
+        )?
     };
-    Ok(json!({"tickets":visible(db,ps,rows)?,"total":total,"offset":offset,"counts":counts}))
+    let more = rows.len() as i64 > limit;
+    rows.truncate(limit as usize);
+    let next = rows
+        .last()
+        .filter(|_| more && order == RECENT)
+        .map(|t| format!("{}-{}", t.i("updated"), t.s("id")));
+    Ok(
+        json!({"tickets":visible(db,ps,rows)?,"total":total,"offset":offset,"counts":counts,"next":next})
+            .compact(),
+    )
 }
 pub(super) fn graph(db: &Connection, ps: &[V], t: &V, id: &str, project: &str) -> Result<()> {
     links::validate_uses(db, ps, t, project)?;

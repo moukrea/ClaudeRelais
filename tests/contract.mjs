@@ -863,7 +863,27 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   assert.equal(older.events.at(-1).rev, 1);
   assert.equal(older.ticket.rev, spoken.rev);
   await request('tickets/' + spoken.id + '?before=none', null, a, 400);
-
+  // The whole list, page by page, then only what has changed since.
+  const pages = [];
+  for (let next = ''; next !== undefined; ) {
+    const page = (await request('tickets?limit=3' + (next && '&after=' + next), null, a)).data;
+    pages.push(...page.tickets.map((x) => x.id));
+    next = page.next;
+  }
+  const all = (await request('tickets?limit=100', null, a)).data;
+  assert.equal(all.next, undefined);
+  assert.deepEqual(
+    pages,
+    all.tickets.map((x) => x.id),
+  );
+  assert.ok(pages.length > 6 && new Set(pages).size === pages.length && pages.length === all.total);
+  const recent = (await request('tickets?since=' + spoken.updated, null, a)).data;
+  assert.ok(
+    recent.total >= 1 && recent.total < all.total && recent.tickets.some((x) => x.id === spoken.id),
+  );
+  await request('tickets?after=soon', null, a, 400);
+  await request('tickets?since=yesterday', null, a, 400);
+  await request('tickets?order=priority&after=1-' + spoken.id, null, a, 400);
   // A history imported from elsewhere can be sent again, and extended when it
   // grew: what is known here must be the beginning of what arrives, and the
   // ticket must not have moved in this store since.

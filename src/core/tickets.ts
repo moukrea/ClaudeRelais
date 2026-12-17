@@ -178,6 +178,7 @@ export async function detail(
     followups: Object.fromEntries(links.map((x) => [keys.indexOf(x.origin) + 1, x.id])),
   };
 }
+const recent = 'updated DESC,id';
 export async function search(db: Store, ps: Project[], p: URLSearchParams): Promise<List> {
   const projectIds = new Set(p.getAll('project').filter(Boolean));
   const selected = ps.filter(
@@ -193,6 +194,12 @@ export async function search(db: Store, ps: Project[], p: URLSearchParams): Prom
     ensure(Number.isInteger(days) && days > 0 && days <= 3650);
     where.push('created>=?');
     args.push(Date.now() - days * 86400000);
+  }
+  if (p.get('since')) {
+    const since = Number(p.get('since'));
+    ensure(Number.isSafeInteger(since) && since >= 0, 400, 'Use a time in milliseconds');
+    where.push('updated>=?');
+    args.push(since);
   }
   if (q) {
     ensure(q.length < 300);
@@ -246,15 +253,34 @@ export async function search(db: Store, ps: Project[], p: URLSearchParams): Prom
       ? "json_extract(data,'$.step')"
       : p.get('order') === 'priority'
         ? "json_extract(data,'$.priority'),created,id"
-        : 'updated DESC,id';
+        : recent;
+  // The cursor of the last ticket read: the next page starts right after it,
+  // whatever has moved to the top since.
+  const after = /^(\d{1,15})-(R-[A-F0-9]{10})$/.exec(p.get('after') ?? '');
+  ensure(after ? order === recent && !offset : !p.get('after'), 400, 'Start again without a cursor');
+  if (after) {
+    where.push('(updated<? OR (updated=? AND id>?))');
+    args.push(Number(after[1]), Number(after[1]), after[2]!);
+  }
+  // The page is chosen first. Only its tickets are then read whole and
+  // compared with the others.
   const rows = await db.all<RecordRow & { blocked: number; busy: number }>(
-    `SELECT ${fields},${computed} FROM tickets t WHERE ${where.join(' AND ')} AND ${stateExpr} IN (SELECT value FROM json_each(?)) ORDER BY ${order} LIMIT ? OFFSET ?`,
+    `SELECT ${fields},${computed} FROM tickets t WHERE id IN (
+      SELECT id FROM tickets t WHERE ${where.join(' AND ')} AND ${stateExpr} IN (SELECT value FROM json_each(?))
+      ORDER BY ${order} LIMIT ? OFFSET ?) ORDER BY ${order}`,
     ...args,
     JSON.stringify(filtered.map((r) => r.state)),
-    limit,
+    limit + 1,
     offset,
   );
-  return { tickets: await visibleRows(db, ps, rows), total, offset, counts };
+  const end = rows.length > limit && order === recent ? rows[limit - 1] : undefined;
+  return {
+    tickets: await visibleRows(db, ps, rows.slice(0, limit)),
+    total,
+    offset,
+    counts,
+    ...(end ? { next: end.updated + '-' + end.id } : {}),
+  };
 }
 export async function checkGraph(db: Store, ps: Project[], t: TicketBody, id: string, project: string) {
   await validateUses(db, ps, t, project);

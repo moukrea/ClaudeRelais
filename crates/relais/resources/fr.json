@@ -805,5 +805,6 @@
   "Seven files at most go with a text.": "Sept fichiers au plus accompagnent un texte.",
   "Upload each file first": "Envoyer d’abord chaque fichier",
   "List the files by number, seven at most": "Donner les fichiers par leur numéro, sept au plus",
-  "This ticket already holds 40 files. Give a link instead.": "Ce ticket contient déjà 40 fichiers. Donner plutôt un lien."
+  "This ticket already holds 40 files. Give a link instead.": "Ce ticket contient déjà 40 fichiers. Donner plutôt un lien.",
+  "Start again without a cursor": "Recommencer sans curseur"
 }
