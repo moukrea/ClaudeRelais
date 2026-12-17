@@ -107,13 +107,15 @@ Une suite qui s’arrête avant ce nombre, tuée ou bloquée, ne dit rien de sû
 
 **Qui relit.** Le lanceur décide d’après le changement lui-même : un second agent le relit s’il touche un chemin sensible ou dépasse 400 lignes de code modifiées. Les tests, la documentation, les fichiers de verrou et ceux marqués `linguist-generated` ne comptent pas. Une livraison relue attend ton accord.
 
-| Réglage              | Effet                                                                                                               |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `--flow plain`       | Par défaut. Le ticket comme tu l’as tapé, décrit ci-dessus.                                                         |
-| `--flow guided`      | Ajoute un plan à valider pour un ticket sensible, des fichiers cités, un outil de contrôle et une réponse à champs. |
-| `--review auto`      | Par défaut. `always` fait relire chaque changement, `never` aucun, sauf un ticket créé avec `--risk high`.          |
-| `--review-lines 400` | Lignes de code modifiées au-delà desquelles un changement est relu.                                                 |
-| `--agent-ttl 5m`     | Par défaut, et Relais garde ce cache pendant une commande longue. `1h` coûte plus cher à écrire                     |
+| Réglage                    | Effet                                                                                                               |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `--flow plain`             | Par défaut. Le ticket comme tu l’as tapé, décrit ci-dessus.                                                         |
+| `--flow guided`            | Ajoute un plan à valider pour un ticket sensible, des fichiers cités, un outil de contrôle et une réponse à champs. |
+| `--review auto`            | Par défaut. `always` fait relire chaque changement, `never` aucun, sauf un ticket créé avec `--risk high`.          |
+| `--review-lines 400`       | Lignes de code modifiées au-delà desquelles un changement est relu.                                                 |
+| `--review-turns 15`        | Requêtes permises à un relecteur. À augmenter pour un changement de plusieurs milliers de lignes                    |
+| `--generated 'src/api/**'` | Chemins laissés hors de ce compte, en plus de ceux que Git marque comme générés                                     |
+| `--agent-ttl 5m`           | Par défaut, et Relais garde ce cache pendant une commande longue. `1h` coûte plus cher à écrire                     |
 
 Un ticket avec `--proof tests`, ou un projet avec `--agents sealed`, suit toujours le parcours guidé.
 
@@ -437,6 +439,35 @@ Définir `init --project catalogue --delivery github` ou `--delivery gitlab`. In
 `land ID` publie le contenu vérifié en un seul commit posé sur la base, à ton identité Git, ouvre une demande et garde son URL. Le sujet du commit sert aussi de titre à la demande. Il vient, dans cet ordre, du modèle `--commit-subject`, du nom que l’agent a tiré des règles du projet, puis du titre du ticket. La branche publiée suit la même règle avec `--branch-name`. Sans convention, c’est la branche du ticket. Un nom mal formé, égal à la base ou déjà pris sur le dépôt distant est écarté. Exemple : `tune --commit-subject "fix: {external} {title}" --branch-name "fix/{external}-{slug}"`. `{slug}` est le titre en minuscules, accents repliés : « Garder le prix zéro » donne `garder-le-prix-zero`. Les commits de travail restent sur la branche locale du ticket. Une livraison corrigée remplace la précédente sur sa branche, uniquement si celle-ci porte encore le commit publié par Relais. Un chantier garde l’historique de ses étapes.
 
 Les hooks Git du dépôt ne s’exécutent pas sur les commits de Relais. Placer leurs vérifications dans la commande `--check`. Un changement sensible part en brouillon. `sync ID` consulte l’état de la demande à la demande. Si la forge indique une fusion du bon commit vers la bonne base, le ticket est livré. Relais ne fusionne aucune PR ou MR. Si le pipeline est rouge ou qu’une revue exige une modification, utiliser `sync ID --retry --reason "Correction attendue"` puis `go ID`. La correction repasse les contrôles et redemande une validation avant publication. Le suivi des pipelines n’est pas continu.
+
+### Laisser un projet avancer seul
+
+Quatre réglages retirent chacun la personne d’une étape. Tous sont désactivés par défaut, et chacun marche sans les autres.
+
+| Étape     | Réglage                                                                        | Ce que Relais fait alors                                                                              |
+| --------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| Démarrer  | `init --auto-start --day-budget 20`, et `service install` une fois par machine | Lance les tickets que tu as demandés dès qu’ils sont prêts, jusqu’à 20 USD par jour pour le projet    |
+| Valider   | `admin update-project boutique --approval checks`                              | Valide une livraison dont les contrôles sont passés, et une sensible quand sa relecture est favorable |
+| Fusionner | `init --merge push`, ou `squash`, `merge` ou `rebase` pour une demande         | Fait avancer la base sur `origin`, ou fusionne la demande dès que ses contrôles sont passés           |
+| Déployer  | `init --deploy 'npm run deploy' --accept`                                      | Lance ta commande après la fusion, sur une copie propre de la base telle que `origin` l’a             |
+
+Une question, une hypothèse du parcours guidé et une preuve `visual` t’attendent toujours. L’historique dit quelle règle a validé, jamais ton nom.
+
+**Démarrer.** Le service prend les tickets marqués avec `launch`, ou créés avec `--start` pour plus tard. Il suit les priorités, les dépendances, `--max-runs` et les places du projet. Il se réveille sur un événement et ne coûte rien tant qu’il attend. `--not-before 02:00` (ou `+3h`, ou `2026-12-31T02:00`) garde un ticket pour plus tard. Ce qui reste du jour doit couvrir un quart du budget habituel d’un ticket, sinon les tickets attendent demain.
+
+```sh
+claude-relais service install   # un service systemd de ton compte, relancé avec ta session
+claude-relais service status    # dit ce qui manque, comme linger pour tourner sans session
+claude-relais ticket "Ménage de nuit" --criteria "..." --not-before 02:00 --start
+```
+
+Le poste doit être dédié : sinon un agent s’arrête à sa première permission. `admin pause` retient tout d’un coup.
+
+**Fusionner.** `--merge push` va avec la livraison locale et ne fait jamais qu’avancer la base. Si quelqu’un a poussé entre-temps, son travail est repris et les contrôles sont rejoués. Avec `--delivery github` ou `gitlab`, Relais surveille la demande pendant deux heures. Un pipeline en échec met le ticket en pause. Une demande encore ouverte ensuite t’attend. Une fusion refusée par la forge, ou un déploiement qui échoue après elle, t’arrive aussitôt avec sa raison et n’est pas retenté seul : règle la cause, puis lance `sync ID`.
+
+Un projet qui ne fusionne que par son propre script ajoute `--merge-command 'tools/merge.sh' --accept`. Relais le lance à la place de sa fusion, puis vérifie que la base contient bien le travail, regroupé ou non en un commit.
+
+**Déployer.** La commande tourne hors du bac à sable avec tes propres accès, d’où `--accept`. Comme la commande de fusion, elle reçoit `RELAIS_TICKET`, `RELAIS_COMMIT`, `RELAIS_BASE`, `RELAIS_BRANCH`, `RELAIS_REQUEST` et `RELAIS_REPO`. Un seul déploiement à la fois par projet, toujours le dernier état de la base, jamais un plus ancien. S’il échoue, le ticket s’arrête avec la fin du journal : corrige la cause, puis `recheck ID` déploie à nouveau sans retravailler le ticket.
 
 ### Mode manuel
 

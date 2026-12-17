@@ -107,13 +107,15 @@ A suite that stops before that count, killed or stuck, says nothing sure about t
 
 **Who reviews.** The launcher decides from the change itself: a second agent reads it when it touches a sensitive path or has more than 400 changed lines of code. Tests, documentation, lock files and files marked `linguist-generated` do not count. A reviewed delivery waits for your approval.
 
-| Setting              | Effect                                                                                                |
-| -------------------- | ----------------------------------------------------------------------------------------------------- |
-| `--flow plain`       | Default. The ticket as you typed it, as described above                                               |
-| `--flow guided`      | Adds a plan to approve for a sensitive ticket, quoted files, a check tool and an answer with fields   |
-| `--review auto`      | Default. `always` has every change reviewed, `never` none, except a ticket created with `--risk high` |
-| `--review-lines 400` | Changed lines of code above which a change is reviewed                                                |
-| `--agent-ttl 5m`     | Default, and Relais keeps that cache during a long command. `1h` costs more to write                  |
+| Setting                    | Effect                                                                                                |
+| -------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `--flow plain`             | Default. The ticket as you typed it, as described above                                               |
+| `--flow guided`            | Adds a plan to approve for a sensitive ticket, quoted files, a check tool and an answer with fields   |
+| `--review auto`            | Default. `always` has every change reviewed, `never` none, except a ticket created with `--risk high` |
+| `--review-lines 400`       | Changed lines of code above which a change is reviewed                                                |
+| `--review-turns 15`        | Requests a reviewer may make. Raise it for changes of several thousand lines                          |
+| `--generated 'src/api/**'` | Paths left out of that count, besides those Git marks as generated                                    |
+| `--agent-ttl 5m`           | Default, and Relais keeps that cache during a long command. `1h` costs more to write                  |
 
 A ticket with `--proof tests`, or a project with `--agents sealed`, always takes the guided path.
 
@@ -437,6 +439,35 @@ Set `init --project catalog --delivery github` or `--delivery gitlab`. Install a
 `land ID` publishes the verified content as one commit on top of the base, under your Git identity, opens a request and records the URL. The commit subject is also the request title. It comes, in this order, from the `--commit-subject` template, from the name the agent derived from the project's rules, then from the ticket title. The published branch follows the same rule with `--branch-name`. Without a convention it is the ticket branch. A malformed name, the base itself or a name already taken on the remote is set aside. Example: `tune --commit-subject "fix: {external} {title}" --branch-name "fix/{external}-{slug}"`. `{slug}` is the title in lower case with its accents folded: “Garder le prix zéro” gives `garder-le-prix-zero`. Working commits stay on the local ticket branch. A corrected delivery replaces the previous one on its branch, only while that branch still holds the commit Relais published. A bundle keeps the history of its steps.
 
 The repository's Git hooks do not run on Relais commits. Put their checks in the `--check` command. Sensitive changes start as drafts. `sync ID` checks for a merge of the correct commit into the intended base. Relais never merges requests. If CI or a reviewer needs a change, use `sync ID --retry --reason "Fix requested"` then `go ID`. The correction goes through checks and approval again. There is no continuous polling.
+
+### Let a project run on its own
+
+Four settings take the person out of one step each. All are off by default, and each stands alone.
+
+| Step    | Setting                                                                     | What Relais then does                                                                          |
+| ------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Start   | `init --auto-start --day-budget 20`, and `service install` once per machine | Starts the tickets you asked for as soon as they are ready, up to 20 USD a day for the project |
+| Approve | `admin update-project shop --approval checks`                               | Approves a delivery whose checks have passed, and a sensitive one once its review agrees       |
+| Merge   | `init --merge push`, or `squash`, `merge` or `rebase` for a request         | Moves the base forward on `origin`, or merges the request once its checks have passed          |
+| Deploy  | `init --deploy 'npm run deploy' --accept`                                   | Runs your command after the merge, on a clean copy of the base as `origin` has it              |
+
+A question, an assumption on the guided path and a `visual` proof still wait for you. The history says which rule approved, never your name.
+
+**Start.** The service works on tickets marked with `launch`, or created with `--start` for a later time. It follows priorities, dependencies, `--max-runs` and the places of the project. It wakes on an event and costs nothing while it waits. `--not-before 02:00` (or `+3h`, or `2026-12-31T02:00`) keeps a ticket for later. What is left of the day must cover a quarter of a usual ticket budget, or tickets wait for tomorrow.
+
+```sh
+claude-relais service install   # a systemd user service, restarted with your session
+claude-relais service status    # says what is missing, such as linger to run without a session
+claude-relais ticket "Nightly cleanup" --criteria "..." --not-before 02:00 --start
+```
+
+The device must be dedicated: otherwise an agent stops at its first permission. `admin pause` holds everything at once.
+
+**Merge.** `--merge push` goes with local delivery and only ever moves the base forward. If someone has pushed in between, their work is taken in and the checks run again. For `--delivery github` or `gitlab`, Relais watches the request for two hours. A failed pipeline pauses the ticket. A request still open after that waits for you. A merge that the host refuses, or a deployment that fails after it, reaches you at once with its reason and is not tried again alone: settle the cause, then run `sync ID`.
+
+A project that only merges through its own script adds `--merge-command 'tools/merge.sh' --accept`. Relais runs it in place of its own merge, then checks that the base really holds the work, squashed or not.
+
+**Deploy.** The command runs outside the sandbox with your own access, which is why `--accept` is required. Like the merge command, it receives `RELAIS_TICKET`, `RELAIS_COMMIT`, `RELAIS_BASE`, `RELAIS_BRANCH`, `RELAIS_REQUEST` and `RELAIS_REPO`. One deployment runs at a time for a project, always the latest state of the base, never an older one. When it fails, the ticket stops with the end of the log: fix the cause, then `recheck ID` deploys again without working on the ticket a second time.
 
 ### Manual work
 
