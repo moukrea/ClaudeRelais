@@ -76,15 +76,15 @@ Un agent qui réalise, relit, planifie ou répond à une consultation est une se
 
 Une nouvelle session paie d’abord la description de ses outils. Elle démarre donc sans ceux qu’un ticket n’utilise pas : `Artifact`, `AskUserQuestion`, `ListAgents`, `ReportFindings`, `ScheduleWakeup` et `Workflow`. `Artifact` représente à lui seul la moitié de cette description. Un ticket qui parle d’un artifact retrouve cet outil. `--tools Artifact` le garde pour tout un projet, `--tools '*'` les garde tous. Un relecteur reçoit les outils de lecture et le shell, sans les skills.
 
-| Réglage                             | Effet                                                                                                                                              |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--agents open`                     | Par défaut. Session complète, plugins de `--plugins`, serveurs de `--mcp`.                                                                         |
-| `--agents full`                     | Session complète avec tous tes plugins et serveurs MCP habituels, comme `claude-relais --full`.                                                    |
-| `--agents sealed`                   | Outils de lecture et d’édition seulement, sans shell, sans règles du projet ni réglages. Écritures limitées au périmètre déclaré.                  |
-| `--plugins '*'`                     | Garder tous les plugins, pour l’orchestrateur comme pour les agents.                                                                               |
-| `--model`, `--effort`               | Modèle et effort des agents de ticket. Un ticket nomme les siens : `ticket … --model opus --effort high`, ou `edit ID --model ''` pour y renoncer. |
-| `--review-model`, `--review-effort` | Modèle et effort de la seule relecture, quoi que nomme le ticket.                                                                                  |
-| `--instructions FICHIER`            | Consignes données à chaque agent de ticket, 24 000 caractères au plus. `--instructions ''` les retire.                                             |
+| Réglage                             | Effet                                                                                                                                                                                                                                       |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--agents open`                     | Par défaut. Session complète, plugins de `--plugins`, serveurs de `--mcp`.                                                                                                                                                                  |
+| `--agents full`                     | Session complète avec tous tes plugins et serveurs MCP habituels, comme `claude-relais --full`.                                                                                                                                             |
+| `--agents sealed`                   | Outils de lecture et d’édition seulement, sans shell, sans règles du projet ni réglages. Écritures limitées au périmètre déclaré.                                                                                                           |
+| `--plugins '*'`                     | Garder tous les plugins, pour l’orchestrateur comme pour les agents.                                                                                                                                                                        |
+| `--model`, `--effort`               | Modèle et effort des agents de ticket. Dans le chat, l’orchestrateur donne à chaque ticket l’effort qu’il lui faut, et le modèle que tu nommes. À la main : `ticket … --model opus --effort high`, ou `edit ID --model ''` pour y renoncer. |
+| `--review-model`, `--review-effort` | Modèle et effort de la seule relecture, quoi que nomme le ticket. Sans réglage à elle, une relecture n’a jamais moins d’effort que celui du projet.                                                                                         |
+| `--instructions FICHIER`            | Consignes données à chaque agent de ticket, 24 000 caractères au plus. `--instructions ''` les retire.                                                                                                                                      |
 
 Ces réglages se posent avec `tune` pour le profil ou avec `init` pour un dépôt.
 
