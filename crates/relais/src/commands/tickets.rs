@@ -627,6 +627,19 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
                 .collect::<Vec<_>>()
                 .join("\n")))
         }
+        // A decision of the person who holds the ticket, between two sessions.
+        "red" if o.has("commit") => {
+            mine()?;
+            check!(
+                jobs::running(c, &id)?.is_null(),
+                409,
+                "Active session on this device"
+            );
+            let mut w = git::checked(c, t)?;
+            let _lock = jobs::Lock::take(c, t)?;
+            let said = gates::revise(c, &mut w, o.s("commit"))?;
+            c.change(t, "note", json!({"text":said}))
+        }
         "red" | "check" => {
             let mut w = manual()?;
             let lock = jobs::Lock::take(c, t)?;

@@ -791,17 +791,54 @@ pub(crate) fn setup(c: &State, w: &mut V, r: &V, stop: &Cancel) -> Result<()> {
     }
     Ok(())
 }
+/// The frozen tests that differ from the version to keep: the one that failed
+/// first, or the one the holder has accepted since.
+pub(crate) fn thawed(path: &Path, red: &V, at: Option<&str>) -> Result<Vec<String>> {
+    let kept = red.s(if red.has("revised") { "revised" } else { "sha" });
+    let mut args = vec!["diff", "--name-only", "-z", kept];
+    args.extend(at);
+    args.push("--");
+    args.extend(red["files"].strings());
+    Ok(git(path, &args)?
+        .split('\0')
+        .filter(|f| !f.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
 pub(crate) fn frozen(w: &V) -> Result<()> {
-    if w.has("red") {
-        let mut args = vec!["diff", "--name-only", "-z", w["red"].s("sha"), "--"];
-        args.extend(w["red"]["files"].strings());
-        check!(
-            git(tree(w), &args)?.is_empty(),
-            409,
-            "A frozen test changed. Restore it or revise the ticket."
-        );
-    }
+    check!(
+        !w.has("red") || thawed(tree(w), &w["red"], None)?.is_empty(),
+        409,
+        "A frozen test changed. Restore it, or let its holder accept a new one with claude-relais red ID --commit SHA."
+    );
     Ok(())
+}
+/// The holder accepts a commit of the ticket as the new frozen test. The first
+/// failure stays as the proof that the test once caught the defect.
+pub(crate) fn revise(c: &State, w: &mut V, commit: &str) -> Result<String> {
+    check!(w.has("red"), 409, "This ticket has no frozen test yet.");
+    let path = tree(w).to_owned();
+    let commit = crate::git::at(&path, commit)?;
+    check!(
+        crate::git::ancestor(&path, w["red"].s("sha"), &commit)?
+            && crate::git::ancestor(&path, &commit, "HEAD")?,
+        409,
+        "This commit is not on the branch of the ticket, after its failing test."
+    );
+    let files = thawed(&path, &w["red"], Some(&commit))?;
+    check!(
+        !files.is_empty(),
+        409,
+        "The frozen test is the same in this commit."
+    );
+    w["red"]["revised"] = json!(commit);
+    save(c, w)?;
+    Ok(format!(
+        "{}{} · {}",
+        tr("Frozen test replaced by the one of "),
+        &commit[..12],
+        files.join(", ")
+    ))
 }
 pub(crate) fn red(c: &State, w: &mut V, t: &V, r: &V, stop: &Cancel) -> Result<String> {
     check!(

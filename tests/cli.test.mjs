@@ -359,6 +359,52 @@ test('A duplicate command cannot take over manual work', (t) => {
   assert.notEqual(run('land', ticket.id).status, 0);
   assert.equal(cli('show', ticket.id).ticket.state, 'working');
 });
+test('The holder corrects a frozen test and keeps the proof of its first failure', (t) => {
+  const { cli, run, draft, cwd } = fixture(t, 'normal', false);
+  const script = 'node -e "require(\'./tests/answer.cjs\')"';
+  cli('init', '--project', 'demo', '--check', script, '--regression', script);
+  const { id } = draft('--proof', 'tests', '--scope', 'answer.cjs,tests');
+  const { worktree } = cli('go', id, '--manual');
+  cli('plan', id, 'Expect the right answer, then give it');
+  const git = (...args) => execFileSync('git', ['-C', worktree, ...args], { encoding: 'utf8' }).trim();
+  const commit = (message) => {
+    git('add', '.');
+    git('-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-qm', message);
+    return git('rev-parse', 'HEAD');
+  };
+  const expects = (n) => {
+    mkdirSync(join(worktree, 'tests'), { recursive: true });
+    writeFileSync(
+      join(worktree, 'tests/answer.cjs'),
+      `if (require('../answer.cjs') !== ${n}) throw Error('Expected ${n}');\n`,
+    );
+  };
+  assert.match(run('red', id, '--commit', 'HEAD').stderr, /no frozen test yet/);
+  expects(43);
+  cli('red', id);
+  const first = git('rev-parse', 'HEAD');
+  assert.match(run('red', id, '--commit', 'HEAD').stderr, /same in this commit/);
+  // The test was wrong: the right answer is 42.
+  writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42\n');
+  expects(42);
+  assert.match(run('check', id).stderr, /let its holder accept a new one/);
+  const fixed = commit('Expect 42');
+  assert.match(run('red', id, '--commit', git('rev-parse', 'HEAD~2')).stderr, /not on the branch/);
+  const noted = cli('red', id, '--commit', fixed);
+  assert.equal(noted.state, 'working');
+  const [note] = cli('show', id).events;
+  assert.match(
+    note.detail,
+    new RegExp(`Frozen test replaced by the one of ${fixed.slice(0, 12)} · tests/answer.cjs`),
+  );
+  // From now on this version is the frozen one.
+  expects(44);
+  assert.match(run('check', id).stderr, /frozen test changed/);
+  expects(42);
+  const done = cli('finish', id, 'The answer is 42');
+  assert.equal(done.evidence.red, first);
+  assert.equal(done.point.kind, 'delivery');
+});
 test('A base change invalidates approval. Recheck verifies without inference', (t) => {
   const { git, cli, run, cwd } = fixture(t, 'normal', false);
   const x = cli('quick', 'The answer', '--scope', 'answer.cjs');

@@ -487,7 +487,7 @@ Un ticket rapport se termine par son texte, après son plan : `finish ID "Résum
 
 Un script peut faire la même chose par le magasin : voir l’[API HTTP](api.fr.md).
 
-`red` concerne les seuls tickets `tests`. Un plan haut risque passe par `approve ID` puis `go ID --manual`. Si le résultat passe à l’état « En revue », `review ID` lance **explicitement** le relecteur Claude. Les autres étapes ci-dessus ne nécessitent aucune inférence. Une commande de recette reste du code exécutable.
+`red` concerne les seuls tickets `tests`. Si le test gelé est lui-même faux, corrige-le dans le worktree, fais un commit, puis lance `red ID --commit SHA` : le ticket garde son plan, sa session et la preuve du premier échec. Seul le titulaire le peut, quand aucune session ne tourne. Un plan haut risque passe par `approve ID` puis `go ID --manual`. Si le résultat passe à l’état « En revue », `review ID` lance **explicitement** le relecteur Claude. Les autres étapes ci-dessus ne nécessitent aucune inférence. Une commande de recette reste du code exécutable.
 
 ## 6. Mesurer, adapter, sauvegarder
 

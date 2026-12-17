@@ -65,6 +65,7 @@ Tickets
   claude-relais review ID | land ID | sync ID | recheck ID
   claude-relais review ID --manual --commit SHA [--summary accord | --reason refus]
   claude-relais plan ID "Plan" | red ID | check ID | finish ID "Résumé"  (mode manuel, guidé : plan d’abord)
+  claude-relais red ID --commit SHA       Accepter un test gelé corrigé, depuis un commit du ticket
   claude-relais finish ID "Résumé" --report "Texte" | --file chemin   Ticket rapport, 12 000 caractères
   claude-relais ask ID "Question" --choice A --choice B [--recommendation A]   (mode manuel)
   claude-relais ask ID "Question" ... [--image fichier]... [--sound fichier]   Six images et un son, 1 Mo chacun

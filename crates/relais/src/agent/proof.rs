@@ -98,10 +98,9 @@ impl Runner<'_> {
             {
                 let previous = git::checked(self.c, prior)?;
                 let red = &previous["red"];
-                let mut args = vec!["diff", "--name-only", "-z", red.s("sha"), "--"];
-                args.extend(red["files"].strings());
                 check!(
-                    red["sha"] == prior["evidence"]["red"] && git::git(tree(w), &args)?.is_empty(),
+                    red["sha"] == prior["evidence"]["red"]
+                        && gates::thawed(tree(w), red, None)?.is_empty(),
                     409,
                     "A frozen test from an earlier step changed"
                 );

@@ -487,7 +487,7 @@ A report ticket ends with its text, after its plan: `finish ID "Summary" --repor
 
 A script can do the same through the store: see the [HTTP API](api.md).
 
-Use `red` only with `tests`. For a sensitive plan run `approve ID` then `go ID --manual`. If a review is required, `review ID` explicitly starts Claude. The manual steps above require no inference. Recipe commands still execute code.
+Use `red` only with `tests`. When the frozen test itself is wrong, correct it in the worktree, commit, then run `red ID --commit SHA`: the ticket keeps its plan, its session and the proof of the first failure. Only the holder can, while no session is running. For a sensitive plan run `approve ID` then `go ID --manual`. If a review is required, `review ID` explicitly starts Claude. The manual steps above require no inference. Recipe commands still execute code.
 
 ## 6. Measure, tune and back up
 
