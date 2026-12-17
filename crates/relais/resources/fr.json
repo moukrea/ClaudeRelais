@@ -780,7 +780,9 @@
   "--merge push goes with a local delivery. A request is merged with squash, merge or rebase.": "--merge push va avec une livraison locale. Une demande se fusionne avec squash, merge ou rebase.",
   "A deployment follows a merge. Add --merge push.": "Un déploiement suit une fusion. Ajouter --merge push.",
   "Tickets that start alone need a limit: add --day-budget USD.": "Des tickets qui démarrent seuls ont besoin d’une limite : ajouter --day-budget USD.",
-  "--deploy runs a command outside the sandbox, with your own access. Confirm with --accept.": "--deploy lance une commande hors du bac à sable, avec tes propres accès. Confirmer avec --accept.",
+  "--deploy and --merge-command run a command outside the sandbox, with your own access. Confirm with --accept.": "--deploy et --merge-command lancent une commande hors du bac à sable, avec tes propres accès. Confirmer avec --accept.",
+  "A merge command needs --merge push, squash, merge or rebase.": "Une commande de fusion va avec --merge push, squash, merge ou rebase.",
+  "Merge command failed · ": "Commande de fusion en échec · ",
   "Deployment failed · ": "Déploiement en échec · ",
   "Merged commit not found on the base": "Commit fusionné introuvable sur la base",
   "The service already runs for this profile.": "Le service tourne déjà pour ce profil.",
@@ -798,5 +800,6 @@
   "Not before": "Pas avant",
   "installed": "installé",
   "lingers": "tourne sans session",
-  "hints": "à savoir"
+  "hints": "à savoir",
+  "The request was closed on the Git host without a merge.": "La demande a été fermée sur la forge sans fusion."
 }

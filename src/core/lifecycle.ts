@@ -19,6 +19,7 @@ import {
   type Media,
   type TicketBody,
   reportableCheck,
+  forgeDecision,
   reportDecision,
   roles,
   ruled,
@@ -358,7 +359,14 @@ export function evolve(
   // A note changes nothing on the ticket: it is kept even once the ticket is closed.
   if (action === 'note') {
     ensure(owns, 403);
-    return str(b.text, 12000);
+    const text = str(b.text, 12000);
+    // Its device gives up on the merge: the request waits for a person, with
+    // the reason.
+    if (b.stuck === true && mine && t.state === 'approval' && t.point?.kind === 'forge') {
+      t.point.text = text.slice(0, 1600);
+      delete t.point.until;
+    }
+    return text;
   }
   ensure(!closed(t), 409, 'Closed ticket');
   switch (action) {
@@ -645,7 +653,7 @@ export function evolve(
       t.state = 'approval';
       t.point = {
         kind: 'forge',
-        text: 'Check the merge on the Git host',
+        text: forgeDecision,
         choices: ['Check'],
         // Its device merges it. Past this time, the request waits for a person.
         ...(b.auto === true ? { until: now + watched } : {}),

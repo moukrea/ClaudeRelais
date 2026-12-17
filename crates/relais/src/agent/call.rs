@@ -167,6 +167,7 @@ impl Runner<'_> {
         let limit = match role {
             "patch" => 2,
             "worker" => r.i("maxTurns"),
+            "review" => r.i("reviewTurns"),
             _ => r.i("maxTurns").min(15),
         };
         if role == "review" && (binary || pages.len() as i64 >= limit) {

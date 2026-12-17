@@ -220,6 +220,7 @@ pub(crate) fn weight(dir: &Path, base: &str, files: &[String], r: &V) -> Result<
         .iter()
         .filter(|f| {
             !git::is_test(f, r)
+                && !r["generated"].strings().iter().any(|p| in_scope(f, &json!([p])))
                 && !re!(r"(?i)\.(?:mdx?|rst|adoc|txt|snap|map|svg|lock)$|\.min\.(?:js|css)$|(^|/)(?:docs?|dist|vendor|generated|__snapshots__)/|(^|/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|go\.sum)$").is_match(f)
         })
         .map(String::as_str)

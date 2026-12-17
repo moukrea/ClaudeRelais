@@ -7,7 +7,8 @@ export const bin = resolve(process.env.RELAIS_TEST_CLI || 'target/debug/claude-r
   claude = resolve('tests/fixtures/fake-claude.mjs');
 export const fixture = (test, mode = 'normal', auto = true) => {
   const tmp = mkdtempSync(join(tmpdir(), 'relais-cli-'));
-  test.after(() => rmSync(tmp, { recursive: true, force: true }));
+  // A background launch may still be writing its last file.
+  test.after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const cwd = join(tmp, 'synthetic'),
     dir = join(tmp, 'State folder');
   mkdirSync(cwd);

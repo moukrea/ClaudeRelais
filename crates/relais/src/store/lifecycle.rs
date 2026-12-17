@@ -462,7 +462,14 @@ pub(super) fn evolve(
     // A note changes nothing on the ticket: it is kept even once the ticket is closed.
     if action == "note" {
         check!(owns, 403);
-        return Ok(field(&b["text"], 12000, 1)?.into());
+        let text = field(&b["text"], 12000, 1)?;
+        // Its device gives up on the merge: the request waits for a person,
+        // with the reason.
+        if b.b("stuck") && mine && t["state"] == "approval" && t["point"]["kind"] == "forge" {
+            t["point"]["text"] = json!(cut(text, 1600));
+            t["point"].without(&["until"])
+        }
+        return Ok(text.into());
     }
     check!(!closed(t), 409, "Closed ticket");
     match action {

@@ -32,7 +32,7 @@ Conversation
   claude-relais tune [--tools Artifact,Workflow|*]   Tools a ticket agent starts without otherwise
   claude-relais tune [--flow plain|guided] [--agent-ttl 5m]
   plain hands the agent the ticket as you typed it. guided adds a plan and a check tool.
-  claude-relais tune [--review auto|always|never] [--review-lines 400]
+  claude-relais tune [--review auto|always|never] [--review-lines 400] [--review-turns 15]
   auto has a change reviewed when it is sensitive or above that many lines of code.
   claude-relais tune [--commit-subject template] [--branch-name template]
   claude-relais tune [--model name] [--effort high] [--review-model name] [--review-effort low]
@@ -57,6 +57,7 @@ Tickets
   claude-relais status --findings | follow ID N --criteria "..." --scope src
   claude-relais edit ID [--title ...] [--scope ...] [--depends ID,ID]
   claude-relais go [ID] [--background | --manual] [--budget USD]
+  claude-relais ticket "Title" ... --not-before 02:00 | +3h | 2026-12-31   Not ready before that time
   claude-relais launch ID | queue --project id --budget USD [--limit 3]
   claude-relais stop ID | recover ID | retire ID | release ID | reopen ID
   claude-relais answer ID "Answer" | approve ID --start | correct ID "Details"
@@ -71,6 +72,14 @@ Tickets
   claude-relais media ID [--output folder]   Save the files attached to a question
   claude-relais consult ID "Question"     Bounded review of a local session
 
+On its own (off by default)
+  claude-relais init --auto-start --day-budget 20   Start the tickets you launch, within a daily limit
+  claude-relais service install | status | remove   The service that starts them, with no session open
+  claude-relais init --merge push|squash|merge|rebase   Merge an approved delivery into its base
+  claude-relais init --merge-command 'command' --accept   Merge with the project's own script
+  claude-relais init --deploy 'command' --accept   Deploy after the merge, outside the sandbox
+  claude-relais init --no-auto-start | --merge person | --deploy ''   Back to you
+
 Team and usage
   claude-relais dashboard [--port 8788] [--open] [--read-only] [--global] | web-code
   claude-relais-app                      The dashboard in its own window, with its update button
@@ -82,6 +91,7 @@ Team and usage
   claude-relais admin project id --space Studio | update-project id --space Studio
   claude-relais admin update-project id --parallel 3   Tickets the project runs at once, 1 to 8
   claude-relais admin update-project id --questions 10   Questions a ticket may ask, 1 to 100
+  claude-relais admin update-project id --approval checks   Checks and review approve, person by default
   claude-relais admin pause | pause --off   Nothing starts or resumes; answers are still recorded
   claude-relais profile use name | profiles | whoami | projects
   claude-relais profile pin [name] | profile unpin   Remember a profile at this linked root

@@ -21,6 +21,9 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
         ("agent-ttl", "agentTTL"),
         ("flow", "flow"),
         ("review", "review"),
+        ("merge", "merge"),
+        ("merge-command", "mergeCommand"),
+        ("deploy", "deploy"),
         ("subagent-ttl", "subagentTTL"),
         ("mcp", "mcpConfig"),
         ("agents", "agents"),
@@ -48,6 +51,7 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
     for (flag, k) in [
         ("sensitive", "sensitive"),
         ("test-paths", "tests"),
+        ("generated", "generated"),
         ("plugins", "keepPlugins"),
         ("tools", "keepTools"),
         ("deps", "deps"),
@@ -69,6 +73,7 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
         ("max-decisions", "maxDecisions"),
         ("max-runs", "maxRuns"),
         ("review-lines", "reviewLines"),
+        ("review-turns", "reviewTurns"),
         ("timeout", "timeoutSeconds"),
         ("max-chars", "dossierChars"),
         ("lead-window", "leadWindow"),
@@ -83,6 +88,9 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
     if o.has("budget") {
         changes["budget"] = json!(o.num("budget", 0., 0.01, 1000.)?)
     }
+    if o.has("day-budget") {
+        changes["dayBudget"] = json!(o.num("day-budget", 0., 0.01, 100_000.)?)
+    }
     if o.has("no-deps") {
         changes["deps"] = json!([])
     }
@@ -94,12 +102,21 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
         );
         changes["sandbox"] = json!("trusted")
     }
+    if !o.s("deploy").is_empty() || !o.s("merge-command").is_empty() {
+        check!(
+            o.has("accept"),
+            400,
+            "--deploy and --merge-command run a command outside the sandbox, with your own access. Confirm with --accept."
+        )
+    }
     if o.has("sandbox") {
         changes["sandbox"] = json!("linux")
     }
     for (flag, k, value) in [
         ("auto-land", "autoLand", true),
         ("review-all", "autoLand", false),
+        ("auto-start", "autoStart", true),
+        ("no-auto-start", "autoStart", false),
         ("experimental", "codeMode", true),
         ("no-experimental", "codeMode", false),
         ("no-patch", "expressPatch", false),
@@ -121,6 +138,7 @@ pub(super) fn tune(o: &Opts) -> Result<V> {
         "flow",
         "review",
         "reviewLines",
+        "reviewTurns",
         "sessionTTL",
         "agentTTL",
         "subagentTTL",

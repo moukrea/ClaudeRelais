@@ -1,0 +1,462 @@
+// Work that goes on with no person at the keyboard: the project's own rule
+// approves, the service starts what was asked for, and an approved delivery
+// is merged then deployed. Everything here is off by default.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
+import { bin, fixture, until } from './fixtures/native.mjs';
+
+const start = (t, mode = 'normal') => {
+  // Stopped before the folder it writes in is removed.
+  const services = [];
+  t.after(async () => {
+    for (const child of services)
+      if (child.exitCode === null && !child.signalCode) {
+        child.kill();
+        await once(child, 'exit');
+      }
+  });
+  const f = fixture(t, mode, false);
+  f.service = () => {
+    const child = spawn(bin, ['service', 'run'], { cwd: f.cwd, env: f.env });
+    services.push(child);
+    let log = '';
+    for (const s of [child.stdout, child.stderr]) s.on('data', (d) => (log += d));
+    return { log: () => log };
+  };
+  f.roles = (id) => f.cli('runs', id).map((r) => r.role);
+  f.get = (id) => f.cli('show', id).ticket;
+  f.said = (id) => f.cli('show', id).events.map((e) => e.action + ' · ' + e.detail);
+  f.rule = () => f.cli('admin', 'update-project', 'demo', '--approval', 'checks');
+  // A remote to merge into, read as anyone else would.
+  f.remote = () => {
+    const remote = join(f.tmp, 'origin.git');
+    f.git('init', '--bare', '-b', 'main', '-q', remote);
+    f.git('remote', 'add', 'origin', remote);
+    f.git('push', '-q', 'origin', 'main');
+    f.git('config', 'user.name', 'Dev');
+    f.git('config', 'user.email', 'dev@example.test');
+    return () => f.git('ls-remote', 'origin', 'refs/heads/main').split(/\s/)[0];
+  };
+  return f;
+};
+
+test('A person approves, unless the project lets its checks do it', (t) => {
+  const f = start(t);
+  assert.equal(f.cli('projects')[0].approval, 'person');
+  const asked = f.draft('--start');
+  assert.deepEqual([asked.state, asked.point.kind], ['approval', 'delivery']);
+  f.cli('retire', asked.id);
+  f.rule();
+  assert.equal(f.cli('projects')[0].approval, 'checks');
+  const ticket = f.draft('--topic', 'Again', '--start');
+  assert.deepEqual([ticket.state, ticket.evidence.approval], ['delivered', 'auto:checks']);
+  assert.deepEqual(f.roles(ticket.id), ['worker']);
+  // The history says that nobody has approved.
+  assert.ok(
+    f.said(ticket.id).some((s) => /^submit · .*\n\nApproved by the rule of the project/s.test(s)),
+  );
+  const french = f.run('show', ticket.id, '--lang', 'fr').stdout;
+  assert.match(french, /Validé par la règle du projet : les contrôles sont passés\./);
+});
+
+test('A sensitive delivery is approved by its review, and only a favourable one', (t) => {
+  const f = start(t);
+  f.rule();
+  f.cli('init', '--project', 'demo', '--sensitive', '*.cjs');
+  const ticket = f.draft('--start');
+  assert.deepEqual([ticket.state, ticket.evidence.approval], ['delivered', 'auto:review']);
+  assert.deepEqual(f.roles(ticket.id), ['worker', 'review']);
+});
+
+test('What only a person can judge still waits for them', (t) => {
+  const f = start(t);
+  f.rule();
+  assert.equal(f.draft('--proof', 'visual', '--start').state, 'approval');
+  f.cli('tune', '--flow', 'guided');
+  // The guided path lists what the session has assumed.
+  writeFileSync(join(f.cwd, 'mode.txt'), 'ask');
+  f.git('-c', 'user.name=T', '-c', 'user.email=t@localhost', 'commit', '-qam', 'mode');
+  assert.equal(f.draft('--topic', 'Question', '--start').state, 'waiting');
+});
+
+test('A ticket waits for its time and is not ready before', async (t) => {
+  const f = start(t);
+  f.rule();
+  const later = f.draft('--not-before', '+2h', '--start');
+  assert.deepEqual([later.state, later.started], ['open', true]);
+  assert.ok(later.notBefore > Date.now() + 7_000_000);
+  assert.equal(f.cli('status', '--ready').total, 0);
+  assert.match(f.run('show', later.id).stdout, /Not before · \d{4}-/);
+  assert.equal(f.cli('status').tickets[0].ready, false);
+  const now = f.cli('edit', later.id, '--not-before', '');
+  assert.equal(now.notBefore, undefined);
+  f.cli('launch', later.id);
+  assert.equal(f.cli('status', '--ready').total, 1);
+  assert.match(f.run('edit', later.id, '--not-before', 'tomorrow').stderr, /--not-before 02:00/);
+  // Asked for by name, it starts whatever its date.
+  f.cli('edit', later.id, '--not-before', '+1h');
+  assert.equal(f.cli('go', later.id).state, 'delivered');
+});
+
+test('The service starts what was asked for, when its turn and its time come', async (t) => {
+  const f = start(t, 'report');
+  f.rule();
+  assert.match(f.run('init', '--project', 'demo', '--auto-start').stderr, /--day-budget USD/);
+  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '50');
+  const first = f.draft('--proof', 'report', '--topic', 'One');
+  f.cli('launch', first.id);
+  const idle = f.draft('--proof', 'report', '--topic', 'Two');
+  const run = f.service();
+  await until(() => f.get(first.id).state === 'delivered', 'a ticket asked for before the start');
+  // Asked for while it runs, and one that follows another.
+  const next = f.draft('--proof', 'report', '--topic', 'Three', '--depends', idle.id);
+  f.cli('launch', next.id);
+  const soon = f.draft(
+    '--proof',
+    'report',
+    '--topic',
+    'Four',
+    '--not-before',
+    new Date(Date.now() + 2500).toISOString(),
+  );
+  f.cli('launch', soon.id);
+  await until(() => f.get(soon.id).state === 'delivered', 'a ticket whose time has come');
+  assert.deepEqual([f.get(idle.id).state, f.get(next.id).state], ['open', 'open']);
+  f.cli('launch', idle.id);
+  await until(() => f.get(next.id).state === 'delivered', 'a ticket and the one that follows it');
+  assert.equal(f.cli('runs', next.id).length, 1);
+  assert.match(run.log(), /Service ready · local/);
+  assert.equal(run.log().match(/Started R-/g).length, 4);
+  // One at a time for a profile.
+  assert.match(f.run('service', 'run').stderr, /already runs/);
+});
+
+test('The service stops at the budget of the day and says so once', async (t) => {
+  const f = start(t);
+  f.rule();
+  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '0.5', '--budget', '2');
+  const first = f.draft('--topic', 'One');
+  f.cli('launch', first.id);
+  const run = f.service();
+  // Under a quarter of the usual budget, a ticket would stop halfway.
+  await until(() => f.get(first.id).state === 'delivered', 'a first ticket');
+  const second = f.draft('--proof', 'report', '--topic', 'Two');
+  f.cli('launch', second.id);
+  await until(() => /budget of the day/.test(run.log()), 'the limit of the day');
+  f.draft('--topic', 'Three');
+  await pause(600);
+  assert.equal(f.get(second.id).state, 'open');
+  assert.equal(run.log().match(/budget of the day/g).length, 1);
+});
+
+test('A general pause holds the service, and lifting it lets go', async (t) => {
+  const f = start(t);
+  f.rule();
+  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '50');
+  f.cli('admin', 'pause');
+  const ticket = f.draft();
+  f.cli('launch', ticket.id);
+  const run = f.service();
+  await until(() => /Launches are paused/.test(run.log()), 'the pause');
+  assert.equal(f.get(ticket.id).state, 'open');
+  f.cli('admin', 'pause', '--off');
+  await until(() => f.get(ticket.id).state === 'delivered', 'the ticket it held');
+});
+
+test('An approved delivery is pushed to its base, then deployed once', async (t) => {
+  const f = start(t);
+  const main = f.remote();
+  const proof = join(f.tmp, 'deployed');
+  f.rule();
+  const init = (...args) => f.run('init', '--project', 'demo', ...args);
+  assert.match(init('--deploy', 'true').stderr, /--accept/);
+  assert.match(init('--deploy', 'true', '--accept').stderr, /--merge push/);
+  assert.match(init('--merge', 'squash').stderr, /--merge push goes with/);
+  const command = `echo "$RELAIS_TICKET $RELAIS_COMMIT $(cat answer.cjs) $PWD" >> '${proof}'`;
+  assert.equal(init('--merge', 'push', '--deploy', command, '--accept').status, 0);
+  const before = main();
+  const ticket = f.draft('--start');
+  assert.equal(ticket.state, 'delivered');
+  assert.notEqual(main(), before);
+  assert.equal(main(), ticket.evidence.sha);
+  const short = ticket.evidence.sha.slice(0, 12);
+  assert.deepEqual(
+    ticket.milestones.map((m) => [m.stage, m.reference]),
+    [
+      ['merged', short],
+      ['deployed', short],
+    ],
+  );
+  const line = readFileSync(proof, 'utf8').trim().split('\n');
+  assert.equal(line.length, 1);
+  assert.ok(line[0].startsWith(`${ticket.id} ${ticket.evidence.sha} module.exports = 42`));
+  // On a copy of the base, not in the folder of the person.
+  assert.ok(!line[0].endsWith(f.cwd));
+  assert.equal(f.git('status', '--porcelain'), '');
+});
+
+test('A project merges with its own command, squashed or not', async (t) => {
+  const f = start(t);
+  const main = f.remote();
+  const log = join(f.tmp, 'merged');
+  f.rule();
+  const init = (...args) => f.run('init', '--project', 'demo', ...args);
+  assert.match(init('--merge-command', 'true').stderr, /--accept/);
+  assert.match(init('--merge-command', 'true', '--accept').stderr, /needs --merge push/);
+  // A command that merges nothing is not taken at its word.
+  assert.equal(init('--merge', 'push', '--merge-command', 'true', '--accept').status, 0);
+  const refused = f.run('ticket', 'Answer', '--criteria', 'Return 42', '--start');
+  assert.match(refused.stderr, /Merged commit not found on the base/);
+  const [{ id }] = f.cli('status').tickets;
+  assert.equal(f.get(id).state, 'paused');
+  const squash = [
+    'git checkout -q -B landing "origin/$RELAIS_BASE"',
+    'git merge -q --squash "$RELAIS_COMMIT"',
+    'git -c user.name=CI -c user.email=ci@example.test commit -qm "Squashed $RELAIS_TICKET"',
+    'git push -q origin "HEAD:$RELAIS_BASE"',
+    'git checkout -q --detach && git branch -qD landing',
+    `echo "$RELAIS_BRANCH|$RELAIS_REPO" > '${log}'`,
+  ].join(' && ');
+  assert.equal(init('--merge-command', squash, '--accept').status, 0);
+  f.cli('recheck', id);
+  const ticket = f.get(id);
+  assert.equal(ticket.state, 'delivered');
+  f.git('fetch', '-q', 'origin');
+  assert.equal(f.git('log', '-1', '--format=%s', 'origin/main').trim(), 'Squashed ' + id);
+  assert.notEqual(main(), ticket.evidence.sha);
+  assert.deepEqual(
+    ticket.milestones.map((m) => [m.stage, m.reference]),
+    [['merged', main().slice(0, 12)]],
+  );
+  const [branch, repo] = readFileSync(log, 'utf8').trim().split('|');
+  assert.ok(branch.includes(id), branch);
+  assert.equal(repo, f.cwd);
+});
+
+test('A failed deployment pauses the ticket, and resuming it takes up from there', (t) => {
+  const f = start(t);
+  const main = f.remote();
+  const flag = join(f.tmp, 'ready');
+  f.rule();
+  const command = `test -f '${flag}' || { echo 'no host to deploy to'; exit 3; }`;
+  f.cli('init', '--project', 'demo', '--merge', 'push', '--deploy', command, '--accept');
+  const out = f.run('ticket', 'Answer', '--criteria', 'Return 42', '--start');
+  assert.equal(out.status, 1);
+  assert.match(out.stderr, /Deployment failed · .*no host to deploy to/s);
+  const [ticket] = f.cli('status').tickets;
+  assert.deepEqual([ticket.state, ticket.point.kind], ['paused', 'machine']);
+  assert.equal(ticket.milestones, undefined);
+  assert.equal(main(), ticket.evidence.sha);
+  writeFileSync(flag, '');
+  const done = f.cli('recheck', ticket.id);
+  assert.equal(done.state, 'delivered');
+  assert.deepEqual(
+    done.milestones.map((m) => m.stage),
+    ['merged', 'deployed'],
+  );
+  assert.equal(f.cli('runs', ticket.id).length, 1);
+});
+
+test('Work pushed by someone else is taken in before the next delivery', (t) => {
+  const f = start(t);
+  const main = f.remote();
+  f.rule();
+  f.cli('init', '--project', 'demo', '--merge', 'push');
+  // A commit of a colleague, that this checkout never pulls.
+  const there = join(f.tmp, 'colleague');
+  f.git('clone', '-q', join(f.tmp, 'origin.git'), there);
+  writeFileSync(join(there, 'other.txt'), 'theirs\n');
+  f.git('-C', there, 'add', '.');
+  f.git('-C', there, '-c', 'user.name=C', '-c', 'user.email=c@localhost', 'commit', '-qm', 'Theirs');
+  f.git('-C', there, 'push', '-q', 'origin', 'HEAD:main');
+  const ticket = f.draft('--start');
+  assert.equal(ticket.state, 'delivered');
+  f.git('fetch', '-q', 'origin');
+  assert.equal(f.git('show', 'origin/main:other.txt'), 'theirs');
+  assert.match(f.git('show', 'origin/main:answer.cjs'), /42/);
+  assert.deepEqual(ticket.evidence.files, ['answer.cjs']);
+  assert.equal(main(), f.git('rev-parse', 'origin/main'));
+});
+
+const forge = (f, delivery, vars = {}) => {
+  const programs = join(f.tmp, 'cli'),
+    file = join(f.tmp, 'request.json');
+  mkdirSync(programs);
+  symlinkSync(
+    resolve('tests/fixtures/forge.mjs'),
+    join(programs, delivery === 'github' ? 'gh' : 'glab'),
+  );
+  Object.assign(f.env, {
+    PATH: programs + ':' + f.env.PATH,
+    RELAIS_FORGE_FILE: file,
+    RELAIS_TEST_FORGE_MS: '30',
+    ...vars,
+  });
+  return () => JSON.parse(readFileSync(file, 'utf8'));
+};
+for (const delivery of ['github', 'gitlab'])
+  test(delivery + ' · a request is merged once its checks have passed, then deployed', (t) => {
+    const f = start(t);
+    const main = f.remote(),
+      request = forge(f, delivery, { RELAIS_FORGE_PENDING: '3' });
+    const proof = join(f.tmp, 'deployed');
+    f.rule();
+    const ship = ['--merge', 'squash', '--deploy', `git log -1 --format=%s > '${proof}'`, '--accept'];
+    f.cli('init', '--project', 'demo', '--delivery', delivery, '--sensitive', '*.cjs', ...ship);
+    const ticket = f.draft('--start');
+    assert.equal(ticket.state, 'delivered');
+    assert.equal(ticket.link, request().url);
+    // Reviewed and approved by the rule: no draft that a person has to lift.
+    assert.equal(request().draft, false);
+    assert.equal(request().pending, 0);
+    assert.ok(request().how.includes('--squash'));
+    assert.equal(main(), request().commit);
+    assert.equal(readFileSync(proof, 'utf8').trim(), 'Merged');
+    assert.deepEqual(
+      ticket.milestones.map((m) => [m.stage, m.reference]),
+      [['deployed', request().commit.slice(0, 12)]],
+    );
+    // The next ticket starts from what the host has merged.
+    const next = f.draft('--topic', 'Next', '--start');
+    assert.notEqual(next.state, 'paused');
+  });
+
+test('A request merged by the command of the project closes the ticket, even if the host does not say so', (t) => {
+  const f = start(t);
+  const main = f.remote(),
+    request = forge(f, 'github');
+  const squash =
+    'git push -q origin "$(git commit-tree "$RELAIS_COMMIT:" -p "$(git rev-parse "origin/$RELAIS_BASE")" -m Squashed):refs/heads/$RELAIS_BASE"';
+  f.rule();
+  const ship = ['--merge', 'squash', '--merge-command', squash, '--accept'];
+  f.cli('init', '--project', 'demo', '--delivery', 'github', ...ship);
+  const ticket = f.draft('--start');
+  assert.equal(ticket.state, 'delivered');
+  assert.equal(request().status, 'active');
+  f.git('fetch', '-q', 'origin');
+  assert.equal(f.git('log', '-1', '--format=%s', main()), 'Squashed');
+  assert.match(f.git('show', 'origin/main:answer.cjs'), /42/);
+});
+
+test('A failed pipeline merges nothing and pauses the ticket', (t) => {
+  const f = start(t);
+  const main = f.remote();
+  forge(f, 'github', { RELAIS_FORGE_PENDING: '1', RELAIS_FORGE_STATUS: 'red' });
+  f.rule();
+  f.cli('init', '--project', 'demo', '--delivery', 'github', '--merge', 'squash');
+  const before = main();
+  const ticket = f.draft('--start');
+  assert.equal(ticket.state, 'paused');
+  assert.match(ticket.point.text, /Pipeline failed/);
+  assert.equal(main(), before);
+});
+
+test('A merge the host refuses is shown at once, and is not tried again alone', async (t) => {
+  const f = start(t);
+  const main = f.remote();
+  forge(f, 'github', { RELAIS_FORGE_REFUSE: 'Review required by branch protection' });
+  f.rule();
+  f.cli('init', '--project', 'demo', '--delivery', 'github', '--merge', 'squash');
+  const before = main();
+  const { id } = f.draft();
+  assert.match(f.run('go', id).stderr, /Review required by branch protection/);
+  const { state, point } = f.get(id);
+  assert.deepEqual([state, point.kind, point.until], ['approval', 'forge', undefined]);
+  assert.match(point.text, /Review required by branch protection/);
+  assert.equal(f.cli('inbox').total, 1);
+  assert.match(f.run('show', id).stdout, /Review required by branch protection/);
+  const run = f.service();
+  await until(() => /Service ready/.test(run.log()), 'the service');
+  await pause(1500);
+  assert.doesNotMatch(run.log(), /Merging/);
+  assert.equal(main(), before);
+  // A person has settled it on the host.
+  delete f.env.RELAIS_FORGE_REFUSE;
+  assert.equal(f.cli('sync', id).state, 'delivered');
+});
+
+test('A deployment that fails after a merged request runs once, then waits for a person', async (t) => {
+  const f = start(t);
+  f.remote();
+  forge(f, 'github', { RELAIS_FORGE_PENDING: '100000' });
+  const tries = join(f.tmp, 'tries'),
+    ready = join(f.tmp, 'ready');
+  f.rule();
+  const deploy = `echo try >> '${tries}'; test -f '${ready}' || { echo 'No space left'; exit 1; }`;
+  const ship = ['--merge', 'squash', '--deploy', deploy, '--accept'];
+  f.cli('init', '--project', 'demo', '--delivery', 'github', ...ship);
+  const { id } = f.draft('--start', '--background');
+  await until(() => f.get(id).link, 'a published request');
+  f.run('stop', id);
+  await until(
+    () => !existsSync(join(f.dir, 'profiles', 'local', 'jobs', id, 'running.json')),
+    'the end of the watch',
+  );
+  const file = f.env.RELAIS_FORGE_FILE;
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), pending: 0 }));
+  f.service();
+  await until(() => /No space left/.test(f.get(id).point?.text), 'the reason of the failure');
+  await pause(1500);
+  assert.equal(readFileSync(tries, 'utf8'), 'try\n');
+  assert.equal(f.cli('inbox').total, 1);
+  writeFileSync(ready, '');
+  assert.equal(f.cli('sync', id).state, 'delivered');
+  assert.equal(readFileSync(tries, 'utf8'), 'try\ntry\n');
+});
+
+test('A request its device watches asks nothing of anyone', async (t) => {
+  const f = start(t);
+  f.remote();
+  const request = forge(f, 'github', { RELAIS_FORGE_PENDING: '100000' });
+  f.rule();
+  f.cli('init', '--project', 'demo', '--delivery', 'github', '--merge', 'squash');
+  const ticket = f.draft('--start', '--background');
+  await until(() => f.get(ticket.id).link, 'a published request');
+  const { point } = f.get(ticket.id);
+  assert.equal(point.kind, 'forge');
+  assert.ok(point.until > Date.now());
+  assert.equal(f.cli('inbox').total, 0);
+  assert.match(f.run('show', ticket.id).stdout, /Relais merges once the checks/);
+  f.run('stop', ticket.id);
+  await until(
+    () => !existsSync(join(f.dir, 'profiles', 'local', 'jobs', ticket.id, 'running.json')),
+    'the end of the watch',
+  );
+  // The machine restarts: the service takes the request up where it was.
+  writeFileSync(join(f.tmp, 'request.json'), JSON.stringify({ ...request(), pending: 2 }));
+  const run = f.service();
+  await until(() => f.get(ticket.id).state === 'delivered', 'the merge after a restart');
+  assert.match(run.log(), /Merging R-/);
+});
+
+test('The service is installed as a systemd unit of the person, and removed', (t) => {
+  const f = start(t);
+  const programs = join(f.tmp, 'programs'),
+    calls = join(f.tmp, 'calls');
+  mkdirSync(programs);
+  writeFileSync(join(programs, 'systemctl'), `#!/bin/sh\necho "$*" >> '${calls}'\n`, { mode: 0o700 });
+  Object.assign(f.env, {
+    PATH: programs + ':' + f.env.PATH,
+    XDG_CONFIG_HOME: join(f.tmp, 'config %h "quoted"'),
+  });
+  const unit = join(f.env.XDG_CONFIG_HOME, 'systemd/user/claude-relais.service');
+  assert.deepEqual(f.cli('service', 'status').installed, false);
+  const state = f.cli('service', 'install');
+  assert.deepEqual([state.installed, state.active, state.projects], [true, true, []]);
+  assert.match(state.hints[0], /--auto-start --day-budget/);
+  const text = readFileSync(unit, 'utf8');
+  assert.match(text, /^ExecStart="\/.*claude-relais" service run$/m);
+  assert.ok(text.includes(`Environment="RELAIS_HOME=${f.dir}"`));
+  // A run started by the service outlives it.
+  assert.match(text, /^KillMode=process$/m);
+  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '5');
+  assert.deepEqual(f.cli('service', 'status').projects, ['demo']);
+  f.cli('service', 'remove');
+  assert.ok(!existsSync(unit));
+  assert.match(readFileSync(calls, 'utf8'), /^--user disable --now claude-relais\.service$/m);
+});

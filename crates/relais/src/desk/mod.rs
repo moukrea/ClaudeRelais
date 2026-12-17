@@ -5,6 +5,7 @@
 mod attach;
 mod events;
 mod panel;
+pub(crate) mod service;
 use crate::{
     alerts,
     client::Client,

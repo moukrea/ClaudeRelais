@@ -144,6 +144,75 @@ pub(crate) fn info(w: &V, r: &V) -> Option<V> {
         _ => None,
     }
 }
+/// Where the pipeline of a request stands. Nothing is said of a host that
+/// reports none: it may only be late.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Pipeline {
+    Silent,
+    Running,
+    Green,
+    Failed,
+}
+pub(crate) fn pipeline(info: &V) -> Pipeline {
+    let states = info["pipeline"]
+        .strings()
+        .into_iter()
+        .chain(info["pipeline"].as_str())
+        .map(str::to_lowercase)
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>();
+    let any = |list: &[&str]| states.iter().any(|s| list.contains(&s.as_str()));
+    if any(&[
+        "failure",
+        "failed",
+        "timed_out",
+        "error",
+        "action_required",
+        "startup_failure",
+        "cancelled",
+        "canceled",
+    ]) {
+        Pipeline::Failed
+    } else if states.is_empty() {
+        Pipeline::Silent
+    } else if states
+        .iter()
+        .all(|s| matches!(s.as_str(), "success" | "neutral" | "skipped"))
+    {
+        Pipeline::Green
+    } else {
+        Pipeline::Running
+    }
+}
+/// Merge a request whose checks have passed, for the commit that was verified
+/// and no other.
+pub(crate) fn merge(w: &V, r: &V) -> Result<()> {
+    let delivery = &w["delivery"];
+    let (branch, head) = (delivery.s("branch"), sha(delivery.s("sha"))?);
+    let how = format!("--{}", r.s("merge"));
+    if r["delivery"] == "github" {
+        remote(
+            w,
+            "gh",
+            &["pr", "merge", branch, &how, "--match-head-commit", head],
+        )?;
+    } else {
+        let mut args = vec![
+            "mr",
+            "merge",
+            branch,
+            "--sha",
+            head,
+            "--yes",
+            "--auto-merge=false",
+        ];
+        if r["merge"] != "merge" {
+            args.push(&how)
+        }
+        remote(w, "glab", &args)?;
+    }
+    Ok(())
+}
 /// Publish the verified tree as one commit that follows the project's
 /// conventions. Bundles keep their step history. Returns the request link and
 /// the delivery record to keep with the worktree.
@@ -166,7 +235,8 @@ pub(crate) fn publish(w: &V, t: &V, r: &V) -> Result<(String, V)> {
     let head = if w.has("bundle") {
         commit.to_owned()
     } else {
-        git::delivery_commit(dir, commit, &git::at(dir, w.s("baseRef"))?, &title)?
+        let parent = git::tip(dir, w.s("baseRef"), w.b("follow"))?;
+        git::delivery_commit(dir, commit, &parent, &title)?
     };
     let branch = remote_branch(w, t, r, base, &head)?;
     let delivery = json!({"sha":head,"branch":branch});
@@ -197,7 +267,7 @@ pub(crate) fn publish(w: &V, t: &V, r: &V) -> Result<(String, V)> {
         return Ok((existing.s("url").into(), delivery));
     }
     let mut args = vec![if github { "pr" } else { "mr" }, "create"];
-    if t["risk"] == "high" {
+    if t["risk"] == "high" && r["merge"] == "person" {
         args.push("--draft")
     }
     if github {

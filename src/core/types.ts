@@ -435,6 +435,7 @@ export const approver = (approval: string, fr: boolean) => {
   return text ? (fr ? ruledFr[text]! : text) : approval;
 };
 export const reportDecision = 'Approve the report after reading it.';
+export const forgeDecision = 'Check the merge on the Git host';
 /** Localise system decisions only. Free-form choices and notes belong to the author. */
 export function decisionText(p: Point, lang: 'fr' | 'en'): Point {
   if (p.kind === 'question') return p;
@@ -481,7 +482,8 @@ export function decisionText(p: Point, lang: 'fr' | 'en'): Point {
       : 'Approve commit ' + sha + ' after reading the diff and the evidence.';
   if (p.kind === 'delivery' && (text === reportDecision || text === 'Valider le rapport après lecture.'))
     text = fr ? 'Valider le rapport après lecture.' : reportDecision;
-  if (p.kind === 'forge')
+  // Any other text is what stopped the merge, as the device met it.
+  if (p.kind === 'forge' && text === forgeDecision)
     text =
       (p.until ?? 0) > Date.now()
         ? fr
@@ -489,7 +491,7 @@ export function decisionText(p: Point, lang: 'fr' | 'en'): Point {
           : 'Relais merges once the checks of the Git host have passed'
         : fr
           ? 'Vérifier la fusion sur la forge'
-          : 'Check the merge on the Git host';
+          : forgeDecision;
   return { ...p, text, choices: choices[p.kind][fr ? 1 : 0] };
 }
 

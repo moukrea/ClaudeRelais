@@ -17,6 +17,7 @@ use crate::{
 use std::sync::{mpsc, Arc, Mutex};
 mod call;
 mod proof;
+mod ship;
 
 pub(crate) fn validate_recipe(r: &V, t: &V) -> Result<()> {
     if joint(t) {
@@ -339,6 +340,11 @@ impl<'a> Runner<'a> {
             "Ticket already claimed or closed. Check show before resuming."
         );
         validate_recipe(r, t)?;
+        if r["merge"] != "person" {
+            let base = git::current_base(self.c, t.s("project"), r, t)?;
+            let branch = base.s("baseRef").trim_start_matches("refs/heads/");
+            git::fetch(source(&base), branch)?
+        }
         let live = git::current_base(self.c, t.s("project"), r, t)?;
         let mut peers = vec![];
         for id in t["depends"].strings() {
@@ -394,6 +400,11 @@ impl<'a> Runner<'a> {
             && !manual
             && t["point"]["step"] == "review"
             && git::submitted(self.c, t, r, &old, &live).unwrap_or(false);
+        // So is a delivery cut short, even once its commit is on the branch.
+        let landing = paused
+            && (!manual || self.opts.b("recheck"))
+            && t["point"]["step"] == "landing"
+            && git::deliverable(self.c, t, r, &old, &live).unwrap_or(false);
         let resume = paused && old.is_object() && session::resume_here(&old, r);
         let id = if resume {
             old.s("session").to_owned()
@@ -401,8 +412,12 @@ impl<'a> Runner<'a> {
             uid()
         };
         let combined = joint(t);
-        self.set(if paused{"resume"}else{"claim"},json!({"session":id,"review":review.then_some(true),"watch":!manual&&!self.c.local(),"managed":!manual&&envvar("RELAIS_MANAGED")=="1"}).compact())?;
+        self.set(if paused{"resume"}else{"claim"},json!({"session":id,"review":review.then_some(true),"landing":landing.then_some(true),"watch":!manual&&!self.c.local(),"managed":!manual&&envvar("RELAIS_MANAGED")=="1"}).compact())?;
         self.executing = true;
+        if self.t["state"] == "landing" {
+            self.w = old;
+            return Ok(());
+        }
         self.w = git::prepare(self.c, &self.t, &self.r)?;
         if combined {
             self.w["peers"] = json!(peers);
@@ -484,8 +499,8 @@ impl<'a> Runner<'a> {
             }
             let mut fixes = 0;
             loop {
-                // Back on a review: the work is done and its checks have passed.
-                let implement = s.t["state"] != "review";
+                // Back on a review or a delivery: the checks have passed.
+                let implement = !matches!(s.t.s("state"), "review" | "landing");
                 if implement && !plain(&s.t, &s.r) && !s.t.b("planOK") && high(&s.t, &s.r) {
                     let answer = s.call("plan", None)?;
                     if !s.question(&answer)? {

@@ -327,10 +327,44 @@ impl State {
         }
         choice(r.s("sandbox"), &["linux", "trusted"])?;
         choice(r.s("delivery"), &["integration", "github", "gitlab"])?;
-        for k in ["autoLand", "codeMode", "expressPatch"] {
+        choice(
+            r.s("merge"),
+            &["person", "push", "squash", "merge", "rebase"],
+        )?;
+        check!(
+            r["merge"] == "person"
+                || (r["merge"] == "push") == (r["delivery"] == "integration"),
+            400,
+            "--merge push goes with a local delivery. A request is merged with squash, merge or rebase."
+        );
+        field(&r["deploy"], 3000, 0)?;
+        field(&r["mergeCommand"], 3000, 0)?;
+        check!(
+            r.s("mergeCommand").is_empty() || r["merge"] != "person",
+            400,
+            "A merge command needs --merge push, squash, merge or rebase."
+        );
+        check!(
+            r.s("deploy").is_empty() || r["delivery"] != "integration" || r["merge"] == "push",
+            400,
+            "A deployment follows a merge. Add --merge push."
+        );
+        number(&r["dayBudget"], 0., 100_000.)?;
+        check!(
+            !r.b("autoStart") || r.n("dayBudget") > 0.,
+            400,
+            "Tickets that start alone need a limit: add --day-budget USD."
+        );
+        for k in ["autoLand", "codeMode", "expressPatch", "autoStart"] {
             check!(r[k].is_boolean())
         }
-        for k in ["sensitive", "tests", "keepPlugins", "keepTools"] {
+        for k in [
+            "sensitive",
+            "tests",
+            "keepPlugins",
+            "keepTools",
+            "generated",
+        ] {
             array(&r[k], 100, 300)?;
         }
         for dep in array(&r["deps"], 2, 20)? {
@@ -354,6 +388,7 @@ impl State {
             ("maxDecisions", 1, 500),
             ("maxRuns", 1, 16),
             ("reviewLines", 1, 100_000),
+            ("reviewTurns", 1, 500),
             ("dossierChars", 1000, 94000),
             ("leadWindow", 100000, 1000000),
             ("workerWindow", 100000, 1000000),
@@ -368,9 +403,10 @@ impl State {
 pub(crate) fn defaults() -> V {
     json!({"base":"","model":"opus","effort":"high","check":"","regression":"","prepare":"","deps":[],"sensitive":[],
         "tests":["test","tests","__tests__","spec"],"timeoutSeconds":600,"maxTurns":85,"budget":12,"dossierChars":56000,
-        "sessionTTL":"1h","agentTTL":"5m","subagentTTL":"5m","flow":"plain","review":"auto","reviewLines":400,"delivery":"integration","expressPatch":true,"autoLand":false,"sandbox":"linux",
+        "sessionTTL":"1h","agentTTL":"5m","subagentTTL":"5m","flow":"plain","review":"auto","reviewLines":400,"reviewTurns":15,"generated":[],"delivery":"integration","expressPatch":true,"autoLand":false,"sandbox":"linux",
         "codeMode":false,"leadWindow":300000,"workerWindow":250000,"leadOutput":8000,"workerOutput":20000,"mcpConfig":"","keepPlugins":[],"keepTools":[],
         "agents":"open","commitSubject":"","branchName":"","maxDecisions":5,"maxRuns":3,"reviewModel":"","reviewEffort":"","instructions":""})
+    .with(json!({"merge":"person","mergeCommand":"","deploy":"","autoStart":false,"dayBudget":0}))
 }
 fn pin_file(path: &Path) -> Result<PathBuf> {
     Ok(home()?.join("folder-profiles").join(format!(

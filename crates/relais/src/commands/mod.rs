@@ -18,7 +18,7 @@ mod usage;
 pub(crate) use options::Opts;
 
 const ACTIONS:&str="go stop launch plan retire release reopen recover recheck consult runs show diff edit note red check finish follow review land sync answer correct approve ask media";
-const COMMANDS:&str="init doctor verify setup tune profile profiles login logout usage topics stats bench report demo lab admin projects where space guide whoami dashboard web-code update ticket bundle queue quick inbox status triage store list lead";
+const COMMANDS:&str="init doctor verify setup tune profile profiles login logout usage topics stats bench report demo lab service admin projects where space guide whoami dashboard web-code update ticket bundle queue quick inbox status triage store list lead";
 
 pub(crate) fn sign_in(url: &str, key: &str) -> String {
     let lang = envvar("RELAIS_LANG");
@@ -293,6 +293,11 @@ fn connected(cmd: &str, o: &mut Opts) -> Result<V> {
         }
         "store" => storage::store(&c, o),
         "admin" => admin::manage(&c, o),
+        "service" if o.arg(0) == "run" => {
+            crate::desk::service::run(c)?;
+            Ok(V::Null)
+        }
+        "service" => crate::desk::service::command(&c, o.arg(0)),
         "web-code" => c.post("/api/auth/code", &json!({})),
         "logout" => admin::logout(&c),
         "ticket" | "quick" => tickets::create(&c, o, cmd == "quick"),

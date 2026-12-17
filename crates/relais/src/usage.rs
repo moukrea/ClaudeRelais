@@ -344,6 +344,20 @@ pub(crate) fn record_run(c: &State, id: &str, entry: &V) -> Result<()> {
         entry,
     )
 }
+/// What the runs of a ticket have cost since a time, on this device.
+pub(crate) fn spent(folder: &Path, project: &str, since: i64) -> Result<f64> {
+    let file = folder.join("runs.jsonl");
+    if !file.is_file() {
+        return Ok(0.);
+    }
+    Ok(BufReader::new(fs::File::open(file)?)
+        .lines()
+        .map_while(std::result::Result::ok)
+        .filter_map(|line| serde_json::from_str::<V>(&line).ok())
+        .filter(|run| run["project"] == project && run.i("at") >= since)
+        .map(|run| run["usage"].n("usd"))
+        .sum())
+}
 const ROLES: [(&str, &str); 9] = [
     ("lead", "Conversation"),
     ("direct", "Direct"),

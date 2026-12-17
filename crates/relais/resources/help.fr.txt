@@ -31,7 +31,7 @@ Conversation
   claude-relais tune [--tools Artifact,Workflow|*]   Outils que l’agent d’un ticket n’a pas sinon
   claude-relais tune [--flow plain|guided] [--agent-ttl 5m]
   plain remet à l’agent le ticket comme tu l’as tapé. guided ajoute un plan et un outil de contrôle.
-  claude-relais tune [--review auto|always|never] [--review-lines 400]
+  claude-relais tune [--review auto|always|never] [--review-lines 400] [--review-turns 15]
   auto fait relire un changement sensible ou au-delà de ce nombre de lignes de code.
   claude-relais tune [--commit-subject modèle] [--branch-name modèle]
   claude-relais tune [--model nom] [--effort high] [--review-model nom] [--review-effort low]
@@ -56,6 +56,7 @@ Tickets
   claude-relais status --findings | follow ID N --criteria "..." --scope src
   claude-relais edit ID [--title ...] [--scope ...] [--depends ID,ID]
   claude-relais go [ID] [--background | --manual] [--budget USD]
+  claude-relais ticket "Titre" ... --not-before 02:00 | +3h | 2026-12-31   Pas prêt avant cette heure
   claude-relais launch ID | queue --project id --budget USD [--limit 3]
   claude-relais stop ID | recover ID | retire ID | release ID | reopen ID
   claude-relais answer ID "Réponse" | approve ID --start | correct ID "Précision"
@@ -70,6 +71,14 @@ Tickets
   claude-relais media ID [--output dossier]   Enregistrer les fichiers joints à une question
   claude-relais consult ID "Question"      Relecture bornée de session locale
 
+Sans personne (désactivé par défaut)
+  claude-relais init --auto-start --day-budget 20   Démarrer les tickets lancés, dans une limite par jour
+  claude-relais service install | status | remove   Le service qui les démarre, sans session ouverte
+  claude-relais init --merge push|squash|merge|rebase   Fusionner une livraison validée dans sa base
+  claude-relais init --merge-command 'commande' --accept   Fusionner avec le script du projet
+  claude-relais init --deploy 'commande' --accept   Déployer après la fusion, hors du bac à sable
+  claude-relais init --no-auto-start | --merge person | --deploy ''   Reprendre la main
+
 Équipe et mesure
   claude-relais dashboard [--port 8788] [--open] [--read-only] [--global] | web-code
   claude-relais-app                      Le tableau dans sa propre fenêtre, avec son bouton de mise à jour
@@ -81,6 +90,7 @@ Tickets
   claude-relais admin project id --space Studio | update-project id --space Studio
   claude-relais admin update-project id --parallel 3   Tickets que le projet exécute à la fois, de 1 à 8
   claude-relais admin update-project id --questions 10   Questions qu’un ticket peut poser, de 1 à 100
+  claude-relais admin update-project id --approval checks   Les contrôles et la relecture valident, person par défaut
   claude-relais admin pause | pause --off   Rien ne démarre ni ne reprend ; les réponses restent enregistrées
   claude-relais profile use nom | profiles | whoami | projects
   claude-relais profile pin [nom] | profile unpin   Retenir un profil pour cette racine liée

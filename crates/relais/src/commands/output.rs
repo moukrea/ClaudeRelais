@@ -31,17 +31,32 @@ pub(crate) fn decision(point: &V) -> V {
             p["text"]=json!(if fr(){format!("Valider le commit {} après lecture du diff et des preuves.",&m[1])}else{format!("Approve commit {} after reading the diff and the evidence.",&m[1])})
         }
     }
-    if kind == "forge" {
-        p["text"] = json!(l(
-            "Check the merge on the Git host",
-            "Vérifier la fusion sur la forge"
-        ))
+    // Any other text is what stopped the merge, as the device met it.
+    if kind == "forge" && point["text"] == "Check the merge on the Git host" {
+        p["text"] = json!(if p.i("until") > now() {
+            l(
+                "Relais merges once the checks of the Git host have passed",
+                "Relais fusionne dès que les contrôles de la forge sont passés",
+            )
+        } else {
+            l(
+                "Check the merge on the Git host",
+                "Vérifier la fusion sur la forge",
+            )
+        })
     }
     p
 }
 pub(crate) fn event(action: &str, raw: &str) -> String {
     if action == "migrate" {
         return tr("Imported history").into();
+    }
+    // Said after the text when the project itself has approved.
+    if let Some((head, rule)) = raw
+        .rsplit_once("\n\n")
+        .filter(|(_, rule)| fr() && rule.contains(" by the rule of the project"))
+    {
+        return format!("{}\n\n{}", event(action, head), tr(rule));
     }
     let text = if fr() {
         match action {
@@ -135,8 +150,10 @@ fn pair(k: &str, v: &V) -> String {
         },
         V::Bool(b) => tr(if *b { "yes" } else { "no" }).into(),
         V::Number(n)
-            if matches!(k, "created" | "updated" | "at" | "expires" | "noteAt")
-                && n.as_i64().is_some_and(|x| x > 100000000000) =>
+            if matches!(
+                k,
+                "created" | "updated" | "at" | "expires" | "noteAt" | "Not before"
+            ) && n.as_i64().is_some_and(|x| x > 100000000000) =>
         {
             chrono::DateTime::from_timestamp_millis(n.as_i64().unwrap())
                 .map(|d| {
@@ -218,6 +235,9 @@ fn ticket(data: &V) -> String {
                 tr(t.s("risk"))
             ),
         ]);
+        if t["state"] == "open" && t.i("notBefore") > now() {
+            rows.push(pair("Not before", &t["notBefore"]))
+        }
         if t.has("plan") {
             rows.push(format!("Plan · {}", t.s("plan")))
         }

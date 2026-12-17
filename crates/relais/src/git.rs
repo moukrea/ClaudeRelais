@@ -150,6 +150,16 @@ pub(crate) fn content(cwd: &Path) -> Result<String> {
     }
     git(cwd, &["log", "-1", "--format=%T"])
 }
+/// Whether a branch holds the work of a commit, be it under another one:
+/// merging it again would change nothing.
+pub(crate) fn carried(cwd: &Path, commit: &str, branch: &str) -> Result<bool> {
+    if ancestor(cwd, commit, branch)? {
+        return Ok(true);
+    }
+    let again = try_git(cwd, &["merge-tree", "--write-tree", branch, commit])?;
+    let tree = try_git(cwd, &["log", "-1", "--format=%T", branch])?;
+    Ok(!again.is_empty() && again == tree)
+}
 pub(crate) fn dirty(cwd: &Path) -> Result<bool> {
     Ok(!git(
         cwd,
@@ -296,6 +306,34 @@ fn bundle_branch(cwd: &Path, project: &str, bundle: &str) -> Result<String> {
         },
     )
 }
+/// The tip of a branch. A project whose deliveries are merged without a person
+/// follows its remote: the copy of this machine only moves when someone pulls.
+pub(crate) fn tip(dir: &Path, name: &str, follow: bool) -> Result<String> {
+    let own = rev(dir, name)?;
+    if let Some(branch) = name
+        .strip_prefix("refs/heads/")
+        .filter(|b| follow && !b.starts_with("relais/"))
+    {
+        let far = rev(dir, &format!("refs/remotes/origin/{branch}"))?;
+        if !far.is_empty() && (own.is_empty() || ancestor(dir, &own, &far)?) {
+            return Ok(far);
+        }
+    }
+    Ok(own)
+}
+pub(crate) fn fetch(dir: &Path, branch: &str) -> Result<()> {
+    git(
+        dir,
+        &[
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "origin",
+            &format!("+refs/heads/{branch}:refs/remotes/origin/{branch}"),
+        ],
+    )?;
+    Ok(())
+}
 pub(crate) fn current_base(c: &State, project: &str, r: &V, t: &V) -> Result<V> {
     let dir = c.project_path(project)?;
     check!(
@@ -316,7 +354,9 @@ pub(crate) fn current_base(c: &State, project: &str, r: &V, t: &V) -> Result<V> 
         "Set a regular base branch in project settings"
     );
     let base_ref = format!("refs/heads/{branch}");
-    let main = at(&dir, &base_ref)?;
+    let follow = r["merge"] != "person";
+    at(&dir, &base_ref)?;
+    let main = tip(&dir, &base_ref, follow)?;
     let normal = if r["delivery"] == "integration" {
         format!("refs/heads/{}", integration(project)?)
     } else {
@@ -332,9 +372,9 @@ pub(crate) fn current_base(c: &State, project: &str, r: &V, t: &V) -> Result<V> 
     } else {
         &normal
     };
-    let target_sha = rev(&dir, target)?;
+    let target_sha = tip(&dir, target, follow)?;
     let stage_head = stage.as_ref().map(|name| rev(&dir, name)).transpose()?;
-    let initial = rev(&dir, &normal)?;
+    let initial = tip(&dir, &normal, follow)?;
     let initial = if initial.is_empty() { &main } else { &initial };
     let start = stage_head
         .as_ref()
@@ -379,6 +419,10 @@ fn signature(t: &V, r: &V, dir: &Path) -> Result<String> {
     if !r["deps"].list().is_empty() {
         fields.push(&r["deps"])
     }
+    // Only when it is set: a ticket already under way keeps its signature.
+    if r["merge"] != "person" {
+        fields.push(&r["merge"])
+    }
     Ok(digest(serde_json::to_vec(&fields)?))
 }
 pub(crate) fn assert_recipe(c: &State, w: &V, t: &V, r: &V) -> Result<()> {
@@ -407,6 +451,14 @@ fn behind(w: &V, live: &V) -> Result<bool> {
 /// The commit submitted for review is still the one in the worktree, with its
 /// checks, the same specification and the same base: nothing has to be redone.
 pub(crate) fn submitted(c: &State, t: &V, r: &V, w: &V, live: &V) -> Result<bool> {
+    Ok(intact(c, t, r, w, live)? && !behind(w, live)?)
+}
+/// The same for a delivery, which may already have put its commit on the branch.
+pub(crate) fn deliverable(c: &State, t: &V, r: &V, w: &V, live: &V) -> Result<bool> {
+    Ok(intact(c, t, r, w, live)?
+        && (ancestor(source(w), t["evidence"].s("sha"), live.s("targetSha"))? || !behind(w, live)?))
+}
+fn intact(c: &State, t: &V, r: &V, w: &V, live: &V) -> Result<bool> {
     let commit = t["evidence"].s("sha");
     if commit.is_empty() || !w.is_object() {
         return Ok(false);
@@ -415,8 +467,7 @@ pub(crate) fn submitted(c: &State, t: &V, r: &V, w: &V, live: &V) -> Result<bool
     Ok(w["last"]["sha"] == commit
         && at(tree(w), "HEAD")? == commit
         && !dirty(tree(w))?
-        && w["spec"] == signature(t, r, source(live))?
-        && !behind(w, live)?)
+        && w["spec"] == signature(t, r, source(live))?)
 }
 pub(crate) fn prepare(c: &State, t: &V, r: &V) -> Result<V> {
     let project = t.s("project");
@@ -500,6 +551,11 @@ pub(crate) fn prepare(c: &State, t: &V, r: &V) -> Result<V> {
         w.without(&["last"]);
         save(c, &w)?;
     }
+    let follow = r["merge"] != "person";
+    if w.b("follow") != follow {
+        w["follow"] = json!(follow);
+        save(c, &w)?
+    }
     Ok(w)
 }
 pub(crate) fn stage(cwd: &Path) -> Result<Vec<String>> {
@@ -558,8 +614,9 @@ pub(crate) fn assert_clean(c: &State, w: &V, commit: &str) -> Result<()> {
 }
 pub(crate) fn assert_base(w: &V) -> Result<()> {
     let dir = source(w);
-    let live = at(dir, w.s("baseRef"))?;
-    let target = rev(dir, w.s("target"))?;
+    at(dir, w.s("baseRef"))?;
+    let live = tip(dir, w.s("baseRef"), w.b("follow"))?;
+    let target = tip(dir, w.s("target"), w.b("follow"))?;
     check!(
         w["targetSha"] == target && ancestor(dir, &live, &at(tree(w), "HEAD")?)?,
         409,
@@ -586,7 +643,7 @@ pub(crate) fn integrate(c: &State, w: &V, commit: &str) -> Result<()> {
         "Project settings forbid local delivery"
     );
     assert_clean(c, w, commit)?;
-    if rev(dir, target)? == commit {
+    if ancestor(dir, commit, &rev(dir, target)?)? {
         return Ok(());
     }
     assert_base(w)?;

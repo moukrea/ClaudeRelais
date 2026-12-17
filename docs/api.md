@@ -189,7 +189,7 @@ Changes one ticket. The body always carries `rev`. The answer is the same as `GE
 
 A ticket stopped during its review, by `stop` or `incident`, goes to `paused` with `point.step` set to `review`. The device that still holds the verified commit may then send `resume` with `review: true`: the ticket returns to `review` with its evidence, and only the review is left to do. A delivery stopped in `landing` is kept the same way, with `landing: true`. In any other case these fields have no effect and the ticket goes to `working`.
 
-`published` with `auto: true` says that the device waits for the checks of the request and merges it. `point.until` is then set two hours ahead. Until that time the ticket is in no inbox and raises no alert.
+`published` with `auto: true` says that the device waits for the checks of the request and merges it. `point.until` is then set two hours ahead. Until that time the ticket is in no inbox and raises no alert. When the merge fails, the device sends a `note` with `stuck: true`: its text becomes the one of `point`, and the ticket reaches a person at once.
 
 `stages` records what followed the delivery, as `attest` does: up to three `{"stage":…,"reference":…}`. It takes a manager, or a project whose `approval` is `checks`.
 

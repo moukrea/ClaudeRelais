@@ -8,8 +8,59 @@ use crate::{
 use std::collections::{BTreeMap, BTreeSet};
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
-fn common(o: &Opts) -> V {
+/// A time as a person types it, on the clock of this machine: 02:00 is the
+/// next one, +3h counts from now. Empty removes the one a ticket had.
+fn moment(text: &str, from: chrono::DateTime<chrono::Local>) -> Option<i64> {
+    use chrono::{Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
+    let text = text.trim();
+    if text.is_empty() {
+        return Some(0);
+    }
+    if let Some(wait) = text.strip_prefix('+') {
+        let (n, unit) = wait.split_at_checked(wait.len().checked_sub(1)?)?;
+        let n = n.parse::<i64>().ok().filter(|n| (1..=10_000).contains(n))?;
+        let wait = match unit {
+            "m" => Duration::minutes(n),
+            "h" => Duration::hours(n),
+            "d" | "j" => Duration::days(n),
+            _ => return None,
+        };
+        return Some((from + wait).timestamp_millis());
+    }
+    if let Ok(t) = chrono::DateTime::parse_from_rfc3339(text) {
+        return Some(t.timestamp_millis());
+    }
+    let local = |t: NaiveDateTime| {
+        Local
+            .from_local_datetime(&t)
+            .earliest()
+            .map(|t| t.timestamp_millis())
+    };
+    if let Ok(t) = NaiveTime::parse_from_str(text, "%H:%M") {
+        let today = from.date_naive();
+        return local(today.and_time(t))
+            .filter(|at| *at > from.timestamp_millis())
+            .or_else(|| local(today.succ_opt()?.and_time(t)));
+    }
+    for form in ["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"] {
+        if let Ok(t) = NaiveDateTime::parse_from_str(text, form) {
+            return local(t);
+        }
+    }
+    local(
+        NaiveDate::parse_from_str(text, "%Y-%m-%d")
+            .ok()?
+            .and_time(NaiveTime::MIN),
+    )
+}
+fn common(o: &Opts) -> Result<V> {
     let mut params = json!({});
+    if let Some(text) = o.get("not-before") {
+        params["notBefore"] = json!(moment(text, chrono::Local::now()).ok_or_else(|| fault(
+            400,
+            "Use --not-before 02:00, +3h, 2026-12-31 or 2026-12-31T02:00."
+        ))?)
+    }
     for k in [
         "title", "criteria", "topic", "proof", "assignee", "priority", "external", "route", "risk",
         "design", "model", "effort",
@@ -29,7 +80,7 @@ fn common(o: &Opts) -> V {
             params[k] = o.list(k)
         }
     }
-    params
+    Ok(params)
 }
 fn budget(o: &Opts) -> Result<Option<f64>> {
     if o.has("budget") {
@@ -114,7 +165,7 @@ pub(super) fn create(c: &Client, o: &Opts, quick: bool) -> Result<V> {
     );
     let project = init::identify(c, o)?;
     let body=json!({"title":title,"criteria":criteria,"project":project,"proof":"command",
-        "origin":format!("cli-{}",key_for(&format!("{title}\n{criteria}"))),"route":if quick{"express"}else{"delegated"}}).with(common(o));
+        "origin":format!("cli-{}",key_for(&format!("{title}\n{criteria}"))),"route":if quick{"express"}else{"delegated"}}).with(common(o)?);
     if o.has("dry-run") {
         return preview(
             c,
@@ -125,6 +176,10 @@ pub(super) fn create(c: &Client, o: &Opts, quick: bool) -> Result<V> {
     }
     let t = c.create(body)?;
     if (quick || o.has("start")) && !o.has("no-run") {
+        // Too early: the ticket is asked for, and starts when its time comes.
+        if t.i("notBefore") > now() {
+            return c.change(&t, "launch", json!({}));
+        }
         start(c, &t, o)
     } else {
         Ok(t)
@@ -492,7 +547,7 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
             };
             c.change(t, cmd, json!({"text":validate(&body, 12000, 1)?}))
         }
-        "edit" => c.change(t, cmd, common(o)),
+        "edit" => c.change(t, cmd, common(o)?),
         "plan" => {
             manual()?;
             c.change(t, cmd, json!({"text":text()?}))
@@ -804,4 +859,32 @@ pub(super) fn inbox(c: &Client, o: &Opts) -> Result<V> {
     } else {
         "Reply saved. Check the original device for resumption."
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{Local, TimeZone};
+    #[test]
+    fn a_time_reads_as_it_is_typed() {
+        let at = |d, h, m| Local.with_ymd_and_hms(2026, 12, d, h, m, 0).unwrap();
+        let from = at(17, 22, 30);
+        let read = |s| moment(s, from);
+        for (text, time) in [
+            ("23:00", at(17, 23, 0)),
+            ("02:00", at(18, 2, 0)),
+            ("+3h", at(18, 1, 30)),
+            ("+45m", at(17, 23, 15)),
+            ("2026-12-20", at(20, 0, 0)),
+            ("2026-12-20T06:15", at(20, 6, 15)),
+            ("2026-12-20 06:15", at(20, 6, 15)),
+        ] {
+            assert_eq!(read(text), Some(time.timestamp_millis()), "{text}")
+        }
+        assert_eq!(read("2026-12-20T06:15:00Z"), Some(1_797_747_300_000));
+        assert_eq!(read(""), Some(0));
+        for text in ["tomorrow", "+", "+h", "+0h", "+3é", "25:00", "2026-13-01"] {
+            assert_eq!(read(text), None, "{text}")
+        }
+    }
 }

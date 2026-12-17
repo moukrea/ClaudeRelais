@@ -981,6 +981,12 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   checked = await change(checked, 'published', { sha, link: address, auto: true });
   assert.ok(checked.point.until > Date.now() + 3600000);
   assert.deepEqual([await asks(), (await signals()).length], [0, 0]);
+  // Only that device gives up, and the reason then reaches a person at once.
+  checked = await change(checked, 'note', { text: 'Seen', stuck: true }, b);
+  assert.ok(checked.point.until);
+  checked = await change(checked, 'note', { text: 'Review required', stuck: true });
+  assert.deepEqual(checked.point, { kind: 'forge', text: 'Review required', choices: ['Check'] });
+  assert.deepEqual([await asks(), (await signals()).length], [1, 1]);
   await change(checked, 'merged', { sha, link: address, delivery: address, stages }, a, 409);
   checked = await change(checked, 'merged', {
     sha,

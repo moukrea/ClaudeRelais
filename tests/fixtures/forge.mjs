@@ -22,8 +22,29 @@ const data = creating
       base: args[args.indexOf(gh ? '--base' : '--target-branch') + 1],
       status: 'active',
       draft: args.includes('--draft'),
+      pending: +(process.env.RELAIS_FORGE_PENDING || 0),
+      ...(process.env.RELAIS_FORGE_STATUS ? { status: process.env.RELAIS_FORGE_STATUS } : {}),
     }
   : JSON.parse(readFileSync(path, 'utf8'));
+// A merge puts the branch on its base, as one commit, the way a host squashes.
+if (args[1] === 'merge') {
+  if (process.env.RELAIS_FORGE_REFUSE) {
+    console.error(process.env.RELAIS_FORGE_REFUSE);
+    process.exit(1);
+  }
+  const head = args[args.indexOf(gh ? '--match-head-commit' : '--sha') + 1];
+  if (head !== current) process.exit(1);
+  const git = (...list) => execFileSync('git', list, { encoding: 'utf8' }).trim();
+  const base = git('ls-remote', 'origin', 'refs/heads/' + data.base).split(/\s/)[0];
+  const who = ['-c', 'user.name=Forge', '-c', 'user.email=forge@example.test'];
+  const commit = git(...who, 'commit-tree', head + ':', '-p', base, '-m', 'Merged');
+  git('push', '-q', 'origin', commit + ':refs/heads/' + data.base);
+  writeFileSync(path, JSON.stringify({ ...data, status: 'merged', sha: head, commit, how: args }));
+  process.exit(0);
+}
+// The checks of a request take a moment: each look brings them closer.
+const waiting = !creating && data.pending > 0;
+if (waiting) writeFileSync(path, JSON.stringify({ ...data, pending: data.pending - 1 }));
 if (creating) {
   writeFileSync(path, JSON.stringify(data));
   console.log(data.url);
@@ -37,14 +58,20 @@ if (creating) {
         state: merged ? 'MERGED' : 'OPEN',
         baseRefName: data.base,
         headRefOid: sha,
-        statusCheckRollup: [{ conclusion: failed ? 'FAILURE' : 'SUCCESS' }],
+        mergeCommit: data.commit ? { oid: data.commit } : null,
+        statusCheckRollup: [
+          waiting
+            ? { status: 'IN_PROGRESS', conclusion: '' }
+            : { status: 'COMPLETED', conclusion: failed ? 'FAILURE' : 'SUCCESS' },
+        ],
       }
     : {
         web_url: data.url,
         state: merged ? 'merged' : 'opened',
         target_branch: data.base,
         sha,
-        head_pipeline: { status: failed ? 'failed' : 'success' },
+        merge_commit_sha: data.commit,
+        head_pipeline: { status: waiting ? 'running' : failed ? 'failed' : 'success' },
       };
   console.log(JSON.stringify(info));
 }

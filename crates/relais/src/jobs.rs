@@ -217,6 +217,8 @@ pub(crate) fn detached(c: &State, t: &V, cwd: Option<&Path>, options: &V) -> Res
     let mut cmd = Command::new(current_exe()?);
     if options.b("land") {
         cmd.args(["land", &id]);
+    } else if options.b("sync") {
+        cmd.args(["sync", &id]);
     } else if options.b("bundle") && t.has("bundle") {
         cmd.args(["bundle", t.s("bundle"), "--start", "--from", &id]);
     } else {

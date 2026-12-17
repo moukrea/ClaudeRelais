@@ -312,10 +312,17 @@ pub(crate) fn execute(
     } else {
         Command::new("/bin/sh")
     };
-    cmd.current_dir(tree(w))
-        .args(["-eu", "-c", command])
-        .env_clear()
-        .env("PATH", envvar("PATH"))
+    cmd.current_dir(tree(w)).args(["-eu", "-c", command]);
+    if matches!(name, "merge" | "deploy") {
+        for (k, _) in env::vars_os() {
+            if k.to_string_lossy().starts_with("RELAIS_") {
+                cmd.env_remove(k);
+            }
+        }
+    } else {
+        cmd.env_clear();
+    }
+    cmd.env("PATH", envvar("PATH"))
         .env(
             "HOME",
             if sandbox {
@@ -417,6 +424,51 @@ fn on_copy<T>(
     let result = work(&w);
     git(repo, &["worktree", "remove", "--force", w.s("path")])?;
     result
+}
+/// Run the merge or the deployment of a project on a clean copy of a commit,
+/// with the access of the person: outside the sandbox, in their environment.
+pub(crate) fn outside(
+    c: &State,
+    w: &V,
+    r: &V,
+    t: &V,
+    (name, command): (&str, &str),
+    commit: &str,
+    stop: &Cancel,
+) -> Result<()> {
+    on_copy(c, source(w), commit, |copy| {
+        // The log stays with the ticket, not with the copy.
+        let copy = &copy.clone().with(json!({"id":w["id"]}));
+        if !r.s("prepare").is_empty() {
+            let out = execute(c, copy, r, r.s("prepare"), "prepare", stop, None)?;
+            check!(
+                out.ok,
+                409,
+                format!("{}{}", tr("Preparation failed · "), out.tail)
+            )
+        }
+        let open = r.clone().with(json!({"sandbox":"trusted"}));
+        let repo = source(w).to_string_lossy();
+        let given = [
+            ("TICKET", t.s("id")),
+            ("COMMIT", commit),
+            ("BASE", w.s("baseRef").trim_start_matches("refs/heads/")),
+            ("BRANCH", w.s("branch").trim_start_matches("refs/heads/")),
+            ("REQUEST", t.s("link")),
+            ("REPO", &repo),
+        ]
+        .map(|(k, v)| format!("RELAIS_{k}={}", process::quote(v)))
+        .join(" ");
+        let command = format!("export {given}\n{command}");
+        let out = execute(c, copy, &open, &command, name, stop, None)?;
+        let failed = if name == "merge" {
+            tr("Merge command failed · ")
+        } else {
+            tr("Deployment failed · ")
+        };
+        check!(out.ok, 409, format!("{failed}{}", out.tail));
+        Ok(())
+    })
 }
 /// Where a check takes the test files it is given, and only those.
 const TESTS: &str = "{tests}";

@@ -189,7 +189,7 @@ Change un ticket. Le corps porte toujours `rev`. La réponse est celle de `GET /
 
 Un ticket arrêté pendant sa relecture, par `stop` ou `incident`, passe à `paused` avec `point.step` à `review`. L’appareil qui a encore le commit vérifié peut alors envoyer `resume` avec `review: true` : le ticket revient à `review` avec son résultat, et il ne reste que la relecture à faire. Une livraison arrêtée dans `landing` est gardée de la même façon, avec `landing: true`. Dans tout autre cas, ces champs n’ont aucun effet et le ticket passe à `working`.
 
-`published` avec `auto: true` dit que l’appareil attend les contrôles de la demande puis la fusionne. `point.until` est alors fixé deux heures plus tard. Jusque-là, le ticket n’est dans aucune boîte de réception et ne déclenche aucune alerte.
+`published` avec `auto: true` dit que l’appareil attend les contrôles de la demande puis la fusionne. `point.until` est alors fixé deux heures plus tard. Jusque-là, le ticket n’est dans aucune boîte de réception et ne déclenche aucune alerte. Quand la fusion échoue, l’appareil envoie une `note` avec `stuck: true` : son texte devient celui de `point`, et le ticket arrive aussitôt à une personne.
 
 `stages` consigne ce qui a suivi la livraison, comme `attest` : jusqu’à trois `{"stage":…,"reference":…}`. Il faut un responsable, ou un projet dont `approval` vaut `checks`.
 

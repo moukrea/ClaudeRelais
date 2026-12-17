@@ -187,9 +187,11 @@ impl Runner<'_> {
         );
         if intermediate(t) || r["delivery"] == "integration" {
             git::integrate(self.c, w, commit)?;
+            let commit = commit.to_owned();
+            let stages = self.ship(&commit)?;
             self.set(
                 "land",
-                json!({"sha":commit,"delivery":w.s("target").trim_start_matches("refs/heads/")}),
+                json!({"sha":commit,"delivery":self.w.s("target").trim_start_matches("refs/heads/"),"stages":stages}).compact(),
             )
         } else {
             git::assert_base(w)?;
@@ -202,7 +204,15 @@ impl Runner<'_> {
             let commit = commit.to_owned();
             self.w["delivery"] = delivery;
             git::save(self.c, &self.w)?;
-            self.set("published", json!({"sha":commit,"link":link}))
+            let follow = self.r["merge"] != "person";
+            self.set(
+                "published",
+                json!({"sha":commit,"link":link,"auto":follow.then_some(true)}).compact(),
+            )?;
+            if follow {
+                self.settle(Self::merge)?
+            }
+            Ok(())
         }
     }
     pub fn sync(mut self, retry: bool, reason: Option<&str>) -> Result<V> {
@@ -217,27 +227,10 @@ impl Runner<'_> {
             409,
             "No pending merge"
         );
-        let info = forge::info(&w, r).unwrap_or_default();
-        // The request carries the delivery commit, which holds the verified
-        // tree under the project's own commit conventions.
-        let published = if w["delivery"].has("sha") {
-            &w["delivery"]["sha"]
-        } else {
-            &t["evidence"]["sha"]
-        };
-        check!(
-            info["url"] == t["link"]
-                && info["sha"] == *published
-                && format!("refs/heads/{}", info.s("base")) == w.s("baseRef"),
-            409,
-            "Merge request changed or unavailable. Review again."
-        );
+        self.w = w;
+        let info = self.request()?;
         if info.b("merged") {
-            self.set(
-                "merged",
-                json!({"sha":t["evidence"]["sha"],"link":t["link"],"delivery":t["link"]}),
-            )?;
-            return Ok(self.t);
+            return self.protect(|s| s.settle(|s| s.merged(&info)));
         }
         if retry {
             let failed = info["pipeline"]
@@ -256,11 +249,12 @@ impl Runner<'_> {
                 "A failing pipeline or a correction request with --reason is required."
             );
             let text=validate(reason.unwrap_or(tr("Pipeline failed. Read the Git host logs and describe the correction before resuming.")),1400,1)?;
-            self.set(
-                "revision",
-                json!({"sha":t["evidence"]["sha"],"link":t["link"],"text":text}),
-            )?;
+            let text = text.to_owned();
+            self.corrected(&text)?;
             return Ok(self.t);
+        }
+        if self.r["merge"] != "person" && !info.b("closed") {
+            return self.protect(|s| s.settle(Self::merge));
         }
         Ok(json!({"state":if info.b("closed"){"closed"}else{"open"},"pipeline":info["pipeline"],"link":info["url"]}).compact())
     }
@@ -341,8 +335,9 @@ impl Runner<'_> {
             git::assert_clean(s.c,&w,before.s("sha"))?;
             check!(w["last"]["sha"]==before["sha"],409,"Latest local evidence not found.");
             if pending{s.set("refresh",json!({"sha":before["sha"],"text":tr("Refreshing the branch and checks before approval.")}))?}
-            s.opts["manual"]=json!(true);
+            s.opts.merge(json!({"manual":true,"recheck":true}));
             s.reserve()?;
+            if s.t["state"]=="landing"{return s.verify_or_land()}
             s.w.without(&["last"]);git::save(s.c,&s.w)?;
             let assumptions=before["assumptions"].strings().into_iter().filter(|v|!finale(&s.t)||!re!("^R-[A-F0-9]{10} · ").is_match(v)).collect::<Vec<_>>();
             s.submit(before.s("summary"),&json!(assumptions),pending||before.has("approval")||!before.b("complete"),&json!([]),false)?;
