@@ -9,7 +9,8 @@ WITH eligible AS (
           WHEN json_extract(t.data,'$.point.audience')='holder' THEN json_extract(t.data,'$.claim.account')=?
           ELSE ((t.author=? OR json_extract(t.data,'$.assignee')=? OR json_extract(t.data,'$.claim.account')=?) OR (json_extract(t.data,'$.point.kind') IN ('question','return')
             AND t.project IN (SELECT value FROM json_each(?)))) END)
-        AND (json_extract(t.data,'$.point') IS NOT NULL
+        AND ((json_extract(t.data,'$.point') IS NOT NULL
+  AND coalesce(json_extract(t.data,'$.point.until'),0)<=unixepoch()*1000)
           OR (json_extract(t.data,'$.state')='paused' AND json_extract(t.data,'$.claim.account')=?)
           OR (json_extract(t.data,'$.state')='delivered' AND t.updated>=?
             AND (SELECT max(e.at) FROM events e WHERE e.ticket=t.id AND e.action NOT IN ('note','usage','attest'))>=?)

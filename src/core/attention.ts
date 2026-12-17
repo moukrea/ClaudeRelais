@@ -1,6 +1,6 @@
 import { digest, type Store } from './foundation.js';
 import type { Actor, Project, Signal, Attention } from './types.js';
-import { dependencyWithdrawn, noPendingDependencies } from './links.js';
+import { dependencyWithdrawn, noPendingDependencies, pending } from './links.js';
 
 // Keep the cursor opaque and scoped. Someone with access to one project must
 // not be able to count writes in another project using the global graph clock.
@@ -46,7 +46,7 @@ export async function attention(
           WHEN json_extract(t.data,'$.point.audience')='holder' THEN json_extract(t.data,'$.claim.account')=?
           ELSE (${owner} OR (json_extract(t.data,'$.point.kind') IN ('question','return')
             AND t.project IN (SELECT value FROM json_each(?)))) END)
-        AND (json_extract(t.data,'$.point') IS NOT NULL
+        AND (${pending}
           OR (json_extract(t.data,'$.state')='paused' AND json_extract(t.data,'$.claim.account')=?)
           OR (json_extract(t.data,'$.state')='delivered' AND t.updated>=?
             AND (SELECT max(e.at) FROM events e WHERE e.ticket=t.id AND e.action NOT IN ('note','usage','attest'))>=?)

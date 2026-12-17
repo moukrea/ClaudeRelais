@@ -933,5 +933,94 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   waiting = await change(waiting, 'resume', { session: randomUUID() });
   assert.equal(waiting.state, 'working');
   assert.equal((await take(idle)).state, 'working');
+  // The project lets its checks approve: the history says that no person did,
+  // and what only a person can judge still waits for one.
+  const project = async (id) => (await request('me', null, a)).data.projects.find((p) => p.id === id);
+  await admin('project', { project: 'alone', spaces: ['studio'] });
+  assert.equal((await project('alone')).approval, 'person');
+  await admin('update-project', { project: 'alone', approval: 'nobody' }, a, 400);
+  await admin('update-project', { project: 'alone', approval: 'checks' });
+  assert.equal((await project('alone')).approval, 'checks');
+  const solo = async (body = {}) =>
+    take(await create({ project: 'alone', route: 'delegated', proof: 'command', ...body }));
+  const handed = { ...work, plain: true, complete: false };
+  let free = await change(await solo(), 'submit', handed);
+  assert.deepEqual([free.state, free.evidence.approval], ['landing', 'auto:checks']);
+  const detail = async (t) => (await request('tickets/' + t.id, null, a)).data.events[0].detail;
+  assert.equal(
+    await detail(free),
+    'Done\n\nApproved by the rule of the project: the checks have passed.',
+  );
+  // A delivery cut short keeps its commit: its device takes it up from there.
+  free = await change(free, 'incident', { text: 'Deployment failed.' });
+  assert.deepEqual([free.state, free.point.step, free.evidence.sha], ['paused', 'landing', sha]);
+  free = await change(free, 'resume', { session: randomUUID(), landing: true });
+  assert.deepEqual([free.state, free.evidence.approval], ['landing', 'auto:checks']);
+  const stages = [
+    { stage: 'merged', reference: 'abc123' },
+    { stage: 'deployed', reference: 'abc123' },
+  ];
+  const put = { sha, delivery: 'main' };
+  await change(free, 'land', { ...put, stages: [stages[0], stages[0]] }, a, 409);
+  await change(free, 'land', { ...put, stages: [{ stage: 'done', reference: 'x' }] }, a, 400);
+  await change(free, 'land', { ...put, stages: [{ stage: 'merged', reference: '../x' }] }, a, 400);
+  free = await change(free, 'land', { ...put, stages });
+  assert.deepEqual(
+    free.milestones.map((m) => [m.stage, m.reference, m.by, m.auto]),
+    stages.map((m) => [m.stage, m.reference, 'alice', true]),
+  );
+  let checked = await change(await solo(), 'submit', { ...handed, high: true });
+  assert.equal(checked.state, 'review');
+  checked = await change(checked, 'review', { sha, ok: true, text: 'Read in full' });
+  assert.deepEqual([checked.state, checked.evidence.approval], ['landing', 'auto:review']);
+  // Its device watches the request and merges it: nobody is asked meanwhile.
+  const asks = async () => (await request('tickets?inbox=1&project=alone', null, a)).data.total;
+  const signals = async () =>
+    (await request('attention?project=alone', null, a)).data.rows.filter((s) => s.kind === 'forge');
+  const address = 'https://forge.test/21';
+  checked = await change(checked, 'published', { sha, link: address, auto: true });
+  assert.ok(checked.point.until > Date.now() + 3600000);
+  assert.deepEqual([await asks(), (await signals()).length], [0, 0]);
+  await change(checked, 'merged', { sha, link: address, delivery: address, stages }, a, 409);
+  checked = await change(checked, 'merged', {
+    sha,
+    link: address,
+    delivery: address,
+    stages: [stages[1]],
+  });
+  assert.deepEqual([checked.state, checked.milestones.length], ['delivered', 1]);
+  for (const [body, sent] of [
+    [{ proof: 'visual' }, handed],
+    [{}, { ...handed, assumptions: ['The old format is gone'] }],
+  ]) {
+    const judged = await change(await solo(body), 'submit', sent);
+    assert.deepEqual([judged.state, judged.evidence.approval], ['approval', undefined]);
+    await change(judged, 'retire', {});
+  }
+  const recited = await change(await solo({ proof: 'report' }), 'submit', {
+    ...result,
+    sha: head,
+    base: head,
+    plain: true,
+  });
+  assert.deepEqual(
+    [recited.state, recited.delivery, recited.claim, recited.evidence.approval],
+    ['delivered', 'Report', undefined, 'auto:report'],
+  );
+  const sketched = await change(await solo({ risk: 'high' }), 'plan', { text: 'Move the key' });
+  assert.deepEqual([sketched.state, sketched.planOK], ['working', true]);
+  await change(await change(sketched, 'stop', {}), 'retire', {});
+  // A ticket is not ready before its time. Asked for by name, it still starts.
+  await create({ project: 'alone', notBefore: 'tomorrow' }, a, 400);
+  const at = Date.now() + 3600000;
+  let later = await create({ project: 'alone', notBefore: at });
+  later = await change(later, 'launch', {});
+  const startable = async () => (await request('tickets?ready=1&project=alone', null, a)).data.total;
+  assert.deepEqual([later.notBefore, later.ready, await startable()], [at, false, 0]);
+  later = await change(later, 'edit', { notBefore: 0 });
+  later = await change(later, 'launch', {});
+  assert.deepEqual([later.notBefore, later.ready, await startable()], [undefined, true, 1]);
+  later = await change(later, 'edit', { notBefore: at });
+  assert.equal((await take(later)).state, 'working');
   return { a, request };
 }

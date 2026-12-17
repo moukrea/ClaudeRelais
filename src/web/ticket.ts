@@ -1,4 +1,4 @@
-import { decisionText, eventText, stageName } from '../core/types.js';
+import { approver, decisionText, eventText, stageName } from '../core/types.js';
 import { language } from './i18n.js';
 import type { Dashboard, Detail, List, Ticket } from '../core/types.js';
 import { icon as i } from './icons.js';
@@ -235,7 +235,9 @@ function proof(t: Ticket, deciding: boolean) {
       tr('Rapport', 'Report'),
       paragraph(e.summary) +
         (deciding ? '' : `<pre class="report">${safe(e.report)}</pre>`) +
-        (e.approval ? paragraph(tr('Validation', 'Approval') + ' · ' + e.approval) : '') +
+        (e.approval
+          ? paragraph(tr('Validation', 'Approval') + ' · ' + approver(e.approval, language() === 'fr'))
+          : '') +
         (e.assumptions.length
           ? paragraph(tr('Hypothèses', 'Assumptions') + ' · ' + e.assumptions.join('\n'))
           : ''),
@@ -265,7 +267,9 @@ function proof(t: Ticket, deciding: boolean) {
         ].join(' · '),
       ) +
       (e.review ? paragraph(tr('Relecture', 'Review') + ' · ' + e.review) : '') +
-      (e.approval ? paragraph(tr('Validation', 'Approval') + ' · ' + e.approval) : '') +
+      (e.approval
+        ? paragraph(tr('Validation', 'Approval') + ' · ' + approver(e.approval, language() === 'fr'))
+        : '') +
       (e.known?.length
         ? paragraph(tr('Déjà en échec avant', 'Already failing before') + ' · ' + e.known.join('\n'))
         : '') +
@@ -369,7 +373,7 @@ export function detail(d: Detail, m: Dashboard) {
     ${fact(tr('Sujet', 'Topic'), `<button class="textlink" data-topic="${safe(t.topic)}">${safe(t.topic === 'General' ? tr('Général', 'General') : t.topic)}</button>`)}
     ${t.workspacePlan ? fact(tr('Chantier d’espace', 'Workspace plan'), `<button class="textlink" data-workspace-plan="${safe(t.workspacePlan.id)}">${safe(t.workspacePlan.id)} · ${t.workspacePlan.position}/${t.workspacePlan.size}</button>`) : ''}
     ${t.uses?.length ? fact(tr('Interfaces', 'Interfaces'), safe(t.uses.join(' · '))) : ''}
-    ${t.milestones?.map((m) => fact(stageName(m.stage, language() === 'fr'), safe(m.reference) + ' · ' + tr('Attesté par ', 'Attested by ') + safe(m.by))).join('') ?? ''}
+    ${t.milestones?.map((m) => fact(stageName(m.stage, language() === 'fr'), safe(m.reference) + ' · ' + (m.auto ? tr('Par Relais, depuis le poste de ', 'By Relais, from a device of ') : tr('Attesté par ', 'Attested by ')) + safe(m.by))).join('') ?? ''}
     ${t.point?.kind === 'request' ? fact(tr('Projet demandeur', 'Requesting project'), safe(t.origin.slice(8))) : ''}
     ${t.needsAccess ? fact(tr('Test final', 'Final check'), tr('Accès à tous les projets requis', 'Access to every project required')) : ''}
     ${t.outside?.length ? fact(tr('Suivi externe', 'External status'), t.outside.map((s) => ({ pending: tr('À trier', 'Pending review'), accepted: tr('En attente', 'Pending'), delivered: tr('Livré', 'Delivered'), withdrawn: tr('Retiré', 'Withdrawn') })[s]).join(' · ')) : ''}
@@ -379,6 +383,7 @@ export function detail(d: Detail, m: Dashboard) {
     ${fact(tr('Priorité', 'Priority'), 'P' + t.priority)}
     ${fact(tr('Preuve', 'Evidence'), proofName(t.proof))}
     ${fact(tr('Ouverture', 'Opened'), date(t.created) + ' · ' + safe(t.author))}
+    ${t.state === 'open' && (t.notBefore ?? 0) > Date.now() ? fact(tr('Pas avant', 'Not before'), date(t.notBefore!)) : ''}
     ${t.external ? fact(tr('Référence', 'Reference'), safe(t.external)) : ''}
     ${t.model || t.effort ? fact(tr('Modèle', 'Model'), safe([t.model, t.effort].filter(Boolean).join(' · '))) : ''}
     ${

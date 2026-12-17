@@ -73,6 +73,7 @@ fn visible(db: &Connection, ps: &[V], mut rows: Vec<V>) -> Result<Vec<V>> {
         let ready = t["state"] == "open"
             && !t.has("point")
             && t.b("started")
+            && t.i("notBefore") <= now()
             && !busy
             && t.i("blocked") == 0
             && !needs;
@@ -176,7 +177,7 @@ pub(super) fn search(db: &Connection, ps: &[V], q: &Query) -> Result<V> {
         filters.push("json_array_length(data,'$.findings')>0".into())
     }
     if q.get("ready") == "1" {
-        filters.push(format!("{STATE}='open' AND json_extract(data,'$.point') IS NULL AND json_extract(data,'$.started')=1 AND NOT EXISTS(SELECT 1 {OUTSTANDING}) AND NOT {BUSY}"))
+        filters.push(format!("{STATE}='open' AND json_extract(data,'$.point') IS NULL AND json_extract(data,'$.started')=1 AND coalesce(json_extract(data,'$.notBefore'),0)<={} AND NOT EXISTS(SELECT 1 {OUTSTANDING}) AND NOT {BUSY}", now()))
     }
     let cond = filters.join(" AND ");
     let grouped = all(
@@ -407,6 +408,7 @@ pub(super) fn change(
         manager: p["role"] == "manager",
         at,
         questions: p["questions"].as_i64().unwrap_or(2),
+        checks: p["approval"] == "checks",
     };
     let text = lifecycle::evolve(&mut t, action, &b, revision, &prior)?;
     if joint(&t)

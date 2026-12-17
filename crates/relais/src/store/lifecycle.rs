@@ -57,6 +57,13 @@ pub(crate) fn spec(b: &V, a: &V) -> Result<V> {
         "assignee":assignee,"external":validate(value_str(b,"external","")?,240,0)?,
         "state":"open","started":false,"usage":empty_usage(),"questions":0,"attempts":0,"reviews":0
     });
+    if b.has("notBefore") && b["notBefore"] != 0 {
+        let at = b["notBefore"]
+            .as_i64()
+            .filter(|n| (1..8_640_000_000_000_000).contains(n));
+        check!(at.is_some(), 400, "Use a time in milliseconds");
+        value["notBefore"] = json!(at)
+    }
     if b.b("keepTests") {
         value["keepTests"] = json!(true)
     }
@@ -185,12 +192,60 @@ pub(super) fn proof(t: &mut V, b: &V, at: i64, previous: &[String]) -> Result<V>
     }
     Ok(e)
 }
-fn verify(t: &mut V) {
+/// Written in the history when the project lets its checks and its review
+/// approve, with the mark kept on the evidence.
+const RULED: &[(&str, &str)] = &[
+    (
+        "auto:checks",
+        "Approved by the rule of the project: the checks have passed.",
+    ),
+    (
+        "auto:review",
+        "Approved by the rule of the project: the review found nothing to fix.",
+    ),
+    (
+        "auto:report",
+        "Approved by the rule of the project: a report waits for no one.",
+    ),
+];
+const RULED_PLAN: &str = "Plan accepted by the rule of the project.";
+pub(super) fn ruled(approval: &str) -> Option<&'static str> {
+    RULED
+        .iter()
+        .find(|(mark, _)| *mark == approval)
+        .map(|(_, text)| *text)
+}
+/// What becomes of a result whose checks have passed. Returns where an
+/// approval comes from when the project lets its checks and its review give
+/// it: never from a person, and never for what only a person can judge.
+fn verify(t: &mut V, checks: bool) -> String {
     let high = t["risk"] == "high";
     let e = &t["evidence"];
     if high && !e.has("review") {
         t["state"] = json!("review");
-        return;
+        return String::new();
+    }
+    if checks
+        && !intermediate(t)
+        && !e.has("approval")
+        && e["assumptions"].list().is_empty()
+        && t["proof"] != "visual"
+    {
+        let mark = if e.has("report") {
+            "auto:report"
+        } else if e.has("review") {
+            "auto:review"
+        } else {
+            "auto:checks"
+        };
+        t["evidence"]["approval"] = json!(mark);
+        if mark == "auto:report" {
+            t.merge(json!({"delivery":"Report","state":"delivered"}));
+            t.without(&["claim"])
+        } else {
+            t["state"] = json!("landing")
+        }
+        return format!("\n\n{}", ruled(mark).unwrap());
     }
     if !intermediate(t)
         && !e.has("approval")
@@ -208,9 +263,10 @@ fn verify(t: &mut V) {
             )
         };
         t.merge(json!({"state":"approval","point":{"kind":"delivery","text":text,"choices":["Approve","Correct"]}}));
-        return;
+        return String::new();
     }
-    t["state"] = json!("landing")
+    t["state"] = json!("landing");
+    String::new()
 }
 fn allowed(t: &V, states: &[&str]) -> Result<()> {
     check!(
@@ -229,10 +285,10 @@ fn pause(t: &mut V, reason: &str, text: &str) -> String {
 /// A session stopped before its end. A review without a verdict is
 /// remembered: the work it was reading is done.
 fn halt(t: &mut V, reason: &str, text: &str) -> String {
-    let reviewing = t["state"] == "review";
+    let step = t["state"].clone();
     let text = pause(t, reason, text);
-    if reviewing {
-        t["point"]["step"] = json!("review")
+    if step == "review" || step == "landing" {
+        t["point"]["step"] = step
     }
     text
 }
@@ -323,8 +379,21 @@ pub(super) struct Revision<'a> {
     pub at: i64,
     /// Questions the project lets a ticket ask.
     pub questions: i64,
+    /// Its checks and its review approve its deliveries.
+    pub checks: bool,
 }
 
+/// How long the device that published a request watches it before a person is asked.
+const WATCHED: i64 = 2 * 3_600_000 + 300_000;
+fn release(v: &V) -> Result<&str> {
+    let reference = field(v, 100, 1)?;
+    check!(
+        re!("^[a-zA-Z0-9][a-zA-Z0-9./_+-]*$").is_match(reference) && !reference.contains(".."),
+        400,
+        "Use a release tag, job ID or deployment ID"
+    );
+    Ok(reference)
+}
 pub(super) fn evolve(
     t: &mut V,
     action: &str,
@@ -338,6 +407,7 @@ pub(super) fn evolve(
         manager,
         at: now,
         questions: limit,
+        checks,
     } = revision;
     let mine = t["claim"]["device"] == a["device"];
     // In a browser the person holds the ticket through their account.
@@ -353,12 +423,7 @@ pub(super) fn evolve(
             "Confirm the delivered commit"
         );
         let stage = choice(b.s("stage"), STAGES)?;
-        let reference = field(&b["reference"], 100, 1)?;
-        check!(
-            re!("^[a-zA-Z0-9][a-zA-Z0-9./_+-]*$").is_match(reference) && !reference.contains(".."),
-            400,
-            "Use a release tag, job ID or deployment ID"
-        );
+        let reference = release(&b["reference"])?;
         let mut milestones = t["milestones"].list().to_vec();
         check!(
             !(milestones.iter().any(|m| m["stage"] == stage) || stage == "merged" && t.has("link")),
@@ -455,6 +520,7 @@ pub(super) fn evolve(
                 "design",
                 "model",
                 "effort",
+                "notBefore",
             ] {
                 if s.has(k) {
                     t[k] = s[k].clone()
@@ -588,30 +654,50 @@ pub(super) fn evolve(
         }
         _ => {
             check!(mine, 403, "Another device owns this claim");
-            holder_action(t, action, b, a, (now, limit), previous)
+            let rules = Rules {
+                now,
+                limit,
+                manager,
+                checks,
+            };
+            holder_action(t, action, b, a, rules, previous)
         }
     }
 }
 
+/// What the project allows while a device works on one of its tickets.
+struct Rules {
+    now: i64,
+    limit: i64,
+    manager: bool,
+    checks: bool,
+}
 fn holder_action(
     t: &mut V,
     action: &str,
     b: &V,
     a: &V,
-    (now, limit): (i64, i64),
+    rules: Rules,
     previous: &[String],
 ) -> Result<String> {
+    let Rules {
+        now,
+        limit,
+        manager,
+        checks,
+    } = rules;
     match action {
         "resume" => {
             allowed(t, &["paused"])?;
-            // Its device still holds the verified commit whose review was cut
-            // short: only the review is left to do.
-            let verified = (b.b("review") && t["point"]["step"] == "review" && t.has("evidence"))
-                .then(|| t["evidence"].clone());
+            // Its device still holds the verified commit whose review or
+            // delivery was cut short: only that step is left to do.
+            let step = t["point"]["step"].clone();
+            let same = (b.b("review") && step == "review") || (b.b("landing") && step == "landing");
+            let verified = (same && t.has("evidence")).then(|| t["evidence"].clone());
             t.without(&["waitingOnRequest"]);
             begin(t, b, a, now)?;
             if let Some(evidence) = verified {
-                t.merge(json!({"state":"review","evidence":evidence}))
+                t.merge(json!({"state":step,"evidence":evidence}))
             }
             Ok(format!("Resumed on {}", a.s("label")))
         }
@@ -654,6 +740,10 @@ fn holder_action(
             check!(!t.b("planOK"), 409, "Plan already approved");
             let plan = field(&b["text"], 1600, 1)?;
             t["plan"] = json!(plan);
+            if checks && (t["risk"] == "high" || b.b("high")) {
+                t.merge(json!({"risk":"high","planOK":true}));
+                return Ok(format!("{plan}\n\n{RULED_PLAN}"));
+            }
             if t["risk"] == "high" || b.b("high") {
                 t.merge(json!({"risk":"high","state":"waiting","point":{"kind":"plan","text":plan,"choices":["Confirm","Correct"]}}))
             }
@@ -733,8 +823,8 @@ fn holder_action(
             if !items.is_empty() {
                 t["findings"] = json!(items)
             }
-            verify(t);
-            Ok(t["evidence"].s("summary").into())
+            let rule = verify(t, checks);
+            Ok(format!("{}{rule}", t["evidence"].s("summary")))
         }
         "pending-review" | "review" => {
             allowed(t, &["review"])?;
@@ -762,8 +852,8 @@ fn holder_action(
             }
             t["evidence"]["review"] = json!(text);
             t.without(&["point"]);
-            verify(t);
-            Ok(text.into())
+            let rule = verify(t, checks);
+            Ok(format!("{text}{rule}"))
         }
         "published" => {
             allowed(t, &["landing"])?;
@@ -780,6 +870,10 @@ fn holder_action(
             let link = field(&b["link"], 500, 1)?;
             check!(re!(r"^https://\S+$").is_match(link));
             t.merge(json!({"link":link,"state":"approval","point":{"kind":"forge","text":"Check the merge on the Git host","choices":["Check"]}}));
+            // Its device merges it. Past this time, the request waits for a person.
+            if b.b("auto") {
+                t["point"]["until"] = json!(now + WATCHED)
+            }
             Ok(link.into())
         }
         "revision" => {
@@ -812,6 +906,28 @@ fn holder_action(
                 409,
                 "Missing review or approval"
             );
+            if b.has("stages") {
+                check!(
+                    manager || checks,
+                    403,
+                    "Only a project manager can attest a release"
+                );
+                check!(b["stages"].is_array() && b["stages"].list().len() <= 3 && !intermediate(t));
+                let mut marks: Vec<V> = vec![];
+                for m in b["stages"].list() {
+                    let stage = choice(m.s("stage"), STAGES)?;
+                    check!(
+                        marks.iter().all(|x| x["stage"] != stage)
+                            && (stage != "merged" || !t.has("link")),
+                        409,
+                        "Milestone already recorded"
+                    );
+                    marks.push(json!({"stage":stage,"reference":release(&m["reference"])?,"by":a["account"],"at":now,"auto":true}))
+                }
+                if !marks.is_empty() {
+                    t["milestones"] = json!(marks)
+                }
+            }
             let delivery = field(&b["delivery"], 500, 1)?;
             t.merge(json!({"delivery":delivery,"state":"delivered"}));
             t.without(&["claim", "point"]);

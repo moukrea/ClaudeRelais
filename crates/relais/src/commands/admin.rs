@@ -153,6 +153,7 @@ pub(super) fn manage(c: &Client, o: &Opts) -> Result<V> {
         "revoke-device"=>json!({"device":arg(1)?}),
         "project"|"update-project"=>json!({"project":arg(1)?,"name":o.get("name"),"spaces":o.list("space"),"summary":o.get("summary"),
             "parallel":if o.has("parallel"){json!(o.int("parallel",1,1,8)?)}else{V::Null},
+            "approval":o.get("approval"),
             "questions":if o.has("questions"){json!(o.int("questions",2,1,100)?)}else{V::Null}}).compact(),
         "members"=>json!({"project":arg(1)?}),
         // A general pause: nothing is claimed or resumed until --off.

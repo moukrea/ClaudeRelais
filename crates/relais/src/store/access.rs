@@ -26,7 +26,8 @@ pub(crate) fn projects(db: &Connection, a: &V) -> Result<Vec<V>> {
         db,
         "SELECT p.id,p.name,p.summary,p.spaces,CASE WHEN ?=1 THEN 'manager' ELSE m.role END AS role,
       coalesce((SELECT parallel FROM capacity c WHERE c.project=p.id),1) AS parallel,
-      coalesce((SELECT questions FROM capacity c WHERE c.project=p.id),2) AS questions
+      coalesce((SELECT questions FROM capacity c WHERE c.project=p.id),2) AS questions,
+      coalesce((SELECT approval FROM capacity c WHERE c.project=p.id),'person') AS approval
       FROM projects p LEFT JOIN memberships m ON m.project=p.id AND m.account=?
       WHERE ?=1 OR m.account IS NOT NULL ORDER BY p.name COLLATE NOCASE,p.id",
         params![a.b("admin"), a.s("account"), a.b("admin")],
@@ -290,6 +291,10 @@ pub(super) fn administer(db: &Connection, a: &V, ps: &[V], b: &V) -> Result<V> {
                 let n=b["questions"].as_i64().filter(|n|(1..=100).contains(n));
                 check!(n.is_some(),400,"Choose between 1 and 100 questions per ticket");
                 db.execute("INSERT INTO capacity(project,parallel,questions) VALUES(?,1,?) ON CONFLICT(project) DO UPDATE SET questions=excluded.questions",params![id,n])?;
+            }
+            if b.has("approval"){
+                let by=choice(b.s("approval"),&["person","checks"])?;
+                db.execute("INSERT INTO capacity(project,parallel,approval) VALUES(?,1,?) ON CONFLICT(project) DO UPDATE SET approval=excluded.approval",params![id,by])?;
             }
             log(id)?;Ok(json!({"id":id}))
         }

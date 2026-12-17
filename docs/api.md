@@ -59,27 +59,29 @@ Each ticket has a revision number, `rev`. Every action sends the `rev` it read, 
 
 ## A ticket
 
-| Field                              | Content                                                                                                                                                                    |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                               | `R-` followed by ten hexadecimal digits in upper case                                                                                                                      |
-| `project`, `author`                | The project and the account that created the ticket                                                                                                                        |
-| `rev`, `created`, `updated`        | Revision, and times in milliseconds                                                                                                                                        |
-| `state`                            | `open`, `working`, `waiting`, `paused`, `review`, `approval`, `landing`, `delivered` or `retired`                                                                          |
-| `title`, `criteria`, `topic`       | What is asked                                                                                                                                                              |
-| `origin`, `external`               | A key of your choice, and a reference in another tool                                                                                                                      |
-| `proof`                            | `tests`, `regression`, `command`, `visual` or `report`                                                                                                                     |
-| `route`, `risk`, `priority`        | `delegated` or `express`, `low` or `high`, 1 to 3                                                                                                                          |
-| `scope`, `depends`, `assignee`     | Paths, tickets to deliver first, and the account that may take it (`*` for anyone)                                                                                         |
-| `model`, `effort`                  | The model and the effort of its agents, when the ticket names its own                                                                                                      |
-| `claim`                            | Who works on it: `account`, `device`, `label`, `session`, `since`                                                                                                          |
-| `plan`, `planOK`                   | The plan, and whether a sensitive plan was approved                                                                                                                        |
-| `point`                            | What waits for a person: `kind`, `text`, `choices`, for a question `recommendation`, `audience`, `media`, and for an interrupted review `step`                             |
-| `questions`, `attempts`, `reviews` | Counters                                                                                                                                                                   |
-| `lastAnswer`                       | The last answer or correction given                                                                                                                                        |
-| `evidence`                         | The submitted result: `sha`, `base`, `files`, `gates`, `summary`, `complete`, `assumptions`, `known`, `report`, `review`, `approval`                                       |
-| `costs`                            | What each step has cost: `requests` and `usd` under `patch`, `plan`, `worker` and `review`, and `waits`, the requests among them that only kept the cache during a command |
-| `delivery`, `link`                 | How it was delivered, and the address of the request on the Git host                                                                                                       |
-| `ready`, `blocked`, `busy`         | Computed: may start now, number of dependencies not delivered, project already full                                                                                        |
+| Field                              | Content                                                                                                                                                                                            |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                               | `R-` followed by ten hexadecimal digits in upper case                                                                                                                                              |
+| `project`, `author`                | The project and the account that created the ticket                                                                                                                                                |
+| `rev`, `created`, `updated`        | Revision, and times in milliseconds                                                                                                                                                                |
+| `state`                            | `open`, `working`, `waiting`, `paused`, `review`, `approval`, `landing`, `delivered` or `retired`                                                                                                  |
+| `title`, `criteria`, `topic`       | What is asked                                                                                                                                                                                      |
+| `origin`, `external`               | A key of your choice, and a reference in another tool                                                                                                                                              |
+| `proof`                            | `tests`, `regression`, `command`, `visual` or `report`                                                                                                                                             |
+| `route`, `risk`, `priority`        | `delegated` or `express`, `low` or `high`, 1 to 3                                                                                                                                                  |
+| `scope`, `depends`, `assignee`     | Paths, tickets to deliver first, and the account that may take it (`*` for anyone)                                                                                                                 |
+| `model`, `effort`                  | The model and the effort of its agents, when the ticket names its own                                                                                                                              |
+| `claim`                            | Who works on it: `account`, `device`, `label`, `session`, `since`                                                                                                                                  |
+| `plan`, `planOK`                   | The plan, and whether a sensitive plan was approved                                                                                                                                                |
+| `point`                            | What waits for a person: `kind`, `text`, `choices`, for a question `recommendation`, `audience`, `media`, for an interrupted review or delivery `step`, and `until` while a device watches a merge |
+| `questions`, `attempts`, `reviews` | Counters                                                                                                                                                                                           |
+| `lastAnswer`                       | The last answer or correction given                                                                                                                                                                |
+| `evidence`                         | The submitted result: `sha`, `base`, `files`, `gates`, `summary`, `complete`, `assumptions`, `known`, `report`, `review`, `approval` (an account, or `auto:checks`, `auto:review`, `auto:report`)  |
+| `notBefore`                        | The time in milliseconds before which the ticket is not `ready`                                                                                                                                    |
+| `milestones`                       | What was recorded after the delivery: `stage`, `reference`, `by`, `at`                                                                                                                             |
+| `costs`                            | What each step has cost: `requests` and `usd` under `patch`, `plan`, `worker` and `review`, and `waits`, the requests among them that only kept the cache during a command                         |
+| `delivery`, `link`                 | How it was delivered, and the address of the request on the Git host                                                                                                                               |
+| `ready`, `blocked`, `busy`         | Computed: may start now, number of dependencies not delivered, project already full                                                                                                                |
 
 `point.kind` is `question`, `plan`, `delivery`, `forge`, `request`, `return`, `machine` or `pause`.
 
@@ -91,7 +93,7 @@ No token. Answers `{"ok":true,"version":1}`.
 
 ### `GET /api/me`
 
-Answers `{"actor":…,"projects":[…]}`: the account and device behind the token, and the projects it sees. Each project gives `id`, `name`, `summary`, `spaces`, `role` (`reader`, `member` or `manager`), `parallel` (tickets run at once) and `questions` (questions a ticket may ask). `paused` is `true` while the [general pause](#post-apiadmin) is on, and absent otherwise.
+Answers `{"actor":…,"projects":[…]}`: the account and device behind the token, and the projects it sees. Each project gives `id`, `name`, `summary`, `spaces`, `role` (`reader`, `member` or `manager`), `parallel` (tickets run at once), `questions` (questions a ticket may ask) and `approval` (`person` or `checks`). `paused` is `true` while the [general pause](#post-apiadmin) is on, and absent otherwise.
 
 ### `GET /api/tickets`
 
@@ -128,6 +130,7 @@ Creates a ticket. Answers 201 with `{"ticket":…,"events":[…]}`.
 | `depends`   | Up to 16 ticket IDs                                                                         |
 | `assignee`  | An account, or `*`. Your own account by default. Only a manager assigns to someone else     |
 | `external`  | 240 characters                                                                              |
+| `notBefore` | A time in milliseconds. The ticket is not `ready` before it                                 |
 | `design`    | 4,000 characters                                                                            |
 | `keepTests` | `true` to forbid changes to tests. Not with `proof: "tests"`                                |
 | `model`     | 128 characters. The model of its agents, in place of the one of the project                 |
@@ -147,7 +150,7 @@ Changes one ticket. The body always carries `rev`. The answer is the same as `GE
 
 | Action    | Body                                           | From state → to state                               | Notes                                                                                                                  |
 | --------- | ---------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `edit`    | Fields of a ticket                             | `open`, `paused`                                    | Drops the plan and the evidence. An empty `model` or `effort` removes it                                               |
+| `edit`    | Fields of a ticket                             | `open`, `paused`                                    | Drops the plan and the evidence. An empty `model` or `effort`, or `notBefore: 0`, removes it                           |
 | `launch`  |                                                | `open`                                              | Marks the ticket as wanted. A device still has to claim it                                                             |
 | `claim`   | `session`                                      | `open` → `working`                                  | `session` is a UUID in lower case. 409 while a dependency is not delivered, the project is full or launches are paused |
 | `stop`    | `text` (400)                                   | `working`, `review`, `landing` → `paused`           | The holding device or a manager                                                                                        |
@@ -167,24 +170,28 @@ Changes one ticket. The body always carries `rev`. The answer is the same as `GE
 
 **The device that holds the ticket only** (403 for any other):
 
-| Action           | Body                                                                   | From state → to state                         | Notes                                                                          |
-| ---------------- | ---------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------ |
-| `resume`         | `session`, `review`                                                    | `paused` → `working` or `review`              | 409 while launches are paused. See below for `review`                          |
-| `session`        | `session`                                                              | `working`                                     | Records a new work session                                                     |
-| `plan`           | `text` (1,600), `high`                                                 | `working`, or → `waiting` when sensitive      | A `high` risk plan waits for `answer` with `approve: true`                     |
-| `ask`            | `text` (4,000), `choices`, `recommendation` (600), `audience`, `media` | `working` → `waiting`                         | See below                                                                      |
-| `submit`         | See below                                                              | `working` → `review`, `approval` or `landing` |                                                                                |
-| `review`         | `sha`, `text` (1,600), `ok`                                            | `review`                                      | `ok: true` records the review. Anything else pauses the ticket                 |
-| `pending-review` | `sha`, `text` (700)                                                    | `review`                                      | Asks a person to review by hand                                                |
-| `refresh`        | `sha`, `text` (1,600)                                                  | `approval`, `review` → `paused`               | The base moved                                                                 |
-| `incident`       | `text` (1,600), `reason`                                               | `working`, `review`, `landing` → `paused`     | `reason: "return"` asks for a person                                           |
-| `usage`          | `usage`, `role`, `partial`, `waits`                                    | any                                           | Adds measured usage. `waits` says how many of its requests only kept the cache |
-| `published`      | `sha`, `link`                                                          | `landing` → `approval`                        | `link` is the `https://` address of the request on the Git host                |
-| `revision`       | `sha`, `link`, `text` (1,400)                                          | `approval` → `paused`                         | The Git host asks for a change                                                 |
-| `merged`         | `sha`, `link`, `delivery` (500)                                        | `approval` → `delivered`                      | The request was merged                                                         |
-| `land`           | `sha`, `delivery` (500)                                                | `landing` → `delivered`                       | Delivered locally                                                              |
+| Action           | Body                                                                   | From state → to state                         | Notes                                                                                                           |
+| ---------------- | ---------------------------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `resume`         | `session`, `review`, `landing`                                         | `paused` → `working`, `review` or `landing`   | 409 while launches are paused. See below for `review` and `landing`                                             |
+| `session`        | `session`                                                              | `working`                                     | Records a new work session                                                                                      |
+| `plan`           | `text` (1,600), `high`                                                 | `working`, or → `waiting` when sensitive      | A `high` risk plan waits for `answer` with `approve: true`                                                      |
+| `ask`            | `text` (4,000), `choices`, `recommendation` (600), `audience`, `media` | `working` → `waiting`                         | See below                                                                                                       |
+| `submit`         | See below                                                              | `working` → `review`, `approval` or `landing` |                                                                                                                 |
+| `review`         | `sha`, `text` (1,600), `ok`                                            | `review`                                      | `ok: true` records the review. Anything else pauses the ticket                                                  |
+| `pending-review` | `sha`, `text` (700)                                                    | `review`                                      | Asks a person to review by hand                                                                                 |
+| `refresh`        | `sha`, `text` (1,600)                                                  | `approval`, `review` → `paused`               | The base moved                                                                                                  |
+| `incident`       | `text` (1,600), `reason`                                               | `working`, `review`, `landing` → `paused`     | `reason: "return"` asks for a person                                                                            |
+| `usage`          | `usage`, `role`, `partial`, `waits`                                    | any                                           | Adds measured usage. `waits` says how many of its requests only kept the cache                                  |
+| `published`      | `sha`, `link`, `auto`                                                  | `landing` → `approval`                        | `link` is the `https://` address of the request on the Git host. With `auto: true`, the device merges it itself |
+| `revision`       | `sha`, `link`, `text` (1,400)                                          | `approval` → `paused`                         | The Git host asks for a change                                                                                  |
+| `merged`         | `sha`, `link`, `delivery` (500), `stages`                              | `approval` → `delivered`                      | The request was merged                                                                                          |
+| `land`           | `sha`, `delivery` (500), `stages`                                      | `landing` → `delivered`                       | Delivered locally                                                                                               |
 
-A ticket stopped during its review, by `stop` or `incident`, goes to `paused` with `point.step` set to `review`. The device that still holds the verified commit may then send `resume` with `review: true`: the ticket returns to `review` with its evidence, and only the review is left to do. In any other case `review` has no effect and the ticket goes to `working`.
+A ticket stopped during its review, by `stop` or `incident`, goes to `paused` with `point.step` set to `review`. The device that still holds the verified commit may then send `resume` with `review: true`: the ticket returns to `review` with its evidence, and only the review is left to do. A delivery stopped in `landing` is kept the same way, with `landing: true`. In any other case these fields have no effect and the ticket goes to `working`.
+
+`published` with `auto: true` says that the device waits for the checks of the request and merges it. `point.until` is then set two hours ahead. Until that time the ticket is in no inbox and raises no alert.
+
+`stages` records what followed the delivery, as `attest` does: up to three `{"stage":…,"reference":…}`. It takes a manager, or a project whose `approval` is `checks`.
 
 `ask` takes 2 to 6 `choices` of 400 characters at most and a `recommendation`. `audience` is `manager` or `holder`. `media` lists the numbers of the [attachments](#post-apiticketsidmedia) to show. A project lets a ticket ask 2 questions, or the number set with `update-project`. One more does not reach anyone: the ticket goes to `paused` with `One question too many. Clarify the ticket.`, and `answer` then gets 409.
 
@@ -206,7 +213,9 @@ The history keeps each question whole. The `detail` of its `ask` event holds the
 | `findings`    | Up to 5 lines of 400 characters                                                    |
 | `report`      | 12,000 characters. Required for a `report` ticket                                  |
 
-A plan must exist first, except on the `express` route or with `plain: true`. A `report` ticket sends `sha` equal to `base`, no `files` and no `gates`, and always waits for approval.
+A plan must exist first, except on the `express` route or with `plain: true`. A `report` ticket sends `sha` equal to `base`, no `files` and no `gates`, and waits for approval.
+
+In a project whose `approval` is `checks`, no person is asked when nothing is left to judge: a result whose checks have passed goes to `landing`, a sensitive one once its review is favourable, a report goes to `delivered`, and a plan is accepted. `evidence.approval` then starts with `auto:`, and the event says which rule applied. An assumption, a `visual` proof and a question still wait for a person.
 
 ### `POST /api/tickets/ID/pulse`
 
@@ -242,22 +251,22 @@ Answers measured usage by project and route. `project`, `space` and `days` limit
 
 `{"action":"…",…}`. Device tokens only.
 
-| Action           | Body                                                                                           | Who                                                     |
-| ---------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `project`        | `project`, `name`, `summary`, `spaces`                                                         | Administrator                                           |
-| `update-project` | `project`, and any of `name`, `summary`, `spaces`, `parallel` (1 to 8), `questions` (1 to 100) | Administrator                                           |
-| `account`        | `account`                                                                                      | Administrator                                           |
-| `accounts`       |                                                                                                | Administrator                                           |
-| `invite`         | `account`                                                                                      | Administrator, or the account itself for another device |
-| `web-code`       | `account`                                                                                      | Administrator                                           |
-| `remove-account` | `account`, `apply`                                                                             | Administrator                                           |
-| `grant`          | `account`, `project`, `role`                                                                   | Manager of the project                                  |
-| `revoke`         | `account`, `project`                                                                           | Manager of the project                                  |
-| `members`        | `project`                                                                                      | Manager of the project                                  |
-| `devices`        |                                                                                                | Any account, for its own                                |
-| `revoke-device`  | `device`                                                                                       | The account, or an administrator                        |
-| `log`            |                                                                                                | Administrator                                           |
-| `pause`          | `on`                                                                                           | Administrator                                           |
+| Action           | Body                                                                                                                              | Who                                                     |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `project`        | `project`, `name`, `summary`, `spaces`                                                                                            | Administrator                                           |
+| `update-project` | `project`, and any of `name`, `summary`, `spaces`, `parallel` (1 to 8), `questions` (1 to 100), `approval` (`person` or `checks`) | Administrator                                           |
+| `account`        | `account`                                                                                                                         | Administrator                                           |
+| `accounts`       |                                                                                                                                   | Administrator                                           |
+| `invite`         | `account`                                                                                                                         | Administrator, or the account itself for another device |
+| `web-code`       | `account`                                                                                                                         | Administrator                                           |
+| `remove-account` | `account`, `apply`                                                                                                                | Administrator                                           |
+| `grant`          | `account`, `project`, `role`                                                                                                      | Manager of the project                                  |
+| `revoke`         | `account`, `project`                                                                                                              | Manager of the project                                  |
+| `members`        | `project`                                                                                                                         | Manager of the project                                  |
+| `devices`        |                                                                                                                                   | Any account, for its own                                |
+| `revoke-device`  | `device`                                                                                                                          | The account, or an administrator                        |
+| `log`            |                                                                                                                                   | Administrator                                           |
+| `pause`          | `on`                                                                                                                              | Administrator                                           |
 
 `pause` with `on: true` holds every launch and resumption of the store, and `on: false` lifts it. Meanwhile `claim` and `resume` answer 409. Everything else still works: answers, notes and corrections are recorded, and the work they free starts when the pause ends. A session already running goes on to its end.
 

@@ -124,7 +124,7 @@ fn normalize(row: &V, a: &V, previous: &[String]) -> Result<Record> {
             check!(data["milestones"].is_array() && ms.len() <= 3 && !intermediate(&t));
             let mut list = vec![];
             for m in ms {
-                list.push(json!({"stage":choice(m.s("stage"),&["merged","published","deployed"])?,"reference":field(&m["reference"],100,1)?,"by":slug(m.s("by"))?,"at":integer(&m["at"],0,updated)?}))
+                list.push(json!({"stage":choice(m.s("stage"),&["merged","published","deployed"])?,"reference":field(&m["reference"],100,1)?,"by":slug(m.s("by"))?,"at":integer(&m["at"],0,updated)?,"auto":m.b("auto").then_some(true)}).compact())
             }
             t["milestones"] = json!(list)
         }
@@ -137,7 +137,12 @@ fn normalize(row: &V, a: &V, previous: &[String]) -> Result<Record> {
             proof["review"] = json!(field(&e["review"], 1600, 1)?)
         }
         if e.has("approval") {
-            proof["approval"] = json!(slug(e.s("approval"))?)
+            let by = e.s("approval");
+            proof["approval"] = json!(if lifecycle::ruled(by).is_some() {
+                by
+            } else {
+                slug(by)?
+            })
         }
         check!(
             t["risk"] != "high"

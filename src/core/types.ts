@@ -17,7 +17,11 @@ export type Project = {
   parallel: number;
   /** Questions a ticket may ask before it is paused for a rewrite. */
   questions: number;
+  /** Who approves its deliveries. */
+  approval: Approval;
 };
+/** A person, or the checks and the review of the project. */
+export type Approval = 'person' | 'checks';
 export type Me = { actor: Actor; projects: Project[] };
 export type Totals = {
   total: number;
@@ -80,7 +84,14 @@ export type Peer = { project: string; sha: string };
 export const stages = ['merged', 'published', 'deployed'] as const;
 export type Stage = (typeof stages)[number];
 export type Condition = { id: string; stage: Stage };
-export type Milestone = { stage: Stage; reference: string; by: string; at: number };
+export type Milestone = {
+  stage: Stage;
+  reference: string;
+  by: string;
+  at: number;
+  /** Recorded by Relais, which took the step itself. */
+  auto?: true;
+};
 export const stageName = (stage: Stage, fr: boolean) =>
   ({
     merged: fr ? 'Fusion' : 'Merge',
@@ -104,12 +115,14 @@ export type Media = { n: number; type: string; name: string; size: number };
 export type Point = {
   kind: Reason;
   /** The step a pause interrupted, when only that step is left to do. */
-  step?: 'review';
+  step?: 'review' | 'landing';
   text: string;
   choices: string[];
   recommendation?: string;
   audience?: 'manager' | 'holder';
   media?: Media[];
+  /** Until this time a device looks after it and no person is asked. */
+  until?: number;
 };
 export type Signal = {
   id: string;
@@ -230,6 +243,8 @@ export type TicketBody = {
   declined?: true;
   assignee: string;
   external: string;
+  /** Ready from this time on, in milliseconds. */
+  notBefore?: number;
   priority: 1 | 2 | 3;
   state: State;
   started: boolean;
@@ -400,6 +415,25 @@ export const reasonLabelsFr: Record<Reason, string> = {
   forge: 'Fusion',
 };
 
+/** Written in the history, and kept as `auto:…` on the evidence, when the
+ * project lets its checks and its review approve. */
+export const ruled = {
+  checks: 'Approved by the rule of the project: the checks have passed.',
+  review: 'Approved by the rule of the project: the review found nothing to fix.',
+  report: 'Approved by the rule of the project: a report waits for no one.',
+  plan: 'Plan accepted by the rule of the project.',
+} as const;
+const ruledFr: Record<string, string> = {
+  [ruled.checks]: 'Validé par la règle du projet : les contrôles sont passés.',
+  [ruled.review]: 'Validé par la règle du projet : la relecture n’a rien trouvé à corriger.',
+  [ruled.report]: 'Validé par la règle du projet : un rapport n’attend personne.',
+  [ruled.plan]: 'Plan accepté par la règle du projet.',
+};
+/** Who approved a delivery: an account, or the rule of the project. */
+export const approver = (approval: string, fr: boolean) => {
+  const text = approval.startsWith('auto:') && ruled[approval.slice(5) as keyof typeof ruled];
+  return text ? (fr ? ruledFr[text]! : text) : approval;
+};
 export const reportDecision = 'Approve the report after reading it.';
 /** Localise system decisions only. Free-form choices and notes belong to the author. */
 export function decisionText(p: Point, lang: 'fr' | 'en'): Point {
@@ -448,7 +482,14 @@ export function decisionText(p: Point, lang: 'fr' | 'en'): Point {
   if (p.kind === 'delivery' && (text === reportDecision || text === 'Valider le rapport après lecture.'))
     text = fr ? 'Valider le rapport après lecture.' : reportDecision;
   if (p.kind === 'forge')
-    text = fr ? 'Vérifier la fusion sur la forge' : 'Check the merge on the Git host';
+    text =
+      (p.until ?? 0) > Date.now()
+        ? fr
+          ? 'Relais fusionne dès que les contrôles de la forge sont passés'
+          : 'Relais merges once the checks of the Git host have passed'
+        : fr
+          ? 'Vérifier la fusion sur la forge'
+          : 'Check the merge on the Git host';
   return { ...p, text, choices: choices[p.kind][fr ? 1 : 0] };
 }
 
@@ -492,6 +533,8 @@ export function eventText(action: string, raw: string, lang: 'en' | 'fr') {
   const fr = lang === 'fr';
   const name = Object.hasOwn(events, action) ? events[action]![fr ? 0 : 1] : action;
   let detail = raw;
+  const rule = fr && Object.keys(ruledFr).find((text) => raw.endsWith('\n\n' + text));
+  if (rule) detail = raw.slice(0, -rule.length) + ruledFr[rule];
   if (action === 'migrate') detail = fr ? 'Copie du magasin local' : 'Copied from local storage';
   if (fr)
     switch (action) {
@@ -523,7 +566,7 @@ export function eventText(action: string, raw: string, lang: 'en' | 'fr') {
         detail = 'Mise à jour de la branche et des contrôles avant validation.';
         break;
       case 'review':
-        detail = raw.replace(/^Manual review · /, 'Relecture humaine · ');
+        detail = detail.replace(/^Manual review · /, 'Relecture humaine · ');
         break;
       case 'ask':
         detail = raw

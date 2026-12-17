@@ -67,7 +67,8 @@ export async function projects(db: Store, a: Actor): Promise<Project[]> {
   const rows = await db.all<Omit<Project, 'spaces'> & { spaces: string }>(
     `SELECT p.id,p.name,p.summary,p.spaces,CASE WHEN ?=1 THEN 'manager' ELSE m.role END AS role,
  coalesce((SELECT parallel FROM capacity c WHERE c.project=p.id),1) AS parallel,
- coalesce((SELECT questions FROM capacity c WHERE c.project=p.id),2) AS questions
+ coalesce((SELECT questions FROM capacity c WHERE c.project=p.id),2) AS questions,
+ coalesce((SELECT approval FROM capacity c WHERE c.project=p.id),'person') AS approval
  FROM projects p LEFT JOIN memberships m ON m.project=p.id AND m.account=?
  WHERE ?=1 OR m.account IS NOT NULL ORDER BY p.name COLLATE NOCASE,p.id`,
     +a.admin,
@@ -435,6 +436,8 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
       400,
       'Choose between 1 and 100 questions per ticket',
     );
+    const approval =
+      b.approval === undefined ? undefined : pick(b.approval, ['person', 'checks'] as const);
     let changes;
     try {
       [changes] = await db.batch([
@@ -477,6 +480,18 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
                 `INSERT INTO capacity(project,parallel,questions) SELECT ?,1,? WHERE EXISTS(SELECT 1 FROM projects WHERE id=?) AND ${activeAdmin} ON CONFLICT(project) DO UPDATE SET questions=excluded.questions`,
                 id,
                 questions,
+                id,
+                a.device,
+                now,
+              ],
+            ] as Stmt[])),
+        ...(approval === undefined
+          ? []
+          : ([
+              [
+                `INSERT INTO capacity(project,parallel,approval) SELECT ?,1,? WHERE EXISTS(SELECT 1 FROM projects WHERE id=?) AND ${activeAdmin} ON CONFLICT(project) DO UPDATE SET approval=excluded.approval`,
+                id,
+                approval,
                 id,
                 a.device,
                 now,

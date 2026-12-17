@@ -7,8 +7,10 @@ pub(super) const OUTSTANDING:&str="FROM json_each(t.data,'$.depends') d LEFT JOI
       AND NOT (json_extract(c.value,'$.stage')='merged' AND json_extract(p.data,'$.link') IS NOT NULL)
       AND NOT EXISTS(SELECT 1 FROM json_each(p.data,'$.milestones') m
         WHERE json_extract(m.value,'$.stage')=json_extract(c.value,'$.stage')))";
+/// A request its device still watches asks nothing of anyone.
+pub(super) const PENDING:&str="(json_extract(t.data,'$.point') IS NOT NULL AND coalesce(json_extract(t.data,'$.point.until'),0)<=unixepoch()*1000)";
 pub(super) fn inbox() -> String {
-    format!("(json_extract(t.data,'$.point') IS NOT NULL
+    format!("({PENDING}
       OR (json_extract(t.data,'$.state')='paused' AND json_extract(t.data,'$.lastAnswer') IS NOT NULL)
       OR (json_extract(t.data,'$.state') IN ('open','paused') AND json_array_length(t.data,'$.depends')>0
       AND ({WITHDRAWN} OR (json_extract(t.data,'$.waitingOnRequest')=1 AND NOT EXISTS (SELECT 1 {OUTSTANDING})))))")

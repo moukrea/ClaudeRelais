@@ -125,6 +125,7 @@ function normalize(raw: unknown, a: Actor, previous: string[]) {
           reference: str(m.reference, 100),
           at: number(m.at, 0, updated),
           by: slug(m.by),
+          ...(m.auto === true ? { auto: true as const } : {}),
         };
       });
     }
@@ -132,7 +133,10 @@ function normalize(raw: unknown, a: Actor, previous: string[]) {
     const e = obj(data.evidence);
     t.evidence = proof(t, e, number(e.checkedAt, 0, Number.MAX_SAFE_INTEGER), previous);
     if (e.review) t.evidence.review = str(e.review, 1600);
-    if (e.approval) t.evidence.approval = slug(e.approval);
+    if (e.approval)
+      t.evidence.approval = /^auto:(checks|review|report)$/.test(String(e.approval))
+        ? String(e.approval)
+        : slug(e.approval);
     ensure(
       t.risk !== 'high' || (t.evidence.review && (intermediate(t) || t.evidence.approval)),
       409,

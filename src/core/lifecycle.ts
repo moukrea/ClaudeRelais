@@ -12,6 +12,7 @@ import {
   joint,
   stages,
   type Condition,
+  type Milestone,
   type Actor,
   type Claim,
   type Evidence,
@@ -20,6 +21,8 @@ import {
   reportableCheck,
   reportDecision,
   roles,
+  ruled,
+  type Approval,
   type Usage,
 } from './types.js';
 type Data = Record<string, unknown>;
@@ -38,6 +41,14 @@ const model = (v: unknown) => {
   const s = str(v, 128);
   ensure(/^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]*$/.test(s), 400, 'Invalid model name');
   return s;
+};
+const moment = (v: unknown) => {
+  ensure(
+    typeof v === 'number' && Number.isInteger(v) && v > 0 && v < 8.64e15,
+    400,
+    'Use a time in milliseconds',
+  );
+  return v;
 };
 export function specification(b: Data, a: Actor): TicketBody {
   const scope = list(b.scope ?? [], 32, 300).map(pathSpec);
@@ -83,6 +94,7 @@ export function specification(b: Data, a: Actor): TicketBody {
     priority,
     assignee: b.assignee === '*' ? '*' : slug(b.assignee ?? a.account),
     external: str(b.external ?? '', 240, 0),
+    ...(b.notBefore ? { notBefore: moment(b.notBefore) } : {}),
     state: 'open',
     started: false,
     usage: emptyUsage(),
@@ -166,11 +178,32 @@ export function proof(t: TicketBody, b: Data, now: number, previous: string[]): 
     ...(b.red ? { red: sha(b.red) } : {}),
   };
 }
-function verify(t: TicketBody) {
+/**
+ * What becomes of a result whose checks have passed. Returns where an approval
+ * comes from when the project lets its checks and its review give it: never
+ * from a person, and never for what only a person can judge.
+ */
+function verify(t: TicketBody, by: Approval) {
   const e = t.evidence!;
   if (t.risk === 'high' && !e.review) {
     t.state = 'review';
-    return;
+    return '';
+  }
+  if (
+    by === 'checks' &&
+    !intermediate(t) &&
+    !e.approval &&
+    !e.assumptions.length &&
+    t.proof !== 'visual'
+  ) {
+    const rule = e.report ? 'report' : e.review ? 'review' : 'checks';
+    e.approval = 'auto:' + rule;
+    if (e.report) {
+      t.delivery = 'Report';
+      t.state = 'delivered';
+      delete t.claim;
+    } else t.state = 'landing';
+    return '\n\n' + ruled[rule];
   }
   if (
     !intermediate(t) &&
@@ -186,9 +219,10 @@ function verify(t: TicketBody) {
           : 'Approve commit ' + e.sha.slice(0, 12) + ' after reading the diff and the evidence.',
       choices: ['Approve', 'Correct'],
     };
-    return;
+    return '';
   }
   t.state = 'landing';
+  return '';
 }
 /**
  * A question as it was asked. The history keeps it whole once the answer has
@@ -214,6 +248,17 @@ export function addUsage(total: Usage, record: unknown) {
     else total[key] += value;
   }
 }
+/** How long the device that published a request watches it before a person is asked. */
+const watched = 2 * 3600_000 + 300_000;
+const release = (v: unknown) => {
+  const reference = str(v, 100);
+  ensure(
+    /^[a-zA-Z0-9][a-zA-Z0-9./_+-]*$/.test(reference) && !reference.includes('..'),
+    400,
+    'Use a release tag, job ID or deployment ID',
+  );
+  return reference;
+};
 export function evolve(
   t: TicketBody,
   action: string,
@@ -225,6 +270,8 @@ export function evolve(
   previous: string[] = [],
   /** Questions the project lets a ticket ask. */
   limit = 2,
+  /** Who approves the deliveries of the project. */
+  by: Approval = 'person',
 ): string {
   const mine = t.claim?.device === a.device;
   // In a browser the person holds the ticket through their account.
@@ -247,9 +294,9 @@ export function evolve(
   // A session stopped before its end. A review without a verdict is remembered:
   // the work it was reading is done.
   const halt = (reason: 'return' | 'machine' | 'pause', text: string) => {
-    const reviewing = t.state === 'review';
+    const step = t.state === 'review' || t.state === 'landing' ? t.state : undefined;
     pause(reason, text);
-    if (reviewing && t.point) t.point.step = 'review';
+    if (step && t.point) t.point.step = step;
     return text;
   };
   const start = () => {
@@ -279,12 +326,7 @@ export function evolve(
       'Confirm the delivered commit',
     );
     const stage = pick(b.stage, stages);
-    const reference = str(b.reference, 100);
-    ensure(
-      /^[a-zA-Z0-9][a-zA-Z0-9./_+-]*$/.test(reference) && !reference.includes('..'),
-      400,
-      'Use a release tag, job ID or deployment ID',
-    );
+    const reference = release(b.reference);
     ensure(
       !t.milestones?.some((m) => m.stage === stage) && !(stage === 'merged' && t.link),
       409,
@@ -361,6 +403,7 @@ export function evolve(
         'design',
         'model',
         'effort',
+        'notBefore',
       ] as const)
         Object.assign(t, { [k]: spec[k] });
       t.started = false;
@@ -384,14 +427,18 @@ export function evolve(
     case 'resume': {
       owner();
       allowed('paused');
-      // Its device still holds the verified commit whose review was cut short:
-      // only the review is left to do.
-      const verified = b.review === true && t.point?.step === 'review' ? t.evidence : undefined;
+      // Its device still holds the verified commit whose review or delivery was
+      // cut short: only that step is left to do.
+      const step = t.point?.step;
+      const verified =
+        (b.review === true && step === 'review') || (b.landing === true && step === 'landing')
+          ? t.evidence
+          : undefined;
       delete t.waitingOnRequest;
       start();
-      if (verified) {
+      if (verified && step) {
         t.evidence = verified;
-        t.state = 'review';
+        t.state = step;
       }
       return 'Resumed on ' + a.label;
     }
@@ -520,6 +567,10 @@ export function evolve(
       t.plan = str(b.text, 1600);
       if (t.risk === 'high' || b.high === true) {
         t.risk = 'high';
+        if (by === 'checks') {
+          t.planOK = true;
+          return t.plan + '\n\n' + ruled.plan;
+        }
         t.state = 'waiting';
         t.point = { kind: 'plan', text: t.plan, choices: ['Confirm', 'Correct'] };
       }
@@ -563,8 +614,7 @@ export function evolve(
         const items = list(b.findings, 5, 400);
         if (items.length) t.findings = [...new Set([...(t.findings ?? []), ...items])].slice(0, 12);
       }
-      verify(t);
-      return t.evidence.summary;
+      return t.evidence.summary + verify(t, by);
     case 'pending-review': {
       allowed('review');
       ensure(t.evidence && sha(b.sha) === t.evidence.sha, 409, 'Commit changed');
@@ -583,8 +633,7 @@ export function evolve(
       }
       t.evidence.review = text;
       delete t.point;
-      verify(t);
-      return text;
+      return text + verify(t, by);
     }
     case 'published': {
       allowed('landing');
@@ -594,7 +643,13 @@ export function evolve(
       ensure(/^https:\/\/[^ ]+$/.test(link));
       t.link = link;
       t.state = 'approval';
-      t.point = { kind: 'forge', text: 'Check the merge on the Git host', choices: ['Check'] };
+      t.point = {
+        kind: 'forge',
+        text: 'Check the merge on the Git host',
+        choices: ['Check'],
+        // Its device merges it. Past this time, the request waits for a person.
+        ...(b.auto === true ? { until: now + watched } : {}),
+      };
       return link;
     }
     case 'revision': {
@@ -626,6 +681,22 @@ export function evolve(
     409,
     'Missing review or approval',
   );
+  if (b.stages !== undefined) {
+    ensure(manager || by === 'checks', 403, 'Only a project manager can attest a release');
+    ensure(Array.isArray(b.stages) && b.stages.length <= 3 && !intermediate(t));
+    const marks: Milestone[] = [];
+    for (const row of b.stages) {
+      const m = obj(row);
+      const stage = pick(m.stage, stages);
+      ensure(
+        !marks.some((x) => x.stage === stage) && !(stage === 'merged' && t.link),
+        409,
+        'Milestone already recorded',
+      );
+      marks.push({ stage, reference: release(m.reference), by: a.account, at: now, auto: true });
+    }
+    if (marks.length) t.milestones = marks;
+  }
   t.delivery = str(b.delivery, 500);
   t.state = 'delivered';
   delete t.claim;

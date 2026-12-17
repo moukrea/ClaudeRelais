@@ -126,6 +126,7 @@ async function visibleRows(
         t.state === 'open' &&
         !t.point &&
         t.started &&
+        (t.notBefore ?? 0) <= Date.now() &&
         !t.busy &&
         !t.blocked &&
         !(joint(t) && outside.length),
@@ -201,10 +202,12 @@ export async function search(db: Store, ps: Project[], p: URLSearchParams): Prom
   }
   if (p.get('inbox') === '1') where.push(inboxCondition);
   if (p.get('findings') === '1') where.push("json_array_length(data,'$.findings')>0");
-  if (p.get('ready') === '1')
+  if (p.get('ready') === '1') {
     where.push(
-      `${stateExpr}='open' AND json_extract(data,'$.point') IS NULL AND json_extract(data,'$.started')=1 AND ${blockedExpr}=0 AND NOT ${busyExpr}`,
+      `${stateExpr}='open' AND json_extract(data,'$.point') IS NULL AND json_extract(data,'$.started')=1 AND coalesce(json_extract(data,'$.notBefore'),0)<=? AND ${blockedExpr}=0 AND NOT ${busyExpr}`,
     );
+    args.push(Date.now());
+  }
   const group = await db.all<{ state: string; count: number }>(
     `SELECT ${stateExpr} AS state,count(*) AS count FROM tickets t WHERE ${where.join(' AND ')} GROUP BY state`,
     ...args,
@@ -460,6 +463,7 @@ export async function change(
         at,
         prior,
         perm.questions ?? 2,
+        perm.approval,
       );
       if (
         joint(t) &&
