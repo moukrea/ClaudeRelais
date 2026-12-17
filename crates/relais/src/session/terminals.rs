@@ -270,7 +270,8 @@ pub(super) fn open(t: &V, folder: &Path, cwd: &Path, portal: &Path) -> Result<()
                     .arg(current_exe()?)
                     .arg("__terminal")
                     .arg(folder),
-                7,
+                // A machine short of memory can take more than ten seconds.
+                30,
                 8192,
             );
             tries -= 1;
@@ -282,14 +283,19 @@ pub(super) fn open(t: &V, folder: &Path, cwd: &Path, portal: &Path) -> Result<()
             }
             break out;
         };
-        check!(
-            out.is_ok_and(|o| o.ok),
+        let cause = match out {
+            Ok(o) if o.ok => return Ok(()),
+            Ok(o) => o.err,
+            Err(e) => e.to_string(),
+        };
+        return Err(fault(
             409,
-            l(
-                "Could not start tmux. Check the installation.",
-                "Impossible de lancer tmux. Vérifie son installation."
-            )
-        );
+            format!(
+                "{} {}",
+                l("Could not start tmux.", "Impossible de lancer tmux."),
+                one_line(&cause, 200)
+            ),
+        ));
     }
     Ok(())
 }

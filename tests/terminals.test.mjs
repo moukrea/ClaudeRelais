@@ -242,6 +242,23 @@ exec '${real}' "$@"
     env.PATH = programs + ':' + env.PATH;
     const out = run('ticket', 'Answer', '--criteria', 'Return 42', '--scope', 'answer.cjs', '--start');
     assert.equal(out.status, code, out.stderr);
-    if (code) assert.match(out.stderr, /tmux/);
+    if (code) assert.ok(out.stderr.includes('Could not start tmux. ' + message), out.stderr);
     assert.equal(readFileSync(log, 'utf8').trim().split('\n').length, starts);
   });
+test('A tmux that a busy machine starts slowly is waited for', (t) => {
+  const { tmp, env, cli } = fixture(t);
+  const programs = join(tmp, 'bin');
+  mkdirSync(programs);
+  const real = execFileSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim();
+  writeFileSync(
+    join(programs, 'tmux'),
+    `#!/bin/sh
+case " $* " in *" new-session "*) sleep 9;; esac
+exec '${real}' "$@"
+`,
+    { mode: 0o700 },
+  );
+  env.PATH = programs + ':' + env.PATH;
+  const ticket = cli('ticket', 'Answer', '--criteria', 'Return 42', '--scope', 'answer.cjs', '--start');
+  assert.equal(ticket.state, 'delivered');
+});
