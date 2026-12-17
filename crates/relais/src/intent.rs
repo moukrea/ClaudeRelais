@@ -15,15 +15,39 @@ fn addressed_reply(text: &str) -> V {
     let Some(c)=re!(r"(?i)^(?:réponds?|reponds?|reply|answer)\s+([1-4])\s+(?:à|a|to|for)\s+(?:(?:la question sur|the question about)\s+)?([^?!\r\n]{1,180}?)\.?$").captures(text)else{return V::Null};
     json!({"index":c[1].as_bytes()[0]-b'1',"subject":subject_key(&c[2])})
 }
+/// An order not to start, in one clause of the message. What the work must
+/// leave alone ("do not change the API", "a read-only field", "the button is
+/// not yet aligned") is part of the request, and refuses nothing.
+fn refusal(text: &str) -> bool {
+    // "Read-only" speaks of the whole message at one of its ends, of a field elsewhere.
+    re!(r"^(?:(?:stay|reste) )?(?:en )?(?:read[- ]only|lecture seule) ?[.,;:]|(?:^|[.,;:(] ?)(?:(?:stay|reste) )?(?:en )?(?:read[- ]only|lecture seule)[.!) ]*$").is_match(text)
+        || re!(r"[.,;:!?()>*]+|\b(?:et|mais|puis|alors|stp|and|but|so|then|please)\b")
+        .split(text)
+        .map(|clause| clause.trim_matches([' ', '-']))
+        .any(|clause| {
+            [
+                re!(r"^(?:surtout )?(?:ne |n')?(?:lance|confie|delegue|execute|demarre|implemente|code|reprends|relance|publie)\w* (?:surtout |absolument )?(?:rien|aucun|pas(?: (?:ca|cela|(?:le |ce |de )?ticket|la tache|l'agent|d'agent|le travail))?(?: (?:encore|maintenant|pour l'instant|pour le moment|avant|tant|sans)\b|$))"),
+                re!(r"^(?:surtout )?(?:ne |n')?(?:modifie|fais|change|touche|corrige)\w* (?:surtout |absolument )?(?:a )?(?:rien|pas|aucun fichier)(?: (?:ca|cela|le code|(?:les? |aux? |de )?fichiers?|le depot|de correction))?(?: (?:encore|maintenant|pour l'instant|pour le moment|avant|tant|sans)\b|$)"),
+                re!(r"^(?:surtout )?ne (?:pas|rien) (?:lancer|modifier|deleguer|executer|faire|changer|demarrer|implementer|coder)(?: (?:encore|maintenant|pour l'instant|pour le moment|avant|tant|sans)\b|$)"),
+                re!(r"\bsans (?:rien (?:lancer|executer|modifier|deleguer|changer|demarrer|implementer|coder|faire)|(?:le |la |les )?(?:lancer|executer|demarrer|deleguer|implementer|coder|(?:modifier|changer|toucher) (?:le|au) code)(?: (?:encore|maintenant|avant|tant|pour l'instant|pour le moment)\b|$))"),
+                re!(r"^(?:brouillon seulement|pas (?:de |d')?(?:lancement|implementation|correction)|pas encore(?: de (?:lancement|correction))?|pas maintenant)(?: (?:pour l'instant|pour le moment)\b|$)"),
+                re!(r"^(?:(?:fais|prepare|ecris|redige|propose|donne|cree)(?:-moi)? )?(?:seulement|juste) un (?:plan|brouillon|ticket)\b"),
+                re!(r"^(?:do not|don't|never) (?:run|start|launch|delegate|implement|execute|resume|publish)(?: (?:anything|it|this|that|them|these|those|any(?: \w+)?|the (?:jobs?|tasks?|tickets?|agents?|work)))?(?: (?:yet|now|for now|until|before|without)\b|$)"),
+                re!(r"^(?:do not|don't|never) (?:change|edit|fix|touch|modify|do)(?: or \w+)*(?: (?:anything|any files?|the (?:code|files)))?(?: (?:yet|now|for now|until|before|without)\b|$)"),
+                re!(r"^(?:draft only|not yet|not now)(?: for now\b|$)"),
+                re!(r"^(?:just|only) (?:explain|plan|draft)\b"),
+                re!(r"\bwithout (?:starting|running|making changes|changing anything)(?: (?:yet|now)\b|$)"),
+            ]
+            .iter()
+            .any(|rule| rule.is_match(clause))
+        })
+}
 fn veto(text: &str) -> bool {
     if let Some(head)=re!(r"^(?:oui|yes|ok|d'accord|i approve|je valide|j'approuve|je confirme|approve|confirmed|confirm for|i confirm for|supprime le compte|delete account|remove account)\b").find(text){
         if !re!(r"^[, ]+(?:lance|start|reprends|run|corrige|fix|do it|fais-le)\b").is_match(&text[head.end()..]){return true}
     }
     text.trim().is_empty()
-        ||re!(r"\b(?:sans (?:rien |le |la |les )?(?:lancer|executer|modifier|deleguer|changer|demarrer|implementer|coder)|ne (?:pas|rien) (?:lancer|modifier|deleguer|executer|faire|changer))\b").is_match(text)
-        ||re!(r"\b(?:ne |n')?(?:lance|confie|delegue|modifie|fais|change|execute|demarre|implemente|code|touche|corrige|publie|reprends|relance)\w* (?:surtout |absolument )?(?:pas|rien|aucun)\b").is_match(text)
-        ||re!(r"\b(?:lecture seule|brouillon seulement|seulement un (?:plan|brouillon|ticket)|juste un (?:plan|brouillon)|pas (?:de |d')?(?:lancement|implementation|correction)|pas encore|pas maintenant)\b").is_match(text)
-        ||re!(r"\b(?:(?:do not|don't|never) (?:run|start|change|edit|launch|delegate|implement|execute|resume|publish|fix|touch|modify)|read[- ]only|draft only|(?:just|only) (?:explain|plan|draft)|without (?:starting|running|making changes)|not yet|not now)\b").is_match(text)
+        || refusal(text)
         ||re!(r"^(?:comment |pourquoi |quels? |quelles? |ou |explique|montre[- ]moi|liste |what |where |why |how |explain |show me |no(?:n)?[,. ]|/|>|```)").is_match(text)
         ||re!(r"^(?:non|no|stop|annule|annuler|cancel|pause|confie\s*:|express\s*:|delegue\s*:)[!. ]*$").is_match(text)
         ||re!(r"^(?:j'ai (?:tout )?(?:relu|verifie|examine|inspecte)|i(?:'ve| have)? (?:reviewed|checked|inspected)|merci|thanks?|thank you|looks good|ca marche)\b").is_match(text)
@@ -71,7 +95,11 @@ pub(crate) fn flags(text: &str) -> V {
             r"\b(?:sans (?:modifier|changer|toucher)|ne (?:modifie|change|touche) pas|ne pas (?:modifier|changer|toucher)) (?:aux |a |les |des |mes )*(?:fichiers? de )?(?:tests?|specs?)\b"
         ),
         re!(
-            r"\b(?:without (?:editing|changing|modifying)|(?:do not|don't) (?:change|edit|modify|touch)|keep) (?:the |our |existing )*(?:tests?|specs?)\b"
+            r"\b(?:without (?:editing|changing|modifying)|(?:do not|don't) (?:change|edit|modify|touch)) (?:the |our |existing )*(?:tests?|specs?)\b"
+        ),
+        // "Keep the tests green" asks for new ones as the work needs them.
+        re!(
+            r"\b(?:keep|leave) (?:the |our |existing )*(?:tests?|specs?) (?:files? )?(?:exactly )?(?:unchanged|untouched|intact|alone|frozen|read[- ]only|as (?:is|it is|they are))\b"
         ),
         re!(r"\b(?:tests?|specs?) (?:en lecture seule|inchanges?|read[- ]only|unchanged)\b"),
         re!(
@@ -144,6 +172,46 @@ mod tests {
         }
     }
     #[test]
+    fn a_constraint_is_no_refusal() {
+        for msg in [
+            "Corrige le bug du panier, ne touche pas au CSS.",
+            "Corrige, mais ne change rien d'autre.",
+            "Corrige le calcul sans modifier l'API publique.",
+            "Ajoute un mode lecture seule au tableau.",
+            "Le bouton n'est pas encore aligné, corrige-le.",
+            "Le bouton ne relance pas la lecture, corrige ça.",
+            "Fix the header. Do not change the API.",
+            "Named lines do not change. Rebuild the pages.",
+            "Make the field read-only for guests.",
+            "The job is not yet documented: write it.",
+            "Build the page. Never start the server in tests.",
+            "Read the count again in the chain, read-only, before applying the change.",
+            "Ne modifie aucun test de paiement, corrige le calcul.",
+            "Installe la mise à jour, me fais pas attendre.",
+        ] {
+            assert!(flags(msg).b("canStart"), "{msg}");
+        }
+        for msg in [
+            "Regarde ce bug mais ne touche à rien.",
+            "Analyse le module, ne modifie rien.",
+            "Écris le ticket sans le lancer.",
+            "Prépare le ticket, pas encore de lancement.",
+            "Crée un brouillon, ne lance pas le ticket.",
+            "Ne lance rien pour ces tests.",
+            "Prepare the next ones, do not start them.",
+            "Look at it but don't change anything.",
+            "Prepare the fix. Not yet, I will tell you.",
+            "Read-only: check the config.",
+            "Do not edit any files.",
+            "Do not edit or commit anything.",
+            "Résume ce module, ne modifie aucun fichier et n'écris rien.",
+            "Propose trois idées sans modifier le code.",
+            "Vérifie la config, en lecture seule.",
+        ] {
+            assert!(!flags(msg).b("canStart"), "{msg}");
+        }
+    }
+    #[test]
     fn grants() {
         assert_eq!(flags("oui, je valide le plan.")["approvalFor"], "plan");
         for msg in [
@@ -163,7 +231,21 @@ mod tests {
             turn["addressed"],
             json!({"subject":subject_key("Coûts"),"index":2})
         );
-        assert!(flags("Corrige sans toucher aux tests").b("keepTests"));
+        for msg in [
+            "Corrige sans toucher aux tests",
+            "Fix it. Leave the existing tests as they are.",
+            "Fix it and keep our tests unchanged",
+        ] {
+            let turn = flags(msg);
+            assert!(turn.b("keepTests") && turn.b("canStart"), "{msg}");
+        }
+        for msg in [
+            "Build the route. Keep the existing test suite green.",
+            "Ajoute la route, ne casse pas les tests existants.",
+        ] {
+            let turn = flags(msg);
+            assert!(!turn.b("keepTests") && turn.b("canStart"), "{msg}");
+        }
         assert!(flags("Start the task without modifying tests").b("resume"));
         assert!(flags("Ouvre la session de l’agent").b("openTerminal"));
         assert!(!flags("N’ouvre pas la session de l’agent").b("openTerminal"));
