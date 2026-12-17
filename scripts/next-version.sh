@@ -2,7 +2,7 @@
 # The next release from the conventional commits merged since the last tag.
 #   scripts/next-version.sh <notes file>   prints the version (without "v"), or nothing when there is nothing to release.
 # Rules: a breaking change ("type!:" or "BREAKING CHANGE") bumps the major, "feat" the minor,
-# anything else the patch. The first release is 0.1.0. scripts/set-version.mjs then writes it in the files.
+# anything else the patch. Before 1.0 a breaking change bumps the minor: 1.0 is a decision, not a side effect. The first release is 0.1.0. scripts/set-version.mjs then writes it in the files.
 set -euo pipefail
 notes=${1:-/dev/null}
 last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
@@ -20,6 +20,7 @@ if [ -z "$last" ]; then
   next=0.1.0
 else
   IFS=. read -r ma mi pa <<<"${last#v}"
+  if [ "$ma" = 0 ] && [ $level = major ]; then level=minor; fi
   case $level in
     major) next="$((ma + 1)).0.0" ;;
     minor) next="$ma.$((mi + 1)).0" ;;
