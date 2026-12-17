@@ -13,7 +13,7 @@ pub(crate) fn spec(b: &V, a: &V) -> Result<V> {
         n => integer(n, 1, 3)?,
     };
     let risk = choice(value_str(b, "risk", "low")?, &["high", "low"])?;
-    let high = scope.is_empty() || scope.iter().any(|s| high_risk(strip_line(s)));
+    let high = scope.iter().any(|s| high_risk(strip_line(s)));
     let depends = opt_array(&b["depends"], 16, 220)?
         .iter()
         .map(|s| ticket_id(s))
@@ -118,10 +118,13 @@ pub(super) fn proof(t: &mut V, b: &V, at: i64, previous: &[String]) -> Result<V>
         400,
         "Unknown check"
     );
+    // On the plain path the scope is a hint, and the launcher has decided from
+    // the diff whether a review is due. The guided path holds the ticket to it.
     if b.b("high")
-        || files.iter().any(|file| {
-            high_risk(file) || (!previous.contains(file) && !in_scope(file, &t["scope"]))
-        })
+        || (!b.b("plain")
+            && files.iter().any(|file| {
+                high_risk(file) || (!previous.contains(file) && !in_scope(file, &t["scope"]))
+            }))
     {
         t["risk"] = json!("high")
     }
@@ -158,6 +161,13 @@ pub(super) fn proof(t: &mut V, b: &V, at: i64, previous: &[String]) -> Result<V>
     }
     if !commands.is_empty() {
         e["commands"] = json!(commands)
+    }
+    let known = opt_array(&b["known"], 20, 300)?;
+    if !known.is_empty() {
+        e["known"] = json!(known)
+    }
+    if b.b("plain") {
+        e["plain"] = json!(true)
     }
     if b.b("inline")
         && t["route"] == "express"
@@ -256,6 +266,8 @@ pub(super) fn usage(raw: &V) -> Result<V> {
     }
     Ok(out)
 }
+/// What a session of a ticket was opened for.
+pub(super) const ROLES: &[&str] = &["patch", "worker", "plan", "review"];
 pub(super) fn counts() -> V {
     json!({"patch":0,"worker":0,"plan":0,"review":0,"partial":0})
 }
@@ -263,7 +275,12 @@ fn record(t: &mut V, b: &V) -> Result<()> {
     let amount = usage(&b["usage"])?;
     add_usage(&mut t["usage"], &amount);
     if b.has("role") {
-        let role = choice(b.s("role"), &["patch", "worker", "plan", "review"])?;
+        let role = choice(b.s("role"), ROLES)?;
+        if !t.has("costs") {
+            t["costs"] = json!({})
+        }
+        let cost = &t["costs"][role];
+        t["costs"][role] = json!({"requests":cost.i("requests")+amount.i("requests"),"usd":cost.n("usd")+amount.n("usd")});
         if !t.has("calls") {
             t["calls"] = counts()
         }
@@ -686,13 +703,15 @@ fn holder_action(
         }
         "submit" => {
             allowed(t, &["working"])?;
+            // The plain path has no plan: the session plans as it works.
+            let plain = b.b("plain");
             check!(
-                t.has("plan") || t["route"] == "express",
+                plain || t.has("plan") || t["route"] == "express",
                 409,
                 "Plan required"
             );
             check!(
-                t["risk"] != "high" || t.b("planOK"),
+                plain || t["risk"] != "high" || t.b("planOK"),
                 409,
                 "Approve the plan before starting"
             );

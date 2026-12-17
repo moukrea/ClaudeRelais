@@ -22,6 +22,7 @@ import {
   emptyUsage,
   joint,
   stages,
+  roles,
   runCounts,
   type Actor,
   type Project,
@@ -100,6 +101,16 @@ function normalize(raw: unknown, a: Actor, previous: string[]) {
       ensure(Number.isInteger(normalized[k]));
     }
     t.calls = normalized;
+  }
+  if (data.costs) {
+    const costs = obj(data.costs);
+    t.costs = {};
+    for (const role of roles) {
+      if (costs[role] === undefined) continue;
+      const cost = obj(costs[role]);
+      t.costs[role] = { requests: number(cost.requests, 0, 1e9), usd: number(cost.usd, 0, 1e9) };
+      ensure(Number.isInteger(t.costs[role].requests));
+    }
   }
   if (data.lastAnswer) t.lastAnswer = str(data.lastAnswer, 1600);
   if (t.state === 'delivered') {

@@ -76,7 +76,8 @@ Each ticket has a revision number, `rev`. Every action sends the `rev` it read, 
 | `point`                            | What waits for a person: `kind`, `text`, `choices`, for a question `recommendation`, `audience`, `media`, and for an interrupted review `step` |
 | `questions`, `attempts`, `reviews` | Counters                                                                                                                                       |
 | `lastAnswer`                       | The last answer or correction given                                                                                                            |
-| `evidence`                         | The submitted result: `sha`, `base`, `files`, `gates`, `summary`, `complete`, `assumptions`, `report`, `review`, `approval`                    |
+| `evidence`                         | The submitted result: `sha`, `base`, `files`, `gates`, `summary`, `complete`, `assumptions`, `known`, `report`, `review`, `approval`           |
+| `costs`                            | What each step has cost: `requests` and `usd` under `patch`, `plan`, `worker` and `review`                                                     |
 | `delivery`, `link`                 | How it was delivered, and the address of the request on the Git host                                                                           |
 | `ready`, `blocked`, `busy`         | Computed: may start now, number of dependencies not delivered, project already full                                                            |
 
@@ -122,7 +123,7 @@ Creates a ticket. Answers 201 with `{"ticket":…,"events":[…]}`.
 | `scope`     | Up to 32 relative paths, `file` or `file:10-20`                                             |
 | `topic`     | 100 characters, `General` by default                                                        |
 | `route`     | `delegated` (default) or `express`                                                          |
-| `risk`      | `low` (default) or `high`. Forced to `high` without scope or on sensitive paths             |
+| `risk`      | `low` (default) or `high`. Forced to `high` on sensitive paths                              |
 | `priority`  | 1, 2 (default) or 3                                                                         |
 | `depends`   | Up to 16 ticket IDs                                                                         |
 | `assignee`  | An account, or `*`. Your own account by default. Only a manager assigns to someone else     |
@@ -200,10 +201,12 @@ The history keeps each question whole. The `detail` of its `ask` event holds the
 | `complete`    | `true` when nothing is left to decide. Otherwise the ticket waits for approval     |
 | `assumptions` | Up to 8 lines of 400 characters. Any assumption makes the ticket wait for approval |
 | `red`         | Commit of the failing test, required with `proof: "tests"`                         |
+| `known`       | Up to 20 lines of 300 characters: tests that fail and are not due to this change   |
+| `plain`       | `true` for work done without a plan. `high` then says alone if it must be reviewed |
 | `findings`    | Up to 5 lines of 400 characters                                                    |
 | `report`      | 12,000 characters. Required for a `report` ticket                                  |
 
-A plan must exist first, except on the `express` route. A `report` ticket sends `sha` equal to `base`, no `files` and no `gates`, and always waits for approval.
+A plan must exist first, except on the `express` route or with `plain: true`. A `report` ticket sends `sha` equal to `base`, no `files` and no `gates`, and always waits for approval.
 
 ### `POST /api/tickets/ID/pulse`
 

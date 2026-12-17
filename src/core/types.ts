@@ -159,6 +159,9 @@ export const emptyUsage = (): Usage => ({
   usd: 0,
   seconds: 0,
 });
+/** What a session of a ticket was opened for. */
+export const roles = ['patch', 'worker', 'plan', 'review'] as const;
+export type Costs = Partial<Record<(typeof roles)[number], { requests: number; usd: number }>>;
 export const runCounts = () => ({ patch: 0, worker: 0, plan: 0, review: 0, partial: 0 });
 // Only exact, public command names may appear in shared evidence. Recipe
 // arguments, paths, environment variables and shell scripts stay on the runner.
@@ -187,6 +190,10 @@ export type Evidence = {
   checkedAt: number;
   gates: string[];
   commands?: string[];
+  /** Failures the base already had, so not of this ticket. */
+  known?: string[];
+  /** Worked without a plan, its scope taken as a hint. */
+  plain?: true;
   inline?: true;
   files: string[];
   complete: boolean;
@@ -224,6 +231,8 @@ export type TicketBody = {
   state: State;
   started: boolean;
   calls?: ReturnType<typeof runCounts>;
+  /** What each role has cost, for the runs counted since this is recorded. */
+  costs?: Costs;
   plan?: string;
   planOK?: boolean;
   findings?: string[];

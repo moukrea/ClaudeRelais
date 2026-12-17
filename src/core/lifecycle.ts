@@ -19,6 +19,7 @@ import {
   type TicketBody,
   reportableCheck,
   reportDecision,
+  roles,
   type Usage,
 } from './types.js';
 type Data = Record<string, unknown>;
@@ -75,11 +76,7 @@ export function specification(b: Data, a: Actor): TicketBody {
     proof: pick(b.proof, ['tests', 'regression', 'command', 'visual', 'report'] as const),
     ...(b.keepTests === true ? { keepTests: true as const } : {}),
     scope,
-    risk: report
-      ? 'low'
-      : !scope.length || scope.some((s) => highRiskPath(s.split(':')[0]!))
-        ? 'high'
-        : risk,
+    risk: report ? 'low' : scope.some((s) => highRiskPath(s.split(':')[0]!)) ? 'high' : risk,
     depends,
     ...(conditions.length ? { conditions } : {}),
     ...(b.uses !== undefined ? { uses: list(b.uses, 6).map(slug) } : {}),
@@ -127,9 +124,12 @@ export function proof(t: TicketBody, b: Data, now: number, previous: string[]): 
     400,
     'Unknown check',
   );
+  // On the plain path the scope is a hint, and the launcher has decided from
+  // the diff whether a review is due. The guided path holds the ticket to it.
   if (
     b.high === true ||
-    files.some((file) => highRiskPath(file) || (!previous.includes(file) && !inScope(file, t.scope)))
+    (b.plain !== true &&
+      files.some((file) => highRiskPath(file) || (!previous.includes(file) && !inScope(file, t.scope))))
   )
     t.risk = 'high';
   if (finale(t)) ensure(gates.includes('regression'), 409, 'A bundle-wide check is required');
@@ -141,6 +141,7 @@ export function proof(t: TicketBody, b: Data, now: number, previous: string[]): 
   ensure(commit !== base, 409, 'No changes to deliver');
   if (b.red)
     ensure(b.red !== commit && b.red !== base, 409, 'A separate failing test commit is required');
+  const known = list(b.known ?? [], 20, 300);
   const commands = Array.isArray(b.commands)
     ? [...new Set(b.commands.filter(reportableCheck))].slice(0, gates.length)
     : [];
@@ -150,6 +151,8 @@ export function proof(t: TicketBody, b: Data, now: number, previous: string[]): 
     files,
     gates,
     ...(commands.length ? { commands } : {}),
+    ...(known.length ? { known } : {}),
+    ...(b.plain === true ? { plain: true as const } : {}),
     ...(b.inline === true && t.route === 'express' && !t.calls?.patch && !t.calls?.worker
       ? { inline: true as const }
       : {}),
@@ -481,9 +484,14 @@ export function evolve(
     case 'usage':
       addUsage(t.usage, b.usage);
       if (b.role !== undefined) {
-        const role = pick(b.role, ['patch', 'worker', 'plan', 'review'] as const);
+        const role = pick(b.role, roles);
         const counts = (t.calls ??= runCounts());
         counts[role]++;
+        const spent = emptyUsage();
+        addUsage(spent, b.usage);
+        const cost = ((t.costs ??= {})[role] ??= { requests: 0, usd: 0 });
+        cost.requests += spent.requests;
+        cost.usd += spent.usd;
         if (b.partial === true) counts.partial++;
         // This is a subset of recorded usage. A run can include multiple
         // model requests and implementation work beyond the answer itself.
@@ -542,8 +550,11 @@ export function evolve(
     }
     case 'submit':
       allowed('working');
-      ensure(t.plan || t.route === 'express', 409, 'Plan required');
-      ensure(t.risk !== 'high' || t.planOK, 409, 'Approve the plan before starting');
+      // The plain path has no plan: the session plans as it works.
+      if (b.plain !== true) {
+        ensure(t.plan || t.route === 'express', 409, 'Plan required');
+        ensure(t.risk !== 'high' || t.planOK, 409, 'Approve the plan before starting');
+      }
       t.evidence = proof(t, b, now, previous);
       if (b.findings) {
         const items = list(b.findings, 5, 400);

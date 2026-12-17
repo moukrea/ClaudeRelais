@@ -98,6 +98,17 @@ fn normalize(row: &V, a: &V, previous: &[String]) -> Result<Record> {
         }
         t["calls"] = counts
     }
+    if data.has("costs") {
+        check!(data["costs"].is_object());
+        let mut costs = json!({});
+        for role in lifecycle::ROLES {
+            let cost = &data["costs"][role];
+            if !cost.is_null() {
+                costs[role] = json!({"requests":integer(&cost["requests"],0,1_000_000_000)?,"usd":number(&cost["usd"],0.,1e9)?})
+            }
+        }
+        t["costs"] = costs
+    }
     if data.has("lastAnswer") {
         t["lastAnswer"] = json!(field(&data["lastAnswer"], 1600, 1)?)
     }

@@ -626,6 +626,44 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   reviewed = await change(reviewed, 'review', { sha, ok: false, text: 'Not sorted' });
   assert.equal(reviewed.point?.step, undefined);
   await change(reviewed, 'retire', {});
+  // Work done without a plan: a sensitive ticket or one without a scope needs
+  // none, and the launcher alone says whether the change must be reviewed.
+  await admin('project', { project: 'light', spaces: ['studio'] });
+  const light = async (body) => take(await create({ project: 'light', route: 'delegated', ...body }));
+  const done = { ...work, complete: true, plain: true };
+  let simple = await light({ scope: [] });
+  assert.equal(simple.risk, 'low');
+  await change(simple, 'submit', { ...work, complete: true }, a, 409);
+  simple = await change(simple, 'usage', { usage: { requests: 3, usd: 0.5 }, role: 'worker' });
+  simple = await change(simple, 'usage', {
+    usage: { requests: 1, usd: 0.25 },
+    role: 'worker',
+    partial: true,
+  });
+  simple = await change(simple, 'usage', { usage: { requests: 2, usd: 0.1 }, role: 'review' });
+  assert.deepEqual(simple.costs, {
+    worker: { requests: 4, usd: 0.75 },
+    review: { requests: 2, usd: 0.1 },
+  });
+  await change(simple, 'submit', { ...done, known: ['x'.repeat(301)] }, a, 400);
+  await change(simple, 'submit', { ...done, known: Array(21).fill('x') }, a, 400);
+  simple = await change(simple, 'submit', {
+    ...done,
+    files: ['elsewhere.ts'],
+    known: ['an old defect'],
+  });
+  assert.deepEqual(
+    [simple.state, simple.risk, simple.plan, simple.evidence.known],
+    ['landing', 'low', undefined, ['an old defect']],
+  );
+  await change(simple, 'land', { sha, delivery: 'Local' });
+  const weighed = await change(await light({}), 'submit', { ...done, high: true });
+  assert.deepEqual([weighed.state, weighed.risk], ['review', 'high']);
+  await change(await change(weighed, 'stop', {}), 'retire', {});
+  // Asked for at creation, a review is due whatever the launcher says.
+  const wanted = await change(await light({ risk: 'high' }), 'submit', done);
+  assert.equal(wanted.state, 'review');
+  await change(await change(wanted, 'stop', {}), 'retire', {});
   // A project sets how many questions a ticket may ask. One more pauses the
   // ticket for a rewrite. A question may be long and offer up to six options.
   await admin('project', { project: 'talk', spaces: ['studio'] });

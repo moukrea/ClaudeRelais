@@ -76,7 +76,8 @@ Chaque ticket porte un numéro de révision, `rev`. Toute action envoie le `rev`
 | `point`                            | Ce qui attend une personne : `kind`, `text`, `choices`, pour une question `recommendation`, `audience`, `media`, et pour une relecture interrompue `step` |
 | `questions`, `attempts`, `reviews` | Compteurs                                                                                                                                                 |
 | `lastAnswer`                       | La dernière réponse ou correction donnée                                                                                                                  |
-| `evidence`                         | Le résultat remis : `sha`, `base`, `files`, `gates`, `summary`, `complete`, `assumptions`, `report`, `review`, `approval`                                 |
+| `evidence`                         | Le résultat remis : `sha`, `base`, `files`, `gates`, `summary`, `complete`, `assumptions`, `known`, `report`, `review`, `approval`                        |
+| `costs`                            | Ce que chaque étape a coûté : `requests` et `usd` sous `patch`, `plan`, `worker` et `review`                                                              |
 | `delivery`, `link`                 | Comment il a été livré, et l’adresse de la demande sur l’hébergeur Git                                                                                    |
 | `ready`, `blocked`, `busy`         | Calculés : peut démarrer maintenant, nombre de dépendances non livrées, projet déjà plein                                                                 |
 
@@ -122,7 +123,7 @@ Crée un ticket. Répond 201 avec `{"ticket":…,"events":[…]}`.
 | `scope`     | Jusqu’à 32 chemins relatifs, `fichier` ou `fichier:10-20`                                     |
 | `topic`     | 100 caractères, `General` par défaut                                                          |
 | `route`     | `delegated` (par défaut) ou `express`                                                         |
-| `risk`      | `low` (par défaut) ou `high`. Forcé à `high` sans périmètre ou sur des chemins sensibles      |
+| `risk`      | `low` (par défaut) ou `high`. Forcé à `high` sur des chemins sensibles                        |
 | `priority`  | 1, 2 (par défaut) ou 3                                                                        |
 | `depends`   | Jusqu’à 16 identifiants de tickets                                                            |
 | `assignee`  | Un compte, ou `*`. Ton propre compte par défaut. Seul un responsable charge quelqu’un d’autre |
@@ -200,10 +201,12 @@ L’historique garde chaque question entière. Le `detail` de son événement `a
 | `complete`    | `true` s’il ne reste rien à décider. Sinon le ticket attend une approbation       |
 | `assumptions` | Jusqu’à 8 lignes de 400 caractères. Toute hypothèse fait attendre une approbation |
 | `red`         | Commit du test en échec, obligatoire avec `proof: "tests"`                        |
+| `known`       | Jusqu’à 20 lignes de 300 caractères : tests en échec sans lien avec ce changement |
+| `plain`       | `true` pour un travail fait sans plan. `high` dit alors seul s’il faut le relire  |
 | `findings`    | Jusqu’à 5 lignes de 400 caractères                                                |
 | `report`      | 12 000 caractères. Obligatoire pour un ticket `report`                            |
 
-Il faut d’abord un plan, sauf sur la route `express`. Un ticket `report` envoie `sha` égal à `base`, sans `files` ni `gates`, et attend toujours une approbation.
+Il faut d’abord un plan, sauf sur la route `express` ou avec `plain: true`. Un ticket `report` envoie `sha` égal à `base`, sans `files` ni `gates`, et attend toujours une approbation.
 
 ### `POST /api/tickets/ID/pulse`
 
