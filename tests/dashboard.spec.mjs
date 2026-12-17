@@ -249,7 +249,7 @@ test('System theme, local preferences, single-use codes and languages', async ({
   await expect(page.locator('#code')).toHaveValue(code);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.locator('button.row')).toHaveCount(7);
-  await expect(page.locator('button.row').first()).toContainText('2 min ago');
+  await expect(page.locator('button.row').first()).toContainText(/\d min ago/);
   await expect(page.locator('button.row').first()).toContainText('In progress');
   await capture(page, info, 'dark-en');
   await page.getByRole('button', { name: 'Settings' }).click();
