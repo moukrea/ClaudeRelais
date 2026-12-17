@@ -87,8 +87,28 @@ fn dashboard(c: &Client, o: &Opts, demo: bool) -> Result<()> {
     }
     Ok(())
 }
+fn known(word: &str) -> bool {
+    COMMANDS
+        .split_whitespace()
+        .chain(ACTIONS.split_whitespace())
+        .any(|x| x == word)
+}
 pub(crate) fn run(mut args: Vec<String>) -> Result<()> {
     options::language(&mut args)?;
+    // Options may come before the command: without this, its name would be
+    // taken for a request and open a conversation.
+    let mut ahead = 0;
+    while let Some(arg) = args.get(ahead) {
+        ahead += match arg.as_str() {
+            "--profile" => 2,
+            "--json" => 1,
+            s if s.starts_with("--profile=") => 1,
+            _ => break,
+        }
+    }
+    if args.get(ahead).is_some_and(|word| known(word)) {
+        args[..=ahead].rotate_left(ahead)
+    }
     let first = match args.first().map_or("", String::as_str) {
         "version" | "--version" => {
             println!("claude-relais {}", env!("CARGO_PKG_VERSION"));
@@ -133,13 +153,7 @@ pub(crate) fn run(mut args: Vec<String>) -> Result<()> {
         {
             return help()
         }
-        s if COMMANDS
-            .split_whitespace()
-            .chain(ACTIONS.split_whitespace())
-            .any(|x| x == s) =>
-        {
-            s
-        }
+        s if known(s) => s,
         _ => "lead",
     }
     .to_owned();

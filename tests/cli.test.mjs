@@ -206,6 +206,17 @@ test('The whole thread goes with the agent, and a resumed one gets the notes add
   assert.ok(!resumed.opening.includes('Keep the old rounding.'));
   assert.match(resumed.opening, /added to the ticket while you were stopped/);
 });
+test('An option written before the command opens no conversation', (t) => {
+  const { cli, run } = fixture(t);
+  const here = cli('where');
+  assert.deepEqual(cli('--profile', 'local', 'where'), here);
+  for (const options of [
+    ['--json', '--profile=local'],
+    ['--profile', 'local', '--json'],
+  ])
+    assert.deepEqual(JSON.parse(run(...options, 'where').stdout), here);
+  assert.match(run('--profile', 'local', 'retire').stderr, /^Relais · /);
+});
 test('A general pause holds every launch and keeps the answers', (t) => {
   const { cli, run, draft } = fixture(t, 'ask');
   const { id } = draft();
