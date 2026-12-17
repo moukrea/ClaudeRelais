@@ -75,6 +75,8 @@ const FIELDS: &[&str] = &[
     "priority",
     "assignee",
     "external",
+    "model",
+    "effort",
 ];
 impl Conversation {
     pub fn tools(&self) -> Result<Vec<V>> {
@@ -293,7 +295,12 @@ impl Conversation {
             .list()
             .iter()
             .map(|item| {
-                let mut data = select(item, &["title", "criteria", "scope", "risk", "proof"]);
+                let mut data = select(
+                    item,
+                    &[
+                        "title", "criteria", "scope", "risk", "proof", "model", "effort",
+                    ],
+                );
                 keep_tests(&mut data, turn.b("keepTests"), &V::Null);
                 data
             })
@@ -350,6 +357,8 @@ impl Conversation {
                 "scope",
                 "proof",
                 "risk",
+                "model",
+                "effort",
                 "assignee",
                 "priority",
                 "started",

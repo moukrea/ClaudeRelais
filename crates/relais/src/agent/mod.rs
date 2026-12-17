@@ -61,8 +61,9 @@ pub(crate) fn validate_recipe(r: &V, t: &V) -> Result<()> {
     Ok(())
 }
 /// The settings of one call. The ticket's own model and effort replace the
-/// project's when it names them, and a review takes what the project sets
-/// apart for it.
+/// project's when it names them. A review takes what the project sets apart for
+/// it, and never thinks less than the project asks: it is there to catch a
+/// ticket that was judged too easy.
 pub(crate) fn tuned(r: &V, t: &V, role: &str) -> V {
     let mut out = r.clone();
     for k in ["model", "effort"] {
@@ -71,6 +72,10 @@ pub(crate) fn tuned(r: &V, t: &V, role: &str) -> V {
         }
     }
     if role == "review" {
+        let rank = |v: &V| EFFORTS.iter().position(|e| *v == json!(e));
+        if rank(&out["effort"]) < rank(&r["effort"]) {
+            out["effort"] = r["effort"].clone()
+        }
         for (k, own) in [("model", "reviewModel"), ("effort", "reviewEffort")] {
             if !r.s(own).is_empty() {
                 out[k] = r[own].clone()
