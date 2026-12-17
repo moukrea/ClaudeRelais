@@ -48,10 +48,14 @@ fn interactive() -> Result<()> {
         run.turns = request.i("turns")
     }
     if request.b("mcp") {
+        let slow = Duration::from_millis(request.i("slow") as u64);
         run.rpc = Some(Mcp::start(
             vec![tool("test", "Check the calculation", json!({}), &[])],
             false,
-            |_, _, _| Ok(json!("OK")),
+            move |_, _, _| {
+                std::thread::sleep(slow);
+                Ok(json!("OK"))
+            },
         )?)
     }
     let out = run.execute()?;

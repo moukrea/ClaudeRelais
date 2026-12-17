@@ -129,9 +129,15 @@ pub(crate) fn pulse() -> Result<()> {
     let kind = raw["hook_event_name"].as_str().unwrap_or("Status");
     let mut out=json!({"type":kind,"session":raw["session_id"],"transcript":raw["transcript_path"],"prompt":raw["prompt_id"]}).compact();
     match kind {
-        "PreToolUse" => out["toolId"] = raw["tool_use_id"].clone(),
+        "PreToolUse" => {
+            out["toolId"] = raw["tool_use_id"].clone();
+            out["agent"] = raw["agent_id"].clone()
+        }
         "Status" => out["usd"] = raw["cost"]["total_cost_usd"].clone(),
-        "Stop" => out["answer"] = raw["last_assistant_message"].clone(),
+        "Stop" => {
+            out["answer"] = raw["last_assistant_message"].clone();
+            out["tasks"] = json!(raw["background_tasks"].list().len())
+        }
         "StopFailure" => out["error"] = raw["error"].clone(),
         "PermissionRequest" => out["tool"] = raw["tool_name"].clone(),
         "Notification" => out["notification"] = raw["notification_type"].clone(),

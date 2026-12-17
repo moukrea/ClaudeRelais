@@ -272,16 +272,41 @@ if (mode === 'prose')
 if (mode === 'mute' && !/did not end with the JSON object/.test(opening))
   answer = 'The calculation is fixed and the checks pass.';
 const usage = { input_tokens: 100, output_tokens: 6, cache_read_input_tokens: 400 };
-appendFileSync(
-  transcript,
-  JSON.stringify({
-    timestamp: new Date().toISOString(),
+const row = (value) =>
+  appendFileSync(transcript, JSON.stringify({ timestamp: new Date().toISOString(), ...value }) + '\n');
+const spoke = (content = []) =>
+  row({
     type: 'assistant',
     requestId: randomUUID(),
-    message: { model: 'synthetic-local', usage },
-  }) + '\n',
-);
-await pulse('Stop', { answer, prompt });
+    message: { model: 'synthetic-local', usage, content },
+  });
+const queue = (operation) => row({ type: 'queue-operation', operation });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// A background task ends during the turn. Claude Code announces its notice as
+// a prompt, slips it into the turn and gives it no end of its own.
+if (mode === 'notice' && role === 'worker') {
+  queue('enqueue');
+  const reply = await pulse('UserPromptSubmit', { prompt });
+  assert.equal(reply.text, '');
+  queue('remove');
+}
+// The turn ends on a word while tests run in the background. Their notice
+// opens the next turn, which carries the answer.
+let turn = prompt;
+let spent = 0.02;
+if (mode === 'background' && role === 'worker') {
+  spoke();
+  await pulse('Stop', { answer: 'The tests are running. I report when they end.', prompt, tasks: 1 });
+  await pulse('Status', { usd: previous + spent, prompt });
+  await wait(1800);
+  turn = randomUUID();
+  spent += 0.02;
+  queue('enqueue');
+  queue('dequeue');
+  await pulse('UserPromptSubmit', { prompt: turn });
+}
+spoke();
+await pulse('Stop', { answer, prompt: turn });
 if (mode !== 'cost-missing')
-  await pulse('Status', { usd: previous + (mode === 'over-budget' ? 100 : 0.02), prompt });
+  await pulse('Status', { usd: previous + (mode === 'over-budget' ? 100 : spent), prompt: turn });
 await new Promise((r) => setTimeout(r, 20000));

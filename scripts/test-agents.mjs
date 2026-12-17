@@ -60,11 +60,13 @@ const provider = createServer(async (req, res) => {
     reply = JSON.stringify({ summary: 'OK', plan: 'Ready' });
   const tools = (input.tools ?? []).map((t) => t.name);
   const count = history.split(privateTask).length - 1;
+  const told = (text) => history.includes(text);
   const item = {
     tools,
     count,
     manual: history.includes('HUMAN_FOLLOW_UP'),
     results: history.includes('tool_result'),
+    notice: history.includes('task-notification'),
     refused: history.includes(refusal),
     dossier: history.includes(dossierMark),
   };
@@ -92,6 +94,28 @@ const provider = createServer(async (req, res) => {
     } else if (scenario === 'mcp' && !item.results && tools.includes('mcp__relais__test')) {
       name = 'mcp__relais__test';
       payload = {};
+    } else if (scenario === 'notice') {
+      // A command ends in the background while the session still works: its
+      // notice is slipped into the turn, which has a single end.
+      const step = calls.length;
+      if (step < 3) name = 'Bash';
+      payload =
+        step === 1
+          ? { command: 'sleep 1', description: 'Short wait', run_in_background: true }
+          : { command: 'sleep 4', description: 'Longer work' };
+    } else if (scenario === 'shell') {
+      // The turn ends on a word while the command it waits for still runs.
+      if (calls.length === 1) {
+        name = 'Bash';
+        payload = { command: 'sleep 7', description: 'Long tests', run_in_background: true };
+      } else if (!told('task-notification'))
+        reply = 'The tests are running. I will report when they end.';
+    } else if (scenario === 'check') {
+      // The same with the check of the launcher, moved to the background.
+      if (calls.length === 1) {
+        name = 'mcp__relais__test';
+        payload = {};
+      } else if (!told('task-notification')) reply = 'I am waiting for the check.';
     }
   }
   await delay(310);
@@ -221,7 +245,10 @@ async function until(test, ms = 12000) {
   } while (Date.now() < deadline);
   throw new Error('Timed out waiting for ' + test);
 }
+// One scenario alone: --only notice
+const only = process.argv.includes('--only') && process.argv[process.argv.indexOf('--only') + 1];
 async function run(name, opts = {}) {
+  if (only && name !== only) return;
   scenario = name;
   calls = [];
   const dedicated = name !== 'standard';
@@ -229,15 +256,17 @@ async function run(name, opts = {}) {
   writeFileSync(join(cwd, 'mode.txt'), name);
   writeFileSync(
     join(tmp, 'request.json'),
-    JSON.stringify({ role: 'worker', prompt: privateTask, ...opts }),
+    JSON.stringify({ role: 'worker', prompt: privateTask, ...opts, vars: undefined }),
   );
   rmSync(receipt, { force: true });
   let unblock;
   blockUntilTyping = new Promise((done) => {
     unblock = done;
   });
+  const { vars } = opts;
+  const started = Date.now();
   const child = spawn(driver, ['--ignored', '--exact', 'tests::sessions::interactive', '--nocapture'], {
-    env,
+    env: { ...env, ...vars },
     cwd,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -263,7 +292,7 @@ async function run(name, opts = {}) {
       await delay(200);
       unblock();
     }
-    await until(() => child.exitCode !== null || child.signalCode !== null, 20000);
+    await until(() => child.exitCode !== null || child.signalCode !== null, opts.limit ?? 20000);
     const [status] = await closed;
     assert.equal(status, 0, output);
     const data = JSON.parse(readFileSync(receipt, 'utf8'));
@@ -274,6 +303,7 @@ async function run(name, opts = {}) {
         cost: data.usage.usd,
         error: data.error,
         partial: data.partial,
+        seconds: Math.round((Date.now() - started) / 1000),
       }),
     );
     if (['cost-missing', 'over-budget', 'turns'].includes(name)) {
@@ -313,6 +343,13 @@ async function run(name, opts = {}) {
       if (name === 'tools' || name === 'mcp') {
         assert.ok(calls.some((x) => x.results));
         assert.equal(data.usage.requests, 2);
+      }
+      // The notice of a background task reaches the session, and the answer is
+      // the one written after it.
+      if (['notice', 'shell', 'check'].includes(name)) {
+        assert.ok(calls.at(-1).notice);
+        assert.match(data.response, /"summary":"OK"/);
+        assert.equal(data.usage.requests, calls.length);
       }
       if (name === 'human') {
         assert.ok(calls.some((x) => x.manual));
@@ -359,7 +396,7 @@ try {
     await run('cost-missing');
     await run('over-budget');
   } else {
-    if (!process.argv.includes('--mcp')) {
+    if (!process.argv.includes('--mcp') && !only) {
       const first = await run('tools');
       const next = await run('resume', { session: first.session });
       assert.equal(next.usage.requests, 1);
@@ -372,6 +409,15 @@ try {
     await run('dossier-sealed', { prompt: handover, agents: 'sealed', context: dossier });
     await run('human');
     await run('turns', { turns: 1 });
+    const background = { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '' };
+    await run('notice', { vars: background, limit: 45000 });
+    await run('shell', { vars: background, limit: 45000 });
+    await run('check', {
+      mcp: true,
+      slow: 6000,
+      vars: { ...background, CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: '1000' },
+      limit: 45000,
+    });
     await run('standard');
   }
 } finally {

@@ -13,8 +13,14 @@ enum Event {
     Exit,
     Hook(Socket, V),
     Transcript,
+    /// A tool of the launcher that the session called has answered.
+    Idle,
     Cancel,
 }
+/// How long the launcher waits for a turn that should follow the last one.
+/// Each wait has an end: a session is never left running without a signal.
+const NEXT_TURN: u64 = 30_000;
+const BACKGROUND: u64 = 600_000;
 fn missing() -> &'static str {
     tr("Missing Claude Code cost. Check the session before resuming.")
 }
@@ -45,13 +51,19 @@ struct Controller<'a> {
     meter: Meter,
     session: String,
     submits: usize,
-    completions: usize,
+    /// The turns opened from the queue when the current one ended. Empty while
+    /// the session works.
+    ended: Option<usize>,
+    /// Tasks the session left running in the background when its turn ended.
+    tasks: usize,
     prompt: String,
     answer: String,
     failure: String,
     opening: Option<Instant>,
     onboarding: Option<Instant>,
     settle: Option<Instant>,
+    /// The end of the wait for a next turn.
+    hold: Option<Instant>,
     deadline: Instant,
 }
 impl Controller<'_> {
@@ -68,6 +80,42 @@ impl Controller<'_> {
         if self.terminal.has("permission") {
             self.terminal.without(&["permission"]);
             let _ = terminals::track(&self.run.state, &self.terminal, self.folder);
+        }
+    }
+    /// A turn begins: the previous message was not the last one.
+    fn resumed(&mut self) {
+        self.ended = None;
+        self.tasks = 0;
+        self.settle = None;
+        self.hold = None;
+        self.answer.clear();
+        self.meter.receipt = None;
+    }
+    /// The turn is over. Its last message is the answer, unless another turn
+    /// is due: a message waits in the queue, or the session ended on a word
+    /// without its result because a check or a command still runs.
+    fn conclude(&mut self) {
+        let Some(turn) = self.ended else { return };
+        if self.meter.started() > turn {
+            self.resumed();
+            return;
+        }
+        let said = !self.answer.trim().is_empty()
+            && (self.run.role == "consult" || super::parse_answer(&self.answer).is_ok());
+        if self.meter.queued() > 0 {
+            self.settle = None;
+            self.hold.get_or_insert_with(|| after(NEXT_TURN));
+        } else if !said && self.run.rpc.as_ref().is_some_and(|m| m.busy()) {
+            // The end of the call is an event, and the session has a deadline.
+            self.settle = None;
+            self.hold = None
+        } else if !said && self.tasks > 0 {
+            self.settle = None;
+            self.hold.get_or_insert_with(|| after(BACKGROUND));
+        } else if self.hold.is_none() && self.settle.is_none() {
+            // The TUI emits its final price asynchronously. An earlier
+            // tool's receipt cannot settle a later request.
+            self.settle = Some(after(if self.meter.priced() { 1150 } else { 4000 }))
         }
     }
     fn attach(&mut self, mut socket: Socket, data: &V, start: &V) -> Result<()> {
@@ -108,7 +156,9 @@ impl Controller<'_> {
         let count = self.meter.requests() as i64;
         // Claude can invoke PreToolUse before flushing the assistant row.
         // A new tool in that gap already belongs to one extra request.
-        let pending = kind == "PreToolUse" && !self.meter.saw(data.s("toolId"));
+        // The tools of a subagent are not requests of this conversation.
+        let own = data.s("agent").is_empty();
+        let pending = kind == "PreToolUse" && own && !self.meter.saw(data.s("toolId"));
         let over_turns = count + i64::from(pending) >= self.run.turns;
         let over_cost = self.meter.delta().unwrap_or(0.) >= self.run.budget;
         if count > self.run.turns
@@ -130,7 +180,7 @@ impl Controller<'_> {
                 let spent = self.meter.delta();
                 if spent.is_some_and(|x| x > self.run.budget) {
                     self.failure = cost_limit().into()
-                } else if !self.answer.is_empty() && self.meter.priced() {
+                } else if self.settle.is_some() && self.meter.priced() {
                     self.settle = Some(after(240))
                 }
                 let cost = spent.map_or_else(|| "…".into(), |x| format!("{x:.4}"));
@@ -141,9 +191,7 @@ impl Controller<'_> {
             "UserPromptSubmit" => {
                 self.onboarding = None;
                 self.clear();
-                self.settle = None;
-                self.answer.clear();
-                self.meter.receipt = None;
+                self.resumed();
                 self.prompt = data.s("prompt").to_owned();
                 self.submits += 1;
                 // Human follow-ups are ordinary messages. Never reinject the
@@ -151,7 +199,10 @@ impl Controller<'_> {
                 return Some(json!({"text":if self.submits==1{self.run.prompt.as_str()}else{""}}));
             }
             "PreToolUse" => {
-                self.meter.receipt = None;
+                // A background subagent may still work once the turn is over.
+                if own {
+                    self.resumed()
+                }
                 self.clear()
             }
             "PostToolUse" | "PostToolUseFailure" => self.clear(),
@@ -194,28 +245,24 @@ impl Controller<'_> {
             }
             "Stop" => {
                 self.clear();
-                self.completions += 1;
-                // When a person queues a message mid-generation, Claude uses
-                // the current prompt ID at submission and assigns a fresh ID
-                // only when the new turn starts. Wait for its own Stop.
-                if self.completions < self.submits {
-                    return Some(json!({}));
-                }
                 if !data.s("prompt").is_empty() && self.prompt != data.s("prompt") {
                     self.prompt = data.s("prompt").into();
                     self.meter.receipt = None;
                 }
                 let answer = data.s("answer");
-                if self.submits == 0 || answer.trim().is_empty() || answer.len() > 4000000 {
+                self.settle = None;
+                self.hold = None;
+                self.ended = Some(self.meter.started());
+                self.tasks = data.i("tasks").max(0) as usize;
+                self.answer = if answer.len() > 4000000 { "" } else { answer }.into();
+                // Prompts are not counted against Stops: a message slipped into
+                // a turn is announced as a prompt and never gets its own.
+                self.conclude();
+                if self.submits == 0 || self.settle.is_some() && self.answer.trim().is_empty() {
                     self.failure = tr(
                         "Unstructured response. Inspect the local session and resume the ticket.",
                     )
                     .into()
-                } else {
-                    self.answer = answer.into();
-                    // The TUI emits its final price asynchronously. An earlier
-                    // tool's receipt cannot settle a later request.
-                    self.settle = Some(after(if self.meter.priced() { 1150 } else { 4000 }))
                 }
             }
             _ => {}
@@ -243,10 +290,20 @@ impl Controller<'_> {
                     self.attention(l("Claude Code startup", "Ouverture de Claude Code"))
                 }
             }
-            if self.settle.is_some_and(|t| t <= now) {
+            if [self.settle, self.hold]
+                .into_iter()
+                .flatten()
+                .any(|t| t <= now)
+            {
+                if self.answer.trim().is_empty() {
+                    self.failure = tr(
+                        "Unstructured response. Inspect the local session and resume the ticket.",
+                    )
+                    .into()
+                }
                 break;
             }
-            let next = [self.opening, self.onboarding, self.settle]
+            let next = [self.opening, self.onboarding, self.settle, self.hold]
                 .into_iter()
                 .flatten()
                 .fold(self.deadline, Instant::min);
@@ -274,6 +331,13 @@ impl Controller<'_> {
                     self.meter.flush();
                     if self.meter.requests() as i64 > self.run.turns {
                         self.failure = turns().into()
+                    }
+                    self.conclude()
+                }
+                Ok(Event::Idle) => {
+                    // Claude Code now hands the result over in a new turn.
+                    if self.ended.is_some() && self.settle.is_none() {
+                        self.hold = Some(after(NEXT_TURN))
                     }
                 }
             }
@@ -359,6 +423,12 @@ pub(super) fn execute(run: &Run, mut start: V) -> Result<V> {
         }
         Ok(())
     })?;
+    if let Some(mcp) = &run.rpc {
+        let events = tx.clone();
+        mcp.on_idle(move || {
+            let _ = events.send(Event::Idle);
+        })
+    }
     let events = tx.clone();
     run.stop.on_stop(move || {
         let _ = events.send(Event::Cancel);
@@ -372,13 +442,15 @@ pub(super) fn execute(run: &Run, mut start: V) -> Result<V> {
         session: run.session.clone(),
         meter: Meter::new(now(), run.resume && !run.fork),
         submits: 0,
-        completions: 0,
+        ended: None,
+        tasks: 0,
         prompt: String::new(),
         answer: String::new(),
         failure: String::new(),
         opening: Some(after(205000)),
         onboarding: None,
         settle: None,
+        hold: None,
         deadline: after(
             run.timeout
                 .unwrap_or_else(|| (run.r.i("timeoutSeconds") as u64 * 3000).max(300000)),

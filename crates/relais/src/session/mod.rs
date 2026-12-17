@@ -218,6 +218,8 @@ pub(crate) fn hook(kind: &str, block: bool) -> Result<V> {
     Ok(json!({"type":"command","command":command,"timeout":8,"onFailure":block.then_some("block")}).compact())
 }
 
+const WAIT_FOR_TOOLS: &str = "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS";
+
 pub(crate) struct Run {
     pub state: State,
     pub project: Option<String>,
@@ -402,6 +404,11 @@ impl Run {
         vars.merge(json!({"RELAIS_WORKDIR":self.cwd,"RELAIS_CONTEXT":self.context,"RELAIS_THREAD":self.thread,"RELAIS_FROZEN":self.frozen.to_string(),"RELAIS_WRITE_SCOPE":self.scope.to_string(),
             "RELAIS_PROTECTED_TESTS":self.keep_tests.then(||self.r["tests"].to_string()),"RELAIS_RED_FILE":self.red_file,
             "RELAIS_AGENTS":open(&self.r,self.role).then_some("open"),"RELAIS_SOURCE":self.source}).compact());
+        // The session waits for the check it asks for. Claude Code would move it
+        // to the background after two minutes and let the turn end without it.
+        if self.rpc.is_some() && vars.s(WAIT_FOR_TOOLS).is_empty() {
+            vars[WAIT_FOR_TOOLS] = json!("0")
+        }
         let start = json!({"type":"start","command":process::claude(),"args":self.args()?,"env":vars,"cwd":self.cwd});
         controller::execute(self, start)
     }

@@ -16,6 +16,8 @@ pub(super) struct Meter {
     initial: Option<f64>,
     latest: Option<f64>,
     pub receipt: Option<usize>,
+    queued: usize,
+    started: usize,
 }
 impl Meter {
     pub fn new(since: i64, resumed: bool) -> Self {
@@ -68,6 +70,7 @@ impl Meter {
             }
             if let Ok(row) = serde_json::from_slice::<V>(&self.tail) {
                 if usage::timestamp(&row).is_some_and(|at| at >= self.since) {
+                    self.queue(&row);
                     if let Some((key, value)) = usage::sample(&row) {
                         self.samples.insert(key.to_owned(), value);
                         for part in row["message"]["content"].list() {
@@ -80,6 +83,32 @@ impl Meter {
             }
             self.tail.clear()
         }
+    }
+    /// Claude Code logs what it holds for the session: a message typed during
+    /// a turn, or the notice of a background task. An entry is either slipped
+    /// into the current turn, which has no Stop of its own, or opens the next.
+    fn queue(&mut self, row: &V) {
+        if row["type"] != "queue-operation" {
+            return;
+        }
+        match row.s("operation") {
+            "enqueue" => self.queued += 1,
+            "remove" => self.queued = self.queued.saturating_sub(1),
+            "dequeue" => {
+                self.queued = self.queued.saturating_sub(1);
+                self.started += 1
+            }
+            "popAll" => self.queued = 0,
+            _ => {}
+        }
+    }
+    /// Messages waiting for the end of the current turn.
+    pub fn queued(&self) -> usize {
+        self.queued
+    }
+    /// Turns Claude Code opened by itself from its queue.
+    pub fn started(&self) -> usize {
+        self.started
     }
     pub fn saw(&self, id: &str) -> bool {
         self.tools.contains(id)

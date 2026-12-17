@@ -103,6 +103,24 @@ test('A session that ends without its answer is asked once, in the same conversa
   assert.match(seen.opening, /^Your last message did not end with the JSON object/);
   assert.ok(seen.opening.length < 300);
 });
+test('A background task that ends during a turn does not leave the launcher waiting', (t) => {
+  const { cli, draft } = fixture(t, 'notice');
+  const ticket = draft('--start');
+  assert.equal(ticket.state, 'delivered');
+  assert.equal(ticket.evidence.summary, 'Calculation fixed');
+  assert.equal(cli('runs', ticket.id).length, 1);
+});
+test('A session that waits for its background tests is heard once they end', (t) => {
+  const { cli, draft } = fixture(t, 'background');
+  const ticket = draft('--start');
+  assert.equal(ticket.state, 'delivered');
+  // One session, two turns, and no reminder sent in between.
+  const runs = cli('runs', ticket.id);
+  assert.deepEqual(
+    runs.map((r) => [r.role, r.resume, r.usage.requests]),
+    [['worker', false, 2]],
+  );
+});
 test('A plan, a summary and a review that run long are cut with a note, not refused', (t) => {
   const { cli, draft } = fixture(t, 'wordy');
   const { id } = draft('--high');

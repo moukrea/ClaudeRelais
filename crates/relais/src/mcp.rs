@@ -6,6 +6,7 @@ use crate::{
     session,
 };
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 type Ready = Arc<(Mutex<Option<Instant>>, Condvar)>;
 
@@ -77,11 +78,21 @@ impl Form {
         result.unwrap_or("unavailable")
     }
 }
+/// The calls under way, and whom to tell when none is left.
+#[derive(Default)]
+struct Calls {
+    running: AtomicUsize,
+    idle: Mutex<Option<Box<dyn Fn() + Send>>>,
+}
+/// Longer than any check a project may configure. Without it, Claude Code
+/// gives up on a call that stays silent for thirty minutes.
+const CALL_LIMIT: u64 = 5 * 3600 * 1000;
 type Handler = Box<dyn FnMut(&str, &V, &mut Form) -> Result<V> + Send>;
 struct Service {
     tools: Vec<V>,
     interactive: bool,
     ready: Ready,
+    calls: Arc<Calls>,
     call: Mutex<Handler>,
 }
 impl Service {
@@ -101,6 +112,7 @@ impl Service {
                 let name = p.s("name");
                 let empty = json!({});
                 let args = p.get("arguments").unwrap_or(&empty);
+                self.calls.running.fetch_add(1, Ordering::AcqRel);
                 let result = (|| -> Result<V> {
                     check!(
                         self.tools.iter().any(|t| t["name"] == name),
@@ -117,6 +129,11 @@ impl Service {
                     form.request = V::Null;
                     value
                 })();
+                if self.calls.running.fetch_sub(1, Ordering::AcqRel) == 1 {
+                    if let Some(tell) = self.calls.idle.lock().unwrap().as_ref() {
+                        tell()
+                    }
+                }
                 let error = result.is_err();
                 let text = match result {
                     Err(e) => local_error(&e.to_string()),
@@ -165,6 +182,7 @@ pub(crate) struct Mcp {
     pub names: Vec<String>,
     pub portal: PathBuf,
     ready: Ready,
+    calls: Arc<Calls>,
     _server: ipc::Server,
     _dir: tempfile::TempDir,
 }
@@ -186,6 +204,14 @@ impl Mcp {
         }
         true
     }
+    /// A tool the session called has not answered yet.
+    pub fn busy(&self) -> bool {
+        self.calls.running.load(Ordering::Acquire) > 0
+    }
+    /// Who to tell when the last call under way ends. One session listens at a time.
+    pub fn on_idle(&self, tell: impl Fn() + Send + 'static) {
+        *self.calls.idle.lock().unwrap() = Some(Box::new(tell))
+    }
     pub fn start(
         tools: Vec<V>,
         interactive: bool,
@@ -197,12 +223,14 @@ impl Mcp {
             .iter()
             .map(|t| format!("mcp__relais__{}", t.s("name")))
             .collect();
-        let config = json!({"type":"stdio","command":current_exe()?,"args":["__mcp",path]});
+        let config = json!({"type":"stdio","command":current_exe()?,"args":["__mcp",path],"timeout":CALL_LIMIT});
         let ready = Ready::default();
+        let calls = Arc::<Calls>::default();
         let service = Arc::new(Service {
             tools,
             interactive,
             ready: ready.clone(),
+            calls: calls.clone(),
             call: Mutex::new(Box::new(call)),
         });
         let server = ipc::Server::bind(&path, move |socket| service.connection(socket))?;
@@ -210,6 +238,7 @@ impl Mcp {
             config,
             names,
             ready,
+            calls,
             portal: dir.path().join("terminals.sock"),
             _server: server,
             _dir: dir,
