@@ -369,8 +369,14 @@ impl Run {
                     .collect::<serde_json::Map<_, _>>()
                     .into()
             }
-            if let Some(mcp) = &self.rpc {
-                settings["permissions"] = json!({"allow":mcp.names})
+            // What Relais hands over lies outside the folder of the session:
+            // on a device that asks, nobody has to allow reading it.
+            let mut known = self.rpc.as_ref().map_or(vec![], |mcp| mcp.names.clone());
+            for file in [&self.context, &self.thread].into_iter().flatten() {
+                known.push(format!("Read(/{})", file.display()))
+            }
+            if !known.is_empty() {
+                settings["permissions"] = json!({"allow":known})
             }
         } else {
             settings["autoMemoryEnabled"] = json!(false)

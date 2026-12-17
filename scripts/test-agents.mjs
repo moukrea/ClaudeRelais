@@ -266,7 +266,7 @@ async function run(name, opts = {}) {
   if (only && name !== only) return;
   scenario = name;
   calls = [];
-  const dedicated = name !== 'standard';
+  const dedicated = !name.endsWith('standard');
   writeFileSync(join(state, 'machine.json'), JSON.stringify({ dedicated, label: 'Synthetic' }));
   writeFileSync(join(cwd, 'mode.txt'), name);
   writeFileSync(
@@ -442,6 +442,8 @@ try {
     await run('guard');
     const handover = privateTask + ' The ticket is in the file ' + dossier + '. Read it whole.';
     await run('dossier', { prompt: handover });
+    // Relais gives this file: no one is asked whether it may be read.
+    await run('dossier-standard', { prompt: handover, context: dossier });
     await run('dossier-sealed', { prompt: handover, agents: 'sealed', context: dossier });
     await run('human');
     await run('turns', { turns: 1 });

@@ -470,7 +470,10 @@ test('Agents are open sessions with a few guards. A long dossier is handed over 
   assert.equal(open.rules, null);
   const settings = JSON.parse(flag(open.args, '--settings'));
   assert.equal(settings.hooks.PreToolUse[0].matcher, 'Edit|Write|MultiEdit|NotebookEdit|Bash');
-  assert.deepEqual(settings.permissions.allow, ['mcp__relais__check']);
+  // Its own files are read without asking, and nothing else is allowed.
+  const [check, ...files] = settings.permissions.allow;
+  assert.equal(check, 'mcp__relais__check');
+  assert.ok(files.length && files.every((rule) => rule.startsWith(`Read(/${env.RELAIS_HOME}/`)), files);
   assert.equal(settings.skillOverrides.schedule, 'name-only');
   cli('tune', '--agents', 'full');
   launch();
