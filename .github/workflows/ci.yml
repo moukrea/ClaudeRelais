@@ -30,6 +30,7 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-22.04
+    timeout-minutes: 20
     env:
       RELAIS_LANG: en
     steps:
