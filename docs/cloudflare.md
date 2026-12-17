@@ -190,15 +190,20 @@ Each ticket or whole bundle is a transaction. A later failure leaves earlier uni
 - **Upgrading from 0.1** — back up first, then update the Worker before the clients. The script adds the `LIVE` binding for `RelaisEvents` and its `relais-events-v1` [migration](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/) to the saved config. A dry run leaves it unchanged. Keep WebSocket upgrades enabled on any reverse proxy. Test an incoming question and a revoked membership after deployment.
 
 - A monitored run signals activity every 30 seconds. After two minutes without a signal, check the actual process before reassignment. Claims never transfer automatically. A remote `stop` can take one interval. Confirm Git state separately.
-- Before an update, back up configuration and export D1 to a new protected file outside the repository. Each deployment applies migrations.
+- Before an update, back up configuration, note the current Time Travel bookmark and copy the tables of D1 to a new protected folder outside the repository. Each deployment applies migrations. The copy needs `jq`.
 
 ```sh
 umask 077
-npx wrangler d1 export DB --remote --config wrangler.production.json \
-  --output "$HOME/relais-$(date +%Y%m%d-%H%M%S).sql"
 npx wrangler d1 time-travel info DB --config wrangler.production.json
+copy="$HOME/relais-$(date +%Y%m%d-%H%M%S)" && mkdir "$copy"
+d1() { npx wrangler d1 execute DB --remote --json --config wrangler.production.json --command "$1"; }
+for table in $(d1 "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB '_cf_*' AND name NOT GLOB 'sqlite_*'" | jq -r '.[0].results[].name'); do
+  d1 "SELECT * FROM \"$table\"" > "$copy/$table.json" || break
+done
 ```
 
-Test restores in a separate database. Before rolling back, stop writes, preserve the current state and verify the target with the data owner. See [D1 exports](https://developers.cloudflare.com/d1/best-practices/import-export-data/) and [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/). A restore can reactivate revoked access. Audit devices, roles and claims afterwards.
+Do not rely on `wrangler d1 export` for a backup. Its SQL file turns every `\n` typed as two characters into a line break, in any text that also holds a real line break. The JSON copy keeps texts exact. To go back, use the bookmark: Time Travel restores the database as it was, within its retention period.
+
+Before rolling back, stop writes, preserve the current state and verify the target with the data owner. See [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/). A restore can reactivate revoked access. Audit devices, roles and claims afterwards.
 
 This release uses sign-in codes. Public registration, SSO, Jira or Linear sync and automatic retention cleanup are outside its scope. Before organizational use, set network controls, request limits, retention and administrator recovery procedures. Authorized devices report their own evidence. Keep independent CI on protected branches.

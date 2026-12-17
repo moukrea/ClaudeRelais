@@ -197,13 +197,11 @@ export function team(k, page) {
       l('Sauvegarder et mettre à jour', 'Back up and update'),
       p(
         l(
-          'Avant une mise à jour, sauvegarde le fichier de configuration et exporte D1 hors du dépôt. Le script ajoute la liaison `LIVE` et sa migration au déploiement. Le contrôle à blanc conserve ta configuration.',
-          'Before updating, save the configuration file and export D1 outside the repository. The deployment script adds the `LIVE` binding and migration. A dry run leaves the configuration intact.',
+          'Avant une mise à jour, sauvegarde le fichier de configuration et note le repère Time Travel de D1 : il permet de rétablir la base telle qu’elle était. Le script ajoute la liaison `LIVE` et sa migration au déploiement. Le contrôle à blanc conserve ta configuration.',
+          'Before updating, save the configuration file and note the D1 Time Travel bookmark: it can restore the database as it was. The deployment script adds the `LIVE` binding and migration. A dry run leaves the configuration intact.',
         ),
       ),
-      sh(
-        'umask 077\nnpx wrangler d1 export DB --remote --config wrangler.production.json --output "$HOME/relais-$(date +%Y%m%d-%H%M%S).sql"',
-      ),
+      sh('npx wrangler d1 time-travel info DB --config wrangler.production.json'),
       sh(
         'git pull --ff-only\nnpm ci --include=dev\nnpm run deploy -- --dry-run\nnpm run deploy',
         l(

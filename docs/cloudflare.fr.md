@@ -188,15 +188,20 @@ Une transaction protège un ticket ou un chantier entier. Un problème sur une u
 - **Mise à jour depuis la version 0.1** — sauvegarder, puis mettre à jour le Worker avant les clients. Le script ajoute la liaison `LIVE` pour `RelaisEvents` et sa [migration](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/) `relais-events-v1` à la configuration enregistrée. Un essai à blanc la laisse intacte. Si un proxy précède le Worker, autoriser les connexions WebSocket. Vérifier la réception d’une question et le retrait d’un accès après déploiement.
 
 - Un appareil en exécution suivie signale son activité toutes les trente secondes. Au-delà de deux minutes sans signal, vérifier directement l’état du processus avant toute réattribution. Relais ne vole pas la prise. Une demande de `stop` distante peut mettre un intervalle à être observée. Ne jamais considérer l’arrêt distant comme la confirmation d’une sauvegarde Git.
-- Les migrations sont appliquées à chaque déploiement. Avant une mise à jour, sauvegarder la configuration et exporter D1 dans un emplacement protégé. Exemple avec un chemin neuf, hors du dépôt.
+- Les migrations sont appliquées à chaque déploiement. Avant une mise à jour, sauvegarder la configuration, noter le repère Time Travel du moment et copier les tables de D1 dans un nouveau dossier protégé, hors du dépôt. La copie demande `jq`.
 
 ```bash
 umask 077
-npx wrangler d1 export DB --remote --config wrangler.production.json \
-  --output "$HOME/relais-$(date +%Y%m%d-%H%M%S).sql"
 npx wrangler d1 time-travel info DB --config wrangler.production.json
+copy="$HOME/relais-$(date +%Y%m%d-%H%M%S)" && mkdir "$copy"
+d1() { npx wrangler d1 execute DB --remote --json --config wrangler.production.json --command "$1"; }
+for table in $(d1 "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB '_cf_*' AND name NOT GLOB 'sqlite_*'" | jq -r '.[0].results[].name'); do
+  d1 "SELECT * FROM \"$table\"" > "$copy/$table.json" || break
+done
 ```
 
-Pour une restauration, utiliser une base séparée pour valider l’export avant tout basculement. Pour revenir à un point précis, arrêter les écritures, conserver une sauvegarde de l’état courant et vérifier le point visé avec le propriétaire des données. Consulter [l’export D1](https://developers.cloudflare.com/d1/best-practices/import-export-data/) et [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/). Une restauration peut réactiver des accès précédemment révoqués. Auditer les appareils, les rôles et les prises après toute restauration.
+Ne pas compter sur `wrangler d1 export` comme sauvegarde. Son fichier SQL change en retour à la ligne chaque `\n` tapé en deux caractères, dans tout texte qui contient aussi un vrai retour à la ligne. La copie JSON garde les textes exacts. Pour revenir en arrière, utiliser le repère : Time Travel rétablit la base telle qu’elle était, dans la limite de sa durée de conservation.
+
+Avant de revenir à un point précis, arrêter les écritures, conserver une sauvegarde de l’état courant et vérifier le point visé avec le propriétaire des données. Consulter [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/). Une restauration peut réactiver des accès précédemment révoqués. Auditer les appareils, les rôles et les prises après toute restauration.
 
 Le pilote utilise des codes de connexion. Il n’inclut pas d’inscription publique, de SSO, de synchronisation Jira ou Linear, ni de suppression automatique des historiques. Pour une organisation, définir le contrôle d’accès réseau, les limites de requêtes, la rétention et la procédure de récupération administrateur avant la mise en service. Les postes autorisés restent responsables de la véracité des résultats remontés. Une CI indépendante demeure le contrôle de référence sur une branche protégée.
