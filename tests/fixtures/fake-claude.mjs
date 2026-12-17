@@ -95,8 +95,7 @@ const input = handed ? opening + '\n' + readFileSync(handed[1], 'utf8') : openin
 // An ordinary session on the plain path ends on a message, not on JSON. It
 // remembers so when it is resumed with nothing but the next thing to do.
 const ordinary = join(folder, session + '.plain');
-if (/Relais runs the checks once you stop|asks for a written result/.test(input))
-  writeFileSync(ordinary, '');
+if (/Once you stop, Relais runs|asks for a written result/.test(input)) writeFileSync(ordinary, '');
 const plain = role === 'worker' && existsSync(ordinary);
 const file = join(process.cwd(), 'answer.cjs');
 const mode = existsSync('mode.txt') ? readFileSync('mode.txt', 'utf8').trim() : 'normal';
