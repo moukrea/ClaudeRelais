@@ -8,11 +8,11 @@ use crate::{client::Client, common::*, git};
 const KEPT: usize = 3;
 const ROOM: usize = 6000;
 /// The longest closing message a delivery keeps, as the store counts it.
-pub(crate) const NOTE: usize = 2000;
+pub(crate) const NOTE: usize = 4000;
 
 const RULES: &str = r#"Stay on this branch and do not push or open a request. Once you stop, Relais runs the project's checks, the whole suite included, then commits and delivers: on the way, run only the tests you need. End what you left running in the background before your last message."#;
 const QUESTION: &str = r#"If you cannot go on without a decision from the person, stop and end your message with {"question":"context and question","choices":["option and effect","other option and effect"],"recommendation":"option and reason"}. Only when they must see or hear something to decide, add "images":["/absolute/path.png"] (up to 6) or "sound":"/absolute/path.mp3", 1 MB each, saved outside this folder."#;
-const CLOSING: &str = r#"Close with a message for whoever takes the subject up next, under 1,800 characters and entirely in the language of the request above: what is done and decided, what you tried that did not work, where it is in the code, what is left."#;
+const CLOSING: &str = r#"Close with a message for whoever takes the subject up next, under 1,800 characters and entirely in the language of the request above: first what is left to do, then what is done and decided, what you tried that did not work, and where it is in the code."#;
 const REPORT: &str = r#"This asks for a written result, not a change: leave every file as you found it. Your last message is the report the person reads, in Markdown, up to 10,000 characters. It must stand alone, with what you checked and how."#;
 const REVIEW: &str = r#"Review this delivery, written by someone else. Read the change and the files it touches in a single step, then what you need around it. Look for what would break, for criteria that are not met and for tests that prove nothing. Change no file, and do not run again a whole suite that has passed. End with only {"ok":true,"text":"what you checked, or the blocking defects"}, its text under 1,500 characters and entirely in the language of the request below. Use false only for a defect that must be fixed before delivery."#;
 
@@ -50,9 +50,12 @@ pub(crate) fn before(c: &Client, t: &V, parents: &[V]) -> Result<Vec<V>> {
 }
 fn quoted(rows: &[V]) -> String {
     let mut text = String::new();
-    let each = ROOM / rows.len().max(1);
-    for v in rows {
+    let mut left = ROOM;
+    for (k, v) in rows.iter().enumerate() {
         let e = &v["evidence"];
+        // What a short message does not use goes to the next ones.
+        let note = excerpt(e.s("summary"), left / (rows.len() - k));
+        left -= units(note);
         let files = e["files"].strings();
         let mut named = files
             .iter()
@@ -68,7 +71,7 @@ fn quoted(rows: &[V]) -> String {
             v.s("id"),
             v.s("title"),
             cut(e.s("sha"), 12),
-            excerpt(e.s("summary"), each)
+            note
         ));
         if !named.is_empty() {
             text.push_str(&format!("\nFiles: {named}"))
@@ -297,8 +300,10 @@ mod tests {
     #[test]
     fn earlier_deliveries_share_one_room() {
         let rows = (0..3)
-            .map(|i| json!({"id":format!("R-{i}"),"title":"t","evidence":{"summary":"x".repeat(2000),"files":["a.ts"]}}))
+            .map(|i| json!({"id":format!("R-{i}"),"title":"t","evidence":{"summary":"x".repeat(if i==0{100}else{4000}),"files":["a.ts"]}}))
             .collect::<Vec<_>>();
-        assert!(units(&quoted(&rows)) < ROOM + 200);
+        let text = quoted(&rows);
+        assert!(units(&text) < ROOM + 200);
+        assert_eq!(text.matches('x').count(), ROOM);
     }
 }

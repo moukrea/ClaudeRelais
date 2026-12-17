@@ -197,7 +197,7 @@ L’historique garde chaque question entière. Le `detail` de son événement `a
 | `sha`, `base` | Empreintes complètes du commit du résultat et de sa base                          |
 | `files`       | Chemins modifiés, jusqu’à 500                                                     |
 | `gates`       | Vérifications passées : `check`, `regression`                                     |
-| `summary`     | 2 000 caractères                                                                  |
+| `summary`     | 4 000 caractères                                                                  |
 | `complete`    | `true` s’il ne reste rien à décider. Sinon le ticket attend une approbation       |
 | `assumptions` | Jusqu’à 8 lignes de 400 caractères. Toute hypothèse fait attendre une approbation |
 | `red`         | Commit du test en échec, obligatoire avec `proof: "tests"`                        |

@@ -101,7 +101,7 @@ pub(super) fn proof(t: &mut V, b: &V, at: i64, previous: &[String]) -> Result<V>
         );
         return Ok(
             json!({"sha":head,"base":head,"files":[],"gates":[],"complete":false,"assumptions":opt_array(&b["assumptions"],8,400)?,
-            "summary":field(&b["summary"],2000,1)?,"report":field(&b["report"],12000,1)?,"checkedAt":at}),
+            "summary":field(&b["summary"],4000,1)?,"report":field(&b["report"],12000,1)?,"checkedAt":at}),
         );
     }
     let files = array(&b["files"], 500, 500)?;
@@ -140,7 +140,7 @@ pub(super) fn proof(t: &mut V, b: &V, at: i64, previous: &[String]) -> Result<V>
     );
     let (commit, base) = (sha(b.s("sha"))?, sha(b.s("base"))?);
     check!(commit != base, 409, "No changes to deliver");
-    let mut e = json!({"sha":commit,"base":base,"files":files,"gates":gates,"complete":b.b("complete"),"assumptions":opt_array(&b["assumptions"],if finale(t){96}else{8},400)?,"summary":field(&b["summary"],2000,1)?,"checkedAt":at});
+    let mut e = json!({"sha":commit,"base":base,"files":files,"gates":gates,"complete":b.b("complete"),"assumptions":opt_array(&b["assumptions"],if finale(t){96}else{8},400)?,"summary":field(&b["summary"],4000,1)?,"checkedAt":at});
     if !b.s("red").is_empty() {
         let red = sha(b.s("red"))?;
         check!(

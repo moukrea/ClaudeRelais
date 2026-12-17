@@ -197,7 +197,7 @@ The history keeps each question whole. The `detail` of its `ask` event holds the
 | `sha`, `base` | Full commit hashes of the result and of its base                                   |
 | `files`       | Changed paths, up to 500                                                           |
 | `gates`       | Checks that passed: `check`, `regression`                                          |
-| `summary`     | 2,000 characters                                                                   |
+| `summary`     | 4,000 characters                                                                   |
 | `complete`    | `true` when nothing is left to decide. Otherwise the ticket waits for approval     |
 | `assumptions` | Up to 8 lines of 400 characters. Any assumption makes the ticket wait for approval |
 | `red`         | Commit of the failing test, required with `proof: "tests"`                         |

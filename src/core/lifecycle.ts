@@ -111,7 +111,7 @@ export function proof(t: TicketBody, b: Data, now: number, previous: string[]): 
       gates: [],
       complete: false,
       assumptions: list(b.assumptions ?? [], 8, 400),
-      summary: str(b.summary, 2000),
+      summary: str(b.summary, 4000),
       report: str(b.report, 12000),
       checkedAt: now,
     };
@@ -158,7 +158,7 @@ export function proof(t: TicketBody, b: Data, now: number, previous: string[]): 
       : {}),
     complete: b.complete === true,
     assumptions: list(b.assumptions ?? [], finale(t) ? 96 : 8, 400),
-    summary: str(b.summary, 2000),
+    summary: str(b.summary, 4000),
     checkedAt: now,
     ...(joint(t) && Array.isArray(b.peers)
       ? { peers: b.peers.map((item) => ({ project: slug(obj(item).project), sha: sha(obj(item).sha) })) }

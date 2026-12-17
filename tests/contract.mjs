@@ -314,7 +314,11 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   await create({ origin: 'finding-' + t.id + '-1' }, a, 400);
   assert.equal((await request('tickets?findings=1', null, r)).data.total, 1);
   let d = await take(priv);
-  d = await change(d, 'submit', evidence);
+  // A closing message reaches the next ticket whole.
+  const closing = 'Left to do. '.repeat(333).trim();
+  await change(d, 'submit', { ...evidence, summary: 'x'.repeat(4001) }, a, 400);
+  d = await change(d, 'submit', { ...evidence, summary: closing });
+  assert.equal(d.evidence.summary, closing);
   d = await change(d, 'land', { sha, delivery: 'integration' });
   assert.equal(d.state, 'delivered');
   const ready = await take(dep, m);
