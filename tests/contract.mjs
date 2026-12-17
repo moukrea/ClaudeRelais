@@ -168,6 +168,10 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   const take = async (t, auth = a, status = 200) =>
     change(t, 'claim', { session: randomUUID() }, auth, status);
   await create({ criteria: '' }, a, 400);
+  // A long request is kept word for word.
+  const whole = 'Keep this rule. '.repeat(749) + 'The end.';
+  assert.equal((await create({ origin: 'long-request', criteria: whole })).criteria, whole);
+  await create({ origin: 'too-long', criteria: 'x'.repeat(12001) }, a, 400);
   await create({}, r, 403);
   await create({ scope: ['../etc'] }, a, 400);
   const priv = await create({ title: 'Confidential', project: 'private' });

@@ -121,7 +121,7 @@ Crée un ticket. Répond 201 avec `{"ticket":…,"events":[…]}`.
 | ----------- | --------------------------------------------------------------------------------------------- |
 | `project`   | Obligatoire. Un projet dont le compte est membre ou responsable                               |
 | `title`     | Obligatoire. 180 caractères                                                                   |
-| `criteria`  | Obligatoire. 3 000 caractères                                                                 |
+| `criteria`  | Obligatoire. 12 000 caractères                                                                |
 | `origin`    | Obligatoire. 200 caractères. Ta propre clé pour le ticket                                     |
 | `proof`     | Obligatoire. `tests`, `regression`, `command`, `visual` ou `report`                           |
 | `scope`     | Jusqu’à 32 chemins relatifs, `fichier` ou `fichier:10-20`                                     |

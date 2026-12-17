@@ -49,7 +49,7 @@ pub(crate) fn spec(b: &V, a: &V) -> Result<V> {
         slug(assignee)?;
     }
     let mut value = json!({
-        "title":field(&b["title"],180,1)?,"criteria":field(&b["criteria"],3000,1)?,"origin":field(&b["origin"],200,1)?,
+        "title":field(&b["title"],180,1)?,"criteria":field(&b["criteria"],12000,1)?,"origin":field(&b["origin"],200,1)?,
         "topic":validate(value_str(b,"topic","General")?,100,1)?,
         "route":if report{"delegated"}else{choice(value_str(b,"route","delegated")?,&["delegated","express"])?},
         "proof":choice(b.s("proof"),&["tests","regression","command","visual","report"])?,

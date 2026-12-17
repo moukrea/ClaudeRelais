@@ -282,7 +282,8 @@
         "type": "string"
       },
       "criteria": {
-        "type": "string"
+        "type": "string",
+        "description": "Everything the person asked, with each name, value and rule they gave: the implementer sees nothing else of this chat."
       },
       "scope": {
         "type": "array",
@@ -468,7 +469,8 @@
               "type": "string"
             },
             "criteria": {
-              "type": "string"
+              "type": "string",
+              "description": "Everything the person asked, with each name, value and rule they gave: the implementer sees nothing else of this chat."
             },
             "scope": {
               "type": "array",

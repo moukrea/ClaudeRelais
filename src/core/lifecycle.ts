@@ -81,7 +81,7 @@ export function specification(b: Data, a: Actor): TicketBody {
   ensure(!report || (!b.bundle && b.keepTests !== true), 400, 'A report ticket stands alone');
   return {
     title: str(b.title, 180),
-    criteria: str(b.criteria, 3000),
+    criteria: str(b.criteria, 12000),
     origin: str(b.origin, 200),
     topic: str(b.topic ?? 'General', 100),
     route: report ? 'delegated' : pick(b.route ?? 'delegated', ['delegated', 'express'] as const),
