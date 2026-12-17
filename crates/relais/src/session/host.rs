@@ -146,6 +146,11 @@ pub(crate) fn pulse() -> Result<()> {
     let reply = ipc::exchange(&path, &out, 9)?;
     if reply.b("stop") {
         println!("{}", json!({"continue":false,"stopReason":reply["text"]}))
+    } else if let Some(reason) = reply["deny"].as_str() {
+        println!(
+            "{}",
+            json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":reason}})
+        )
     } else if let Some(text) = reply["text"].as_str() {
         println!("{text}")
     }

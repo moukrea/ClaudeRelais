@@ -282,6 +282,18 @@ const spoke = (content = []) =>
   });
 const queue = (operation) => row({ type: 'queue-operation', operation });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// A reviewer that never stops reading, until it is told to answer or is cut.
+if (mode === 'long-review' && role === 'review')
+  for (;;) {
+    const toolId = randomUUID();
+    spoke([{ type: 'tool_use', id: toolId, name: 'Read', input: {} }]);
+    const reply = await pulse('PreToolUse', { toolId });
+    if (reply.deny) {
+      assert.match(reply.deny, /one request left/);
+      break;
+    }
+    if (reply.stop) await wait(20000);
+  }
 // A background task ends during the turn. Claude Code announces its notice as
 // a prompt, slips it into the turn and gives it no end of its own.
 if (mode === 'notice' && role === 'worker') {

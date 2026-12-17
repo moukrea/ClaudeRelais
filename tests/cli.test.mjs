@@ -121,6 +121,15 @@ test('A session that waits for its background tests is heard once they end', (t)
     [['worker', false, 2]],
   );
 });
+test('A reviewer about to reach its limit gives its verdict with what it has read', (t) => {
+  const { cli, draft } = fixture(t, 'long-review');
+  const { id } = draft('--high');
+  cli('go', id);
+  const ticket = cli('approve', id, '--start');
+  assert.equal(ticket.state, 'approval');
+  assert.equal(ticket.evidence.review, 'No defects found');
+  assert.equal(cli('runs', id).find((r) => r.role === 'review').usage.requests, 15);
+});
 test('A plan, a summary and a review that run long are cut with a note, not refused', (t) => {
   const { cli, draft } = fixture(t, 'wordy');
   const { id } = draft('--high');

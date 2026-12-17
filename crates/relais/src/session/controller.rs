@@ -21,6 +21,8 @@ enum Event {
 /// Each wait has an end: a session is never left running without a signal.
 const NEXT_TURN: u64 = 30_000;
 const BACKGROUND: u64 = 600_000;
+/// Said when one request is left to a role that reads and answers.
+const LAST_REQUEST: &str = "This session has one request left, so no more tools. Answer now with the JSON object your instructions ask for, from what you have already read. Say in it what you could not check.";
 fn missing() -> &'static str {
     tr("Missing Claude Code cost. Check the session before resuming.")
 }
@@ -166,6 +168,18 @@ impl Controller<'_> {
         {
             self.failure = if over_turns { turns() } else { cost_limit() }.into();
             return Some(json!({"stop":true,"text":self.failure}));
+        }
+        // A session that only reads owes an answer, whatever it has read. One
+        // request before the limit, it is asked for it instead of being cut.
+        if kind == "PreToolUse"
+            && own
+            && self.run.turns > 2
+            && matches!(self.run.role, "review" | "plan" | "consult")
+            && count + i64::from(pending) == self.run.turns - 1
+        {
+            self.resumed();
+            self.clear();
+            return Some(json!({"deny":LAST_REQUEST}));
         }
         match kind {
             "Status" => {

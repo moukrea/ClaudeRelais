@@ -116,6 +116,9 @@ const provider = createServer(async (req, res) => {
         name = 'mcp__relais__test';
         payload = {};
       } else if (!told('task-notification')) reply = 'I am waiting for the check.';
+    } else if (scenario === 'verdict' && !told('one request left')) {
+      name = 'Read';
+      payload = { file_path: join(cwd, 'answer.cjs') };
     }
   }
   await delay(310);
@@ -351,6 +354,12 @@ async function run(name, opts = {}) {
         assert.match(data.response, /"summary":"OK"/);
         assert.equal(data.usage.requests, calls.length);
       }
+      // The tool asked for in the last request but one is refused, and the
+      // session answers with the request it has left.
+      if (name === 'verdict') {
+        assert.equal(data.usage.requests, opts.turns);
+        assert.match(data.response, /"summary":"OK"/);
+      }
       if (name === 'human') {
         assert.ok(calls.some((x) => x.manual));
         assert.ok(
@@ -409,6 +418,7 @@ try {
     await run('dossier-sealed', { prompt: handover, agents: 'sealed', context: dossier });
     await run('human');
     await run('turns', { turns: 1 });
+    await run('verdict', { role: 'review', turns: 4 });
     const background = { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '' };
     await run('notice', { vars: background, limit: 45000 });
     await run('shell', { vars: background, limit: 45000 });
