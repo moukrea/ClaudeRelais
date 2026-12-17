@@ -361,6 +361,15 @@
       },
       "after": {
         "type": "string"
+      },
+      "effort": {
+        "type": "string",
+        "enum": ["low", "medium", "high", "xhigh"],
+        "description": "The thought this ticket needs. low: a small change already spelled out. medium: the place and the expected result are clear. high: something to understand or design first. xhigh: a cause nobody has found, or a choice the rest depends on. What the person asks for comes first. Left out, the project's own applies."
+      },
+      "model": {
+        "type": "string",
+        "description": "Only when the person names one."
       }
     },
     "required": ["title", "criteria", "scope", "proof"]
@@ -438,6 +447,13 @@
       },
       "external": {
         "type": "string"
+      },
+      "effort": {
+        "type": "string",
+        "enum": ["low", "medium", "high", "xhigh"]
+      },
+      "model": {
+        "type": "string"
       }
     },
     "required": ["id"]
@@ -486,6 +502,14 @@
             "risk": {
               "type": "string",
               "enum": ["low", "high"]
+            },
+            "effort": {
+              "type": "string",
+              "enum": ["low", "medium", "high", "xhigh"],
+              "description": "As for draft, step by step."
+            },
+            "model": {
+              "type": "string"
             }
           },
           "required": ["title", "criteria", "scope", "proof"],

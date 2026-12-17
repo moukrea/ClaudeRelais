@@ -769,8 +769,8 @@ export function personal(k, page) {
       ),
       p(
         l(
-          'Le projet fixe le modèle et l’effort de ses agents, et à part ceux de la relecture. Un ticket peut nommer les siens. Un fichier de consignes rangé hors du dépôt est donné à chaque agent : sa copie de travail vit sous l’état de Relais, où le `CLAUDE.md` d’un dossier parent n’est pas lu.',
-          'The project sets the model and effort of its agents, and those of the review apart. A ticket can name its own. An instruction file kept outside the repository is handed to every agent: its working copy lives under the state of Relais, where the `CLAUDE.md` of a parent folder is not read.',
+          'Le projet fixe le modèle et l’effort de ses agents, et à part ceux de la relecture. Dans le chat, l’orchestrateur donne à chaque ticket l’effort qu’il lui faut. Un fichier de consignes rangé hors du dépôt est donné à chaque agent : sa copie de travail vit sous l’état de Relais, où le `CLAUDE.md` d’un dossier parent n’est pas lu.',
+          'The project sets the model and effort of its agents, and those of the review apart. In chat, the orchestrator gives each ticket the effort it needs. An instruction file kept outside the repository is handed to every agent: its working copy lives under the state of Relais, where the `CLAUDE.md` of a parent folder is not read.',
         ),
       ),
       sh(

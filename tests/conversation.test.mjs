@@ -417,6 +417,42 @@ test('One chat request runs a whole bundle up to the single final delivery', asy
   assert.equal(git(cwd, 'show', 'relais/series/integration:notes.txt'), '42');
 });
 
+test('The orchestrator gives each ticket its own effort, and a review never gets less than the project asks', async (t) => {
+  const root = join(home, 'Efforts');
+  repo(root);
+  cli(root, 'init', '--project', 'efforts', '--budget', '0.50', '--review', 'always', ...checks);
+  process.env.FAKE_CLAUDE_RECORD = join(home, 'efforts');
+  t.after(() => delete process.env.FAKE_CLAUDE_RECORD);
+  const { projects } = await resolveScope(client, root);
+  const { api, say } = conversation(projects, root);
+  say('Please fix the answer.');
+  const id = (await api.draft({ ...draft('efforts'), route: 'delegated', effort: 'low' })).id;
+  assert.equal((await api.ticket({ id, wait: true })).point.kind, 'delivery');
+  assert.equal((await client.get(id)).ticket.effort, 'low');
+  const effort = (role) => {
+    const { args } = JSON.parse(readFileSync(join(home, 'efforts.' + role + '.json'), 'utf8'));
+    return args[args.indexOf('--effort') + 1];
+  };
+  assert.deepEqual([effort('worker'), effort('review')], ['low', 'high']);
+  say('Prepare the next ones, do not start them.');
+  const prose = { criteria: 'Return 42', scope: ['answer.cjs'], proof: 'command' };
+  const { id: bundle } = await api.bundle({
+    project: 'efforts',
+    design: 'Two steps',
+    tasks: [
+      { ...prose, title: 'Find the cause', effort: 'xhigh', model: 'opus' },
+      { ...prose, title: 'Fix the text' },
+    ],
+  });
+  const steps = (await client.list({ bundle })).tickets
+    .sort((a, b) => a.step - b.step)
+    .map((x) => [x.effort, x.model]);
+  assert.deepEqual(steps, [
+    ['xhigh', 'opus'],
+    [undefined, undefined],
+  ]);
+});
+
 test('A large delivery has a private, escaped, complete view and a human confirmation in chat', async () => {
   const cwd = join(home, 'big');
   repo(cwd, 'big');
