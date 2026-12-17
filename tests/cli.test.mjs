@@ -227,6 +227,21 @@ test('A general pause holds every launch and keeps the answers', (t) => {
   assert.equal(cli('status').paused, undefined);
   assert.equal(cli('go', id).state, 'delivered');
 });
+test('Finished work goes on when its cost comes late or never', (t) => {
+  // The total written at the end, an estimate from the other requests, nothing.
+  for (const [mode, usd, partial] of [
+    ['cost-late', 0.05, 0],
+    ['cost-stale', 0.04, 1],
+    ['cost-missing', 0, 1],
+  ]) {
+    const { cli, draft } = fixture(t, mode);
+    const ticket = cli('go', draft().id);
+    assert.equal(ticket.state, 'delivered', mode);
+    assert.equal(ticket.calls.worker, 1, mode);
+    assert.equal(ticket.usage.usd, usd, mode);
+    assert.equal(ticket.calls.partial, partial, mode);
+  }
+});
 test('A failure preserves an unverified commit. Retirement never restarts it', (t) => {
   const { cli, draft, run, git } = fixture(t, 'halt');
   const { id } = draft();

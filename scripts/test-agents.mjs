@@ -231,6 +231,21 @@ if (!stub && process.argv.includes('--debug')) {
     { mode: 0o700 },
   );
 }
+// A status line that never answers: the cost comes from the total Claude Code
+// writes when it closes.
+const silent = join(tmp, 'claude-silent');
+writeFileSync(
+  silent,
+  `#!/bin/sh
+for a do
+  shift
+  case $a in *'"statusLine"'*) a=$(printf %s "$a" | sed 's/"statusLine"/"unusedStatusLine"/') ;; esac
+  set -- "$@" "$a"
+done
+exec claude "$@"
+`,
+  { mode: 0o700 },
+);
 const tm = (...args) =>
   execFileSync('tmux', ['-L', 'claude-relais', ...args], {
     env,
@@ -321,14 +336,16 @@ async function run(name, opts = {}) {
         seconds: Math.round((Date.now() - started) / 1000),
       }),
     );
-    if (['cost-missing', 'over-budget', 'turns'].includes(name)) {
+    if (name === 'cost-missing') {
+      assert.ok(!data.error, data.error);
+      assert.equal(data.partial, true);
+    } else if (['over-budget', 'turns'].includes(name)) {
       assert.ok(data.error);
       if (name === 'turns') {
         assert.match(data.error, /request limit/i);
         assert.equal(calls.length, 1);
         assert.equal(data.usage.requests, 1);
       }
-      if (name === 'cost-missing') assert.equal(data.partial, true);
       if (name === 'over-budget') assert.match(data.error, /budget/i);
     } else {
       assert.ok(!data.error, data.error || 'Successful completion expected');
@@ -440,6 +457,13 @@ try {
     }
     await run('mcp', { mcp: true });
     await run('guard');
+    const unseen = { RELAIS_CLAUDE: silent };
+    const closed = await run('cost-closed', { vars: unseen });
+    if (closed) {
+      // The total of a resumed session includes the runs before it.
+      const next = await run('cost-closed', { vars: unseen, session: closed.session });
+      assert.ok(next.usage.usd < closed.usage.usd * 1.5);
+    }
     const handover = privateTask + ' The ticket is in the file ' + dossier + '. Read it whole.';
     await run('dossier', { prompt: handover });
     // Relais gives this file: no one is asked whether it may be read.

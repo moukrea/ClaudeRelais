@@ -683,7 +683,6 @@
   "Session budget exhausted": "Budget de session épuisé",
   "Session interrupted or timed out.": "Session interrompue ou durée dépassée.",
   "Claude Code failed · ": "Échec Claude Code · ",
-  "Missing Claude Code cost. Check the session before resuming.": "Coût Claude Code absent. Vérifier la session avant de reprendre.",
   "Claude quota exhausted. Resume once it resets. ": "Quota Claude épuisé. Reprendre après réouverture. ",
   "failure": "échec",
   "Unknown benchmark format": "Format de banc inconnu",

@@ -3,6 +3,14 @@
 use crate::{common::*, ipc, usage};
 use std::collections::BTreeMap;
 use std::io::{Seek, SeekFrom};
+/// What tokens cost next to one another, whatever the model.
+fn weight(u: &V) -> f64 {
+    u.n("input")
+        + 5. * u.n("output")
+        + 0.1 * u.n("read")
+        + 1.25 * u.n("write5")
+        + 2. * u.n("write60")
+}
 #[derive(Default)]
 pub(super) struct Meter {
     pub since: i64,
@@ -16,6 +24,12 @@ pub(super) struct Meter {
     initial: Option<f64>,
     latest: Option<f64>,
     pub receipt: Option<usize>,
+    /// What the last known cost paid for.
+    paid: V,
+    /// The totals Claude Code writes when it closes a session: at the end of an
+    /// earlier run, then of this one with the requests it covers.
+    before: Option<f64>,
+    closed: Option<(f64, usize)>,
     queued: usize,
     started: usize,
 }
@@ -69,6 +83,7 @@ impl Meter {
                 break;
             }
             if let Ok(row) = serde_json::from_slice::<V>(&self.tail) {
+                self.close(&row);
                 if usage::timestamp(&row).is_some_and(|at| at >= self.since) {
                     self.queue(&row);
                     if let Some((key, value)) = usage::sample(&row) {
@@ -82,6 +97,18 @@ impl Meter {
                 }
             }
             self.tail.clear()
+        }
+    }
+    /// This line carries no date. The requests read so far tell which run wrote it.
+    fn close(&mut self, row: &V) {
+        let total = row["totalCostUSD"].as_f64();
+        let Some(total) = total.filter(|x| row["type"] == "cost-state" && *x >= 0.) else {
+            return;
+        };
+        if self.samples.is_empty() {
+            self.before = Some(total)
+        } else {
+            self.closed = Some((total, self.requests()))
         }
     }
     /// Claude Code logs what it holds for the session: a message typed during
@@ -137,10 +164,33 @@ impl Meter {
             return false;
         }
         self.latest = Some(self.latest.unwrap_or(0.).max(n));
+        self.paid = self.usage();
         true
     }
     pub fn delta(&self) -> Option<f64> {
         Some(((self.latest? - self.initial?).max(0.) * 1e9).round() / 1e9)
+    }
+    /// The cost of this run once the session is closed, and whether it covers
+    /// every request. The status line may come too late for the last one: the
+    /// total written at the end then counts. Without it, the requests left out
+    /// are estimated from the cost of the others.
+    pub fn bill(&self) -> (f64, bool) {
+        let known = self.delta().unwrap_or(0.);
+        let base = if self.resumed {
+            self.initial.or(self.before)
+        } else {
+            Some(0.)
+        };
+        if let (Some((total, requests)), Some(base)) = (self.closed, base) {
+            if requests == self.requests() && total - base >= known {
+                return (((total - base) * 1e9).round() / 1e9, true);
+            }
+        }
+        let (all, paid) = (weight(&self.usage()), weight(&self.paid));
+        if self.priced() || paid <= 0. {
+            return (known, self.priced());
+        }
+        ((known * (all / paid).max(1.) * 1e9).round() / 1e9, false)
     }
     pub fn priced(&self) -> bool {
         self.delta().is_some() && self.receipt == Some(self.requests()) && self.requests() > 0

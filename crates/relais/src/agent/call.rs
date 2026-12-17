@@ -288,7 +288,7 @@ impl Runner<'_> {
         }
         // Prose in place of the answer: one reminder in the same session costs
         // a request, where a new attempt costs the whole work again.
-        if parsed.is_err() && !result.b("partial") && self.budget() >= 0.01 {
+        if parsed.is_err() && self.budget() >= 0.01 {
             run.resume = true;
             run.session = result.s("session").into();
             run.prompt = REMIND.into();
@@ -421,7 +421,7 @@ impl Runner<'_> {
             "usage",
             json!({"usage":result["usage"],"role":role,"waits":result["waits"],"partial":result.b("partial")}).compact(),
         )?;
-        if role == "worker" && !result.b("partial") {
+        if role == "worker" && !(result.b("partial") && result.has("error")) {
             self.w.merge(json!({"session":result["session"],"lastRequest":now(),"peak":result["usage"]["peak"]}));
             git::save(self.c, &self.w)?
         }

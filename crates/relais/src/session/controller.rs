@@ -20,15 +20,15 @@ enum Event {
 /// How long the launcher waits for a turn that should follow the last one.
 /// Each wait has an end: a session is never left running without a signal.
 const NEXT_TURN: u64 = 30_000;
+/// The status line gives the cost of a request after its answer, later still on
+/// a busy machine.
+const COST: u64 = 4_000;
 const BACKGROUND: u64 = 600_000;
 /// Longer for a session that cannot be asked again for its result: a whole
 /// suite may be what it waits for.
 const BACKGROUND_PLAIN: u64 = 1_800_000;
 /// Said when one request is left to a role that reads and answers.
 const LAST_REQUEST: &str = "This session has one request left, so no more tools. Answer now with the JSON object your instructions ask for, from what you have already read. Say in it what you could not check.";
-fn missing() -> &'static str {
-    tr("Missing Claude Code cost. Check the session before resuming.")
-}
 fn interrupted() -> &'static str {
     tr("Session interrupted or timed out.")
 }
@@ -146,7 +146,15 @@ impl Controller<'_> {
         } else if self.hold.is_none() && self.settle.is_none() {
             // The TUI emits its final price asynchronously. An earlier
             // tool's receipt cannot settle a later request.
-            self.settle = Some(after(if self.meter.priced() { 1150 } else { 4000 }))
+            self.settle = Some(after(if self.meter.priced() { 1150 } else { COST }))
+        }
+    }
+    fn read(&mut self) {
+        let seen = self.meter.requests();
+        self.meter.flush();
+        // The last request of the turn is read after its end: its cost is due.
+        if self.settle.is_some() && self.meter.requests() > seen && !self.meter.priced() {
+            self.settle = Some(after(COST))
         }
     }
     fn attach(&mut self, mut socket: Socket, data: &V, start: &V) -> Result<()> {
@@ -182,7 +190,7 @@ impl Controller<'_> {
             .follow(data.s("transcript"), &self.session, move || {
                 let _ = tx.send(Event::Transcript);
             });
-        self.meter.flush();
+        self.read();
         let kind = data.s("type");
         let count = self.meter.requests() as i64;
         // Claude can invoke PreToolUse before flushing the assistant row.
@@ -386,7 +394,7 @@ impl Controller<'_> {
                     }
                 }
                 Ok(Event::Transcript) => {
-                    self.meter.flush();
+                    self.read();
                     if self.meter.requests() as i64 > self.run.turns {
                         self.failure = turns().into()
                     }
@@ -429,7 +437,8 @@ impl Controller<'_> {
         }
         if let Some(host) = self.host.as_mut() {
             let _ = ipc::send(host, &json!({"type":"finish"}));
-            let expires = after(4700);
+            // Finished work is not given up because closing takes long.
+            let expires = after(if self.failure.is_empty() { 15000 } else { 4700 });
             loop {
                 match rx.recv_timeout(expires.saturating_duration_since(Instant::now())) {
                     Ok(Event::Exit) => break,
@@ -450,12 +459,11 @@ impl Controller<'_> {
         self.meter.flush();
         let mut usage = self.meter.usage();
         usage["seconds"] = json!((now() - self.meter.since) as f64 / 1000.);
-        usage["usd"] = json!(self.meter.delta().unwrap_or(0.));
+        let (usd, exact) = self.meter.bill();
+        usage["usd"] = json!(usd);
         let limited = self.failure == quota() && self.meter.requests() == 0;
-        let partial = !limited && !self.meter.priced();
-        if partial && self.failure.is_empty() {
-            self.failure = missing().into()
-        }
+        // A cost that stays unknown is marked, and the work goes on.
+        let partial = !limited && !exact;
         json!({"response":self.answer,"session":self.session,"usage":usage,"waits":(self.waits>0).then_some(self.waits),"error":(!self.failure.is_empty()).then_some(&self.failure),"partial":partial.then_some(true)}).compact()
     }
 }

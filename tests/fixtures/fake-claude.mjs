@@ -356,8 +356,26 @@ if (mode === 'background' && role === 'worker') {
   queue('dequeue');
   await pulse('UserPromptSubmit', { prompt: turn });
 }
-spoke();
+// Claude Code writes the total of a session when it closes.
+if (mode === 'cost-late')
+  process.on('SIGTERM', () => {
+    appendFileSync(
+      transcript,
+      JSON.stringify({ type: 'cost-state', totalCostUSD: previous + 0.05 }) + '\n',
+    );
+    process.exit();
+  });
+// On a busy machine, the last request is read after the end of the turn and
+// the status line never gives its cost.
+const late = ['cost-late', 'cost-stale'].includes(mode);
+if (late) {
+  spoke();
+  await pulse('Status', { usd: previous + spent, prompt: turn });
+} else spoke();
 await pulse('Stop', { answer, prompt: turn });
-if (mode !== 'cost-missing')
+if (late) {
+  await wait(300);
+  spoke();
+} else if (mode !== 'cost-missing')
   await pulse('Status', { usd: previous + (mode === 'over-budget' ? 100 : spent), prompt: turn });
 await new Promise((r) => setTimeout(r, 20000));

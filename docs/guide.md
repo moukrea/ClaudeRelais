@@ -487,7 +487,7 @@ Choose one view per question. Their scopes overlap.
 
 In `stats --json` and **Usage**, `inline` counts verified edits supplied in chat without another implementation call. `tried` counts tickets with a patch attempt. `fallback` counts those that also needed tools, including retries. The rate is `fallback / tried`. `single` counts delivered tickets with one request and complete measurements. A ticket sent straight to tools does not count as a fallback. Compare periods with similar pending work.
 
-`partial` counts tickets missing a final cost report. Relais recovers available transcript counters and stops work when possible. A crash or network failure can also prevent that signal. Inspect `runs ID` and local logs before retrying. The server receives no transcripts or guessed missing costs.
+`partial` counts tickets with a run whose final cost is not known. Relais reads the cost from the status line of Claude Code, then from the total Claude Code writes when the session closes. Without either, it estimates the requests left out from the cost of the others and marks the run as incomplete. Finished work goes on to its checks. A crash or network failure can also leave a cost unknown: inspect `runs ID` and local logs before retrying. The server receives no transcripts.
 
 The cache suggestion uses intervals between responses. Fewer than 30 intervals are inconclusive. Try one hour if more than 3% of gaps exceed five minutes and stay within an hour. Try five minutes below 2%. Longer gaps benefit from neither. No settings change automatically.
 
