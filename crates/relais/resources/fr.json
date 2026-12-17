@@ -751,5 +751,17 @@
   "Invalid session ID": "Identifiant de session invalide",
   "This session does not belong to this topic in this folder.": "Cette session n’appartient pas à ce sujet dans ce dossier.",
   "Enter the topic name": "Indiquer le nom du sujet",
-  "Topic not found in this folder.": "Sujet introuvable dans ce dossier."
+  "Topic not found in this folder.": "Sujet introuvable dans ce dossier.",
+  "Log: ": "Journal : ",
+  " · unstable, passes alone": " · instable, passe seul",
+  "Already failing before · ": "Déjà en échec avant · ",
+  "The session ended without changing any file. Its message:": "La session a fini sans modifier aucun fichier. Son message :",
+  "Go on, and change what the ticket asks for": "Continue, et fais le changement demandé",
+  "Nothing to change: I will retire the ticket": "Rien à changer : je retire le ticket",
+  "Read the message: it says why nothing was changed.": "Lis le message : il dit pourquoi rien n’a changé.",
+  "Direct patch · ": "Correction directe · ",
+  "Work · ": "Travail · ",
+  "Review · ": "Relecture · ",
+  " request · ": " requête · ",
+  "{tests} belongs to the check, with a regression command for the whole suite.": "{tests} va dans --check, avec une commande --regression pour la suite entière."
 }

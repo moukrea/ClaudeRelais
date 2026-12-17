@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   appendFileSync,
 } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { createConnection } from 'node:net';
@@ -89,8 +90,14 @@ if (process.env.FAKE_CLAUDE_RECORD)
     }),
   );
 // A long dossier arrives as a file the session reads itself.
-const handed = /The ticket is in the file (.+?)\. Read it whole/.exec(opening);
+const handed = /(?:The ticket|Your request) is in the file (.+?)\. Read it whole/.exec(opening);
 const input = handed ? opening + '\n' + readFileSync(handed[1], 'utf8') : opening;
+// An ordinary session on the plain path ends on a message, not on JSON. It
+// remembers so when it is resumed with nothing but the next thing to do.
+const ordinary = join(folder, session + '.plain');
+if (/Relais runs the checks once you stop|asks for a written result/.test(input))
+  writeFileSync(ordinary, '');
+const plain = role === 'worker' && existsSync(ordinary);
 const file = join(process.cwd(), 'answer.cjs');
 const mode = existsSync('mode.txt') ? readFileSync('mode.txt', 'utf8').trim() : 'normal';
 let result;
@@ -131,11 +138,11 @@ if (mode.startsWith('overnight-') && role === 'worker') {
       };
     }
   } else {
-    assert.ok(input.includes('shipping: 0'), 'API contract missing');
     const previous = readFileSync('cart.js', 'utf8');
     // The local suite covers a missing fee and paid shipping. Only the joint
     // check exposes the first implementation's treatment of zero.
     const retry = previous.includes('shipping || 5');
+    assert.ok(retry || input.includes('shipping: 0'), 'API contract missing');
     if (retry) {
       assert.match(input, /Fix this failure without weakening the checks/);
       // Cross-project logs stay on the runner. Only the failure and the
@@ -223,6 +230,8 @@ if (mode.startsWith('overnight-') && role === 'worker') {
         (mode === 'report-huge' ? '\n' + 'One more line of evidence.\n'.repeat(600) : ''),
       assumptions: [],
     };
+  } else if (mode === 'idle') {
+    result = { summary: 'The answer is already right: nothing to change.' };
   } else if (mode === 'halt') {
     writeFileSync(file, 'module.exports = 41\n');
     process.exit(1);
@@ -236,6 +245,17 @@ if (mode.startsWith('overnight-') && role === 'worker') {
     if (mode === 'big')
       writeFileSync(file, 'module.exports = 42\n' + '// <script>alert("unsafe")</script>\n'.repeat(220));
     if (mode === 'binary') writeFileSync(join(process.cwd(), 'sample.bin'), Buffer.alloc(500, 0));
+    // A change that goes past its scope and edits a line of an existing test.
+    if (mode === 'spread') {
+      writeFileSync('other.txt', 'Changed too\n');
+      writeFileSync('answer.test.cjs', "require('assert').equal(require('./answer.cjs'), 42)\n");
+    }
+    if (mode === 'long-docs')
+      for (const name of ['GUIDE.md', 'answer.test.cjs', 'bundle.cjs'])
+        writeFileSync(name, '// One more line\n'.repeat(500));
+    // The first attempt breaks something else. Told so, the session repairs it.
+    if (mode === 'breaks')
+      writeFileSync('broken.txt', /these fail with the change/.test(input) ? 'no\n' : 'yes\n');
     result = {
       plan: 'Fix then test',
       summary: 'Calculation fixed',
@@ -255,6 +275,12 @@ if (input.includes('label(1)') || existsSync('src/format.cjs')) {
     result = { plan: 'Handle singular count', summary: 'Check the singular form', assumptions: [] };
   }
 }
+// A session that commits its work itself, as the project's rules ask.
+if (role === 'worker' && process.env.FAKE_CLAUDE_COMMIT) {
+  const who = ['-c', 'user.name=Agent', '-c', 'user.email=agent@example.test'];
+  execFileSync('git', ['add', '-A']);
+  execFileSync('git', [...who, 'commit', '-qm', process.env.FAKE_CLAUDE_COMMIT]);
+}
 // Names a session would derive from the project's rules.
 if (role === 'worker' && process.env.FAKE_CLAUDE_NAMES && result && !result.question)
   Object.assign(result, JSON.parse(process.env.FAKE_CLAUDE_NAMES));
@@ -267,6 +293,7 @@ if (mode === 'wordy' && result && !result.question) {
 // How the answer is written. A real session often says a word around its
 // JSON, and sometimes ends on that word alone until it is asked again.
 let answer = JSON.stringify(result);
+if (plain && result && !result.question) answer = result.report ?? result.summary;
 if (mode === 'prose')
   answer = 'The checks pass, here is my result:\n\n```json\n' + answer + '\n```\nDone.';
 if (mode === 'mute' && !/did not end with the JSON object/.test(opening))

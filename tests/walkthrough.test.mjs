@@ -85,7 +85,7 @@ for (const lang of ['fr', 'en']) {
         'node --test',
         '--regression',
         'node --check ' + file,
-        ...(sensitive ? ['--sensitive', file] : []),
+        ...(sensitive ? ['--sensitive', file, '--flow', 'guided'] : []),
         '--budget',
         '2',
         ...(sandbox ? [] : ['--trusted', '--accept']),

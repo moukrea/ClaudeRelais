@@ -192,6 +192,55 @@ pub(crate) fn fresh_notes(details: &V, room: usize) -> Vec<String> {
     }
     out
 }
+/// Whether someone has answered since the last session of the ticket ended. An
+/// older answer is already behind a session that resumes after an incident.
+pub(crate) fn answered(details: &V) -> bool {
+    latest(details)
+        .into_iter()
+        .take_while(|e| e["action"] != "usage")
+        .any(|e| matches!(e.s("action"), "answer" | "correct" | "review" | "revision"))
+}
+/// The latest entries of the thread that carry a word, oldest first.
+pub(crate) fn said(details: &V) -> Vec<String> {
+    let mut out = latest(details)
+        .into_iter()
+        .filter(|e| spoken(e))
+        .take(6)
+        .map(|e| {
+            let text = e.s("detail").trim();
+            let part = excerpt(text, QUOTED);
+            let cut = if part.len() < text.len() { CUT } else { "" };
+            format!("- {} · {}{cut}", e.s("action"), part.trim_end())
+        })
+        .collect::<Vec<_>>();
+    out.reverse();
+    out
+}
+/// The change of a delivery, with the file that holds it for a reviewer.
+pub(crate) fn diff_file(c: &State, id: &str, w: &V, base: &str) -> Result<(String, PathBuf)> {
+    let dir = tree(w);
+    check!(
+        changes(dir, base)?.iter().all(|f| !secret_file(f)),
+        409,
+        "Potentially sensitive file in the diff. Manual review required."
+    );
+    let diff = git(
+        dir,
+        &[
+            "diff",
+            "-M",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            base,
+            "HEAD",
+            "--",
+        ],
+    )?;
+    let path = c.root.join("jobs").join(ticket_id(id)?).join("change.diff");
+    atomic(&path, &diff)?;
+    Ok((diff, path))
+}
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn dossier(
     c: &State,
@@ -480,5 +529,30 @@ fn related(
         if *score >= 3 && notes.left > 500 {
             notes.add(snippet(dir, f, f, notes.left.min(3000)))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn an_answer_counts_until_a_session_has_heard_it() {
+        let thread = |actions: &[&str]| {
+            let events = actions
+                .iter()
+                .enumerate()
+                .map(|(i, a)| json!({"rev":i + 1,"action":a,"detail":"x"}))
+                .collect::<Vec<_>>();
+            json!({"events":events})
+        };
+        assert!(answered(&thread(&[
+            "claim", "usage", "ask", "answer", "resume"
+        ])));
+        assert!(answered(&thread(&["usage", "submit", "correct", "resume"])));
+        let heard = [
+            "usage", "ask", "answer", "resume", "usage", "incident", "resume",
+        ];
+        assert!(!answered(&thread(&heard)));
+        assert!(!answered(&thread(&[])));
     }
 }

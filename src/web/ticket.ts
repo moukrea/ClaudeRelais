@@ -266,6 +266,9 @@ function proof(t: Ticket, deciding: boolean) {
       ) +
       (e.review ? paragraph(tr('Relecture', 'Review') + ' · ' + e.review) : '') +
       (e.approval ? paragraph(tr('Validation', 'Approval') + ' · ' + e.approval) : '') +
+      (e.known?.length
+        ? paragraph(tr('Déjà en échec avant', 'Already failing before') + ' · ' + e.known.join('\n'))
+        : '') +
       (e.assumptions.length
         ? paragraph(tr('Hypothèses', 'Assumptions') + ' · ' + e.assumptions.join('\n'))
         : '') +
@@ -273,6 +276,13 @@ function proof(t: Ticket, deciding: boolean) {
       `<details><summary>${tr('Fichiers modifiés', 'Changed files')} (${e.files.length})</summary>${paragraph(e.files.join('\n'))}</details>`,
   );
 }
+// What each step of a ticket has cost, in the order they run.
+const steps = [
+  ['patch', 'dont correction directe', 'of which direct patch'],
+  ['plan', 'dont plan', 'of which plan'],
+  ['worker', 'dont travail', 'of which work'],
+  ['review', 'dont relecture', 'of which review'],
+] as const;
 function consumption(t: Ticket) {
   const u = t.usage;
   if (!u.requests && !u.usd && !t.calls?.partial) return '';
@@ -285,7 +295,14 @@ function consumption(t: Ticket) {
     ${fact(tr('Cache relu', 'Cache reads'), num(u.read))}
     ${fact(tr('Cache écrit', 'Cache writes'), num(u.write5 + u.write60))}
     ${fact(tr('Pic de contexte', 'Peak context'), u.peak ? num(u.peak) : '—')}
-    ${fact(tr('Équivalent API', 'API equivalent'), money(u.usd))}</dl>
+    ${fact(tr('Équivalent API', 'API equivalent'), money(u.usd))}
+    ${steps
+      .filter(([role]) => t.costs?.[role]?.requests)
+      .map(([role, fr, en]) => {
+        const { requests, usd } = t.costs![role]!;
+        return fact(tr(fr, en), num(requests) + tr(' req. · ', ' req. · ') + money(usd));
+      })
+      .join('')}</dl>
     ${t.calls?.partial ? paragraph(tr('Le coût d’au moins une session reste à confirmer.', 'At least one session has no confirmed cost.')) : ''}`,
   );
 }

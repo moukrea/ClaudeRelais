@@ -18,6 +18,9 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
         ("delivery", "delivery"),
         ("prepare", "prepare"),
         ("ttl", "sessionTTL"),
+        ("agent-ttl", "agentTTL"),
+        ("flow", "flow"),
+        ("review", "review"),
         ("subagent-ttl", "subagentTTL"),
         ("mcp", "mcpConfig"),
         ("agents", "agents"),
@@ -56,6 +59,7 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
         ("turns", "maxTurns"),
         ("max-decisions", "maxDecisions"),
         ("max-runs", "maxRuns"),
+        ("review-lines", "reviewLines"),
         ("timeout", "timeoutSeconds"),
         ("max-chars", "dossierChars"),
         ("lead-window", "leadWindow"),
@@ -105,7 +109,11 @@ pub(super) fn tune(o: &Opts) -> Result<V> {
         "reviewModel",
         "reviewEffort",
         "instructions",
+        "flow",
+        "review",
+        "reviewLines",
         "sessionTTL",
+        "agentTTL",
         "subagentTTL",
         "maxTurns",
         "budget",
@@ -381,7 +389,7 @@ pub(super) fn doctor(o: &Opts) -> Result<V> {
         "compatible":process::supports_claude().is_ok(),"profile":c.name,"jaunt":in_jaunt,"tmux":tmux,
         "permissions":if config::machine()?.b("dedicated"){tr("bypass on dedicated machine")}else{"standard"},
         "sandbox":if r["sandbox"]=="linux"{json!(process::sandbox())}else{json!(tr("outside sandbox"))},
-        "model":r["model"],"effort":r["effort"],"sessionTTL":r["sessionTTL"],"subagentTTL":r["subagentTTL"],"agents":r["agents"]});
+        "model":r["model"],"effort":r["effort"],"flow":r["flow"],"review":r["review"],"sessionTTL":r["sessionTTL"],"agentTTL":r["agentTTL"],"subagentTTL":r["subagentTTL"],"agents":r["agents"]});
     for k in ["reviewModel", "reviewEffort", "instructions"] {
         if !r.s(k).is_empty() {
             data[k] = r[k].clone()

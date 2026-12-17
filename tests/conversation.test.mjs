@@ -155,7 +155,7 @@ test('Questions and sensitive plans can be resolved without leaving the conversa
   for (const mode of ['ask', 'sensitive']) {
     const cwd = join(home, mode);
     repo(cwd, mode);
-    cli(cwd, 'init', ...checks);
+    cli(cwd, 'init', ...checks, '--flow', 'guided');
     const { projects } = await resolveScope(client, cwd);
     const { say, api } = conversation(projects, cwd);
     say('Il faudrait que le résultat soit 42. Tu peux faire ça ?');
@@ -539,7 +539,7 @@ test('A stale approval can be rechecked in chat without another model call', asy
 test('A manual binary review in chat cannot serve as delivery approval', async () => {
   const cwd = join(home, 'binary');
   repo(cwd, 'binary');
-  cli(cwd, 'init', ...checks);
+  cli(cwd, 'init', ...checks, '--flow', 'guided');
   const { projects } = await resolveScope(client, cwd);
   const { say, api } = conversation(projects, cwd);
   say('Update the answer and sample together.');

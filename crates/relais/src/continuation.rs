@@ -33,6 +33,12 @@ fn settled(r: &V) -> V {
             copy.without(&[k])
         }
     }
+    let usual = crate::config::defaults();
+    for k in ["flow", "review", "reviewLines", "agentTTL"] {
+        if copy[k] == usual[k] {
+            copy.without(&[k])
+        }
+    }
     copy
 }
 pub(crate) fn held(c: &Client, t: &V) -> Result<bool> {

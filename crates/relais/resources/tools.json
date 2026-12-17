@@ -48,9 +48,7 @@
         "type": "boolean"
       }
     },
-    "required": [
-      "id"
-    ]
+    "required": ["id"]
   },
   "workspace": {
     "description": "Inspect projects and notes, dashboard, baseline, triage, usage, stats and guide. Pin the folder on request. List terminals. Only on explicit request show one terminal by ticket id or reopen Questions.",
@@ -93,9 +91,7 @@
         "type": "string"
       }
     },
-    "required": [
-      "action"
-    ]
+    "required": ["action"]
   },
   "note": {
     "description": "Save a short local handoff for this topic or a named subject.",
@@ -107,20 +103,14 @@
         "type": "string"
       }
     },
-    "required": [
-      "text"
-    ]
+    "required": ["text"]
   },
   "link": {
     "description": "On explicit setup requests, inspect this checkout or workspace, preview selected projects and then confirm the folder. Checks run later inside Bubblewrap. Never enrol unrequested projects.",
     "properties": {
       "action": {
         "type": "string",
-        "enum": [
-          "inspect",
-          "preview",
-          "confirm"
-        ]
+        "enum": ["inspect", "preview", "confirm"]
       },
       "space": {
         "type": "string"
@@ -153,24 +143,14 @@
         }
       }
     },
-    "required": [
-      "action"
-    ]
+    "required": ["action"]
   },
   "coordinate": {
     "description": "Read interfaces or request a change from a provider (start resumes the source after delivery). Publish/withdraw a contract or plan ordered tasks per project, joint regression last. Attest only an existing milestone with a human-provided reference. Preview then confirm on the next explicit yes.",
     "properties": {
       "action": {
         "type": "string",
-        "enum": [
-          "interfaces",
-          "publish",
-          "withdraw",
-          "request",
-          "plan",
-          "attest",
-          "confirm"
-        ]
+        "enum": ["interfaces", "publish", "withdraw", "request", "plan", "attest", "confirm"]
       },
       "space": {
         "type": "string"
@@ -183,11 +163,7 @@
       },
       "stage": {
         "type": "string",
-        "enum": [
-          "merged",
-          "published",
-          "deployed"
-        ]
+        "enum": ["merged", "published", "deployed"]
       },
       "reference": {
         "type": "string"
@@ -255,19 +231,12 @@
               "type": "string"
             }
           },
-          "required": [
-            "project",
-            "title",
-            "criteria",
-            "scope"
-          ],
+          "required": ["project", "title", "criteria", "scope"],
           "additionalProperties": false
         }
       }
     },
-    "required": [
-      "action"
-    ]
+    "required": ["action"]
   },
   "access": {
     "description": "Manage accounts, project roles and devices. Preview first. An invite or web-code with project + role can create the account and set its role. Never share credentials in chat.",
@@ -295,11 +264,7 @@
       },
       "role": {
         "type": "string",
-        "enum": [
-          "reader",
-          "member",
-          "manager"
-        ]
+        "enum": ["reader", "member", "manager"]
       },
       "device": {
         "type": "string"
@@ -308,9 +273,7 @@
         "type": "integer"
       }
     },
-    "required": [
-      "action"
-    ]
+    "required": ["action"]
   },
   "draft": {
     "description": "Create a ticket. Set start=true to implement. For clean source supplied by Relais include exact before and after if the fix is clear. background=true returns immediately. Omit start for a draft.",
@@ -329,21 +292,12 @@
       },
       "proof": {
         "type": "string",
-        "enum": [
-          "command",
-          "tests",
-          "regression",
-          "visual",
-          "report"
-        ],
-        "description": "command runs existing checks. tests writes a new failing test first, include its path in scope. report is for work whose outcome is a text and no file change (analysis, investigation, comparison, decision to prepare): scope is optional and the person approves the text."
+        "enum": ["command", "tests", "regression", "visual", "report"],
+        "description": "command is the usual choice: the agent writes the tests the change calls for and the project checks run. tests freezes a failing test before the fix and costs more: only when the person asks for it, with its path in scope. report is for work whose outcome is a text and no file change (analysis, investigation, comparison, decision to prepare): scope is optional and the person approves the text."
       },
       "route": {
         "type": "string",
-        "enum": [
-          "express",
-          "delegated"
-        ]
+        "enum": ["express", "delegated"]
       },
       "depends": {
         "type": "array",
@@ -361,17 +315,10 @@
             },
             "stage": {
               "type": "string",
-              "enum": [
-                "merged",
-                "published",
-                "deployed"
-              ]
+              "enum": ["merged", "published", "deployed"]
             }
           },
-          "required": [
-            "id",
-            "stage"
-          ],
+          "required": ["id", "stage"],
           "additionalProperties": false
         }
       },
@@ -386,10 +333,7 @@
       },
       "risk": {
         "type": "string",
-        "enum": [
-          "low",
-          "high"
-        ]
+        "enum": ["low", "high"]
       },
       "priority": {
         "type": "integer",
@@ -418,12 +362,7 @@
         "type": "string"
       }
     },
-    "required": [
-      "title",
-      "criteria",
-      "scope",
-      "proof"
-    ]
+    "required": ["title", "criteria", "scope", "proof"]
   },
   "edit": {
     "description": "Refine an open or paused ticket including priority, assignment and dependencies.",
@@ -445,21 +384,12 @@
       },
       "proof": {
         "type": "string",
-        "enum": [
-          "command",
-          "tests",
-          "regression",
-          "visual",
-          "report"
-        ],
-        "description": "command runs existing checks. tests writes a new failing test first, include its path in scope. report is for work whose outcome is a text and no file change (analysis, investigation, comparison, decision to prepare): scope is optional and the person approves the text."
+        "enum": ["command", "tests", "regression", "visual", "report"],
+        "description": "command is the usual choice: the agent writes the tests the change calls for and the project checks run. tests freezes a failing test before the fix and costs more: only when the person asks for it, with its path in scope. report is for work whose outcome is a text and no file change (analysis, investigation, comparison, decision to prepare): scope is optional and the person approves the text."
       },
       "route": {
         "type": "string",
-        "enum": [
-          "express",
-          "delegated"
-        ]
+        "enum": ["express", "delegated"]
       },
       "depends": {
         "type": "array",
@@ -477,17 +407,10 @@
             },
             "stage": {
               "type": "string",
-              "enum": [
-                "merged",
-                "published",
-                "deployed"
-              ]
+              "enum": ["merged", "published", "deployed"]
             }
           },
-          "required": [
-            "id",
-            "stage"
-          ],
+          "required": ["id", "stage"],
           "additionalProperties": false
         }
       },
@@ -502,10 +425,7 @@
       },
       "risk": {
         "type": "string",
-        "enum": [
-          "low",
-          "high"
-        ]
+        "enum": ["low", "high"]
       },
       "priority": {
         "type": "integer",
@@ -519,9 +439,7 @@
         "type": "string"
       }
     },
-    "required": [
-      "id"
-    ]
+    "required": ["id"]
   },
   "bundle": {
     "description": "Create 2–12 ordered steps in one project for a single delivery, under one combined budget.",
@@ -560,28 +478,15 @@
             },
             "proof": {
               "type": "string",
-              "enum": [
-                "command",
-                "tests",
-                "regression",
-                "visual"
-              ],
-              "description": "command runs existing checks. tests writes a new failing test first, include its path in scope."
+              "enum": ["command", "tests", "regression", "visual"],
+              "description": "command is the usual choice: the agent writes the tests the change calls for and the project checks run. tests freezes a failing test before the fix and costs more: only when the person asks for it, with its path in scope."
             },
             "risk": {
               "type": "string",
-              "enum": [
-                "low",
-                "high"
-              ]
+              "enum": ["low", "high"]
             }
           },
-          "required": [
-            "title",
-            "criteria",
-            "scope",
-            "proof"
-          ],
+          "required": ["title", "criteria", "scope", "proof"],
           "additionalProperties": false
         }
       },
@@ -592,10 +497,7 @@
         "type": "boolean"
       }
     },
-    "required": [
-      "tasks",
-      "design"
-    ]
+    "required": ["tasks", "design"]
   },
   "dispatch": {
     "description": "Run the selected draft or resume work. Resolve names with status. Use ids for an explicit group of 2–3 independent projects, then ask for confirmation.",
@@ -625,9 +527,7 @@
         "type": "string"
       }
     },
-    "required": [
-      "id"
-    ]
+    "required": ["id"]
   },
   "manage": {
     "description": "Manage work here. Show any confirmation and wait for respond. recheck refreshes an advanced base and re-runs checks before fresh approval. text is a reason, question, comment or follow-up criteria. follow also takes a finding index and scope. sync checks the forge. revise requests changes.",
@@ -669,19 +569,10 @@
       },
       "proof": {
         "type": "string",
-        "enum": [
-          "command",
-          "tests",
-          "regression",
-          "visual",
-          "report"
-        ],
-        "description": "command runs existing checks. tests writes a new failing test first, include its path in scope. report is for work whose outcome is a text and no file change (analysis, investigation, comparison, decision to prepare): scope is optional and the person approves the text."
+        "enum": ["command", "tests", "regression", "visual", "report"],
+        "description": "command is the usual choice: the agent writes the tests the change calls for and the project checks run. tests freezes a failing test before the fix and costs more: only when the person asks for it, with its path in scope. report is for work whose outcome is a text and no file change (analysis, investigation, comparison, decision to prepare): scope is optional and the person approves the text."
       }
     },
-    "required": [
-      "action",
-      "id"
-    ]
+    "required": ["action", "id"]
   }
 }

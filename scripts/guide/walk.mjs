@@ -528,8 +528,8 @@ function stories(k) {
     plan: {
       title: l('Un fichier sensible : plan, puis revue', 'A sensitive file: plan, then review'),
       lede: l(
-        'Le projet protège le panier. Pour la même livraison gratuite, deux garde-fous s’ajoutent.',
-        'The project protects the cart. For the same free shipping, two safeguards are added.',
+        'Le projet protège le panier et demande un plan. Pour la même livraison gratuite, deux garde-fous s’ajoutent.',
+        'The project protects the cart and asks for a plan. For the same free shipping, two safeguards are added.',
       ),
       before: ['you'],
       steps: [

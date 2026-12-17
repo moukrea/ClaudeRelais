@@ -36,7 +36,10 @@ pub(crate) fn environment(r: &V, role: &str) -> Result<V> {
         }
     }
     for (k, v) in [
-        ("CLAUDE_CODE_PROMPT_CACHE_TTL", r.s("sessionTTL").to_owned()),
+        (
+            "CLAUDE_CODE_PROMPT_CACHE_TTL",
+            r.s(if lead { "sessionTTL" } else { "agentTTL" }).to_owned(),
+        ),
         (
             "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL",
             r.s("subagentTTL").to_owned(),
@@ -110,7 +113,7 @@ pub(crate) fn can_resume(last: i64, peak: Option<i64>, ttl: &str) -> bool {
         })
 }
 pub(crate) fn resume_here(w: &V, r: &V) -> bool {
-    can_resume(w.i("lastRequest"), w["peak"].as_i64(), r.s("sessionTTL"))
+    can_resume(w.i("lastRequest"), w["peak"].as_i64(), r.s("agentTTL"))
         && usage::transcript(w.s("session")).is_some()
 }
 /// The last JSON object written in a message. A session often says a word
@@ -226,6 +229,9 @@ pub(crate) struct Run {
     pub role: &'static str,
     pub session: String,
     pub resume: bool,
+    /// The session ends on a message in its own words: none of them tells an
+    /// answer from a pause while something still runs.
+    pub plain: bool,
     pub fork: bool,
     pub name: String,
     pub prompt: String,
@@ -254,6 +260,7 @@ impl Run {
             role,
             session: uid(),
             resume: false,
+            plain: false,
             fork: false,
             name: "Relais".into(),
             prompt: String::new(),

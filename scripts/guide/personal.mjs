@@ -599,8 +599,8 @@ export function personal(k, page) {
     walk(k, 'plan', 'protected'),
     p(
       l(
-        'Un projet déclare ses fichiers sensibles une fois, avec `claude-relais init --sensitive`. Le plan et la revue s’appliquent alors d’eux-mêmes.',
-        'A project declares its sensitive files once, with `claude-relais init --sensitive`. The plan and the review then apply by themselves.',
+        'Un projet déclare ses fichiers sensibles une fois, avec `claude-relais init --sensitive`. La revue s’applique alors d’elle-même. Le plan est en option : `--flow guided`.',
+        'A project declares its sensitive files once, with `claude-relais init --sensitive`. The review then applies by itself. The plan is an option: `--flow guided`.',
       ),
     ),
     walk(k, 'express', 'express'),

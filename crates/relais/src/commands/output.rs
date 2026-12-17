@@ -219,6 +219,13 @@ fn ticket(data: &V) -> String {
             } else {
                 rows.push(format!("Commit · {}", e.s("sha")))
             }
+            if !e["known"].list().is_empty() {
+                rows.push(format!(
+                    "{}{}",
+                    tr("Already failing before · "),
+                    e["known"].strings().join("\n")
+                ))
+            }
             if !e["assumptions"].list().is_empty() {
                 rows.push(format!(
                     "{}{}",
@@ -266,7 +273,29 @@ fn ticket(data: &V) -> String {
                 tr(" requests · "),
                 u.n("usd"),
                 tr(" USD API equivalent")
-            ))
+            ));
+            // Where it went: what each step of the ticket has cost.
+            for (role, name) in [
+                ("patch", "Direct patch · "),
+                ("plan", "Plan · "),
+                ("worker", "Work · "),
+                ("review", "Review · "),
+            ] {
+                let cost = &t["costs"][role];
+                let n = cost.i("requests");
+                if n > 0 {
+                    rows.push(format!(
+                        "  {}{n}{}{:.4} USD",
+                        tr(name),
+                        tr(if n == 1 {
+                            " request · "
+                        } else {
+                            " requests · "
+                        }),
+                        cost.n("usd")
+                    ))
+                }
+            }
         }
         if t["calls"].i("patch") > 0 {
             rows.push(

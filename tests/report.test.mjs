@@ -95,7 +95,7 @@ test('A report ticket that changed a file is not accepted as a report', async ()
 test('A report ticket worked by hand ends with finish, and the terminal shows the report', async () => {
   const dir = join(home, 'manual');
   repo(dir, 'report');
-  cli(dir, 'init');
+  cli(dir, 'init', '--flow', 'guided');
   const made = cli(
     dir,
     'ticket',

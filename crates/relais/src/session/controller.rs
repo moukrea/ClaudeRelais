@@ -21,6 +21,9 @@ enum Event {
 /// Each wait has an end: a session is never left running without a signal.
 const NEXT_TURN: u64 = 30_000;
 const BACKGROUND: u64 = 600_000;
+/// Longer for a session that cannot be asked again for its result: a whole
+/// suite may be what it waits for.
+const BACKGROUND_PLAIN: u64 = 1_800_000;
 /// Said when one request is left to a role that reads and answers.
 const LAST_REQUEST: &str = "This session has one request left, so no more tools. Answer now with the JSON object your instructions ask for, from what you have already read. Say in it what you could not check.";
 fn missing() -> &'static str {
@@ -103,7 +106,11 @@ impl Controller<'_> {
             return;
         }
         let said = !self.answer.trim().is_empty()
-            && (self.run.role == "consult" || super::parse_answer(&self.answer).is_ok());
+            && if self.run.plain {
+                self.tasks == 0
+            } else {
+                self.run.role == "consult" || super::parse_answer(&self.answer).is_ok()
+            };
         if self.meter.queued() > 0 {
             self.settle = None;
             self.hold.get_or_insert_with(|| after(NEXT_TURN));
@@ -113,7 +120,13 @@ impl Controller<'_> {
             self.hold = None
         } else if !said && self.tasks > 0 {
             self.settle = None;
-            self.hold.get_or_insert_with(|| after(BACKGROUND));
+            self.hold.get_or_insert_with(|| {
+                after(if self.run.plain {
+                    BACKGROUND_PLAIN
+                } else {
+                    BACKGROUND
+                })
+            });
         } else if self.hold.is_none() && self.settle.is_none() {
             // The TUI emits its final price asynchronously. An earlier
             // tool's receipt cannot settle a later request.

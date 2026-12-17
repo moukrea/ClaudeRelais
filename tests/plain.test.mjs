@@ -1,0 +1,319 @@
+// The default path: Claude Code gets the ticket as a person would have typed
+// it, and everything around it runs without a model.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { fixture } from './fixtures/native.mjs';
+
+const recorded = (t, ...args) => {
+  const f = fixture(t, ...args);
+  f.env.FAKE_CLAUDE_RECORD = join(f.tmp, 'seen');
+  f.seen = (role = 'worker') => JSON.parse(readFileSync(join(f.tmp, `seen.${role}.json`), 'utf8'));
+  f.roles = (id) => f.cli('runs', id).map((r) => r.role);
+  f.commit = (message) => {
+    f.git('add', '.');
+    f.git('-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-qm', message);
+  };
+  return f;
+};
+
+test('The session gets the ticket and nothing on how to work', (t) => {
+  const { cwd, run, draft, seen, roles } = recorded(t);
+  const ticket = draft('--start');
+  assert.equal(ticket.state, 'delivered');
+  assert.deepEqual(roles(ticket.id), ['worker']);
+  assert.equal(ticket.plan, undefined);
+  assert.equal(ticket.evidence.summary, 'Calculation fixed');
+  assert.deepEqual(ticket.evidence.assumptions, []);
+  const { opening, args, agents, source } = seen();
+  assert.ok(opening.startsWith('Expected result\n\nReturn 42\n\nExpected in: answer.cjs\n'));
+  // Neither excerpts of files, nor a tool of Relais, nor fields to fill in.
+  for (const extra of ['module.exports', 'mcp__relais', '"plan"', '"summary"', 'begun in this folder'])
+    assert.ok(!opening.includes(extra), extra);
+  assert.ok(opening.length < 1700, 'opening message of ' + opening.length);
+  assert.ok(!args.includes('--mcp-config'));
+  // The guards that stop a push or a write in the main checkout stay.
+  assert.equal(agents, 'open');
+  assert.equal(source, cwd);
+  assert.deepEqual(ticket.costs, { worker: { requests: 1, usd: ticket.usage.usd } });
+  assert.match(run('show', ticket.id).stdout, /Work · 1 request/);
+});
+
+test('The scope is a hint and an edited test is no alarm: a small delivery lands on its checks', (t) => {
+  const f = recorded(t, 'spread');
+  writeFileSync(join(f.cwd, 'answer.test.cjs'), "require('assert').ok(require('./answer.cjs'))\n");
+  f.commit('An existing test');
+  const ticket = f.draft('--start');
+  assert.equal(ticket.state, 'delivered');
+  assert.deepEqual(ticket.evidence.files, ['answer.cjs', 'answer.test.cjs', 'other.txt']);
+  assert.deepEqual([ticket.risk, f.roles(ticket.id)], ['low', ['worker']]);
+});
+
+test('A ticket without a scope starts like any other', (t) => {
+  const { cli, roles } = recorded(t);
+  const ticket = cli('ticket', 'Expected result', '--criteria', 'Return 42', '--start');
+  assert.deepEqual([ticket.state, ticket.risk], ['delivered', 'low']);
+  assert.deepEqual(roles(ticket.id), ['worker']);
+});
+
+test('A change of an ordinary size lands on its checks', (t) => {
+  const { draft, roles } = recorded(t, 'big');
+  // 220 lines: under the usual limit.
+  const small = draft('--start');
+  assert.deepEqual([small.state, roles(small.id)], ['delivered', ['worker']]);
+});
+test('A change above the limit of lines is reviewed, unless the project wants none', (t) => {
+  const { cli, draft, roles } = recorded(t, 'big');
+  cli('init', '--project', 'demo', '--review-lines', '100', '--review', 'never');
+  const unread = draft('--start');
+  assert.deepEqual([unread.state, roles(unread.id)], ['delivered', ['worker']]);
+});
+test('A change above the limit of lines is reviewed by default', (t) => {
+  const { cli, draft, roles } = recorded(t, 'big');
+  cli('init', '--project', 'demo', '--review-lines', '100');
+  const read = draft('--start');
+  assert.deepEqual([read.state, roles(read.id)], ['approval', ['worker', 'review']]);
+});
+
+test('A reviewer gets the request, the closing message and the change', (t) => {
+  const { cli, draft, seen, roles } = recorded(t);
+  cli('init', '--project', 'demo', '--review', 'always');
+  const read = draft('--start');
+  assert.equal(read.state, 'approval');
+  assert.equal(read.evidence.review, 'No defects found');
+  assert.deepEqual(roles(read.id), ['worker', 'review']);
+  const { opening, args } = seen('review');
+  for (const part of ['Return 42', 'Calculation fixed', '-module.exports = 40', '+module.exports = 42'])
+    assert.ok(opening.includes(part), part);
+  assert.ok(!args.includes('--mcp-config'));
+  assert.equal(cli('show', read.id).ticket.costs.review.requests, 1);
+});
+
+test('A change too long for the first message is read from a file', (t) => {
+  const { cli, draft, seen } = recorded(t, 'big');
+  cli('init', '--project', 'demo', '--review', 'always');
+  // The change alone fits. With a long request, both do not.
+  const ticket = draft('--start', '--design', 'Keep the rounding. '.repeat(100));
+  assert.equal(ticket.state, 'approval');
+  const file = /The change is in (.+?change\.diff) \(\d+ lines\)/.exec(seen('review').opening)[1];
+  assert.match(readFileSync(file, 'utf8'), /\+module\.exports = 42/);
+});
+
+test('A sensitive path is reviewed, then waits for the person', (t) => {
+  const { cli, draft, roles } = recorded(t);
+  cli('init', '--project', 'demo', '--sensitive', 'answer.cjs');
+  const ticket = draft('--start');
+  assert.deepEqual([ticket.state, ticket.point.kind, ticket.risk], ['approval', 'delivery', 'high']);
+  assert.deepEqual(roles(ticket.id), ['worker', 'review']);
+});
+
+// Prints one line per failing test, as test runners do.
+const suite = `const fs = require('fs');
+const failed = ['an old defect'];
+if (require('./answer.cjs') !== 42) failed.push('the answer is 42');
+if (fs.existsSync('broken.txt') && fs.readFileSync('broken.txt', 'utf8') === 'yes\\n') failed.push('nothing else breaks');
+for (const name of failed) console.log('\\u2716 ' + name + ' (' + Math.random().toFixed(3) + 'ms)');
+console.log(failed.length + ' failed');
+process.exit(failed.length ? 1 : 0);
+`;
+const red = (t, mode) => {
+  const f = recorded(t, mode);
+  writeFileSync(join(f.cwd, 'suite.cjs'), suite);
+  f.commit('A suite with a failing test');
+  f.cli('init', '--project', 'demo', '--check', 'node suite.cjs', '--regression', 'node suite.cjs');
+  return f;
+};
+
+test('A test already failing on the base is noted and stops nothing', (t) => {
+  const { run, draft, roles } = red(t, 'normal');
+  const ticket = draft('--start');
+  assert.equal(ticket.state, 'delivered');
+  assert.deepEqual(ticket.evidence.known, ['an old defect']);
+  assert.deepEqual(roles(ticket.id), ['worker']);
+  assert.match(run('show', ticket.id).stdout, /Already failing before · an old defect/);
+});
+
+test('Only a new failure goes back to the session, which is resumed', (t) => {
+  const { cli, draft, seen } = red(t, 'breaks');
+  const ticket = draft('--start');
+  assert.equal(ticket.state, 'delivered');
+  assert.deepEqual(ticket.evidence.known, ['an old defect']);
+  const runs = cli('runs', ticket.id);
+  assert.deepEqual(
+    runs.map((r) => [r.role, r.resume]),
+    [
+      ['worker', false],
+      ['worker', true],
+    ],
+  );
+  assert.equal(runs[0].session, runs[1].session);
+  const { opening } = seen();
+  assert.match(opening, /these fail with the change and not before it:\nnothing else breaks\n/);
+  assert.ok(!opening.includes('an old defect'));
+});
+
+test('A word said while tests still run in the background is not the end', (t) => {
+  const { draft, cli } = recorded(t, 'background');
+  const ticket = draft('--start');
+  assert.equal(ticket.state, 'delivered');
+  assert.equal(ticket.evidence.summary, 'Calculation fixed');
+  assert.deepEqual(
+    cli('runs', ticket.id).map((r) => r.usage.requests),
+    [2],
+  );
+});
+
+// A suite of two files. Run whole it may say more than its files say alone.
+const files = (f, whole) => {
+  writeFileSync(
+    join(f.cwd, 'play.cjs'),
+    `const given = process.argv.slice(2);
+console.log('played ' + (given.join(' ') || 'whole'));
+const failed = [];
+if (given.length ? given.includes('old.test.cjs') : true) failed.push(['old.test.cjs', 'an old defect']);
+if (!given.length && ${whole}) failed.push(['answer.test.cjs', 'a nervous test']);
+for (const [file, name] of failed) console.log('test at ' + file + ':1:1\\n\u2716 ' + name + ' (' + Math.random().toFixed(3) + 'ms)');
+console.log('\u2139 fail ' + failed.length);
+process.exit(failed.length ? 1 : 0);
+`,
+  );
+  writeFileSync(join(f.cwd, 'old.test.cjs'), '');
+  writeFileSync(join(f.cwd, 'answer.test.cjs'), '');
+  f.commit('Two test files');
+  const node = 'node play.cjs';
+  f.cli('init', '--project', 'demo', '--check', node + ' {tests}', '--regression', node);
+  f.played = () => {
+    const jobs = join(f.tmp, 'State folder/profiles/local/jobs');
+    return readdirSync(jobs, { recursive: true })
+      .filter((name) => name.endsWith('.log'))
+      .sort((a, b) => basename(a).localeCompare(basename(b)))
+      .map((name) => /^played (.+)$/m.exec(readFileSync(join(jobs, name), 'utf8'))[1]);
+  };
+};
+
+test('The tests a change touches run first, then the suite. A nervous test is told from a broken one', (t) => {
+  const f = recorded(t, 'spread');
+  files(f, 'true');
+  const ticket = f.draft('--start');
+  assert.equal(ticket.state, 'delivered', JSON.stringify(ticket.point));
+  assert.deepEqual(ticket.evidence.gates, ['check', 'regression']);
+  assert.deepEqual(ticket.evidence.known, ['a nervous test · unstable, passes alone', 'an old defect']);
+  assert.deepEqual(f.roles(ticket.id), ['worker']);
+  // The two files that fail are played again twice, then the base is asked.
+  // The whole suite never runs there.
+  const both = 'answer.test.cjs old.test.cjs';
+  assert.deepEqual(f.played(), ['answer.test.cjs', 'whole', both, both, both]);
+});
+
+test('A change that touches no test goes straight to the suite', (t) => {
+  const f = recorded(t);
+  files(f, 'false');
+  const ticket = f.draft('--start');
+  assert.equal(ticket.state, 'delivered', JSON.stringify(ticket.point));
+  assert.deepEqual(ticket.evidence.gates, ['regression']);
+  assert.deepEqual(f.played(), ['whole', 'old.test.cjs', 'old.test.cjs']);
+  // A check on touched files needs the suite behind it.
+  assert.match(
+    f.run('init', '--project', 'demo', '--regression', '').stderr,
+    /regression command for the whole suite/,
+  );
+});
+
+test('Tests, documentation and generated files do not count towards a review', (t) => {
+  const f = recorded(t, 'long-docs');
+  writeFileSync(join(f.cwd, '.gitattributes'), 'bundle.cjs linguist-generated\n');
+  f.commit('Generated files');
+  const ticket = f.draft('--start');
+  assert.deepEqual([ticket.state, f.roles(ticket.id)], ['delivered', ['worker']]);
+  assert.equal(ticket.evidence.files.length, 4);
+});
+
+test('A session that changes nothing leaves the decision to the person', (t) => {
+  const { draft, roles } = recorded(t, 'idle');
+  const ticket = draft('--start');
+  assert.deepEqual([ticket.state, ticket.point.kind], ['waiting', 'question']);
+  assert.match(ticket.point.text, /without changing any file[^]+The answer is already right/);
+  assert.deepEqual(roles(ticket.id), ['worker']);
+});
+
+test('An answered question resumes the session with the answer and the new notes, nothing more', (t) => {
+  const { cli, draft, seen } = recorded(t, 'ask');
+  const { id } = draft();
+  const long = 'Keep the old rounding. ' + 'x'.repeat(2400) + ' End of the instruction.';
+  cli('note', id, long);
+  assert.equal(cli('go', id).point.kind, 'question');
+  // The thread is quoted short and the file that holds it whole is named.
+  const first = seen().opening;
+  assert.ok(first.includes('Keep the old rounding.') && !first.includes('End of the instruction.'));
+  assert.ok(readFileSync(/Its whole thread is in (\S.*)/.exec(first)[1], 'utf8').includes(long));
+  cli('note', id, 'Use the constant of the config file');
+  assert.equal(cli('answer', id, '1', '--start').state, 'delivered');
+  const { opening, args } = seen();
+  assert.ok(args.includes('--resume'));
+  assert.equal(
+    opening,
+    'Choice forty-two\n\nAdded to the ticket while you were stopped:\nUse the constant of the config file',
+  );
+});
+
+test('A delivery leaves its closing message to the next ticket on the same subject', (t) => {
+  const { cli, draft, seen } = recorded(t, 'series');
+  const left = 'Left by the tickets delivered before';
+  const first = draft('--start', '--topic', 'The answer');
+  assert.equal(first.state, 'delivered');
+  assert.ok(!seen().opening.includes(left));
+  const next = (...args) => {
+    cli('ticket', 'Write the note', '--criteria', 'Write 42', '--start', ...args);
+    return seen().opening;
+  };
+  const told = next('--topic', 'The answer', '--scope', 'notes.txt');
+  assert.ok(told.includes(left));
+  const at = first.evidence.sha.slice(0, 12);
+  assert.ok(
+    told.includes(`${first.id} · Expected result (commit ${at})\nCalculation fixed\nFiles: answer.cjs`),
+  );
+});
+
+test('A ticket on another subject is told nothing of the earlier ones, unless it shares their files', (t) => {
+  const { cli, draft, seen } = recorded(t, 'series');
+  const left = 'Left by the tickets delivered before';
+  draft('--start', '--topic', 'The answer');
+  const start = (scope) =>
+    cli(
+      'ticket',
+      'Write a note',
+      '--criteria',
+      'Write it',
+      '--scope',
+      scope,
+      '--topic',
+      'Other',
+      '--start',
+    );
+  start('notes.txt');
+  assert.ok(!seen().opening.includes(left));
+  // The fake session has nothing left to change there, so the ticket asks.
+  start('answer.cjs');
+  assert.ok(seen().opening.includes(left));
+});
+
+test('A delivery takes the name the session gave its own commit', (t) => {
+  const { tmp, cli, git, draft, env } = recorded(t, 'normal', false);
+  const bin = join(tmp, 'cli'),
+    remote = join(tmp, 'origin.git');
+  mkdirSync(bin);
+  symlinkSync(resolve('tests/fixtures/forge.mjs'), join(bin, 'glab'));
+  env.PATH = bin + ':' + env.PATH;
+  env.RELAIS_FORGE_FILE = join(tmp, 'request.json');
+  env.FAKE_CLAUDE_COMMIT = 'fix(answer): return 42';
+  git('init', '--bare', '-q', remote);
+  git('remote', 'add', 'origin', remote);
+  cli('init', '--project', 'demo', '--delivery', 'gitlab');
+  const ready = draft('--start');
+  assert.equal(ready.point.kind, 'delivery');
+  cli('approve', ready.id, '--commit', ready.evidence.sha);
+  assert.equal(cli('land', ready.id).point.kind, 'forge');
+  const sha = git('ls-remote', 'origin').split(/\s/)[0];
+  assert.equal(git('log', '-1', '--format=%s', sha), 'fix(answer): return 42');
+});

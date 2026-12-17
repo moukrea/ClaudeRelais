@@ -41,14 +41,19 @@ fn budget(o: &Opts) -> Result<Option<f64>> {
 fn preview(c: &Client, t: &V, project: &str, o: &Opts) -> Result<V> {
     let r = c.recipe(project)?;
     let base = git::current_base(c, project, &r, &V::Null)?;
-    let high = agent::high(t, &r);
+    let plain = agent::plain(t, &r);
+    let high = if plain {
+        t["risk"] == "high"
+    } else {
+        agent::high(t, &r)
+    };
     let patch = express::likely(t, &r, git::source(&base), base.s("start"))?;
     let proof = (!r.s("check").is_empty() || !r.s("regression").is_empty())
         && (t["proof"] != "tests" || !r.s("check").is_empty())
         && (t["proof"] != "regression" || !r.s("regression").is_empty());
     let mode = if o.has("manual") {
         "manual"
-    } else if high && !t.b("planOK") {
+    } else if !plain && high && !t.b("planOK") {
         "plan approval required"
     } else if patch {
         "one-request express patch if possible"
@@ -585,13 +590,14 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
                     "Only a report ticket takes --report or --file."
                 )
             }
+            let plain = agent::plain(t, &c.recipe(t.s("project"))?);
             check!(
-                t.has("plan") || t["route"] == "express",
+                plain || t.has("plan") || t["route"] == "express",
                 409,
                 "Write the plan first with claude-relais plan ID \"…\"."
             );
             check!(
-                t["risk"] != "high" || t.b("planOK"),
+                plain || t["risk"] != "high" || t.b("planOK"),
                 409,
                 "Approve the plan before starting"
             );

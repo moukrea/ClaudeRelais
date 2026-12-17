@@ -103,13 +103,15 @@ const provider = createServer(async (req, res) => {
         step === 1
           ? { command: 'sleep 1', description: 'Short wait', run_in_background: true }
           : { command: 'sleep 4', description: 'Longer work' };
-    } else if (scenario === 'shell') {
+    } else if (['shell', 'plain'].includes(scenario)) {
       // The turn ends on a word while the command it waits for still runs.
       if (calls.length === 1) {
         name = 'Bash';
         payload = { command: 'sleep 7', description: 'Long tests', run_in_background: true };
       } else if (!told('task-notification'))
         reply = 'The tests are running. I will report when they end.';
+      // Nothing in its form tells this closing message from the word above.
+      else if (scenario === 'plain') reply = 'Sorted by name. The tests pass.';
     } else if (scenario === 'check') {
       // The same with the check of the launcher, moved to the background.
       if (calls.length === 1) {
@@ -350,9 +352,12 @@ async function run(name, opts = {}) {
       }
       // The notice of a background task reaches the session, and the answer is
       // the one written after it.
-      if (['notice', 'shell', 'check'].includes(name)) {
+      if (['notice', 'shell', 'check', 'plain'].includes(name)) {
         assert.ok(calls.at(-1).notice);
-        assert.match(data.response, /"summary":"OK"/);
+        assert.match(
+          data.response,
+          name === 'plain' ? /^Sorted by name\. The tests pass\.$/ : /"summary":"OK"/,
+        );
         assert.equal(data.usage.requests, calls.length);
       }
       // The tool asked for in the last request but one is refused, and the
@@ -423,6 +428,7 @@ try {
     const background = { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '' };
     await run('notice', { vars: background, limit: 45000 });
     await run('shell', { vars: background, limit: 45000 });
+    await run('plain', { plain: true, vars: background, limit: 45000 });
     await run('check', {
       mcp: true,
       slow: 6000,

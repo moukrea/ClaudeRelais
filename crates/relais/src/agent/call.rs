@@ -1,5 +1,5 @@
 use super::*;
-use crate::dossier::{dossier, fresh_notes, thread};
+use crate::dossier::{answered, diff_file, dossier, fresh_notes, said, thread};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const QUESTION: &str = r#"If blocked, stop with {"question":"context and question","choices":["option and effect","alternative and effect"],"recommendation":"option and reason","audience":"holder"}. Use manager for product decisions, holder for technical ones. If another project must change, name the need here. Never message another session. Keep it under 250 tokens, in the ticket’s language. Only when the person must see or hear something to decide, add "images":["/absolute/path.png"] (up to 6 PNG, JPEG, WebP or GIF files) or "sound":"/absolute/path.mp3" (MP3, OGG or WAV), 1 MB each, saved outside the project folder."#;
@@ -143,7 +143,13 @@ impl Runner<'_> {
         } else {
             None
         };
-        let (content, path, pages, binary) = if let Some(packet) = fast {
+        let plain = fast.is_none() && plain(t, r);
+        let resume = role == "worker" && t["session"] == w["session"] && session::resume_here(w, r);
+        let (content, path, pages, binary) = if plain {
+            let (text, file) =
+                self.spoken(role, &details, &parents, cards.list(), &history, resume)?;
+            (text, Some(file), vec![], false)
+        } else if let Some(packet) = fast {
             (packet.prompt.clone(), None, vec![], false)
         } else {
             let pack = dossier(
@@ -172,14 +178,24 @@ impl Runner<'_> {
         }
         let count = pages.len();
         let more = role == "review" && count > 0;
-        let resume = role == "worker" && t["session"] == w["session"] && session::resume_here(w, r);
         let open = session::open(r, role);
-        let mut prompt = instructions(role, t, w, open);
+        let mut prompt = if plain {
+            String::new()
+        } else {
+            instructions(role, t, w, open)
+        };
         let mut sent = 0;
         if more {
             prompt.push_str(&format!(" Remaining diff chunks · {count}. Call mcp__relais__next_diff for each before approving."))
         }
-        if resume {
+        if plain {
+            prompt = content.clone();
+            if units(&prompt) > INLINE {
+                let file = path.as_ref().unwrap();
+                prompt = format!("Your request is in the file {}. Read it whole before anything else, in several reads if it is long.", file.display());
+                sent += units(&content)
+            }
+        } else if resume {
             let interfaces = cards
                 .list()
                 .iter()
@@ -218,15 +234,8 @@ impl Runner<'_> {
         write_json(&red_file, &json!(w["red"]["files"].list()))?;
         let mut run = Run::new(self.c, role, &tuned(r, t, role), tree(w), &self.stop);
         run.project = Some(t.s("project").into());
-        if role == "patch"
-            || (role == "worker"
-                && t["route"] == "express"
-                && t["risk"] == "low"
-                && !resume
-                && r["sessionTTL"] == "1h"
-                && r.i("timeoutSeconds") < 240)
-        {
-            run.r["sessionTTL"] = json!("5m")
+        if role == "patch" {
+            run.r["agentTTL"] = json!("5m")
         }
         if role != "review" {
             run.session = uuid(t.s("session"))?.to_owned()
@@ -244,7 +253,10 @@ impl Runner<'_> {
         run.source = Some(source(w).to_owned());
         let work = Arc::new(Mutex::new(w.clone()));
         let page = Arc::new(AtomicUsize::new(0));
-        if role == "worker" {
+        run.plain = plain && role == "worker";
+        if plain {
+            // Nothing is added to the tools of the session.
+        } else if role == "worker" {
             run.rpc = Some(tools(&run, t, work.clone(), red_file)?)
         } else if more {
             let index = page.clone();
@@ -267,6 +279,9 @@ impl Runner<'_> {
         }
         let shared = (role == "worker").then_some(&work);
         let result = self.attempt(&run, resume, sent, shared)?;
+        if plain && role == "worker" {
+            return Ok(handover::heard(result.s("response")));
+        }
         let mut parsed = session::parse_answer(result.s("response"));
         if role == "patch" {
             return Ok(parsed.unwrap_or_else(|_| json!({"needWorker":true})));
@@ -294,6 +309,81 @@ impl Runner<'_> {
             )));
         }
         Ok(answer)
+    }
+    /// What a session on the plain path is told, with the file that holds it.
+    fn spoken(
+        &self,
+        role: &str,
+        details: &V,
+        parents: &[V],
+        cards: &[V],
+        history: &Option<PathBuf>,
+        resume: bool,
+    ) -> Result<(String, PathBuf)> {
+        let (t, w) = (&self.t, &self.w);
+        let dir = jobs::dir(self.c, t.s("id"))?;
+        // What a resumed session is told never replaces the ticket it started
+        // from: that file is read again after a compaction.
+        let file = dir.join(if role == "review" {
+            "review.txt"
+        } else if resume {
+            "next.txt"
+        } else {
+            "dossier.txt"
+        });
+        let text = if resume {
+            // The session knows the ticket and its own work: only what it has
+            // not seen is said.
+            let mut parts = vec![];
+            if !self.followup.is_empty() {
+                parts.push(self.followup.clone())
+            } else if !t.s("lastAnswer").is_empty() && answered(details) {
+                parts.push(t.s("lastAnswer").to_owned())
+            }
+            let notes = fresh_notes(details, INLINE / 2);
+            if !notes.is_empty() {
+                parts.push(format!(
+                    "Added to the ticket while you were stopped:\n{}",
+                    notes.join("\n")
+                ))
+            }
+            if parts.is_empty() {
+                parts.push("Go on with this ticket from where you stopped.".into())
+            }
+            parts.join("\n\n")
+        } else {
+            // A reviewer judges the change, not what came before it.
+            let before = if role == "review" {
+                vec![]
+            } else {
+                handover::before(self.c, t, parents)?
+            };
+            let said = said(details);
+            let request = handover::request(
+                t,
+                &handover::Around {
+                    before: &before,
+                    cards,
+                    said: &said,
+                    thread: history.as_deref(),
+                },
+            );
+            if role == "review" {
+                let base = w["combinedBase"].as_str().unwrap_or(w.s("base"));
+                let (diff, path) = diff_file(self.c, t.s("id"), w, base)?;
+                handover::review(t, &request, base, &diff, &path, INLINE)
+            } else {
+                let started =
+                    git::dirty(tree(w))? || !git::changes(tree(w), w.s("base"))?.is_empty();
+                let mut text = handover::opening(t, &request, started, w.s("said"));
+                if !self.followup.is_empty() {
+                    text.push_str(&format!("\n\n{}", self.followup))
+                }
+                text
+            }
+        };
+        atomic(&file, &text)?;
+        Ok((text, file))
     }
     /// One session of a call, with its usage recorded on the ticket.
     fn attempt(

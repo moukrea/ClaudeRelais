@@ -72,7 +72,7 @@ The default mode loads the Relais plugin, ticket tools and explicitly configured
 
 ### What an agent can do
 
-An agent that implements, reviews, plans or answers a consultation is an ordinary Claude Code session opened in the ticket worktree. It has the shell, skills, the project's rules (`CLAUDE.md`, `AGENTS.md`, `.claude/`) and the repository memory. It loads the same plugins and MCP servers as the orchestrator: those of `--plugins` and `--mcp`. Relais gives it the ticket, the working folder and the order of the steps. It does not replace the Claude Code harness.
+An agent that implements, reviews, plans or answers a consultation is an ordinary Claude Code session opened in the ticket worktree. It has the shell, skills, the project's rules (`CLAUDE.md`, `AGENTS.md`, `.claude/`) and the repository memory. It loads the same plugins and MCP servers as the orchestrator: those of `--plugins` and `--mcp`. Relais gives it the ticket and the working folder. It does not replace the Claude Code harness.
 
 | Setting                             | Effect                                                                                                                                   |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -95,13 +95,27 @@ Four guards remain in open mode because they hold the ticket contract:
 - a review, plan or consultation role does not change the worktree
 - a test frozen by the red step, or every test when the ticket says so, stays untouched
 
-These refusals remind the agent. They are not a sandbox: an open session has a shell. The runner then rechecks what matters on the exact commit: frozen tests, files outside the scope, sensitive files. A change outside the declared scope stays possible. It sends the delivery to review. On a device that is not dedicated, Claude Code asks for its usual permissions in the agent terminal. For a repository never opened in Claude Code, the first session also asks whether you trust the folder: answer once in that terminal.
+These refusals remind the agent. They are not a sandbox: an open session has a shell. The runner then rechecks what matters on the exact commit: frozen tests and sensitive files. The scope says where the change is expected. On the guided path, a change outside it sends the delivery to review. On a device that is not dedicated, Claude Code asks for its usual permissions in the agent terminal. For a repository never opened in Claude Code, the first session also asks whether you trust the folder: answer once in that terminal.
 
-A ticket dossier above 9,000 characters is no longer injected into the first message: Claude Code truncates what a hook supplies at 10,000 characters. The agent receives its instructions and reads the dossier file itself.
+**What the agent reads.** By default an agent receives the ticket as you would have typed it: the title, the criteria, the expected files, what was said on the ticket, and the closing messages of up to three tickets delivered before it on the same subject. Relais adds three sentences: stay on this branch without pushing, how to ask you a question, and how to close. No plan, no test to write first, no format for the answer, no extra tool. Its last message is the summary of the delivery, and what the next ticket on the subject will read.
 
-The dossier quotes the six latest entries of the ticket's thread, 500 characters each, whatever tool wrote them first. The whole thread goes with it in a file of its own, which the agent reads when an entry is cut. A session that resumes receives the notes added while it was stopped. A scope that names a folder says where the change belongs: its files are not quoted for being there, only those whose name speaks of the subject.
+**What runs without a model.** Once the session has ended, Relais commits the work, runs the checks and reads a failure before it calls anyone. A test that already failed on the base, or that passes twice when its file is played again alone, is noted on the ticket and stops nothing. Only a new failure goes back to the agent, in the same session. Comparing requires a runner that prints the name of each failed test and ends on its count, as Node, Jest, Vitest, Playwright, pytest, unittest and cargo do.
 
-An answer is read wherever the session wrote it in its last message, a sentence before it or not. A session that ends without its answer is asked for it once, in the same conversation. A plan or a review above 1,600 characters, or a summary above 2,000, is cut with a closing note that says so. None of these stops a ticket whose work is done.
+**Who reviews.** The launcher decides from the change itself: a second agent reads it when it touches a sensitive path or has more than 400 changed lines of code. Tests, documentation, lock files and files marked `linguist-generated` do not count. A reviewed delivery waits for your approval.
+
+| Setting              | Effect                                                                                                |
+| -------------------- | ----------------------------------------------------------------------------------------------------- |
+| `--flow plain`       | Default. The ticket as you typed it, as described above                                               |
+| `--flow guided`      | Adds a plan to approve for a sensitive ticket, quoted files, a check tool and an answer with fields   |
+| `--review auto`      | Default. `always` has every change reviewed, `never` none, except a ticket created with `--risk high` |
+| `--review-lines 400` | Changed lines of code above which a change is reviewed                                                |
+| `--agent-ttl 5m`     | How long the cache of a ticket agent is kept. `1h` costs more to write                                |
+
+A ticket with `--proof tests`, or a project with `--agents sealed`, always takes the guided path.
+
+A long ticket, above 9,000 characters, goes through a file the agent reads itself: Claude Code truncates what a hook supplies at 10,000 characters. The six latest entries of the thread are quoted, 500 characters each, and the file that holds the whole thread is named. A session that resumes receives your answer and the notes added while it was stopped, nothing else.
+
+On the guided path an answer is read wherever the session wrote it in its last message. A session that ends without it is asked once, in the same conversation. A plan or a review above 1,600 characters, or a summary above 2,000, is cut with a closing note that says so. None of these stops a ticket whose work is done.
 
 **Direct tools can change the current checkout**, including with `--no-delegate`. Only runner-managed tickets get separate worktrees and delivery checks. On a dedicated device that opted in, every Relais session uses `--dangerously-skip-permissions`. Run `claude-relais setup --standard` to restore standard permissions for future sessions on this device. Test command isolation has its own setting.
 
@@ -188,11 +202,11 @@ A project session follows its own tickets. A workspace session can follow all ac
 
 | Option for `init`        | Effect                                                                                                                                  |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `--check`                | Fast command, required for a failing test followed by a passing test                                                                    |
-| `--regression`           | Full check, required for bundles and automatic delivery                                                                                 |
+| `--check`                | Fast command. `{tests}` stands for the test files the change touches: `node --test {tests}`                                             |
+| `--regression`           | Full check, required for bundles, automatic delivery and a check with `{tests}`                                                         |
 | `--prepare`              | Offline setup. Leave tracked files unchanged and create no unignored files                                                              |
 | `--test-paths`           | Additional test directories, alongside common conventions                                                                               |
-| `--sensitive`            | Comma-separated high-risk paths. CI, infrastructure and certain dependency files already trigger checks                                 |
+| `--sensitive`            | Comma-separated paths always reviewed, then approved by you. CI, infrastructure, `auth` and dependency files already are                |
 | `--budget` and `--turns` | Cumulative ticket budget in API-equivalent USD and request threshold per agent session. Defaults are $12 and 85. Start lower            |
 | `--timeout`              | Seconds per check                                                                                                                       |
 | `--max-decisions`        | Pending decisions for your account before this project pauses new starts. Default 5                                                     |
@@ -202,6 +216,15 @@ A project session follows its own tickets. A workspace session can follow all ac
 | `--no-patch` / `--patch` | Disable or enable the one-request express attempt                                                                                       |
 | `--sandbox`              | Run checks with Bubblewrap in `/work` without network or home access. `localhost` resolves there, for a test that starts its own server |
 | `--trusted --accept`     | Run the recipe outside the sandbox. Reserve this for code you control                                                                   |
+
+**A long suite.** Give the suite to `--regression` and aim `--check` at the touched tests. The agent hears of a first failure within seconds, while its cache is warm, and the suite runs only once these pass.
+
+```sh
+claude-relais init --project catalog \
+  --check 'node --test {tests}' --regression 'node --test'
+```
+
+A failure in the suite is then checked on its own files: played twice alone, then once on the base. The whole suite never runs on the base when the runner names the file of each failure.
 
 ### Read-only local dependencies
 
@@ -246,13 +269,13 @@ claude-relais go ID --dry-run
 claude-relais go ID --budget 2
 ```
 
-Replace `ID` with the returned `R-…` number. Add `--start` at creation for immediate execution. `--background` returns control and prints the log location. `--scope src/file.js:80-120` selects an excerpt. It does not impose a line-level Git restriction. Scope expansion triggers additional risk checks.
+Replace `ID` with the returned `R-…` number. Add `--start` at creation for immediate execution. `--background` returns control and prints the log location. `--scope src/file.js:80-120` selects an excerpt. It does not impose a line-level Git restriction. It is optional: without it the agent finds the place itself.
 
 - `command` requires a configured local check. `regression` requires the regression command.
 - `report` is for work whose outcome is a text: an analysis, an investigation, a comparison, a decision to prepare. The session works as usual and changes no file. Its report, up to 12,000 characters, is read in chat, in the dashboard or in the local file Relais names. Your approval closes the ticket: nothing is committed, checked or delivered, and the project needs no check command. A session that changed a file is refused: open a ticket with checks for that change.
-- `tests` requires a failing test before the fix and freezes those test files for subsequent work.
+- `tests` requires a failing test before the fix and freezes those test files for subsequent work. It takes the guided path and costs more. Agents write the tests a change calls for without it.
 - `visual` keeps available automated evidence and requires human inspection.
-- `--risk high` requires plan approval, independent review and commit approval.
+- `--risk high` requires an independent review and commit approval, and a plan approval on the guided path.
 - `--depends ID1,ID2` waits for deliveries. A same-project local integration must be available on this device. `--external` records a reference without syncing.
 - A manager can assign with `--assignee account` or offer the ticket for voluntary pickup by ID with `--assignee '*'`. Priority 1 precedes 2 and 3.
 
@@ -367,7 +390,7 @@ A question releases the project while keeping the named claim. A ticket may ask 
 
 ### Review a large change
 
-`review ID` explicitly starts a read-only Claude reviewer. It receives the initial diff and can fetch chunks of up to 5,500 characters. A positive verdict is accepted only after the last chunk was sent. This checks coverage of the input, without guaranteeing the quality of the review. Binary or oversized changes require human review. An incomplete review stays in the inbox.
+`review ID` explicitly starts a read-only Claude reviewer. It receives the request, the author's closing message and the change, in its first message when they fit and in a file otherwise. On the guided path it fetches the change in chunks of up to 5,500 characters, a positive verdict is accepted only after the last one was sent, and binary or oversized changes require human review. An incomplete review stays in the inbox.
 
 After checking all files, the full diff and the evidence, choose one command on the working device. The decision is logged. Ask another reviewer where the repository requires it.
 
@@ -413,7 +436,7 @@ The repository's Git hooks do not run on Relais commits. Put their checks in the
 
 ```sh
 claude-relais go ID --manual
-claude-relais plan ID "Reproduce and fix the bug"
+claude-relais plan ID "Reproduce and fix the bug"   # guided path only
 # Write the test in the worktree printed by go.
 claude-relais red ID
 # Edit the code in the same worktree.

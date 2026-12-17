@@ -9,6 +9,7 @@ Start here
   claude-relais setup --standard         Restore standard permissions and scoped tools
   claude-relais init --space Studio      Link a non-Git parent folder to a workspace
   claude-relais init --check 'npm test'  Link the current repository to a project
+  claude-relais init --check 'node --test {tests}' --regression 'npm test'   Touched tests first
   claude-relais init --discover          Preview repositories in this directory
   claude-relais space list | space detach Studio [--apply]
   claude-relais doctor                   Check the device and project settings
@@ -28,6 +29,10 @@ Conversation
   claude-relais tune [--agents open|full|sealed] [--plugins list|*] [--mcp file]
   Agents are ordinary Claude Code sessions in the ticket worktree.
   --agents sealed goes back to read and edit tools only.
+  claude-relais tune [--flow plain|guided] [--agent-ttl 5m]
+  plain hands the agent the ticket as you typed it. guided adds a plan and a check tool.
+  claude-relais tune [--review auto|always|never] [--review-lines 400]
+  auto has a change reviewed when it is sensitive or above that many lines of code.
   claude-relais tune [--commit-subject template] [--branch-name template]
   claude-relais tune [--model name] [--effort high] [--review-model name] [--review-effort low]
   claude-relais tune [--instructions file]   Rules handed to every agent, 24,000 characters
@@ -58,7 +63,7 @@ Tickets
   claude-relais note ID "Text" | --file path   A line of history, 12,000 characters, also once closed
   claude-relais review ID | land ID | sync ID | recheck ID
   claude-relais review ID --manual --commit SHA [--summary text | --reason issue]
-  claude-relais plan ID "Plan" | red ID | check ID | finish ID "Summary"  (manual mode, plan first)
+  claude-relais plan ID "Plan" | red ID | check ID | finish ID "Summary"  (manual mode, guided: plan first)
   claude-relais finish ID "Summary" --report "Text" | --file path   A report ticket, 12,000 characters
   claude-relais ask ID "Question" --choice A --choice B [--recommendation A]   (manual mode)
   claude-relais ask ID "Question" ... [--image file]... [--sound file]   Six images and one sound, 1 MB each

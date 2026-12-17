@@ -47,6 +47,7 @@ test('An out-of-scope patch hands the same ticket to an implementer', (t) => {
 });
 test('High risk requires a plan, independent review and approval of the delivered commit', (t) => {
   const { cli, run, draft } = fixture(t);
+  cli('tune', '--flow', 'guided');
   const { id } = draft('--high');
   assert.equal(cli('go', id).point.kind, 'plan');
   const ticket = cli('approve', id, '--start');
@@ -72,6 +73,7 @@ test('A question frees the project. Choosing by number resumes work.', (t) => {
 });
 test('An answer written after a sentence is read where it stands', (t) => {
   const { cli, draft } = fixture(t, 'prose');
+  cli('tune', '--flow', 'guided');
   const { id } = draft('--high');
   assert.equal(cli('go', id).plan, 'Check the calculation and fix the answer.');
   const ticket = cli('approve', id, '--start');
@@ -85,6 +87,7 @@ test('An answer written after a sentence is read where it stands', (t) => {
 });
 test('A session that ends without its answer is asked once, in the same conversation', (t) => {
   const { tmp, cli, draft, env } = fixture(t, 'mute');
+  cli('tune', '--flow', 'guided');
   env.FAKE_CLAUDE_RECORD = join(tmp, 'seen');
   const ticket = draft('--start');
   assert.equal(ticket.state, 'delivered');
@@ -124,8 +127,7 @@ test('A session that waits for its background tests is heard once they end', (t)
 test('A reviewer about to reach its limit gives its verdict with what it has read', (t) => {
   const { cli, draft } = fixture(t, 'long-review');
   const { id } = draft('--high');
-  cli('go', id);
-  const ticket = cli('approve', id, '--start');
+  const ticket = cli('go', id);
   assert.equal(ticket.state, 'approval');
   assert.equal(ticket.evidence.review, 'No defects found');
   assert.equal(cli('runs', id).find((r) => r.role === 'review').usage.requests, 15);
@@ -133,8 +135,7 @@ test('A reviewer about to reach its limit gives its verdict with what it has rea
 test('A review cut short is taken up again on the same commit, and nothing else is redone', (t) => {
   const { cli, run, draft } = fixture(t, 'cut-review');
   const { id } = draft('--high');
-  cli('go', id);
-  assert.notEqual(run('approve', id, '--start').status, 0);
+  assert.notEqual(run('go', id).status, 0);
   const cut = cli('show', id).ticket;
   assert.deepEqual([cut.state, cut.point.kind, cut.point.step], ['paused', 'machine', 'review']);
   const ticket = cli('go', id);
@@ -143,14 +144,13 @@ test('A review cut short is taken up again on the same commit, and nothing else 
   assert.equal(ticket.evidence.sha, cut.evidence.sha);
   assert.deepEqual(
     cli('runs', id).map((r) => r.role),
-    ['plan', 'worker', 'review', 'review'],
+    ['worker', 'review', 'review'],
   );
 });
 test('A review cut short starts over from the work once the base has moved', (t) => {
   const { cli, run, draft, git, cwd } = fixture(t, 'cut-review');
   const { id } = draft('--high');
-  cli('go', id);
-  assert.notEqual(run('approve', id, '--start').status, 0);
+  assert.notEqual(run('go', id).status, 0);
   const cut = cli('show', id).ticket;
   writeFileSync(join(cwd, 'other.txt'), 'Moved\n');
   git('add', 'other.txt');
@@ -161,11 +161,12 @@ test('A review cut short starts over from the work once the base has moved', (t)
   assert.equal(git('merge-base', 'main', ticket.evidence.sha), git('rev-parse', 'main'));
   assert.deepEqual(
     cli('runs', id).map((r) => r.role),
-    ['plan', 'worker', 'review', 'worker', 'review'],
+    ['worker', 'review', 'worker', 'review'],
   );
 });
 test('A plan, a summary and a review that run long are cut with a note, not refused', (t) => {
   const { cli, draft } = fixture(t, 'wordy');
+  cli('tune', '--flow', 'guided');
   const { id } = draft('--high');
   const planned = cli('go', id);
   assert.equal(planned.point.kind, 'plan');
@@ -182,6 +183,7 @@ test('The whole thread goes with the agent, and a resumed one gets the notes add
   const { tmp, cli, draft, env } = fixture(t, 'ask');
   env.FAKE_CLAUDE_RECORD = join(tmp, 'seen');
   const seen = () => JSON.parse(readFileSync(join(tmp, 'seen.worker.json'), 'utf8'));
+  cli('tune', '--flow', 'guided');
   const { id } = draft();
   const long = 'Keep the old rounding. ' + 'x'.repeat(2400) + ' End of the instruction.';
   cli('note', id, long);
@@ -268,6 +270,7 @@ test('Dedicated device settings are local and reversible', (t) => {
 });
 test('Atomic bundle creation, one approval and one integration branch change', (t) => {
   const { cwd, git, cli, run } = fixture(t, 'series');
+  cli('tune', '--flow', 'guided');
   const spec = {
     topic: 'The answer',
     design: 'Deliver the calculation and its note together',
@@ -369,11 +372,13 @@ for (const delivery of ['github', 'gitlab'])
       git('remote', 'add', 'origin', remote);
       git('config', 'user.name', 'Dev');
       git('config', 'user.email', 'dev@example.test');
-      cli('init', '--project', 'demo', '--delivery', delivery);
+      // One host with a plan to approve first, the other on the default path.
+      const guided = delivery === 'github';
+      cli('init', '--project', 'demo', '--delivery', delivery, '--flow', guided ? 'guided' : 'plain');
       const item = cli('quick', 'The answer', '--scope', 'answer.cjs', '--risk', 'high');
       const id = item.id;
-      assert.equal(item.state, 'waiting');
-      const ready = cli('approve', id, '--start');
+      assert.equal(item.state, guided ? 'waiting' : 'approval');
+      const ready = guided ? cli('approve', id, '--start') : item;
       assert.equal(ready.point.kind, 'delivery');
       assert.equal(git('ls-remote', 'origin'), '');
       assert.ok(!existsSync(file));
@@ -422,6 +427,7 @@ for (const delivery of ['github', 'gitlab'])
   );
 test('Agents are open sessions with a few guards. A long dossier is handed over as a file', (t) => {
   const { tmp, cwd, git, cli, run, draft, env } = fixture(t);
+  cli('tune', '--flow', 'guided');
   env.FAKE_CLAUDE_RECORD = join(tmp, 'seen');
   const seen = () => {
     const data = JSON.parse(readFileSync(join(tmp, 'seen.worker.json'), 'utf8'));
@@ -477,6 +483,7 @@ test('Agents are open sessions with a few guards. A long dossier is handed over 
 });
 test('A ticket names its own model and effort, and the project those of the review', (t) => {
   const { tmp, cli, run, draft, env } = fixture(t);
+  cli('tune', '--flow', 'guided');
   env.FAKE_CLAUDE_RECORD = join(tmp, 'seen');
   const pair = (role) => {
     const { args } = JSON.parse(readFileSync(join(tmp, 'seen.' + role + '.json'), 'utf8'));
@@ -521,6 +528,7 @@ test('A ticket names its own model and effort, and the project those of the revi
 });
 test('A project hands its instructions to every agent, from a file kept outside the repository', (t) => {
   const { tmp, cli, run, draft, env } = fixture(t);
+  cli('tune', '--flow', 'guided');
   env.FAKE_CLAUDE_RECORD = join(tmp, 'seen');
   const rules = join(tmp, 'CLAUDE.md');
   const given = (role) => {
@@ -581,7 +589,7 @@ test('A published delivery is named by the recipe, then the session, then the ti
   env.RELAIS_FORGE_FILE = join(tmp, 'request.json');
   git('init', '--bare', '-q', remote);
   git('remote', 'add', 'origin', remote);
-  cli('init', '--project', 'demo', '--delivery', 'gitlab');
+  cli('init', '--project', 'demo', '--delivery', 'gitlab', '--flow', 'guided');
   const ship = (names) => {
     env.FAKE_CLAUDE_NAMES = JSON.stringify(names);
     const ready = draft('--start');
@@ -715,6 +723,7 @@ test('A check reaches a server it starts itself by the name localhost in the san
 });
 test('A finding creates one separate draft only on request', (t) => {
   const { cli, run, draft } = fixture(t, 'finding');
+  cli('tune', '--flow', 'guided');
   const t1 = draft();
   const done = cli('go', t1.id);
   assert.equal(done.state, 'delivered');
@@ -808,6 +817,7 @@ test('Local topics · notes, history and selected resumes stay separate', (t) =>
 for (const kind of ['binary', 'pages'])
   test('A full review is bound to the SHA when the diff cannot fit · ' + kind, (t) => {
     const { cli, run } = fixture(t);
+    cli('tune', '--flow', 'guided');
     const { worktree, id } = cli('quick', 'Value', '--scope', 'answer.cjs', '--manual');
     writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42\n');
     writeFileSync(

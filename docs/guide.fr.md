@@ -72,7 +72,7 @@ Le mode normal charge les outils Relais, son plugin et le MCP explicitement conf
 
 ### Ce que peut faire un agent
 
-Un agent qui réalise, relit, planifie ou répond à une consultation est une session Claude Code ordinaire, ouverte dans le worktree du ticket. Elle dispose du shell, des skills, des règles du projet (`CLAUDE.md`, `AGENTS.md`, `.claude/`) et de la mémoire du dépôt. Elle charge les mêmes plugins et serveurs MCP que l’orchestrateur : ceux de `--plugins` et de `--mcp`. Relais lui donne le ticket, le dossier de travail et l’ordre des étapes. Il ne remplace pas le harnais de Claude Code.
+Un agent qui réalise, relit, planifie ou répond à une consultation est une session Claude Code ordinaire, ouverte dans le worktree du ticket. Elle dispose du shell, des skills, des règles du projet (`CLAUDE.md`, `AGENTS.md`, `.claude/`) et de la mémoire du dépôt. Elle charge les mêmes plugins et serveurs MCP que l’orchestrateur : ceux de `--plugins` et de `--mcp`. Relais lui donne le ticket et le dossier de travail. Il ne remplace pas le harnais de Claude Code.
 
 | Réglage                             | Effet                                                                                                                                              |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -95,13 +95,27 @@ Quatre garde-fous subsistent en mode ouvert, parce qu’ils tiennent le contrat 
 - un rôle de relecture, de plan ou de consultation ne modifie pas le worktree ;
 - un test gelé par l’étape rouge, ou tous les tests si le ticket l’exige, restent intacts.
 
-Ces refus sont des rappels pour l’agent, pas un bac à sable : une session ouverte a un shell. Le lanceur revérifie ensuite ce qui compte, sur le commit exact : tests gelés, fichiers hors périmètre, fichiers sensibles. Un changement hors du périmètre déclaré reste possible. Il envoie la livraison en relecture. Sur un poste qui n’est pas dédié, Claude Code demande ses permissions habituelles dans le terminal de l’agent. Pour un dépôt jamais ouvert dans Claude Code, la première session pose aussi la question de confiance du dossier : y répondre une fois dans ce terminal.
+Ces refus sont des rappels pour l’agent, pas un bac à sable : une session ouverte a un shell. Le lanceur revérifie ensuite ce qui compte, sur le commit exact : tests gelés et fichiers sensibles. Le périmètre dit où le changement est attendu. Sur le parcours guidé, un changement en dehors envoie la livraison en relecture. Sur un poste qui n’est pas dédié, Claude Code demande ses permissions habituelles dans le terminal de l’agent. Pour un dépôt jamais ouvert dans Claude Code, la première session pose aussi la question de confiance du dossier : y répondre une fois dans ce terminal.
 
-Un dossier de ticket de plus de 9 000 caractères n’est plus injecté dans le premier message : Claude Code tronque à 10 000 caractères ce qu’un hook lui fournit. L’agent reçoit ses consignes et lit lui-même le fichier du dossier.
+**Ce que l’agent lit.** Par défaut, un agent reçoit le ticket comme tu l’aurais tapé : le titre, les critères, les fichiers attendus, ce qui a été dit sur le ticket, et les messages de fin de trois tickets au plus, livrés avant lui sur le même sujet. Relais ajoute trois phrases : rester sur cette branche sans pousser, comment te poser une question, comment conclure. Pas de plan, pas de test à écrire d’abord, pas de format de réponse, pas d’outil en plus. Son dernier message devient le résumé de la livraison, et ce que lira le ticket suivant du sujet.
 
-Le dossier cite les six dernières entrées du fil du ticket, 500 caractères chacune, quel que soit l’outil qui les a écrites à l’origine. Le fil entier l’accompagne dans un fichier à part, que l’agent lit quand une entrée est coupée. Une session qui reprend reçoit les notes ajoutées pendant son arrêt. Un périmètre qui nomme un dossier dit où le changement se place : ses fichiers ne sont pas cités parce qu’ils s’y trouvent, seulement ceux dont le nom parle du sujet.
+**Ce qui tourne sans modèle.** Une fois la session finie, Relais commite le travail, joue les contrôles et lit un échec avant d’appeler qui que ce soit. Un test qui échouait déjà sur la base, ou qui passe deux fois quand son fichier est rejoué seul, est noté sur le ticket et n’arrête rien. Seul un échec nouveau revient à l’agent, dans la même session. Pour comparer, il faut un lanceur de tests qui affiche le nom de chaque test en échec et finit sur leur nombre, comme Node, Jest, Vitest, Playwright, pytest, unittest et cargo.
 
-Une réponse est lue là où la session l’a écrite dans son dernier message, avec ou sans phrase avant. Une session qui finit sans sa réponse se la voit redemander une fois, dans la même conversation. Un plan ou une relecture de plus de 1 600 caractères, ou un résumé de plus de 2 000, est coupé avec une note finale qui le dit. Rien de cela n’arrête un ticket dont le travail est fait.
+**Qui relit.** Le lanceur décide d’après le changement lui-même : un second agent le relit s’il touche un chemin sensible ou dépasse 400 lignes de code modifiées. Les tests, la documentation, les fichiers de verrou et ceux marqués `linguist-generated` ne comptent pas. Une livraison relue attend ton accord.
+
+| Réglage              | Effet                                                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `--flow plain`       | Par défaut. Le ticket comme tu l’as tapé, décrit ci-dessus.                                                         |
+| `--flow guided`      | Ajoute un plan à valider pour un ticket sensible, des fichiers cités, un outil de contrôle et une réponse à champs. |
+| `--review auto`      | Par défaut. `always` fait relire chaque changement, `never` aucun, sauf un ticket créé avec `--risk high`.          |
+| `--review-lines 400` | Lignes de code modifiées au-delà desquelles un changement est relu.                                                 |
+| `--agent-ttl 5m`     | Durée de vie du cache d’un agent de ticket. `1h` coûte plus cher à écrire.                                          |
+
+Un ticket avec `--proof tests`, ou un projet avec `--agents sealed`, suit toujours le parcours guidé.
+
+Un ticket long, au-delà de 9 000 caractères, passe par un fichier que l’agent lit lui-même : Claude Code tronque à 10 000 caractères ce qu’un hook lui fournit. Les six dernières entrées du fil sont citées, 500 caractères chacune, et le fichier du fil entier est nommé. Une session qui reprend reçoit ta réponse et les notes ajoutées pendant son arrêt, rien d’autre.
+
+Sur le parcours guidé, une réponse est lue là où la session l’a écrite dans son dernier message. Une session qui finit sans elle se la voit redemander une fois, dans la même conversation. Un plan ou une relecture de plus de 1 600 caractères, ou un résumé de plus de 2 000, est coupé avec une note finale qui le dit. Rien de cela n’arrête un ticket dont le travail est fait.
 
 ### Travailler dans le terminal d’un agent
 
@@ -186,11 +200,11 @@ Une session de projet suit ses tickets. Depuis le dossier parent, elle peut suiv
 
 | Paramètre de `init`      | Comportement                                                                                                                                                                               |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--check`                | Commande rapide. Obligatoire pour une preuve rouge puis verte.                                                                                                                             |
-| `--regression`           | Vérification globale, obligatoire pour les chantiers et une livraison automatique.                                                                                                         |
+| `--check`                | Commande rapide. `{tests}` y désigne les fichiers de test que le changement touche : `node --test {tests}`.                                                                                |
+| `--regression`           | Vérification globale, obligatoire pour les chantiers, une livraison automatique et un `--check` avec `{tests}`.                                                                            |
 | `--prepare`              | Préparation du worktree. Elle doit réussir sans modifier de fichier suivi ni laisser de nouveau fichier non ignoré.                                                                        |
 | `--test-paths`           | Dossiers de tests supplémentaires selon le dépôt. Les conventions usuelles sont aussi détectées.                                                                                           |
-| `--sensitive`            | Chemins à haut risque, séparés par des virgules. La CI, l’infrastructure et des manifestes de dépendances déclenchent déjà des contrôles.                                                  |
+| `--sensitive`            | Chemins toujours relus, puis validés par toi, séparés par des virgules. La CI, l’infrastructure, `auth` et les dépendances le sont déjà.                                                   |
 | `--budget` et `--turns`  | Budget cumulé du ticket en équivalent API et seuil de requêtes par session d’agent. Par défaut, 12 $ et 85. Réduis-les pour débuter.                                                       |
 | `--timeout`              | Durée maximale en secondes pour chaque commande de preuve.                                                                                                                                 |
 | `--max-decisions`        | Décisions en attente pour ton compte avant que ce projet suspende les nouveaux départs. Par défaut, 5.                                                                                     |
@@ -202,6 +216,15 @@ Une session de projet suit ses tickets. Depuis le dossier parent, elle peut suiv
 | `--trusted --accept`     | Exception explicite qui exécute la recette hors du bac à sable. Réserver aux dépôts maîtrisés.                                                                                             |
 
 Par défaut, un worktree neuf ne réutilise pas les dépendances ignorées du checkout principal. Bubblewrap ne donne pas accès au cache npm personnel. Prévoir des dépendances livrées avec le code ou une préparation hors ligne adaptée. Si l’environnement exige des identifiants de production, privilégier une session pilotée avec permissions normales.
+
+**Une suite longue.** Donne la suite à `--regression` et vise les tests touchés avec `--check`. L’agent apprend un premier échec en quelques secondes, quand son cache est encore chaud, et la suite ne part qu’une fois ces tests verts.
+
+```bash
+claude-relais init --project catalogue \
+  --check 'node --test {tests}' --regression 'node --test'
+```
+
+Un échec de la suite est ensuite vérifié sur ses seuls fichiers : rejoués deux fois seuls, puis une fois sur la base. La suite entière ne tourne jamais sur la base quand le lanceur de tests nomme le fichier de chaque échec.
 
 ### Dépendances locales en lecture seule
 
@@ -246,13 +269,13 @@ claude-relais go ID --dry-run
 claude-relais go ID --budget 2
 ```
 
-Remplacer `ID` par le numéro `R-…` renvoyé. Un ticket normal reste ouvert tant qu’il n’est pas pris. `--start` sur la création permet un lancement immédiat. `--background` rend la main et indique le journal de lancement. `--scope src/fichier.js:80-120` cible un extrait du dossier, sans créer de restriction Git ligne par ligne. Un dépassement de périmètre engage un contrôle de risque supplémentaire.
+Remplacer `ID` par le numéro `R-…` renvoyé. Un ticket normal reste ouvert tant qu’il n’est pas pris. `--start` sur la création permet un lancement immédiat. `--background` rend la main et indique le journal de lancement. `--scope src/fichier.js:80-120` cible un extrait du dossier, sans créer de restriction Git ligne par ligne. Le périmètre est facultatif : sans lui, l’agent trouve l’endroit lui-même.
 
 - `command` exige une preuve locale configurée. `regression` exige la commande de non-régression.
 - `report` sert au travail dont le résultat est un texte : une analyse, une enquête, une comparaison, une décision à préparer. La session travaille comme d’habitude et ne modifie aucun fichier. Son rapport, jusqu’à 12 000 caractères, se lit dans le chat, dans le tableau de bord ou dans le fichier local que Relais indique. Ton accord clôt le ticket : rien n’est commité, contrôlé ni livré, et le projet n’a besoin d’aucune commande de contrôle. Une session qui a modifié un fichier est refusée : ouvre un ticket avec contrôles pour ce changement.
-- `tests` exige un test en échec avant la correction. Les fichiers concernés sont figés pour la suite.
+- `tests` exige un test en échec avant la correction. Les fichiers concernés sont figés pour la suite. Ce choix suit le parcours guidé et coûte plus cher. Sans lui, un agent écrit quand même les tests que le changement demande.
 - `visual` conserve la preuve automatisée disponible et exige le constat humain. Relais ne certifie pas le rendu.
-- `--risk high` demande une validation de plan avant le travail, une revue indépendante et une validation du commit.
+- `--risk high` demande une relecture indépendante et une validation du commit, et celle d’un plan sur le parcours guidé.
 - `--depends ID1,ID2` attend les livraisons. Sur un même dépôt, le commit d’une intégration locale doit être disponible. `--external` conserve une référence externe sans synchronisation.
 - `--assignee compte` permet à un responsable d’affecter un ticket. `--assignee '*'` l’ouvre à une prise volontaire par son numéro. `--priority 1` passe avant 2 puis 3.
 

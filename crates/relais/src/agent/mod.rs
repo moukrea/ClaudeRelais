@@ -7,7 +7,7 @@ use crate::{
     config::State,
     continuation, express, forge, gates,
     git::{self, source, tree},
-    jobs,
+    handover, jobs,
     mcp::{self, Mcp},
     peers,
     process::{self, Cancel},
@@ -78,8 +78,19 @@ pub(crate) fn tuned(r: &V, t: &V, role: &str) -> V {
     }
     out
 }
+/// The default path: an ordinary Claude Code session gets the ticket as a
+/// person would have typed it, and everything around it runs without a model.
+/// A project may ask for the guided one, with its plan, its check tool and
+/// its instructions. So does a ticket that wants a failing test first, and a
+/// sealed session, which has no shell to work with.
+pub(crate) fn plain(t: &V, r: &V) -> bool {
+    r["flow"] != "guided" && r["agents"] != "sealed" && t["proof"] != "tests"
+}
+/// The guided path asks for a plan first: the ticket is sensitive, or does
+/// not say where the change belongs.
 pub(crate) fn high(t: &V, r: &V) -> bool {
     t["risk"] == "high"
+        || (t["scope"].list().is_empty() && t["proof"] != "report")
         || git::sensitive(
             r,
             &t["scope"]
@@ -387,7 +398,8 @@ impl<'a> Runner<'a> {
         }
         if resume
             && self.t["state"] == "working"
-            && (!self.w.has("session") || (!self.t.b("planOK") && self.t["risk"] == "high"))
+            && (!self.w.has("session")
+                || (!plain(&self.t, &self.r) && !self.t.b("planOK") && self.t["risk"] == "high"))
         {
             self.set("session", json!({"session":uid()}))?
         }
@@ -462,7 +474,7 @@ impl<'a> Runner<'a> {
             loop {
                 // Back on a review: the work is done and its checks have passed.
                 let implement = s.t["state"] != "review";
-                if implement && !s.t.b("planOK") && high(&s.t, &s.r) {
+                if implement && !plain(&s.t, &s.r) && !s.t.b("planOK") && high(&s.t, &s.r) {
                     let answer = s.call("plan", None)?;
                     if !s.question(&answer)? {
                         s.set(
@@ -549,6 +561,9 @@ impl<'a> Runner<'a> {
         if self.question(&data)? {
             return Ok(());
         }
+        if plain(&self.t, &self.r) {
+            return self.close(data.s("said"));
+        }
         if self.t["route"] != "express" && !self.t.has("plan") {
             self.set("plan", json!({"text":fitted(&data["plan"],1600)?}))?
         }
@@ -576,6 +591,36 @@ impl<'a> Runner<'a> {
             .take(5)
             .collect::<Vec<_>>();
         self.submit(summary, &json!(assumptions), false, &json!(findings), false)
+    }
+    /// The end of a session on the plain path. Its last message is all it
+    /// hands over: what was done, for the person and for the next ticket.
+    fn close(&mut self, said: &str) -> Result<()> {
+        self.ownership()?;
+        if self.t["proof"] == "report" {
+            let report = fitted_report(said);
+            return self.report(&handover::headline(&report), &report, &json!([]));
+        }
+        let dir = tree(&self.w).to_owned();
+        let base = self.w.s("base").to_owned();
+        if !git::dirty(&dir)? && git::changes(&dir, &base)?.is_empty() {
+            // Nothing to deliver: the person reads why and decides.
+            self.question(&json!({
+                "question":format!("{}\n\n{}",tr("The session ended without changing any file. Its message:"),cut(said,3500)),
+                "choices":[tr("Go on, and change what the ticket asks for"),tr("Nothing to change: I will retire the ticket")],
+                "recommendation":tr("Read the message: it says why nothing was changed.")
+            }))?;
+            return Ok(());
+        }
+        if let Some(name) =
+            handover::subject(&dir, &base, self.t.s("id"))?.and_then(|s| forge::line(&s))
+        {
+            self.w["proposal"] = json!({"commit":name})
+        }
+        let summary = fitted(&json!(said), handover::NOTE)?;
+        // Should another session have to take the work up.
+        self.w["said"] = json!(summary);
+        git::save(self.c, &self.w)?;
+        self.submit(&summary, &json!([]), false, &json!([]), false)
     }
 }
 

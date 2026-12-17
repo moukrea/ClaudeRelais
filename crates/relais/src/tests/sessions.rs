@@ -44,6 +44,7 @@ fn interactive() -> Result<()> {
     if request.b("fork") {
         run.fork = true
     }
+    run.plain = request.b("plain");
     if request.has("turns") {
         run.turns = request.i("turns")
     }
@@ -59,7 +60,7 @@ fn interactive() -> Result<()> {
         )?)
     }
     let out = run.execute()?;
-    if !out.has("error") {
+    if !out.has("error") && !request.b("plain") {
         parse_answer(out.s("response"))?;
     }
     write_json(dir.join("receipt.json"), &out)

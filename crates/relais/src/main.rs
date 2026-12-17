@@ -22,6 +22,7 @@ mod failures;
 mod forge;
 mod gates;
 mod git;
+mod handover;
 mod hooks;
 mod intent;
 mod ipc;

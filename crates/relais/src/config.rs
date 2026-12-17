@@ -320,7 +320,9 @@ impl State {
         if !r.s("reviewEffort").is_empty() {
             choice(r.s("reviewEffort"), EFFORTS)?;
         }
-        for k in ["sessionTTL", "subagentTTL"] {
+        choice(r.s("flow"), &["plain", "guided"])?;
+        choice(r.s("review"), &["auto", "always", "never"])?;
+        for k in ["sessionTTL", "agentTTL", "subagentTTL"] {
             choice(r.s(k), &["5m", "1h"])?;
         }
         choice(r.s("sandbox"), &["linux", "trusted"])?;
@@ -351,6 +353,7 @@ impl State {
             ("maxTurns", 1, 500),
             ("maxDecisions", 1, 500),
             ("maxRuns", 1, 16),
+            ("reviewLines", 1, 100_000),
             ("dossierChars", 1000, 94000),
             ("leadWindow", 100000, 1000000),
             ("workerWindow", 100000, 1000000),
@@ -365,7 +368,7 @@ impl State {
 pub(crate) fn defaults() -> V {
     json!({"base":"","model":"opus","effort":"high","check":"","regression":"","prepare":"","deps":[],"sensitive":[],
         "tests":["test","tests","__tests__","spec"],"timeoutSeconds":600,"maxTurns":85,"budget":12,"dossierChars":56000,
-        "sessionTTL":"1h","subagentTTL":"5m","delivery":"integration","expressPatch":true,"autoLand":false,"sandbox":"linux",
+        "sessionTTL":"1h","agentTTL":"5m","subagentTTL":"5m","flow":"plain","review":"auto","reviewLines":400,"delivery":"integration","expressPatch":true,"autoLand":false,"sandbox":"linux",
         "codeMode":false,"leadWindow":300000,"workerWindow":250000,"leadOutput":8000,"workerOutput":20000,"mcpConfig":"","keepPlugins":[],
         "agents":"open","commitSubject":"","branchName":"","maxDecisions":5,"maxRuns":3,"reviewModel":"","reviewEffort":"","instructions":""})
 }

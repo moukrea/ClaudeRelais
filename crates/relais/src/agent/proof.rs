@@ -1,4 +1,21 @@
 use super::*;
+/// Whether a delivery is read by someone else before it lands. The launcher
+/// decides from the change itself, without asking a model.
+fn due(w: &V, r: &V, files: &[String]) -> Result<bool> {
+    Ok(match r.s("review") {
+        "always" => true,
+        "never" => false,
+        _ => {
+            git::sensitive(r, files)
+                || handover::weight(
+                    tree(w),
+                    w["combinedBase"].as_str().unwrap_or(w.s("base")),
+                    files,
+                    r,
+                )? > r.i("reviewLines")
+        }
+    })
+}
 impl Runner<'_> {
     pub(super) fn submit(
         &mut self,
@@ -99,9 +116,17 @@ impl Runner<'_> {
             })
             .filter(|cmd| reportable(cmd))
             .collect::<Vec<_>>();
+        let plain = plain(t, r);
+        let high = if plain {
+            due(w, r, &files)?
+        } else {
+            removed
+                || git::sensitive(r, &files)
+                || individual.iter().any(|f| !in_scope(f, &t["scope"]))
+        };
         self.set("submit",green.with(json!({
             "inline":inline,"commands":commands,"base":w["combinedBase"].as_str().unwrap_or(w.s("base")),"summary":summary,"assumptions":assumptions,"findings":findings,
-            "files":files,"complete":!force&&init::automatic(r),"high":removed||git::sensitive(r,&files)||individual.iter().any(|f|!in_scope(f,&t["scope"])),
+            "files":files,"complete":!force&&init::automatic(r),"high":high,"plain":plain.then_some(true),
             "red":w["red"]["sha"]
         }).compact()))
     }
@@ -122,7 +147,9 @@ impl Runner<'_> {
         );
         self.set(
             "submit",
-            json!({"sha":base,"base":base,"summary":summary,"report":report,"assumptions":assumptions}),
+            json!({"sha":base,"base":base,"summary":summary,"report":report,"assumptions":assumptions,
+                "plain":plain(&self.t,&self.r).then_some(true)})
+            .compact(),
         )
     }
     fn review(&mut self) -> Result<()> {
@@ -278,7 +305,7 @@ impl Runner<'_> {
             "Recheck requires a pending review or an interrupted delivery."
         );
         check!(
-            self.t["risk"] != "high" || self.t.b("planOK"),
+            plain(&self.t, &self.r) || self.t["risk"] != "high" || self.t.b("planOK"),
             409,
             "Approve the plan before resuming with go."
         );
