@@ -592,6 +592,40 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   const [last] = (await request('tickets/' + study.id, null, a)).data.events;
   assert.deepEqual([last.action, last.detail], ['note', remark]);
   await change(study, 'stop', {}, a, 409);
+  // A review cut short keeps the commit it was reading. Its device takes up the
+  // review alone when it asks to; otherwise the work starts again.
+  const work = { sha, base, files: ['src/main.ts'], gates: ['check', 'regression'], summary: 'Done' };
+  await admin('project', { project: 'reads', spaces: ['studio'] });
+  let reviewed = await take(await create({ project: 'reads', risk: 'high' }));
+  reviewed = await change(reviewed, 'plan', { text: 'Sort, then check' });
+  if (reviewed.state === 'waiting') {
+    reviewed = await change(reviewed, 'answer', { text: 'Go', approve: true, resume: true });
+    reviewed = await change(reviewed, 'resume', { session: randomUUID(), review: true });
+    assert.equal(reviewed.state, 'working');
+  }
+  reviewed = await change(reviewed, 'submit', { ...work, complete: true });
+  assert.equal(reviewed.state, 'review');
+  reviewed = await change(reviewed, 'incident', { text: 'Request limit reached.' });
+  assert.deepEqual(
+    [reviewed.state, reviewed.point.kind, reviewed.point.step],
+    ['paused', 'machine', 'review'],
+  );
+  reviewed = await change(reviewed, 'resume', { session: randomUUID(), review: true });
+  assert.deepEqual([reviewed.state, reviewed.evidence.sha, reviewed.point], ['review', sha, undefined]);
+  reviewed = await change(reviewed, 'stop', {});
+  assert.deepEqual([reviewed.point.kind, reviewed.point.step], ['pause', 'review']);
+  reviewed = await change(reviewed, 'resume', { session: randomUUID() });
+  assert.deepEqual([reviewed.state, reviewed.evidence], ['working', undefined]);
+  // A pause during the work leaves nothing to review.
+  reviewed = await change(reviewed, 'stop', {});
+  assert.equal(reviewed.point.step, undefined);
+  reviewed = await change(reviewed, 'resume', { session: randomUUID(), review: true });
+  assert.equal(reviewed.state, 'working');
+  // A refused review sends the work back: only a new commit can be reviewed.
+  reviewed = await change(reviewed, 'submit', { ...work, complete: true });
+  reviewed = await change(reviewed, 'review', { sha, ok: false, text: 'Not sorted' });
+  assert.equal(reviewed.point?.step, undefined);
+  await change(reviewed, 'retire', {});
   // A project sets how many questions a ticket may ask. One more pauses the
   // ticket for a rewrite. A question may be long and offer up to six options.
   await admin('project', { project: 'talk', spaces: ['studio'] });

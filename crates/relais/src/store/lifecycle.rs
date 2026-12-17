@@ -216,6 +216,16 @@ fn pause(t: &mut V, reason: &str, text: &str) -> String {
     );
     text.to_owned()
 }
+/// A session stopped before its end. A review without a verdict is
+/// remembered: the work it was reading is done.
+fn halt(t: &mut V, reason: &str, text: &str) -> String {
+    let reviewing = t["state"] == "review";
+    let text = pause(t, reason, text);
+    if reviewing {
+        t["point"]["step"] = json!("review")
+    }
+    text
+}
 fn begin(t: &mut V, b: &V, a: &V, now: i64) -> Result<()> {
     let session = uuid(b.s("session"))?;
     t.without(&["resumeRequested", "evidence", "point", "link"]);
@@ -459,7 +469,7 @@ pub(super) fn evolve(
         "stop" => {
             check!(mine || manager, 403);
             check!(active(t), 409, "Ticket inactive");
-            Ok(pause(
+            Ok(halt(
                 t,
                 "pause",
                 validate(value_str(b, "text", "Pause requested")?, 400, 1)?,
@@ -570,8 +580,15 @@ fn holder_action(
     match action {
         "resume" => {
             allowed(t, &["paused"])?;
+            // Its device still holds the verified commit whose review was cut
+            // short: only the review is left to do.
+            let verified = (b.b("review") && t["point"]["step"] == "review" && t.has("evidence"))
+                .then(|| t["evidence"].clone());
             t.without(&["waitingOnRequest"]);
             begin(t, b, a, now)?;
+            if let Some(evidence) = verified {
+                t.merge(json!({"state":"review","evidence":evidence}))
+            }
             Ok(format!("Resumed on {}", a.s("label")))
         }
         "session" => {
@@ -598,7 +615,7 @@ fn holder_action(
         }
         "incident" => {
             check!(active(t), 409);
-            Ok(pause(
+            Ok(halt(
                 t,
                 if b["reason"] == "return" {
                     "return"

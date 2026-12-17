@@ -366,6 +366,11 @@ impl<'a> Runner<'a> {
         }
         let old = git::read(self.c, t.s("id"))?;
         let paused = t["state"] == "paused";
+        // A review cut short is taken up again on the same commit.
+        let review = paused
+            && !manual
+            && t["point"]["step"] == "review"
+            && git::submitted(self.c, t, r, &old, &live).unwrap_or(false);
         let resume = paused && old.is_object() && session::resume_here(&old, r);
         let id = if resume {
             old.s("session").to_owned()
@@ -373,14 +378,17 @@ impl<'a> Runner<'a> {
             uid()
         };
         let combined = joint(t);
-        self.set(if paused{"resume"}else{"claim"},json!({"session":id,"watch":!manual&&!self.c.local(),"managed":!manual&&envvar("RELAIS_MANAGED")=="1"}))?;
+        self.set(if paused{"resume"}else{"claim"},json!({"session":id,"review":review.then_some(true),"watch":!manual&&!self.c.local(),"managed":!manual&&envvar("RELAIS_MANAGED")=="1"}).compact())?;
         self.executing = true;
         self.w = git::prepare(self.c, &self.t, &self.r)?;
         if combined {
             self.w["peers"] = json!(peers);
             git::save(self.c, &self.w)?
         }
-        if resume && (!self.w.has("session") || (!self.t.b("planOK") && self.t["risk"] == "high")) {
+        if resume
+            && self.t["state"] == "working"
+            && (!self.w.has("session") || (!self.t.b("planOK") && self.t["risk"] == "high"))
+        {
             self.set("session", json!({"session":uid()}))?
         }
         if self.opts.b("retry") {
@@ -452,7 +460,9 @@ impl<'a> Runner<'a> {
             }
             let mut fixes = 0;
             loop {
-                if !s.t.b("planOK") && high(&s.t, &s.r) {
+                // Back on a review: the work is done and its checks have passed.
+                let implement = s.t["state"] != "review";
+                if implement && !s.t.b("planOK") && high(&s.t, &s.r) {
                     let answer = s.call("plan", None)?;
                     if !s.question(&answer)? {
                         s.set(
@@ -465,7 +475,7 @@ impl<'a> Runner<'a> {
                     }
                     return Ok(());
                 }
-                if let Err(e) = s.implement() {
+                if let Err(e) = if implement { s.implement() } else { Ok(()) } {
                     if !e.to_string().starts_with(tr("Failed check")) || fixes >= 2 {
                         return Err(e);
                     }

@@ -103,6 +103,8 @@ export type Claim = {
 export type Media = { n: number; type: string; name: string; size: number };
 export type Point = {
   kind: Reason;
+  /** The step a pause interrupted, when only that step is left to do. */
+  step?: 'review';
   text: string;
   choices: string[];
   recommendation?: string;

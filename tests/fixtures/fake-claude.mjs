@@ -294,6 +294,14 @@ if (mode === 'long-review' && role === 'review')
     }
     if (reply.stop) await wait(20000);
   }
+// The first review is cut by an error of the service. The next one ends.
+if (mode === 'cut-review' && role === 'review' && !existsSync(join(folder, 'cut'))) {
+  writeFileSync(join(folder, 'cut'), '');
+  spoke();
+  await pulse('Status', { usd: previous + 0.02, prompt });
+  await pulse('StopFailure', { error: 'server_error' });
+  await wait(20000);
+}
 // A background task ends during the turn. Claude Code announces its notice as
 // a prompt, slips it into the turn and gives it no end of its own.
 if (mode === 'notice' && role === 'worker') {

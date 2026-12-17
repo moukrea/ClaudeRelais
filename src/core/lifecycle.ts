@@ -241,6 +241,14 @@ export function evolve(
     t.point = { kind: reason, text, choices: ['Resume', 'Retire'] };
     return text;
   };
+  // A session stopped before its end. A review without a verdict is remembered:
+  // the work it was reading is done.
+  const halt = (reason: 'return' | 'machine' | 'pause', text: string) => {
+    const reviewing = t.state === 'review';
+    pause(reason, text);
+    if (reviewing && t.point) t.point.step = 'review';
+    return text;
+  };
   const start = () => {
     const session = uuid(b.session);
     delete t.resumeRequested;
@@ -370,16 +378,24 @@ export function evolve(
       ensure(t.assignee === '*' || t.assignee === a.account, 403, 'Ticket assigned to another account');
       start();
       return 'Claimed on ' + a.label;
-    case 'resume':
+    case 'resume': {
       owner();
       allowed('paused');
+      // Its device still holds the verified commit whose review was cut short:
+      // only the review is left to do.
+      const verified = b.review === true && t.point?.step === 'review' ? t.evidence : undefined;
       delete t.waitingOnRequest;
       start();
+      if (verified) {
+        t.evidence = verified;
+        t.state = 'review';
+      }
       return 'Resumed on ' + a.label;
+    }
     case 'stop':
       ensure(mine || manager, 403);
       ensure(active(t), 409, 'Ticket inactive');
-      return pause('pause', str(b.text ?? 'Pause requested', 400));
+      return halt('pause', str(b.text ?? 'Pause requested', 400));
     case 'release':
       ensure(mine || manager, 403);
       allowed('paused', 'waiting', 'approval');
@@ -486,7 +502,7 @@ export function evolve(
       return pause('machine', str(b.text, 1600));
     case 'incident':
       ensure(active(t), 409);
-      return pause(b.reason === 'return' ? 'return' : 'machine', str(b.text, 1600));
+      return halt(b.reason === 'return' ? 'return' : 'machine', str(b.text, 1600));
     case 'plan': {
       allowed('working');
       ensure(!t.planOK, 409, 'Plan already approved');

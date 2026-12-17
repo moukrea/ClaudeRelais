@@ -130,6 +130,40 @@ test('A reviewer about to reach its limit gives its verdict with what it has rea
   assert.equal(ticket.evidence.review, 'No defects found');
   assert.equal(cli('runs', id).find((r) => r.role === 'review').usage.requests, 15);
 });
+test('A review cut short is taken up again on the same commit, and nothing else is redone', (t) => {
+  const { cli, run, draft } = fixture(t, 'cut-review');
+  const { id } = draft('--high');
+  cli('go', id);
+  assert.notEqual(run('approve', id, '--start').status, 0);
+  const cut = cli('show', id).ticket;
+  assert.deepEqual([cut.state, cut.point.kind, cut.point.step], ['paused', 'machine', 'review']);
+  const ticket = cli('go', id);
+  assert.equal(ticket.state, 'approval');
+  assert.equal(ticket.evidence.review, 'No defects found');
+  assert.equal(ticket.evidence.sha, cut.evidence.sha);
+  assert.deepEqual(
+    cli('runs', id).map((r) => r.role),
+    ['plan', 'worker', 'review', 'review'],
+  );
+});
+test('A review cut short starts over from the work once the base has moved', (t) => {
+  const { cli, run, draft, git, cwd } = fixture(t, 'cut-review');
+  const { id } = draft('--high');
+  cli('go', id);
+  assert.notEqual(run('approve', id, '--start').status, 0);
+  const cut = cli('show', id).ticket;
+  writeFileSync(join(cwd, 'other.txt'), 'Moved\n');
+  git('add', 'other.txt');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-qm', 'Move the base');
+  const ticket = cli('go', id);
+  assert.equal(ticket.state, 'approval');
+  assert.notEqual(ticket.evidence.sha, cut.evidence.sha);
+  assert.equal(git('merge-base', 'main', ticket.evidence.sha), git('rev-parse', 'main'));
+  assert.deepEqual(
+    cli('runs', id).map((r) => r.role),
+    ['plan', 'worker', 'review', 'worker', 'review'],
+  );
+});
 test('A plan, a summary and a review that run long are cut with a note, not refused', (t) => {
   const { cli, draft } = fixture(t, 'wordy');
   const { id } = draft('--high');

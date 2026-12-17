@@ -59,26 +59,26 @@ Chaque ticket porte un numéro de révision, `rev`. Toute action envoie le `rev`
 
 ## Un ticket
 
-| Champ                              | Contenu                                                                                                                   |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `id`                               | `R-` suivi de dix chiffres hexadécimaux en majuscules                                                                     |
-| `project`, `author`                | Le projet et le compte qui a créé le ticket                                                                               |
-| `rev`, `created`, `updated`        | Révision, et dates en millisecondes                                                                                       |
-| `state`                            | `open`, `working`, `waiting`, `paused`, `review`, `approval`, `landing`, `delivered` ou `retired`                         |
-| `title`, `criteria`, `topic`       | Ce qui est demandé                                                                                                        |
-| `origin`, `external`               | Une clé de ton choix, et une référence dans un autre outil                                                                |
-| `proof`                            | `tests`, `regression`, `command`, `visual` ou `report`                                                                    |
-| `route`, `risk`, `priority`        | `delegated` ou `express`, `low` ou `high`, 1 à 3                                                                          |
-| `scope`, `depends`, `assignee`     | Chemins, tickets à livrer d’abord, et compte qui peut le prendre (`*` pour tous)                                          |
-| `model`, `effort`                  | Le modèle et l’effort de ses agents, quand le ticket nomme les siens                                                      |
-| `claim`                            | Qui y travaille : `account`, `device`, `label`, `session`, `since`                                                        |
-| `plan`, `planOK`                   | Le plan, et si un plan sensible a été approuvé                                                                            |
-| `point`                            | Ce qui attend une personne : `kind`, `text`, `choices`, et pour une question `recommendation`, `audience`, `media`        |
-| `questions`, `attempts`, `reviews` | Compteurs                                                                                                                 |
-| `lastAnswer`                       | La dernière réponse ou correction donnée                                                                                  |
-| `evidence`                         | Le résultat remis : `sha`, `base`, `files`, `gates`, `summary`, `complete`, `assumptions`, `report`, `review`, `approval` |
-| `delivery`, `link`                 | Comment il a été livré, et l’adresse de la demande sur l’hébergeur Git                                                    |
-| `ready`, `blocked`, `busy`         | Calculés : peut démarrer maintenant, nombre de dépendances non livrées, projet déjà plein                                 |
+| Champ                              | Contenu                                                                                                                                                   |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                               | `R-` suivi de dix chiffres hexadécimaux en majuscules                                                                                                     |
+| `project`, `author`                | Le projet et le compte qui a créé le ticket                                                                                                               |
+| `rev`, `created`, `updated`        | Révision, et dates en millisecondes                                                                                                                       |
+| `state`                            | `open`, `working`, `waiting`, `paused`, `review`, `approval`, `landing`, `delivered` ou `retired`                                                         |
+| `title`, `criteria`, `topic`       | Ce qui est demandé                                                                                                                                        |
+| `origin`, `external`               | Une clé de ton choix, et une référence dans un autre outil                                                                                                |
+| `proof`                            | `tests`, `regression`, `command`, `visual` ou `report`                                                                                                    |
+| `route`, `risk`, `priority`        | `delegated` ou `express`, `low` ou `high`, 1 à 3                                                                                                          |
+| `scope`, `depends`, `assignee`     | Chemins, tickets à livrer d’abord, et compte qui peut le prendre (`*` pour tous)                                                                          |
+| `model`, `effort`                  | Le modèle et l’effort de ses agents, quand le ticket nomme les siens                                                                                      |
+| `claim`                            | Qui y travaille : `account`, `device`, `label`, `session`, `since`                                                                                        |
+| `plan`, `planOK`                   | Le plan, et si un plan sensible a été approuvé                                                                                                            |
+| `point`                            | Ce qui attend une personne : `kind`, `text`, `choices`, pour une question `recommendation`, `audience`, `media`, et pour une relecture interrompue `step` |
+| `questions`, `attempts`, `reviews` | Compteurs                                                                                                                                                 |
+| `lastAnswer`                       | La dernière réponse ou correction donnée                                                                                                                  |
+| `evidence`                         | Le résultat remis : `sha`, `base`, `files`, `gates`, `summary`, `complete`, `assumptions`, `report`, `review`, `approval`                                 |
+| `delivery`, `link`                 | Comment il a été livré, et l’adresse de la demande sur l’hébergeur Git                                                                                    |
+| `ready`, `blocked`, `busy`         | Calculés : peut démarrer maintenant, nombre de dépendances non livrées, projet déjà plein                                                                 |
 
 `point.kind` vaut `question`, `plan`, `delivery`, `forge`, `request`, `return`, `machine` ou `pause`.
 
@@ -168,7 +168,7 @@ Change un ticket. Le corps porte toujours `rev`. La réponse est celle de `GET /
 
 | Action           | Corps                                                                  | État de départ → d’arrivée                    | Remarques                                                               |
 | ---------------- | ---------------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------- |
-| `resume`         | `session`                                                              | `paused` → `working`                          | 409 tant que les lancements sont en pause                               |
+| `resume`         | `session`, `review`                                                    | `paused` → `working` ou `review`              | 409 tant que les lancements sont en pause. Voir plus bas pour `review`  |
 | `session`        | `session`                                                              | `working`                                     | Consigne une nouvelle session de travail                                |
 | `plan`           | `text` (1 600), `high`                                                 | `working`, ou → `waiting` s’il est sensible   | Un plan à risque `high` attend `answer` avec `approve: true`            |
 | `ask`            | `text` (4 000), `choices`, `recommendation` (600), `audience`, `media` | `working` → `waiting`                         | Voir plus bas                                                           |
@@ -182,6 +182,8 @@ Change un ticket. Le corps porte toujours `rev`. La réponse est celle de `GET /
 | `revision`       | `sha`, `link`, `text` (1 400)                                          | `approval` → `paused`                         | L’hébergeur Git demande un changement                                   |
 | `merged`         | `sha`, `link`, `delivery` (500)                                        | `approval` → `delivered`                      | La demande a été fusionnée                                              |
 | `land`           | `sha`, `delivery` (500)                                                | `landing` → `delivered`                       | Livré en local                                                          |
+
+Un ticket arrêté pendant sa relecture, par `stop` ou `incident`, passe à `paused` avec `point.step` à `review`. L’appareil qui a encore le commit vérifié peut alors envoyer `resume` avec `review: true` : le ticket revient à `review` avec son résultat, et il ne reste que la relecture à faire. Dans tout autre cas, `review` n’a aucun effet et le ticket passe à `working`.
 
 `ask` prend 2 à 6 `choices` de 400 caractères au plus et une `recommendation`. `audience` vaut `manager` ou `holder`. `media` liste les numéros des [pièces jointes](#post-apiticketsidmedia) à montrer. Un projet laisse un ticket poser 2 questions, ou le nombre réglé avec `update-project`. Une de plus n’arrive à personne : le ticket passe en `paused` avec `One question too many. Clarify the ticket.`, et `answer` reçoit alors 409.
 

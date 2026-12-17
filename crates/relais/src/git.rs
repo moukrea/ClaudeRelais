@@ -387,6 +387,29 @@ pub(crate) fn assert_recipe(c: &State, w: &V, t: &V, r: &V) -> Result<()> {
     );
     Ok(())
 }
+/// The base moved since the work was verified: it must be merged first.
+fn behind(w: &V, live: &V) -> Result<bool> {
+    let path = tree(w);
+    let head = at(path, "HEAD")?;
+    let target = live.s("targetSha");
+    Ok(w["targetSha"] != target
+        || !ancestor(path, live.s("main"), &head)?
+        || (!target.is_empty() && !ancestor(path, target, &head)?))
+}
+/// The commit submitted for review is still the one in the worktree, with its
+/// checks, the same specification and the same base: nothing has to be redone.
+pub(crate) fn submitted(c: &State, t: &V, r: &V, w: &V, live: &V) -> Result<bool> {
+    let commit = t["evidence"].s("sha");
+    if commit.is_empty() || !w.is_object() {
+        return Ok(false);
+    }
+    verify(c, w)?;
+    Ok(w["last"]["sha"] == commit
+        && at(tree(w), "HEAD")? == commit
+        && !dirty(tree(w))?
+        && w["spec"] == signature(t, r, source(live))?
+        && !behind(w, live)?)
+}
 pub(crate) fn prepare(c: &State, t: &V, r: &V) -> Result<V> {
     let project = t.s("project");
     let s = current_base(c, project, r, t)?;
@@ -444,12 +467,8 @@ pub(crate) fn prepare(c: &State, t: &V, r: &V) -> Result<V> {
         save(c, &w)?
     }
     let path = tree(&w);
-    let head = at(path, "HEAD")?;
     let target = s.s("targetSha");
-    if w["targetSha"] != target
-        || !ancestor(path, s.s("main"), &head)?
-        || (!target.is_empty() && !ancestor(path, target, &head)?)
-    {
+    if behind(&w, &s)? {
         check!(
             !dirty(path)?,
             409,
