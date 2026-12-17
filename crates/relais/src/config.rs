@@ -339,6 +339,12 @@ impl State {
             400,
             "Read-only dependencies require Bubblewrap. Use --no-deps to disable the mount."
         );
+        check!(
+            !crate::gates::targeted(r.s("regression"))
+                && (!crate::gates::targeted(r.s("check")) || !r.s("regression").is_empty()),
+            400,
+            "{tests} belongs to the check, with a regression command for the whole suite."
+        );
         number(&r["budget"], 0.01, 1000.)?;
         for (k, min, max) in [
             ("timeoutSeconds", 1, 7200),

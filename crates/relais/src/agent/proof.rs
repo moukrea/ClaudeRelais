@@ -22,6 +22,7 @@ impl Runner<'_> {
             && git::at(tree(&self.w), "HEAD")? == last.s("sha")
             && (!joint(t) || self.w["peers"] == last["peers"])
             && (r.s("check").is_empty()
+                || (gates::targeted(r.s("check")) && !last["gates"].list().is_empty())
                 || last["gates"].strings().contains(&"check")
                 || r["check"] == r["regression"])
             && ((!full && t["proof"] != "regression")

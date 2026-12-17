@@ -18,6 +18,7 @@ mod continuation;
 mod desk;
 mod dossier;
 mod express;
+mod failures;
 mod forge;
 mod gates;
 mod git;

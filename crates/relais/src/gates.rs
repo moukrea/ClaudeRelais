@@ -3,6 +3,7 @@
 use crate::{
     common::*,
     config::State,
+    failures,
     git::*,
     peers,
     process::{self, Cancel},
@@ -217,7 +218,13 @@ pub(crate) struct Outcome {
     pub exit: i32,
     pub tail: String,
     pub ms: i64,
+    /// What the output says has failed, when the check failed.
+    failed: failures::Report,
+    log: PathBuf,
 }
+/// What is kept of an output to look for failures, and what its log holds.
+const OUTPUT: usize = 2_000_000;
+const LOG: usize = 64_000;
 fn tail(s: &str, n: usize) -> &str {
     &s[s.char_indices()
         .rev()
@@ -233,8 +240,8 @@ fn collect(mut stream: UnixStream) -> io::Result<String> {
             break;
         }
         bytes.extend_from_slice(&block[..n]);
-        if bytes.len() > 64000 {
-            bytes.drain(..bytes.len() - 64000);
+        if bytes.len() > OUTPUT {
+            bytes.drain(..bytes.len() - OUTPUT);
         }
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
@@ -316,7 +323,12 @@ pub(crate) fn execute(
     }
     let output = thread.join().map_err(|_| anyhow!(interrupted))??;
     let logs = c.root.join("jobs").join(w.s("id")).join("logs");
-    atomic(logs.join(format!("{start}-{name}.log")), &output)?;
+    let log = logs.join(format!("{start}-{name}.log"));
+    let mut from = output.len().saturating_sub(LOG);
+    while !output.is_char_boundary(from) {
+        from += 1
+    }
+    atomic(&log, &output[from..])?;
     let detail = if peers.is_some() {
         tr("Inspect the joint check log on this device.")
     } else {
@@ -327,12 +339,226 @@ pub(crate) fn execute(
         409,
         format!("{}{detail}", tr("Check command unavailable · "))
     );
+    let ok = exit == Some(0);
     Ok(Outcome {
-        ok: exit == Some(0),
+        ok,
         exit: exit.unwrap(),
         tail: detail.into(),
         ms: now() - start,
+        failed: if ok {
+            Default::default()
+        } else {
+            let mut found = failures::report(&output);
+            // A shell reports a command killed by a signal above 128.
+            found.complete &= exit.is_some_and(|n| n <= 128);
+            found
+        },
+        log,
     })
+}
+/// A detached copy of a commit, removed once the commands have run on it.
+fn on_copy<T>(
+    c: &State,
+    repo: &Path,
+    commit: &str,
+    work: impl FnOnce(&V) -> Result<T>,
+) -> Result<T> {
+    let id = format!("verify-{}", uid());
+    let dir = c.root.join("verify");
+    private_dir(&dir)?;
+    let w = json!({"id":id,"path":dir.join(&id),"repo":repo});
+    git(repo, &["worktree", "add", "--detach", w.s("path"), commit])?;
+    let result = work(&w);
+    git(repo, &["worktree", "remove", "--force", w.s("path")])?;
+    result
+}
+/// Where a check takes the test files it is given, and only those.
+const TESTS: &str = "{tests}";
+/// The most files played again alone.
+const ALONE: usize = 8;
+/// A check this short is played again whole, or on the base, without a second
+/// thought. A longer one has to earn it.
+const SHORT: i64 = 120_000;
+/// The check runs on the test files a change touches: a few seconds where the
+/// whole suite, kept for the regression, takes minutes.
+pub(crate) fn targeted(command: &str) -> bool {
+    command.contains(TESTS)
+}
+fn aimed(command: &str, files: &[String]) -> String {
+    let files = files
+        .iter()
+        .map(|f| {
+            let dot = if f.starts_with('-') { "./" } else { "" };
+            format!("'{dot}{}'", f.replace('\'', "'\\''"))
+        })
+        .collect::<Vec<_>>();
+    command.replace(TESTS, &files.join(" "))
+}
+/// What a command says on the commit the work started from. Kept for this
+/// commit and this command: every ticket of the same base reads it.
+fn on_base(c: &State, w: &V, r: &V, name: &str, command: &str, stop: &Cancel) -> Result<V> {
+    let base = w.s("base");
+    let key = digest(
+        json!([
+            w["repo"],
+            base,
+            command,
+            r["prepare"],
+            r["sandbox"],
+            r["deps"]
+        ])
+        .to_string(),
+    );
+    let file = c.root.join("bases").join(format!("{key}.json"));
+    let kept = read_json(&file, V::Null)?;
+    if kept.is_object() {
+        return Ok(kept);
+    }
+    let found = on_copy(c, source(w), base, |copy| {
+        if !r.s("prepare").is_empty() {
+            let out = execute(c, copy, r, r.s("prepare"), "prepare", stop, None)?;
+            check!(
+                out.ok,
+                409,
+                format!("{}{}", tr("Preparation failed · "), out.tail)
+            )
+        }
+        let out = execute(c, copy, r, command, name, stop, None)?;
+        Ok(json!({"ok":out.ok,"failed":out.failed.names,"complete":out.failed.complete}))
+    })?;
+    write_json(&file, &found)?;
+    Ok(found)
+}
+/// A failed check, read against the base and against chance, without a model.
+/// A test that already failed before the change, or that passes twice when it
+/// is played again, is not this ticket's business: such names are returned
+/// when nothing else fails. Otherwise the text for the session is.
+fn judge(
+    c: &State,
+    w: &V,
+    r: &V,
+    (name, command): (&str, &str),
+    out: &Outcome,
+    stop: &Cancel,
+) -> Result<std::result::Result<Vec<String>, String>> {
+    let whole = format!("{name} ({}) · {}", out.exit, out.tail);
+    let names = out.failed.names.keys().cloned().collect::<Vec<_>>();
+    if names.is_empty() || !out.failed.complete {
+        let same = out.ms < SHORT && !on_base(c, w, r, name, command, stop)?.b("ok");
+        let note = if same {
+            "\n(This check also fails without the change, and no list of failed tests tells them apart.)"
+        } else {
+            ""
+        };
+        return Ok(Err(format!("{whole}{note}")));
+    }
+    let files = names
+        .iter()
+        .map(|n| out.failed.files.get(n).cloned())
+        .collect::<Option<std::collections::BTreeSet<_>>>()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|f| tree(w).join(f).is_file())
+        .collect::<Vec<_>>();
+    let check = r.s("check");
+    // The names of this run that a new one gives again. All of them when it
+    // does not go to its end: it proves nothing.
+    let again = |command: &str, names: &[String]| -> Result<Vec<String>> {
+        let out = execute(c, w, r, command, "again", stop, None)?;
+        Ok(names
+            .iter()
+            .filter(|n| !out.ok && (!out.failed.complete || out.failed.names.contains_key(*n)))
+            .cloned()
+            .collect())
+    };
+    let (new, before, chance);
+    if targeted(check) && !files.is_empty() && files.len() <= ALONE {
+        // The files that fail, alone: seconds, where the suite takes minutes.
+        let alone = aimed(check, &files);
+        let mut still = again(&alone, &names)?;
+        if still.len() < names.len() {
+            let twice = again(&alone, &names)?;
+            still.extend(twice);
+            still.sort();
+            still.dedup()
+        }
+        let mut args = vec!["ls-tree", "-r", "--name-only", "-z", w.s("base"), "--"];
+        args.extend(files.iter().map(String::as_str));
+        let there = git(tree(w), &args)?
+            .split('\0')
+            .filter(|f| !f.is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let found = if still.is_empty() || there.is_empty() {
+            V::Null
+        } else {
+            on_base(c, w, r, "base", &aimed(check, &there), stop)?
+        };
+        let old = |n: &&String| found.b("complete") && found["failed"].i(n) > 0;
+        before = still.iter().filter(old).cloned().collect::<Vec<_>>();
+        new = still
+            .iter()
+            .filter(|n| !old(n))
+            .cloned()
+            .collect::<Vec<_>>();
+        chance = names
+            .iter()
+            .filter(|n| !still.contains(n))
+            .cloned()
+            .collect::<Vec<_>>();
+    } else {
+        let found = on_base(c, w, r, name, command, stop)?;
+        let mut left = if found.b("ok") {
+            names.clone()
+        } else if found.b("complete") {
+            failures::added(&out.failed.names, &found["failed"])
+        } else {
+            return Ok(Err(whole));
+        };
+        before = names
+            .iter()
+            .filter(|n| !left.contains(n))
+            .cloned()
+            .collect::<Vec<_>>();
+        let first = left.clone();
+        if !left.is_empty() && out.ms < SHORT {
+            left = again(command, &first)?;
+            if left.is_empty() {
+                left = again(command, &first)?
+            }
+        }
+        chance = first
+            .iter()
+            .filter(|n| !left.contains(n))
+            .cloned()
+            .collect::<Vec<_>>();
+        new = left
+    }
+    if new.is_empty() {
+        let mut known = before;
+        known.extend(
+            chance
+                .iter()
+                .map(|n| format!("{}{}", cut(n, 240), tr(" · unstable, passes alone"))),
+        );
+        return Ok(Ok(known));
+    }
+    let mut text = format!(
+        "{name} ({}) · these fail with the change and not before it:\n{}",
+        out.exit,
+        new.iter()
+            .take(20)
+            .map(|s| cut(s, 200))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    if new.len() > 20 {
+        text.push_str(&format!("\nand {} more", new.len() - 20))
+    }
+    if before.is_empty() && chance.is_empty() {
+        text = format!("{}\n{text}", out.tail)
+    }
+    Ok(Err(text))
 }
 pub(crate) fn verify_recipe(c: &State, project: &str, r: &V) -> Result<V> {
     check!(
@@ -341,26 +567,23 @@ pub(crate) fn verify_recipe(c: &State, project: &str, r: &V) -> Result<V> {
         "No check command. Use init with --check or --regression."
     );
     let live = current_base(c, project, r, &V::Null)?;
-    let id = format!("verify-{}", uid());
-    let dir = c.root.join("verify");
-    private_dir(&dir)?;
-    let path = dir.join(&id);
-    let logs = c.root.join("jobs").join(&id).join("logs");
-    let w = json!({"id":id,"path":path,"repo":live["repo"]});
     let stop = Cancel::default();
     let _signals = stop.signals()?;
-    git(
-        source(&live),
-        &["worktree", "add", "--detach", w.s("path"), live.s("start")],
-    )?;
-    let result = (|| -> Result<V> {
+    on_copy(c, source(&live), live.s("start"), |w| {
+        let path = tree(w);
+        let logs = c.root.join("jobs").join(w.s("id")).join("logs");
         let mut controls = vec![];
         for name in ["prepare", "check", "regression"] {
             let command = r.s(name);
-            if command.is_empty() || (name == "regression" && command == r.s("check")) {
+            // Nothing has changed yet: a check on the files a change touches
+            // has none to run on. The regression covers it.
+            if command.is_empty()
+                || (name == "regression" && command == r.s("check"))
+                || (name == "check" && targeted(command))
+            {
                 continue;
             }
-            let res = execute(c, &w, r, command, name, &stop, None)?;
+            let res = execute(c, w, r, command, name, &stop, None)?;
             check!(
                 res.ok,
                 409,
@@ -373,7 +596,7 @@ pub(crate) fn verify_recipe(c: &State, project: &str, r: &V) -> Result<V> {
                 )
             );
             check!(
-                at(&path, "HEAD")? == live.s("start") && !dirty(&path)?,
+                at(path, "HEAD")? == live.s("start") && !dirty(path)?,
                 409,
                 format!(
                     "{}{name}",
@@ -385,12 +608,7 @@ pub(crate) fn verify_recipe(c: &State, project: &str, r: &V) -> Result<V> {
         Ok(
             json!({"project":project,"base":live["start"],"controls":controls,"logs":logs,"dependencies":r["deps"],"sandbox":r["sandbox"],"modelRequests":0}),
         )
-    })();
-    git(
-        source(&live),
-        &["worktree", "remove", "--force", w.s("path")],
-    )?;
-    result
+    })
 }
 pub(crate) fn setup(c: &State, w: &mut V, r: &V, stop: &Cancel) -> Result<()> {
     dependencies(w, r)?;
@@ -439,7 +657,7 @@ pub(crate) fn red(c: &State, w: &mut V, t: &V, r: &V, stop: &Cancel) -> Result<S
         "Keep the code identical to the base until the test fails"
     );
     let before = git(path, &["write-tree"])?;
-    let res = execute(c, w, r, r.s("check"), "red", stop, None)?;
+    let res = execute(c, w, r, &aimed(r.s("check"), &files), "red", stop, None)?;
     check!(
         !res.ok,
         409,
@@ -484,14 +702,25 @@ pub(crate) fn check_work(
             "Use red before implementing the fix"
         )
     }
-    let regression = !r.s("regression").is_empty()
-        && (full || r.s("check").is_empty() || t["proof"] == "regression");
+    let touched = if targeted(r.s("check")) {
+        let mut files = changes(tree(w), w.s("base"))?;
+        files.extend(stage(tree(w))?);
+        files.sort();
+        files.dedup();
+        files.retain(|f| is_test(f, r) && tree(w).join(f).is_file());
+        files
+    } else {
+        vec![]
+    };
+    let check = !r.s("check").is_empty() && (!targeted(r.s("check")) || !touched.is_empty());
+    let regression =
+        !r.s("regression").is_empty() && (full || !check || t["proof"] == "regression");
     let mut commands = vec![];
-    if !r.s("check").is_empty() && (!regression || r["check"] != r["regression"]) {
-        commands.push("check")
+    if check && (!regression || r["check"] != r["regression"]) {
+        commands.push(("check", aimed(r.s("check"), &touched)))
     }
     if regression {
-        commands.push("regression")
+        commands.push(("regression", r.s("regression").to_owned()))
     }
     check!(
         !commands.is_empty(),
@@ -513,42 +742,61 @@ pub(crate) fn check_work(
     w.without(&["last"]);
     save(c, w)?;
     let mut gates = vec![];
-    let mut failures = vec![];
-    for name in commands {
+    let mut known = vec![];
+    let mut failed = vec![];
+    for (name, command) in &commands {
+        let (name, command) = (*name, command.as_str());
         let dir = if joint(t) && name == "regression" {
             Some(peers::snapshots(c, &w["peers"])?)
         } else {
             None
         };
-        let res = execute(
-            c,
-            w,
-            r,
-            r.s(name),
-            name,
-            stop,
-            dir.as_ref().map(|d| d.path()),
-        )?;
+        let res = execute(c, w, r, command, name, stop, dir.as_ref().map(|d| d.path()))?;
         assert_clean(c, w, &commit)?;
         if res.ok {
-            gates.push(name)
+            gates.push(name);
+            continue;
+        }
+        // A joint check runs on several projects: no single base compares.
+        let judged = if dir.is_some() {
+            Err(format!("{name} ({}) · {}", res.exit, res.tail))
         } else {
-            failures.push(format!("{name} ({}) · {}", res.exit, res.tail))
+            judge(c, w, r, (name, command), &res, stop)?
+        };
+        assert_clean(c, w, &commit)?;
+        match judged {
+            Ok(before) => {
+                gates.push(name);
+                known.extend(before)
+            }
+            Err(text) => {
+                // The session hears of it now, while its cache is warm: the
+                // longer check that follows would find the same.
+                failed.push(format!("{text}\n{}{}", tr("Log: "), res.log.display()));
+                break;
+            }
         }
     }
     frozen(w)?;
-    if !failures.is_empty() {
+    if !failed.is_empty() {
         w["checks"] = json!(w.i("checks") + 1);
         save(c, w)?;
         bail!(
             "{}{}/8) · {}",
             tr("Failed check ("),
             w.i("checks"),
-            tail(&failures.join("\n"), 2600)
+            tail(&failed.join("\n"), 2600)
         )
     }
     w["checks"] = json!(0);
-    w["last"] = json!({"sha":commit,"gates":gates,"peers":joint(t).then(||&w["peers"])}).compact();
+    known.sort();
+    known.dedup();
+    let known = known
+        .iter()
+        .take(20)
+        .map(|s| cut(s, 300))
+        .collect::<Vec<_>>();
+    w["last"] = json!({"sha":commit,"gates":gates,"known":(!known.is_empty()).then_some(known),"peers":joint(t).then(||&w["peers"])}).compact();
     save(c, w)?;
     Ok(w["last"].clone())
 }
