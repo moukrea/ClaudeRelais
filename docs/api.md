@@ -253,9 +253,22 @@ Then name the numbers in the action, seven at most, for example `"files":[3]`. T
 
 Answers the file like `GET /api/tickets/ID/media/N`.
 
+### `GET /api/live`
+
+A WebSocket that tells you when to read again. Connect with the bearer token of a device. The address takes no parameter.
+
+| You receive          | Meaning                                                          |
+| -------------------- | ---------------------------------------------------------------- |
+| `ready`              | Connected. Read what you need once, then wait                    |
+| `change`             | Something changed in a project you see. The frame says no more   |
+| `revoked`, then 4001 | The token expired or was revoked. Do not reconnect with it       |
+| Close code 4011      | The store could not check your access. Reconnect, and read again |
+
+Send nothing: a message closes the socket with 1008. Without a WebSocket, poll `GET /api/attention?watch=1`.
+
 ### `GET /api/attention`
 
-Answers what waits for this account: `{"cursor":…,"observedAt":…,"rows":[…],"more":false,"projects":[…]}`. Each row gives `id`, `project`, `rev`, `topic`, `title`, `kind` and `updated`. `questions=1` adds the pending question to each row. Send back the last `cursor` to get only `{"cursor":…}` while nothing changed. `project` and `space` limit the answer.
+Answers what waits for this account: `{"cursor":…,"observedAt":…,"rows":[…],"more":false,"projects":[…]}`. Each row gives `id`, `project`, `rev`, `topic`, `title`, `kind` and `updated`. `questions=1` adds the pending question to each row. Send back the last `cursor` to get only `{"cursor":…}` while nothing changed. `project` and `space` limit the answer. `watch=1` always answers `{"cursor":…}` alone: it changes as soon as anything you see changes.
 
 ### `GET /api/usage`
 
@@ -324,4 +337,4 @@ api -d '{"rev":5,"session":"'$(uuidgen)'"}' $URL/api/tickets/$ID/resume
 
 ## Not covered
 
-These routes exist and may change without notice: `/api/auth/*` (linking a device, signing in a browser), `/api/bundles`, `/api/workspace-plans`, `/api/requests`, `/api/interfaces`, `/api/device-usage` and the `/api/live` event socket.
+These routes exist and may change without notice: `/api/auth/*` (linking a device, signing in a browser), `/api/bundles`, `/api/workspace-plans`, `/api/requests`, `/api/interfaces` and `/api/device-usage`.

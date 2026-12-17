@@ -253,9 +253,22 @@ Nomme ensuite les numéros dans l’action, sept au plus, par exemple `"files":[
 
 Répond le fichier comme `GET /api/tickets/ID/media/N`.
 
+### `GET /api/live`
+
+Un WebSocket qui te dit quand relire. Connecte-toi avec le jeton d’un appareil. L’adresse ne prend aucun paramètre.
+
+| Tu reçois              | Sens                                                                   |
+| ---------------------- | ---------------------------------------------------------------------- |
+| `ready`                | Connecté. Lis une fois ce qu’il te faut, puis attends                  |
+| `change`               | Quelque chose a changé dans un projet que tu vois. Rien de plus        |
+| `revoked`, puis 4001   | Le jeton a expiré ou a été révoqué. Ne te reconnecte pas avec          |
+| Code de fermeture 4011 | Le magasin n’a pas pu vérifier ton accès. Reconnecte-toi et relis tout |
+
+N’envoie rien : un message ferme la connexion avec 1008. Sans WebSocket, interroge `GET /api/attention?watch=1`.
+
 ### `GET /api/attention`
 
-Répond ce qui attend ce compte : `{"cursor":…,"observedAt":…,"rows":[…],"more":false,"projects":[…]}`. Chaque ligne donne `id`, `project`, `rev`, `topic`, `title`, `kind` et `updated`. `questions=1` ajoute à chaque ligne la question en attente. Renvoie le dernier `cursor` pour ne recevoir que `{"cursor":…}` tant que rien n’a changé. `project` et `space` limitent la réponse.
+Répond ce qui attend ce compte : `{"cursor":…,"observedAt":…,"rows":[…],"more":false,"projects":[…]}`. Chaque ligne donne `id`, `project`, `rev`, `topic`, `title`, `kind` et `updated`. `questions=1` ajoute à chaque ligne la question en attente. Renvoie le dernier `cursor` pour ne recevoir que `{"cursor":…}` tant que rien n’a changé. `project` et `space` limitent la réponse. `watch=1` répond toujours `{"cursor":…}` seul : il change dès que quelque chose que tu vois change.
 
 ### `GET /api/usage`
 
@@ -324,4 +337,4 @@ api -d '{"rev":5,"session":"'$(uuidgen)'"}' $URL/api/tickets/$ID/resume
 
 ## Hors contrat
 
-Ces routes existent et peuvent changer sans préavis : `/api/auth/*` (lier un appareil, connecter un navigateur), `/api/bundles`, `/api/workspace-plans`, `/api/requests`, `/api/interfaces`, `/api/device-usage` et le canal d’événements `/api/live`.
+Ces routes existent et peuvent changer sans préavis : `/api/auth/*` (lier un appareil, connecter un navigateur), `/api/bundles`, `/api/workspace-plans`, `/api/requests`, `/api/interfaces` et `/api/device-usage`.
