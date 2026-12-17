@@ -2,9 +2,17 @@
 // it, and everything around it runs without a model.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { fixture } from './fixtures/native.mjs';
+import { fixture, until } from './fixtures/native.mjs';
 
 const recorded = (t, ...args) => {
   const f = fixture(t, ...args);
@@ -329,4 +337,24 @@ test('A sensitive path may be a pattern, and one that matches nothing is said', 
   const refused = run('init', '--project', 'demo', '--sensitive', '/srv/worker');
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /src\/\*\*\/auth/);
+});
+
+test('A check that hangs can be seen and read before it ends', async (t) => {
+  const f = recorded(t);
+  const go = join(f.cwd, '..', 'go');
+  const hang = `echo started; while [ ! -e '${go}' ]; do sleep 0.1; done`;
+  f.cli('init', '--project', 'demo', '--check', hang, '--regression', 'true', '--trusted', '--accept');
+  const { id } = f.draft('--start', '--background');
+  await until(() => f.cli('show', id).check?.name === 'check');
+  const { log } = f.cli('show', id).check;
+  await until(() => readFileSync(log, 'utf8') === 'started\n');
+  assert.match(f.run('show', id).stdout, /Check running · check · 0 min/);
+  assert.doesNotMatch(f.run('show', id).stdout, /Nothing written/);
+  const before = new Date(Date.now() - 26 * 60000);
+  utimesSync(log, before, before);
+  assert.match(f.run('show', id).stdout, /Nothing written for 26 min · \/.*-check\.log/);
+  writeFileSync(go, '');
+  await until(() => f.cli('show', id).ticket.state === 'delivered');
+  assert.equal(f.cli('show', id).check, undefined);
+  assert.ok(existsSync(log));
 });

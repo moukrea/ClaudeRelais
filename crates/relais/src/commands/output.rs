@@ -189,6 +189,24 @@ fn ticket(data: &V) -> String {
     if t.has("point") {
         rows.push(point(&t["point"], t.s("id")))
     }
+    let check = &data["check"];
+    if detail && check.is_object() {
+        let minutes = |since: i64| (now() - since) / 60_000;
+        rows.push(format!(
+            "{}{} · {} min",
+            tr("Check running · "),
+            check.s("name"),
+            minutes(check.i("since"))
+        ));
+        let silent = minutes(check.i("heard"));
+        if silent >= 5 {
+            rows.push(format!(
+                "{}{silent} min · {}",
+                tr("Nothing written for "),
+                check.s("log")
+            ))
+        }
+    }
     if detail {
         rows.extend([
             format!("{}{}", tr("Scope · "), t["scope"].strings().join(", ")),

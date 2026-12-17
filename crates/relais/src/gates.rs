@@ -231,7 +231,10 @@ fn tail(s: &str, n: usize) -> &str {
         .nth(n.saturating_sub(1))
         .map_or(0, |(i, _)| i)..]
 }
-fn collect(mut stream: UnixStream) -> io::Result<String> {
+/// Reads to the end, and copies what comes to the log as it comes: a check
+/// that hangs can be read before it ends, and its silence measured.
+fn collect(mut stream: UnixStream, mut live: Option<std::fs::File>) -> io::Result<String> {
+    let mut sent = 0;
     let mut bytes = Vec::new();
     let mut block = [0; 8192];
     loop {
@@ -240,11 +243,35 @@ fn collect(mut stream: UnixStream) -> io::Result<String> {
             break;
         }
         bytes.extend_from_slice(&block[..n]);
+        sent += n;
+        if let Some(file) = live.as_mut().filter(|_| sent <= OUTPUT) {
+            let _ = file.write_all(&block[..n]);
+        }
         if bytes.len() > OUTPUT {
             bytes.drain(..bytes.len() - OUTPUT);
         }
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+/// The check of a ticket that runs now, for whoever looks at the ticket.
+struct Current(PathBuf);
+impl Drop for Current {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+pub(crate) fn current(c: &State, id: &str) -> Result<V> {
+    if crate::jobs::running(c, id)?.is_null() {
+        return Ok(V::Null);
+    }
+    let mut check = read_json(crate::jobs::dir(c, id)?.join("check.json"), V::Null)?;
+    if check.is_object() {
+        let heard = std::fs::metadata(check.s("log")).and_then(|m| m.modified());
+        if let Ok(age) = heard.map(|t| t.elapsed().unwrap_or_default()) {
+            check["heard"] = json!(now() - age.as_millis() as i64)
+        }
+    }
+    Ok(check)
 }
 pub(crate) fn execute(
     c: &State,
@@ -293,6 +320,12 @@ pub(crate) fn execute(
     }
     let start = now();
     let timer = Instant::now();
+    let folder = c.root.join("jobs").join(w.s("id"));
+    let log = folder.join("logs").join(format!("{start}-{name}.log"));
+    atomic(&log, "")?;
+    let current = folder.join("check.json");
+    write_json(&current, &json!({"name":name,"since":start,"log":log}))?;
+    let _done = Current(current);
     let limit = Duration::from_secs(r.i("timeoutSeconds") as u64);
     let (read, write) = UnixStream::pair()?;
     let wake = read.try_clone()?;
@@ -304,7 +337,8 @@ pub(crate) fn execute(
         .stderr(OwnedFd::from(write))
         .spawn()?;
     drop(cmd);
-    let thread = std::thread::spawn(move || collect(read));
+    let live = std::fs::OpenOptions::new().append(true).open(&log).ok();
+    let thread = std::thread::spawn(move || collect(read, live));
     let exit = loop {
         if stop.stopped() || timer.elapsed() >= limit {
             process::group_signal(child.id(), libc::SIGKILL);
@@ -322,8 +356,6 @@ pub(crate) fn execute(
         let _ = wake.shutdown(std::net::Shutdown::Read);
     }
     let output = thread.join().map_err(|_| anyhow!(interrupted))??;
-    let logs = c.root.join("jobs").join(w.s("id")).join("logs");
-    let log = logs.join(format!("{start}-{name}.log"));
     let mut from = output.len().saturating_sub(LOG);
     while !output.is_char_boundary(from) {
         from += 1

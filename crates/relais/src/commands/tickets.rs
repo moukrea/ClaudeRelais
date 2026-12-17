@@ -446,7 +446,14 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
         )
     };
     match cmd {
-        "show" => Ok(details),
+        "show" => {
+            let check = gates::current(c, &id)?;
+            Ok(if check.is_object() {
+                details.clone().with(json!({"check":check}))
+            } else {
+                details
+            })
+        }
         "go" => start(c, t, o),
         // A report ticket changed no file: what there is to read is its report.
         "diff" if t["proof"] == "report" => Ok(json!(t["evidence"].s("report"))),
