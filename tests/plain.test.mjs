@@ -453,6 +453,39 @@ test('A session that changes nothing after a failed check is not asked again', (
   assert.deepEqual(f.roles(ticket.id), ['worker', 'worker']);
 });
 
+test('A person answers at length and with a picture, and the session opens both', (t) => {
+  const { tmp, cli, run, draft, seen } = recorded(t, 'ask');
+  const ticket = draft('--start');
+  assert.equal(ticket.state, 'waiting');
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  const picture = join(tmp, 'screen.png');
+  writeFileSync(picture, png);
+  const words = join(tmp, 'words.md');
+  writeFileSync(words, 'Choice forty-two, like the picture. ' + 'Keep every accent. '.repeat(200));
+  assert.match(run('answer', ticket.id, 'Yes', '--file', words).stderr, /Choose a text or --file/);
+  assert.match(run('answer', ticket.id, 'Yes', '--image', words).stderr, /An image is a PNG/);
+  cli('answer', ticket.id, '--file', words, '--image', picture);
+  assert.match(
+    run('show', ticket.id).stdout,
+    /Attached · screen\.png · save them with claude-relais media/,
+  );
+  cli('go', ticket.id);
+  const { opening } = seen();
+  assert.match(
+    opening,
+    /Choice forty-two, like the picture\. (Keep every accent\. ){199}Keep every accent\./,
+  );
+  const file = /\nAttached image · (.+screen\.png)/.exec(opening)[1];
+  assert.deepEqual(readFileSync(file), png);
+  const { args } = seen();
+  const { permissions } = JSON.parse(args[args.indexOf('--settings') + 1]);
+  assert.ok(permissions.allow.includes(`Read(/${resolve(file, '..')}/**)`));
+  assert.ok(run('media', ticket.id).stdout.includes('screen.png'));
+});
+
 test('A check that hangs can be seen and read before it ends', async (t) => {
   const f = recorded(t);
   const go = join(f.cwd, '..', 'go');

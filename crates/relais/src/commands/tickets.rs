@@ -474,8 +474,36 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
             "Ticket changed before dispatch."
         )
     }
-    let raw = o.args[1..].join(" ");
-    let text = || validate(&raw, 1500, 1);
+    // What a person writes may be long: like a report, it can come from a file.
+    let raw = match o.get("file") {
+        Some(path) if matches!(cmd, "note" | "answer" | "correct") => {
+            check!(o.args.len() == 1, 400, "Choose a text or --file.");
+            fs::read_to_string(path).map_err(|_| fault(400, "The text file cannot be read."))?
+        }
+        _ => o.args[1..].join(" "),
+    };
+    let text = |max| validate(&raw, max, 1);
+    // Uploaded once the text is known to be good.
+    let joined = || -> Result<V> {
+        let of = |k: &str| o.fields.get(k).cloned().unwrap_or_default();
+        let (images, sounds) = (of("image"), of("sound"));
+        check!(
+            images.len() + sounds.len() <= 7,
+            400,
+            "Seven files at most go with a text."
+        );
+        let mut numbers = vec![];
+        for (paths, sound) in [(images, false), (sounds, true)] {
+            for path in paths {
+                numbers.push(c.join(&id, Path::new(&path), sound)?["n"].clone())
+            }
+        }
+        Ok(if numbers.is_empty() {
+            V::Null
+        } else {
+            json!(numbers)
+        })
+    };
     let mine = || -> Result<()> {
         check!(
             c.device() == t["claim"].s("device"),
@@ -532,25 +560,15 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
         }
         "release" | "reopen" | "launch" => c.change(t, cmd, json!({})),
         "retire" => c.change(t, cmd, json!({"text":o.get("reason")}).compact()),
-        "correct" => c.change(t, cmd, json!({"text":text()?})),
-        "note" => {
-            // A note may be long: like a report, it can come from a file.
-            check!(
-                !o.has("file") || raw.trim().is_empty(),
-                400,
-                "Choose a text or --file."
-            );
-            let body = match o.get("file") {
-                Some(path) => std::fs::read_to_string(path)
-                    .map_err(|_| fault(400, "The note file cannot be read."))?,
-                None => raw.clone(),
-            };
-            c.change(t, cmd, json!({"text":validate(&body, 12000, 1)?}))
-        }
+        "correct" | "note" => c.change(
+            t,
+            cmd,
+            json!({"text":text(12000)?,"files":joined()?}).compact(),
+        ),
         "edit" => c.change(t, cmd, common(o)?),
         "plan" => {
             manual()?;
-            c.change(t, cmd, json!({"text":text()?}))
+            c.change(t, cmd, json!({"text":text(1500)?}))
         }
         // A question asked by hand, as an agent would ask it.
         "ask" => {
@@ -585,19 +603,25 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
                 .compact(),
             )
         }
-        // The images and the sound of a pending question, written to files.
+        // The images and sounds of a pending question, then those joined to the
+        // thread, written to files.
         "media" => {
-            check!(
-                !t["point"]["media"].list().is_empty(),
-                404,
-                "This ticket shows no attachment."
-            );
-            let dir = match o.get("output") {
-                Some(path) => PathBuf::from(path),
-                None => jobs::dir(c, &id)?.join("media"),
+            let to = |name: &str| -> Result<PathBuf> {
+                Ok(match o.get("output") {
+                    Some(path) => PathBuf::from(path),
+                    None => jobs::dir(c, &id)?.join(name),
+                })
             };
-            Ok(json!(c
-                .media_files(t, &dir)?
+            let mut files = c.media_files(t, &to("media")?)?;
+            let dir = match o.get("output") {
+                Some(path) => Path::new(path).join("thread"),
+                None => to("files")?,
+            };
+            for m in details["files"].list() {
+                files.push(c.save(&id, "files", m, &dir)?)
+            }
+            check!(!files.is_empty(), 404, "This ticket shows no attachment.");
+            Ok(json!(files
                 .iter()
                 .map(|p| p.display().to_string())
                 .collect::<Vec<_>>()
@@ -664,7 +688,7 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
                 "Approve the plan before starting"
             );
             runner()?.finish(
-                text()?,
+                text(1500)?,
                 &json!(o.many("assumptions")),
                 &json!(findings),
                 &report,
@@ -713,7 +737,7 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
                 409,
                 "No pending question"
             );
-            let value = text()?;
+            let value = text(12000)?;
             check!(
                 p["kind"] != "plan" || !matches!(value, "1" | "2"),
                 400,
@@ -726,7 +750,11 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
             } else {
                 value
             };
-            let next = c.change(t, "answer", json!({"text":answer,"approve":false}))?;
+            let next = c.change(
+                t,
+                "answer",
+                json!({"text":answer,"approve":false,"files":joined()?}).compact(),
+            )?;
             if o.has("start") {
                 start(c, &next, o)
             } else {

@@ -368,7 +368,22 @@ fn ticket(data: &V) -> String {
                 e.s("actor"),
                 e.s("device"),
                 event(e.s("action"), e.s("detail"))
-            ))
+            ));
+            let names = data["files"]
+                .list()
+                .iter()
+                .filter(|m| m["rev"] == e["rev"])
+                .map(|m| m.s("name"))
+                .collect::<Vec<_>>();
+            if !names.is_empty() {
+                rows.push(format!(
+                    "{}{}{}{}",
+                    tr("Attached · "),
+                    names.join(", "),
+                    tr(" · save them with claude-relais media "),
+                    t.s("id")
+                ))
+            }
         }
     }
     let id = t.s("id");

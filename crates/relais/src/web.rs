@@ -41,11 +41,13 @@ fn asset(path: &str, questions: bool) -> Option<&'static [u8]> {
     let path = match path {
         "/" if questions => "/questions.html",
         "/" => "/index.html",
-        "/index.html" | "/app.js" | "/stats.js" | "/ticket.js" if questions => return None,
+        "/index.html" | "/app.js" | "/stats.js" | "/ticket.js" | "/joined.js" if questions => {
+            return None
+        }
         "/questions.html" | "/questions.js" | "/questions.css" if !questions => return None,
         other => other,
     };
-    assets!(path; "index.html","style.css","app.js","controls.css","controls.js","icons.js","ui.js","screens.js","ticket.js","stats.js","types.js","i18n.js","logo.svg","squircle.svg","icon.svg","icon-256.png","questions.html","questions.css","questions.js","fonts/sans-400.woff2","fonts/sans-500.woff2","fonts/sans-600.woff2","fonts/sans-700.woff2","fonts/mono-400.woff2","fonts/mono-500.woff2")
+    assets!(path; "index.html","style.css","app.js","controls.css","controls.js","icons.js","ui.js","screens.js","ticket.js","joined.js","stats.js","types.js","i18n.js","logo.svg","squircle.svg","icon.svg","icon-256.png","questions.html","questions.css","questions.js","fonts/sans-400.woff2","fonts/sans-500.woff2","fonts/sans-600.woff2","fonts/sans-700.woff2","fonts/mono-400.woff2","fonts/mono-500.woff2")
 }
 pub(crate) fn valid(headers: &HeaderMap, host: &str, origin_required: bool) -> bool {
     let value = |k: &str| headers.get(k).and_then(|v| v.to_str().ok());
@@ -190,7 +192,7 @@ fn handle(
     // A browser reads an attachment as the image or the sound it is.
     if method == Method::GET
         && uri.query() != Some("json=1")
-        && re!(r"^/api/tickets/R-[A-F0-9]{10}/media/[1-7]$").is_match(uri.path())
+        && re!(r"^/api/tickets/R-[A-F0-9]{10}/(media/[1-7]|files/[1-9]\d?)$").is_match(uri.path())
     {
         return media_response(&data.data);
     }

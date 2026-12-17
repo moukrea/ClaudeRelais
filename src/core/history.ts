@@ -114,7 +114,7 @@ function normalize(raw: unknown, a: Actor, previous: string[]) {
       if (waits) t.costs[role].waits = waits;
     }
   }
-  if (data.lastAnswer) t.lastAnswer = str(data.lastAnswer, 1600);
+  if (data.lastAnswer) t.lastAnswer = str(data.lastAnswer, 12000);
   if (t.state === 'delivered') {
     if (data.milestones) {
       ensure(Array.isArray(data.milestones) && data.milestones.length <= 3 && !intermediate(t));

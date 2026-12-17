@@ -490,7 +490,7 @@ test('The read-only inbox follows incoming questions, updates a visible decision
 test('A question, a plan and a delivery are settled from the board. A read-only board only shows them', async ({
   page,
   browser,
-}) => {
+}, info) => {
   const { randomUUID } = await import('node:crypto');
   const sha = 'c'.repeat(40);
   await c.admin('project', { project: 'quay', spaces: ['Messenger'] });
@@ -524,8 +524,38 @@ test('A question, a plan and a delivery are settled from the board. A read-only 
   await dialog.getByRole('button', { name: 'Répondre' }).click();
   await expect(toast).toContainText('Choisis une réponse');
   await dialog.getByText('JSON', { exact: true }).click();
+  // A large photo is sent smaller, a sound as it is, and one is taken back.
+  const photo = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1400;
+    const paper = canvas.getContext('2d');
+    const noise = paper.createImageData(1400, 1400);
+    for (let k = 0; k < noise.data.length; k++) noise.data[k] = k % 4 === 3 ? 255 : (k * 7919) % 251;
+    for (let k = 0; k < noise.data.length; k += 4) noise.data[k] = Math.random() * 256;
+    paper.putImageData(noise, 0, 0);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  expect(photo.length).toBeGreaterThan(1_400_000);
+  const wave = Buffer.concat([Buffer.from('RIFF\0\0\0\0WAVEfmt '), Buffer.alloc(60)]);
+  const picker = dialog.getByLabel('Joindre une image ou un son');
+  await picker.setInputFiles([
+    { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from(photo, 'base64') },
+    { name: 'voice.wav', mimeType: 'audio/wav', buffer: wave },
+  ]);
+  await picker.setInputFiles({ name: 'other.wav', mimeType: 'audio/wav', buffer: wave });
+  await expect(dialog.locator('.joins li')).toHaveCount(3);
+  await dialog.getByRole('button', { name: 'Retirer other.wav' }).click();
+  // A live update keeps them.
+  t = await c.change(t, 'note', { text: 'Still waiting' });
+  await expect(dialog.locator('.timeline')).toContainText('Still waiting');
+  await expect(dialog.locator('.joins li')).toHaveCount(2);
+  await capture(page, info, 'attachments');
   await dialog.getByRole('button', { name: 'Répondre' }).click();
   await expect(dialog).toContainText('Réponse reçue');
+  await expect(dialog.locator('.timeline audio')).toHaveCount(1);
+  const image = dialog.getByRole('img', { name: 'photo.jpg' });
+  await image.scrollIntoViewIfNeeded();
+  await expect.poll(() => image.evaluate((x) => x.naturalWidth)).toBeGreaterThan(500);
   t = await read();
   expect([t.state, t.lastAnswer, t.resumeRequested]).toEqual(['paused', 'JSON', true]);
 

@@ -608,7 +608,7 @@ pub(super) fn evolve(
                 403
             );
             allowed(t, &["waiting"])?;
-            let text = field(&b["text"], 1500, 1)?;
+            let text = field(&b["text"], 12000, 1)?;
             let plan = t["point"]["kind"] == "plan";
             let question = t["point"]["kind"] == "question";
             if plan {
@@ -637,7 +637,7 @@ pub(super) fn evolve(
                 "Changes already published"
             );
             if action == "correct" {
-                let text = field(&b["text"], 1500, 1)?;
+                let text = field(&b["text"], 12000, 1)?;
                 t["lastAnswer"] = json!(text);
                 t.without(&["evidence", "link"]);
                 return Ok(pause(t, "pause", text));

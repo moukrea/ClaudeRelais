@@ -193,8 +193,15 @@ impl Client {
         self.fetch(&query("/api/tickets", &params))
     }
     /// Stores a file as attachment `n` of the next question of a ticket.
-    /// Only an image or a sound of at most 1 MB is taken.
     pub fn attach(&self, id: &str, n: usize, path: &Path, sound: bool) -> Result<V> {
+        self.upload(id, "media", Some(n), path, sound)
+    }
+    /// Stores a file for the next answer, correction or note of this account.
+    pub fn join(&self, id: &str, path: &Path, sound: bool) -> Result<V> {
+        self.upload(id, "files", None, path, sound)
+    }
+    /// Only an image or a sound of at most 1 MB is taken.
+    fn upload(&self, id: &str, to: &str, n: Option<usize>, path: &Path, sound: bool) -> Result<V> {
         use base64::{engine::general_purpose::STANDARD, Engine};
         let size = fs::metadata(path)
             .map_err(|_| fault(400, "The attachment cannot be read."))?
@@ -220,28 +227,61 @@ impl Client {
             .map(|s| s.to_string_lossy().replace(['"', '\\'], "_"))
             .unwrap_or_default();
         self.post(
-            &format!("/api/tickets/{}/media", ticket_id(id)?),
-            &json!({"n":n,"name":cut(name.trim(),120),"data":STANDARD.encode(bytes)}),
+            &format!("/api/tickets/{}/{to}", ticket_id(id)?),
+            &json!({"n":n,"name":cut(name.trim(),120),"data":STANDARD.encode(bytes)}).compact(),
         )
     }
     /// Writes the attachments of a pending question to files and returns them.
     pub fn media_files(&self, t: &V, dir: &Path) -> Result<Vec<PathBuf>> {
+        let shown = t["point"]["media"].list();
+        shown
+            .iter()
+            .map(|m| self.save(t.s("id"), "media", m, dir))
+            .collect()
+    }
+    /// Writes one attachment of a ticket to a folder.
+    pub fn save(&self, id: &str, from: &str, m: &V, dir: &Path) -> Result<PathBuf> {
         use base64::{engine::general_purpose::STANDARD, Engine};
-        let id = ticket_id(t.s("id"))?;
-        let mut files = vec![];
-        for m in t["point"]["media"].list() {
-            let found = self.fetch(&format!("/api/tickets/{id}/media/{}?json=1", m.i("n")))?;
-            let bytes = STANDARD.decode(found.s("data"))?;
-            // The name comes from another device: keep its last component only.
-            let name = Path::new(found.s("name"))
-                .file_name()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "attachment".into());
-            let file = dir.join(format!("{}-{name}", m.i("n")));
-            atomic(&file, bytes)?;
-            files.push(file)
+        let (id, n) = (ticket_id(id)?, m.i("n"));
+        // The name comes from another device: keep its last component only.
+        let name = Path::new(m.s("name"))
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "attachment".into());
+        let file = dir.join(format!("{n}-{name}"));
+        let found = self.fetch(&format!("/api/tickets/{id}/{from}/{n}?json=1"))?;
+        atomic(&file, STANDARD.decode(found.s("data"))?)?;
+        Ok(file)
+    }
+    /// Puts what people joined to a thread on this device, and names each file
+    /// in the entry that shows it. Gives what goes with the last answer.
+    pub fn with_files(&self, details: &mut V, dir: &Path) -> Result<String> {
+        let id = details["ticket"].s("id").to_owned();
+        let files = details["files"].list().to_vec();
+        for m in &files {
+            let file = self.save(&id, "files", m, dir)?;
+            let line = format!(
+                "\nAttached {} · {}",
+                if m.s("type").starts_with("audio/") {
+                    "sound"
+                } else {
+                    "image"
+                },
+                file.display()
+            );
+            if let Some(events) = details["events"].as_array_mut() {
+                if let Some(e) = events.iter_mut().find(|e| e["rev"] == m["rev"]) {
+                    e["detail"] = json!(format!("{}{line}", e.s("detail")))
+                }
+            }
         }
-        Ok(files)
+        Ok(details["events"]
+            .list()
+            .iter()
+            .filter(|e| matches!(e.s("action"), "answer" | "correct"))
+            .max_by_key(|e| e.i("rev"))
+            .map(|e| e.s("detail").to_owned())
+            .unwrap_or_default())
     }
     pub fn admin(&self, action: &str, params: V) -> Result<V> {
         self.post("/api/admin", &params.with(json!({"action":action})))

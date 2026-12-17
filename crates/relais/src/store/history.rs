@@ -116,7 +116,7 @@ fn normalize(row: &V, a: &V, previous: &[String]) -> Result<Record> {
         t["costs"] = costs
     }
     if data.has("lastAnswer") {
-        t["lastAnswer"] = json!(field(&data["lastAnswer"], 1600, 1)?)
+        t["lastAnswer"] = json!(field(&data["lastAnswer"], 12000, 1)?)
     }
     if t["state"] == "delivered" {
         if data.has("milestones") {

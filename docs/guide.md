@@ -342,6 +342,8 @@ The check receives temporary snapshots without Git metadata, symlinks, submodule
 
 **Images and a sound.** A question can show up to six images and one sound of 1 MB each: PNG, JPEG, WebP or GIF, and MP3, OGG or WAV. They appear in the Questions window and on the dashboard. In chat and at the terminal Relais names the files, and `claude-relais media ID` saves them to a folder. They stay with the ticket until the question is answered. On a shared store they are sent to it, unlike your code.
 
+**You can send some back.** Attach up to seven images or sounds to an answer or a correction on the dashboard, or with `--image` and `--sound` on `answer`, `correct` and `note`. The dashboard shrinks a photo that is too large. The agent opens them with your text, and they stay in the history of the ticket.
+
 | Where                                                                              | What happens                                                                                                                                                         |
 | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Jaunt or desktop](https://moukrea.github.io/ClaudeRelais/en/#question-background) | An alert points to the ticket. On Linux, Relais can use `notify-send`. A terminal alert is the fallback.                                                             |

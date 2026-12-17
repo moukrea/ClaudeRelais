@@ -1247,12 +1247,12 @@ dialog::backdrop {
   padding-left: 20px;
 }
 /* What the agent wants seen or heard before the answer. */
-.callout .media {
+.media {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
 }
-.callout .media a {
+.media a {
   display: block;
   flex: 1 1 200px;
   max-width: 100%;
@@ -1260,13 +1260,13 @@ dialog::backdrop {
   overflow: hidden;
   background: var(--card);
 }
-.callout .media img {
+.media img {
   display: block;
   width: 100%;
   max-height: 320px;
   object-fit: contain;
 }
-.callout .media audio {
+.media audio {
   flex: 1 1 100%;
   width: 100%;
 }
@@ -1331,6 +1331,60 @@ dialog::backdrop {
 .decide textarea:focus-visible {
   outline: 2px solid var(--action);
   outline-offset: 1px;
+}
+.decide .joins {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.decide .join {
+  position: relative;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 99px;
+  font-size: 13px;
+}
+.decide .join input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.decide .join:has(input:focus-visible) {
+  outline: 2px solid var(--action);
+  outline-offset: 1px;
+}
+.decide .joins ul {
+  display: contents;
+  list-style: none;
+}
+.decide .joins li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding-left: 10px;
+  border-radius: 99px;
+  background: var(--card);
+  font-size: 13px;
+}
+.decide .joins li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.decide .joins li button {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 17px;
 }
 .decide .sends {
   display: flex;

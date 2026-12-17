@@ -287,7 +287,7 @@ pub(super) fn answer(
             .as_str()
             .ok_or_else(|| fault(400, "Unknown choice"))?
     } else {
-        field(&b["text"], 1500, 1)?
+        field(&b["text"], 12000, 1)?
     };
     check!(authorized(c.me()?["projects"].list()), 403);
     let t = c.ticket(row.s("id"))?;

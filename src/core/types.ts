@@ -303,7 +303,14 @@ export type EventRow = {
   action: string;
   detail: string;
 };
-export type Detail = { ticket: Ticket; events: EventRow[]; followups?: Record<number, string> };
+/** A file a person joined to the history entry `rev`. */
+export type Joined = Media & { rev: number };
+export type Detail = {
+  ticket: Ticket;
+  events: EventRow[];
+  files?: Joined[];
+  followups?: Record<number, string>;
+};
 export type CoordinationCost = {
   questions: number;
   waiting: number;

@@ -94,6 +94,10 @@ fn visible(db: &Connection, ps: &[V], mut rows: Vec<V>) -> Result<Vec<V>> {
     Ok(rows)
 }
 pub(super) fn detail(db: &Connection, ps: &[V], id: &str) -> Result<V> {
+    history(db, ps, id, 0)
+}
+/// A ticket with 200 entries of its history: the latest, or those before one.
+pub(super) fn history(db: &Connection, ps: &[V], id: &str, before: i64) -> Result<V> {
     let rows = all(
         db,
         &format!("SELECT {} FROM tickets t WHERE id=?", fields()),
@@ -105,8 +109,17 @@ pub(super) fn detail(db: &Connection, ps: &[V], id: &str) -> Result<V> {
         MISSING
     );
     let ticket = visible(db, ps, rows)?.remove(0);
-    let events=all(db,"SELECT rev,at,actor,device,action,detail FROM events WHERE ticket=? AND rev<=? ORDER BY rev DESC LIMIT 200",params![id,ticket.i("rev")])?;
+    let events=all(db,"SELECT rev,at,actor,device,action,detail FROM events WHERE ticket=? AND rev<=? ORDER BY rev DESC LIMIT 200",params![id,if before>0{ticket.i("rev").min(before-1)}else{ticket.i("rev")}])?;
+    let bounds = |e: Option<&V>| e.map_or(0, |e| e.i("rev"));
+    let files = all(
+        db,
+        "SELECT rev,n,type,name,size FROM files WHERE ticket=? AND rev BETWEEN ? AND ? ORDER BY n",
+        params![id, bounds(events.last()), bounds(events.first())],
+    )?;
     let mut result = json!({"ticket":ticket,"events":events});
+    if !files.is_empty() {
+        result["files"] = json!(files)
+    }
     if !ticket["findings"].list().is_empty() {
         let keys = (1..=ticket["findings"].list().len())
             .map(|n| format!("finding-{id}-{n}"))
@@ -399,6 +412,11 @@ pub(super) fn change(
         vec![]
     };
     let shown = !t["point"]["media"].list().is_empty();
+    let joined = if matches!(action, "answer" | "correct" | "note") {
+        chosen(db, id, a, &body["files"])?
+    } else {
+        vec![]
+    };
     if action == "ask" {
         b["media"] = bound(db, id, &body["media"])?
     }
@@ -471,6 +489,12 @@ pub(super) fn change(
     let n=db.execute("UPDATE tickets SET updated=?,rev=rev+1,data=?,actor=?,device=?,action=?,detail=? WHERE id=? AND rev=?",
         params![at,raw,a.s("account"),a.s("label"),action,text,id,row.i("rev")])?;
     check!(n == 1, 409, CONFLICT);
+    if !joined.is_empty() {
+        db.execute(
+            "UPDATE files SET rev=? WHERE ticket=? AND n IN (SELECT value FROM json_each(?))",
+            params![row.i("rev") + 1, id, json!(joined).to_string()],
+        )?;
+    }
     // A ticket keeps the attachments of its pending question only.
     let keep = t["point"]["media"]
         .list()
@@ -525,12 +549,38 @@ fn bound(db: &Connection, id: &str, wanted: &V) -> Result<V> {
     );
     Ok(json!(chosen))
 }
-/// Stores an image or a sound for the next question of a ticket being worked on.
-pub(super) fn attach(db: &Connection, ps: &[V], a: &V, id: &str, b: &V) -> Result<V> {
+/// The files an answer, a correction or a note names, sent by its author and
+/// not shown yet.
+fn chosen(db: &Connection, id: &str, a: &V, wanted: &V) -> Result<Vec<i64>> {
+    if wanted.is_null() {
+        return Ok(vec![]);
+    }
+    let numbers = wanted.list();
+    check!(
+        wanted.is_array()
+            && numbers.len() <= 7
+            && numbers
+                .iter()
+                .enumerate()
+                .all(|(i, n)| !numbers[..i].contains(n)),
+        400,
+        "List the files by number, seven at most"
+    );
+    let found = all(
+        db,
+        "SELECT n FROM files WHERE ticket=? AND account=? AND rev IS NULL",
+        [id, a.s("account")],
+    )?
+    .iter()
+    .filter(|r| numbers.contains(&r["n"]))
+    .map(|r| r.i("n"))
+    .collect::<Vec<_>>();
+    check!(found.len() == numbers.len(), 400, "Upload each file first");
+    Ok(found)
+}
+/// Type, name and size of an uploaded image or sound, once checked.
+fn upload(b: &V) -> Result<(&'static str, &str, i64)> {
     use base64::{engine::general_purpose::STANDARD, Engine};
-    check!(a["kind"] == "device", 403, "The dashboard is read-only");
-    let n = b["n"].as_i64().filter(|n| (1..=7).contains(n));
-    check!(n.is_some(), 400, "Number the attachment from 1 to 7");
     let name = if b.has("name") {
         field(&b["name"], 120, 1)?
     } else {
@@ -558,6 +608,46 @@ pub(super) fn attach(db: &Connection, ps: &[V], a: &V, id: &str, b: &V) -> Resul
         415,
         "Attach a PNG, JPEG, WebP or GIF image, or an MP3, OGG or WAV sound"
     );
+    Ok((kind.unwrap_or_default(), name, bytes.len() as i64))
+}
+/// Keeps a file for the next answer, correction or note of its author.
+pub(super) fn join(db: &Connection, ps: &[V], a: &V, id: &str, b: &V) -> Result<V> {
+    let (kind, name, size) = upload(b)?;
+    let project = one(db, "SELECT project FROM tickets WHERE id=?", [id])?;
+    check!(
+        project.is_object() && can_see(ps, project.s("project")),
+        404,
+        MISSING
+    );
+    access(ps, project.s("project"), "member")?;
+    // Sent, then never shown: the person changed their mind.
+    db.execute(
+        "DELETE FROM files WHERE ticket=? AND rev IS NULL AND created<?",
+        params![id, now() - DAY],
+    )?;
+    let n = one(
+        db,
+        "SELECT coalesce(max(n),0)+1 AS n FROM files WHERE ticket=?",
+        [id],
+    )?
+    .i("n");
+    check!(
+        n <= 40,
+        409,
+        "This ticket already holds 40 files. Give a link instead."
+    );
+    db.execute(
+        "INSERT INTO files(ticket,n,account,created,type,name,size,data) VALUES(?,?,?,?,?,?,?,?)",
+        params![id, n, a.s("account"), now(), kind, name, size, b.s("data")],
+    )?;
+    Ok(json!({"n":n,"type":kind,"name":name,"size":size}))
+}
+/// Stores an image or a sound for the next question of a ticket being worked on.
+pub(super) fn attach(db: &Connection, ps: &[V], a: &V, id: &str, b: &V) -> Result<V> {
+    check!(a["kind"] == "device", 403, "The dashboard is read-only");
+    let n = b["n"].as_i64().filter(|n| (1..=7).contains(n));
+    check!(n.is_some(), 400, "Number the attachment from 1 to 7");
+    let (kind, name, size) = upload(b)?;
     let project = one(db, "SELECT project FROM tickets WHERE id=?", [id])?;
     check!(
         project.is_object() && can_see(ps, project.s("project")),
@@ -569,20 +659,20 @@ pub(super) fn attach(db: &Connection, ps: &[V], a: &V, id: &str, b: &V) -> Resul
         "INSERT INTO media(ticket,n,type,name,size,data) SELECT id,?,?,?,?,? FROM tickets
     WHERE id=? AND json_extract(data,'$.claim.device')=? AND json_extract(data,'$.state')='working'
     ON CONFLICT(ticket,n) DO UPDATE SET type=excluded.type,name=excluded.name,size=excluded.size,data=excluded.data",
-        params![n, kind, name, bytes.len() as i64, data, id, a.s("device")],
+        params![n, kind, name, size, b.s("data"), id, a.s("device")],
     )?;
     check!(
         stored == 1,
         409,
         "Only the device working on a ticket attaches to its question"
     );
-    Ok(json!({"n":n,"type":kind,"name":name,"size":bytes.len()}))
+    Ok(json!({"n":n,"type":kind,"name":name,"size":size}))
 }
 /// One attachment of a ticket the reader can see, with its bytes in base64.
-pub(super) fn media(db: &Connection, ps: &[V], id: &str, n: i64) -> Result<V> {
+pub(super) fn media(db: &Connection, ps: &[V], id: &str, n: i64, table: &str) -> Result<V> {
     let mut row = one(
         db,
-        "SELECT t.project,m.n,m.type,m.name,m.size,m.data FROM media m JOIN tickets t ON t.id=m.ticket WHERE m.ticket=? AND m.n=?",
+        &format!("SELECT t.project,m.n,m.type,m.name,m.size,m.data FROM {table} m JOIN tickets t ON t.id=m.ticket WHERE m.ticket=? AND m.n=?"),
         params![id, n],
     )?;
     check!(

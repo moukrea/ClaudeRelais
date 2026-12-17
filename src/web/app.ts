@@ -4,6 +4,7 @@ import { $, noProjects, safe, val } from './ui.js';
 import { cards, frame, settings, signIn, usage, view, visible } from './screens.js';
 import { detail, filters, rows, ticketHeader } from './ticket.js';
 import { deviceSummary, measures } from './stats.js';
+import { addFiles, dropFile, filesOf, forgetFiles, packed, paintFiles } from './joined.js';
 
 const root = $('#root'),
   dialog = $<HTMLDialogElement>('#detail'),
@@ -67,7 +68,12 @@ async function api<T>(url: string, body?: object): Promise<T> {
                     'Le ticket a changé entre-temps. Relis-le.',
                     'The ticket changed meanwhile. Read it again.',
                   )
-                : msg.offline();
+                : res.status === 415
+                  ? tr(
+                      'Fichier refusé. Joins une image ou un son MP3, OGG ou WAV.',
+                      'File refused. Attach an image, or an MP3, OGG or WAV sound.',
+                    )
+                  : msg.offline();
     throw new ApiError(res.status, reason);
   }
   return res.json();
@@ -130,6 +136,7 @@ async function openTicket(id: string) {
     const data = await api<Detail>('tickets/' + id);
     if (n !== detailNo || !me) return;
     dialog.innerHTML = header + detail(data, me);
+    paintFiles(dialog.querySelector<HTMLElement>('.decide'));
   } catch (e) {
     if (n !== detailNo) return;
     dialog.innerHTML = header + `<p class="pending" id="ticketTitle">${safe(errorText(e))}</p>`;
@@ -380,6 +387,7 @@ async function load(quiet = false) {
             const started = draft();
             const said = messageLine();
             dialog.innerHTML = html;
+            paintFiles(dialog.querySelector<HTMLElement>('.decide'));
             // A message shown in the ticket outlives the redraw.
             if (!said.hidden && !said.isConnected) {
               const line = messageLine();
@@ -420,7 +428,9 @@ const decisionParts = (box: HTMLElement) => ({
   area: box.querySelector('textarea'),
   radios: Array.from(box.querySelectorAll<HTMLInputElement>('input[name=choice]')),
   // The same buttons and the same proposed answers make the same decision.
-  same: Array.from(box.querySelectorAll('[data-decide],label'), (x) => x.textContent).join('\n'),
+  same: Array.from(box.querySelectorAll('[data-decide],.options label'), (x) => x.textContent).join(
+    '\n',
+  ),
 });
 /** What the person has started in the decision of the open ticket. */
 function draft() {
@@ -441,7 +451,12 @@ function resume(d: ReturnType<typeof draft>) {
   const box = dialog.querySelector<HTMLElement>('.decide');
   if (!d || !box) return false;
   const { area, radios, same } = decisionParts(box);
-  if (same !== d.same) return false;
+  if (same !== d.same) {
+    // Another decision: what was chosen for the former one does not go with it.
+    forgetFiles(box);
+    paintFiles(box);
+    return false;
+  }
   if (area) area.value = d.text;
   if (radios[d.picked]) radios[d.picked]!.checked = true;
   const target = d.focus === -2 ? area : radios[d.focus];
@@ -488,8 +503,19 @@ async function decide(el: HTMLButtonElement) {
     body = { text: written };
   }
   box.dataset.busy = '1';
-  let said: string;
+  let said: string, kept: ReturnType<typeof draft>;
   try {
+    const files: number[] = [];
+    for (const file of kind === 'answer' || kind === 'correct' ? filesOf(box) : []) {
+      const ready = await packed(file);
+      if (!ready)
+        throw new ApiError(
+          413,
+          tr('Fichier trop lourd, 1 Mo au plus : ', 'File too large, 1 MB at most: ') + file.name,
+        );
+      files.push((await api<{ n: number }>('tickets/' + id + '/files', ready)).n);
+    }
+    if (files.length) body.files = files;
     await api('tickets/' + id + '/' + action, { ...body, rev });
     said =
       kind === 'approve'
@@ -501,11 +527,15 @@ async function decide(el: HTMLButtonElement) {
           : kind === 'answer'
             ? tr('Réponse envoyée.', 'Answer sent.')
             : tr('Décision enregistrée.', 'Decision saved.');
+    forgetFiles(box);
   } catch (e) {
     said = errorText(e);
+    kept = draft();
   }
   // The ticket is drawn again first: its message line is part of it.
   await openTicket(id);
+  // What was written is not lost with a failed request.
+  resume(kept);
   await load(true);
   notify(said);
 }
@@ -514,6 +544,8 @@ document.addEventListener('click', async (e) => {
   if (!el) return;
   const d = el.dataset;
   if (d.decide) return decide(el);
+  const form = el.closest<HTMLElement>('.decide');
+  if (form && d.unjoin) return dropFile(form, Number(d.unjoin));
   if (d.cost) reset({ project: d.cost, route: d.route ?? '', days: val('days') });
   if (d.project) reset({ project: d.project });
   if (d.inbox) reset({ project: d.inbox, inbox: '1' });
@@ -626,6 +658,14 @@ function updateLanguage() {
   }
 }
 document.addEventListener('change', (e) => {
+  const picker = e.target as HTMLInputElement;
+  const form = picker.closest<HTMLElement>('.decide');
+  if (form && picker.type === 'file') {
+    const all = addFiles(form, Array.from(picker.files ?? []));
+    picker.value = '';
+    if (!all) notify(tr('Sept fichiers au plus.', 'Seven files at most.'));
+    return;
+  }
   const target = e.target as HTMLSelectElement,
     k = target.dataset.filter;
   if (k === 'space')

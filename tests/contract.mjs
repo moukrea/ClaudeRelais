@@ -803,8 +803,32 @@ export async function contract(send, secret, origin = 'https://relais.test') {
     [1, 2, 7],
   );
   // The attachments leave with the question.
-  shown = await change(shown, 'answer', { text: 'After', resume: true });
+  // A person answers with files too, and at length. Each file is uploaded
+  // first, belongs to its author, and stays with the entry that shows it.
+  const files = 'tickets/' + shown.id + '/files';
+  await request(files, { name: 'seen.png', data: png }, guest, 404);
+  await request(files, { name: 'page.html', data: btoa('<script>alert(1)</script>') }, a, 415);
+  for (const [n, name, data] of [
+    [1, 'seen.png', png],
+    [2, 'said.wav', wav],
+    [3, 'unsent.png', png],
+  ])
+    assert.equal((await request(files, { name, data }, a, 201)).data.n, n);
+  assert.equal((await request('tickets/' + shown.id, null, a)).data.files, undefined);
+  await change(shown, 'answer', { text: 'After', files: [1, 1] }, a, 400);
+  await change(shown, 'answer', { text: 'After', files: [9] }, a, 400);
+  await change(shown, 'answer', { text: 'x'.repeat(12001) }, a, 400);
+  shown = await change(shown, 'answer', { text: 'After', resume: true, files: [2, 1] });
   assert.equal(shown.point, undefined);
+  const answered = (await request('tickets/' + shown.id, null, b)).data;
+  assert.deepEqual(answered.files, [
+    { rev: shown.rev, n: 1, type: 'image/png', name: 'seen.png', size: 70 },
+    { rev: shown.rev, n: 2, type: 'audio/wav', name: 'said.wav', size: 48 },
+  ]);
+  assert.equal((await request(files + '/2?json=1', null, b)).data.data, wav);
+  await request(files + '/1?json=1', null, guest, 404);
+  // Already shown: it cannot be moved to another entry.
+  await change(shown, 'note', { text: 'Again', files: [1] }, a, 400);
   // The history keeps the question whole: the option left aside, the
   // recommendation and the names of the files it showed.
   assert.deepEqual(
@@ -825,6 +849,21 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   shown = await change(shown, 'ask', choice);
   assert.equal(shown.point.media, undefined);
   await request(media + '/1?json=1', null, a, 404);
+  // Long texts come back whole, and a history is read 200 entries at a time.
+  const words = 'Word by word. '.repeat(850).trim();
+  let spoken = await take(await create({ project: 'talk', origin: 'talk-long' }));
+  spoken = await change(spoken, 'ask', choice);
+  spoken = await change(spoken, 'answer', { text: words, resume: true });
+  assert.equal(spoken.lastAnswer, words);
+  for (let k = 0; k < 203; k++) spoken = await change(spoken, 'note', { text: 'Note ' + k });
+  const latest = (await request('tickets/' + spoken.id, null, a)).data.events;
+  assert.deepEqual([latest.length, latest[0].detail], [200, 'Note 202']);
+  const older = (await request('tickets/' + spoken.id + '?before=' + latest.at(-1).rev, null, a)).data;
+  assert.deepEqual(older.events.map((e) => e.detail).slice(0, 4), ['Note 2', 'Note 1', 'Note 0', words]);
+  assert.equal(older.events.at(-1).rev, 1);
+  assert.equal(older.ticket.rev, spoken.rev);
+  await request('tickets/' + spoken.id + '?before=none', null, a, 400);
+
   // A history imported from elsewhere can be sent again, and extended when it
   // grew: what is known here must be the beginning of what arrives, and the
   // ticket must not have moved in this store since.

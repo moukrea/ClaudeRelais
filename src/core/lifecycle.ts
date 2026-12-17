@@ -487,7 +487,7 @@ export function evolve(
         403,
       );
       allowed('waiting');
-      const text = str(b.text, 1500);
+      const text = str(b.text, 12000);
       if (t.point?.kind === 'plan') {
         t.planOK = b.approve === true;
         if (!t.planOK) delete t.plan;
@@ -524,7 +524,7 @@ export function evolve(
       ensure(owns, 403);
       allowed('approval');
       ensure(t.point?.kind === 'delivery', 409, 'Changes already published');
-      t.lastAnswer = str(b.text, 1500);
+      t.lastAnswer = str(b.text, 12000);
       invalidate();
       return pause('pause', t.lastAnswer);
     }

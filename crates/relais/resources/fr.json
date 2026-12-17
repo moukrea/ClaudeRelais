@@ -316,7 +316,7 @@
   "Choose --report or --file.": "Choisis --report ou --file.",
   "The report file cannot be read.": "Le fichier du rapport est illisible.",
   "Choose a text or --file.": "Choisis un texte ou --file.",
-  "The note file cannot be read.": "Le fichier de la note est illisible.",
+  "The text file cannot be read.": "Le fichier du texte est illisible.",
   "Report ·": "Rapport ·",
   "Read the report with claude-relais show ": "Lire le rapport avec claude-relais show ",
   "The run limit belongs to the machine. Set it with tune --max-runs.": "La limite d’exécutions appartient au poste. Règle-la avec tune --max-runs.",
@@ -801,5 +801,9 @@
   "installed": "installé",
   "lingers": "tourne sans session",
   "hints": "à savoir",
-  "The request was closed on the Git host without a merge.": "La demande a été fermée sur la forge sans fusion."
+  "The request was closed on the Git host without a merge.": "La demande a été fermée sur la forge sans fusion.",
+  "Seven files at most go with a text.": "Sept fichiers au plus accompagnent un texte.",
+  "Upload each file first": "Envoyer d’abord chaque fichier",
+  "List the files by number, seven at most": "Donner les fichiers par leur numéro, sept au plus",
+  "This ticket already holds 40 files. Give a link instead.": "Ce ticket contient déjà 40 fichiers. Donner plutôt un lien."
 }

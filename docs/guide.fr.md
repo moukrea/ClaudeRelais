@@ -342,6 +342,8 @@ Le test reçoit des copies temporaires, sans métadonnées Git, liens symbolique
 
 **Images et son.** Une question peut montrer jusqu’à six images et un son de 1 Mo chacun : PNG, JPEG, WebP ou GIF, et MP3, OGG ou WAV. Ils s’affichent dans la fenêtre Questions et sur le tableau de bord. Dans le chat et au terminal, Relais nomme les fichiers, et `claude-relais media ID` les enregistre dans un dossier. Ils restent avec le ticket jusqu’à la réponse. Sur un magasin partagé ils lui sont envoyés, contrairement à ton code.
 
+**Tu peux en renvoyer.** Joins jusqu’à sept images ou sons à une réponse ou à une correction sur le tableau de bord, ou avec `--image` et `--sound` sur `answer`, `correct` et `note`. Le tableau de bord réduit une photo trop lourde. L’agent les ouvre avec ton texte, et ils restent dans l’historique du ticket.
+
 | Où                                                                                | Ce qui se passe                                                                                                                                                                                                 |
 | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Jaunt ou bureau](https://moukrea.github.io/ClaudeRelais/fr/#question-background) | Une alerte signale le ticket. Sous Linux, Relais peut utiliser `notify-send` et, à défaut, le terminal.                                                                                                         |

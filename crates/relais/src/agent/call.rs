@@ -107,9 +107,17 @@ impl Runner<'_> {
             409,
             "Launches are paused. Lift the pause with claude-relais admin pause --off."
         );
+        let mut details = self.c.get(self.t.s("id"))?;
+        if details.has("files") {
+            let dir = jobs::dir(self.c, self.t.s("id"))?.join("files");
+            let answer = self.c.with_files(&mut details, &dir)?;
+            let last = self.t.s("lastAnswer");
+            if !last.is_empty() && answer.starts_with(last) {
+                self.t["lastAnswer"] = json!(answer)
+            }
+        }
         let (t, w, r) = (&self.t, &self.w, &self.r);
         let id = t.s("id");
-        let details = self.c.get(id)?;
         let parents = if role == "review" && finale(t) {
             self.c.list(json!({"bundle":t["bundle"]}))?["tickets"]
                 .list()
@@ -206,7 +214,8 @@ impl Runner<'_> {
                 .iter()
                 .map(|p| json!([p["id"], excerpt(p["evidence"].s("summary"), 250)]))
                 .collect::<Vec<_>>();
-            let mut summary=json!({"ticket":id,"criteria":t["criteria"],"plan":t["plan"],"answer":t["lastAnswer"],
+            let answer = excerpt(t.s("lastAnswer"), INLINE / 2);
+            let mut summary=json!({"ticket":id,"criteria":t["criteria"],"plan":t["plan"],"answer":t.has("lastAnswer").then_some(answer),
                 "interfaces":(!interfaces.is_empty()).then_some(interfaces),"dependencies":(!dependencies.is_empty()).then_some(dependencies),"retry":self.followup}).compact();
             // This session wrote its last message before these notes existed.
             let room = INLINE.saturating_sub(units(&prompt) + units(&summary.to_string()) + 400);
@@ -215,6 +224,10 @@ impl Runner<'_> {
                 summary["notes"] = json!(notes);
                 summary["thread"] = json!(history);
                 prompt.push_str(" \"notes\" holds what was added to the ticket while you were stopped: take it into account. A note that ends with […] is in full in the file named in \"thread\".")
+            }
+            if answer.len() < t.s("lastAnswer").len() {
+                summary["thread"] = json!(history);
+                prompt.push_str(" \"answer\" is only its start: read the last answer whole in the file named in \"thread\".")
             }
             prompt.push_str(&format!("\n\n{summary}"));
         } else if let Some(file) = path

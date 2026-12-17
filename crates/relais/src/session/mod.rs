@@ -375,6 +375,11 @@ impl Run {
             for file in [&self.context, &self.thread].into_iter().flatten() {
                 known.push(format!("Read(/{})", file.display()))
             }
+            if let Some(file) = &self.thread {
+                // What people joined to the thread lies beside it.
+                let joined = file.with_file_name("files");
+                known.push(format!("Read(/{}/**)", joined.display()))
+            }
             if !known.is_empty() {
                 settings["permissions"] = json!({"allow":known})
             }

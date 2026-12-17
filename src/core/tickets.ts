@@ -24,6 +24,7 @@ import {
   joint,
   type Actor,
   type Detail,
+  type Joined,
   type EventRow,
   type List,
   type Media,
@@ -138,7 +139,13 @@ async function visibleRows(
     };
   });
 }
-export async function detail(db: Store, ps: Project[], id: string): Promise<Detail> {
+export async function detail(
+  db: Store,
+  ps: Project[],
+  id: string,
+  before?: string | null,
+): Promise<Detail> {
+  const last = before ? number(Number(before), 1, 1e9) : undefined;
   const rows = await db.all<RecordRow & { blocked: number; busy: number }>(
     `SELECT ${fields}, ${computed} FROM tickets t WHERE id=?`,
     ticketId(id),
@@ -148,9 +155,16 @@ export async function detail(db: Store, ps: Project[], id: string): Promise<Deta
   const events = await db.all<EventRow>(
     'SELECT rev,at,actor,device,action,detail FROM events WHERE ticket=? AND rev<=? ORDER BY rev DESC LIMIT 200',
     id,
-    ticket.rev,
+    last ? Math.min(last - 1, ticket.rev) : ticket.rev,
   );
-  if (!ticket.findings?.length) return { ticket, events };
+  const joined = await db.all<Joined>(
+    'SELECT rev,n,type,name,size FROM files WHERE ticket=? AND rev BETWEEN ? AND ? ORDER BY n',
+    id,
+    events.at(-1)?.rev ?? 0,
+    events[0]?.rev ?? 0,
+  );
+  const files = joined.length ? { files: joined } : {};
+  if (!ticket.findings?.length) return { ticket, events, ...files };
   const keys = ticket.findings.map((_, k) => 'finding-' + ticket.id + '-' + (k + 1));
   const links = await db.all<{ id: string; origin: string }>(
     "SELECT id,json_extract(data,'$.origin') AS origin FROM tickets WHERE project=? AND json_extract(data,'$.origin') IN (SELECT value FROM json_each(?))",
@@ -160,6 +174,7 @@ export async function detail(db: Store, ps: Project[], id: string): Promise<Deta
   return {
     ticket,
     events,
+    ...files,
     followups: Object.fromEntries(links.map((x) => [keys.indexOf(x.origin) + 1, x.id])),
   };
 }
@@ -452,6 +467,7 @@ export async function change(
       const entering = !active(t);
       const prior = action === 'submit' && finale(t) ? await attachSeriesProof(db, t, b) : [];
       const shown = !!t.point?.media?.length;
+      const joined = speaks.includes(action) ? await chosen(db, id, a, b.files) : [];
       if (action === 'ask') b = { ...b, media: await bound(db, id, b.media) };
       const detailText = evolve(
         t,
@@ -553,6 +569,22 @@ export async function change(
           perm.role,
         ],
         ...sweep,
+        // Shown by this entry of the history, if this write is the one that landed.
+        ...(joined.length
+          ? [
+              [
+                'UPDATE files SET rev=? WHERE ticket=? AND n IN (SELECT value FROM json_each(?)) AND EXISTS(SELECT 1 FROM tickets WHERE id=? AND rev=? AND actor=? AND action=? AND detail=?)',
+                row.rev + 1,
+                id,
+                JSON.stringify(joined),
+                id,
+                row.rev + 1,
+                a.account,
+                action,
+                detailText,
+              ] as Stmt,
+            ]
+          : []),
       ]);
     }
   } catch (e) {
@@ -582,11 +614,27 @@ async function bound(db: Store, id: string, wanted: unknown): Promise<Media[]> {
   );
   return chosen;
 }
-/** Stores an image or a sound for the next question of a ticket being worked on. */
-export async function attach(db: Store, ps: Project[], a: Actor, id: string, b: Data): Promise<Media> {
-  ensure(a.kind === 'device', 403, 'The dashboard is read-only');
-  const n = number(b.n, 1, 7);
-  ensure(Number.isInteger(n), 400, 'Number the attachment from 1 to 7');
+/** The actions by which a person speaks, and may show a file. */
+const speaks = ['answer', 'correct', 'note'];
+/** The files an answer, a correction or a note names, sent by its author and not shown yet. */
+async function chosen(db: Store, id: string, a: Actor, wanted: unknown): Promise<number[]> {
+  if (wanted === undefined) return [];
+  ensure(
+    Array.isArray(wanted) && wanted.length <= 7 && new Set(wanted).size === wanted.length,
+    400,
+    'List the files by number, seven at most',
+  );
+  const rows = await db.all<{ n: number }>(
+    'SELECT n FROM files WHERE ticket=? AND account=? AND rev IS NULL',
+    id,
+    a.account,
+  );
+  const found = rows.map((r) => r.n).filter((n) => wanted.includes(n));
+  ensure(found.length === wanted.length, 400, 'Upload each file first');
+  return found;
+}
+/** Name, type and bytes of an uploaded image or sound, once checked. */
+function upload(b: Data): Omit<Media, 'n'> & { data: string } {
   const name = str(b.name ?? 'attachment', 120);
   ensure(!/[\\/"]/.test(name), 400, 'Give a file name without its folder');
   const data = b.data;
@@ -602,6 +650,54 @@ export async function attach(db: Store, ps: Project[], a: Actor, id: string, b: 
   ensure(size > 0 && size <= MEDIA_BYTES, 400, 'Expected base64 data of at most 1 MB');
   const type = sniff(Uint8Array.from(atob(data.slice(0, 24)), (c) => c.charCodeAt(0)));
   ensure(type, 415, 'Attach a PNG, JPEG, WebP or GIF image, or an MP3, OGG or WAV sound');
+  return { type, name, size, data };
+}
+/** Keeps a file for the next answer, correction or note of its author. */
+export async function join(db: Store, ps: Project[], a: Actor, id: string, b: Data): Promise<Media> {
+  const { type, name, size, data } = upload(b);
+  const row = await one<{ project: string }>(db, 'SELECT project FROM tickets WHERE id=?', ticketId(id));
+  ensure(row && canSee(ps, row.project), 404, 'Ticket not found');
+  const perm = access(ps, row.project, 'member');
+  const now = Date.now();
+  const browser = a.kind === 'web';
+  const stored = await db.batch([
+    // Sent, then never shown: the person changed their mind.
+    ['DELETE FROM files WHERE ticket=? AND rev IS NULL AND created<?', id, now - 86400000],
+    [
+      `INSERT INTO files(ticket,n,account,created,type,name,size,data)
+    SELECT id,(SELECT coalesce(max(n),0)+1 FROM files WHERE ticket=t.id),?,?,?,?,?,? FROM tickets t
+    WHERE id=? AND (SELECT coalesce(max(n),0) FROM files WHERE ticket=t.id)<40 AND ${browser ? roleFor("'device','web'") : roleCheck}`,
+      a.account,
+      now,
+      type,
+      name,
+      size,
+      data,
+      id,
+      a.device,
+      now,
+      row.project,
+      perm.role,
+    ],
+  ]);
+  ensure(stored[1], 409, 'This ticket already holds 40 files. Give a link instead.');
+  const last = await one<{ n: number }>(
+    db,
+    'SELECT max(n) AS n FROM files WHERE ticket=? AND account=? AND created=? AND name=? AND size=?',
+    id,
+    a.account,
+    now,
+    name,
+    size,
+  );
+  return { n: last!.n, type, name, size };
+}
+/** Stores an image or a sound for the next question of a ticket being worked on. */
+export async function attach(db: Store, ps: Project[], a: Actor, id: string, b: Data): Promise<Media> {
+  ensure(a.kind === 'device', 403, 'The dashboard is read-only');
+  const n = number(b.n, 1, 7);
+  ensure(Number.isInteger(n), 400, 'Number the attachment from 1 to 7');
+  const { type, name, size, data } = upload(b);
   const row = await one<{ project: string }>(db, 'SELECT project FROM tickets WHERE id=?', ticketId(id));
   ensure(row && canSee(ps, row.project), 404, 'Ticket not found');
   const perm = access(ps, row.project, 'member');
@@ -627,10 +723,10 @@ export async function attach(db: Store, ps: Project[], a: Actor, id: string, b: 
   return { n, type, name, size };
 }
 /** One attachment of a ticket the reader can see, with its bytes in base64. */
-export async function media(db: Store, ps: Project[], id: string, n: number) {
+export async function media(db: Store, ps: Project[], id: string, n: number, table: 'media' | 'files') {
   const row = await one<Media & { project: string; data: string }>(
     db,
-    'SELECT t.project,m.n,m.type,m.name,m.size,m.data FROM media m JOIN tickets t ON t.id=m.ticket WHERE m.ticket=? AND m.n=?',
+    `SELECT t.project,m.n,m.type,m.name,m.size,m.data FROM ${table} m JOIN tickets t ON t.id=m.ticket WHERE m.ticket=? AND m.n=?`,
     ticketId(id),
     n,
   );

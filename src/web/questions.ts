@@ -79,7 +79,7 @@ function options(q: Question) {
     <span class="q-label"><span class="q-number">${custom ? '…' : k + 1}</span><span>${safe(text)}</span><span class="q-tick">${i('check', 16)}</span></span></label>`;
       })
       .join('') +
-    `<textarea id="custom" maxlength="1500" autocomplete="off" rows="3" aria-label="${l('Ta réponse', 'Your answer')}" placeholder="${l('Ta réponse…', 'Your answer…')}" ${n.choice === q.choices.length ? '' : 'hidden'}>${safe(n.text)}</textarea>`
+    `<textarea id="custom" maxlength="12000" autocomplete="off" rows="3" aria-label="${l('Ta réponse', 'Your answer')}" placeholder="${l('Ta réponse…', 'Your answer…')}" ${n.choice === q.choices.length ? '' : 'hidden'}>${safe(n.text)}</textarea>`
   );
 }
 function question(r: Item) {

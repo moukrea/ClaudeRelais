@@ -217,7 +217,7 @@ impl Conversation {
             409,
             "Approval not recognised. Do not start. Present the decision again if requested."
         );
-        let text = field(&b["text"], 1500, 1)?;
+        let text = field(&b["text"], 12000, 1)?;
         check!(
             key_for(text) == turn["hash"],
             403,

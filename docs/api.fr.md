@@ -140,7 +140,7 @@ Un ticket `report` ne change aucun fichier : il est toujours `delegated`, `low` 
 
 ### `GET /api/tickets/ID`
 
-Répond `{"ticket":…,"events":[…]}` avec les 200 derniers événements (`rev`, `at`, `actor`, `device`, `action`, `detail`). `followups` associe le numéro d’un constat au ticket ouvert pour lui.
+Répond `{"ticket":…,"events":[…]}` avec les 200 derniers événements (`rev`, `at`, `actor`, `device`, `action`, `detail`). `?before=REV` répond les 200 événements d’avant cette révision. `files` liste ce que les personnes ont joint aux événements montrés : `rev` de l’événement, `n`, `type`, `name` et `size`. `followups` associe le numéro d’un constat au ticket ouvert pour lui.
 
 ### `POST /api/tickets/ID/ACTION`
 
@@ -157,10 +157,10 @@ Change un ticket. Le corps porte toujours `rev`. La réponse est celle de `GET /
 | `release` |                                                | `paused`, `waiting`, `approval` → `open`               | L’appareil détenteur ou un responsable. Abandonne la prise, l’accord sur le plan et le résultat                                               |
 | `retire`  | `text` (600)                                   | tout état inactif → `retired`                          |                                                                                                                                               |
 | `reopen`  |                                                | `retired` → `open`                                     |                                                                                                                                               |
-| `answer`  | `text` (1 500), `approve`, `resume`            | `waiting` → `paused`                                   | Voir plus bas                                                                                                                                 |
+| `answer`  | `text` (12 000), `files`, `approve`, `resume`  | `waiting` → `paused`                                   | Voir plus bas                                                                                                                                 |
 | `approve` | `sha`                                          | `approval` → `landing`, ou `delivered` pour un rapport | `sha` est le commit du résultat remis                                                                                                         |
-| `correct` | `text` (1 500)                                 | `approval` → `paused`                                  | Renvoie la livraison. Abandonne le résultat remis                                                                                             |
-| `note`    | `text` (12 000)                                | tout état                                              | Ajoute une ligne à l’historique, aussi sur un ticket livré ou retiré                                                                          |
+| `correct` | `text` (12 000), `files`                       | `approval` → `paused`                                  | Renvoie la livraison. Abandonne le résultat remis                                                                                             |
+| `note`    | `text` (12 000), `files`                       | tout état                                              | Ajoute une ligne à l’historique, aussi sur un ticket livré ou retiré                                                                          |
 | `follow`  | `index`, `criteria`, `title`, `scope`, `proof` | `delivered`                                            | Ouvre un ticket pour le constat numéro `index`                                                                                                |
 | `accept`  |                                                | `open`                                                 | Un responsable prend une demande venue d’un autre projet                                                                                      |
 | `decline` |                                                | `open` → `retired`                                     | Un responsable la refuse                                                                                                                      |
@@ -196,6 +196,8 @@ Un ticket arrêté pendant sa relecture, par `stop` ou `incident`, passe à `pau
 `ask` prend 2 à 6 `choices` de 400 caractères au plus et une `recommendation`. `audience` vaut `manager` ou `holder`. `media` liste les numéros des [pièces jointes](#post-apiticketsidmedia) à montrer. Un projet laisse un ticket poser 2 questions, ou le nombre réglé avec `update-project`. Une de plus n’arrive à personne : le ticket passe en `paused` avec `One question too many. Clarify the ticket.`, et `answer` reçoit alors 409.
 
 L’historique garde chaque question entière. Le `detail` de son événement `ask` contient le texte, les options numérotées, la recommandation, le destinataire et le nom des pièces jointes, un par ligne. Les fichiers eux-mêmes sont supprimés avec la réponse.
+
+`answer`, `correct` et `note` prennent `files`, les numéros des [fichiers](#post-apiticketsidfiles) qui vont avec le texte.
 
 `submit` remet le résultat.
 
@@ -238,6 +240,16 @@ Les pièces jointes sont gardées dans le magasin avec le ticket. Sur un magasin
 ### `GET /api/tickets/ID/media/N`
 
 Répond les octets du fichier avec son type, à toute personne qui voit le ticket. `?json=1` répond du JSON avec le fichier en base64 dans `data`.
+
+### `POST /api/tickets/ID/files`
+
+Enregistre une image ou un son pour ton prochain `answer`, `correct` ou `note`. Tout membre ou responsable du projet, depuis un appareil ou le tableau de bord, dans tout état. Mêmes `name`, `data` et types que [plus haut](#post-apiticketsidmedia), et le magasin choisit le numéro. Répond 201 avec `{"n":…,"type":…,"name":…,"size":…}`.
+
+Nomme ensuite les numéros dans l’action, sept au plus, par exemple `"files":[3]`. Ces fichiers restent avec l’historique du ticket, et l’agent les reçoit avec ton texte. Un fichier qu’aucune action ne nomme est supprimé après un jour. Un ticket contient 40 fichiers. Un de plus reçoit 409.
+
+### `GET /api/tickets/ID/files/N`
+
+Répond le fichier comme `GET /api/tickets/ID/media/N`.
 
 ### `GET /api/attention`
 

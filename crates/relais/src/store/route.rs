@@ -5,7 +5,8 @@ pub(super) fn handle(db: &Connection, req: &Request) -> Result<Response> {
     let post = req.body.is_some();
     let b = req.body.unwrap_or(&V::Null);
     // Only an attachment or an imported history may weigh more than a ticket.
-    let attachment = re!(r"^/api/tickets/(R-[A-F0-9]{10})/media(?:/([1-7]))?$").captures(path);
+    let attachment =
+        re!(r"^/api/tickets/(R-[A-F0-9]{10})/(media|files)(?:/([1-9]\d?))?$").captures(path);
     if post {
         check!(b.is_object(), 400, "Invalid JSON");
         let limit = if attachment.is_some() {
@@ -43,7 +44,8 @@ pub(super) fn handle(db: &Connection, req: &Request) -> Result<Response> {
         !post
             || a["kind"] == "device"
             || (!req.read_only
-                && re!(r"^/api/tickets/R-[A-F0-9]{10}/(answer|approve|correct)$").is_match(path)),
+                && re!(r"^/api/tickets/R-[A-F0-9]{10}/(answer|approve|correct|files)$")
+                    .is_match(path)),
         403,
         "The dashboard is read-only"
     );
@@ -57,13 +59,19 @@ pub(super) fn handle(db: &Connection, req: &Request) -> Result<Response> {
         Ok(false)
     };
     if let Some(m) = &attachment {
-        return match (post, m.get(2)) {
-            (true, None) => Ok(Response::created(tickets::attach(db, &ps, &a, &m[1], b)?)),
+        let table = if &m[2] == "files" { "files" } else { "media" };
+        return match (post, m.get(3)) {
+            (true, None) => Ok(Response::created(if table == "files" {
+                tickets::join(db, &ps, &a, &m[1], b)?
+            } else {
+                tickets::attach(db, &ps, &a, &m[1], b)?
+            })),
             (false, Some(n)) => Ok(Response::ok(tickets::media(
                 db,
                 &ps,
                 &m[1],
                 n.as_str().parse()?,
+                table,
             )?)),
             _ => Err(fault(404, "Route not found")),
         };
@@ -130,7 +138,9 @@ pub(super) fn handle(db: &Connection, req: &Request) -> Result<Response> {
                 .ok_or_else(|| fault(404, "Route not found"))?;
             let id = &m[1];
             match (post, m.get(2).map(|s| s.as_str())) {
-                (false, None) => tickets::detail(db, &ps, id)?,
+                (false, None) => {
+                    tickets::history(db, &ps, id, q.num("before", 0, 1, 1_000_000_000)?)?
+                }
                 (true, Some("pulse")) => tickets::heartbeat(db, &ps, &a, id, b.s("session"))?,
                 (true, Some(action)) => tickets::change(db, &ps, &a, action, b, Some(id), now())?,
                 _ => return Err(fault(404, "Route not found")),

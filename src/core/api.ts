@@ -1,5 +1,5 @@
 import { exchange, identity, manage, paused, projects } from './access.js';
-import { attach, change, createBundle, detail, media, search, heartbeat } from './tickets.js';
+import { attach, change, createBundle, detail, join, media, search, heartbeat } from './tickets.js';
 import { importHistory } from './history.js';
 import { costs, overview } from './metrics.js';
 import { attention } from './attention.js';
@@ -59,6 +59,7 @@ async function route(req: Request, service: Service) {
           '/ui.js',
           '/screens.js',
           '/ticket.js',
+          '/joined.js',
           '/stats.js',
           '/types.js',
           '/icon.svg',
@@ -80,7 +81,7 @@ async function route(req: Request, service: Service) {
   const origin = req.headers.get('origin');
   if (origin) ensure(origin === u.origin, 403, 'Origin denied');
   // Only an attachment or an imported history may weigh more than a ticket.
-  const attachment = /^\/api\/tickets\/R-[A-F0-9]{10}\/media(?:\/([1-7]))?$/.exec(path);
+  const attachment = /^\/api\/tickets\/R-[A-F0-9]{10}\/(media|files)(?:\/([1-9]\d?))?$/.exec(path);
   const limit = attachment ? 1500000 : path === '/api/admin/import' ? IMPORT_BYTES : 196608;
   const b = post ? await body(req, limit) : {};
   if (path === '/api/health' && get) return json({ ok: true, version: 1 });
@@ -96,7 +97,7 @@ async function route(req: Request, service: Service) {
     ensure(
       !service.readOnly &&
         origin === u.origin &&
-        /^\/api\/tickets\/R-[A-F0-9]{10}\/(answer|approve|correct)$/.test(path),
+        /^\/api\/tickets\/R-[A-F0-9]{10}\/(answer|approve|correct|files)$/.test(path),
       403,
       'The dashboard is read-only',
     );
@@ -156,9 +157,11 @@ async function route(req: Request, service: Service) {
       : json(await search(db, ps, u.searchParams));
   if (attachment) {
     const id = path.slice(13, 25);
-    if (post && !attachment[1]) return json(await attach(db, ps, a, id, b), 201);
-    ensure(get && attachment[1], 404, 'Route not found');
-    const found = await media(db, ps, id, Number(attachment[1]));
+    const table = attachment[1] as 'media' | 'files';
+    if (post && !attachment[2])
+      return json(await (table === 'files' ? join : attach)(db, ps, a, id, b), 201);
+    ensure(get && attachment[2], 404, 'Route not found');
+    const found = await media(db, ps, id, Number(attachment[2]), table);
     if (u.searchParams.get('json') === '1') return json(found);
     return new Response(
       Uint8Array.from(atob(found.data), (c) => c.charCodeAt(0)),
@@ -166,7 +169,7 @@ async function route(req: Request, service: Service) {
     );
   }
   const m = path.match(/^\/api\/tickets\/(R-[A-F0-9]{10})(?:\/([a-z-]+))?$/);
-  if (m && get && !m[2]) return json(await detail(db, ps, m[1]!));
+  if (m && get && !m[2]) return json(await detail(db, ps, m[1]!, u.searchParams.get('before')));
   if (m && post && m[2] === 'pulse') return json(await heartbeat(db, ps, a, m[1]!, b.session));
   if (m && post && m[2]) return json(await change(db, ps, a, m[2], b, m[1]));
   throw new Fault(404, 'Route not found');

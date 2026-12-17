@@ -117,6 +117,10 @@ fn guard(data: &V) -> Result<()> {
             && ["RELAIS_CONTEXT", "RELAIS_THREAD"]
                 .iter()
                 .any(|k| envvar(k) == file)
+            // What a person joined to the thread lies beside it.
+            || !envvar("RELAIS_THREAD").is_empty()
+                && Path::new(file).parent()
+                    == Some(&Path::new(&envvar("RELAIS_THREAD")).with_file_name("files"))
         {
             return Ok(());
         }

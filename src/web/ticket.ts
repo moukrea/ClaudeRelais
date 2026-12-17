@@ -1,6 +1,6 @@
 import { approver, decisionText, eventText, stageName } from '../core/types.js';
 import { language } from './i18n.js';
-import type { Dashboard, Detail, List, Ticket } from '../core/types.js';
+import type { Dashboard, Detail, List, Media, Ticket } from '../core/types.js';
 import { icon as i } from './icons.js';
 import { tr, messages as msg, proofName, reasonName, routeName, num, qty, date, money } from './i18n.js';
 import {
@@ -149,9 +149,11 @@ function paragraph(text: string) {
   return `<p>${safe(text)}</p>`;
 }
 /** The images and the sound a question shows, read from the service itself. */
-function shown(t: Ticket) {
-  const parts = (t.point?.media ?? []).map((m) => {
-    const url = `/api/tickets/${t.id}/media/${m.n}?rev=${t.rev}`;
+const shown = (t: Ticket) =>
+  gallery(t.point?.media ?? [], (n) => `/api/tickets/${t.id}/media/${n}?rev=${t.rev}`);
+function gallery(media: Media[], at: (n: number) => string) {
+  const parts = media.map((m) => {
+    const url = at(m.n);
     return m.type.startsWith('image/')
       ? `<a href="${url}" target="_blank" rel="noopener"><img loading="lazy" src="${url}" alt="${safe(m.name)}"></a>`
       : `<audio controls preload="metadata" src="${url}" aria-label="${safe(m.name)}"></audio>`;
@@ -181,7 +183,9 @@ function decision(t: Ticket, m: Dashboard) {
   const send = (label: string, action: string, style = 'primary') =>
     `<button type="button" class="${style}" data-decide="${action}">${label}</button>`;
   const text = (label: string) =>
-    `<textarea maxlength="1500" rows="3" autocomplete="off" aria-label="${label}" placeholder="${label}…"></textarea>`;
+    `<textarea maxlength="12000" rows="3" autocomplete="off" aria-label="${label}" placeholder="${label}…"></textarea>`;
+  // Filled by the page: what is chosen here outlives a live update.
+  const join = `<div class="joins"><label class="join">${i('clip', 15)}<span>${tr('Joindre une image ou un son', 'Attach an image or a sound')}</span><input type="file" multiple accept="image/*,audio/*"></label><ul></ul></div>`;
   const where = t.claim?.label ? safe(t.claim.label) : tr('le poste de travail', 'the working device');
   let body = '';
   if (p.kind === 'question') {
@@ -200,6 +204,7 @@ function decision(t: Ticket, m: Dashboard) {
           ? tr('Ou écris ta réponse', 'Or write your answer')
           : tr('Ta réponse', 'Your answer'),
       ) +
+      join +
       `<div class="sends">${send(tr('Répondre', 'Answer'), 'answer')}</div>
       <small>${tr('Le travail reprend sur ', 'Work resumes on ')}${where}${tr(' dès que Relais y tourne.', ' as soon as Relais runs there.')}</small>`;
   } else if (p.kind === 'plan') {
@@ -211,6 +216,7 @@ function decision(t: Ticket, m: Dashboard) {
       `<pre class="report">${safe(t.evidence.report)}</pre>
       <p>${tr('Ton accord clôt le ticket : rien n’est modifié ni livré dans le code.', 'Your approval closes the ticket: nothing is changed or delivered in the code.')}</p>` +
       text(tr('Correction à demander', 'Correction to ask for')) +
+      join +
       `<div class="sends">${send(tr('Approuver le rapport', 'Approve the report'), 'approve')}${send(tr('Demander une correction', 'Ask for a correction'), 'correct', 'secondary')}</div>`;
   } else if (t.evidence) {
     const n = t.evidence.files.length;
@@ -218,11 +224,12 @@ function decision(t: Ticket, m: Dashboard) {
       `<p>${tr('Le tableau ne montre pas le diff : le code reste sur les postes. Tu valides le commit vérifié ', 'The dashboard does not show the diff: code stays on the devices. You approve the verified commit ')}<code>${safe(t.evidence.sha.slice(0, 12))}</code> · ${num(n)} ${n === 1 ? tr('fichier', 'file') : tr('fichiers', 'files')}. ${tr('Pour le lire sur ', 'To read it on ')}${where}</p>` +
       copyCommand('claude-relais diff ' + t.id) +
       text(tr('Correction à demander', 'Correction to ask for')) +
+      join +
       `<div class="sends">${send(tr('Approuver la livraison', 'Approve the delivery'), 'approve')}${send(tr('Demander une correction', 'Ask for a correction'), 'correct', 'secondary')}</div>
       <small>${tr('La livraison part de ', 'Delivery starts from ')}${where}${tr(' dès que Relais y tourne.', ' as soon as Relais runs there.')}</small>`;
   }
   return body
-    ? `<div class="decide" data-id="${t.id}" data-rev="${t.rev}"${t.evidence ? ` data-sha="${safe(t.evidence.sha)}"` : ''}${t.evidence?.report ? ' data-report' : ''}>${body}</div>`
+    ? `<div class="decide" data-id="${t.id}" data-kind="${p.kind}" data-rev="${t.rev}"${t.evidence ? ` data-sha="${safe(t.evidence.sha)}"` : ''}${t.evidence?.report ? ' data-report' : ''}>${body}</div>`
     : '';
 }
 function proof(t: Ticket, deciding: boolean) {
@@ -427,7 +434,10 @@ export function detail(d: Detail, m: Dashboard) {
         .map((ev) => {
           const event = eventText(ev.action, ev.detail, language());
           return `<li><strong>${safe(event.name)}</strong><small>${safe(ev.actor)} · ${safe(ev.device)} · ${date(ev.at)}</small>
-        ${paragraph(event.detail)}</li>`;
+        ${paragraph(event.detail)}${gallery(
+          (d.files ?? []).filter((f) => f.rev === ev.rev),
+          (n) => `/api/tickets/${t.id}/files/${n}`,
+        )}</li>`;
         })
         .join('')}</ul>`,
     )}

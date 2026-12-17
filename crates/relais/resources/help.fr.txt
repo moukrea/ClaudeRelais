@@ -68,7 +68,8 @@ Tickets
   claude-relais finish ID "Résumé" --report "Texte" | --file chemin   Ticket rapport, 12 000 caractères
   claude-relais ask ID "Question" --choice A --choice B [--recommendation A]   (mode manuel)
   claude-relais ask ID "Question" ... [--image fichier]... [--sound fichier]   Six images et un son, 1 Mo chacun
-  claude-relais media ID [--output dossier]   Enregistrer les fichiers joints à une question
+  claude-relais answer | correct | note ID --file chemin [--image fichier]... [--sound fichier]...   Sept fichiers au plus
+  claude-relais media ID [--output dossier]   Enregistrer les fichiers d’une question et de l’historique
   claude-relais consult ID "Question"      Relecture bornée de session locale
 
 Sans personne (désactivé par défaut)

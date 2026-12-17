@@ -140,7 +140,7 @@ A `report` ticket changes no file: it is always `delegated`, `low` and outside a
 
 ### `GET /api/tickets/ID`
 
-Answers `{"ticket":…,"events":[…]}` with the last 200 events (`rev`, `at`, `actor`, `device`, `action`, `detail`). `followups` maps the number of a finding to the ticket opened for it.
+Answers `{"ticket":…,"events":[…]}` with the last 200 events (`rev`, `at`, `actor`, `device`, `action`, `detail`). `?before=REV` answers the 200 events before that revision. `files` lists what people joined to the events shown: `rev` of the event, `n`, `type`, `name` and `size`. `followups` maps the number of a finding to the ticket opened for it.
 
 ### `POST /api/tickets/ID/ACTION`
 
@@ -157,10 +157,10 @@ Changes one ticket. The body always carries `rev`. The answer is the same as `GE
 | `release` |                                                | `paused`, `waiting`, `approval` → `open`            | The holding device or a manager. Drops the claim, the plan approval and the evidence                                   |
 | `retire`  | `text` (600)                                   | any inactive state → `retired`                      |                                                                                                                        |
 | `reopen`  |                                                | `retired` → `open`                                  |                                                                                                                        |
-| `answer`  | `text` (1,500), `approve`, `resume`            | `waiting` → `paused`                                | See below                                                                                                              |
+| `answer`  | `text` (12,000), `files`, `approve`, `resume`  | `waiting` → `paused`                                | See below                                                                                                              |
 | `approve` | `sha`                                          | `approval` → `landing`, or `delivered` for a report | `sha` is the commit of the evidence                                                                                    |
-| `correct` | `text` (1,500)                                 | `approval` → `paused`                               | Sends the delivery back. Drops the evidence                                                                            |
-| `note`    | `text` (12,000)                                | any state                                           | Adds a line to the history, on a delivered or retired ticket too                                                       |
+| `correct` | `text` (12,000), `files`                       | `approval` → `paused`                               | Sends the delivery back. Drops the evidence                                                                            |
+| `note`    | `text` (12,000), `files`                       | any state                                           | Adds a line to the history, on a delivered or retired ticket too                                                       |
 | `follow`  | `index`, `criteria`, `title`, `scope`, `proof` | `delivered`                                         | Opens a ticket for finding number `index`                                                                              |
 | `accept`  |                                                | `open`                                              | A manager takes a request from another project                                                                         |
 | `decline` |                                                | `open` → `retired`                                  | A manager refuses it                                                                                                   |
@@ -196,6 +196,8 @@ A ticket stopped during its review, by `stop` or `incident`, goes to `paused` wi
 `ask` takes 2 to 6 `choices` of 400 characters at most and a `recommendation`. `audience` is `manager` or `holder`. `media` lists the numbers of the [attachments](#post-apiticketsidmedia) to show. A project lets a ticket ask 2 questions, or the number set with `update-project`. One more does not reach anyone: the ticket goes to `paused` with `One question too many. Clarify the ticket.`, and `answer` then gets 409.
 
 The history keeps each question whole. The `detail` of its `ask` event holds the text, the numbered options, the recommendation, the audience and the names of the attachments, one per line. The files themselves are deleted with the answer.
+
+`answer`, `correct` and `note` take `files`, the numbers of the [files](#post-apiticketsidfiles) that go with the text.
 
 `submit` hands in the result.
 
@@ -238,6 +240,16 @@ Attachments are kept in the store with the ticket. On a shared store they are se
 ### `GET /api/tickets/ID/media/N`
 
 Answers the bytes of the file with its type, for anyone who sees the ticket. `?json=1` answers JSON with the file in base64 in `data`.
+
+### `POST /api/tickets/ID/files`
+
+Stores an image or a sound for your next `answer`, `correct` or `note`. Any member or manager of the project, from a device or the dashboard, in any state. Same `name`, `data` and types as [above](#post-apiticketsidmedia), and the store picks the number. Answers 201 with `{"n":…,"type":…,"name":…,"size":…}`.
+
+Then name the numbers in the action, seven at most, for example `"files":[3]`. These files stay with the history of the ticket, and the agent gets them with your text. A file that no action names is deleted after a day. A ticket holds 40 files. One more gets 409.
+
+### `GET /api/tickets/ID/files/N`
+
+Answers the file like `GET /api/tickets/ID/media/N`.
 
 ### `GET /api/attention`
 

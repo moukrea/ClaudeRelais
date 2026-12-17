@@ -69,7 +69,8 @@ Tickets
   claude-relais finish ID "Summary" --report "Text" | --file path   A report ticket, 12,000 characters
   claude-relais ask ID "Question" --choice A --choice B [--recommendation A]   (manual mode)
   claude-relais ask ID "Question" ... [--image file]... [--sound file]   Six images and one sound, 1 MB each
-  claude-relais media ID [--output folder]   Save the files attached to a question
+  claude-relais answer | correct | note ID --file path [--image file]... [--sound file]...   Seven files at most
+  claude-relais media ID [--output folder]   Save the files of a question and of the history
   claude-relais consult ID "Question"     Bounded review of a local session
 
 On its own (off by default)
