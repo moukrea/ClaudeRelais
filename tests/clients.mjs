@@ -31,6 +31,8 @@ export async function clients(tmp, url, { a, request }) {
         cwd,
         timeout: 25000,
       });
+      // A command refused at once may be gone before its input is written.
+      proc.child.stdin.on('error', () => {});
       proc.child.stdin.end(input);
       const { stdout } = await proc;
       return JSON.parse(stdout);

@@ -97,7 +97,9 @@ test(
     assert.equal(existsSync(file), false);
     assert.equal(realpathSync(entry), before);
     assert.match(piped('bash', '--from-source').stderr, /from a ClaudeRelais checkout/);
-    assert.match(piped('sh').stderr, /needs bash/);
+    // Where sh is bash itself, as on Fedora, the installer simply runs.
+    const sh = spawnSync('sh', ['-c', 'printf %s "${BASH_VERSION:-}"'], { encoding: 'utf8' });
+    if (!sh.stdout) assert.match(piped('sh').stderr, /needs bash/);
     assert.equal(piped('bash', '--uninstall').status, 0);
     assert.equal(existsSync(entry), false);
     // A release with the window links it beside the command and lets it add

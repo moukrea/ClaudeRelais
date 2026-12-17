@@ -189,6 +189,7 @@ const env = {
   LANG: 'en_US.UTF-8',
   USER: process.env.USER,
   SHELL: '/bin/sh',
+  TMPDIR: tmpdir(),
   TMUX_TMPDIR: tmp,
   RELAIS_TEST_ROOT: tmp,
   RELAIS_TEST_CLI: bin,
