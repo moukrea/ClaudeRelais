@@ -221,6 +221,11 @@ pub(super) fn identity(run: &Run, folder: &Path) -> Result<V> {
     let title = format!("{} · {}", ticket.unwrap_or("Relais"), role_title(run.role));
     Ok(json!({"ticket":ticket,"role":run.role,"project":run.project,"backend":backend(&run.portal)?,"key":key,"title":title}).compact())
 }
+fn leaving(err: &str) -> bool {
+    ["server exited", "lost server", "no server running"]
+        .iter()
+        .any(|s| err.contains(s))
+}
 pub(super) fn open(t: &V, folder: &Path, cwd: &Path, portal: &Path) -> Result<()> {
     private_run(folder)?;
     check!(valid(t.s("key")));
@@ -245,27 +250,38 @@ pub(super) fn open(t: &V, folder: &Path, cwd: &Path, portal: &Path) -> Result<()
             answer["error"].as_str().unwrap_or_else(|| launch_error(""))
         );
     } else {
-        let out = process::capture(
-            tmux()
-                .args([
-                    "-f",
-                    "/dev/null",
-                    "new-session",
-                    "-d",
-                    "-x",
-                    "126",
-                    "-y",
-                    "38",
-                    "-c",
-                ])
-                .arg(cwd)
-                .args(["-s", t.s("key"), "--"])
-                .arg(current_exe()?)
-                .arg("__terminal")
-                .arg(folder),
-            7,
-            8192,
-        );
+        let mut tries = 5;
+        let out = loop {
+            let out = process::capture(
+                tmux()
+                    .args([
+                        "-f",
+                        "/dev/null",
+                        "new-session",
+                        "-d",
+                        "-x",
+                        "126",
+                        "-y",
+                        "38",
+                        "-c",
+                    ])
+                    .arg(cwd)
+                    .args(["-s", t.s("key"), "--"])
+                    .arg(current_exe()?)
+                    .arg("__terminal")
+                    .arg(folder),
+                7,
+                8192,
+            );
+            tries -= 1;
+            // The server leaves with its last session. A start at that very
+            // moment reaches it on its way out, and the next one gets a new one.
+            if tries > 0 && out.as_ref().is_ok_and(|o| !o.ok && leaving(&o.err)) {
+                std::thread::sleep(Duration::from_millis(50));
+                continue;
+            }
+            break out;
+        };
         check!(
             out.is_ok_and(|o| o.ok),
             409,

@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { createServer } from 'node:net';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { once } from 'node:events';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { bin, claude, fixture } from './fixtures/native.mjs';
 import { terminal } from './fixtures/pty.mjs';
 
@@ -99,7 +99,7 @@ for (const plugin of [true, false]) {
       writeFileSync(
         probe,
         `#!/usr/bin/env node
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 if(process.env.RELAIS_TTY){
   const stat=readFileSync('/proc/self/stat','utf8').split(') ')[1].split(' ');
   const {JAUNT_SESSION_ID:id,CLAUDE_CODE_PLUGIN_DIRS:dirs, JAUNT_MOD_SOCKET:socket, JAUNT_MOD_TOKEN:token}=process.env;
@@ -215,3 +215,33 @@ test('A refusal at the Jaunt boundary cannot start an agent, retry silently or s
   assert.equal(done.usage.requests, 1);
   assert.equal(attempts.length, 1);
 });
+
+// The tmux server leaves with its last session: a ticket started at the
+// moment another one ends reaches it on its way out.
+for (const [message, starts, code] of [
+  ['server exited unexpectedly', 2, 0],
+  ['create window failed: no space', 1, 1],
+])
+  test('A start that tmux refuses · ' + message, (t) => {
+    const { tmp, env, run } = fixture(t);
+    const programs = join(tmp, 'bin'),
+      log = join(tmp, 'starts');
+    mkdirSync(programs);
+    const real = execFileSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim();
+    writeFileSync(
+      join(programs, 'tmux'),
+      `#!/bin/sh
+case " $* " in *" new-session "*)
+  echo start >> '${log}'
+  [ "$(wc -l < '${log}')" -gt 1 ] || { echo '${message}' >&2; exit 1; };;
+esac
+exec '${real}' "$@"
+`,
+      { mode: 0o700 },
+    );
+    env.PATH = programs + ':' + env.PATH;
+    const out = run('ticket', 'Answer', '--criteria', 'Return 42', '--scope', 'answer.cjs', '--start');
+    assert.equal(out.status, code, out.stderr);
+    if (code) assert.match(out.stderr, /tmux/);
+    assert.equal(readFileSync(log, 'utf8').trim().split('\n').length, starts);
+  });
