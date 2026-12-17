@@ -29,6 +29,7 @@ Conversation
   claude-relais tune [--agents open|full|sealed] [--plugins list|*] [--mcp file]
   Agents are ordinary Claude Code sessions in the ticket worktree.
   --agents sealed goes back to read and edit tools only.
+  claude-relais tune [--tools Artifact,Workflow|*]   Tools a ticket agent starts without otherwise
   claude-relais tune [--flow plain|guided] [--agent-ttl 5m]
   plain hands the agent the ticket as you typed it. guided adds a plan and a check tool.
   claude-relais tune [--review auto|always|never] [--review-lines 400]

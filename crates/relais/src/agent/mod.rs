@@ -76,6 +76,15 @@ pub(crate) fn tuned(r: &V, t: &V, role: &str) -> V {
             }
         }
     }
+    // A ticket that asks for such a page is handed the tool that makes it.
+    let asked = ["title", "criteria", "design", "lastAnswer"]
+        .iter()
+        .any(|k| re!(r"(?i)\bart[ie]facts?\b").is_match(t.s(k)));
+    if asked {
+        if let Some(kept) = out["keepTools"].as_array_mut() {
+            kept.push(json!("Artifact"))
+        }
+    }
     out
 }
 /// The default path: an ordinary Claude Code session gets the ticket as a

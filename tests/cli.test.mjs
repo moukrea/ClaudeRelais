@@ -463,15 +463,19 @@ test('Agents are open sessions with a few guards. A long dossier is handed over 
   for (const sealed of ['--tools', '--setting-sources', '--disable-slash-commands', '--restricted'])
     assert.ok(!open.args.includes(sealed), sealed);
   assert.ok(open.args.includes('--strict-mcp-config'));
+  // Nothing a ticket would not use is paid for at the start of its session.
+  assert.match(flag(open.args, '--disallowedTools'), /^Artifact,AskUserQuestion,/);
   assert.equal(open.agents, 'open');
   assert.equal(open.source, cwd);
   assert.equal(open.rules, null);
   const settings = JSON.parse(flag(open.args, '--settings'));
   assert.equal(settings.hooks.PreToolUse[0].matcher, 'Edit|Write|MultiEdit|NotebookEdit|Bash');
   assert.deepEqual(settings.permissions.allow, ['mcp__relais__check']);
+  assert.equal(settings.skillOverrides.schedule, 'name-only');
   cli('tune', '--agents', 'full');
   launch();
-  assert.ok(!seen().args.includes('--strict-mcp-config'));
+  const full = seen().args;
+  assert.ok(!full.includes('--strict-mcp-config') && !full.includes('--disallowedTools'));
   cli('tune', '--agents', 'sealed');
   launch();
   const sealed = seen();

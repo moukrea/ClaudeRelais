@@ -14,7 +14,7 @@ const RULES: &str = r#"Stay on this branch and do not push or open a request. On
 const QUESTION: &str = r#"If you cannot go on without a decision from the person, stop and end your message with {"question":"context and question","choices":["option and effect","other option and effect"],"recommendation":"option and reason"}. Only when they must see or hear something to decide, add "images":["/absolute/path.png"] (up to 6) or "sound":"/absolute/path.mp3", 1 MB each, saved outside this folder."#;
 const CLOSING: &str = r#"Close with a message for whoever takes the subject up next, under 1,800 characters and entirely in the language of the request above: what is done and decided, what you tried that did not work, where it is in the code, what is left."#;
 const REPORT: &str = r#"This asks for a written result, not a change: leave every file as you found it. Your last message is the report the person reads, in Markdown, up to 10,000 characters. It must stand alone, with what you checked and how."#;
-const REVIEW: &str = r#"Review this delivery, written by someone else. Read what you need around the change. Look for what would break, for criteria that are not met and for tests that prove nothing. Change no file, and do not run again a whole suite that has passed. End with only {"ok":true,"text":"what you checked, or the blocking defects"}, its text under 1,500 characters and entirely in the language of the request below. Use false only for a defect that must be fixed before delivery."#;
+const REVIEW: &str = r#"Review this delivery, written by someone else. Read the change and the files it touches in a single step, then what you need around it. Look for what would break, for criteria that are not met and for tests that prove nothing. Change no file, and do not run again a whole suite that has passed. End with only {"ok":true,"text":"what you checked, or the blocking defects"}, its text under 1,500 characters and entirely in the language of the request below. Use false only for a defect that must be fixed before delivery."#;
 
 /// What earlier deliveries on the same subject have left, latest first: those
 /// this ticket depends on, then its topic, then those that touched its files.
@@ -169,13 +169,16 @@ pub(crate) fn review(
         ))
     }
     let whole = format!("\n\nThe change:\n{diff}");
+    let files = e["files"].strings();
     if units(&text) + units(&whole) <= room {
         text.push_str(&whole)
     } else {
         text.push_str(&format!(
-            "\n\nThe change is in {} ({} lines). It is also `git diff {base} HEAD` in this folder.",
+            "\n\nThe change is in {} ({} lines). It is also `git diff {base} HEAD` in this folder. It touches {}{}",
             file.display(),
-            diff.lines().count()
+            diff.lines().count(),
+            files[..files.len().min(12)].join(", "),
+            if files.len() > 12 { " and others." } else { "." }
         ))
     }
     text

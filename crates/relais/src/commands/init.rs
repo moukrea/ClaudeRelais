@@ -49,6 +49,7 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
         ("sensitive", "sensitive"),
         ("test-paths", "tests"),
         ("plugins", "keepPlugins"),
+        ("tools", "keepTools"),
         ("deps", "deps"),
     ] {
         if o.has(flag) {
@@ -133,6 +134,7 @@ pub(super) fn tune(o: &Opts) -> Result<V> {
         "codeMode",
         "expressPatch",
         "keepPlugins",
+        "keepTools",
         "mcpConfig",
         "agents",
         "commitSubject",

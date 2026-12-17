@@ -16,7 +16,7 @@ import { dirname, join } from 'node:path';
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
   console.log(
-    '--restricted --resume --mcp-config --permission-mode --strict-mcp-config --settings --session-id --tools --effort',
+    '--restricted --resume --mcp-config --permission-mode --strict-mcp-config --settings --session-id --tools --disallowedTools --effort',
   );
   process.exit();
 }

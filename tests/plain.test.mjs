@@ -77,6 +77,21 @@ test('A change above the limit of lines is reviewed, unless the project wants no
   const unread = draft('--start');
   assert.deepEqual([unread.state, roles(unread.id)], ['delivered', ['worker']]);
 });
+test('A tool left out comes back for a ticket that needs it, or for a project', (t) => {
+  const { cli, draft, seen } = recorded(t);
+  const out = () => seen().args[seen().args.indexOf('--disallowedTools') + 1].split(',');
+  draft('--start');
+  assert.ok(out().includes('Artifact') && out().includes('Workflow'));
+  draft('--design', 'Show the result in an artifact.', '--start');
+  assert.ok(!out().includes('Artifact') && out().includes('Workflow'));
+  cli('init', '--project', 'demo', '--tools', 'Workflow');
+  draft('--start');
+  assert.ok(out().includes('Artifact') && !out().includes('Workflow'));
+  cli('tune', '--tools', '*');
+  cli('init', '--project', 'demo', '--tools', '*');
+  draft('--start');
+  assert.ok(!seen().args.includes('--disallowedTools'));
+});
 test('A change above the limit of lines is reviewed by default', (t) => {
   const { cli, draft, roles } = recorded(t, 'big');
   cli('init', '--project', 'demo', '--review-lines', '100');
@@ -95,6 +110,9 @@ test('A reviewer gets the request, the closing message and the change', (t) => {
   for (const part of ['Return 42', 'Calculation fixed', '-module.exports = 40', '+module.exports = 42'])
     assert.ok(opening.includes(part), part);
   assert.ok(!args.includes('--mcp-config'));
+  // Reading is all it does: it does not pay for the rest.
+  assert.equal(args[args.indexOf('--tools') + 1], 'Read,Grep,Glob,Bash');
+  assert.ok(args.includes('--disable-slash-commands') && !args.includes('--disallowedTools'));
   assert.equal(cli('show', read.id).ticket.costs.review.requests, 1);
 });
 

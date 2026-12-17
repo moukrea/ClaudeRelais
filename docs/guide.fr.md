@@ -74,6 +74,8 @@ Le mode normal charge les outils Relais, son plugin et le MCP explicitement conf
 
 Un agent qui réalise, relit, planifie ou répond à une consultation est une session Claude Code ordinaire, ouverte dans le worktree du ticket. Elle dispose du shell, des skills, des règles du projet (`CLAUDE.md`, `AGENTS.md`, `.claude/`) et de la mémoire du dépôt. Elle charge les mêmes plugins et serveurs MCP que l’orchestrateur : ceux de `--plugins` et de `--mcp`. Relais lui donne le ticket et le dossier de travail. Il ne remplace pas le harnais de Claude Code.
 
+Une nouvelle session paie d’abord la description de ses outils. Elle démarre donc sans ceux qu’un ticket n’utilise pas : `Artifact`, `AskUserQuestion`, `ListAgents`, `ReportFindings`, `ScheduleWakeup` et `Workflow`. `Artifact` représente à lui seul la moitié de cette description. Un ticket qui parle d’un artifact retrouve cet outil. `--tools Artifact` le garde pour tout un projet, `--tools '*'` les garde tous. Un relecteur reçoit les outils de lecture et le shell, sans les skills.
+
 | Réglage                             | Effet                                                                                                                                              |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--agents open`                     | Par défaut. Session complète, plugins de `--plugins`, serveurs de `--mcp`.                                                                         |

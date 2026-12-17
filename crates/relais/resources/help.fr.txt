@@ -28,6 +28,7 @@ Conversation
   claude-relais tune [--agents open|full|sealed] [--plugins liste|*] [--mcp fichier]
   Les agents sont des sessions Claude Code ordinaires dans le worktree du ticket.
   --agents sealed revient aux seuls outils de lecture et d’édition.
+  claude-relais tune [--tools Artifact,Workflow|*]   Outils que l’agent d’un ticket n’a pas sinon
   claude-relais tune [--flow plain|guided] [--agent-ttl 5m]
   plain remet à l’agent le ticket comme tu l’as tapé. guided ajoute un plan et un outil de contrôle.
   claude-relais tune [--review auto|always|never] [--review-lines 400]

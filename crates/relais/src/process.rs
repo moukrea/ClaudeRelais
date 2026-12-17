@@ -128,6 +128,7 @@ pub(crate) fn supports_claude() -> Result<()> {
         "--settings",
         "--session-id",
         "--tools",
+        "--disallowedTools",
         "--effort",
     ]
     .into_iter()

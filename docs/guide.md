@@ -74,6 +74,8 @@ The default mode loads the Relais plugin, ticket tools and explicitly configured
 
 An agent that implements, reviews, plans or answers a consultation is an ordinary Claude Code session opened in the ticket worktree. It has the shell, skills, the project's rules (`CLAUDE.md`, `AGENTS.md`, `.claude/`) and the repository memory. It loads the same plugins and MCP servers as the orchestrator: those of `--plugins` and `--mcp`. Relais gives it the ticket and the working folder. It does not replace the Claude Code harness.
 
+A new session first pays for the description of its tools, so it starts without those a ticket has no use for: `Artifact`, `AskUserQuestion`, `ListAgents`, `ReportFindings`, `ScheduleWakeup` and `Workflow`. `Artifact` alone is half of that description. A ticket that mentions an artifact gets that tool back. `--tools Artifact` keeps it for a whole project, `--tools '*'` keeps them all. A reviewer gets the reading tools and the shell, without skills.
+
 | Setting                             | Effect                                                                                                                                   |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `--agents open`                     | Default. Full session, plugins from `--plugins`, servers from `--mcp`                                                                    |

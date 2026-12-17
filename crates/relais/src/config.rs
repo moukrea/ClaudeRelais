@@ -330,7 +330,7 @@ impl State {
         for k in ["autoLand", "codeMode", "expressPatch"] {
             check!(r[k].is_boolean())
         }
-        for k in ["sensitive", "tests", "keepPlugins"] {
+        for k in ["sensitive", "tests", "keepPlugins", "keepTools"] {
             array(&r[k], 100, 300)?;
         }
         for dep in array(&r["deps"], 2, 20)? {
@@ -369,7 +369,7 @@ pub(crate) fn defaults() -> V {
     json!({"base":"","model":"opus","effort":"high","check":"","regression":"","prepare":"","deps":[],"sensitive":[],
         "tests":["test","tests","__tests__","spec"],"timeoutSeconds":600,"maxTurns":85,"budget":12,"dossierChars":56000,
         "sessionTTL":"1h","agentTTL":"5m","subagentTTL":"5m","flow":"plain","review":"auto","reviewLines":400,"delivery":"integration","expressPatch":true,"autoLand":false,"sandbox":"linux",
-        "codeMode":false,"leadWindow":300000,"workerWindow":250000,"leadOutput":8000,"workerOutput":20000,"mcpConfig":"","keepPlugins":[],
+        "codeMode":false,"leadWindow":300000,"workerWindow":250000,"leadOutput":8000,"workerOutput":20000,"mcpConfig":"","keepPlugins":[],"keepTools":[],
         "agents":"open","commitSubject":"","branchName":"","maxDecisions":5,"maxRuns":3,"reviewModel":"","reviewEffort":"","instructions":""})
 }
 fn pin_file(path: &Path) -> Result<PathBuf> {

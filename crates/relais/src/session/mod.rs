@@ -106,6 +106,34 @@ pub(crate) fn muted_plugins(keep: &V) -> V {
     }
     result
 }
+/// Built-in tools a ticket has no use for, or that would wait for a person who
+/// is not there. Their descriptions are most of what a new session pays for.
+/// `keepTools` gives them back.
+const IDLE_TOOLS: &[&str] = &[
+    "Artifact",
+    "AskUserQuestion",
+    "ListAgents",
+    "ReportFindings",
+    "ScheduleWakeup",
+    "Workflow",
+];
+/// A reviewer reads the change, its surroundings, and runs a test.
+const REVIEW_TOOLS: &str = "Read,Grep,Glob,Bash";
+/// Skills that set Claude Code up or drive it over time. They stay available,
+/// by name alone.
+const IDLE_SKILLS: &[&str] = &[
+    "claude-approvals",
+    "eval-builder",
+    "fewer-permission-prompts",
+    "keybindings-help",
+    "loop",
+    "plugin-authoring",
+    "schedule",
+    "ship-local",
+    "steward",
+    "update-config",
+    "workflow-authoring",
+];
 pub(crate) fn can_resume(last: i64, peak: Option<i64>, ttl: &str) -> bool {
     last > 0
         && peak.is_some_and(|p| {
@@ -334,7 +362,12 @@ impl Run {
         });
         if open {
             if !full {
-                settings["enabledPlugins"] = muted_plugins(&self.r["keepPlugins"])
+                settings["enabledPlugins"] = muted_plugins(&self.r["keepPlugins"]);
+                settings["skillOverrides"] = IDLE_SKILLS
+                    .iter()
+                    .map(|name| ((*name).to_owned(), json!("name-only")))
+                    .collect::<serde_json::Map<_, _>>()
+                    .into()
             }
             if let Some(mcp) = &self.rpc {
                 settings["permissions"] = json!({"allow":mcp.names})
@@ -355,6 +388,26 @@ impl Run {
         let title = terminals::role_title(self.role);
         if !full {
             args.push("--strict-mcp-config".into())
+        }
+        if open && !full {
+            let keep = self.r["keepTools"].strings();
+            let idle = IDLE_TOOLS
+                .iter()
+                .filter(|name| !keep.contains(name) && !keep.contains(&"*"))
+                .copied()
+                .collect::<Vec<_>>()
+                .join(",");
+            let lean: &[&str] = match (self.role, idle.as_str()) {
+                ("review", _) => &[
+                    "--tools",
+                    REVIEW_TOOLS,
+                    "--disable-slash-commands",
+                    "--no-chrome",
+                ],
+                (_, "") => &[],
+                _ => &["--disallowedTools", &idle],
+            };
+            args.extend(lean.iter().map(|s| (*s).to_owned()))
         }
         if !open {
             args.extend(
