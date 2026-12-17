@@ -113,6 +113,7 @@ pub(crate) fn run(mut args: Vec<String>) -> Result<()> {
             ))
         }
         "__pulse" => return crate::session::host::pulse(),
+        "__wake" => return crate::session::host::wake(),
         "__hook" => {
             let name = args.get(1).context("Missing hook")?;
             if let Err(e) = crate::hooks::hook(name) {

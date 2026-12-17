@@ -109,7 +109,7 @@ Ces refus sont des rappels pour l’agent, pas un bac à sable : une session ouv
 | `--flow guided`      | Ajoute un plan à valider pour un ticket sensible, des fichiers cités, un outil de contrôle et une réponse à champs. |
 | `--review auto`      | Par défaut. `always` fait relire chaque changement, `never` aucun, sauf un ticket créé avec `--risk high`.          |
 | `--review-lines 400` | Lignes de code modifiées au-delà desquelles un changement est relu.                                                 |
-| `--agent-ttl 5m`     | Durée de vie du cache d’un agent de ticket. `1h` coûte plus cher à écrire.                                          |
+| `--agent-ttl 5m`     | Par défaut, et Relais garde ce cache pendant une commande longue. `1h` coûte plus cher à écrire                     |
 
 Un ticket avec `--proof tests`, ou un projet avec `--agents sealed`, suit toujours le parcours guidé.
 
@@ -223,6 +223,8 @@ Par défaut, un worktree neuf ne réutilise pas les dépendances ignorées du ch
 claude-relais init --project catalogue \
   --check 'node --test {tests}' --regression 'node --test'
 ```
+
+**Une commande longue de l’agent.** Un cache de cinq minutes expirerait pendant ce temps, et toute la conversation serait réécrite. Au bout de 3 min 45, la commande continue en arrière-plan. Tant qu’elle tourne, un tour d’un mot toutes les 3 min 45 garde le cache, huit fois au plus. Le ticket montre combien de ces tours il a fallu. Il n’y en a aucun tant qu’un ticket attend une personne.
 
 Un échec de la suite est ensuite vérifié sur ses seuls fichiers : rejoués deux fois seuls, puis une fois sur la base. La suite entière ne tourne jamais sur la base quand le lanceur de tests nomme le fichier de chaque échec.
 

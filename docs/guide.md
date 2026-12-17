@@ -109,7 +109,7 @@ These refusals remind the agent. They are not a sandbox: an open session has a s
 | `--flow guided`      | Adds a plan to approve for a sensitive ticket, quoted files, a check tool and an answer with fields   |
 | `--review auto`      | Default. `always` has every change reviewed, `never` none, except a ticket created with `--risk high` |
 | `--review-lines 400` | Changed lines of code above which a change is reviewed                                                |
-| `--agent-ttl 5m`     | How long the cache of a ticket agent is kept. `1h` costs more to write                                |
+| `--agent-ttl 5m`     | Default, and Relais keeps that cache during a long command. `1h` costs more to write                  |
 
 A ticket with `--proof tests`, or a project with `--agents sealed`, always takes the guided path.
 
@@ -223,6 +223,8 @@ A project session follows its own tickets. A workspace session can follow all ac
 claude-relais init --project catalog \
   --check 'node --test {tests}' --regression 'node --test'
 ```
+
+**A long command of the agent.** A cache of five minutes would expire during it, and the whole conversation would be written again. After 3 min 45, the command goes on in the background. While it runs, a one-word turn every 3 min 45 keeps the cache, eight times at most. The ticket shows how many of these turns it needed. None happens while a ticket waits for a person.
 
 A failure in the suite is then checked on its own files: played twice alone, then once on the base. The whole suite never runs on the base when the runner names the file of each failure.
 

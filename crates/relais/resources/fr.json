@@ -765,5 +765,6 @@
   " request · ": " requête · ",
   "{tests} belongs to the check, with a regression command for the whole suite.": "{tests} va dans --check, avec une commande --regression pour la suite entière.",
   "Paths are relative to the repository. A pattern such as src/**/auth or *.sql also works.": "Les chemins partent du dépôt. Un motif comme src/**/auth ou *.sql convient aussi.",
-  "No file matches these sensitive paths yet: ": "Aucun fichier ne correspond encore à ces chemins sensibles : "
+  "No file matches these sensitive paths yet: ": "Aucun fichier ne correspond encore à ces chemins sensibles : ",
+  " to keep the cache during a command": " pour garder le cache pendant une commande"
 }

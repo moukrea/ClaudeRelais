@@ -299,8 +299,19 @@ function consumption(t: Ticket) {
     ${steps
       .filter(([role]) => t.costs?.[role]?.requests)
       .map(([role, fr, en]) => {
-        const { requests, usd } = t.costs![role]!;
-        return fact(tr(fr, en), num(requests) + tr(' req. · ', ' req. · ') + money(usd));
+        const { requests, usd, waits } = t.costs![role]!;
+        return fact(
+          tr(fr, en),
+          num(requests) +
+            tr(' req. · ', ' req. · ') +
+            money(usd) +
+            (waits
+              ? '<br><small>' +
+                num(waits) +
+                tr(' pour garder le cache pendant une commande', ' to keep the cache during a command') +
+                '</small>'
+              : ''),
+        );
       })
       .join('')}</dl>
     ${t.calls?.partial ? paragraph(tr('Le coût d’au moins une session reste à confirmer.', 'At least one session has no confirmed cost.')) : ''}`,

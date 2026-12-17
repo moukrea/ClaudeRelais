@@ -156,3 +156,21 @@ pub(crate) fn pulse() -> Result<()> {
     }
     Ok(())
 }
+const STILL_RUNS: &str = "Relais: what you left in the background still runs. If you need its result, answer with the single word Waiting: you will be told when it ends. If you do not, stop it and give your last message again.";
+/// Runs beside a session whose turn has ended while its commands still run.
+/// Leaving with 2 opens a turn with the text below.
+pub(crate) fn wake() -> Result<()> {
+    let raw: V = serde_json::from_str(&stdin(16 * 1024 * 1024)?)?;
+    let path = PathBuf::from(envvar("RELAIS_TTY"));
+    if raw["background_tasks"].list().is_empty() || path.as_os_str().is_empty() {
+        return Ok(());
+    }
+    let ask = json!({"type":"Wake","session":raw["session_id"]});
+    // The session may have moved on or ended meanwhile: there is no one to wake.
+    let wait = super::warm() / 1000 + 30;
+    if ipc::exchange(&path, &ask, wait).is_ok_and(|reply| reply.b("wake")) {
+        eprintln!("{STILL_RUNS}");
+        std::process::exit(2)
+    }
+    Ok(())
+}

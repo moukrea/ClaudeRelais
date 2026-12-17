@@ -104,7 +104,13 @@ fn normalize(row: &V, a: &V, previous: &[String]) -> Result<Record> {
         for role in lifecycle::ROLES {
             let cost = &data["costs"][role];
             if !cost.is_null() {
-                costs[role] = json!({"requests":integer(&cost["requests"],0,1_000_000_000)?,"usd":number(&cost["usd"],0.,1e9)?})
+                let requests = integer(&cost["requests"], 0, 1_000_000_000)?;
+                let waits = if cost.has("waits") {
+                    integer(&cost["waits"], 0, requests)?
+                } else {
+                    0
+                };
+                costs[role] = json!({"requests":requests,"usd":number(&cost["usd"],0.,1e9)?,"waits":(waits>0).then_some(waits)}).compact()
             }
         }
         t["costs"] = costs

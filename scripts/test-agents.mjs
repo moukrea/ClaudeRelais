@@ -67,6 +67,8 @@ const provider = createServer(async (req, res) => {
     manual: history.includes('HUMAN_FOLLOW_UP'),
     results: history.includes('tool_result'),
     notice: history.includes('task-notification'),
+    woken: history.split('in the background still runs').length - 1,
+    at: Date.now(),
     refused: history.includes(refusal),
     dossier: history.includes(dossierMark),
   };
@@ -112,6 +114,13 @@ const provider = createServer(async (req, res) => {
         reply = 'The tests are running. I will report when they end.';
       // Nothing in its form tells this closing message from the word above.
       else if (scenario === 'plain') reply = 'Sorted by name. The tests pass.';
+    } else if (scenario === 'long') {
+      // Nothing asks for the background: the command outlasts the cache.
+      if (calls.length === 1) {
+        name = 'Bash';
+        payload = { command: 'sleep 9', description: 'Whole suite', timeout: 600000 };
+      } else if (told('<status>completed')) reply = 'Sorted by name. The tests pass.';
+      else reply = told('in the background still runs') ? 'Waiting.' : 'The tests are running.';
     } else if (scenario === 'check') {
       // The same with the check of the launcher, moved to the background.
       if (calls.length === 1) {
@@ -352,6 +361,18 @@ async function run(name, opts = {}) {
       }
       // The notice of a background task reaches the session, and the answer is
       // the one written after it.
+      // The command leaves the turn before the cache expires, then one short
+      // turn at a time keeps it, and the result comes as soon as there is one.
+      if (name === 'long') {
+        const at = calls.map((c) => c.at - calls[0].at);
+        assert.ok(at[1] > 2000 && at[1] < 6000, String(at));
+        assert.deepEqual(
+          calls.map((c) => c.woken),
+          [0, 0, 1, 2, 2],
+        );
+        assert.match(data.response, /^Sorted by name/);
+        assert.equal(data.waits, 2);
+      }
       if (['notice', 'shell', 'check', 'plain'].includes(name)) {
         assert.ok(calls.at(-1).notice);
         assert.match(
@@ -429,10 +450,15 @@ try {
     await run('notice', { vars: background, limit: 45000 });
     await run('shell', { vars: background, limit: 45000 });
     await run('plain', { plain: true, vars: background, limit: 45000 });
+    await run('long', {
+      plain: true,
+      vars: { ...background, RELAIS_TEST_WARM_MS: '2500' },
+      limit: 45000,
+    });
     await run('check', {
       mcp: true,
       slow: 6000,
-      vars: { ...background, CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: '1000' },
+      vars: { ...background, RELAIS_TEST_WARM_MS: '2500' },
       limit: 45000,
     });
     await run('standard');

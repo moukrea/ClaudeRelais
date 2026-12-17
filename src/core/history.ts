@@ -109,7 +109,9 @@ function normalize(raw: unknown, a: Actor, previous: string[]) {
       if (costs[role] === undefined) continue;
       const cost = obj(costs[role]);
       t.costs[role] = { requests: number(cost.requests, 0, 1e9), usd: number(cost.usd, 0, 1e9) };
-      ensure(Number.isInteger(t.costs[role].requests));
+      const waits = number(cost.waits ?? 0, 0, t.costs[role].requests);
+      ensure(Number.isInteger(t.costs[role].requests) && Number.isInteger(waits));
+      if (waits) t.costs[role].waits = waits;
     }
   }
   if (data.lastAnswer) t.lastAnswer = str(data.lastAnswer, 1600);

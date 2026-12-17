@@ -161,7 +161,10 @@ export const emptyUsage = (): Usage => ({
 });
 /** What a session of a ticket was opened for. */
 export const roles = ['patch', 'worker', 'plan', 'review'] as const;
-export type Costs = Partial<Record<(typeof roles)[number], { requests: number; usd: number }>>;
+/** `waits`: the requests among them that only kept the cache during a command. */
+export type Costs = Partial<
+  Record<(typeof roles)[number], { requests: number; usd: number; waits?: number }>
+>;
 export const runCounts = () => ({ patch: 0, worker: 0, plan: 0, review: 0, partial: 0 });
 // Only exact, public command names may appear in shared evidence. Recipe
 // arguments, paths, environment variables and shell scripts stay on the runner.

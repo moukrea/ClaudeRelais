@@ -284,15 +284,21 @@ fn ticket(data: &V) -> String {
                 let cost = &t["costs"][role];
                 let n = cost.i("requests");
                 if n > 0 {
+                    let waits = cost.i("waits");
                     rows.push(format!(
-                        "  {}{n}{}{:.4} USD",
+                        "  {}{n}{}{:.4} USD{}",
                         tr(name),
                         tr(if n == 1 {
                             " request · "
                         } else {
                             " requests · "
                         }),
-                        cost.n("usd")
+                        cost.n("usd"),
+                        if waits > 0 {
+                            format!(" · {waits}{}", tr(" to keep the cache during a command"))
+                        } else {
+                            String::new()
+                        }
                     ))
                 }
             }

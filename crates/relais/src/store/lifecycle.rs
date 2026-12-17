@@ -279,8 +279,15 @@ fn record(t: &mut V, b: &V) -> Result<()> {
         if !t.has("costs") {
             t["costs"] = json!({})
         }
+        // Requests that only kept the cache while a command was running.
+        let waits = if b.has("waits") {
+            integer(&b["waits"], 0, amount.i("requests"))?
+        } else {
+            0
+        };
         let cost = &t["costs"][role];
-        t["costs"][role] = json!({"requests":cost.i("requests")+amount.i("requests"),"usd":cost.n("usd")+amount.n("usd")});
+        let waits = cost.i("waits") + waits;
+        t["costs"][role] = json!({"requests":cost.i("requests")+amount.i("requests"),"usd":cost.n("usd")+amount.n("usd"),"waits":(waits>0).then_some(waits)}).compact();
         if !t.has("calls") {
             t["calls"] = counts()
         }

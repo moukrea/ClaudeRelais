@@ -222,6 +222,12 @@ pub(crate) fn hook(kind: &str, block: bool) -> Result<V> {
 }
 
 const WAIT_FOR_TOOLS: &str = "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS";
+const WAIT_FOR_COMMANDS: &str = "CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS";
+/// The longest silence of a session whose cache lasts five minutes. Counted
+/// from the end of a request, when its cache has already aged a little.
+pub(crate) fn warm() -> u64 {
+    envvar("RELAIS_TEST_WARM_MS").parse().unwrap_or(225_000)
+}
 
 pub(crate) struct Run {
     pub state: State,
@@ -307,10 +313,18 @@ impl Run {
         } else {
             "Read|Glob|Grep|Edit|Write"
         };
+        let mut stop = vec![event.clone()];
+        if self.keeps_warm() {
+            let wake = format!(
+                "{} __wake",
+                process::quote(&current_exe()?.to_string_lossy())
+            );
+            stop.push(json!({"hooks":[{"type":"command","command":wake,"asyncRewake":true,"timeout":600}]}))
+        }
         let mut settings = json!({
             "hooks":{
                 "PreToolUse":[{"matcher":guarded,"hooks":[hook("guard",true)?]},event],
-                "UserPromptSubmit":[event],"Stop":[event],"StopFailure":[event],"PermissionRequest":[event],
+                "UserPromptSubmit":[event],"Stop":stop,"StopFailure":[event],"PermissionRequest":[event],
                 "Notification":[event],"PostToolUse":[event],"PostToolUseFailure":[event],
                 "PreCompact":[{"hooks":[hook("precompact",true)?]}],
                 "SessionStart":[event,{"matcher":"compact","hooks":[hook("work-compact",true)?]}]
@@ -390,6 +404,9 @@ impl Run {
         args.extend(["--".into(), format!("Relais · {prefix} · {title}")]);
         Ok(args)
     }
+    fn keeps_warm(&self) -> bool {
+        self.r["agentTTL"] != "1h" && !matches!(self.role, "lead" | "patch") && !self.baseline
+    }
     pub fn execute(&self) -> Result<V> {
         check!(self.budget >= 0.01, 409, "Session budget exhausted");
         check!(
@@ -411,10 +428,15 @@ impl Run {
         vars.merge(json!({"RELAIS_WORKDIR":self.cwd,"RELAIS_CONTEXT":self.context,"RELAIS_THREAD":self.thread,"RELAIS_FROZEN":self.frozen.to_string(),"RELAIS_WRITE_SCOPE":self.scope.to_string(),
             "RELAIS_PROTECTED_TESTS":self.keep_tests.then(||self.r["tests"].to_string()),"RELAIS_RED_FILE":self.red_file,
             "RELAIS_AGENTS":open(&self.r,self.role).then_some("open"),"RELAIS_SOURCE":self.source}).compact());
-        // The session waits for the check it asks for. Claude Code would move it
-        // to the background after two minutes and let the turn end without it.
+        // A long command or check goes on in the background before the cache
+        // expires, and the session is kept warm until it ends. With an hour of
+        // cache, the session simply waits for the check it asks for.
+        let patience = if self.keeps_warm() { warm() } else { 0 };
         if self.rpc.is_some() && vars.s(WAIT_FOR_TOOLS).is_empty() {
-            vars[WAIT_FOR_TOOLS] = json!("0")
+            vars[WAIT_FOR_TOOLS] = json!(patience.to_string())
+        }
+        if patience > 0 && vars.s(WAIT_FOR_COMMANDS).is_empty() {
+            vars[WAIT_FOR_COMMANDS] = json!(patience.to_string())
         }
         let start = json!({"type":"start","command":process::claude(),"args":self.args()?,"env":vars,"cwd":self.cwd});
         controller::execute(self, start)

@@ -641,8 +641,13 @@ export async function contract(send, secret, origin = 'https://relais.test') {
     partial: true,
   });
   simple = await change(simple, 'usage', { usage: { requests: 2, usd: 0.1 }, role: 'review' });
+  // Requests that only kept the cache during a command are counted apart.
+  const paced = { usage: { requests: 3, usd: 0.25 }, role: 'worker', waits: 2 };
+  await change(simple, 'usage', { ...paced, waits: 4 }, a, 400);
+  await change(simple, 'usage', { ...paced, waits: 0.5 }, a, 400);
+  simple = await change(simple, 'usage', paced);
   assert.deepEqual(simple.costs, {
-    worker: { requests: 4, usd: 0.75 },
+    worker: { requests: 7, usd: 1, waits: 2 },
     review: { requests: 2, usd: 0.1 },
   });
   await change(simple, 'submit', { ...done, known: ['x'.repeat(301)] }, a, 400);

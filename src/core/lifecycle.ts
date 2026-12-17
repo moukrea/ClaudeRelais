@@ -492,6 +492,9 @@ export function evolve(
         const cost = ((t.costs ??= {})[role] ??= { requests: 0, usd: 0 });
         cost.requests += spent.requests;
         cost.usd += spent.usd;
+        const waits = number(b.waits ?? 0, 0, spent.requests);
+        ensure(Number.isInteger(waits));
+        if (waits) cost.waits = (cost.waits ?? 0) + waits;
         if (b.partial === true) counts.partial++;
         // This is a subset of recorded usage. A run can include multiple
         // model requests and implementation work beyond the answer itself.

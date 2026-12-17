@@ -69,6 +69,10 @@ struct Controller<'a> {
     settle: Option<Instant>,
     /// The end of the wait for a next turn.
     hold: Option<Instant>,
+    /// A hook of the session that waits to be told to wake it, and when.
+    sleeper: Option<(Socket, Instant)>,
+    /// Turns opened only for that.
+    waits: usize,
     deadline: Instant,
 }
 impl Controller<'_> {
@@ -95,6 +99,18 @@ impl Controller<'_> {
         self.hold = None;
         self.answer.clear();
         self.meter.receipt = None;
+        self.wake(false);
+    }
+    /// A session that waits for a command sends nothing, and its cache expires
+    /// after five minutes. A short turn before that keeps it, for far less than
+    /// writing the whole conversation again.
+    fn wake(&mut self, due: bool) {
+        if let Some((mut socket, _)) = self.sleeper.take() {
+            let waits = due && self.ended.is_some() && self.tasks > 0 && self.settle.is_none();
+            if ipc::send(&mut socket, &json!({"wake":waits})).is_ok() && waits {
+                self.waits += 1
+            }
+        }
     }
     /// The turn is over. Its last message is the answer, unless another turn
     /// is due: a message waits in the queue, or the session ended on a word
@@ -317,6 +333,9 @@ impl Controller<'_> {
                     self.attention(l("Claude Code startup", "Ouverture de Claude Code"))
                 }
             }
+            if self.sleeper.as_ref().is_some_and(|(_, t)| *t <= now) {
+                self.wake(true)
+            }
             if [self.settle, self.hold]
                 .into_iter()
                 .flatten()
@@ -330,10 +349,17 @@ impl Controller<'_> {
                 }
                 break;
             }
-            let next = [self.opening, self.onboarding, self.settle, self.hold]
-                .into_iter()
-                .flatten()
-                .fold(self.deadline, Instant::min);
+            let sleeper = self.sleeper.as_ref().map(|(_, t)| *t);
+            let next = [
+                self.opening,
+                self.onboarding,
+                self.settle,
+                self.hold,
+                sleeper,
+            ]
+            .into_iter()
+            .flatten()
+            .fold(self.deadline, Instant::min);
             match rx.recv_timeout(next.saturating_duration_since(Instant::now())) {
                 Err(RecvTimeoutError::Timeout) => continue,
                 Err(RecvTimeoutError::Disconnected) | Ok(Event::Cancel) => {
@@ -349,6 +375,11 @@ impl Controller<'_> {
                     self.opening = Some(after(18000))
                 }
                 Ok(Event::Open(_)) => {}
+                Ok(Event::Hook(socket, data)) if data["type"] == "Wake" => {
+                    if data.s("session") == self.session {
+                        self.sleeper = Some((socket, after(super::warm())))
+                    }
+                }
                 Ok(Event::Hook(mut socket, data)) => {
                     if let Some(reply) = self.hook(data) {
                         let _ = ipc::send(&mut socket, &reply);
@@ -425,7 +456,7 @@ impl Controller<'_> {
         if partial && self.failure.is_empty() {
             self.failure = missing().into()
         }
-        json!({"response":self.answer,"session":self.session,"usage":usage,"error":(!self.failure.is_empty()).then_some(&self.failure),"partial":partial.then_some(true)}).compact()
+        json!({"response":self.answer,"session":self.session,"usage":usage,"waits":(self.waits>0).then_some(self.waits),"error":(!self.failure.is_empty()).then_some(&self.failure),"partial":partial.then_some(true)}).compact()
     }
 }
 pub(super) fn execute(run: &Run, mut start: V) -> Result<V> {
@@ -478,6 +509,8 @@ pub(super) fn execute(run: &Run, mut start: V) -> Result<V> {
         onboarding: None,
         settle: None,
         hold: None,
+        sleeper: None,
+        waits: 0,
         deadline: after(
             run.timeout
                 .unwrap_or_else(|| (run.r.i("timeoutSeconds") as u64 * 3000).max(300000)),

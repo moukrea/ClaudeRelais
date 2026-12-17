@@ -415,11 +415,11 @@ impl Runner<'_> {
             self.c,
             &id,
             &json!({"at":started,"project":self.t["project"],"role":role,"session":result["session"],"resume":resume,"characters":sent,
-            "usage":result["usage"],"partial":result.b("partial"),"ok":!result.has("error")}),
+            "usage":result["usage"],"waits":result["waits"],"partial":result.b("partial"),"ok":!result.has("error")}).compact(),
         )?;
         self.set(
             "usage",
-            json!({"usage":result["usage"],"role":role,"partial":result.b("partial")}),
+            json!({"usage":result["usage"],"role":role,"waits":result["waits"],"partial":result.b("partial")}).compact(),
         )?;
         if role == "worker" && !result.b("partial") {
             self.w.merge(json!({"session":result["session"],"lastRequest":now(),"peak":result["usage"]["peak"]}));
