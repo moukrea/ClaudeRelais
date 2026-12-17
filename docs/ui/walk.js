@@ -144,10 +144,14 @@
     // Play once, the first time the reader really sees it.
     if ('IntersectionObserver' in window)
       new IntersectionObserver(
-        ([entry]) => {
+        (entries) => {
+          const entry = entries.at(-1);
           // Most of it shows, or it fills most of a screen too short to hold it.
-          const room = entry.rootBounds?.height ?? window.innerHeight;
-          visible = entry.intersectionRatio >= 0.6 || entry.intersectionRect.height >= 0.6 * room;
+          // In a chapter that is not displayed yet, every size is zero.
+          const room = entry.rootBounds?.height || window.innerHeight;
+          visible =
+            entry.isIntersecting &&
+            (entry.intersectionRatio >= 0.6 || entry.intersectionRect.height >= 0.6 * room);
           if (visible && !touched && state === 'paused' && !still.matches) {
             touched = true;
             gentle = true;
@@ -156,7 +160,8 @@
           }
           settle();
         },
-        { threshold: [0, 0.2, 0.4, 0.6, 0.8, 1] },
+        // In small steps: on a short screen, a tall walkthrough never shows much of itself.
+        { threshold: Array.from({ length: 21 }, (_, n) => n / 20) },
       ).observe(walk);
     else visible = true;
   }

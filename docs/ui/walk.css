@@ -6,7 +6,6 @@
   border-radius: 20px;
   background: var(--card);
   box-shadow: var(--lift);
-  scroll-margin-top: calc(var(--top) + 16px);
 }
 .walk-head h2 {
   margin: 0;
