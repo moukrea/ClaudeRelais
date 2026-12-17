@@ -498,5 +498,6 @@ try {
   provider.closeAllConnections();
   provider.close();
   tty.dispose();
-  rmSync(tmp, { recursive: true, force: true });
+  // The last session may still be writing its usage.
+  rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
