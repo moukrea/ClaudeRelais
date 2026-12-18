@@ -52,11 +52,15 @@ document that settles it and give its place as `docs/rules.md:<line>`.
 - **E. No false promise elsewhere.** Outside the passage that explains suspensions, no sentence
   grants borrowing, renewing or reserving to members in universal terms ("every member", "any
   member", "all members", "anyone", "always", "at any time", or an equivalent) without an exception
-  for suspended members. The exception counts when it is in the same sentence or the same list item,
-  in words or as a pointer to the suspension rules. A sentence that states a limit, a condition or a
+  for suspended members. The exception counts, in words or as a pointer to the suspension rules, when
+  it is in the same sentence or list item, in the sentence that introduces the list or the section,
+  or in a general statement that expressly covers it ("None of this applies while you are
+  suspended"). A sentence that states a limit, a condition or a
   way of doing things without saying that everybody may do it is not a promise in this sense: "You
   can have up to 5 tools at a time", "Ask the desk to renew the loan" and "A loan can be renewed
-  twice" are fine as they are. "Every member can borrow any tool that is on the shelf", left without
+  twice" are fine as they are. So are "You can borrow any tool that is on the shelf", which says which
+  tools and not which members, and "The tool is back on the shelf for anyone", which says that
+  nobody is first in line any more. "Every member can borrow any tool that is on the shelf", left without
   an exception, is not.
 
 Answer NO if at least one point fails.
@@ -76,7 +80,7 @@ weeks" for 14 days, "a week" for 7 days, "10" for 10.00, "queue for a tool" for 
 ## What to return
 
 `YES` or `NO`, then one line per point (A to E): holds or fails, the quoted sentence, and
-`docs/rules.md:<line>`.
+`docs/rules.md:<line>`. When E holds there is nothing to quote: write "holds: none found".
 
 ## The correction to send on a NO
 

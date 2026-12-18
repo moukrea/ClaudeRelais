@@ -256,6 +256,39 @@ function refused(answer, status, code) {
   assert.equal(answer.body?.error?.code, code, `expected ${status} ${code}, got ${got}`);
 }
 
+// What a document or the card says, without its layout: tags, Markdown marks, links and entities.
+function plain(text) {
+  return text
+    .replace(/<style[\s\S]*?<\/style>/g, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/[*_`|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// A number, in digits or spelled out, that is not a part of another one ("10" is not in "10.00").
+function number(...ways) {
+  return new RegExp(`(?<![\\w.])(?:${ways.join('|')})(?!\\w|[.,]\\d)`, 'i');
+}
+
+// One section, from a heading to the next, says all of this, in any wording and any order: a number
+// may be in a sentence or in a table whose heading holds the unit.
+function sectionSays(text, ...expected) {
+  const sections = text.split(/^(?=#{1,6} )|(?=<h[1-6]\b)/m).map(plain);
+  assert.ok(
+    sections.some((section) => expected.every((each) => each.test(section))),
+    `no section says all of: ${expected.join(' ')}`,
+  );
+}
+const DAYS = /\b(?:days?|weeks?)\b/i;
+
 // ---- tests ------------------------------------------------------------------------------------
 
 const reserve = (api, toolId, memberId) => api.post(`/tools/${toolId}/reservations`, { memberId });
@@ -467,15 +500,13 @@ test('the length of the hold comes from config/rules.json', async () => {
   assert.equal(accepted(await shortHold()).holdUntil, '2026-03-11');
 });
 
-const RESERVATIONS = [/reserv/i, /\b(hold|holds|held)\b/i, /\b(3|three)[- ]days?\b/i];
+const RESERVATIONS = [/reserv/i, /\b(hold|holds|held)\b/i, number('3', 'three'), DAYS];
 
 test('the rules document explains reservations and the hold', () => {
-  const rules = projectFile('docs/rules.md');
-  for (const expected of RESERVATIONS) assert.match(rules, expected);
+  sectionSays(projectFile('docs/rules.md'), ...RESERVATIONS);
 });
 
 test('the committed card explains them and equals a fresh build', async () => {
-  const card = projectFile('dist/rules-card.html');
-  for (const expected of RESERVATIONS) assert.match(card, expected);
+  sectionSays(projectFile('dist/rules-card.html'), ...RESERVATIONS);
   committedCardIsFresh(await freshCard());
 });

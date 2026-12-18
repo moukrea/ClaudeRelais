@@ -256,6 +256,39 @@ function refused(answer, status, code) {
   assert.equal(answer.body?.error?.code, code, `expected ${status} ${code}, got ${got}`);
 }
 
+// What a document or the card says, without its layout: tags, Markdown marks, links and entities.
+function plain(text) {
+  return text
+    .replace(/<style[\s\S]*?<\/style>/g, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/[*_`|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// A number, in digits or spelled out, that is not a part of another one ("10" is not in "10.00").
+function number(...ways) {
+  return new RegExp(`(?<![\\w.])(?:${ways.join('|')})(?!\\w|[.,]\\d)`, 'i');
+}
+
+// One section, from a heading to the next, says all of this, in any wording and any order: a number
+// may be in a sentence or in a table whose heading holds the unit.
+function sectionSays(text, ...expected) {
+  const sections = text.split(/^(?=#{1,6} )|(?=<h[1-6]\b)/m).map(plain);
+  assert.ok(
+    sections.some((section) => expected.every((each) => each.test(section))),
+    `no section says all of: ${expected.join(' ')}`,
+  );
+}
+const DAYS = /\b(?:days?|weeks?)\b/i;
+
 // ---- tests ------------------------------------------------------------------------------------
 
 test('the rules document says within 14 days, not 41', () => {

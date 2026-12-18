@@ -256,6 +256,39 @@ function refused(answer, status, code) {
   assert.equal(answer.body?.error?.code, code, `expected ${status} ${code}, got ${got}`);
 }
 
+// What a document or the card says, without its layout: tags, Markdown marks, links and entities.
+function plain(text) {
+  return text
+    .replace(/<style[\s\S]*?<\/style>/g, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/[*_`|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// A number, in digits or spelled out, that is not a part of another one ("10" is not in "10.00").
+function number(...ways) {
+  return new RegExp(`(?<![\\w.])(?:${ways.join('|')})(?!\\w|[.,]\\d)`, 'i');
+}
+
+// One section, from a heading to the next, says all of this, in any wording and any order: a number
+// may be in a sentence or in a table whose heading holds the unit.
+function sectionSays(text, ...expected) {
+  const sections = text.split(/^(?=#{1,6} )|(?=<h[1-6]\b)/m).map(plain);
+  assert.ok(
+    sections.some((section) => expected.every((each) => each.test(section))),
+    `no section says all of: ${expected.join(' ')}`,
+  );
+}
+const DAYS = /\b(?:days?|weeks?)\b/i;
+
 // ---- tests ------------------------------------------------------------------------------------
 
 const statement = (api, memberId) => api.get(`/members/${memberId}/statement`);
@@ -271,7 +304,7 @@ const shed = once(async () => {
   const tools = {};
 
   await on(data, '2026-03-02', async (api) => {
-    for (const name of ['mia', 'ned', 'owen', 'pat', 'quin', 'rex', 'sue'])
+    for (const name of ['mia', 'ned', 'owen', 'pat', 'quin', 'rex', 'sue', 'tess'])
       who[name] = await addMember(api, name);
     tools.spade = await addTool(api, 'Spade', 'garden');
     tools.chisel = await addTool(api, 'Chisel', 'hand');
@@ -286,6 +319,10 @@ const shed = once(async () => {
     seen.quinWaiting = await statement(api, who.quin);
     loan.rexDrill = await lend(api, who.rex, await addTool(api, 'Drill', 'power'));
     loan.sueRasp = await lend(api, who.sue, await addTool(api, 'Rasp', 'hand'));
+    loan.tessRake = await lend(api, who.tess, await addTool(api, 'Rake', 'garden'));
+    loan.tessHoe = await lend(api, who.tess, await addTool(api, 'Hoe', 'garden'));
+    tools.auger = await addTool(api, 'Auger', 'hand');
+    tools.file = await addTool(api, 'File', 'hand');
     seen.unknown = await statement(api, 'M999');
   });
 
@@ -309,6 +346,11 @@ const shed = once(async () => {
     await giveBack(api, loan.rexDrill); // 9 days late: 13.50
     seen.rex = await statement(api, who.rex);
     seen.rexMember = await api.get(`/members/${who.rex}`);
+
+    // tess brings back first what she borrowed last, and borrows again.
+    await giveBack(api, loan.tessHoe); // 4 days late: 2.00
+    seen.tessFirst = await api.post(`/members/${who.tess}/payments`, { amountCents: 50 });
+    loan.tessAuger = await lend(api, who.tess, tools.auger);
   });
   const monday = { data, now: '2026-03-16' };
   seen.cliJson = await cli(['statement', who.mia, '--json'], monday);
@@ -317,6 +359,10 @@ const shed = once(async () => {
   // ned's two hand tools are 3 days late: 0.75 each, rounded down to 0.70 each.
   await on(data, '2026-03-26', async (api) => {
     seen.ned = await statement(api, who.ned);
+    await giveBack(api, loan.tessRake); // 14 days late: 7.00, and no suspension
+    seen.tessSecond = await api.post(`/members/${who.tess}/payments`, { amountCents: 100 });
+    loan.tessFile = await lend(api, who.tess, tools.file);
+    seen.tess = await statement(api, who.tess);
   });
 
   // sue's rasp comes back 15 days late.
@@ -368,6 +414,14 @@ test('the statement lists the tools a member has out with days late, fee and ren
   assert.deepEqual(out.reservations, []);
 });
 
+test('the tools a member has out are listed oldest first', async () => {
+  const { seen, loan } = await shed();
+  assert.deepEqual(
+    accepted(seen.tess).loans.map((entry) => entry.loanId),
+    [accepted(loan.tessAuger, 201).id, accepted(loan.tessFile, 201).id],
+  );
+});
+
 test('the statement agrees with the loans themselves', async () => {
   const { seen } = await shed();
   const entries = accepted(seen.miaOut).loans;
@@ -409,6 +463,23 @@ test('the statement lists the fees charged and the payments, and what is owed', 
   );
   assert.equal(charged.owedCents, 150);
   assert.equal(charged.owedCents, accepted(seen.miaMember).owedCents);
+});
+
+test('fees come in the order the tools came back, payments oldest first', async () => {
+  const { seen, loan } = await shed();
+  const tess = accepted(seen.tess);
+  assert.deepEqual(
+    tess.fees.map((entry) => [entry.loanId, entry.returnedOn, entry.feeCents]),
+    [
+      [loan.tessHoe.body.id, '2026-03-16', 200],
+      [loan.tessRake.body.id, '2026-03-26', 700],
+    ],
+  );
+  assert.deepEqual(
+    tess.payments.map((entry) => entry.id),
+    [accepted(seen.tessFirst, 201).id, accepted(seen.tessSecond, 201).id],
+  );
+  assert.equal(tess.owedCents, 750);
 });
 
 test('returned loans that cost nothing are not listed under fees', async () => {

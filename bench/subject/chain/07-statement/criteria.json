@@ -3,6 +3,7 @@
     "id": "statement-tools-out",
     "tests": [
       "the statement lists the tools a member has out with days late, fee and renewable",
+      "the tools a member has out are listed oldest first",
       "the statement agrees with the loans themselves"
     ],
     "sentence": "GET /members/:id/statement must answer with member { id, name }, asOf (today's date) and loans: the tools the member has out, oldest first, each with loanId, toolId, toolName, dueOn, daysLate (0 until the due date has passed), feeCents and renewable. feeCents and renewable must be the same as on the loan itself: a garden tool 4 days late shows daysLate 4, feeCents 200 and renewable false, and a tool of a member who owes a fee shows renewable false."
@@ -11,10 +12,11 @@
     "id": "statement-fees-and-payments",
     "tests": [
       "the statement lists the fees charged and the payments, and what is owed",
+      "fees come in the order the tools came back, payments oldest first",
       "returned loans that cost nothing are not listed under fees",
       "the statement of an unknown member is refused"
     ],
-    "sentence": "The statement must list under fees one { loanId, toolId, toolName, returnedOn, feeCents } per returned loan that was charged something, leaving out the loans that cost nothing; under payments each { id, paidOn, amountCents }, oldest first; and owedCents, the same figure as on the member. An unknown member is a 404 not_found."
+    "sentence": "The statement must list under fees one { loanId, toolId, toolName, returnedOn, feeCents } per returned loan that was charged something, in the order the tools came back, leaving out the loans that cost nothing; under payments each { id, paidOn, amountCents }, oldest first; and owedCents, the same figure as on the member. An unknown member is a 404 not_found."
   },
   {
     "id": "statement-accruing-fees",

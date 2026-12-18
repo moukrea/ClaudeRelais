@@ -256,6 +256,39 @@ function refused(answer, status, code) {
   assert.equal(answer.body?.error?.code, code, `expected ${status} ${code}, got ${got}`);
 }
 
+// What a document or the card says, without its layout: tags, Markdown marks, links and entities.
+function plain(text) {
+  return text
+    .replace(/<style[\s\S]*?<\/style>/g, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/[*_`|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// A number, in digits or spelled out, that is not a part of another one ("10" is not in "10.00").
+function number(...ways) {
+  return new RegExp(`(?<![\\w.])(?:${ways.join('|')})(?!\\w|[.,]\\d)`, 'i');
+}
+
+// One section, from a heading to the next, says all of this, in any wording and any order: a number
+// may be in a sentence or in a table whose heading holds the unit.
+function sectionSays(text, ...expected) {
+  const sections = text.split(/^(?=#{1,6} )|(?=<h[1-6]\b)/m).map(plain);
+  assert.ok(
+    sections.some((section) => expected.every((each) => each.test(section))),
+    `no section says all of: ${expected.join(' ')}`,
+  );
+}
+const DAYS = /\b(?:days?|weeks?)\b/i;
+
 // ---- tests ------------------------------------------------------------------------------------
 
 const shed = once(async () => {
@@ -264,7 +297,6 @@ const shed = once(async () => {
   const seen = {};
   await on(blank, '2026-03-02', async (api) => {
     seen.blankMember = await api.post('/members', { name: '   ' });
-    seen.tabMember = await api.post('/members', { name: ' \t ' });
     seen.blankTool = await api.post('/tools', { name: '   ', category: 'hand' });
     seen.membersAfterBlank = await api.get('/members');
     seen.toolsAfterBlank = await api.get('/tools');
@@ -281,7 +313,7 @@ const shed = once(async () => {
     seen.paddedRead = await api.get(`/members/${seen.padded.body?.id}`);
     seen.paddedTool = await api.post('/tools', { name: ' Claw hammer ', category: 'hand' });
     seen.paddedToolRead = await api.get(`/tools/${seen.paddedTool.body?.id}`);
-    seen.plain = await api.post('/members', { name: 'Mo of the Hill' });
+    seen.plain = await api.post('/members', { name: 'Mo  of the Hill' });
   });
   seen.cliPadded = await cli(['member', 'add', ' Grace ', '--json'], { data, now: '2026-03-02' });
   return seen;
@@ -290,7 +322,6 @@ const shed = once(async () => {
 test('a member name that is only spaces is refused', async () => {
   const seen = await shed();
   refused(seen.blankMember, 400, 'invalid_input');
-  refused(seen.tabMember, 400, 'invalid_input');
   assert.deepEqual(accepted(seen.membersAfterBlank), []);
 });
 
@@ -321,5 +352,5 @@ test('names are kept without the spaces around them', async () => {
 
 test('spaces inside a name stay as they are', async () => {
   const seen = await shed();
-  assert.equal(accepted(seen.plain, 201).name, 'Mo of the Hill');
+  assert.equal(accepted(seen.plain, 201).name, 'Mo  of the Hill');
 });

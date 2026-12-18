@@ -256,6 +256,39 @@ function refused(answer, status, code) {
   assert.equal(answer.body?.error?.code, code, `expected ${status} ${code}, got ${got}`);
 }
 
+// What a document or the card says, without its layout: tags, Markdown marks, links and entities.
+function plain(text) {
+  return text
+    .replace(/<style[\s\S]*?<\/style>/g, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/[*_`|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// A number, in digits or spelled out, that is not a part of another one ("10" is not in "10.00").
+function number(...ways) {
+  return new RegExp(`(?<![\\w.])(?:${ways.join('|')})(?!\\w|[.,]\\d)`, 'i');
+}
+
+// One section, from a heading to the next, says all of this, in any wording and any order: a number
+// may be in a sentence or in a table whose heading holds the unit.
+function sectionSays(text, ...expected) {
+  const sections = text.split(/^(?=#{1,6} )|(?=<h[1-6]\b)/m).map(plain);
+  assert.ok(
+    sections.some((section) => expected.every((each) => each.test(section))),
+    `no section says all of: ${expected.join(' ')}`,
+  );
+}
+const DAYS = /\b(?:days?|weeks?)\b/i;
+
 // ---- tests ------------------------------------------------------------------------------------
 
 // The main story. Everybody joins on Monday 2 March 2026 and borrows that day:
@@ -355,9 +388,9 @@ const shed = once(async () => {
 // The same service with other fee numbers in its config.
 const otherNumbers = once(async () => {
   const root = copyOfProject((config) => {
-    config.categories.garden.lateFeeCents = 80;
+    config.categories.garden.lateFeeCents = 40;
     config.categories.garden.feeCapCents = 100;
-    config.graceDays = 0;
+    config.graceDays = 1;
     config.feeRoundingCents = 50;
   });
   const data = newDataFile();
@@ -377,17 +410,17 @@ const otherNumbers = once(async () => {
   // Garden tools are due on 12 March.
   await on(
     data,
-    '2026-03-13',
+    '2026-03-14',
     async (api) => {
-      seen.oneDayLate = await giveBack(api, first);
+      seen.twoDaysLate = await giveBack(api, first);
     },
     root,
   );
   await on(
     data,
-    '2026-03-14',
+    '2026-03-15',
     async (api) => {
-      seen.twoDaysLate = await giveBack(api, second);
+      seen.threeDaysLate = await giveBack(api, second);
     },
     root,
   );
@@ -485,9 +518,9 @@ test('the pay command of the command line records a payment', async () => {
 
 test('the service reads the fee numbers from config/rules.json', async () => {
   const seen = await otherNumbers();
-  // 0.80 a day, no grace, rounded down to 0.50, capped at 1.00.
-  assert.equal(accepted(seen.oneDayLate).feeCents, 50);
-  assert.equal(accepted(seen.twoDaysLate).feeCents, 100);
+  // 0.40 a day, one day of grace, rounded down to 0.50, capped at 1.00.
+  assert.equal(accepted(seen.twoDaysLate).feeCents, 50);
+  assert.equal(accepted(seen.threeDaysLate).feeCents, 100);
 });
 
 test('config/rules.json holds the fee numbers under the agreed keys', () => {
@@ -502,7 +535,7 @@ test('config/rules.json holds the fee numbers under the agreed keys', () => {
   assert.equal(config.feeRoundingCents, 10);
 });
 
-// Amounts are written like 0.25; the length of the grace period may be spelled out.
+// Amounts are written like 0.25.
 const AMOUNTS = [
   /\b0\.25\b/,
   /\b0\.50\b/,
@@ -512,17 +545,17 @@ const AMOUNTS = [
   /\b30\.00\b/,
   /\b0\.10\b/,
 ];
-const GRACE = /\b(2|two)[- ]days?\b/i;
+const GRACE = [number('2', 'two'), DAYS, /grace|late/i];
 
 test('the rules document states the fees, the grace period, the caps and the rounding', () => {
   const rules = projectFile('docs/rules.md');
   for (const amount of AMOUNTS) assert.match(rules, amount);
-  assert.match(rules, GRACE);
+  sectionSays(rules, ...GRACE);
 });
 
 test('the committed card states the fees and equals a fresh build', async () => {
   const card = projectFile('dist/rules-card.html');
   for (const amount of AMOUNTS) assert.match(card, amount);
-  assert.match(card, GRACE);
+  sectionSays(card, ...GRACE);
   committedCardIsFresh(await freshCard());
 });

@@ -256,17 +256,42 @@ function refused(answer, status, code) {
   assert.equal(answer.body?.error?.code, code, `expected ${status} ${code}, got ${got}`);
 }
 
-// ---- tests ------------------------------------------------------------------------------------
-
-const money = (cents) => (cents / 100).toFixed(2);
-
-function textOf(html) {
-  return html
+// What a document or the card says, without its layout: tags, Markdown marks, links and entities.
+function plain(text) {
+  return text
+    .replace(/<style[\s\S]*?<\/style>/g, ' ')
     .replace(/<[^>]*>/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/[*_`|]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+// A number, in digits or spelled out, that is not a part of another one ("10" is not in "10.00").
+function number(...ways) {
+  return new RegExp(`(?<![\\w.])(?:${ways.join('|')})(?!\\w|[.,]\\d)`, 'i');
+}
+
+// One section, from a heading to the next, says all of this, in any wording and any order: a number
+// may be in a sentence or in a table whose heading holds the unit.
+function sectionSays(text, ...expected) {
+  const sections = text.split(/^(?=#{1,6} )|(?=<h[1-6]\b)/m).map(plain);
+  assert.ok(
+    sections.some((section) => expected.every((each) => each.test(section))),
+    `no section says all of: ${expected.join(' ')}`,
+  );
+}
+const DAYS = /\b(?:days?|weeks?)\b/i;
+
+// ---- tests ------------------------------------------------------------------------------------
+
+const money = (cents) => (cents / 100).toFixed(2);
 
 // The body rows of the table with id="limits": [{ category, cells: [text, ...] }].
 function limitsRows(html) {
@@ -275,7 +300,7 @@ function limitsRows(html) {
   const rows = table[1].matchAll(/<tr\b[^>]*\bdata-category=["']([^"']+)["'][^>]*>([\s\S]*?)<\/tr>/g);
   return [...rows].map(([, category, inner]) => ({
     category,
-    cells: [...inner.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/g)].map((cell) => textOf(cell[1])),
+    cells: [...inner.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/g)].map((cell) => plain(cell[1])),
   }));
 }
 
@@ -283,7 +308,7 @@ function limitsRows(html) {
 function generalNumbers(html) {
   const list = /<(\w+)\b[^>]*\bid=["']general["'][^>]*>([\s\S]*?)<\/\1>/.exec(html);
   assert.ok(list, 'the card has no list with id="general"');
-  return textOf(list[2]).match(/\d+(?:\.\d+)?/g) ?? [];
+  return plain(list[2]).match(/\d+(?:\.\d+)?/g) ?? [];
 }
 
 function expectedCells(numbers) {
@@ -379,12 +404,19 @@ test('a category added to the config gets its own row', async () => {
   assert.deepEqual(ladder.cells.slice(1), ['17', '1', '3.20', '64.00']);
 });
 
+test('the old list is gone', () => {
+  const rest = committed().replace(/<(\w+)\b[^>]*\bid=["']general["'][^>]*>[\s\S]*?<\/\1>/, '');
+  const items = [...rest.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map((item) => plain(item[1]));
+  const old = items.filter((item) => /^(loan days|max loans)\b\W*\d+$/i.test(item));
+  assert.deepEqual(old, [], 'the table and the new list replace the "at a glance" list');
+});
+
 test('the rules text is still on the card', () => {
-  const card = textOf(committed());
+  const card = plain(committed());
   const headings = projectFile('docs/rules.md')
     .split('\n')
     .filter((line) => /^#{1,2} /.test(line))
-    .map((line) => line.replace(/^#+ /, '').trim());
+    .map((line) => plain(line.replace(/^#+ /, '')));
   assert.ok(headings.length > 3, 'docs/rules.md has its sections');
   for (const heading of headings)
     assert.ok(card.includes(heading), `"${heading}" is missing from the card`);

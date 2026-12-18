@@ -26,9 +26,10 @@
     "id": "card-committed-and-reproducible",
     "tests": [
       "the committed card carries the table and equals a fresh build",
+      "the old list is gone",
       "the rules text is still on the card",
       "two builds give the same bytes"
     ],
-    "sentence": "The committed dist/rules-card.html must carry the new table and be exactly what npm run build produces; the rules text of docs/rules.md must still be on the card, and two builds of the same inputs must give the same bytes."
+    "sentence": "The committed dist/rules-card.html must carry the new table in place of the old \"at a glance\" list, and be exactly what npm run build produces; the rules text of docs/rules.md must still be on the card, and two builds of the same inputs must give the same bytes."
   }
 ]
