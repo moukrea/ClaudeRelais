@@ -174,6 +174,13 @@ impl Conversation {
         self.writable(t)?;
         self.consume(turn, t.s("id"))
     }
+    /// Nothing was started after all: the message keeps its right to start.
+    fn release(&self, turn: &V, t: &V) {
+        let file = self.grant(turn);
+        if fs::read_to_string(&file).is_ok_and(|by| by == t.s("id")) {
+            let _ = fs::remove_file(file);
+        }
+    }
     fn get(&self, id: &str) -> Result<V> {
         let d = self.c.get(id)?;
         check!(

@@ -141,8 +141,17 @@ impl Conversation {
             &V::Null
         };
         let opts=json!({"retry":options.b("retry"),"bundle":t.has("bundle"),"budget":options["budget"],"edit":edit}).compact();
-        let cwd = self.c.project_path(t.s("project"))?;
-        let task = jobs::detached(&self.c, &t, Some(&cwd), &opts)?;
+        let launched = self
+            .c
+            .project_path(t.s("project"))
+            .and_then(|cwd| jobs::detached(&self.c, &t, Some(&cwd), &opts));
+        let task = match launched {
+            Ok(task) => task,
+            Err(e) => {
+                self.release(turn, &t);
+                return Err(e);
+            }
+        };
         self.workers
             .retain(|_, done| done.wait(Duration::ZERO).is_none());
         for key in ["id", "bundle"] {
