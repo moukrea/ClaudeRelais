@@ -732,6 +732,27 @@ test(
     assert.equal((await api.respond({ id })).state, 'delivered');
     // Settled: nothing is left to keep the conversation for.
     assert.equal(attend(1, 'keep').status, 0);
+    // Work still on its way is worth keeping the conversation for, with no
+    // decision on the table yet and whichever ticket was looked at last.
+    const made = cli(
+      cwd,
+      'ticket',
+      'Later',
+      '--criteria',
+      'Later',
+      '--scope',
+      'answer.cjs',
+      '--proof',
+      'tests',
+      '--topic',
+      'Tests',
+    );
+    cli(cwd, 'go', made.id, '--manual');
+    say('And this one?');
+    await api.ticket({ id });
+    const busy = attend(1, 'keep');
+    assert.equal(busy.status, 2, busy.stderr);
+    assert.match(busy.stderr, /single word Waiting/);
   },
 );
 
