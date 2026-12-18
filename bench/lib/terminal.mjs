@@ -1,0 +1,151 @@
+// One interactive Claude Code session in a private tmux server, typed into as a person would, and
+// watched through the transcript it keeps. It never answers a dialog: that is left to a person.
+
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { Incident } from './pass.mjs';
+
+// Where Claude Code keeps the transcripts of a folder, and of every folder below it.
+export const projects = () =>
+  path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
+export const encoded = (dir) => path.resolve(dir).replace(/[^A-Za-z0-9]/g, '-');
+
+// The environment of the person's shell, without what a surrounding session left in it.
+export function cleanEnv(more = {}) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([k]) =>
+        !/^(RELAIS_|jaunt_|TMUX|CLAUDECODE$|CLAUDE_CODE_(ENTRYPOINT|SESSION|CHILD|SSE|EFFORT|TMP))/i.test(
+          k,
+        ),
+    ),
+  );
+  return { ...env, DISABLE_AUTOUPDATER: '1', ...more };
+}
+
+const quote = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`;
+
+// The last thing a transcript says about its own turn: 'ended' when the model has finished and
+// nothing was typed or returned since, and when that was.
+export function turn(file) {
+  let last = { ended: false, at: 0, text: '' };
+  if (!file || !fs.existsSync(file)) return last;
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    let row;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (row.isSidechain || row.isMeta || !['user', 'assistant'].includes(row.type)) continue;
+    const said = row.message?.content;
+    const text =
+      typeof said === 'string'
+        ? said
+        : (said ?? [])
+            .filter((b) => b.type === 'text')
+            .map((b) => b.text)
+            .join('\n');
+    last = {
+      ended: row.type === 'assistant' && ['end_turn', 'stop_sequence'].includes(row.message.stop_reason),
+      at: Date.parse(row.timestamp),
+      text,
+      typed: row.type === 'user' ? Date.parse(row.timestamp) : last.typed,
+    };
+  }
+  return last;
+}
+
+export class Terminal {
+  constructor({ name, cwd, env, sockets, quiet = 25000, limit = 3 * 3600e3 }) {
+    Object.assign(this, { name, cwd, quiet, limit, sent: 0 });
+    this.env = { ...env, TMUX_TMPDIR: sockets };
+  }
+  tmux(...args) {
+    return spawnSync('tmux', args, { cwd: this.cwd, env: this.env, encoding: 'utf8' });
+  }
+  alive() {
+    return this.tmux('has-session', '-t', `=${this.name}`).status === 0;
+  }
+  start(command, ...args) {
+    if (this.alive()) return;
+    const line = ['exec', quote(command), ...args.map(quote)].join(' ');
+    execFileSync(
+      'tmux',
+      ['new-session', '-d', '-s', this.name, '-x', '180', '-y', '50', '-c', this.cwd, line],
+      { cwd: this.cwd, env: this.env },
+    );
+  }
+  stop() {
+    this.tmux('kill-session', '-t', `=${this.name}`);
+  }
+  screen() {
+    return this.tmux('capture-pane', '-p', '-t', `=${this.name}:`).stdout ?? '';
+  }
+  attach() {
+    return `TMUX_TMPDIR=${this.env.TMUX_TMPDIR} tmux attach -t ${this.name}`;
+  }
+  incident(what) {
+    const shown = this.screen()
+      .split('\n')
+      .filter((l) => l.trim())
+      .slice(-12)
+      .join('\n');
+    return new Incident(`${what}\n${shown}\n\nLook at the session: ${this.attach()}`);
+  }
+  // The transcript of the conversation in this folder: the one written to last.
+  transcript() {
+    const dir = path.join(projects(), encoded(this.cwd));
+    if (!fs.existsSync(dir)) return undefined;
+    return fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith('.jsonl'))
+      .map((f) => path.join(dir, f))
+      .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+  }
+  // Waits for the prompt. A dialog (trust, permissions, sign-in) is the person's to answer.
+  async ready(patience = 60000) {
+    for (const end = Date.now() + patience; Date.now() < end; await delay(500)) {
+      if (!this.alive()) throw new Incident(`the session "${this.name}" ended as it started`);
+      const shown = this.screen();
+      if (/trust (this|the files)|Do you (want|trust)|Yes, I accept/i.test(shown)) break;
+      if (/^\s*[│|]?\s*[❯>](\s|$)/m.test(shown)) return;
+    }
+    throw this.incident('the session shows no prompt: a person has to answer what it asks');
+  }
+  // Types one message. The lines of a message are typed with a line feed between them, not pasted:
+  // Claude Code marks pasted text as coming from somewhere else.
+  async say(text) {
+    await this.ready();
+    const target = ['-t', `=${this.name}:`];
+    this.sent = Date.now();
+    for (const [i, line] of text.trim().split('\n').entries()) {
+      if (i) this.tmux('send-keys', ...target, 'C-j');
+      for (let at = 0; at < line.length; at += 400)
+        this.tmux('send-keys', ...target, '-l', '--', line.slice(at, at + 400));
+    }
+    for (let tries = 0; tries < 5; tries += 1) {
+      await delay(700);
+      this.tmux('send-keys', ...target, 'Enter');
+      for (const end = Date.now() + 8000; Date.now() < end; await delay(250))
+        if ((turn(this.transcript()).typed ?? 0) >= this.sent - 1000) return;
+    }
+    throw this.incident('the message was typed but the session never took it');
+  }
+  // The turn has ended, `busy` sees nothing still running, and the transcript has been quiet.
+  async idle(busy = () => false) {
+    const end = Date.now() + this.limit;
+    for (; Date.now() < end; await delay(1000)) {
+      if (!this.alive()) throw new Incident(`the session "${this.name}" has ended`);
+      const file = this.transcript();
+      const last = turn(file);
+      if (!last.ended || last.at < this.sent - 1000) continue;
+      if (Date.now() - fs.statSync(file).mtimeMs < this.quiet) continue;
+      if (!busy(last)) return last;
+    }
+    throw this.incident(`no end after ${Math.round(this.limit / 60000)} minutes`);
+  }
+}
