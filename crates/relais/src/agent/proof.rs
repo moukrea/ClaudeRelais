@@ -51,6 +51,7 @@ impl Runner<'_> {
             // Kept for a recheck, should the checks stop on their own.
             self.w["handed"] =
                 json!({"summary":summary,"assumptions":assumptions,"findings":findings});
+            git::save(self.c, &self.w)?;
             gates::check_work(self.c, &mut self.w, t, r, full, &self.stop)?
         };
         let w = &self.w;

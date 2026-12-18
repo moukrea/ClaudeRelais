@@ -292,8 +292,22 @@ impl<'a> Runner<'a> {
     }
     fn incident(&mut self, e: &anyhow::Error, stopped: bool) -> Result<()> {
         let message = sanitize(&local_error(&e.to_string()), 1200);
-        if self.w.is_object() && git::dirty(tree(&self.w)).unwrap_or(false) {
-            let _ = git::snapshot(self.c, &self.w, "Stopped, unverified");
+        if self.w.is_object() {
+            let dir = tree(&self.w).to_owned();
+            let kept = if git::dirty(&dir).unwrap_or(false) {
+                git::snapshot(self.c, &self.w, "Stopped, unverified").ok()
+            } else {
+                git::at(&dir, "HEAD").ok()
+            };
+            // The session had ended and handed its answer in: what stopped came
+            // after it. Marked with its commit, the work can be checked again
+            // as it stands, without another session.
+            if let Some(commit) = kept {
+                if self.w["handed"].is_object() && !self.w["handed"].has("sha") {
+                    self.w["handed"]["sha"] = json!(commit);
+                    let _ = git::save(self.c, &self.w);
+                }
+            }
         }
         let attention = [
             "Failed check",
@@ -491,7 +505,27 @@ impl<'a> Runner<'a> {
         }
         Ok(true)
     }
+    /// The answer of a session that had ended when the machine stopped the
+    /// job, if the work still stands as that session left it.
+    fn finished(&self) -> Option<V> {
+        let t = &self.t;
+        if self.opts.b("manual")
+            || t["state"] != "paused"
+            || t["point"]["kind"] != "machine"
+            || t["evidence"].is_object()
+        {
+            return None;
+        }
+        let w = git::checked(self.c, t).ok()?;
+        let handed = w["handed"].clone();
+        (handed.is_object()
+            && !git::dirty(tree(&w)).ok()?
+            && git::at(tree(&w), "HEAD").ok()? == handed.s("sha"))
+        .then_some(handed)
+    }
     pub fn run(mut self) -> Result<V> {
+        // Such work goes straight to its checks: no other session is due.
+        let mut handed = self.finished();
         self.protect(|s| {
             s.reserve()?;
             if s.opts.b("manual") {
@@ -514,7 +548,14 @@ impl<'a> Runner<'a> {
                     }
                     return Ok(());
                 }
-                if let Err(e) = if implement { s.implement() } else { Ok(()) } {
+                let step = match handed.take() {
+                    _ if !implement => Ok(()),
+                    Some(h) => {
+                        s.submit(h.s("summary"), &h["assumptions"], false, &h["findings"], false)
+                    }
+                    None => s.implement(),
+                };
+                if let Err(e) = step {
                     if !e.to_string().starts_with(tr("Failed check")) || fixes >= 2 {
                         return Err(e);
                     }
