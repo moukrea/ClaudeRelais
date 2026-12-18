@@ -246,7 +246,11 @@ pub(crate) fn hook(kind: &str, block: bool) -> Result<V> {
         "{} __hook {kind}",
         process::quote(&current_exe()?.to_string_lossy())
     );
-    Ok(json!({"type":"command","command":command,"timeout":8,"onFailure":block.then_some("block")}).compact())
+    // Past its time Claude Code drops a hook and goes on without it. The one
+    // that records the person's message gets longer: on a disk that stalls,
+    // a wait is better than an approval Relais never heard.
+    let timeout = if kind == "prompt" { 30 } else { 8 };
+    Ok(json!({"type":"command","command":command,"timeout":timeout,"onFailure":block.then_some("block")}).compact())
 }
 
 const WAIT_FOR_TOOLS: &str = "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS";
@@ -510,6 +514,12 @@ impl Run {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_hook_that_hears_the_person_has_time() -> Result<()> {
+        assert_eq!(hook("prompt", false)?["timeout"], 30);
+        assert_eq!(hook("precompact", false)?["timeout"], 8);
+        Ok(())
+    }
     #[test]
     fn the_answer_is_read_where_the_session_wrote_it() {
         let plain = r#"{"summary":"Done","assumptions":[]}"#;
