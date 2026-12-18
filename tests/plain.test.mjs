@@ -439,6 +439,35 @@ test('A suite that never ends stops the ticket, and a recheck takes it up withou
   assert.deepEqual(f.roles(ticket.id), ['worker']);
 });
 
+test('A check that outlasts its limit says which one, the limit and where its log is', (t) => {
+  const f = recorded(t);
+  // Ignored by git: it lives with the checkout of the ticket.
+  writeFileSync(join(f.cwd, '.gitignore'), 'opened\n');
+  f.commit('A page that hangs once');
+  f.cli(
+    'init',
+    '--project',
+    'demo',
+    '--check',
+    'echo opening the page; if [ ! -e opened ]; then touch opened; sleep 60; fi',
+    '--timeout',
+    '2',
+  );
+  const out = f.run('ticket', 'Answer', '--criteria', 'Return 42', '--start');
+  assert.equal(out.status, 1);
+  const [ticket] = f.cli('status').tickets;
+  assert.deepEqual([ticket.state, ticket.point.kind], ['paused', 'machine']);
+  assert.match(
+    ticket.point.text,
+    /^check was stopped at its limit of 2 s\. Last line · opening the page · Log: \/.*-check\.log · claude-relais recheck R-/,
+  );
+  assert.deepEqual(f.roles(ticket.id), ['worker']);
+  // The work was handed in: checked again as it stands, without a model.
+  f.cli('recheck', ticket.id);
+  assert.equal(f.cli('show', ticket.id).ticket.state, 'delivered');
+  assert.deepEqual(f.roles(ticket.id), ['worker']);
+});
+
 test('A session that had finished when the machine stopped the job is not started again', (t) => {
   const f = recorded(t);
   // Git gives out once, as the finished work is saved for its checks.

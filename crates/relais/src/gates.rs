@@ -350,7 +350,7 @@ pub(crate) fn execute(
     let limit = Duration::from_secs(r.i("timeoutSeconds") as u64);
     let (read, write) = UnixStream::pair()?;
     let wake = read.try_clone()?;
-    let interrupted = "Check interrupted or timed out";
+    let interrupted = "Check interrupted";
     check!(!stop.stopped(), 409, interrupted);
     let mut child = cmd
         .stdin(Stdio::null())
@@ -361,11 +361,14 @@ pub(crate) fn execute(
     let live = std::fs::OpenOptions::new().append(true).open(&log).ok();
     let thread = std::thread::spawn(move || collect(read, live));
     let exit = loop {
-        if stop.stopped() || timer.elapsed() >= limit {
+        let late = timer.elapsed() >= limit;
+        if stop.stopped() || late {
             process::group_signal(child.id(), libc::SIGKILL);
             let _ = child.wait();
             let _ = wake.shutdown(std::net::Shutdown::Read);
-            bail!(interrupted)
+            check!(late && !stop.stopped(), 409, interrupted);
+            let output = thread.join().map_err(|_| anyhow!(interrupted))??;
+            bail!(outlasted(name, limit, &output, &log, w.s("id")))
         }
         if let Some(status) = child.wait_timeout(Duration::from_millis(100))? {
             break status.code();
@@ -408,6 +411,23 @@ pub(crate) fn execute(
         },
         log,
     })
+}
+/// What the person reads when a check reaches its limit: which one, how long
+/// it was given, where it stood and how to play it again on the same work.
+fn outlasted(name: &str, limit: Duration, output: &str, log: &Path, id: &str) -> String {
+    let mut text = format!(
+        "{name}{}{} s.",
+        tr(" was stopped at its limit of "),
+        limit.as_secs()
+    );
+    if let Some(last) = output.lines().rev().find(|s| !s.trim().is_empty()) {
+        text += &format!(" {}{}", tr("Last line · "), cut(last.trim(), 300));
+    }
+    text += &format!(" · {}{}", tr("Log: "), log.display());
+    if ticket_id(id).is_ok() && !matches!(name, "merge" | "deploy") {
+        text += &format!(" · claude-relais recheck {id}");
+    }
+    text
 }
 /// A detached copy of a commit, removed once the commands have run on it.
 fn on_copy<T>(
