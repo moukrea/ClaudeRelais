@@ -73,11 +73,16 @@ pub(crate) fn db(path: &Path) -> Result<Connection> {
 /// build each wait can last seconds, and a command makes many. A power cut
 /// may lose the last writes, never the file; a crash of Relais loses nothing.
 pub(crate) fn light(db: &Connection) -> Result<()> {
+    use rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE;
     let mode: String = db
         .query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))
         .unwrap_or_default();
     if mode == "wal" {
         db.execute_batch("PRAGMA synchronous=NORMAL;")?;
+        // A command is often alone on its database. Folding the journal back
+        // each time it leaves would bring the same wait at every command; the
+        // journal is folded back when it has grown instead.
+        db.set_db_config(SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
     }
     Ok(())
 }
@@ -276,6 +281,10 @@ mod tests {
         let journal: String = conn.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
         let waits: i64 = conn.query_row("PRAGMA synchronous", [], |row| row.get(0))?;
         assert_eq!((journal.as_str(), waits), ("wal", 1));
+        // Leaving does not fold the journal back into the database.
+        conn.execute_batch("CREATE TABLE kept(id INTEGER);")?;
+        drop(conn);
+        assert!(dir.path().join("store.sqlite-wal").metadata()?.len() > 0);
         Ok(())
     }
 }
