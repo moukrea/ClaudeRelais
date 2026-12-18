@@ -80,6 +80,43 @@ export function total(list, prices = PRICES) {
   };
 }
 
+// What Claude Code itself counted. It writes that account in the transcript as a session closes, and
+// it holds what no transcript line shows: the request that summarises a conversation at a compaction.
+// `unseen` is the difference, and `open` the sessions that have written no account since their last
+// request: until they close, nobody can say what they are missing.
+export function account(paths, prices = PRICES) {
+  const sessions = new Map();
+  const of = (id) => {
+    if (!sessions.has(id)) sessions.set(id, { counted: 0, closed: undefined });
+    return sessions.get(id);
+  };
+  for (const file of transcripts(paths)) {
+    for (const line of readFileSync(file, 'utf8').split('\n')) {
+      const closing = line.includes('"cost-state"');
+      if (!closing && !line.includes('"assistant"')) continue;
+      let row;
+      try {
+        row = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      // A session taken up again goes on from its earlier account: the last one holds everything.
+      if (row.type === 'cost-state' && row.totalCostUSD >= 0)
+        of(row.sessionId).closed = row.totalCostUSD;
+      else if (row.type === 'assistant' && !row.isSidechain && row.message?.model !== '<synthetic>')
+        of(row.sessionId).closed = undefined;
+    }
+  }
+  for (const r of requests(paths)) of(r.session).counted += usd(r, prices);
+  const all = [...sessions.values()];
+  const closed = all.filter((s) => s.closed !== undefined);
+  return {
+    usd: closed.reduce((sum, s) => sum + s.closed, 0),
+    unseen: closed.reduce((sum, s) => sum + s.closed - s.counted, 0),
+    open: all.length - closed.length,
+  };
+}
+
 export const between = (list, from, to) => list.filter((r) => r.at >= from && r.at < to);
 
 // What a pause longer than the cache lasts would have added before a step:
@@ -106,12 +143,16 @@ function main() {
   const all = requests(positionals);
   const from = values.from ? Date.parse(values.from) : -Infinity;
   const to = values.to ? Date.parse(values.to) : Infinity;
-  const sum = { ...total(between(all, from, to)), torn: all.torn };
+  const own = account(positionals);
+  const sum = { ...total(between(all, from, to)), torn: all.torn, account: own };
   if (values.json) return console.log(JSON.stringify(sum));
   console.log(
     `${sum.requests} requests · $${sum.usd.toFixed(3)} · output ${sum.output} · written ${sum.write5 + sum.write60}` +
       ` (1 h: ${sum.write60}) · read ${sum.read} · context ${sum.first} → ${sum.last}, peak ${sum.peak}` +
-      (sum.torn ? ` · ${sum.torn} unreadable line(s) skipped` : ''),
+      (sum.torn ? ` · ${sum.torn} unreadable line(s) skipped` : '') +
+      `\nWhole sessions, by Claude Code's own account: $${own.usd.toFixed(3)}, of which $${own.unseen.toFixed(3)}` +
+      ` in no transcript line (compactions)` +
+      (own.open ? ` · ${own.open} session(s) still open, not in it` : ''),
   );
 }
 

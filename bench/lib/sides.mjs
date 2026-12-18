@@ -6,7 +6,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Incident } from './pass.mjs';
 import { Terminal, cleanEnv, encoded, projects } from './terminal.mjs';
-import { between, cold, requests, total } from './usage.mjs';
+import { account, between, cold, requests, total } from './usage.mjs';
 
 export const SHOW = 'Show me the delivery.';
 export const APPROVE = 'I reviewed and approve.';
@@ -73,8 +73,10 @@ export class Plain {
       ...['--effort', this.effort, '--dangerously-skip-permissions', '--settings', settings],
     );
   }
-  stop() {
-    this.terminal.stop();
+  // Closes the conversation. Resolves to the account of every session of the pass.
+  async close() {
+    await this.terminal.close();
+    return account(transcriptsUnder(this.root));
   }
   say(text) {
     this.seen = this.records().length;
@@ -174,8 +176,10 @@ export class Relais {
     }
     this.terminal.start(this.bin, ...(this.terminal.transcript() ? ['-c'] : []));
   }
-  stop() {
-    this.terminal.stop();
+  // Closes the conversation. Resolves to the account of every session of the pass.
+  async close() {
+    await this.terminal.close();
+    return account(transcriptsUnder(this.root));
   }
   say(text) {
     return this.terminal.say(text);

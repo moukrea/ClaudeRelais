@@ -54,6 +54,7 @@ export function turn(file) {
       at: Date.parse(row.timestamp),
       text,
       typed: row.type === 'user' ? Date.parse(row.timestamp) : last.typed,
+      said: row.type === 'user' ? text : last.said,
     };
   }
   return last;
@@ -78,6 +79,15 @@ export class Terminal {
       ['new-session', '-d', '-s', this.name, '-x', '180', '-y', '50', '-c', this.cwd, line],
       { cwd: this.cwd, env: this.env },
     );
+  }
+  // Leaves as a person would: Claude Code writes what the session cost as it closes.
+  async close(patience = 30000) {
+    if (!this.alive()) return;
+    this.tmux('send-keys', '-t', `=${this.name}:`, '-l', '--', '/exit');
+    await delay(700);
+    this.tmux('send-keys', '-t', `=${this.name}:`, 'Enter');
+    for (const end = Date.now() + patience; Date.now() < end && this.alive(); ) await delay(250);
+    this.stop();
   }
   stop() {
     this.tmux('kill-session', '-t', `=${this.name}`);
@@ -116,6 +126,15 @@ export class Terminal {
     }
     throw this.incident('the session shows no prompt: a person has to answer what it asks');
   }
+  // Waits until the screen shows what was just typed. On a loaded machine the keys would otherwise
+  // reach Claude Code all at once, which is how it recognises a paste.
+  async shows(part, patience = 20000) {
+    const bare = (text) => text.replace(/[\s│|]/g, '');
+    const end = bare(part).slice(-20);
+    for (const until = Date.now() + patience; Date.now() < until; await delay(40))
+      if (bare(this.screen()).includes(end)) return;
+    throw this.incident('what is typed does not show in the session');
+  }
   // Types one message. The lines of a message are typed with a line feed between them, not pasted:
   // Claude Code marks pasted text as coming from somewhere else.
   async say(text) {
@@ -124,14 +143,21 @@ export class Terminal {
     this.sent = Date.now();
     for (const [i, line] of text.trim().split('\n').entries()) {
       if (i) this.tmux('send-keys', ...target, 'C-j');
-      for (let at = 0; at < line.length; at += 400)
-        this.tmux('send-keys', ...target, '-l', '--', line.slice(at, at + 400));
+      for (let at = 0; at < line.length; at += 80) {
+        const part = line.slice(at, at + 80);
+        this.tmux('send-keys', ...target, '-l', '--', part);
+        await this.shows(part);
+      }
     }
     for (let tries = 0; tries < 5; tries += 1) {
       await delay(700);
       this.tmux('send-keys', ...target, 'Enter');
       for (const end = Date.now() + 8000; Date.now() < end; await delay(250))
-        if ((turn(this.transcript()).typed ?? 0) >= this.sent - 1000) return;
+        if ((turn(this.transcript()).typed ?? 0) >= this.sent - 1000) {
+          if (/<pasted_content\b/.test(turn(this.transcript()).said ?? ''))
+            throw this.incident('the message was typed but Claude Code took it for pasted text');
+          return;
+        }
     }
     throw this.incident('the message was typed but the session never took it');
   }

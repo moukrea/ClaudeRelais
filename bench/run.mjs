@@ -132,7 +132,7 @@ for (const [name, list] of groups) {
         'Write your answer to answer.md: YES or NO alone on the first line, then one line per point.',
     );
     await reader.idle();
-    reader.stop();
+    await reader.close();
     const answer = fs.readFileSync(path.join(cwd, 'answer.md'), 'utf8').trim().split('\n')[0];
     if (!/^\W*(YES|NO)\W*$/.test(answer))
       throw new Incident(`${cwd}/answer.md does not start with YES or NO`);
@@ -161,7 +161,8 @@ for (const [name, list] of groups) {
     console.error(`Stopped: ${error.message}\n\nOnce it is settled, run the same command again.`);
     process.exit(1);
   }
-  side.stop();
+  state.account = await side.close();
+  save();
   left -= state.steps.reduce((sum, s) => sum + s.usage.total.usd, 0);
   console.log(`${name}: ${state.steps.length} step(s) done · ${file}`);
 }
