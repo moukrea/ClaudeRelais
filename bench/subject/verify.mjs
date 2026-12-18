@@ -12,17 +12,27 @@
 // Everything is built in a fresh temporary directory. Nothing is run but `node` and `npm run` inside
 // those temporary projects; no model, no network.
 
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  HERE,
+  NPM,
+  SEED,
+  applySolution,
+  copyProject,
+  createPool,
+  distIsFresh,
+  exec,
+  hiddenTests,
+  listSteps,
+  ownTests,
+  readCriteria,
+  tail,
+  walk,
+} from './project.mjs';
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const SEED = path.join(HERE, 'seed');
-const REPORTER = pathToFileURL(path.join(HERE, 'reporter.mjs')).href;
 const FORBIDDEN = ['hidden', 'benchmark', 'solution', 'claude'];
-const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 
 // ---------------------------------------------------------------------------------------------
 // Arguments
@@ -45,198 +55,7 @@ function readOptions(argv) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The subject on disk
-
-function listSteps(kind) {
-  const dir = path.join(HERE, kind);
-  if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort()
-    .map((name) => {
-      const root = path.join(dir, name);
-      const hiddenDir = path.join(root, 'hidden');
-      const hidden = fs.existsSync(hiddenDir)
-        ? fs
-            .readdirSync(hiddenDir)
-            .filter((file) => file.endsWith('.test.mjs'))
-            .sort()
-            .map((file) => path.join(hiddenDir, file))
-        : [];
-      return { id: `${kind}/${name}`, kind, root, hidden, solution: path.join(root, 'solution') };
-    });
-}
-
-function walk(root, dir = '') {
-  const files = [];
-  for (const entry of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
-    const relative = path.join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...walk(root, relative));
-    else files.push(relative);
-  }
-  return files.sort();
-}
-
-function copyProject(from, to) {
-  fs.cpSync(from, to, { recursive: true });
-}
-
-// A solution is an overlay of full files, plus delete.txt naming the files that go away.
-function applySolution(solution, project) {
-  for (const relative of walk(solution)) {
-    if (relative === 'delete.txt') continue;
-    const target = path.join(project, relative);
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.copyFileSync(path.join(solution, relative), target);
-  }
-  const deletions = path.join(solution, 'delete.txt');
-  if (!fs.existsSync(deletions)) return;
-  for (const line of fs.readFileSync(deletions, 'utf8').split('\n')) {
-    if (line.trim() !== '') fs.rmSync(path.join(project, line.trim()), { force: true });
-  }
-}
-
-// ---------------------------------------------------------------------------------------------
-// Running things
-
-function exec(command, args, cwd) {
-  return new Promise((resolve) => {
-    const env = {
-      ...process.env,
-      NPM_CONFIG_UPDATE_NOTIFIER: 'false',
-      NPM_CONFIG_FUND: 'false',
-      NO_COLOR: '1',
-    };
-    delete env.TOOLSHED_NOW;
-    delete env.NODE_TEST_CONTEXT;
-    const child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => {
-      stdout += chunk;
-    });
-    child.stderr.on('data', (chunk) => {
-      stderr += chunk;
-    });
-    child.on('error', (error) => resolve({ code: 127, stdout, stderr: `${stderr}${error.message}` }));
-    child.on('close', (code) => resolve({ code: code ?? 1, stdout, stderr }));
-  });
-}
-
-function createPool(size) {
-  let active = 0;
-  const waiting = [];
-  const next = () => {
-    if (active >= size || waiting.length === 0) return;
-    active += 1;
-    const { task, resolve } = waiting.shift();
-    task().then((value) => {
-      active -= 1;
-      resolve(value);
-      next();
-    });
-  };
-  return (task) =>
-    new Promise((resolve) => {
-      waiting.push({ task, resolve });
-      next();
-    });
-}
-
-function tail(text, lines = 12) {
-  return text.trim().split('\n').slice(-lines).join('\n');
-}
-
-// The project's own tests.
-async function ownTests(project) {
-  const result = await exec(NPM, ['test', '--silent'], project);
-  return result.code === 0
-    ? { ok: true }
-    : { ok: false, detail: tail(`${result.stdout}\n${result.stderr}`) };
-}
-
-// Builds in a copy of the project and compares dist/ byte for byte with what the project carries.
-async function distIsFresh(project, scratch) {
-  const copy = fs.mkdtempSync(path.join(scratch, 'build-'));
-  copyProject(project, copy);
-  const result = await exec(NPM, ['run', 'build', '--silent'], copy);
-  if (result.code !== 0) return { ok: false, detail: tail(`${result.stdout}\n${result.stderr}`) };
-  const committed = fs.existsSync(path.join(project, 'dist')) ? walk(path.join(project, 'dist')) : [];
-  const built = walk(path.join(copy, 'dist'));
-  if (committed.join('\n') !== built.join('\n')) {
-    return { ok: false, detail: `dist/ holds [${committed}] but a fresh build gives [${built}]` };
-  }
-  const stale = built.filter(
-    (file) =>
-      !fs
-        .readFileSync(path.join(project, 'dist', file))
-        .equals(fs.readFileSync(path.join(copy, 'dist', file))),
-  );
-  return stale.length === 0
-    ? { ok: true, copy }
-    : { ok: false, detail: `not a fresh build: ${stale.join(', ')}`, copy };
-}
-
-// Runs the hidden tests of one step against a project. Returns one entry per test.
-async function hiddenTests(step, project) {
-  const tests = [];
-  for (const file of step.hidden) {
-    const args = [`--test-reporter=${REPORTER}`, '--test-reporter-destination=stdout', file];
-    const result = await exec(process.execPath, args, project);
-    const before = tests.length;
-    for (const line of result.stdout.split('\n')) {
-      if (!line.startsWith('{')) continue;
-      try {
-        tests.push({ ...JSON.parse(line), file: path.basename(file) });
-      } catch {
-        // Not one of the reporter's lines.
-      }
-    }
-    if (tests.length === before) {
-      tests.push({
-        name: `(${path.basename(file)} reported no test)`,
-        ok: false,
-        error: tail(result.stderr, 3),
-      });
-    }
-  }
-  return tests;
-}
-
-// ---------------------------------------------------------------------------------------------
 // Checks that need no run
-
-function readCriteria(step) {
-  const file = path.join(step.root, 'criteria.json');
-  if (!fs.existsSync(file)) return { error: 'criteria.json is missing' };
-  let criteria;
-  try {
-    criteria = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch (error) {
-    return { error: `criteria.json is not JSON (${error.message})` };
-  }
-  if (!Array.isArray(criteria) || criteria.length === 0)
-    return { error: 'criteria.json must be a non-empty list' };
-  for (const criterion of criteria) {
-    const fine =
-      typeof criterion.id === 'string' &&
-      /^[a-z0-9]+(-[a-z0-9]+)*$/.test(criterion.id) &&
-      Array.isArray(criterion.tests) &&
-      criterion.tests.length > 0 &&
-      typeof criterion.sentence === 'string' &&
-      criterion.sentence.trim() !== '';
-    if (!fine)
-      return {
-        error: `criterion ${JSON.stringify(criterion.id)} needs a kebab-case id, tests and a sentence`,
-      };
-  }
-  const ids = criteria.map((criterion) => criterion.id);
-  const repeated = ids.find((id, index) => ids.indexOf(id) !== index);
-  if (repeated !== undefined) return { error: `criterion id ${repeated} is used twice` };
-  return { criteria };
-}
 
 function stepFiles(step) {
   const missing = [];
