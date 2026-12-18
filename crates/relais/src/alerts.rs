@@ -296,6 +296,26 @@ pub(crate) fn due(state: &State, folder: &Path, session: &str) -> Result<Option<
 pub(crate) fn awaited(state: &State, folder: &Path, session: &str) -> Result<bool> {
     Ok(waiting(state, folder, session)?.is_some_and(|(_, rows)| !rows.is_empty()))
 }
+/// Whether work is still on its way among what this conversation follows:
+/// a ticket being worked on, reviewed or delivered, whoever started it.
+pub(crate) fn in_flight(state: &State, folder: &Path, session: &str) -> Result<bool> {
+    let scope = read_json(folder.join("scope.json"), V::Null)?;
+    if scope["projects"].list().is_empty() {
+        return Ok(false);
+    }
+    let c = Client::connect(state.clone(), None)?;
+    if scope.has("device") && scope["device"] != c.device() {
+        return Ok(false);
+    }
+    let mut subjects = BTreeSet::from([topic_key(scope.s("topic"))]);
+    subjects.extend(strings(&read_json(follows(folder, session), json!([]))?));
+    let page =
+        c.list(json!({"project":scope["projects"],"state":"working,review,landing","limit":60}))?;
+    Ok(page["tickets"]
+        .list()
+        .iter()
+        .any(|t| subjects.contains(&topic_key(t.s("topic")))))
+}
 pub(crate) fn digest_for_prompt(state: &State, folder: &Path, session: &str) -> Result<String> {
     let scope = read_json(folder.join("scope.json"), V::Null)?;
     if scope["projects"].list().is_empty() {
