@@ -36,7 +36,7 @@
     "required": []
   },
   "ticket": {
-    "description": "Read one ticket. wait=true waits without restarting. openReview=true opens its full private local diff. Present a single decision, then wait for the user.",
+    "description": "Read one ticket. wait=true waits without restarting. openReview=true opens its full private local diff on the person’s screen: only when they ask to open it. Present a single decision, then wait for the user.",
     "properties": {
       "id": {
         "type": "string"
@@ -520,7 +520,7 @@
     "required": []
   },
   "respond": {
-    "description": "Answer one presented decision, or “reply 2 to the question about Exports” with one exact subject match. Pass verbatim text except for explicit approval.",
+    "description": "Answer one presented decision, or “reply 2 to the question about Exports” with one exact subject match. Pass verbatim text except for explicit approval. A correction reaches the agent as the person’s latest message and nothing else: never offer a single word to send it.",
     "properties": {
       "id": {
         "type": "string"

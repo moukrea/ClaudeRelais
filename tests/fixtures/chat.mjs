@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { bin } from './native.mjs';
@@ -110,10 +110,16 @@ function conversation(projects, cwd, delegate = true, scope, views) {
         RELAIS_FROM: from,
       },
     });
+  // The decision shown last was shown that many minutes earlier.
+  const age = (minutes) => {
+    const file = join(folder, keyFor(session) + '.decision.json');
+    const shown = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...shown, at: shown.at - minutes * 60000 }));
+  };
   const say = (prompt, preview, from) => hook('prompt', { prompt }, preview, from);
   // The conversation schedules a prompt for itself.
   const plan = (prompt) => hook('scheduled', { tool_name: 'CronCreate', tool_input: { prompt } });
-  return { api, say, plan, folder, session };
+  return { api, say, plan, age, folder, session };
 }
 const draft = (project) => ({
   project,

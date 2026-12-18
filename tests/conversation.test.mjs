@@ -447,6 +447,47 @@ test('A large delivery has a private, escaped, complete view and a human confirm
   assert.equal(git(cwd, 'rev-parse', 'relais/big/integration'), result.evidence.sha);
 });
 
+test('A correction reaches the agent in full, however late it comes. An approval does not', async () => {
+  const words = 'Corrige aussi la note : elle doit contenir 42.';
+  for (const late of [true, false]) {
+    const name = late ? 'late' : 'unshown';
+    const cwd = join(home, name);
+    repo(cwd, 'series');
+    cli(cwd, 'init', ...checks);
+    const { projects } = await resolveScope(client, cwd);
+    const { say, api, age } = conversation(projects, cwd);
+    say('Fix the value.');
+    const { id, point } = await api.draft({
+      ...draft(name),
+      route: 'delegated',
+      scope: ['answer.cjs', 'notes.txt'],
+    });
+    assert.equal(point.kind, 'delivery');
+    // A yes to what was shown too long ago, or only after it, approves nothing.
+    age(16);
+    say('yes');
+    await assert.rejects(api.respond({ id }), /Present one decision/);
+    await api.ticket({ id });
+    await assert.rejects(api.respond({ id }), /Present one decision/);
+    assert.equal((await client.get(id)).ticket.state, 'approval');
+    if (late) age(16);
+    else say('Merci');
+    say(words);
+    if (!late) {
+      await assert.rejects(api.respond({ id, text: words }), /the same words/);
+      await api.ticket({ id });
+    }
+    await assert.rejects(api.respond({ id, text: 'Corriger.' }), /verbatim/);
+    assert.equal((await api.respond({ id, text: words })).point.kind, 'delivery');
+    const { events } = await client.get(id);
+    assert.ok(
+      events.some((e) => e.detail.includes(words)),
+      JSON.stringify(events.map((e) => e.detail)),
+    );
+    assert.equal(git(cwd, 'branch', '--list', `relais/${name}/integration`), '');
+  }
+});
+
 test('A start that launched nothing leaves the message its right to start', async () => {
   const cwd = join(home, 'launch');
   repo(cwd);

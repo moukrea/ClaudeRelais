@@ -143,13 +143,21 @@ impl Conversation {
             return self.addressed(b, &turn);
         }
         let p = read_json(&self.announced, V::Null)?;
+        // A yes must come right after what it approves, and soon. A correction
+        // approves nothing: the person's words count however late they come,
+        // and even when the delivery is only shown again after them.
+        let correction = matches!(p.s("kind"), "delivery" | "human-review")
+            && !turn.has("decision")
+            && (turn.b("canStart") || turn.b("canCorrect"));
+        let shown = if correction {
+            p["turn"] == turn["previous"] || p["turn"] == turn["nonce"]
+        } else {
+            p["turn"] == turn["previous"] && fresh(p.i("at"))
+        };
         check!(
-            !p.s("id").is_empty()
-                && p["turn"] == turn["previous"]
-                && p["id"] == ticket_id(b.s("id"))?
-                && fresh(p.i("at")),
+            !p.s("id").is_empty() && p["id"] == ticket_id(b.s("id"))? && shown,
             409,
-            "Present one decision with ticket, then wait for the next user message."
+            "Present one decision with ticket, then wait for the next user message. To pass on a correction the person just described, show the delivery with ticket, then use respond again now with the same words."
         );
         let t = self.ticket(b.s("id"))?;
         check!(

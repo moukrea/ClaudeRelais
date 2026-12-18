@@ -365,7 +365,7 @@ If you shut down the device, lose the session or change the configuration, reope
 
 **In chat**, ask to see the ticket. Answer a question with the option number or your exact reply. For a sensitive plan or a local delivery, read the single proposal and reply **yes**. For a delivery, review the complete diff, checks, commit and target. A remote request requires **publish**. A plan approval never approves delivery.
 
-Reply in the same session, in your next message and within 15 minutes. Review and delivery require the working device. A revised ticket, moved base or another decision can invalidate the presentation. Ask to see it again. For large changes, ask “Open the full review.” Inspect the private read-only sheet, including the files in the listed checkout for any binary changes. Reply “I reviewed and approve” after inspection. When manual review is required, delivery approval follows separately.
+Approve in the same session, in your next message and within 15 minutes. A correction has no such limit: describe it in full in one message, the agent receives exactly your words. Review and delivery require the working device. A revised ticket, moved base or another decision can invalidate the presentation. Ask to see it again. For large changes, ask “Open the full review.” Inspect the private read-only sheet, including the files in the listed checkout for any binary changes. Reply “I reviewed and approve” after inspection. When manual review is required, delivery approval follows separately.
 
 **At the terminal**, use the ticket number for `ID` and the full verified hash for `SHA`.
 
