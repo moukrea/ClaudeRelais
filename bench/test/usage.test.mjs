@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { account, between, cold, requests, total } from '../lib/usage.mjs';
+import { account, asHour, between, cold, requests, total } from '../lib/usage.mjs';
 import { priceOf } from '../lib/prices.mjs';
 
 const line = (id, at, usage, more = {}) =>
@@ -139,4 +139,37 @@ test("What no transcript line shows is read from Claude Code's own account", () 
     line('m2', '2026-01-01T11:00:00Z', million),
   ]);
   assert.deepEqual(account([open]), { usd: 0, unseen: 0, open: 1 });
+});
+
+test('A pass with five minutes of cache is priced again as with one hour', () => {
+  const minute = 60000;
+  const ask = (at, read, write5, more = {}) => ({
+    ...{ id: String(at), at: at * minute, session: 'one', model: 'claude-opus-5-5', side: false },
+    ...{ input: 0, write5, write60: 0, read, output: 10, ...more },
+  });
+  const list = [
+    ask(0, 0, 1000),
+    ask(1, 1000, 200),
+    // Twelve minutes of tests: all of it written again, 100 tokens of it new.
+    ask(13, 0, 1300),
+    // The person comes back after a long time.
+    ask(30, 0, 1400),
+    // The conversation was summarised.
+    ask(31, 0, 300),
+    ask(40, 0, 500, { session: 'agent' }),
+    ask(41, 0, 700, { side: true }),
+  ];
+  const hour = asHour(list, { pauses: [29 * minute], kept: (r) => r.session === 'agent' });
+  assert.deepEqual(
+    hour.map((r) => [r.read, r.write5, r.write60]),
+    [
+      [0, 0, 1000],
+      [1000, 0, 200],
+      [1200, 0, 100],
+      [0, 0, 1400],
+      [0, 0, 300],
+      [0, 500, 0],
+      [0, 700, 0],
+    ],
+  );
 });
