@@ -12,8 +12,11 @@ pub(crate) fn spec(b: &V, a: &V) -> Result<V> {
         V::String(x) => choice(x, &["1", "2", "3"])?.parse::<i64>()?,
         n => integer(n, 1, 3)?,
     };
-    let risk = choice(value_str(b, "risk", "low")?, &["high", "low"])?;
-    let high = scope.iter().any(|s| high_risk(strip_line(s)));
+    // A risk the scope gave is not one the person asked for: the scope may
+    // still change, and on the plain path the change itself says who reviews.
+    let asked =
+        choice(value_str(b, "risk", "low")?, &["high", "low"])? == "high" && !b.b("byScope");
+    let by_scope = !asked && scope.iter().any(|s| high_risk(strip_line(s)));
     let depends = opt_array(&b["depends"], 16, 220)?
         .iter()
         .map(|s| ticket_id(s))
@@ -53,7 +56,7 @@ pub(crate) fn spec(b: &V, a: &V) -> Result<V> {
         "topic":validate(value_str(b,"topic","General")?,100,1)?,
         "route":if report{"delegated"}else{choice(value_str(b,"route","delegated")?,&["delegated","express"])?},
         "proof":choice(b.s("proof"),&["tests","regression","command","visual","report"])?,
-        "scope":scope,"risk":if report{"low"}else if high{"high"}else{risk},"depends":depends,"priority":priority,
+        "scope":scope,"risk":if !report&&(asked||by_scope){"high"}else{"low"},"depends":depends,"priority":priority,
         "assignee":assignee,"external":validate(value_str(b,"external","")?,240,0)?,
         "state":"open","started":false,"usage":empty_usage(),"questions":0,"attempts":0,"reviews":0
     });
@@ -66,6 +69,9 @@ pub(crate) fn spec(b: &V, a: &V) -> Result<V> {
     }
     if b.b("keepTests") {
         value["keepTests"] = json!(true)
+    }
+    if by_scope && !report {
+        value["byScope"] = json!(true)
     }
     if !conditions.is_empty() {
         value["conditions"] = json!(conditions)
@@ -134,7 +140,11 @@ pub(super) fn proof(t: &mut V, b: &V, at: i64, previous: &[String]) -> Result<V>
             }))
     {
         t["risk"] = json!("high")
+    } else if b.b("plain") && t.b("byScope") {
+        t["risk"] = json!("low")
     }
+    // The change has now spoken: what it found stays, as on any ticket.
+    t.without(&["byScope"]);
     if !gates.iter().any(|s| s == "regression") {
         check!(!finale(t), 409, "A bundle-wide check is required");
         check!(!joint(t), 409, "A joint regression check is required");
@@ -486,6 +496,9 @@ pub(super) fn evolve(
             } else {
                 merged.without(&["bundle"])
             }
+            if b["risk"] == "high" {
+                merged.without(&["byScope"])
+            }
             let s = spec(&merged, a)?;
             if t.has("bundle") || t.has("workspacePlan") {
                 check!(
@@ -517,6 +530,7 @@ pub(super) fn evolve(
                 "proof",
                 "keepTests",
                 "risk",
+                "byScope",
                 "depends",
                 "conditions",
                 "uses",

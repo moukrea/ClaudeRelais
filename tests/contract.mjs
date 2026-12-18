@@ -677,6 +677,35 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   const wanted = await change(await light({ risk: 'high' }), 'submit', done);
   assert.equal(wanted.state, 'review');
   await change(await change(wanted, 'stop', {}), 'retire', {});
+  // A sensitive path the scope only names is no such request: a change that
+  // leaves it alone is not reviewed for it.
+  const named = await light({ scope: ['src', 'migrations'] });
+  assert.deepEqual([named.risk, named.byScope], ['high', true]);
+  const spared = await change(named, 'submit', done);
+  assert.deepEqual([spared.state, spared.risk, spared.byScope], ['landing', 'low', undefined]);
+  await change(spared, 'land', { sha, delivery: 'Local' });
+  const reached = await change(await light({ scope: ['migrations'] }), 'submit', {
+    ...done,
+    high: true,
+  });
+  assert.deepEqual([reached.state, reached.risk, reached.byScope], ['review', 'high', undefined]);
+  await change(await change(reached, 'stop', {}), 'retire', {});
+  // Asked for as well, the review stays. Before work starts the risk follows
+  // the scope, and a request for it outlives the path.
+  const both = await create({
+    project: 'light',
+    route: 'delegated',
+    scope: ['migrations'],
+    risk: 'high',
+  });
+  assert.deepEqual([both.risk, both.byScope], ['high', undefined]);
+  let moved = await create({ project: 'light', route: 'delegated', scope: ['migrations'] });
+  moved = await change(moved, 'edit', { scope: ['src'] });
+  assert.deepEqual([moved.risk, moved.byScope], ['low', undefined]);
+  moved = await change(moved, 'edit', { scope: ['migrations'], risk: 'high' });
+  moved = await change(moved, 'edit', { scope: ['src'] });
+  assert.deepEqual([moved.risk, moved.byScope], ['high', undefined]);
+  for (const left of [both, moved]) await change(left, 'retire', {});
   // A project sets how many questions a ticket may ask. One more pauses the
   // ticket for a rewrite. A question may be long and offer up to six options.
   await admin('project', { project: 'talk', spaces: ['studio'] });

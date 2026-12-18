@@ -58,6 +58,14 @@ test('The scope is a hint and an edited test is no alarm: a small delivery lands
   assert.deepEqual([ticket.risk, f.roles(ticket.id)], ['low', ['worker']]);
 });
 
+test('A sensitive path the scope only names calls no review', (t) => {
+  const { cli, roles } = recorded(t);
+  const spec = ['--criteria', 'Return 42', '--scope', 'answer.cjs,migrations'];
+  const ticket = cli('ticket', 'Expected result', ...spec, '--start');
+  assert.deepEqual([ticket.state, ticket.risk], ['delivered', 'low']);
+  assert.deepEqual(roles(ticket.id), ['worker']);
+});
+
 test('A ticket without a scope starts like any other', (t) => {
   const { cli, roles } = recorded(t);
   const ticket = cli('ticket', 'Expected result', '--criteria', 'Return 42', '--start');

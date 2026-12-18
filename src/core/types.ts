@@ -234,6 +234,8 @@ export type TicketBody = {
   proof: Proof;
   keepTests?: true;
   risk: 'low' | 'high';
+  // The risk comes from a path the scope names, not from a request.
+  byScope?: true;
   depends: string[];
   conditions?: Condition[];
   milestones?: Milestone[];

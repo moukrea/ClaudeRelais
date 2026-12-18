@@ -54,7 +54,9 @@ const moment = (v: unknown) => {
 export function specification(b: Data, a: Actor): TicketBody {
   const scope = list(b.scope ?? [], 32, 300).map(pathSpec);
   const priority = Number(pick(String(b.priority ?? 2), ['1', '2', '3'])) as 1 | 2 | 3;
-  const risk = pick(b.risk ?? 'low', ['high', 'low'] as const);
+  // A risk the scope gave is not one the person asked for: the scope may
+  // still change, and on the plain path the change itself says who reviews.
+  const asked = pick(b.risk ?? 'low', ['high', 'low'] as const) === 'high' && b.byScope !== true;
   const depends = list(b.depends ?? [], 16).map(ticketId);
   const conditions: Condition[] = [];
   if (b.conditions !== undefined) {
@@ -79,6 +81,7 @@ export function specification(b: Data, a: Actor): TicketBody {
   // it has no checks to pass, no diff to review and nothing to chain.
   const report = b.proof === 'report';
   ensure(!report || (!b.bundle && b.keepTests !== true), 400, 'A report ticket stands alone');
+  const byScope = !report && !asked && scope.some((s) => highRiskPath(s.split(':')[0]!));
   return {
     title: str(b.title, 180),
     criteria: str(b.criteria, 12000),
@@ -88,7 +91,8 @@ export function specification(b: Data, a: Actor): TicketBody {
     proof: pick(b.proof, ['tests', 'regression', 'command', 'visual', 'report'] as const),
     ...(b.keepTests === true ? { keepTests: true as const } : {}),
     scope,
-    risk: report ? 'low' : scope.some((s) => highRiskPath(s.split(':')[0]!)) ? 'high' : risk,
+    risk: !report && (asked || byScope) ? 'high' : 'low',
+    ...(byScope ? { byScope: true as const } : {}),
     depends,
     ...(conditions.length ? { conditions } : {}),
     ...(b.uses !== undefined ? { uses: list(b.uses, 6).map(slug) } : {}),
@@ -145,6 +149,9 @@ export function proof(t: TicketBody, b: Data, now: number, previous: string[]): 
       files.some((file) => highRiskPath(file) || (!previous.includes(file) && !inScope(file, t.scope))))
   )
     t.risk = 'high';
+  else if (b.plain === true && t.byScope) t.risk = 'low';
+  // The change has now spoken: what it found stays, as on any ticket.
+  delete t.byScope;
   if (finale(t)) ensure(gates.includes('regression'), 409, 'A bundle-wide check is required');
   if (joint(t)) ensure(gates.includes('regression'), 409, 'A joint regression check is required');
   if (t.proof === 'regression') ensure(gates.includes('regression'), 409, 'Regression check required');
@@ -376,7 +383,14 @@ export function evolve(
       delete t.resumeRequested;
       delete t.measureReply;
       const spec = specification(
-        { ...t, ...b, keepTests: t.keepTests || b.keepTests, origin: t.origin, bundle: t.bundle },
+        {
+          ...t,
+          ...b,
+          ...(b.risk === 'high' ? { byScope: false } : {}),
+          keepTests: t.keepTests || b.keepTests,
+          origin: t.origin,
+          bundle: t.bundle,
+        },
         a,
       );
       if (t.bundle || t.workspacePlan)
@@ -401,6 +415,7 @@ export function evolve(
         'proof',
         'keepTests',
         'risk',
+        'byScope',
         'depends',
         'conditions',
         'uses',
