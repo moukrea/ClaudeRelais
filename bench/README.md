@@ -10,7 +10,7 @@ Nothing here runs a model unless you ask for it with `--real`. Checking the subj
 | --------------------------------------------------------------------------------- | --------------- | -------- |
 | Synthetic subject: a seed project, a chain of steps, scoped tickets, hidden tests | `subject/`      | in place |
 | Cost reader: transcripts to requests, tokens and dollars                          | `lib/usage.mjs` | in place |
-| Judge: hidden tests, built artifact, correction sentences                         | `lib/judge.mjs` | planned  |
+| Judge: hidden tests, built artifact, correction sentences                         | `lib/judge.mjs` | in place |
 | Runner: drives one side through one case                                          | `run.mjs`       | planned  |
 | Report: compares passes                                                           | `report.mjs`    | planned  |
 
@@ -56,6 +56,12 @@ node bench/lib/usage.mjs ~/.claude/projects/<project> --from 2026-01-01T10:00:00
 - **A reader for what no test can settle.** A fresh session with no context reads an anonymous copy and answers yes or no with a file and a line. The rule for yes is written before the first pass, and a doubt is a no only if the reader shows the case.
 - **The rest.** The project's own tests pass, and a built artifact committed with the sources is identical, byte for byte, to a fresh build.
 - **Counted.** Corrections asked of each side, and findings outside the criteria.
+
+```sh
+node bench/lib/judge.mjs <delivered project> --step chain/03-reservations
+```
+
+The judge works on a copy of the project, runs no model, and ends with the one message to send when something fails. It exits with 0 when everything is met, 1 when something fails, and 3 when only the reader's answer is missing (`--reader yes` or `--reader no` gives it).
 
 ## A valid pass
 
