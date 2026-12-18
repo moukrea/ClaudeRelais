@@ -227,6 +227,12 @@ fn topic_hook(kind: &str, data: &V) -> Result<()> {
         return Ok(());
     }
     let text = data.s("prompt");
+    // Claude Code also submits what it tells itself: the end of a background
+    // task, a word from another session. None of it is the person's, and
+    // their last message keeps standing.
+    if re!(r"^\s*(?:<task-notification>|Another Claude session sent a message\b)").is_match(text) {
+        return Ok(());
+    }
     let mut record = intent::flags(text)
         .with(json!({"at":now(),"session":session,"nonce":uid(),"previous":seen["nonce"]}))
         .compact();
