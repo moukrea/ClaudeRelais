@@ -40,6 +40,7 @@ pub(crate) fn description(row: &V) -> String {
 fn ledger<T>(c: &State, run: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
     let mut db = Connection::open(c.root.join("alerts.sqlite"))?;
     db.busy_timeout(Duration::from_secs(2))?;
+    crate::store::light(&db)?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS seen(id TEXT PRIMARY KEY NOT NULL,at INTEGER NOT NULL);",
     )?;

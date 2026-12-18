@@ -60,6 +60,7 @@ pub(crate) fn slots<T>(c: &State, run: impl FnOnce(&Connection) -> Result<T>) ->
     private_dir(&c.home)?;
     let mut db = Connection::open(c.home.join("runtime.sqlite"))?;
     db.busy_timeout(Duration::from_secs(5))?;
+    crate::store::light(&db)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS slots(path TEXT PRIMARY KEY NOT NULL); CREATE TABLE IF NOT EXISTS starting(path TEXT PRIMARY KEY NOT NULL,pid INTEGER NOT NULL,stamp TEXT);")?;
     let out = run(&tx)?;

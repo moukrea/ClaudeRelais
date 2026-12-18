@@ -66,7 +66,20 @@ pub(crate) fn db(path: &Path) -> Result<Connection> {
     let db = Connection::open(path)?;
     db.busy_timeout(Duration::from_secs(10))?;
     db.execute_batch("PRAGMA foreign_keys=ON;")?;
+    light(&db)?;
     Ok(db)
+}
+/// A write no longer waits for the disk to confirm it. On a disk busy with a
+/// build each wait can last seconds, and a command makes many. A power cut
+/// may lose the last writes, never the file; a crash of Relais loses nothing.
+pub(crate) fn light(db: &Connection) -> Result<()> {
+    let mode: String = db
+        .query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))
+        .unwrap_or_default();
+    if mode == "wal" {
+        db.execute_batch("PRAGMA synchronous=NORMAL;")?;
+    }
+    Ok(())
 }
 
 pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
@@ -250,4 +263,19 @@ pub(crate) fn live_cursor(db: &Connection, device: &str) -> Result<Option<String
 /// Whether the administrator paused every launch and resumption.
 pub(crate) fn paused(db: &Connection) -> Result<bool> {
     exists(db, "SELECT 1 FROM installation WHERE id=1 AND paused=1", [])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_write_does_not_wait_for_the_disk() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let conn = db(&dir.path().join("store.sqlite"))?;
+        let journal: String = conn.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
+        let waits: i64 = conn.query_row("PRAGMA synchronous", [], |row| row.get(0))?;
+        assert_eq!((journal.as_str(), waits), ("wal", 1));
+        Ok(())
+    }
 }
