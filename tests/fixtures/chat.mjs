@@ -97,10 +97,10 @@ function conversation(projects, cwd, delegate = true, scope, views) {
       views,
     ).map((t) => [t.name, t.run]),
   );
-  const say = (prompt, preview = '', from = cwd) =>
-    execFileSync(bin, ['__hook', 'prompt'], {
+  const hook = (kind, input, preview = '', from = cwd) =>
+    execFileSync(bin, ['__hook', kind], {
       cwd,
-      input: JSON.stringify({ session_id: session, prompt }),
+      input: JSON.stringify({ session_id: session, ...input }),
       env: {
         ...process.env,
         RELAIS_TOPIC: topic,
@@ -110,7 +110,10 @@ function conversation(projects, cwd, delegate = true, scope, views) {
         RELAIS_FROM: from,
       },
     });
-  return { api, say, folder, session };
+  const say = (prompt, preview, from) => hook('prompt', { prompt }, preview, from);
+  // The conversation schedules a prompt for itself.
+  const plan = (prompt) => hook('scheduled', { tool_name: 'CronCreate', tool_input: { prompt } });
+  return { api, say, plan, folder, session };
 }
 const draft = (project) => ({
   project,

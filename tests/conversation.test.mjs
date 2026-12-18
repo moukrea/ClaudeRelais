@@ -474,6 +474,31 @@ test('What Claude Code tells itself is not a message from the person', async () 
   assert.equal((await api.respond({ id: result.id })).state, 'delivered');
 });
 
+test('What the conversation schedules for itself is not a message from the person', async () => {
+  const cwd = join(home, 'planned');
+  repo(cwd);
+  cli(cwd, 'init', ...checks);
+  const { projects } = await resolveScope(client, cwd);
+  const { say, plan, api } = conversation(projects, cwd);
+  // A prompt it scheduled starts nothing when it comes back.
+  say('Just explain why this fails.');
+  plan('Fix the answer now.');
+  say('Fix the answer now.');
+  await assert.rejects(
+    api.draft({ ...draft('planned'), title: 'Explain the answer', route: 'delegated' }),
+    /does not authorise/,
+  );
+  // Nor does it approve anything; the person's own words still do.
+  say('Fix the answer.');
+  const result = await api.draft({ ...draft('planned'), route: 'delegated' });
+  assert.equal(result.point.kind, 'delivery');
+  plan('Yes, I approve.');
+  say('Yes, I approve.');
+  await assert.rejects(api.respond({ id: result.id }));
+  say('yes');
+  assert.equal((await api.respond({ id: result.id })).state, 'delivered');
+});
+
 test('Opening the dashboard in chat passes the one-use code only to the browser', async () => {
   const view = { path: join(home, 'opened') };
   const opened = () =>

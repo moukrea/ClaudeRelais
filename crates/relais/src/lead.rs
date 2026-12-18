@@ -450,6 +450,7 @@ fn configure(
 ) -> Result<()> {
     let mut settings = json!({"hooks":{
         "UserPromptSubmit":[{"hooks":[session::hook("prompt",false)?]}],
+        "PreToolUse":[{"matcher":"CronCreate|ScheduleWakeup","hooks":[session::hook("scheduled",true)?]}],
         "PreCompact":[{"hooks":[session::hook("precompact",false)?]}],
         "SessionStart":[{"matcher":"compact","hooks":[session::hook("compact",false)?]}]
     }});

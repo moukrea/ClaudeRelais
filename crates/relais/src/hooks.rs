@@ -195,7 +195,7 @@ pub(crate) fn hook(kind: &str) -> Result<()> {
                 if let Ok(text)=fs::read_to_string(path){println!("Ticket state to retrieve after compaction\n{}",excerpt(&text,3500))}
             }
         }
-        "prompt"|"compact"=>topic_hook(kind,&data)?,
+        "prompt"|"compact"|"scheduled"=>topic_hook(kind,&data)?,
         _=>{}
     }
     Ok(())
@@ -226,11 +226,30 @@ fn topic_hook(kind: &str, data: &V) -> Result<()> {
         );
         return Ok(());
     }
+    // A prompt the conversation schedules for itself comes back later as if
+    // it had been typed. Its words are kept here to tell it from the person.
+    let planned = path.join(format!("{}.scheduled.json", key_for(session)));
+    let mut own = read_json(&planned, json!([]))?;
+    if kind == "scheduled" {
+        let key = json!(key_for(data["tool_input"].s("prompt").trim()));
+        if let Some(list) = own.as_array_mut() {
+            if !list.contains(&key) {
+                list.push(key);
+                let extra = list.len().saturating_sub(64);
+                list.drain(..extra);
+            }
+        }
+        return write_json(&planned, &own);
+    }
     let text = data.s("prompt");
     // Claude Code also submits what it tells itself: the end of a background
     // task, a word from another session. None of it is the person's, and
     // their last message keeps standing.
-    if re!(r"^\s*(?:<task-notification>|Another Claude session sent a message\b)").is_match(text) {
+    if re!(r"^\s*(?:<task-notification>|Another Claude session sent a message\b)").is_match(text)
+        || own
+            .as_array()
+            .is_some_and(|list| list.contains(&json!(key_for(text.trim()))))
+    {
         return Ok(());
     }
     let mut record = intent::flags(text)
