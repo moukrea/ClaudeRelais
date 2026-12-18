@@ -129,18 +129,51 @@ export function cold(list, at, prices = PRICES) {
   return (context(before) * (p.write60 - p.read)) / 1e6;
 }
 
+// A pass run with a cache of five minutes, priced as if the conversation had the one hour Claude Code
+// gives a subscriber. What was written again after a silence shorter than an hour would have been read.
+// `pauses` are the moments the person came back after a long time: there, the context is written again
+// in both cases. `kept(r)` tells the sessions whose cache would not change: the agents of Relais ask
+// for five minutes themselves, and so do sub-agents. Computed, never measured.
+export function asHour(list, { pauses = [], kept = () => false } = {}) {
+  const last = new Map();
+  return list.map((r) => {
+    if (r.side || kept(r)) return r;
+    const before = last.get(r.session);
+    last.set(r.session, r);
+    const written = r.write5 + r.write60;
+    const held = before ? context(before) : 0;
+    const away = !before || r.at - before.at >= 3600e3;
+    const back = before && pauses.some((at) => before.at < at && at <= r.at);
+    // A context that shrank was summarised: what it holds is new.
+    const still = !away && !back && context(r) >= held;
+    const again = still ? Math.min(written, Math.max(0, held - r.read)) : 0;
+    return { ...r, write5: 0, write60: written - again, read: r.read + again };
+  });
+}
+
 function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { from: { type: 'string' }, to: { type: 'string' }, json: { type: 'boolean' } },
+    options: {
+      ...{ from: { type: 'string' }, to: { type: 'string' }, json: { type: 'boolean' } },
+      ...{ hour: { type: 'boolean' }, pause: { type: 'string', multiple: true, default: [] } },
+      kept: { type: 'string', multiple: true, default: [] },
+    },
   });
   if (!positionals.length) {
     console.error(
-      'Usage: node bench/lib/usage.mjs <transcript or folder>… [--from ISO] [--to ISO] [--json]',
+      'Usage: node bench/lib/usage.mjs <transcript or folder>… [--from ISO] [--to ISO] [--json]' +
+        '\n  --hour  priced as with one hour of cache. --pause ISO, once for each return after a long' +
+        '\n          time. --kept TEXT, part of the path of the sessions that keep their five minutes',
     );
     process.exit(2);
   }
-  const all = requests(positionals);
+  const read = requests(positionals);
+  const pauses = values.pause.map((at) => Date.parse(at));
+  if (pauses.some(Number.isNaN)) throw new Error('--pause wants a date such as 2026-01-31T10:00:00Z');
+  const kept = (r) => values.kept.some((part) => r.file.includes(part));
+  // Over the whole pass, before any window: a silence is seen from the request that precedes it.
+  const all = values.hour ? Object.assign(asHour(read, { pauses, kept }), { torn: read.torn }) : read;
   const from = values.from ? Date.parse(values.from) : -Infinity;
   const to = values.to ? Date.parse(values.to) : Infinity;
   const own = account(positionals);
