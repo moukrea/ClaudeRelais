@@ -28,6 +28,28 @@ const CONFLICT: &str = "Multiple decisions. Present just one separately before a
 fn fresh(at: i64) -> bool {
     (0..900000).contains(&now().saturating_sub(at))
 }
+/// A delivery that leaves this machine wants "publish", not a plain yes.
+fn remote(t: &V, kind: &str, delivery: &V) -> bool {
+    matches!(kind, "delivery" | "land")
+        && delivery != "integration"
+        && t["proof"] != "report"
+        && !intermediate(t)
+}
+/// Whether the words of this message can settle the proposal. A plain yes to
+/// a change that wants "I reviewed", or to a publication, settles nothing:
+/// shown again in the same turn, the proposal is then announced anew, so that
+/// the right words in the next message are heard.
+fn settles(p: &V, turn: &V) -> bool {
+    let kind = p.s("kind");
+    if kind == "question" {
+        return turn.b("canAnswer");
+    }
+    let remote = p.b("remote");
+    let approved = (!turn.has("approvalFor") || turn["approvalFor"] == kind)
+        && turn["decision"] == if remote { "publish" } else { "approve" }
+        && (!p.b("manual") || remote || turn.b("reviewed"));
+    approved && (matches!(kind, "delivery" | "human-review") || !turn.b("reviewed"))
+}
 fn revision(t: &V) -> V {
     json!({"id":t["id"],"rev":t["rev"]})
 }
@@ -193,10 +215,12 @@ impl Conversation {
         self.focus(t, turn)
     }
     fn decision(&self, t: &V, turn: &V, kind: &str, fields: V) -> Result<V> {
+        let delivery = self.c.recipe(t.s("project"))?["delivery"].clone();
+        let remote = remote(t, kind, &delivery).then_some(true);
         Ok(revision(t)
             .with(
                 json!({"at":now(),"turn":turn["nonce"],"kind":kind,"keepTests":turn["keepTests"],
-            "sha":t["evidence"]["sha"],"delivery":self.c.recipe(t.s("project"))?["delivery"]}),
+            "sha":t["evidence"]["sha"],"delivery":delivery,"remote":remote}),
             )
             .with(fields)
             .compact())
@@ -221,7 +245,7 @@ impl Conversation {
                 .iter()
                 .all(|k| prior[*k] == p[*k])
             && fresh(prior.i("at"))
-            && (turn.has("decision") || p["kind"] == "question" && turn.b("canAnswer"))
+            && settles(p, turn)
             && !self.grant(turn).exists()
         {
             return Ok(true);

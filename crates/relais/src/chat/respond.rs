@@ -162,10 +162,7 @@ impl Conversation {
         let kind = p.s("kind");
         let matching = !turn.has("approvalFor") || turn["approvalFor"] == kind;
         let report = t["proof"] == "report";
-        let external = matches!(kind, "delivery" | "land")
-            && p["delivery"] != "integration"
-            && !report
-            && !intermediate(&t);
+        let external = remote(&t, kind, &p["delivery"]);
         let approved = matching
             && turn["decision"] == (if external { "publish" } else { "approve" })
             && (!p.b("manual") || external || turn.b("reviewed"));

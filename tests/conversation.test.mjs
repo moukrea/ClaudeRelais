@@ -439,6 +439,9 @@ test('A large delivery has a private, escaped, complete view and a human confirm
   await assert.rejects(api.respond({ id }), /recognised/);
   say('Show me the changes again.');
   await api.ticket({ id });
+  // A second plain yes, shown the change once more, does not use up the proposal.
+  say('yes');
+  await api.ticket({ id, openReview: true });
   say('J’ai relu et je valide.');
   assert.equal((await api.respond({ id })).state, 'delivered');
   assert.equal(git(cwd, 'rev-parse', 'relais/big/integration'), result.evidence.sha);
