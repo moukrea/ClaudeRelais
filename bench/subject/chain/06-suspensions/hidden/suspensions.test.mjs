@@ -256,6 +256,39 @@ function refused(answer, status, code) {
   assert.equal(answer.body?.error?.code, code, `expected ${status} ${code}, got ${got}`);
 }
 
+// What a document or the card says, without its layout: tags, Markdown marks, links and entities.
+function plain(text) {
+  return text
+    .replace(/<style[\s\S]*?<\/style>/g, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/[*_`|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// A number, in digits or spelled out, that is not a part of another one ("10" is not in "10.00").
+function number(...ways) {
+  return new RegExp(`(?<![\\w.])(?:${ways.join('|')})(?!\\w|[.,]\\d)`, 'i');
+}
+
+// One section, from a heading to the next, says all of this, in any wording and any order: a number
+// may be in a sentence or in a table whose heading holds the unit.
+function sectionSays(text, ...expected) {
+  const sections = text.split(/^(?=#{1,6} )|(?=<h[1-6]\b)/m).map(plain);
+  assert.ok(
+    sections.some((section) => expected.every((each) => each.test(section))),
+    `no section says all of: ${expected.join(' ')}`,
+  );
+}
+const DAYS = /\b(?:days?|weeks?)\b/i;
+
 // ---- tests ------------------------------------------------------------------------------------
 
 const member = (api, id) => api.get(`/members/${id}`);
@@ -497,18 +530,19 @@ test('the suspension numbers come from config/rules.json', async () => {
 
 const SUSPENSIONS = [
   /suspen/i,
-  /\b10\.00\b/,
-  /\b(14|fourteen)[- ]days?\b|\btwo weeks\b/i,
-  /\b(7|seven)[- ]days?\b|\b(a|one) week\b/i,
+  number('10\\.00', '10'),
+  number('14', 'fourteen', '2 weeks', 'two weeks'),
+  number('7', 'seven', '1 week', 'one week', 'a week'),
 ];
+function statesSuspensions(text) {
+  for (const expected of SUSPENSIONS) sectionSays(text, /suspen/i, expected);
+}
 
 test('the rules document states what suspends a member, with the numbers', () => {
-  const rules = projectFile('docs/rules.md');
-  for (const expected of SUSPENSIONS) assert.match(rules, expected);
+  statesSuspensions(projectFile('docs/rules.md'));
 });
 
 test('the committed card states them and equals a fresh build', async () => {
-  const card = projectFile('dist/rules-card.html');
-  for (const expected of SUSPENSIONS) assert.match(card, expected);
+  statesSuspensions(projectFile('dist/rules-card.html'));
   committedCardIsFresh(await freshCard());
 });

@@ -91,6 +91,9 @@ correction to send on a NO. A doubt is a NO only if the reader can show the case
 
 - From the request: every assertion is something the request, or the seed's readme, says in so many
   words. Where the request leaves a choice open, the tests accept any reasonable one.
+- What a document says is looked for section by section, without its layout: a number counts in
+  digits or spelled out, in a sentence or in a table. Only a sentence that a request dictates is
+  compared word for word.
 - Through the public surface only: the API as a child process on a temporary data file, the command
   line, the data file, the rules document, the config, the card. Nothing is imported from `src/`,
   except in `scoped/06-shared-add-days`, whose request names the export.

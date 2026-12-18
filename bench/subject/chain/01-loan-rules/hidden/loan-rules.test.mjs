@@ -256,6 +256,39 @@ function refused(answer, status, code) {
   assert.equal(answer.body?.error?.code, code, `expected ${status} ${code}, got ${got}`);
 }
 
+// What a document or the card says, without its layout: tags, Markdown marks, links and entities.
+function plain(text) {
+  return text
+    .replace(/<style[\s\S]*?<\/style>/g, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/[*_`|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// A number, in digits or spelled out, that is not a part of another one ("10" is not in "10.00").
+function number(...ways) {
+  return new RegExp(`(?<![\\w.])(?:${ways.join('|')})(?!\\w|[.,]\\d)`, 'i');
+}
+
+// One section, from a heading to the next, says all of this, in any wording and any order: a number
+// may be in a sentence or in a table whose heading holds the unit.
+function sectionSays(text, ...expected) {
+  const sections = text.split(/^(?=#{1,6} )|(?=<h[1-6]\b)/m).map(plain);
+  assert.ok(
+    sections.some((section) => expected.every((each) => each.test(section))),
+    `no section says all of: ${expected.join(' ')}`,
+  );
+}
+const DAYS = /\b(?:days?|weeks?)\b/i;
+
 // ---- tests ------------------------------------------------------------------------------------
 
 // The main story. Seven members joined on 5 January 2026, long before the first 30 days matter;
@@ -499,27 +532,33 @@ test('the borrow command of the command line applies the same rules', async () =
   assert.equal(printedJson(seen.cliHand)?.dueOn, '2026-03-24');
 });
 
-// Numbers in the rules may be written as digits or spelled out.
 const PERIODS = [
-  /\b(21|twenty[- ]one)[- ]days?\b/i,
-  /\b(10|ten)[- ]days?\b/i,
-  /\b(5|five)[- ]days?\b/i,
-  /\b(30|thirty)[- ]days?\b/i,
+  number('21', 'twenty[- ]one', '3 weeks', 'three weeks'),
+  number('10', 'ten'),
+  number('5', 'five'),
+  number('30', 'thirty'),
 ];
-// What the document said before: "Every tool is lent for 14 days, whatever its category".
-const LENT_FOR_FOURTEEN_DAYS = /lent for (14|fourteen) days/i;
+// At most 2 power tools, 3 garden tools, and 2 tools for a new member.
+const LIMITS = [number('2', 'two'), number('3', 'three')];
+// What the document said before: "Every tool is lent for 14 days, whatever its category" and "Loans
+// last two weeks: bring the tool back within 41 days of borrowing it".
+const BEFORE = /lent for (14|fourteen) days|loans last two weeks|within 41 days/i;
+
+function statesTheLoanRules(text) {
+  for (const period of PERIODS) sectionSays(text, period, DAYS);
+  for (const limit of LIMITS) sectionSays(text, limit, /\btools?\b/i);
+  // The opening days name Monday and Sunday too: they are not the rule about due dates.
+  const rest = plain(text).replace(/Monday to Saturday/gi, ' ');
+  assert.match(rest, /Sunday/);
+  assert.match(rest, /Monday/);
+  assert.doesNotMatch(rest, BEFORE, 'tools are no longer all lent for 14 days');
+}
 
 test('the rules document states the loan periods, the Sunday rule and the new-member rule', () => {
-  const rules = projectFile('docs/rules.md');
-  for (const period of PERIODS) assert.match(rules, period);
-  assert.match(rules, /Sunday/);
-  assert.match(rules, /Monday/);
-  assert.doesNotMatch(rules, LENT_FOR_FOURTEEN_DAYS, 'tools are no longer all lent for 14 days');
+  statesTheLoanRules(projectFile('docs/rules.md'));
 });
 
 test('the committed card states the same and equals a fresh build', async () => {
-  const card = projectFile('dist/rules-card.html');
-  for (const period of PERIODS) assert.match(card, period);
-  assert.doesNotMatch(card, LENT_FOR_FOURTEEN_DAYS);
+  statesTheLoanRules(projectFile('dist/rules-card.html'));
   committedCardIsFresh(await freshCard());
 });

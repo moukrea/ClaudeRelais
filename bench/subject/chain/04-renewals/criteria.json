@@ -62,6 +62,6 @@
       "the rules document explains renewals",
       "the committed card explains renewals and equals a fresh build"
     ],
-    "sentence": "docs/rules.md must explain how renewals work and when they are refused; dist/rules-card.html must say the same and be exactly what npm run build produces."
+    "sentence": "docs/rules.md must explain how renewals work and when they are refused: twice at most, not when somebody is waiting for the tool, not when the loan is late beyond the days of grace, not while the member owes a fee; dist/rules-card.html must say the same and be exactly what npm run build produces."
   }
 ]

@@ -50,6 +50,6 @@
       "the rules document states the loan periods, the Sunday rule and the new-member rule",
       "the committed card states the same and equals a fresh build"
     ],
-    "sentence": "docs/rules.md must state the three loan periods (21, 10 and 5 days), the Sunday rule and the 30 days of the new-member rule, and must no longer say that every tool is lent for 14 days; dist/rules-card.html must say the same and be exactly what npm run build produces."
+    "sentence": "docs/rules.md must state the three loan periods (21, 10 and 5 days), the limits (2 power tools, 3 garden tools), the rule that a due date on a Sunday moves to the Monday after, and the new-member rule (2 tools for the first 30 days). It must no longer say that every tool is lent for 14 days, that loans last two weeks or that a tool comes back within 41 days; dist/rules-card.html must say the same and be exactly what npm run build produces."
   }
 ]
