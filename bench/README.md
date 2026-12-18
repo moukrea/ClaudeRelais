@@ -11,8 +11,8 @@ Nothing here runs a model unless you ask for it with `--real`. Checking the subj
 | Synthetic subject: a seed project, a chain of steps, scoped tickets, hidden tests | `subject/`      | in place |
 | Cost reader: transcripts to requests, tokens and dollars                          | `lib/usage.mjs` | in place |
 | Judge: hidden tests, built artifact, correction sentences                         | `lib/judge.mjs` | in place |
-| Runner: drives one side through one case                                          | `run.mjs`       | planned  |
-| Report: compares passes                                                           | `report.mjs`    | planned  |
+| Runner: leads one side through one case                                           | `run.mjs`       | in place |
+| Report: compares passes                                                           | `report.mjs`    | in place |
 
 ## The cases
 
@@ -26,6 +26,8 @@ Each case compares one way of working with Claude Code alone to the same work ha
 | `chain-xhigh`   | The same chain at the highest effort                                                     | The same chain                                   |
 | `project`       | Several subjects in a row in one session, compactions included                           | One conversation, one ticket per step            |
 | `multi`         | Several projects led from one long session                                               | Several projects led by one orchestrator         |
+
+The runner leads `chain` and `scoped` today, at any effort (`--effort xhigh` gives `chain-xhigh`). `project` and `multi` need a second subject and are not driven yet.
 
 The paused variant is computed from the chained pass, not run: the context a session carries at the start of a step is written again at the one-hour price instead of being read. Every computed figure is labelled as computed.
 
@@ -70,6 +72,21 @@ The judge works on a copy of the project, runs no model, and ends with the one m
 - At least two passes per side, to tell variation from change.
 - A machine with room to spare: a saturated disk or a queue for a shared test bench changes durations, and pushes approvals out of the cache window.
 - Judge quickly: a slow judge measures the judge.
+
+## Running a pass
+
+```sh
+node bench/run.mjs --side plain --case chain --out passes/c1                        # says what it would do
+node bench/run.mjs --side plain --case chain --out passes/c1 --budget 30 --real     # billed
+node bench/run.mjs --side relais --case chain --out passes/r1 --budget 30 --real    # billed
+node bench/report.mjs passes/c1 passes/r1
+```
+
+- **Sessions.** Real interactive sessions run in a private tmux server, typed into as a person would. Both sides work without permission prompts, in a throwaway project and, for claude-relais, a throwaway store.
+- **Budget.** It is checked between steps: the step under way is finished, the next one does not start.
+- **What it leaves to you.** The runner never answers a dialog (folder trust, sign-in). It stops, shows the screen and how to attach to the session. So does a paused ticket. Once it is settled, the same command takes the pass up at the step that was not finished, and the incident stays in `pass.json`.
+- **A step taken up again** is sent its message again. Its first attempt is not in its cost: leave that step out, or start a new pass.
+- **The reader** is one more session. Its cost is kept out of both sides.
 
 ## Checking without spending
 
