@@ -1,0 +1,13 @@
+{
+  "categories": {
+    "garden": { "loanDays": 10, "maxLoans": 3, "lateFeeCents": 50, "feeCapCents": 1000 },
+    "hand": { "loanDays": 21, "maxLoans": 5, "lateFeeCents": 25, "feeCapCents": 500 },
+    "power": { "loanDays": 5, "maxLoans": 2, "lateFeeCents": 150, "feeCapCents": 3000 }
+  },
+  "feeRoundingCents": 10,
+  "graceDays": 2,
+  "holdDays": 3,
+  "maxLoans": 5,
+  "maxRenewals": 2,
+  "newMember": { "days": 30, "maxLoans": 2 }
+}

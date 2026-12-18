@@ -1,0 +1,15 @@
+[
+  {
+    "id": "on-shelf-flag",
+    "tests": [
+      "tool list --on-shelf lists the tools that are on the shelf",
+      "tool list --available still works, as an alias"
+    ],
+    "sentence": "tool list --on-shelf must list the tools that are on the shelf, and tool list --available must keep working and give the same list."
+  },
+  {
+    "id": "help-and-readme-show-the-new-name",
+    "tests": ["the help shows --on-shelf only", "the README shows --on-shelf only"],
+    "sentence": "The help of the command line and the README must show --on-shelf and no longer mention --available."
+  }
+]

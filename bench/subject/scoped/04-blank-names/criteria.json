@@ -1,0 +1,16 @@
+[
+  {
+    "id": "blank-names-refused",
+    "tests": [
+      "a member name that is only spaces is refused",
+      "a tool name that is only spaces is refused",
+      "the command line refuses a blank name too"
+    ],
+    "sentence": "A name that is empty or only spaces must be refused with 400 invalid_input, for members and for tools, and nothing must be added; from the command line the refusal reads error: invalid_input: … with exit code 1."
+  },
+  {
+    "id": "names-kept-without-surrounding-spaces",
+    "tests": ["names are kept without the spaces around them", "spaces inside a name stay as they are"],
+    "sentence": "Names must be kept without the spaces around them, for members and for tools, through the API and the command line: \"  Ada  \" is saved and shown as Ada. Spaces inside a name stay as they are."
+  }
+]

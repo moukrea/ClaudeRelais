@@ -1,0 +1,44 @@
+[
+  {
+    "id": "loans-keep-their-terms",
+    "tests": [
+      "a loan keeps its late fee and its cap when the config changes",
+      "a renewal starts a new period of the loan period the loan was made with",
+      "a loan made after the change takes the new numbers"
+    ],
+    "sentence": "A loan must keep the terms of the day it was borrowed when config/rules.json changes afterwards: a garden tool borrowed at 0.50 a day with a cap of 10.00 still costs 2.00 when 4 days late, 3.00 when returned 6 days late and 10.00 when 39 days late, even if the config now says 1.00 a day capped at 2.50; a hand tool borrowed for 21 days and renewed on 10 March is due on 31 March, even if the config now says 7 days. Loans made after the change take the new numbers."
+  },
+  {
+    "id": "version-2-data-file",
+    "tests": [
+      "the service writes version 2, with its terms on every loan",
+      "a version 1 file still loads",
+      "a version 1 file is written back as version 2",
+      "a file with a version higher than 2 is refused"
+    ],
+    "sentence": "The data file must be written as \"version\": 2, with terms { loanDays, lateFeeCents, feeCapCents } on every loan, copied from the tool's category in config/rules.json on the day of borrowing. A version 1 file must still load, and be written as version 2 the next time the service writes it, its loans getting the numbers the config has at that moment. A file with a version higher than 2 is still refused with unsupported_version, by the service and by migrate, and left as it is."
+  },
+  {
+    "id": "migrate-command",
+    "tests": [
+      "migrate rewrites a version 1 file as version 2 and keeps an exact copy",
+      "migrate leaves a version 2 file alone",
+      "the loans of a migrated file keep the numbers of the day of the migration"
+    ],
+    "sentence": "node src/cli.mjs migrate --data <file> must, on a version 1 file, save an exact copy of it as <file>.v1.bak, rewrite the file as version 2 with terms on every loan and print migrated <file> to version 2; on a version 2 file it must change nothing, write no backup and print already at version 2. The exit code is 0 in both cases. Once migrated, the loans keep the numbers the config had at the migration, whatever the config says later."
+  },
+  {
+    "id": "migration-changes-nothing-visible",
+    "tests": ["the statement of a member is the same before and after migrating"],
+    "sentence": "Migrating a version 1 file must succeed and must not change what anybody sees: statement <memberId> --json prints the same before and after the migration."
+  },
+  {
+    "id": "rules-document-card-and-readme",
+    "tests": [
+      "the rules document says that a loan keeps its terms",
+      "the committed card says it too and equals a fresh build",
+      "the README describes version 2 of the data file"
+    ],
+    "sentence": "docs/rules.md must contain this sentence, word for word: \"A loan keeps the loan period, daily fee and cap in force on the day it was borrowed; later changes apply to new loans only.\" dist/rules-card.html must contain it too and be exactly what npm run build produces. The section of the README on the data file must describe version 2: the version number and the terms on every loan."
+  }
+]

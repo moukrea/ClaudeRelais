@@ -1,0 +1,49 @@
+[
+  {
+    "id": "suspended-for-fees-owed",
+    "tests": [
+      "a member who owes 10.00 or more is suspended",
+      "a member who owes less than 10.00 is not suspended",
+      "paying down to less than 10.00 ends the suspension at once"
+    ],
+    "sentence": "A member must be suspended for as long as they owe 10.00 or more: suspended true with suspendedUntil null, and borrowing refused with 409 member_suspended. Owing 9.00 does not suspend. Owing exactly 10.00 still does, and the moment a payment brings it under 10.00 the member is no longer suspended and can borrow again."
+  },
+  {
+    "id": "suspended-for-late-return",
+    "tests": [
+      "a tool brought back more than 14 days late suspends the member for 7 days",
+      "a tool brought back exactly 14 days late does not suspend"
+    ],
+    "sentence": "A member who brings a tool back more than 14 days late must be suspended for 7 days, the day of the return included: back on 7 April, suspended true with suspendedUntil 2026-04-13, borrowing refused with 409 member_suspended, still suspended on 13 April, and on 14 April suspended false with suspendedUntil null and free to borrow. Exactly 14 days late does not suspend."
+  },
+  {
+    "id": "suspended-cannot-renew-or-reserve",
+    "tests": [
+      "a suspended member cannot renew",
+      "a suspended member cannot reserve",
+      "a suspended member can still return tools and pay"
+    ],
+    "sentence": "A suspended member must be refused renewals and reservations with 409 member_suspended, which wins over any other reason, and their loans must show renewable false with notRenewableBecause member_suspended. They can still return tools and pay."
+  },
+  {
+    "id": "suspension-drops-reservations",
+    "tests": [
+      "a member who becomes suspended loses the reservations they were waiting on",
+      "a hold lost to a suspension passes to the next member that same day"
+    ],
+    "sentence": "The moment a member becomes suspended they must lose every reservation: they leave the queues they were waiting in (the next member moves up to position 1), and a tool that was being held for them passes to the next member in its queue that same day for a full 3 days (suspended on 14 March, the next member's hold runs through 17 March)."
+  },
+  {
+    "id": "suspension-numbers-in-config",
+    "tests": ["the suspension numbers come from config/rules.json"],
+    "sentence": "The three numbers must live in config/rules.json as suspension.owedCents (1000), suspension.lateDays (14) and suspension.days (7), and be read from there: with 200, 3 and 2, a garden tool returned 4 days late suspends for 2 days (suspendedUntil the day after the return), then the 2.00 owed keep the member suspended until they pay below 2.00."
+  },
+  {
+    "id": "rules-document-and-card",
+    "tests": [
+      "the rules document states what suspends a member, with the numbers",
+      "the committed card states them and equals a fresh build"
+    ],
+    "sentence": "docs/rules.md must tell members about suspensions with the numbers: owing 10.00 or more, a return more than 14 days late, 7 days of suspension; dist/rules-card.html must say the same and be exactly what npm run build produces."
+  }
+]

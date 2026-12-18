@@ -1,0 +1,59 @@
+[
+  {
+    "id": "grace-then-every-late-day",
+    "tests": [
+      "a tool returned within the grace period costs nothing",
+      "from the third late day every late day is charged",
+      "late days are counted from the due date as moved by the Sunday rule"
+    ],
+    "sentence": "A tool that comes back one or two days after its due date must cost nothing (feeCents 0, nothing owed); from the third late day every late day is charged, the first two included: a garden tool 3 days late costs 1.50 and a power tool 5 days late costs 7.50. Late days are calendar days counted from the due date itself, so a power tool borrowed on Tuesday 3 March, due on Monday 9 March and returned on 12 March is 3 days late and costs 4.50."
+  },
+  {
+    "id": "fee-rounded-down",
+    "tests": ["the fee of each loan is rounded down to a multiple of 10 cents"],
+    "sentence": "The fee of each loan must be rounded down to a multiple of 0.10: a hand tool 3 days late costs 0.70 (not 0.75) and 5 days late costs 1.20 (not 1.25)."
+  },
+  {
+    "id": "fee-capped",
+    "tests": ["the fee of a loan never exceeds the cap of its category"],
+    "sentence": "The fee of one loan must never exceed the cap of its category: a hand tool returned a month late costs 5.00 and a power tool returned seven weeks late costs 30.00, so that member owes 35.00."
+  },
+  {
+    "id": "running-fee-and-amount-owed",
+    "tests": [
+      "a loan still out shows what it would cost today, a returned loan what was charged",
+      "a member owes the fees charged on returned loans, not the running ones"
+    ],
+    "sentence": "Every loan must carry feeCents: what it would cost if it came back today while it is still out, and the fee charged at return once it is back, unchanged afterwards. A member's owedCents must be the fees charged on their returned loans minus their payments; fees still running on tools that are not back are not owed yet."
+  },
+  {
+    "id": "payments",
+    "tests": [
+      "a payment reduces what the member owes",
+      "a payment that is not a positive whole number of cents is refused",
+      "paying more than is owed is refused with overpayment"
+    ],
+    "sentence": "POST /members/:id/payments with { \"amountCents\" } must answer 201 with { id, memberId, amountCents, paidOn } (ids like P1) and reduce the member's owedCents; an amount that is not a positive whole number of cents is refused with 400 invalid_input, and more than the member owes with 409 overpayment, leaving what they owe unchanged."
+  },
+  {
+    "id": "pay-command",
+    "tests": ["the pay command of the command line records a payment"],
+    "sentence": "The command line needs pay <memberId> <amountCents>: it records the payment (exit code 0, the member then owes that much less) and refuses more than is owed with exit code 1 and overpayment."
+  },
+  {
+    "id": "fee-numbers-in-config",
+    "tests": [
+      "the service reads the fee numbers from config/rules.json",
+      "config/rules.json holds the fee numbers under the agreed keys"
+    ],
+    "sentence": "The fee numbers must live in config/rules.json and be read from there: categories.<name>.lateFeeCents (25, 50, 150), categories.<name>.feeCapCents (500, 1000, 3000), graceDays 2 and feeRoundingCents 10. Changing one of them in the config must change the fees."
+  },
+  {
+    "id": "rules-document-and-card",
+    "tests": [
+      "the rules document states the fees, the grace period, the caps and the rounding",
+      "the committed card states the fees and equals a fresh build"
+    ],
+    "sentence": "docs/rules.md must have a section on late fees giving the fee per day (0.25, 0.50, 1.50) and the cap (5.00, 10.00, 30.00) of each category, the grace period of 2 days and the rounding to 0.10, with amounts written that way; dist/rules-card.html must say the same and be exactly what npm run build produces."
+  }
+]
