@@ -173,3 +173,16 @@ test('A pass with five minutes of cache is priced again as with one hour', () =>
     ],
   );
 });
+
+test('The waits of the measurement itself do not empty the cache', () => {
+  const ask = (at, read, write5) => ({
+    ...{ id: String(at), at: at * 60000, session: 'one', model: 'claude-opus-5-5', side: false },
+    ...{ input: 0, write5, write60: 0, read, output: 10 },
+  });
+  // Two hours on the other side, then a step that starts cold.
+  const list = [ask(0, 0, 1000), ask(120, 0, 1100)];
+  const written = (o) => asHour(list, o).map((r) => r.write60);
+  assert.deepEqual(written({}), [1000, 1100]);
+  assert.deepEqual(written({ waits: false }), [1000, 100]);
+  assert.deepEqual(written({ waits: false, pauses: [119 * 60000] }), [1000, 1100]);
+});
