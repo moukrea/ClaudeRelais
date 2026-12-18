@@ -17,6 +17,7 @@ chain/NN-slug/        8 steps, done in order in the same repository
 scoped/NN-slug/       6 tickets, each done alone on the untouched seed
 verify.mjs            proves that all of the above holds together
 reporter.mjs          prints the outcome of a hidden test file as one JSON line per test
+project.mjs           what verify.mjs and the judge (../lib/judge.mjs) share
 ```
 
 A step and a ticket have the same files:
