@@ -27,7 +27,19 @@ pub(crate) fn current_exe() -> Result<PathBuf> {
     if let Some(exe) = env::var_os("RELAIS_TEST_CLI") {
         return Ok(PathBuf::from(exe).canonicalize()?);
     }
-    Ok(env::current_exe()?)
+    Ok(standing(env::current_exe()?))
+}
+/// An update replaces the binary under a conversation that is still open.
+/// Linux then names the file this process came from "<path> (deleted)": what
+/// stands at <path> now takes its place.
+fn standing(exe: PathBuf) -> PathBuf {
+    if exe.exists() {
+        return exe;
+    }
+    match exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
+        Some(path) if Path::new(path).is_file() => PathBuf::from(path),
+        _ => exe,
+    }
 }
 pub(crate) fn code(n: usize) -> String {
     let mut b = vec![0; n];
@@ -575,6 +587,21 @@ pub(crate) fn sniff(b: &[u8]) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_replaced_binary_is_found_again() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let new = dir.path().join("relais");
+        let gone = dir.path().join("relais (deleted)");
+        // Nothing stands there: the name is left as the system gave it.
+        assert_eq!(standing(gone.clone()), gone);
+        fs::write(&new, "")?;
+        assert_eq!(standing(gone.clone()), new);
+        assert_eq!(standing(new.clone()), new);
+        // A file that really bears that name is itself.
+        fs::write(&gone, "")?;
+        assert_eq!(standing(gone.clone()), gone);
+        Ok(())
+    }
     #[test]
     fn valid_paths() {
         for file in [

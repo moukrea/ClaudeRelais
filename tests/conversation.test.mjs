@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { readFileSync, writeFileSync, symlinkSync } from 'node:fs';
+import { readFileSync, writeFileSync, symlinkSync, mkdirSync, rmdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { waitForEdit } from './fixtures/worktree.mjs';
@@ -445,6 +445,26 @@ test('A large delivery has a private, escaped, complete view and a human confirm
   say('J’ai relu et je valide.');
   assert.equal((await api.respond({ id })).state, 'delivered');
   assert.equal(git(cwd, 'rev-parse', 'relais/big/integration'), result.evidence.sha);
+});
+
+test('A start that launched nothing leaves the message its right to start', async () => {
+  const cwd = join(home, 'launch');
+  repo(cwd);
+  cli(cwd, 'init', ...checks);
+  const { projects } = await resolveScope(client, cwd);
+  const { say, api } = conversation(projects, cwd);
+  say('Prepare a draft only, start nothing.');
+  const reply = await api.draft({ ...draft('launch'), route: 'delegated', start: false });
+  const id = reply.split(' ')[0];
+  say('Start ' + id + '.');
+  // The launcher cannot open its log: nothing runs.
+  const log = join(process.env.RELAIS_HOME, 'profiles', 'local', 'jobs', id, 'launcher.log');
+  mkdirSync(log, { recursive: true });
+  await assert.rejects(api.dispatch({ id }));
+  assert.equal((await client.get(id)).ticket.state, 'open');
+  rmdirSync(log);
+  // The same message still starts it once the launcher can run.
+  assert.equal((await api.dispatch({ id })).point.kind, 'delivery');
 });
 
 test('What Claude Code tells itself is not a message from the person', async () => {
