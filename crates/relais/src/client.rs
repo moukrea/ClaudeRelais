@@ -44,6 +44,16 @@ pub(crate) fn transport() -> Result<Http> {
     }
     Ok(builder.build()?)
 }
+/// A request whose connection never opened has sent nothing: it is tried once
+/// more. The first name lookup after a machine sat idle can be lost, and a
+/// resolver that gives up after five seconds fails where a second try answers
+/// at once.
+fn twice<T>(mut attempt: impl FnMut() -> reqwest::Result<T>) -> reqwest::Result<T> {
+    match attempt() {
+        Err(e) if e.is_connect() => attempt(),
+        other => other,
+    }
+}
 pub(crate) fn remote(
     http: &Http,
     url: &str,
@@ -51,18 +61,18 @@ pub(crate) fn remote(
     body: Option<&V>,
     timeout: u64,
 ) -> Result<V> {
-    let mut req = if let Some(b) = body {
-        http.post(url).json(b)
-    } else {
-        http.get(url)
-    };
-    if let Some(secret) = token {
-        req = req.bearer_auth(secret)
-    }
-    let res = req
-        .timeout(Duration::from_millis(timeout))
-        .send()
-        .map_err(|e| e.without_url())?;
+    let res = twice(|| {
+        let mut req = if let Some(b) = body {
+            http.post(url).json(b)
+        } else {
+            http.get(url)
+        };
+        if let Some(secret) = token {
+            req = req.bearer_auth(secret)
+        }
+        req.timeout(Duration::from_millis(timeout)).send()
+    })
+    .map_err(|e| e.without_url())?;
     let status = res.status();
     let data: V = res.json().map_err(|_| {
         fault(
@@ -332,4 +342,58 @@ pub(crate) fn login(url: &str, key: &str, account: Option<&str>, expected: &V) -
     );
     result["url"] = json!(origin);
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    /// Answers one request, with a reply or by hanging up.
+    fn server(reply: bool) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 2048];
+            if reply && stream.read(&mut request).unwrap_or(0) > 0 {
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}");
+            }
+        });
+        url
+    }
+
+    #[test]
+    fn a_connection_that_never_opened_is_tried_once_more() -> Result<()> {
+        let http = transport()?;
+        // Nothing listens any more on a port that was just released.
+        let closed = {
+            let listener = TcpListener::bind("127.0.0.1:0")?;
+            format!("http://{}/", listener.local_addr()?)
+        };
+        let open = server(true);
+        let mut tries = 0;
+        let answer = twice(|| {
+            tries += 1;
+            http.get(if tries == 1 { &closed } else { &open }).send()
+        });
+        assert_eq!((answer.is_ok(), tries), (true, 2));
+        // Nothing is tried a third time.
+        tries = 0;
+        let refused = twice(|| {
+            tries += 1;
+            http.get(&closed).send()
+        });
+        assert_eq!((refused.is_err(), tries), (true, 2));
+        // A server that took the request and hung up may have acted on it.
+        let hung = server(false);
+        tries = 0;
+        let cut = twice(|| {
+            tries += 1;
+            http.get(&hung).send()
+        });
+        assert_eq!((cut.is_err(), tries), (true, 1));
+        Ok(())
+    }
 }
