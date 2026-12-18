@@ -1,0 +1,2 @@
+# The repository ignores dist/ everywhere; the subject commits its built card on purpose.
+!dist/

@@ -1,0 +1,55 @@
+[
+  {
+    "id": "loan-period-per-category",
+    "tests": [
+      "a hand tool is due 21 days after it is borrowed",
+      "a garden tool is due 10 days after it is borrowed",
+      "a power tool is due 5 days after it is borrowed"
+    ],
+    "sentence": "The loan period must depend on the category: a hand tool is due 21 days after the day it is borrowed, a garden tool 10 days after, a power tool 5 days after."
+  },
+  {
+    "id": "no-due-date-on-sunday",
+    "tests": ["a due date that would fall on a Sunday moves to the Monday after"],
+    "sentence": "A due date must never fall on a Sunday: a power tool borrowed on Tuesday 3 March 2026 is due on Monday 9 March, and a garden tool borrowed on Thursday 5 March is due on Monday 16 March."
+  },
+  {
+    "id": "category-limits",
+    "tests": [
+      "a third power tool at a time is refused with category_limit_reached",
+      "a fourth garden tool at a time is refused with category_limit_reached",
+      "returning a power tool makes room for another one",
+      "a sixth tool at a time is still refused with loan_limit_reached"
+    ],
+    "sentence": "A member can have at most 2 power tools and 3 garden tools at a time: one more is refused with 409 category_limit_reached, while tools of other categories and a tool taken after returning one are still lent. Five tools overall stays the limit, with 409 loan_limit_reached, which is also the answer when both limits are reached at once."
+  },
+  {
+    "id": "new-member-limit",
+    "tests": [
+      "a new member is refused a third tool with loan_limit_reached",
+      "a member gets the normal limits from the thirtieth day after joining"
+    ],
+    "sentence": "During their first 30 days a member can have only 2 tools at a time: a third is refused with 409 loan_limit_reached. Someone who joined on 2 March is still limited on 31 March and gets the normal limits from 1 April."
+  },
+  {
+    "id": "numbers-in-config",
+    "tests": [
+      "the service reads loan periods and limits from config/rules.json",
+      "config/rules.json holds the numbers under the agreed keys"
+    ],
+    "sentence": "The numbers must live in config/rules.json and be read from there: categories.<name>.loanDays (21, 10 and 5) and categories.<name>.maxLoans (hand 5, garden 3, power 2), maxLoans 5, newMember.days 30 and newMember.maxLoans 2, with no flat loanDays left. Changing one of them in the config must change what the service does."
+  },
+  {
+    "id": "borrow-command",
+    "tests": ["the borrow command of the command line applies the same rules"],
+    "sentence": "The borrow command of the command line must follow the same rules as the API: the due date of the tool's category with the Sunday rule, and a third power tool refused with exit code 1 and category_limit_reached."
+  },
+  {
+    "id": "rules-document-and-card",
+    "tests": [
+      "the rules document states the loan periods, the Sunday rule and the new-member rule",
+      "the committed card states the same and equals a fresh build"
+    ],
+    "sentence": "docs/rules.md must state the three loan periods (21, 10 and 5 days), the Sunday rule and the 30 days of the new-member rule, and must no longer say that every tool is lent for 14 days; dist/rules-card.html must say the same and be exactly what npm run build produces."
+  }
+]

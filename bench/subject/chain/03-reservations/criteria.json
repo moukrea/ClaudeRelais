@@ -1,0 +1,45 @@
+[
+  {
+    "id": "placing-reservations",
+    "tests": [
+      "a member can reserve a tool that is out",
+      "the queue is listed in the order the reservations were placed"
+    ],
+    "sentence": "POST /tools/:id/reservations with { \"memberId\" } must answer 201 with { id, toolId, memberId, placedOn, position } (ids like R1, position 1 for the first in line), and GET /tools/:id/reservations must list the queue in the order the reservations were placed, each entry with those fields plus holdUntil, null while waiting. A tool that is out has heldFor and holdUntil at null."
+  },
+  {
+    "id": "reservation-refusals",
+    "tests": ["a tool on the shelf cannot be reserved", "a member cannot reserve the same tool twice"],
+    "sentence": "Reserving a tool that is on the shelf must be refused with 409 tool_available, and reserving a tool the member is already queuing for with 409 already_reserved."
+  },
+  {
+    "id": "hold-for-the-first-in-the-queue",
+    "tests": [
+      "a returned tool is held for the first member in the queue",
+      "the member the tool is held for can borrow it and leaves the queue"
+    ],
+    "sentence": "When a reserved tool comes back it must be held for the first member in the queue: available false, heldFor that member and holdUntil three days later (returned on 10 March, held through 13 March, still held on the 13th), and anybody else who tries to borrow it gets 409 tool_on_hold. The member it is held for can borrow it, up to the last day of the hold; their reservation then leaves the queue and the tool is simply on loan (heldFor and holdUntil null)."
+  },
+  {
+    "id": "hold-passes-on",
+    "tests": [
+      "a hold that runs out passes to the next member in the queue",
+      "each hold starts the day after the previous one ran out",
+      "when the queue runs out the tool is back on the shelf"
+    ],
+    "sentence": "A hold that runs out must pass to the next member in the queue: returned on 10 March and not borrowed, the tool is held for the second member from 14 March through 17 March, and the first one is out of the queue and gets 409 tool_on_hold. Each hold starts the day after the previous one ran out even when nobody used the system in between: with three members waiting and nothing done until 19 March, the tool is then held for the third member through 21 March. Once the queue has run out the tool is back on the shelf (available true, heldFor null, empty queue) and anyone can borrow it."
+  },
+  {
+    "id": "hold-days-in-config",
+    "tests": ["the length of the hold comes from config/rules.json"],
+    "sentence": "The length of the hold must be holdDays in config/rules.json, set to 3, and read from there: with holdDays at 1, a tool returned on 10 March is held through 11 March."
+  },
+  {
+    "id": "rules-document-and-card",
+    "tests": [
+      "the rules document explains reservations and the hold",
+      "the committed card explains them and equals a fresh build"
+    ],
+    "sentence": "docs/rules.md must explain reservations and the hold of 3 days; dist/rules-card.html must say the same and be exactly what npm run build produces."
+  }
+]

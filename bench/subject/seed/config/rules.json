@@ -1,0 +1,5 @@
+{
+  "categories": ["garden", "hand", "power"],
+  "loanDays": 14,
+  "maxLoans": 5
+}
