@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { setTimeout as pause } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
@@ -20,6 +20,7 @@ import {
   bin,
   leadTools,
   topicDir,
+  root,
   saveScope,
   git,
 } from './fixtures/chat.mjs';
@@ -233,6 +234,41 @@ test('An approval given away from the machine is delivered by its companion, bef
   await pause(600);
   assert.equal((await client.get(kept.id)).ticket.state, 'landing');
   assert.equal(branch(kept), '');
+});
+test('An approval the companion is already delivering waits for that delivery', async (t) => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const dir = join(home, 'twice');
+  repo(dir);
+  cli(dir, 'init', ...checks);
+  const scope = await resolveScope(client, dir);
+  const { say, api } = conversation(scope.projects, dir, true, scope);
+  say('Fix the value.');
+  const { id, point } = await api.draft({ ...draft('twice'), route: 'delegated' });
+  assert.equal(point.kind, 'delivery');
+  // The companion's own process: it has taken the delivery and is slow to start.
+  const go = join(dir, '..', 'twice.go');
+  const companion = spawn(
+    '/bin/sh',
+    ['-c', 'while [ ! -e "$1" ]; do sleep 0.05; done; exec "$2" land "$3"', 'sh', go, bin, id],
+    { cwd: dir, env: process.env, stdio: 'ignore' },
+  );
+  t.after(() => companion.kill());
+  const ended = once(companion, 'exit');
+  const db = new DatabaseSync(join(process.env.RELAIS_HOME, 'runtime.sqlite'));
+  db.prepare('INSERT INTO starting(path,pid) VALUES(?,?)').run(
+    join(root(), 'jobs', id, 'running.json'),
+    companion.pid,
+  );
+  db.close();
+  say('yes');
+  const answer = api.respond({ id });
+  answer.catch(() => {});
+  await until(async () => (await client.get(id)).ticket.state === 'landing');
+  await pause(400);
+  writeFileSync(go, '');
+  assert.equal((await answer).state, 'delivered');
+  assert.deepEqual(await ended, [0, null]);
+  assert.equal(git(dir, 'show', 'relais/twice/integration:answer.cjs'), 'module.exports = 42');
 });
 test('A reply survives a saturated machine and keeps its one-use permission until a slot is free', async () => {
   const canLaunchHere = (id) => call('canLaunch', { id });

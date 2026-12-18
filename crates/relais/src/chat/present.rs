@@ -146,7 +146,7 @@ impl Conversation {
                                 !current.b("manual")&&fresh(turn.i("at"))&&self.latest()?["nonce"]==turn["nonce"]&&self.c.recipe(t.s("project"))?["delivery"]=="integration",409,"Stale review. Inspect the ticket again.");
                             self.verify(t)?;
                             let approved=self.c.change(t,"approve",json!({"sha":e["sha"]}))?;
-                            let next=Runner::new(&self.c,&approved,json!({}))?.deliver(None)?;
+                            let next=self.land(&approved)?;
                             return Ok(reply(compact(&next),"The user approved this exact diff and commit in the terminal. Report the resulting state and branch. No second confirmation."))
                         }
                         "later"=>return Ok(reply(basic,"The user left the local review pending. Summarize briefly and wait. Do not retry or integrate.")),

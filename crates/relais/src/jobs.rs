@@ -91,6 +91,18 @@ fn available(db: &Connection, path: &str, limit: i64) -> Result<bool> {
     }
     Ok(n < limit)
 }
+/// The process that was started for this ticket and has not taken its place yet.
+fn starting(db: &Connection, path: &str) -> Result<bool> {
+    let rows = crate::store::all(db, "SELECT path,pid,stamp FROM starting", [])?;
+    Ok(rows.iter().any(|row| row["path"] == path && alive(row)))
+}
+/// Another process works on this ticket here, or is about to.
+pub(crate) fn taken(c: &State, id: &str) -> Result<bool> {
+    let path = marker(c, id)?;
+    slots(c, |db| {
+        Ok(active(&path)?.is_object() || starting(db, &path.to_string_lossy())?)
+    })
+}
 pub(crate) fn can_launch(c: &State, id: &str) -> Result<bool> {
     let path = marker(c, id)?;
     let most = limit(c)?;
@@ -165,6 +177,11 @@ impl Lock {
                 "DELETE FROM starting WHERE path=? AND pid=?",
                 params![name.as_ref(), pid],
             )?;
+            check!(
+                !starting(db, &name)?,
+                409,
+                "This ticket is already running here."
+            );
             check!(
                 available(db, &name, most)?,
                 409,

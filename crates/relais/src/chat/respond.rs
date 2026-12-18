@@ -92,6 +92,27 @@ impl Conversation {
         }
         self.present(&changed, turn, false, None)
     }
+    /// Delivers what was just approved. The companion sees the approval too and
+    /// may have taken the delivery first: it is the same one, so its end is
+    /// awaited instead of telling the person that their approval failed.
+    pub(super) fn land(&self, approved: &V) -> Result<V> {
+        let id = approved.s("id");
+        let mine = Runner::new(&self.c, approved, json!({})).and_then(|r| r.deliver(None));
+        let e = match mine {
+            Ok(t) => return Ok(t),
+            Err(e) => e,
+        };
+        let mut theirs = false;
+        while jobs::taken(&self.c, id)? {
+            theirs = true;
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        let t = self.c.ticket(id)?;
+        if theirs && t["state"] != "landing" || t["state"] == "delivered" {
+            return Ok(t);
+        }
+        Err(e)
+    }
     fn approve(&mut self, t: &V, turn: &V, kind: &str, mine: bool) -> Result<V> {
         check!(
             !turn.b("reviewed") || kind != "plan",
@@ -127,7 +148,7 @@ impl Conversation {
             let approved = self
                 .c
                 .change(t, "approve", json!({"sha":t["evidence"]["sha"]}))?;
-            Runner::new(&self.c, &approved, json!({}))?.deliver(None)?
+            self.land(&approved)?
         };
         let advanced = continuation::advance(&self.c, &next)?;
         let mut result = self.present(&next, turn, false, None)?;
