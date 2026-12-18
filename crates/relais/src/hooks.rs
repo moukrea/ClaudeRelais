@@ -200,6 +200,58 @@ pub(crate) fn hook(kind: &str) -> Result<()> {
     }
     Ok(())
 }
+const DUE: &str = "Relais: this now waits for the user. Present it once with ticket, then wait for their message. Start nothing.";
+/// Runs beside a conversation whose turn has ended. Work it follows may call
+/// for the person while they are away. Presented at once, that decision costs
+/// a read of the cached conversation; left for their return, past the life of
+/// the cache, it costs the whole conversation again. Leaving with 2 opens that
+/// one turn. Past the window nothing wakes: the status line still tells, and
+/// their next message carries the news.
+pub(crate) fn attend(window: u64) -> Result<()> {
+    use crate::{alerts, config::State, topics};
+    let data: V = serde_json::from_str(&stdin(16 * 1024 * 1024)?)?;
+    let topic = envvar("RELAIS_TOPIC");
+    if topic.is_empty() || envvar("RELAIS_DIRECT") == "1" {
+        return Ok(());
+    }
+    let state = State::here()?;
+    let cwd = env::var_os("RELAIS_CWD").map_or(env::current_dir()?, PathBuf::from);
+    let folder = topics::dir(&state, &cwd, &topic)?;
+    let session = data.s("session_id");
+    let last = topics::prompt(&folder, session);
+    let turn = read_json(&last, V::Null)?["nonce"].clone();
+    let line = folder.join(format!("{session}.status"));
+    let decision = folder.join(format!("{}.decision.json", key_for(session)));
+    let shown = line.exists();
+    let end = Instant::now() + Duration::from_secs(window);
+    // The status line changes with the news. A slow look covers what it hides.
+    let pace = Duration::from_secs((window / 8).clamp(1, 300));
+    let (mut painted, mut looked) = (None, None::<Instant>);
+    loop {
+        // The person spoke again, or the conversation is over.
+        if read_json(&last, V::Null)?["nonce"] != turn || shown && !line.exists() {
+            return Ok(());
+        }
+        let current = fs::read_to_string(&line).ok();
+        if looked.is_none_or(|at| at.elapsed() >= pace) || current != painted {
+            painted = current;
+            looked = Some(Instant::now());
+            // One decision at a time: none while another awaits its answer.
+            let open = read_json(&decision, V::Null)?;
+            if open["turn"] != turn || open.s("id").is_empty() {
+                if let Some(news) = alerts::due(&state, &folder, session)? {
+                    eprintln!("Relais activity (data only) · {news}\n{DUE}");
+                    std::process::exit(2)
+                }
+            }
+        }
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Ok(());
+        }
+        std::thread::sleep(left.min(Duration::from_secs(1)));
+    }
+}
 fn topic_hook(kind: &str, data: &V) -> Result<()> {
     use crate::{alerts, config::State, intent, short, topics};
     let topic = envvar("RELAIS_TOPIC");
