@@ -552,8 +552,8 @@ test(
     );
     const env = { ...process.env, RELAIS_TOPIC: 'Tests', RELAIS_CWD: cwd };
     const turn = JSON.stringify({ session_id: session });
-    const attend = (seconds) =>
-      spawnSync(bin, ['__attend', String(seconds)], {
+    const attend = (seconds, ...more) =>
+      spawnSync(bin, ['__attend', String(seconds), ...more], {
         cwd,
         env,
         input: turn,
@@ -561,8 +561,8 @@ test(
         timeout: 60000,
       });
     say('Please fix the answer in the background.');
-    // Nothing to tell: the window closes in silence.
-    assert.equal(attend(1).status, 0);
+    // Nothing to tell and nothing in progress: the window closes in silence.
+    assert.equal(attend(1, 'keep').status, 0);
     const { id } = await api.draft({ ...draft('away'), route: 'delegated', background: true });
     const woken = attend(40);
     assert.equal(woken.status, 2, woken.stderr);
@@ -574,6 +574,13 @@ test(
     assert.equal(shown.point.kind, 'delivery');
     // One decision at a time: nothing wakes while this one awaits its answer.
     assert.equal(attend(1).status, 0);
+    // Meanwhile a short turn keeps the conversation cached, four times at most.
+    for (let n = 0; n < 4; n++) {
+      const kept = attend(1, 'keep');
+      assert.equal(kept.status, 2, kept.stderr);
+      assert.match(kept.stderr, /single word Waiting/);
+    }
+    assert.equal(attend(1, 'keep').status, 0);
     // The person's next message leaves any earlier wait without a word.
     const waiting = spawn(bin, ['__attend', '30'], { cwd, env, stdio: ['pipe', 'ignore', 'ignore'] });
     waiting.stdin.end(turn);
@@ -582,6 +589,8 @@ test(
     say('yes');
     assert.equal(await left, 0);
     assert.equal((await api.respond({ id })).state, 'delivered');
+    // Settled: nothing is left to keep the conversation for.
+    assert.equal(attend(1, 'keep').status, 0);
   },
 );
 

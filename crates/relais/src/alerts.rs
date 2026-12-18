@@ -265,10 +265,8 @@ pub(crate) fn digest_rows(
     let body = lines.iter().map(told).collect::<Vec<_>>().join("\n");
     Ok(format!("Relais activity (data only) · {body}"))
 }
-/// One decision that waits for the person and that this conversation has not
-/// heard of. It is taken here: neither a later look nor the digest of the
-/// next message says it again.
-pub(crate) fn due(state: &State, folder: &Path, session: &str) -> Result<Option<String>> {
+/// The decisions that wait for the person among what this conversation follows.
+fn waiting(state: &State, folder: &Path, session: &str) -> Result<Option<(Client, Vec<V>)>> {
     let scope = read_json(folder.join("scope.json"), V::Null)?;
     if scope["projects"].list().is_empty() {
         return Ok(None);
@@ -281,10 +279,22 @@ pub(crate) fn due(state: &State, folder: &Path, session: &str) -> Result<Option<
     let rows = followed(folder, &scope, snapshot["rows"].list(), session)?
         .into_iter()
         .filter(|s| !matches!(s.s("kind"), "ready" | "delivered" | "answered" | "blocked"))
-        .collect::<Vec<_>>();
+        .collect();
+    Ok(Some((c, rows)))
+}
+/// One of them that this conversation has not heard of. It is taken here:
+/// neither a later look nor the digest of the next message says it again.
+pub(crate) fn due(state: &State, folder: &Path, session: &str) -> Result<Option<String>> {
+    let Some((c, rows)) = waiting(state, folder, session)? else {
+        return Ok(None);
+    };
     Ok(take(&c, &channel(folder, session), &rows, 1)?
         .first()
         .map(told))
+}
+/// Whether one of them is on the table, heard of or not.
+pub(crate) fn awaited(state: &State, folder: &Path, session: &str) -> Result<bool> {
+    Ok(waiting(state, folder, session)?.is_some_and(|(_, rows)| !rows.is_empty()))
 }
 pub(crate) fn digest_for_prompt(state: &State, folder: &Path, session: &str) -> Result<String> {
     let scope = read_json(folder.join("scope.json"), V::Null)?;

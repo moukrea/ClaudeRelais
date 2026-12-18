@@ -207,7 +207,7 @@ const DUE: &str = "Relais: this now waits for the user. Present it once with tic
 /// the cache, it costs the whole conversation again. Leaving with 2 opens that
 /// one turn. Past the window nothing wakes: the status line still tells, and
 /// their next message carries the news.
-pub(crate) fn attend(window: u64) -> Result<()> {
+pub(crate) fn attend(window: u64, keep: bool) -> Result<()> {
     use crate::{alerts, config::State, topics};
     let data: V = serde_json::from_str(&stdin(16 * 1024 * 1024)?)?;
     let topic = envvar("RELAIS_TOPIC");
@@ -247,10 +247,36 @@ pub(crate) fn attend(window: u64) -> Result<()> {
         }
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
+            if keep && unsettled(&state, &folder, session, &turn)? {
+                eprintln!("{KEEP}");
+                std::process::exit(2)
+            }
             return Ok(());
         }
         std::thread::sleep(left.min(Duration::from_secs(1)));
     }
+}
+const KEEP: &str = "Relais: work this conversation follows is not settled yet. Answer with the single word Waiting.";
+/// Work in flight or a decision on the table is worth one short turn before
+/// the cache expires: a read of the conversation, against writing all of it
+/// again when the person answers. Four at most after each of their messages.
+fn unsettled(state: &crate::config::State, folder: &Path, session: &str, turn: &V) -> Result<bool> {
+    use crate::{alerts, jobs};
+    let prefix = key_for(session);
+    let file = folder.join(format!("{prefix}.warm.json"));
+    let prior = read_json(&file, V::Null)?;
+    let turns = if prior["turn"] == *turn {
+        prior.i("turns")
+    } else {
+        0
+    };
+    let focus = read_json(folder.join(format!("{prefix}.focus.json")), V::Null)?;
+    let runs = !focus.s("id").is_empty() && jobs::running(state, focus.s("id"))?.is_object();
+    if turns >= 4 || !(runs || alerts::awaited(state, folder, session)?) {
+        return Ok(false);
+    }
+    write_json(&file, &json!({"turn":turn,"turns":turns + 1}))?;
+    Ok(true)
 }
 fn topic_hook(kind: &str, data: &V) -> Result<()> {
     use crate::{alerts, config::State, intent, short, topics};

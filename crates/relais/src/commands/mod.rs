@@ -137,7 +137,8 @@ pub(crate) fn run(mut args: Vec<String>) -> Result<()> {
         "__attend" => {
             // A failed look is no news: the status line still tells.
             let window = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(0);
-            let _ = crate::hooks::attend(window);
+            let keep = args.get(2).is_some_and(|s| s == "keep");
+            let _ = crate::hooks::attend(window, keep);
             return Ok(());
         }
         "__hook" => {
