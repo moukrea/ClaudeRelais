@@ -17,6 +17,10 @@ export function load(folder) {
     name: path.basename(path.resolve(folder)),
     setup: files[0].setup,
     incidents: files.flatMap((f) => f.incidents),
+    // What Claude Code counted and no transcript shows. Unknown as long as one session is open.
+    unseen: files.every((f) => f.account && !f.account.open)
+      ? files.reduce((s, f) => s + f.account.unseen, 0)
+      : undefined,
     steps: files.flatMap((f) => f.steps).sort((a, b) => a.id.localeCompare(b.id)),
   };
 }
@@ -34,6 +38,7 @@ export function summary(pass) {
     usd: sum(s, (x) => x.usage.total.usd),
     // Computed: every step after the first preceded by a pause longer than the cache lasts.
     pausedUsd: sum(s, (x) => x.usage.total.usd + x.usage.paused),
+    unseen: pass.unseen,
     incidents: pass.incidents.length,
   };
 }
@@ -52,6 +57,11 @@ export function compare(passes) {
       warnings.push(
         `${p.name}: ${p.steps.length - common.length} step(s) left out, not done by every pass`,
       );
+  for (const p of passes)
+    if (p.unseen === undefined)
+      warnings.push(`${p.name}: not closed, so what its compactions cost is not known`);
+    else if (p.steps.length > common.length && p.unseen > 0.005)
+      warnings.push(`${p.name}: its compactions are those of every step it did, left out ones included`);
   for (const key of ['model', 'effort', 'claude'])
     if (new Set(passes.map((p) => p.setup[key])).size > 1) warnings.push(`the passes differ by ${key}`);
   for (const side of ['plain', 'relais']) {
@@ -90,6 +100,10 @@ export function render({ case: name, steps, passes, totals, warnings }) {
     );
   const total = (label, cell) => out.push(row([`**${label}**`, ...totals.map((t) => `**${cell(t)}**`)]));
   total('Total, measured', (t) => money(t.usd));
+  total("Compactions, in Claude Code's own account only", (t) =>
+    t.unseen === undefined ? '?' : money(t.unseen),
+  );
+  total('Total with compactions', (t) => (t.unseen === undefined ? '?' : money(t.usd + t.unseen)));
   if (name === 'chain') total('With a pause before each step, computed', (t) => money(t.pausedUsd));
   total('Steps passed', (t) => `${t.passed} of ${t.steps}`);
   total('Corrections', (t) => t.corrections);

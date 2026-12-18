@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { between, cold, requests, total } from '../lib/usage.mjs';
+import { account, between, cold, requests, total } from '../lib/usage.mjs';
 import { priceOf } from '../lib/prices.mjs';
 
 const line = (id, at, usage, more = {}) =>
@@ -115,4 +115,28 @@ test('A model without a list price is refused, a dated one is recognised', () =>
     }),
   ]);
   assert.throws(() => total(requests([dir])), /No list price/);
+});
+
+test("What no transcript line shows is read from Claude Code's own account", () => {
+  const million = { input_tokens: 0, output_tokens: 1e6 };
+  const closing = (usd, session = 's1') =>
+    JSON.stringify({ type: 'cost-state', sessionId: session, totalCostUSD: usd });
+  const one = total(requests([transcript([line('m1', '2026-01-01T10:00:00Z', million)])])).usd;
+  // Closed, taken up again, compacted, closed: the last account holds everything.
+  const closed = transcript([
+    line('m1', '2026-01-01T10:00:00Z', million),
+    closing(one),
+    line('m2', '2026-01-01T11:00:00Z', million),
+    closing(2 * one + 1.5),
+  ]);
+  const own = account([closed]);
+  assert.ok(Math.abs(own.unseen - 1.5) < 1e-9 && Math.abs(own.usd - 2 * one - 1.5) < 1e-9);
+  assert.equal(own.open, 0);
+  // Taken up again and not closed since: its earlier account says nothing of the rest.
+  const open = transcript([
+    line('m1', '2026-01-01T10:00:00Z', million),
+    closing(one),
+    line('m2', '2026-01-01T11:00:00Z', million),
+  ]);
+  assert.deepEqual(account([open]), { usd: 0, unseen: 0, open: 1 });
 });

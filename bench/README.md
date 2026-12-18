@@ -46,7 +46,7 @@ The paused variant is computed from the chained pass, not run: the context a ses
 - **Scope.** Every session a side started: the single session on one side; the orchestrator, each agent and each reviewer on the other.
 - **Per step.** Requests, output tokens, context at both ends and at its peak. On the claude-relais side, by line: agent, review, conversation, approval, and the turns that only keep the conversation in the cache.
 - **Set apart.** An outside event (an account change rewrites every open session), a mistake in the setup, or an effect of the machine is set apart with its proof in the transcript. Raw and corrected totals are both given.
-- **Limit.** The cost of a compaction summary does not appear in a transcript. When Claude Code's own count at exit exists, it is given beside the transcript sum.
+- **Compactions.** The request that summarises a conversation is in no transcript line. Claude Code writes its own account as a session closes, and that account holds it. The runner closes every session, and the report gives the difference on its own line and the total with it. The larger a session grows, the more it weighs.
 
 ```sh
 node bench/lib/usage.mjs ~/.claude/projects/<project> --from 2026-01-01T10:00:00Z --to 2026-01-01T11:00:00Z
