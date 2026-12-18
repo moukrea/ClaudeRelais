@@ -261,18 +261,17 @@ const KEEP: &str = "Relais: work this conversation follows is not settled yet. A
 /// the cache expires: a read of the conversation, against writing all of it
 /// again when the person answers. Four at most after each of their messages.
 fn unsettled(state: &crate::config::State, folder: &Path, session: &str, turn: &V) -> Result<bool> {
-    use crate::{alerts, jobs};
-    let prefix = key_for(session);
-    let file = folder.join(format!("{prefix}.warm.json"));
+    use crate::alerts;
+    let file = folder.join(format!("{}.warm.json", key_for(session)));
     let prior = read_json(&file, V::Null)?;
     let turns = if prior["turn"] == *turn {
         prior.i("turns")
     } else {
         0
     };
-    let focus = read_json(folder.join(format!("{prefix}.focus.json")), V::Null)?;
-    let runs = !focus.s("id").is_empty() && jobs::running(state, focus.s("id"))?.is_object();
-    if turns >= 4 || !(runs || alerts::awaited(state, folder, session)?) {
+    if turns >= 4
+        || !(alerts::in_flight(state, folder, session)? || alerts::awaited(state, folder, session)?)
+    {
         return Ok(false);
     }
     write_json(&file, &json!({"turn":turn,"turns":turns + 1}))?;
