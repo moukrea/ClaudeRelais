@@ -37,6 +37,30 @@ fn drain(mut pipe: impl Read, max: usize) -> io::Result<(String, bool)> {
     }
     Ok((String::from_utf8_lossy(&buf).to_string(), over))
 }
+/// What ran, in two words, for whoever reads why it stopped: the program and
+/// its first plain argument. Options and their values stay out.
+fn label(cmd: &Command) -> String {
+    let program = Path::new(cmd.get_program())
+        .file_name()
+        .unwrap_or(cmd.get_program())
+        .to_string_lossy()
+        .into_owned();
+    let mut args = cmd.get_args().map(|a| a.to_string_lossy());
+    while let Some(arg) = args.next() {
+        if arg == "--" {
+            break;
+        }
+        if arg.starts_with('-') {
+            // A short option brings its value.
+            if arg.len() == 2 {
+                args.next();
+            }
+            continue;
+        }
+        return format!("{program} {}", arg.chars().take(40).collect::<String>());
+    }
+    program
+}
 pub(crate) fn capture(cmd: &mut Command, sec: u64, max: usize) -> Result<Output> {
     let mut child = cmd
         .stdin(Stdio::null())
@@ -50,7 +74,12 @@ pub(crate) fn capture(cmd: &mut Command, sec: u64, max: usize) -> Result<Output>
     let err = std::thread::spawn(move || drain(err, max));
     let Some(status) = child.wait_timeout(Duration::from_secs(sec))? else {
         terminate(&mut child);
-        bail!("{}", l("Command timed out.", "Délai de commande dépassé."))
+        bail!(
+            "{} {sec} s{} {}.",
+            l("Command timed out after", "Délai de commande dépassé après"),
+            l(":", " :"),
+            label(cmd)
+        )
     };
     let (out, ov) = out.join().map_err(|_| anyhow!("Invalid output"))??;
     let (err, ev) = err.join().map_err(|_| anyhow!("Invalid output"))??;
@@ -234,4 +263,25 @@ pub(crate) fn path_to(tool: &str) -> Option<PathBuf> {
                     .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
         })
         .and_then(|p| p.canonicalize().ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_cut_short_is_named_with_its_limit() {
+        let Err(cut) = capture(Command::new("sleep").arg("5"), 1, 64) else {
+            panic!("a five-second sleep ended within one second")
+        };
+        let said = cut.to_string();
+        assert!(said.contains("1 s") && said.ends_with("sleep 5."), "{said}");
+        // Options and what they carry are left out.
+        let mut git = Command::new("/usr/bin/git");
+        git.args(["-c", "user.name=Someone", "commit", "-m", "A subject"]);
+        assert_eq!(label(&git), "git commit");
+        let mut note = Command::new("notify-send");
+        note.args(["-t", "10000", "--", "Title", "Body"]);
+        assert_eq!(label(&note), "notify-send");
+    }
 }

@@ -12,6 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fixture, until } from './fixtures/native.mjs';
 
 const recorded = (t, ...args) => {
@@ -434,6 +435,40 @@ test('A suite that never ends stops the ticket, and a recheck takes it up withou
   assert.deepEqual(f.roles(ticket.id), ['worker']);
   f.cli('recheck', ticket.id);
   const after = f.cli('show', ticket.id).ticket;
+  assert.deepEqual([after.state, after.evidence.summary], ['delivered', 'Calculation fixed']);
+  assert.deepEqual(f.roles(ticket.id), ['worker']);
+});
+
+test('A session that had finished when the machine stopped the job is not started again', (t) => {
+  const f = recorded(t);
+  // Git gives out once, as the finished work is saved for its checks.
+  const programs = join(f.tmp, 'bin');
+  const stall = join(f.tmp, 'stall');
+  const git = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  mkdirSync(programs);
+  writeFileSync(stall, '');
+  writeFileSync(
+    join(programs, 'git'),
+    `#!/bin/sh
+case " $* " in *" add -A "*)
+  if [ -e '${stall}' ] && grep -qs 'exports = 42' answer.cjs; then
+    rm -f '${stall}'
+    echo 'the disk stalled' >&2
+    exit 1
+  fi ;;
+esac
+exec '${git}' "$@"
+`,
+    { mode: 0o700 },
+  );
+  f.env.PATH = programs + ':' + f.env.PATH;
+  const out = f.run('ticket', 'Expected result', '--criteria', 'Return 42', '--start');
+  assert.equal(out.status, 1);
+  const [ticket] = f.cli('status').tickets;
+  assert.deepEqual([ticket.state, ticket.point.kind], ['paused', 'machine']);
+  assert.deepEqual(f.roles(ticket.id), ['worker']);
+  // Resumed, the work goes straight to its checks.
+  const after = f.cli('go', ticket.id);
   assert.deepEqual([after.state, after.evidence.summary], ['delivered', 'Calculation fixed']);
   assert.deepEqual(f.roles(ticket.id), ['worker']);
 });

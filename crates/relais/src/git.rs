@@ -36,8 +36,11 @@ pub(crate) fn command(cwd: &Path) -> Command {
     }
     cmd
 }
+/// Seconds a Git command may take. Long enough for a loaded machine with a
+/// stalling disk: a command cut short there stops work that had finished.
+const LIMIT: u64 = 300;
 pub(crate) fn run(cwd: &Path, args: &[&str], allow: bool, max: usize) -> Result<String> {
-    let out = capture(command(cwd).args(args), 60, max)?;
+    let out = capture(command(cwd).args(args), LIMIT, max)?;
     check!(
         !out.truncated,
         413,
@@ -115,7 +118,7 @@ pub(crate) fn delivery_commit(
         .args(["commit-tree", &tree, "-p", parent, "-m", subject])
         .env("GIT_AUTHOR_DATE", &date)
         .env("GIT_COMMITTER_DATE", &date);
-    let out = capture(&mut cmd, 60, 4096)?;
+    let out = capture(&mut cmd, LIMIT, 4096)?;
     ensure!(out.ok, "Git commit-tree · {}", one_line(&out.err, 400));
     sha(out.out.trim()).map(str::to_owned)
 }
