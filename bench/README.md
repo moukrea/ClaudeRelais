@@ -69,5 +69,5 @@ node bench/lib/usage.mjs ~/.claude/projects/<project> --from 2026-01-01T10:00:00
 
 ```sh
 node bench/subject/verify.mjs   # the subject is sound: each step fails before its solution and passes after
-node --test bench/test          # the tools read what they claim to read
+node --test "bench/test/*.test.mjs"          # the tools read what they claim to read
 ```

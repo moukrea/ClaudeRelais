@@ -27,6 +27,6 @@ jobs:
         with:
           node-version: 22
       - name: The tools read what they claim to read
-        run: node --test bench/test
+        run: node --test 'bench/test/*.test.mjs'
       - name: The subject is sound
         run: node bench/subject/verify.mjs
