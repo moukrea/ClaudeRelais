@@ -165,8 +165,12 @@ pub(super) fn search(db: &Connection, ps: &[V], q: &Query) -> Result<V> {
     let term = q.get("q").trim();
     if !term.is_empty() {
         check!(term.encode_utf16().count() < 300);
-        filters.push("instr(lower(t.id||' '||json_extract(data,'$.title')||' '||json_extract(data,'$.criteria')||' '||json_extract(data,'$.external')||' '||json_extract(data,'$.topic')),lower(?))>0".into());
-        args.push(Param::Text(term.into()))
+        // Each word must be found, wherever it stands: a search is typed as a
+        // few keywords more often than as the exact phrase.
+        for word in term.split_whitespace().take(12) {
+            filters.push("instr(lower(t.id||' '||json_extract(data,'$.title')||' '||json_extract(data,'$.criteria')||' '||json_extract(data,'$.external')||' '||json_extract(data,'$.topic')),lower(?))>0".into());
+            args.push(Param::Text(word.into()))
+        }
     }
     for field in [
         "topic",

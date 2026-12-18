@@ -177,6 +177,13 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   const priv = await create({ title: 'Confidential', project: 'private' });
   await request('tickets/' + priv.id, null, m, 404);
   assert.equal((await request('tickets?q=Confidential', null, cookie)).data.total, 0);
+  // A search finds a ticket by its words, in any order and across its fields.
+  const sought = await create({ title: 'Sort the ledger rows', criteria: 'Newest entry first' });
+  const found = async (words) =>
+    (await request('tickets?q=' + encodeURIComponent(words), null, a)).data.tickets.map((t) => t.id);
+  for (const words of ['Sort the ledger', 'rows sort', 'entry LEDGER', '  newest   rows '])
+    assert.deepEqual(await found(words), [sought.id], words);
+  assert.deepEqual(await found('ledger absent'), []);
   const dep = await create({ depends: [priv.id] });
   const hidden = JSON.stringify((await request('tickets/' + dep.id, null, m)).data);
   assert.doesNotMatch(hidden, new RegExp(priv.id + '|private|Confidential'));

@@ -203,10 +203,14 @@ export async function search(db: Store, ps: Project[], p: URLSearchParams): Prom
   }
   if (q) {
     ensure(q.length < 300);
-    where.push(
-      `instr(lower(t.id||' '||json_extract(data,'$.title')||' '||json_extract(data,'$.criteria')||' '||json_extract(data,'$.external')||' '||json_extract(data,'$.topic')),lower(?))>0`,
-    );
-    args.push(q);
+    // Each word must be found, wherever it stands: a search is typed as a
+    // few keywords more often than as the exact phrase.
+    for (const word of q.split(/\s+/).slice(0, 12)) {
+      where.push(
+        `instr(lower(t.id||' '||json_extract(data,'$.title')||' '||json_extract(data,'$.criteria')||' '||json_extract(data,'$.external')||' '||json_extract(data,'$.topic')),lower(?))>0`,
+      );
+      args.push(word);
+    }
   }
   for (const field of ['topic', 'risk', 'route', 'assignee', 'bundle', 'workspacePlan'] as const) {
     if (p.get(field)) {
