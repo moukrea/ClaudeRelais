@@ -92,6 +92,43 @@ test('A tiny fix can reuse the chat result while preserving the proof, ticket, a
   }
 });
 
+test('A delivery says its regression check ran the whole suite and what failed before the change', async () => {
+  const cwd = join(home, 'known');
+  repo(cwd);
+  // The whole suite: one test already fails on the base.
+  writeFileSync(
+    join(cwd, 'suite.cjs'),
+    "console.log('\\u2716 an old defect (1ms)');\nconsole.log('1 failed');\nprocess.exit(1);\n",
+  );
+  git(cwd, 'add', '.');
+  git(
+    cwd,
+    '-c',
+    'user.name=Studio',
+    '-c',
+    'user.email=studio@example.invalid',
+    'commit',
+    '-qm',
+    'Suite',
+  );
+  cli(cwd, 'init', ...checks, '--regression', 'node suite.cjs');
+  const { projects } = await resolveScope(client, cwd);
+  const { api, say } = conversation(projects, cwd);
+  const flag = join(process.env.RELAIS_HOME, 'machine.json');
+  writeFileSync(flag, '{"dedicated":true}');
+  try {
+    assert.match(say('Corrige answer.cjs pour renvoyer 42.', 'known').toString(), /clean source/);
+    const result = await api.draft({ ...draft('known'), before: '40', after: '42' });
+    assert.equal(result.point?.kind, 'delivery', JSON.stringify(result));
+    assert.deepEqual(result.verified.passed, ['check', 'regression']);
+    assert.deepEqual(result.verified.known, ['an old defect']);
+    assert.match(result.instruction, /regression check ran the whole suite/);
+    assert.match(result.instruction, /failed before the change too/);
+  } finally {
+    rmSync(flag);
+  }
+});
+
 test('An outdated, inapplicable or failing chat patch falls back on the same ticket', async () => {
   const flag = join(process.env.RELAIS_HOME, 'machine.json');
   writeFileSync(flag, '{"dedicated":true}');

@@ -64,14 +64,29 @@ fn compact(t: &V) -> V {
         out["instruction"] =
             json!("This ticket delivers a written report and no file change. No check ran on it.");
     } else if e.is_object() {
+        let known = !e["known"].list().is_empty();
         out["verified"]=json!({"sha":e["sha"],"passed":e["gates"],"peers":e["peers"],"checkedAt":e["checkedAt"],
-            "commands":(!e["commands"].list().is_empty()).then_some(&e["commands"]),"testsUnchanged":t.b("keepTests").then_some(true)}).compact();
+            "commands":(!e["commands"].list().is_empty()).then_some(&e["commands"]),"known":known.then_some(&e["known"]),
+            "testsUnchanged":t.b("keepTests").then_some(true)}).compact();
         if e.b("inline") {
             out["implementation"] = json!("From chat. No separate implementation call.")
         }
-        out["instruction"] = json!(
-            "The runner executed and passed the listed checks. Review comments are separate."
-        );
+        // The implementer's summary is written before these checks: it may
+        // still say that the whole suite was not run.
+        let whole = e["gates"].strings().contains(&"regression");
+        out["instruction"] = json!(format!(
+            "The runner executed and passed the listed checks.{}{} Review comments are separate.",
+            if whole {
+                " The regression check ran the whole suite on this commit, whatever the summary says."
+            } else {
+                ""
+            },
+            if known {
+                " The tests under known failed before the change too: they do not count against it."
+            } else {
+                ""
+            }
+        ));
     }
     out
 }
