@@ -28,6 +28,10 @@ export function cleanEnv(more = {}) {
 
 const quote = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`;
 
+// tmux reads an argument that ends in a semicolon as the end of its command and drops the
+// semicolon, even with -l; a backslash before it keeps it as text.
+export const literal = (part) => (part.endsWith(';') ? `${part.slice(0, -1)}\\;` : part);
+
 // The last thing a transcript says about its own turn: 'ended' when the model has finished and
 // nothing was typed or returned since, and when that was.
 export function turn(file) {
@@ -145,7 +149,7 @@ export class Terminal {
       if (i) this.tmux('send-keys', ...target, 'C-j');
       for (let at = 0; at < line.length; at += 80) {
         const part = line.slice(at, at + 80);
-        this.tmux('send-keys', ...target, '-l', '--', part);
+        this.tmux('send-keys', ...target, '-l', '--', literal(part));
         await this.shows(part);
       }
     }
