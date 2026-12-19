@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { Terminal, cleanEnv, literal } from '../lib/terminal.mjs';
+import { Terminal, cleanEnv, literal, waiting } from '../lib/terminal.mjs';
 
 const tmux = spawnSync('tmux', ['-V']).status === 0;
 
@@ -26,3 +26,32 @@ test(
     assert.match(term.screen(), /already renewed twice; then\\; done/);
   },
 );
+
+const rule = '─'.repeat(60);
+
+test('A reply that asks a question is not taken for a dialog', () => {
+  const screen = [
+    '● Commit a1681b7 is now on the integration branch. Do you want me',
+    '  to start a small fix for them?',
+    '✻ Worked for 5s',
+    `${rule} General ─`,
+    '❯ ',
+    rule,
+    '  ⏵⏵ bypass permissions on',
+  ].join('\n');
+  assert.equal(waiting(screen), 'prompt');
+});
+
+test('A trust dialog is left to a person, though it marks its choice like a prompt', () => {
+  const screen = [
+    rule,
+    ' Trust this folder?',
+    ' /home/someone/project',
+    ' Files here can run code without asking. Learn more',
+    ' ❯ No, exit',
+    '   Yes, I trust this folder',
+    ' enter to confirm · esc to cancel',
+  ].join('\n');
+  assert.equal(waiting(screen), 'dialog');
+  assert.equal(waiting('Starting…'), undefined);
+});
