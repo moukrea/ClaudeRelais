@@ -32,6 +32,19 @@ const quote = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`;
 // semicolon, even with -l; a backslash before it keeps it as text.
 export const literal = (part) => (part.endsWith(';') ? `${part.slice(0, -1)}\\;` : part);
 
+// What a screen waits for. The prompt sits right under a rule; a dialog marks its choice with the
+// same sign but has no rule above it. The words of a dialog are only looked for when there is no
+// prompt: a reply that asks "Do you want…" is not one.
+export function waiting(screen) {
+  const lines = screen.split('\n').filter((l) => l.trim());
+  const prompt = lines.some(
+    (l, i) => i > 0 && /^\s*[│|]?\s*[❯>](\s|$)/.test(l) && /^\s*[╭─]─{9,}/.test(lines[i - 1]),
+  );
+  if (prompt) return 'prompt';
+  if (/trust (this|the files)|Do you (want|trust)|Yes, I accept/i.test(screen)) return 'dialog';
+  return undefined;
+}
+
 // The last thing a transcript says about its own turn: 'ended' when the model has finished and
 // nothing was typed or returned since, and when that was.
 export function turn(file) {
@@ -124,9 +137,9 @@ export class Terminal {
   async ready(patience = 60000) {
     for (const end = Date.now() + patience; Date.now() < end; await delay(500)) {
       if (!this.alive()) throw new Incident(`the session "${this.name}" ended as it started`);
-      const shown = this.screen();
-      if (/trust (this|the files)|Do you (want|trust)|Yes, I accept/i.test(shown)) break;
-      if (/^\s*[│|]?\s*[❯>](\s|$)/m.test(shown)) return;
+      const state = waiting(this.screen());
+      if (state === 'prompt') return;
+      if (state === 'dialog') break;
     }
     throw this.incident('the session shows no prompt: a person has to answer what it asks');
   }
