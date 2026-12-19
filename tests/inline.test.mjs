@@ -124,6 +124,12 @@ test('A delivery says its regression check ran the whole suite and what failed b
     assert.deepEqual(result.verified.known, ['an old defect']);
     assert.match(result.instruction, /regression check ran the whole suite/);
     assert.match(result.instruction, /failed before the change too/);
+    // The approval does not hand the summary shown just before over again.
+    say('Oui.');
+    const landed = await api.respond({ id: result.id });
+    assert.equal(landed.state, 'delivered');
+    assert.deepEqual([landed.summary, landed.verified], [undefined, undefined]);
+    assert.match(landed.instruction, /do not repeat them/);
   } finally {
     rmSync(flag);
   }

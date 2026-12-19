@@ -152,6 +152,14 @@ impl Conversation {
         };
         let advanced = continuation::advance(&self.c, &next)?;
         let mut result = self.present(&next, turn, false, None)?;
+        // The approval answered a delivery shown just before: its summary and
+        // checks are already in the conversation, which keeps every copy.
+        if !report && next["state"] == "delivered" {
+            result.without(&["summary", "verified", "implementation"]);
+            result["instruction"] = json!(
+                "Delivered as approved. Its summary and checks are those shown before: do not repeat them."
+            );
+        }
         if let Some(task) = advanced {
             result["next"] = task
         }
