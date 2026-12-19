@@ -134,6 +134,13 @@ pub(crate) fn run(mut args: Vec<String>) -> Result<()> {
         }
         "__pulse" => return crate::session::host::pulse(),
         "__wake" => return crate::session::host::wake(),
+        "__attend" => {
+            // A failed look is no news: the status line still tells.
+            let window = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+            let keep = args.get(2).is_some_and(|s| s == "keep");
+            let _ = crate::hooks::attend(window, keep);
+            return Ok(());
+        }
         "__hook" => {
             let name = args.get(1).context("Missing hook")?;
             if let Err(e) = crate::hooks::hook(name) {

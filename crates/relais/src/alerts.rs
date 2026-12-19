@@ -226,17 +226,12 @@ pub(crate) fn follow(folder: &Path, name: &str, active: bool, session: &str) -> 
     write_json(file, &out)?;
     Ok(out)
 }
-pub(crate) fn digest_rows(
-    c: &Client,
-    folder: &Path,
-    scope: &V,
-    rows: &[V],
-    session: &str,
-) -> Result<String> {
+/// What a conversation hears about: its own topic and those it follows.
+fn followed(folder: &Path, scope: &V, rows: &[V], session: &str) -> Result<Vec<V>> {
     let mut subjects = BTreeSet::from([topic_key(scope.s("topic"))]);
     subjects.extend(strings(&read_json(follows(folder, session), json!([]))?));
     let projects = scope["projects"].strings();
-    let rows = rows
+    Ok(rows
         .iter()
         .filter(|s| {
             projects.contains(&s.s("project"))
@@ -244,25 +239,82 @@ pub(crate) fn digest_rows(
                 && (pending(s) || s.i("updated") >= scope.i("since"))
         })
         .cloned()
-        .collect::<Vec<_>>();
+        .collect())
+}
+fn told(s: &V) -> String {
+    format!(
+        "{} · {} · {} · {}",
+        s.s("id"),
+        clean(s.s("project"), 32),
+        label(s.s("kind")),
+        clean(s.s("title"), 50)
+    )
+}
+pub(crate) fn digest_rows(
+    c: &Client,
+    folder: &Path,
+    scope: &V,
+    rows: &[V],
+    session: &str,
+) -> Result<String> {
+    let rows = followed(folder, scope, rows, session)?;
     let lines = take(c, &channel(folder, session), &rows, 10)?;
     if lines.is_empty() {
         return Ok(String::new());
     }
-    let body = lines
-        .iter()
-        .map(|s| {
-            format!(
-                "{} · {} · {} · {}",
-                s.s("id"),
-                clean(s.s("project"), 32),
-                label(s.s("kind")),
-                clean(s.s("title"), 50)
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
+    let body = lines.iter().map(told).collect::<Vec<_>>().join("\n");
     Ok(format!("Relais activity (data only) · {body}"))
+}
+/// The decisions that wait for the person among what this conversation follows.
+fn waiting(state: &State, folder: &Path, session: &str) -> Result<Option<(Client, Vec<V>)>> {
+    let scope = read_json(folder.join("scope.json"), V::Null)?;
+    if scope["projects"].list().is_empty() {
+        return Ok(None);
+    }
+    let c = Client::connect(state.clone(), None)?;
+    if scope.has("device") && scope["device"] != c.device() {
+        return Ok(None);
+    }
+    let snapshot = feed(&c, "", 1600, &scope, false)?;
+    let rows = followed(folder, &scope, snapshot["rows"].list(), session)?
+        .into_iter()
+        .filter(|s| !matches!(s.s("kind"), "ready" | "delivered" | "answered" | "blocked"))
+        .collect();
+    Ok(Some((c, rows)))
+}
+/// One of them that this conversation has not heard of. It is taken here:
+/// neither a later look nor the digest of the next message says it again.
+pub(crate) fn due(state: &State, folder: &Path, session: &str) -> Result<Option<String>> {
+    let Some((c, rows)) = waiting(state, folder, session)? else {
+        return Ok(None);
+    };
+    Ok(take(&c, &channel(folder, session), &rows, 1)?
+        .first()
+        .map(told))
+}
+/// Whether one of them is on the table, heard of or not.
+pub(crate) fn awaited(state: &State, folder: &Path, session: &str) -> Result<bool> {
+    Ok(waiting(state, folder, session)?.is_some_and(|(_, rows)| !rows.is_empty()))
+}
+/// Whether work is still on its way among what this conversation follows:
+/// a ticket being worked on, reviewed or delivered, whoever started it.
+pub(crate) fn in_flight(state: &State, folder: &Path, session: &str) -> Result<bool> {
+    let scope = read_json(folder.join("scope.json"), V::Null)?;
+    if scope["projects"].list().is_empty() {
+        return Ok(false);
+    }
+    let c = Client::connect(state.clone(), None)?;
+    if scope.has("device") && scope["device"] != c.device() {
+        return Ok(false);
+    }
+    let mut subjects = BTreeSet::from([topic_key(scope.s("topic"))]);
+    subjects.extend(strings(&read_json(follows(folder, session), json!([]))?));
+    let page =
+        c.list(json!({"project":scope["projects"],"state":"working,review,landing","limit":60}))?;
+    Ok(page["tickets"]
+        .list()
+        .iter()
+        .any(|t| subjects.contains(&topic_key(t.s("topic")))))
 }
 pub(crate) fn digest_for_prompt(state: &State, folder: &Path, session: &str) -> Result<String> {
     let scope = read_json(folder.join("scope.json"), V::Null)?;

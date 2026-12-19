@@ -2,10 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { readFileSync, writeFileSync, symlinkSync, mkdirSync, rmdirSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { waitForEdit } from './fixtures/worktree.mjs';
 import {
+  bin,
   home,
   client,
   checks,
@@ -595,6 +597,84 @@ test('What the conversation schedules for itself is not a message from the perso
   say('yes');
   assert.equal((await api.respond({ id: result.id })).state, 'delivered');
 });
+
+test(
+  'A decision that arrives while the person is away opens one turn to present it',
+  { timeout: 90000 },
+  async () => {
+    const cwd = join(home, 'away');
+    repo(cwd);
+    cli(cwd, 'init', ...checks);
+    const { projects } = await resolveScope(client, cwd);
+    const { say, api, folder, session } = conversation(projects, cwd);
+    writeFileSync(
+      join(folder, 'scope.json'),
+      JSON.stringify({ since: Date.now(), topic: 'Tests', projects: projects.map((p) => p.id) }),
+    );
+    const env = { ...process.env, RELAIS_TOPIC: 'Tests', RELAIS_CWD: cwd };
+    const turn = JSON.stringify({ session_id: session });
+    const attend = (seconds, ...more) =>
+      spawnSync(bin, ['__attend', String(seconds), ...more], {
+        cwd,
+        env,
+        input: turn,
+        encoding: 'utf8',
+        timeout: 60000,
+      });
+    say('Please fix the answer in the background.');
+    // Nothing to tell and nothing in progress: the window closes in silence.
+    assert.equal(attend(1, 'keep').status, 0);
+    const { id } = await api.draft({ ...draft('away'), route: 'delegated', background: true });
+    const woken = attend(40);
+    assert.equal(woken.status, 2, woken.stderr);
+    assert.ok(woken.stderr.includes(id), woken.stderr);
+    assert.match(woken.stderr, /Present it once with ticket/);
+    // Told once.
+    assert.equal(attend(1).status, 0);
+    const shown = await api.ticket({ id });
+    assert.equal(shown.point.kind, 'delivery');
+    // One decision at a time: nothing wakes while this one awaits its answer.
+    assert.equal(attend(1).status, 0);
+    // Meanwhile a short turn keeps the conversation cached, four times at most.
+    for (let n = 0; n < 4; n++) {
+      const kept = attend(1, 'keep');
+      assert.equal(kept.status, 2, kept.stderr);
+      assert.match(kept.stderr, /single word Waiting/);
+    }
+    assert.equal(attend(1, 'keep').status, 0);
+    // The person's next message leaves any earlier wait without a word.
+    const waiting = spawn(bin, ['__attend', '30'], { cwd, env, stdio: ['pipe', 'ignore', 'ignore'] });
+    waiting.stdin.end(turn);
+    const left = new Promise((resolve) => waiting.on('exit', resolve));
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    say('yes');
+    assert.equal(await left, 0);
+    assert.equal((await api.respond({ id })).state, 'delivered');
+    // Settled: nothing is left to keep the conversation for.
+    assert.equal(attend(1, 'keep').status, 0);
+    // Work still on its way is worth keeping the conversation for, with no
+    // decision on the table yet and whichever ticket was looked at last.
+    const made = cli(
+      cwd,
+      'ticket',
+      'Later',
+      '--criteria',
+      'Later',
+      '--scope',
+      'answer.cjs',
+      '--proof',
+      'tests',
+      '--topic',
+      'Tests',
+    );
+    cli(cwd, 'go', made.id, '--manual');
+    say('And this one?');
+    await api.ticket({ id });
+    const busy = attend(1, 'keep');
+    assert.equal(busy.status, 2, busy.stderr);
+    assert.match(busy.stderr, /single word Waiting/);
+  },
+);
 
 test('Opening the dashboard in chat passes the one-use code only to the browser', async () => {
   const view = { path: join(home, 'opened') };

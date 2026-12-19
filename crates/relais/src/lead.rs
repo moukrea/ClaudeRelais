@@ -460,6 +460,22 @@ fn configure(
             settings["statusLine"] = status
         }
     }
+    if o.interactive() && !o.direct {
+        // A decision that arrives while the cache is warm is presented at once.
+        // A cache of one hour is worth keeping while work goes on.
+        let hour = r["sessionTTL"] == "1h";
+        let window = if hour && envvar("RELAIS_TEST_WARM_MS").is_empty() {
+            3300
+        } else {
+            session::warm() / 1000
+        };
+        let attend = format!(
+            "{} __attend {window}{}",
+            process::quote(&current_exe()?.to_string_lossy()),
+            if hour { " keep" } else { "" }
+        );
+        settings["hooks"]["Stop"] = json!([{"hooks":[{"type":"command","command":attend,"asyncRewake":true,"timeout":window + 60}]}]);
+    }
     if !o.full {
         settings["enabledPlugins"] = session::muted_plugins(&r["keepPlugins"])
     }
