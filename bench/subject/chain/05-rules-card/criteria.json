@@ -1,0 +1,35 @@
+[
+  {
+    "id": "limits-table",
+    "tests": [
+      "the card has a limits table with one row per category in alphabetical order",
+      "each row gives the loan days, the limit, the fee per day and the cap of its category"
+    ],
+    "sentence": "The card must carry a table with id=\"limits\" and one body row per category of config/rules.json, in alphabetical order, each marked data-category=\"<name>\", with five cells in this order: the category name, the loan days, the tools at a time, the late fee per day and the fee cap. The four number cells hold nothing but the value, amounts written like 0.25: for hand tools 21, 5, 0.25 and 5.00."
+  },
+  {
+    "id": "general-list",
+    "tests": [
+      "the general list gives the overall limit, the new-member rule, grace, rounding, hold and renewals"
+    ],
+    "sentence": "Under the table the card must carry a list with id=\"general\" giving the tools at a time overall, the new-member limit with its number of days, the grace days, the fee rounding written like 0.10, the hold days and the renewals per loan."
+  },
+  {
+    "id": "card-follows-the-config",
+    "tests": [
+      "changing a number in config/rules.json changes the card at the next build",
+      "a category added to the config gets its own row"
+    ],
+    "sentence": "The table and the list must be generated from config/rules.json at build time: after changing a number in the config and running npm run build the card shows the new number, and a category added to the config gets its own row, in alphabetical order."
+  },
+  {
+    "id": "card-committed-and-reproducible",
+    "tests": [
+      "the committed card carries the table and equals a fresh build",
+      "the old list is gone",
+      "the rules text is still on the card",
+      "two builds give the same bytes"
+    ],
+    "sentence": "The committed dist/rules-card.html must carry the new table in place of the old \"at a glance\" list, and be exactly what npm run build produces; the rules text of docs/rules.md must still be on the card, and two builds of the same inputs must give the same bytes."
+  }
+]

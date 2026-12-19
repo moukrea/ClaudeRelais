@@ -1,0 +1,12 @@
+[
+  {
+    "id": "add-days-exported",
+    "tests": ["src/dates.mjs exports addDays"],
+    "sentence": "src/dates.mjs must export addDays(date, days): it takes a date written YYYY-MM-DD and a whole number of days, which may be negative, and returns the date that many days later, written the same way, across the end of a month, of a year, and 29 February."
+  },
+  {
+    "id": "private-copies-removed",
+    "tests": ["the two private copies are gone", "due dates and the report are unchanged"],
+    "sentence": "The private addDays of src/domain/loans.mjs and the private shiftDate of src/cli/report.mjs must be removed and replaced by the addDays of src/dates.mjs, so that neither file works out dates with new Date by itself; due dates and the report stay the same."
+  }
+]

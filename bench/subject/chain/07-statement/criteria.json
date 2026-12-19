@@ -1,0 +1,44 @@
+[
+  {
+    "id": "statement-tools-out",
+    "tests": [
+      "the statement lists the tools a member has out with days late, fee and renewable",
+      "the tools a member has out are listed oldest first",
+      "the statement agrees with the loans themselves"
+    ],
+    "sentence": "GET /members/:id/statement must answer with member { id, name }, asOf (today's date) and loans: the tools the member has out, oldest first, each with loanId, toolId, toolName, dueOn, daysLate (0 until the due date has passed), feeCents and renewable. feeCents and renewable must be the same as on the loan itself: a garden tool 4 days late shows daysLate 4, feeCents 200 and renewable false, and a tool of a member who owes a fee shows renewable false."
+  },
+  {
+    "id": "statement-fees-and-payments",
+    "tests": [
+      "the statement lists the fees charged and the payments, and what is owed",
+      "fees come in the order the tools came back, payments oldest first",
+      "returned loans that cost nothing are not listed under fees",
+      "the statement of an unknown member is refused"
+    ],
+    "sentence": "The statement must list under fees one { loanId, toolId, toolName, returnedOn, feeCents } per returned loan that was charged something, in the order the tools came back, leaving out the loans that cost nothing; under payments each { id, paidOn, amountCents }, oldest first; and owedCents, the same figure as on the member. An unknown member is a 404 not_found."
+  },
+  {
+    "id": "statement-accruing-fees",
+    "tests": ["accruing fees are the sum over the tools still out, each rounded on its own"],
+    "sentence": "accruingCents in the statement must be the sum of feeCents over the tools still out, each loan with its own rounding: two hand tools 3 days late show 70 each and 140 together, not 150, and nothing is owed yet."
+  },
+  {
+    "id": "statement-reservations",
+    "tests": ["the statement lists reservations with position and hold"],
+    "sentence": "The statement must list under reservations one { reservationId, toolId, toolName, position, holdUntil } for each tool the member is queuing for: position 2 and holdUntil null for the second in line, and for the first in line, once the tool is back and held for them, position 1 and the last day of the hold."
+  },
+  {
+    "id": "statement-suspension",
+    "tests": ["the statement shows a suspension as the member does"],
+    "sentence": "suspended and suspendedUntil in the statement must be the same as on the member: true and null for a member who owes 13.50, true and the last day of the 7 days for a member who brought a tool back 15 days late, false and null otherwise."
+  },
+  {
+    "id": "statement-command",
+    "tests": [
+      "the statement command prints the same JSON as the API with --json",
+      "the statement command ends with the amount owed"
+    ],
+    "sentence": "The command line needs statement <memberId>: with --json it must print exactly the JSON of the API, and without it a text whose last line reads Owed: 1.50 for a member who owes 1.50."
+  }
+]

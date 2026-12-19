@@ -1,0 +1,18 @@
+[
+  {
+    "id": "not-overdue-on-the-due-date",
+    "tests": [
+      "a loan is not overdue on its due date",
+      "a loan is overdue from the day after its due date"
+    ],
+    "sentence": "GET /loans?overdue=true must not list a loan on its due date: a tool borrowed on 2 March and due on 16 March is not overdue on 16 March, and is overdue on 17 March."
+  },
+  {
+    "id": "command-line-and-report-agree",
+    "tests": [
+      "the command line does not list a loan as overdue on its due date",
+      "the report does not count a loan as overdue on its due date"
+    ],
+    "sentence": "On the due date of a loan, loans --overdue must not list it and the report must count 0 overdue; the day after, both show it."
+  }
+]

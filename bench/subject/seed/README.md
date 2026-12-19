@@ -1,0 +1,205 @@
+# Toolshed
+
+Toolshed runs a small tool-lending library: members borrow tools, every loan has a due date, and the
+desk keeps track of what is out. It is a plain Node service (Node 20 or later) without dependencies:
+
+- an HTTP API for the desk application (`src/server.mjs`);
+- a command line for the volunteers (`src/cli.mjs`);
+- one JSON data file that holds the whole library;
+- the house rules as members read them (`docs/rules.md`), the numbers behind them
+  (`config/rules.json`), and the printable rules card built from both (`dist/rules-card.html`).
+
+## Layout
+
+```
+src/server.mjs        starts the HTTP API
+src/http/             router, request and answer helpers, the routes
+src/cli.mjs           the command line
+src/cli/              argument parsing, text output, the commands, the report
+src/domain/           the rules: members, tools, loans, input checks
+src/store.mjs         the data file: loading, saving, ids
+src/clock.mjs         today's date, and the test clock
+src/dates.mjs         calendar helpers
+src/config.mjs        reads config/rules.json
+src/card/             Markdown rendering and the page of the rules card
+build.mjs             builds dist/rules-card.html
+docs/rules.md         the house rules
+config/rules.json     the numbers of the house rules
+test/                 the tests
+```
+
+## Public surface
+
+The desk application, the volunteers' scripts and the backups rely on everything in this section.
+Change it only when a change is asked for, and describe the change here.
+
+### HTTP API
+
+```
+node src/server.mjs --port <port> --data <file>
+```
+
+The server listens on 127.0.0.1. With `--port 0` the system picks a free port. Once it accepts
+requests, the server prints exactly one line on stdout:
+
+```
+listening on <port>
+```
+
+Requests and answers are JSON. A refusal is answered with the matching status and
+`{ "error": { "code": "<code>", "message": "<text for people>" } }`.
+
+| Request                  | Answer                                                              |
+| ------------------------ | ------------------------------------------------------------------- |
+| `GET /health`            | 200 `{ "status": "ok", "today": "<today>" }`                        |
+| `POST /members`          | body `{ "name" }`; 201 and the member                               |
+| `GET /members`           | 200 and the members, oldest first                                   |
+| `GET /members/:id`       | 200 and the member                                                  |
+| `POST /tools`            | body `{ "name", "category" }`; 201 and the tool                     |
+| `GET /tools`             | 200 and the tools; `?category=<name>`, `?available=true` or `false` |
+| `GET /tools/:id`         | 200 and the tool                                                    |
+| `POST /loans`            | body `{ "memberId", "toolId" }`; 201 and the loan                   |
+| `GET /loans`             | 200 and the loans; `?memberId=<id>`, `?open=true`, `?overdue=true`  |
+| `GET /loans/:id`         | 200 and the loan                                                    |
+| `POST /loans/:id/return` | no body; 200 and the loan, now returned                             |
+
+What the API shows:
+
+```json
+{ "id": "M1", "name": "Ada", "joinedOn": "2026-03-02" }
+```
+
+```json
+{ "id": "T1", "name": "Claw hammer", "category": "hand", "available": true }
+```
+
+```json
+{
+  "id": "L1",
+  "memberId": "M1",
+  "toolId": "T1",
+  "borrowedOn": "2026-03-02",
+  "dueOn": "2026-03-16",
+  "returnedOn": null
+}
+```
+
+- Dates are whole days, written `YYYY-MM-DD`.
+- A tool's `category` is one of the categories of `config/rules.json`. `available` is true while
+  the tool is on the shelf.
+- `?open=true` keeps the loans that are not returned yet. `?overdue=true` keeps the loans that are
+  not returned and whose due date has passed: a tool is overdue from the day after its due date.
+
+Refusals:
+
+| Status | Code                  | When                                                          |
+| ------ | --------------------- | ------------------------------------------------------------- |
+| 400    | `invalid_input`       | a field is missing or wrong, or the body is not JSON          |
+| 404    | `not_found`           | no such member, tool or loan, or no such route                |
+| 405    | `method_not_allowed`  | the path exists, not with this method                         |
+| 409    | `tool_unavailable`    | the tool is already on loan                                   |
+| 409    | `loan_limit_reached`  | the member already has as many tools as `maxLoans` allows     |
+| 409    | `already_returned`    | the loan was already returned                                 |
+| 500    | `unsupported_version` | the data file has a format version this release does not read |
+| 500    | `corrupt_data`        | the data file cannot be read as a data file                   |
+
+The message of a `not_found` for a member, a tool or a loan reads `<Kind> <id> does not exist`, as
+in `Tool T9 does not exist`.
+
+### Command line
+
+```
+node src/cli.mjs <command> [arguments] --data <file> [--json]
+```
+
+| Command                                            | What it does                       |
+| -------------------------------------------------- | ---------------------------------- |
+| `member add <name>`                                | adds a member                      |
+| `member list`                                      | lists the members                  |
+| `tool add <name> --category <category>`            | adds a tool                        |
+| `tool list [--category <category>] [--available]`  | lists the tools                    |
+| `borrow <memberId> <toolId>`                       | lends a tool                       |
+| `return <loanId>`                                  | takes a tool back                  |
+| `loans [--member <memberId>] [--open] [--overdue]` | lists the loans                    |
+| `report`                                           | what is out, overdue, and due soon |
+| `help`                                             | lists the commands and their flags |
+
+The command line works straight on the data file, with the same rules and the same refusals as
+the API; no server needs to run.
+
+- Without `--json` a command prints text for people (`borrow` prints `L1 due 2026-03-16`, lists
+  are printed as tables). That text may change.
+- With `--json` a command prints exactly the JSON the API answers for the same operation: the
+  member, the tool, the loan, or the list.
+- `report --json` prints `{ "today", "members", "tools", "onLoan", "overdue", "dueSoon" }`: four
+  counts, and under `dueSoon` the loans that are still out and due today or within the next 3 days.
+- Exit code 0 when the command is done. Exit code 1 when it is refused: stderr then carries one
+  line `error: <code>: <message>`, with the same code and message as the API. Exit code 2 when the
+  command is called the wrong way (unknown command or flag, missing argument).
+
+### Data file
+
+One JSON file holds everything. A file that does not exist is an empty library; it is created at
+the first change. The server reads the file at each request and writes it after each change, and
+so does the command line: both can be used on the same file, one after the other.
+
+```json
+{
+  "version": 1,
+  "counters": { "member": 1, "tool": 2, "loan": 1 },
+  "members": [{ "id": "M1", "name": "Ada", "joinedOn": "2026-01-05" }],
+  "tools": [
+    { "id": "T1", "name": "Claw hammer", "category": "hand" },
+    { "id": "T2", "name": "Hedge trimmer", "category": "power" }
+  ],
+  "loans": [
+    {
+      "id": "L1",
+      "memberId": "M1",
+      "toolId": "T1",
+      "borrowedOn": "2026-03-02",
+      "dueOn": "2026-03-16",
+      "returnedOn": null
+    }
+  ]
+}
+```
+
+- `version` is the format version. A file with another version is refused with
+  `unsupported_version`.
+- `counters` holds, for each kind, the last number used in an id: after `M1` comes `M2`.
+- `returnedOn` is `null` while the tool is out.
+- A file that was valid for an earlier release must keep loading: whatever a later release adds to
+  the format is optional when reading.
+
+### Rules document, config and card
+
+- `docs/rules.md` is what members read. It must stay true: when the service changes what members
+  can or cannot do, the document changes with it.
+- `config/rules.json` holds the numbers of the rules. The service reads them from there at start-up.
+- `npm run build` writes `dist/rules-card.html`, the printable card: the numbers of the config "at
+  a glance", then the rules document. The card is committed with the sources. The build is
+  reproducible (same document and config, same bytes), and the committed card must always be exactly
+  what a fresh build gives: rebuild and commit it whenever the document or the config changes.
+
+## Tests
+
+```
+npm test
+```
+
+runs everything under `test/` with the Node test runner. Nothing needs installing.
+
+## Test clock
+
+The service counts in whole days: "today" is the UTC date of the current instant. To test rules
+that depend on time without waiting, set `TOOLSHED_NOW` to an ISO date or UTC date-time:
+
+```
+TOOLSHED_NOW=2026-03-02 node src/server.mjs --port 0 --data /tmp/toolshed.json
+TOOLSHED_NOW=2026-03-20T09:30:00Z node src/cli.mjs loans --overdue --data /tmp/toolshed.json
+```
+
+The variable is read from the environment of the process each time the date is needed. To move
+time forward, stop the process and start it again on the same data file with another value: the
+data file carries everything, the process keeps nothing between requests.

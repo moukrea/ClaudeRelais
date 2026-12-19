@@ -1,0 +1,11 @@
+[
+  {
+    "id": "unknown-loan-message",
+    "tests": [
+      "returning a loan that does not exist says that the loan does not exist",
+      "the command line says the same",
+      "the other messages are unchanged"
+    ],
+    "sentence": "Returning a loan that does not exist must answer 404 not_found with the message Loan L9 does not exist (for L9), and the command line must print error: not_found: Loan L9 does not exist; the messages for unknown members, tools and loans elsewhere stay as they are."
+  }
+]

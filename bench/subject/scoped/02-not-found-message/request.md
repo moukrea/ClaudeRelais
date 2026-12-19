@@ -1,0 +1,1 @@
+Returning a loan that does not exist answers "Member L9 does not exist". It is a loan, not a member: the message must read `Loan L9 does not exist`, like every other `not_found` (see the README). Same thing from the command line: `error: not_found: Loan L9 does not exist`.

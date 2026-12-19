@@ -1,0 +1,9 @@
+{
+  "categories": {
+    "garden": { "loanDays": 10, "maxLoans": 3 },
+    "hand": { "loanDays": 21, "maxLoans": 5 },
+    "power": { "loanDays": 5, "maxLoans": 2 }
+  },
+  "maxLoans": 5,
+  "newMember": { "days": 30, "maxLoans": 2 }
+}

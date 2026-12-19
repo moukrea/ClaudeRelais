@@ -1,0 +1,15 @@
+[
+  {
+    "id": "rules-document-fixed",
+    "tests": [
+      "the rules document says within 14 days, not 41",
+      "the rest of the house rules is still there"
+    ],
+    "sentence": "docs/rules.md must say to bring the tool back within 14 days, with no 41 left, and the rest of the house rules must stay as it was."
+  },
+  {
+    "id": "card-rebuilt",
+    "tests": ["the committed card says the same and equals a fresh build"],
+    "sentence": "dist/rules-card.html must say within 14 days too, and be exactly what npm run build produces from the corrected rules."
+  }
+]

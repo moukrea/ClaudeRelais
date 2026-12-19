@@ -1,0 +1,32 @@
+name: Bench
+
+# The benchmark subject and its tools check themselves without a model:
+# every step fails before its reference solution and passes after it.
+on:
+  pull_request:
+    paths:
+      - 'bench/**'
+      - '.github/workflows/bench.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  subject:
+    name: Subject and tools
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The tools read what they claim to read
+        run: node --test 'bench/test/*.test.mjs'
+      - name: The subject is sound
+        run: node bench/subject/verify.mjs

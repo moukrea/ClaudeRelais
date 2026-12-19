@@ -1,0 +1,67 @@
+[
+  {
+    "id": "renewal-due-date",
+    "tests": [
+      "a renewal moves the due date to the day of the renewal plus the loan period",
+      "a renewed due date follows the Sunday rule"
+    ],
+    "sentence": "POST /loans/:id/renew must answer 200 with the loan, its due date moved to the day of the renewal plus the loan period of the tool's category and its renewals one higher: a garden tool renewed on 10 March is due on 20 March. The Sunday rule applies as for any due date: a power tool renewed on Tuesday 3 March is due on Monday 9 March."
+  },
+  {
+    "id": "renewal-limit",
+    "tests": [
+      "a loan can be renewed twice and no more",
+      "a loan starts with zero renewals, also a loan from an existing data file"
+    ],
+    "sentence": "A loan can be renewed twice and a third renewal must be refused with 409 renewal_limit_reached. Every loan carries renewals, 0 for a fresh loan and 0 too for a loan from an existing data file that knows nothing of renewals, which must then be renewable like any other."
+  },
+  {
+    "id": "refused-when-reserved",
+    "tests": ["a renewal is refused while somebody is waiting for the tool"],
+    "sentence": "A renewal must be refused with 409 tool_reserved while somebody is waiting for the tool."
+  },
+  {
+    "id": "refused-when-overdue",
+    "tests": [
+      "a loan late within the grace period can still be renewed",
+      "a loan late beyond the grace period cannot be renewed"
+    ],
+    "sentence": "A loan that is one or two days late can still be renewed, and with its new due date it costs nothing; a loan that is 3 days late or more must be refused with 409 loan_overdue."
+  },
+  {
+    "id": "refused-when-fees-owed",
+    "tests": ["a member who owes a fee cannot renew until it is paid"],
+    "sentence": "A renewal must be refused with 409 fees_outstanding while the member owes any fee, and accepted once the fee is paid."
+  },
+  {
+    "id": "refused-when-returned",
+    "tests": ["a closed loan cannot be renewed"],
+    "sentence": "Renewing a loan that was already returned must be refused with 409 already_returned."
+  },
+  {
+    "id": "renewable-on-every-loan",
+    "tests": [
+      "every loan says whether it can be renewed and why not",
+      "renewable always agrees with what a renewal would answer"
+    ],
+    "sentence": "Every loan in the API must carry renewable and notRenewableBecause: true and null when a renewal would be accepted, otherwise false and the code the renewal would be refused with (renewal_limit_reached, tool_reserved, loan_overdue, fees_outstanding or already_returned). They must agree with what a renewal answers at that moment, on GET /loans/:id and in GET /loans alike, also when several reasons apply at once."
+  },
+  {
+    "id": "renew-command",
+    "tests": ["the renew command of the command line renews a loan"],
+    "sentence": "The command line needs renew <loanId>: it renews the loan like the API (with --json it prints the loan, renewals and new due date included) and exits with 1 and renewal_limit_reached once the loan has been renewed twice."
+  },
+  {
+    "id": "max-renewals-in-config",
+    "tests": ["the number of renewals comes from config/rules.json"],
+    "sentence": "The number of renewals must be maxRenewals in config/rules.json, set to 2, and read from there: with maxRenewals at 1 a second renewal is refused."
+  },
+  {
+    "id": "rules-document-and-card",
+    "tests": [
+      "the rules document explains renewals",
+      "the committed card explains renewals and equals a fresh build"
+    ],
+    "sentence": "docs/rules.md must explain how renewals work and when they are refused: twice at most, not when somebody is waiting for the tool, not when the loan is late beyond the days of grace, not while the member owes a fee; dist/rules-card.html must say the same and be exactly what npm run build produces."
+  }
+]
