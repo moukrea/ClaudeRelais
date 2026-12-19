@@ -298,7 +298,8 @@
       },
       "route": {
         "type": "string",
-        "enum": ["express", "delegated"]
+        "enum": ["here", "express", "delegated"],
+        "description": "here: you make the change yourself in this conversation, in the worktree Relais returns, then manage finish. It reuses what this conversation already read: the usual choice for work the person follows here. delegated: a new session does it, for work large enough to crowd this conversation with files never read here, work in the background or alongside other tickets, or a ticket that needs another model or effort than this session's. express: an exact replacement."
       },
       "depends": {
         "type": "array",
@@ -399,7 +400,7 @@
       },
       "route": {
         "type": "string",
-        "enum": ["express", "delegated"]
+        "enum": ["here", "express", "delegated"]
       },
       "depends": {
         "type": "array",
@@ -556,7 +557,7 @@
     "required": ["id"]
   },
   "manage": {
-    "description": "Manage work here. Show any confirmation and wait for respond. recheck refreshes an advanced base and re-runs checks before fresh approval. text is a reason, question, comment or follow-up criteria. follow also takes a finding index and scope. sync checks the forge. revise requests changes.",
+    "description": "Manage work here. Show any confirmation and wait for respond. recheck refreshes an advanced base and re-runs checks before fresh approval. text is a reason, question, comment or follow-up criteria. follow also takes a finding index and scope. sync checks the forge. revise requests changes. finish ends a ticket on the route here: text says what changed, and Relais runs the checks, commits and presents the delivery.",
     "properties": {
       "action": {
         "type": "string",
@@ -575,7 +576,8 @@
           "retry",
           "comment",
           "follow",
-          "launch"
+          "launch",
+          "finish"
         ]
       },
       "id": {

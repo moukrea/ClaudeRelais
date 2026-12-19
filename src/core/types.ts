@@ -230,7 +230,7 @@ export type TicketBody = {
   origin: string;
   topic: string;
   scope: string[];
-  route: 'express' | 'delegated';
+  route: 'express' | 'delegated' | 'here';
   proof: Proof;
   keepTests?: true;
   risk: 'low' | 'high';

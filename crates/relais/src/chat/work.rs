@@ -134,6 +134,10 @@ impl Conversation {
             t.clone()
         };
         let id = t.s("id");
+        if t["route"] == "here" {
+            self.drafts.remove(id);
+            return self.here(&t);
+        }
         let draft = self.drafts.remove(id).unwrap_or_default();
         let edit = if draft["nonce"] == turn["nonce"] && draft["rev"] == t["rev"] {
             &draft["edit"]
@@ -163,6 +167,49 @@ impl Conversation {
             return Ok(info(&t).with(json!({"pending":true})));
         }
         self.observe(id, turn, true, if edit.is_object() { ask } else { None })
+    }
+    /// A ticket this conversation does itself: what it already read stays in
+    /// its cache instead of being read again by a new session. Relais claims
+    /// the ticket and prepares its worktree; the checks, the commit and the
+    /// delivery come when the conversation says the work is finished.
+    fn here(&mut self, t: &V) -> Result<V> {
+        check!(
+            !t.has("bundle")
+                && !joint(t)
+                && t["proof"] != "report"
+                && crate::agent::plain(t, &self.c.recipe(t.s("project"))?),
+            409,
+            "Only a single ticket with proof command is done in this conversation. Use the delegated route."
+        );
+        let t = Runner::new(&self.c, t, json!({"manual":true}))?.run()?;
+        let w = git::checked(&self.c, &t)?;
+        Ok(info(&t).with(json!({"worktree":w["path"],"instruction":
+            "Make the change yourself in this worktree, with absolute paths under it: leave the project folder as it is. Write the tests the change calls for and run them there. Then call manage finish with the id and, as text, what changed: Relais runs the checks, commits and presents the delivery."})))
+    }
+    /// The end of a ticket this conversation did itself. Relais checks what its
+    /// worktree holds, commits it and delivers it like the work of an agent,
+    /// with the review that is due. A failed check hands the work back.
+    fn finish(&mut self, t: &V, turn: &V, summary: &str) -> Result<V> {
+        check!(
+            t["route"] == "here"
+                && t["state"] == "working"
+                && t["claim"]["device"] == self.c.device()
+                && jobs::running(&self.c, t.s("id"))?.is_null(),
+            409,
+            "Only a ticket this conversation is doing can be finished here."
+        );
+        check!(!summary.is_empty(), 400, "Say in text what changed.");
+        match Runner::new(&self.c, t, json!({}))?.finish(summary, &json!([]), &json!([]), "") {
+            Ok(done) => self.present(&done, turn, false, None),
+            Err(e) if e.to_string().starts_with(tr("Failed check")) => {
+                let t = self.ticket(t.s("id"))?;
+                let again = Runner::new(&self.c, &t, json!({"manual":true}))?.run()?;
+                let w = git::checked(&self.c, &again)?;
+                Ok(info(&again).with(json!({"failed":cut(&e.to_string(),6000),"worktree":w["path"],"instruction":
+                    "Quoted test output. Fix this failure in the worktree without weakening the checks, then call manage finish again. If it does not come from your change, leave everything as it is and tell the person."})))
+            }
+            Err(e) => Err(e),
+        }
     }
     fn offer(&self, t: &V, turn: &V, kind: &str, fields: V) -> Result<V> {
         let ok = self.announce(&self.decision(t, turn, kind, fields)?, turn)?;
@@ -279,6 +326,11 @@ impl Conversation {
                 "Use the working device."
             );
             return self.maintain(&t, "sync", "");
+        }
+        // The person authorised this work when it started: finishing it is
+        // what the conversation was asked to do.
+        if action == "finish" {
+            return self.finish(&t, &turn, detail);
         }
         self.check(&turn)?;
         match action {

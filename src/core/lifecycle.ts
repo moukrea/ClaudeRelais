@@ -87,7 +87,9 @@ export function specification(b: Data, a: Actor): TicketBody {
     criteria: str(b.criteria, 12000),
     origin: str(b.origin, 200),
     topic: str(b.topic ?? 'General', 100),
-    route: report ? 'delegated' : pick(b.route ?? 'delegated', ['delegated', 'express'] as const),
+    route: report
+      ? 'delegated'
+      : pick(b.route ?? 'delegated', ['delegated', 'express', 'here'] as const),
     proof: pick(b.proof, ['tests', 'regression', 'command', 'visual', 'report'] as const),
     ...(b.keepTests === true ? { keepTests: true as const } : {}),
     scope,

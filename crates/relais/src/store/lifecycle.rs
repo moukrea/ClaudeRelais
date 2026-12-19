@@ -54,7 +54,7 @@ pub(crate) fn spec(b: &V, a: &V) -> Result<V> {
     let mut value = json!({
         "title":field(&b["title"],180,1)?,"criteria":field(&b["criteria"],12000,1)?,"origin":field(&b["origin"],200,1)?,
         "topic":validate(value_str(b,"topic","General")?,100,1)?,
-        "route":if report{"delegated"}else{choice(value_str(b,"route","delegated")?,&["delegated","express"])?},
+        "route":if report{"delegated"}else{choice(value_str(b,"route","delegated")?,&["delegated","express","here"])?},
         "proof":choice(b.s("proof"),&["tests","regression","command","visual","report"])?,
         "scope":scope,"risk":if !report&&(asked||by_scope){"high"}else{"low"},"depends":depends,"priority":priority,
         "assignee":assignee,"external":validate(value_str(b,"external","")?,240,0)?,

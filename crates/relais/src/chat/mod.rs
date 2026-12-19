@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const ACTIONS: &[&str] = &[
     "stop", "recover", "release", "retire", "reopen", "recheck", "review", "land", "sync",
-    "revise", "consult", "retry", "comment", "follow", "launch",
+    "revise", "consult", "retry", "comment", "follow", "launch", "finish",
 ];
 const CONFLICT: &str = "Multiple decisions. Present just one separately before approval.";
 fn fresh(at: i64) -> bool {

@@ -135,6 +135,32 @@ test('A delivery says its regression check ran the whole suite and what failed b
   }
 });
 
+test('A ticket done in the conversation is checked, committed and delivered from its worktree', async () => {
+  const cwd = join(home, 'here');
+  repo(cwd);
+  cli(cwd, 'init', ...checks);
+  const { projects } = await resolveScope(client, cwd);
+  const { api, say } = conversation(projects, cwd);
+  say('Modifie answer.cjs pour qu’il renvoie 42, je regarde.', 'here');
+  const started = await api.draft({ ...draft('here'), route: 'here' });
+  assert.equal(started.state, 'working', JSON.stringify(started));
+  assert.match(started.instruction, /manage finish/);
+  const tree = started.worktree;
+  assert.ok(tree && tree !== cwd, JSON.stringify(started));
+  // A failed check hands the work back with its output.
+  writeFileSync(join(tree, 'answer.cjs'), 'module.exports = 41\n');
+  const failed = await api.manage({ action: 'finish', id: started.id, text: 'Returns 41.' });
+  assert.ok(failed.failed, JSON.stringify(failed));
+  assert.equal(failed.state, 'working');
+  assert.equal(failed.worktree, tree);
+  writeFileSync(join(tree, 'answer.cjs'), 'module.exports = 42\n');
+  const done = await api.manage({ action: 'finish', id: started.id, text: 'Returns 42.' });
+  assert.equal(done.point?.kind, 'delivery', JSON.stringify(done));
+  assert.deepEqual(done.verified.passed, ['check', 'regression']);
+  // The project folder itself is left as it was.
+  assert.equal(readFileSync(join(cwd, 'answer.cjs'), 'utf8'), 'module.exports = 40\n');
+});
+
 test('An outdated, inapplicable or failing chat patch falls back on the same ticket', async () => {
   const flag = join(process.env.RELAIS_HOME, 'machine.json');
   writeFileSync(flag, '{"dedicated":true}');
