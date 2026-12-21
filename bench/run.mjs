@@ -16,7 +16,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { cases, plan, prepare, remaining } from './lib/cases.mjs';
 import { judge, readerRule } from './lib/judge.mjs';
-import { Incident, pass } from './lib/pass.mjs';
+import { checkCounts, Incident, pass } from './lib/pass.mjs';
 import { priceOf } from './lib/prices.mjs';
 import { Plain, Relais, expenses, since } from './lib/sides.mjs';
 import { Terminal, cleanEnv } from './lib/terminal.mjs';
@@ -92,6 +92,7 @@ for (const [name] of plan(values.case)) {
     throw new Error(
       `${root} was started with another setup: use a new folder\n${JSON.stringify(state.setup)}`,
     );
+  checkCounts(state.steps);
   state.spentUsd = fresh ? 0 : expenses(root, state);
   left -= state.spentUsd;
   if (!list) continue;
@@ -163,7 +164,7 @@ for (const { name, root, file, state, fresh, todo } of planned) {
   const scratch = fs.mkdtempSync(path.join(sockets, 'deliveries-'));
   const tools = {
     budget: before + left,
-    spending: () => (state.spentUsd = expenses(root, state)),
+    spending: () => expenses(root, state),
     save,
     scratch: (id, round) => fs.mkdtempSync(path.join(scratch, `${path.basename(id)}-${round}-`)),
     judge: async (dir, id) => {
@@ -187,6 +188,7 @@ for (const { name, root, file, state, fresh, todo } of planned) {
   } catch (error) {
     if (!(error instanceof Incident)) throw error;
     state.incidents.push({ at: Date.now(), since: begun, what: error.message });
+    state.spentUsd = expenses(root, state);
     save();
     console.error(`Stopped: ${error.message}\n\nOnce it is settled, run the same command again.`);
     process.exitCode = 1;

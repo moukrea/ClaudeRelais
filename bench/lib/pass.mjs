@@ -17,6 +17,19 @@ const QUESTIONS = 5;
 
 export class Incident extends Error {}
 
+// Reports can read incomplete archives. A billed run needs a usable count
+// for every completed step, including those from an interrupted pass.
+export function checkCounts(steps) {
+  const missing = steps.find((s) => {
+    const n = s.usage.total.requests;
+    return !Number.isSafeInteger(n) || n < 1;
+  });
+  if (missing)
+    throw new Incident(
+      `${missing.id} has no recorded request count. Check its transcript before continuing.`,
+    );
+}
+
 // Types a message, then answers every question with the one fixed sentence.
 async function ask(side, text, record, kind) {
   await side.say(text);
@@ -60,6 +73,7 @@ export async function step(side, { id, target, request }, { judge, scratch }) {
 // Runs the steps that are not done yet. `save` is called after each, so that a pass cut short loses
 // at most the step it was in.
 export async function pass(side, steps, state, { save, budget = Infinity, spending, ...tools }) {
+  if (spending) checkCounts(state.steps);
   for (const each of steps) {
     if (state.steps.some((done) => done.id === each.id)) continue;
     const spent = spending
@@ -74,7 +88,11 @@ export async function pass(side, steps, state, { save, budget = Infinity, spendi
     record.usage = await side.usage(record.from, record.to);
     if (!state.steps.length) record.usage.paused = 0;
     state.steps.push(record);
+    // Keep the outside reader and prior attempts in the checkpoint even if
+    // the session never closes or old transcripts disappear before resuming.
+    if (spending) state.spentUsd = Math.max(spent + record.usage.total.usd, spending(state));
     save(state);
+    if (spending) checkCounts([record]);
   }
   return state;
 }

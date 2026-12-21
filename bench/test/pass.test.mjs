@@ -7,7 +7,12 @@ import { ANSWER, Incident, pass } from '../lib/pass.mjs';
 import { turn } from '../lib/terminal.mjs';
 import { compare, render } from '../report.mjs';
 
-const usage = (usd) => ({ total: { usd }, lines: { conversation: { usd } }, paused: 1, torn: 0 });
+const usage = (usd) => ({
+  total: { usd, requests: 1 },
+  lines: { conversation: { usd } },
+  paused: 1,
+  torn: 0,
+});
 const good = {
   verdict: 'pass',
   criteria: [],
@@ -82,6 +87,36 @@ test('No step starts once the budget is spent, and a pass is taken up where it s
     },
   );
   assert.deepEqual(next.said, ['Do c.']);
+});
+
+test('A checkpoint includes the work and reader just paid for, even before closing', async () => {
+  const saved = [];
+  const first = fake({ usd: 2 });
+  const { run } = lead(first, [], ['a', 'b', 'c'], {
+    budget: 4.5,
+    spending: (state) => state.steps.length * 2 + (state.steps.length ? 0.5 : 0),
+    save: (state) => saved.push([state.steps.length, state.spentUsd]),
+  });
+  await assert.rejects(run, /budget.*c was not started/);
+  assert.deepEqual(saved, [
+    [1, 2.5],
+    [2, 4.5],
+  ]);
+});
+
+test('A billed pass cannot keep spending with missing request counts', async () => {
+  const side = fake();
+  side.usage = async () => ({ ...usage(0), total: { usd: 0, requests: 0 } });
+  const { run, state } = lead(side, [], ['a', 'b'], { spending: () => 0, budget: 10 });
+  await assert.rejects(run, /a.*no recorded request/);
+  assert.deepEqual(side.said, ['Do a.']);
+  assert.equal(state.steps.length, 1);
+  const next = fake();
+  await assert.rejects(
+    pass(next, [{ id: 'b', request: 'Do b.' }], state, { spending: () => 0, budget: 10 }),
+    /a.*no recorded request/,
+  );
+  assert.deepEqual(next.said, []);
 });
 
 test('A turn has ended when the model stopped by itself and nothing came after', () => {
