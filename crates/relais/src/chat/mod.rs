@@ -211,14 +211,26 @@ impl Conversation {
         Ok(self.get(id)?["ticket"].take())
     }
     fn focus(&self, t: &V, turn: &V) -> Result<()> {
+        self.focus_matches(std::slice::from_ref(t), 1, turn)
+    }
+    fn focus_matches(&self, tickets: &[V], total: usize, turn: &V) -> Result<()> {
         if self.latest()?["nonce"] != turn["nonce"] {
             return Ok(());
         }
         let prior = read_json(&self.context, V::Null)?;
-        let ambiguous = prior["turn"] == turn["nonce"] && prior["id"] != t["id"];
+        let same_turn = prior["turn"] == turn["nonce"];
         let mut v = json!({"turn":turn["nonce"],"at":now()});
-        if t.is_object() && !ambiguous {
-            v.merge(revision(t))
+        // A search that finds nothing rules out the previous turn's ticket.
+        // It adds no candidate to this turn, nor can it undo a tie.
+        if total == 0 {
+            if same_turn {
+                return Ok(());
+            }
+            v["empty"] = json!(true);
+        } else if let [t] = tickets {
+            if total == 1 && (!same_turn || prior.b("empty") || prior["id"] == t["id"]) {
+                v.merge(revision(t))
+            }
         }
         write_json(&self.context, &v)
     }

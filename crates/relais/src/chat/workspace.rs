@@ -52,14 +52,7 @@ impl Conversation {
         }
         if self.delegate {
             if let Ok(turn) = self.latest() {
-                self.focus(
-                    if total == 1 && tickets.len() == 1 {
-                        &tickets[0]
-                    } else {
-                        &V::Null
-                    },
-                    &turn,
-                )?;
+                self.focus_matches(&tickets, total, &turn)?;
             }
         }
         if offset + lines.len() < total {

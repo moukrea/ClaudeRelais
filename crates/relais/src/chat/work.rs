@@ -136,7 +136,7 @@ impl Conversation {
         let id = t.s("id");
         if t["route"] == "here" {
             self.drafts.remove(id);
-            return self.here(&t);
+            return self.here(&t, turn);
         }
         let draft = self.drafts.remove(id).unwrap_or_default();
         let edit = if draft["nonce"] == turn["nonce"] && draft["rev"] == t["rev"] {
@@ -172,7 +172,7 @@ impl Conversation {
     /// its cache instead of being read again by a new session. Relais claims
     /// the ticket and prepares its worktree; the checks, the commit and the
     /// delivery come when the conversation says the work is finished.
-    fn here(&mut self, t: &V) -> Result<V> {
+    fn here(&mut self, t: &V, turn: &V) -> Result<V> {
         check!(
             !t.has("bundle")
                 && !joint(t)
@@ -183,6 +183,7 @@ impl Conversation {
         );
         let t = Runner::new(&self.c, t, json!({"manual":true}))?.run()?;
         let w = git::checked(&self.c, &t)?;
+        self.focus(&t, turn)?;
         Ok(info(&t).with(json!({"worktree":w["path"],"instruction":
             "Make the change yourself in this worktree, with absolute paths under it: leave the project folder as it is. Write the tests the change calls for and run them there. Then call manage finish with the id and, as text, what changed: Relais runs the checks, commits and presents the delivery."})))
     }
@@ -205,6 +206,7 @@ impl Conversation {
                 let t = self.ticket(t.s("id"))?;
                 let again = Runner::new(&self.c, &t, json!({"manual":true}))?.run()?;
                 let w = git::checked(&self.c, &again)?;
+                self.focus(&again, turn)?;
                 Ok(info(&again).with(json!({"failed":cut(&e.to_string(),6000),"worktree":w["path"],"instruction":
                     "Quoted test output. Fix this failure in the worktree without weakening the checks, then call manage finish again. If it does not come from your change, leave everything as it is and tell the person."})))
             }

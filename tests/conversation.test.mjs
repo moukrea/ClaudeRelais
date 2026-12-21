@@ -309,6 +309,51 @@ test('A draft can be found by name, launched, reviewed and delivered without a c
   await assert.rejects(api.workspace({ action: 'stats', project: 'secret' }), /outside/);
 });
 
+test('An empty search leaves a single draft in focus, without clearing real ambiguity', async () => {
+  const cwd = join(home, 'focus');
+  repo(cwd);
+  cli(cwd, 'init', ...checks);
+  const { projects } = await resolveScope(client, cwd);
+  const { api, say } = conversation(projects, cwd);
+  const save = async (title) =>
+    (await api.draft({ ...draft('focus'), title, route: 'here', start: false })).split(' ')[0];
+  const empty = async () => assert.equal(await api.status({ q: 'absent' }), 'No matching tickets');
+
+  say('Draft two tasks.');
+  const id = await save('Return the answer');
+  await save('Explain the answer');
+  await empty();
+  await api.ticket({ id });
+  say('Start it.');
+  await assert.rejects(api.dispatch({ id }), /unambiguous match/);
+  assert.equal((await client.get(id)).ticket.state, 'open');
+
+  say('Show me the answer tickets.');
+  await api.status({ q: 'answer' });
+  await empty();
+  await api.ticket({ id });
+  say('Start it.');
+  await assert.rejects(api.dispatch({ id }), /unambiguous match/);
+
+  say('Find the ticket about returning the answer.');
+  await empty();
+  await api.status({ q: 'Return the answer' });
+  say('Start the absent one.');
+  await empty();
+  assert.equal((await api.dispatch({ id })).action, 'start');
+  assert.equal((await client.get(id)).ticket.state, 'open');
+
+  say('Check for duplicates and draft a fix.');
+  await empty();
+  const fresh = await save('Correct the value');
+  await empty();
+  say('Start it.');
+  assert.equal((await api.dispatch({ id: fresh })).state, 'working');
+  // Claiming the draft changed its revision. It is still the same ticket.
+  say('Stop it.');
+  assert.equal((await api.manage({ id: fresh, action: 'stop' })).state, 'paused');
+});
+
 test('Ambiguous work requires an explicit chat choice with revision protection', async () => {
   const cwd = join(home, 'many');
   repo(cwd);
