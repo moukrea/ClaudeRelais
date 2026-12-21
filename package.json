@@ -21,7 +21,7 @@
     "test": "npm run build && RELAIS_LANG=en cargo test --locked && RELAIS_LANG=en cargo test --locked native_contract -- --ignored --nocapture && RELAIS_LANG=en node --test --test-concurrency=4 tests/*.test.mjs",
     "test:ui": "npm run build && playwright test",
     "test:cloud": "npm run build && node scripts/test-cloud.mjs",
-    "test:terminal": "npm run build && node scripts/test-terminal.mjs && node scripts/test-terminal.mjs --defer && node scripts/test-terminal.mjs --workspace && node scripts/test-terminal.mjs --first-run && node scripts/test-terminal.mjs --workspace --first-run && node scripts/test-agents.mjs && node scripts/test-agents.mjs --fixture",
+    "test:terminal": "npm run build && node scripts/test-terminal.mjs && node scripts/test-terminal.mjs --defer && node scripts/test-terminal.mjs --here && node scripts/test-terminal.mjs --here --defer && node scripts/test-terminal.mjs --here --early && node scripts/test-terminal.mjs --workspace && node scripts/test-terminal.mjs --first-run && node scripts/test-terminal.mjs --workspace --first-run && node scripts/test-agents.mjs && node scripts/test-agents.mjs --fixture",
     "test:https": "npm run build && node scripts/test-https.mjs",
     "dev": "npm run build:web && wrangler d1 migrations apply DB --local && wrangler dev --local",
     "deploy": "npm run build:web && node scripts/deploy.mjs",

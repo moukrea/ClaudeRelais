@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { APPROVE, SHOW, Relais } from '../lib/sides.mjs';
+import { APPROVE, SHOW, Relais, asks } from '../lib/sides.mjs';
 import { encoded } from '../lib/terminal.mjs';
 
 function fixture(t) {
@@ -147,4 +147,38 @@ test('A new conversation carries no context from an older pass in the same folde
   assert.equal(side.terminal.transcript(), undefined);
   side.terminal.start = (_, flag) => assert.equal(flag, '--fresh');
   side.start();
+});
+
+test('A question counts wherever it stands in the last paragraph', () => {
+  for (const said of [
+    '**Keep zero ?**',
+    'Fixed. Should I also remove the helper? (yes/no)',
+    'Which one?\n\n1. Keep zero\n2. Reject zero',
+    'Done.\n\n- Keep zero?',
+  ])
+    assert.ok(asks(said), said);
+  for (const said of ['', 'Why? Zero.\n\nZero counts.', '`a ? b : c`', 'See https://a.invalid/?b=c'])
+    assert.ok(!asks(said), said);
+});
+
+test('A closing question holds the checks of the ticket under way and gets its answer', async (t) => {
+  const { ticket, side } = fixture(t);
+  side.poll = 1;
+  let text = 'Should zero stay allowed?';
+  side.terminal.idle = async () => ({ text });
+  let working = { ...ticket, state: 'working', route: 'here' };
+  side.tickets = () => [working];
+  assert.deepEqual(await side.settle(), { kind: 'question' });
+  // A delegated ticket goes on whatever the conversation last said.
+  for (const more of [{ route: 'delegated' }, { busy: true }, { state: 'review' }]) {
+    working = { ...ticket, state: 'working', route: 'here', ...more };
+    side.terminal.idle = async () => {
+      side.terminal.idle = async () => {
+        working = ticket;
+        return { text };
+      };
+      return { text };
+    };
+    assert.deepEqual(await side.settle(), { kind: 'done' });
+  }
 });

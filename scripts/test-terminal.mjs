@@ -36,13 +36,22 @@ const taskMessage = fromSpace
   ? 'In the shop project fix price.cjs to keep zero and return null for missing prices. Run existing checks.'
   : 'Corrige price.cjs pour garder un prix nul et renvoyer null si absent. Verifie avec les tests existants.';
 const defer = process.argv.includes('--defer');
+// The conversation edits the worktree itself. Its reply ends, and Relais does
+// the rest from the Stop hook, without another request to the model.
+const here = process.argv.includes('--here');
+assert.ok(!here || (!fromSpace && !firstRun));
+// The person answers while the checks still run, before they saw the change.
+const early = process.argv.includes('--early');
+assert.ok(!early || (here && !defer));
 const watch = process.argv.find((arg) => arg.startsWith('--watch='))?.slice(8);
 if (watch !== undefined) {
   assert.ok(['1h', '5m', 'off'].includes(watch) && !firstRun && !defer && !jaunt);
   assert.ok(!fromSpace || watch !== '1h', 'Use --watch=5m or --watch=off for the workspace question');
 }
 let refreshes = 0;
-const check = "node -e \"require('node:assert/strict').equal(require('./price.cjs')(0),0)\"";
+const check =
+  (early ? 'sleep 6 && ' : '') +
+  "node -e \"require('node:assert/strict').equal(require('./price.cjs')(0),0)\"";
 const tmp = mkdtempSync(join(tmpdir(), 'relais-tty-'));
 const cwd = join(tmp, 'Studio', 'shop');
 import { Client } from '../tests/fixtures/http.mjs';
@@ -103,6 +112,27 @@ const provider = createServer(async (req, res) => {
       const shown = JSON.stringify(results.at(-1).content);
       if (['Which format?', 'CSV', 'JSON'].every((s) => shown.includes(s))) reply = 'DECISION_READY';
     }
+  } else if (chat && here) {
+    const task = results.length && JSON.stringify(results[0].content);
+    if (!results.length && history.includes('price.cjs')) {
+      name = actions.find((n) => n.endsWith('__draft'));
+      payload = {
+        ...{ project: 'shop', scope: ['price.cjs'], title: 'RELAIS_HERE_PRICE' },
+        ...{ criteria: 'Keep zero and handle undefined', proof: 'command', route: 'here', start: true },
+      };
+    } else if (results.length === 1) {
+      const worktree = task.match(/\\"worktree\\":\\"([^"\\]+)/)[1];
+      name = 'Bash';
+      payload = {
+        command: `echo 'module.exports = value => value ?? null' > '${worktree}/price.cjs'`,
+        description: 'Keep zero',
+      };
+    } else if (early && history.includes('approves nothing')) reply = 'EARLY_LEAD';
+    else if (results.length === 2 && history.includes('Oui')) {
+      name = actions.find((n) => n.endsWith('__respond'));
+      payload = { id: task.match(/R-[0-9A-F]{10}/)[0] };
+    } else if (results.length === 2) reply = 'HERE_SUMMARY';
+    else if (results.length === 3) reply = 'INTEGRATED_LEAD';
   } else if (chat) {
     const turn = history.includes('Oui') || history.includes('I approve');
     const tasks = results.slice(firstRun ? 2 : 0);
@@ -209,6 +239,7 @@ let child,
   proposed = false,
   confirmed = false,
   presented = false,
+  integrated = false,
   sent = false,
   answered = false;
 const send = async (word) => {
@@ -276,6 +307,10 @@ try {
     join(conf, 'settings.json'),
     JSON.stringify({
       skipDangerousModePermissionPrompt: true,
+      // A hook of the person, like those of other tools, still sees each reply.
+      ...(here
+        ? { hooks: { Stop: [{ hooks: [{ type: 'command', command: `cat >> '${tmp}/stops'` }] }] } }
+        : {}),
       ...(idleCheck
         ? { statusLine: { type: 'command', command: "printf 'STUDIO_STATUS\\n'", refreshInterval: 1 } }
         : {}),
@@ -490,6 +525,17 @@ async function runConversation({ cli, env, native, git }) {
       }
       sent = true;
       await send(taskMessage);
+    } else if (early && sent && !answered && clean.includes('HERE_SUMMARY')) {
+      answered = true;
+      await delay(1000);
+      await send('Oui');
+    } else if (early && clean.includes('EARLY_LEAD')) {
+      await delay(1500);
+      assert.equal(cli('status', '--all').tickets[0].state, 'approval');
+      assert.equal(git('branch', '--list', 'relais/shop/integration'), '');
+      assert.ok(!clean.includes('Intégrer le commit'), 'No form after they wrote');
+      console.log('Interactive claude-relais · a yes sent during the checks approves nothing');
+      return;
     } else if (!fromSpace && sent && !presented && screen().includes('Intégrer le commit')) {
       presented = true;
       const visible = screen().replace(/\s+/g, '');
@@ -505,7 +551,11 @@ async function runConversation({ cli, env, native, git }) {
       child.stdin.write('\x1b[B');
       await delay(280);
       child.stdin.write('\r');
-    } else if (sent && !answered && clean.includes('REVIEW_READY')) {
+    } else if (
+      sent &&
+      !answered &&
+      (here ? screen().replace(/\s+/g, '').includes('Réponds«oui»') : clean.includes('REVIEW_READY'))
+    ) {
       if (defer || watch) assert.equal(cli('status', '--all').tickets[0].state, 'approval');
       if (watch) {
         const original = records('.decision.json');
@@ -519,10 +569,17 @@ async function runConversation({ cli, env, native, git }) {
         assert.equal(cli('status', '--all').tickets[0].state, 'approval');
       }
       answered = true;
-      await delay(370);
+      // A yes sent before anyone could read the change approves nothing.
+      await delay(here ? 2000 : 370);
       await send(fromSpace ? 'I approve' : 'Oui');
     }
     if (clean.includes('INTEGRATED_LEAD')) break;
+    if (here && screen().replace(/\s+/g, '').includes('intégrédansrelais/shop/integration')) {
+      // Nothing may wake the model after that.
+      await delay(4000);
+      integrated = true;
+      break;
+    }
   }
   assert.ok(
     clean.includes(
@@ -537,7 +594,7 @@ async function runConversation({ cli, env, native, git }) {
     'Unexpected scope',
   );
   assert.ok(
-    sent && answered && clean.includes('INTEGRATED_LEAD'),
+    sent && answered && (integrated || clean.includes('INTEGRATED_LEAD')),
     'An interactive conversation must finish the task',
   );
   const results = cli('status', '--all', '--project', 'shop');
@@ -548,6 +605,12 @@ async function runConversation({ cli, env, native, git }) {
     assert.equal(hooks.length, 4 + (watch === '1h' ? 4 : 0));
     assert.equal(records('messages.jsonl').length, 2);
     console.log('Approved in chat', watch, 'refreshes', refreshes, 'none after approval');
+  } else if (here) {
+    assert.ok(presented, 'Expected the form as the reply ends');
+    assert.equal(integrated, !defer);
+    // Draft, edit and summary, as many as without Relais plus the draft.
+    assert.equal(hooks.length, defer ? 5 : 3);
+    assert.match(readFileSync(join(tmp, 'stops'), 'utf8'), /HERE_SUMMARY/);
   } else if (!fromSpace) {
     assert.ok(presented, 'Expected compact review in the interactive client');
     assert.equal(hooks.length, (firstRun ? 4 : 0) + (defer ? 4 : 2));
@@ -565,7 +628,7 @@ async function runConversation({ cli, env, native, git }) {
         seenTerminal.jaunt && seenTerminal.jaunt !== (env.jaunt_SESSION_ID || env.JAUNT_SESSION_ID),
       );
   } else {
-    assert.equal(results.tickets[0].evidence.inline, true);
+    assert.equal(results.tickets[0].evidence.inline ?? false, !here);
     assert.equal(results.tickets[0].usage.requests, 0);
   }
   assert.equal(results.tickets[0].calls?.worker ?? 0, 0);
@@ -580,8 +643,10 @@ async function runConversation({ cli, env, native, git }) {
         : fromSpace
           ? 'workspace'
           : defer
-            ? 'defer and approve in chat'
-            : 'subfolder and compact review') +
+            ? (here ? 'own worktree, ' : '') + 'defer and approve in chat'
+            : here
+              ? 'own worktree, approved as the reply ends'
+              : 'subfolder and compact review') +
       (jaunt ? ' · Jaunt' : '') +
       ' · chat, ticket, checks and approval without CLI arguments, loopback only',
   );

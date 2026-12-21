@@ -77,12 +77,14 @@ async function request(text) {
   assert.ok(job.worktree.startsWith(process.env.BENCH_FIXTURE + sep));
   applySolution(solution, job.worktree);
   ticket = job.id;
-  const done = await invoke(server, 'manage', {
-    action: 'finish',
-    id: ticket,
-    text: 'Apply ' + step.id,
+  // The reply ends: Claude Code runs the hooks of the conversation.
+  const end = settings.hooks.Stop.flatMap((group) => group.hooks).find((h) => !h.asyncRewake);
+  const said = { session_id: sessionId, last_assistant_message: 'Apply ' + step.id };
+  const done = execFileSync('sh', ['-c', end.command], {
+    input: JSON.stringify({ ...said, stop_hook_active: false, background_tasks: [] }),
+    encoding: 'utf8',
   });
-  assert.equal(done.point?.kind, 'delivery', JSON.stringify(done));
+  assert.match(JSON.parse(done).systemMessage, /reply “/i, done);
 }
 
 // Preserve separate line feeds and submits just like the terminal client.

@@ -15,6 +15,20 @@ export const APPROVE = 'I reviewed and approve.';
 const freshFor = (p) => (p.localCommit === true ? 59 : 14) * 60000;
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 
+// A question in the last paragraph, its options included, as Relais reads it.
+export function asks(said) {
+  const lines = said
+    .trim()
+    .replace(/```[^]*?(?:```|$)|`[^`\n]*`/g, 'x')
+    .split('\n');
+  const option = /^\s*(?:[-*•+]|\d{1,2}[.)]|[A-Za-z][.)])\s+\S|^\s{2,}\S|^\s*$/;
+  const last = Math.max(
+    0,
+    lines.findLastIndex((line) => !option.test(line)),
+  );
+  const first = lines.slice(0, last).findLastIndex((line) => !line.trim()) + 1;
+  return /[?？](?:[^\w=&/.?#%+-]|$)/.test(lines.slice(first).join('\n'));
+}
 // The readers count against the budget but stay out of side-by-side comparisons.
 export function transcriptsUnder(root, { readers = false } = {}) {
   const prefix = encoded(root);
@@ -308,12 +322,16 @@ export class Relais extends Workspace {
   // The conversation is free and no ticket of this step is being worked on.
   async settle() {
     for (const end = Date.now() + this.limit; Date.now() < end; await delay(this.poll)) {
-      await this.terminal.idle();
+      const last = await this.terminal.idle();
       const open = this.tickets().filter((t) => !['delivered', 'retired'].includes(t.state));
       const stuck = open.find((t) => t.state === 'paused');
       if (stuck) throw new Incident(`${stuck.id} is paused: ${stuck.point?.text ?? 'no reason given'}`);
       if (open.some((t) => t.state === 'waiting')) return { kind: 'question' };
-      if (open.some((t) => RUNNING.includes(t.state) || t.busy)) continue;
+      const running = open.filter((t) => RUNNING.includes(t.state) || t.busy);
+      // The conversation does this ticket itself, and a question at its end holds the checks.
+      const held = running.every((t) => t.route === 'here' && t.state === 'working' && !t.busy);
+      if (running.length && held && asks(last?.text ?? '')) return { kind: 'question' };
+      if (running.length) continue;
       // Work in several tickets: what waits behind an approval starts once it is given.
       const pending = open.filter((t) => t.state === 'approval');
       if (pending.length && open.length > pending.length) {
