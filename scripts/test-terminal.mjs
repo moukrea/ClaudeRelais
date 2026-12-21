@@ -1,15 +1,8 @@
 import { createServer } from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
 import { terminal } from '../tests/fixtures/pty.mjs';
-import {
-  readFileSync,
-  readdirSync,
-  symlinkSync,
-  mkdirSync,
-  writeFileSync,
-  mkdtempSync,
-  rmSync,
-} from 'node:fs';
+import { readFileSync, readdirSync, symlinkSync, mkdirSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -141,7 +134,7 @@ const provider = createServer(async (req, res) => {
       };
     } else if (
       (turn && tasks.length >= 2) ||
-      (result && JSON.stringify(result.content).includes('approved this exact diff'))
+      result?.content.some((part) => part.type === 'text' && /"state":\s*"delivered"/.test(part.text))
     )
       reply = 'INTEGRATED_LEAD';
     else if (result) reply = 'REVIEW_READY';
@@ -245,7 +238,12 @@ try {
       hasCompletedOnboarding: true,
       theme: 'dark',
       customApiKeyResponses: { approved: ['synthetic-local-only'], rejected: [] },
-      projects: { [cwd]: { hasTrustDialogAccepted: true }, [space]: { hasTrustDialogAccepted: true } },
+      // The lead also receives the fixture's worktree directory via --add-dir.
+      projects: {
+        [cwd]: { hasTrustDialogAccepted: true },
+        [space]: { hasTrustDialogAccepted: true },
+        [join(state, 'profiles', 'local', 'trees')]: { hasTrustDialogAccepted: true },
+      },
     }),
   );
   writeFileSync(
@@ -488,16 +486,17 @@ try {
   );
 } finally {
   if (child?.exitCode === null) {
+    const exited = once(child, 'exit');
     child.stdin.write('\x03');
     await delay(500);
     child.stdin.write('\x03');
     await delay(850);
     if (child.exitCode === null) child.kill('SIGTERM');
-    await Promise.race([once(child, 'exit'), delay(550)]);
+    await Promise.race([exited, delay(2500)]);
   }
   provider.closeAllConnections();
   provider.close();
   tty.dispose();
   // The last session may still be writing its usage.
-  rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
