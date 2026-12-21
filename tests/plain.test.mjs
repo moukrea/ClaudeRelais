@@ -563,17 +563,32 @@ test('A check that hangs can be seen and read before it ends', async (t) => {
   const go = join(f.cwd, '..', 'go');
   const hang = `echo started; while [ ! -e '${go}' ]; do sleep 0.1; done`;
   f.cli('init', '--project', 'demo', '--check', hang, '--regression', 'true', '--trusted', '--accept');
-  const { id } = f.draft('--start', '--background');
-  await until(() => f.cli('show', id).check?.name === 'check');
-  const { log } = f.cli('show', id).check;
-  await until(() => readFileSync(log, 'utf8') === 'started\n');
-  assert.match(f.run('show', id).stdout, /Check running · check · 0 min/);
-  assert.doesNotMatch(f.run('show', id).stdout, /Nothing written/);
-  const before = new Date(Date.now() - 26 * 60000);
-  utimesSync(log, before, before);
-  assert.match(f.run('show', id).stdout, /Nothing written for 26 min · \/.*-check\.log/);
-  writeFileSync(go, '');
-  await until(() => f.cli('show', id).ticket.state === 'delivered');
-  assert.equal(f.cli('show', id).check, undefined);
+  const { id, pid } = f.draft('--start', '--background');
+  const running = () => existsSync(`/proc/${pid}/exe`);
+  let log;
+  try {
+    log = await until(() => {
+      const { check } = f.cli('show', id);
+      return check?.name === 'check' && check.log;
+    }, 'the check to start');
+    await until(
+      () => existsSync(log) && readFileSync(log, 'utf8') === 'started\n',
+      'the first log line',
+    );
+    assert.ok(running());
+    const active = f.run('show', id).stdout;
+    assert.match(active, /Check running · check · 0 min/);
+    assert.doesNotMatch(active, /Nothing written/);
+    const before = new Date(Date.now() - 26 * 60000);
+    utimesSync(log, before, before);
+    assert.match(f.run('show', id).stdout, /Nothing written for 26 min · \/.*-check\.log/);
+  } finally {
+    // Delivery precedes the launcher's last writes to the temporary home.
+    writeFileSync(go, '');
+    await until(() => !running(), 'the background launcher to exit');
+  }
+  const done = f.cli('show', id);
+  assert.equal(done.ticket.state, 'delivered');
+  assert.equal(done.check, undefined);
   assert.ok(existsSync(log));
 });
