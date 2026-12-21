@@ -1,18 +1,15 @@
 # The synthetic subject
 
-This directory is the work that both sides of the benchmark are given: a small project, a chain of
-eight requests that build on one another, six small independent tickets, and the means to judge
-each result. It is for maintainers. A working session never sees this file, the hidden tests, the
-criteria or the reference solutions: it sees the seed, and one `request.md` at a time.
-
-The project is **Toolshed**, a tool-lending library: members borrow tools, tools are due back,
-late returns cost a fee, tools can be reserved. It is plain Node (20 or later), ESM, with no
-dependency. Everything in it is invented for this purpose.
+Both sides receive the same synthetic projects and one request at a time. Toolshed manages
+loans, returns, fees and reservations. Depot counts stock movements. Both use Node with ESM and
+have no external dependencies. Hidden tests, criteria and reference solutions stay with the judge.
 
 ## Layout
 
 ```
-seed/                 the project as a working session finds it (the first commit of a throwaway repo)
+seed/                 Toolshed at the first commit
+depot/                Depot at the first commit
+stock/NN-slug/        3 cumulative stock requests
 chain/NN-slug/        8 steps, done in order in the same repository
 scoped/NN-slug/       6 tickets, each done alone on the untouched seed
 verify.mjs            proves that all of the above holds together
@@ -59,6 +56,22 @@ them either way: its requests do not ask for them to be fixed and its tests do n
 Steps 1, 2, 3, 4, 6 and 8 must keep `docs/rules.md` true, and with it the committed card. Step 6
 has the reader check. Each reference solution is applied on top of the previous ones.
 
+### Stock movements
+
+The starting command is `node src/stock.mjs journal.json`. It counts signed movements in each
+bin, validates balances in posting order and outputs a sorted JSON array. The contract is in
+[stock.md](depot/stock.md). Depot commits a generated example journal report in `dist/`.
+
+| Step           | What is asked                                                                            |
+| -------------- | ---------------------------------------------------------------------------------------- |
+| `01-transfers` | Move a quantity between bins, reject shortages and overflow, preserve existing movements |
+| `02-cutoff`    | Count only the first N movements with `--through N`, including zero                      |
+| `03-audit`     | Show receipts, issues, transfers and balances per SKU with `--audit`                     |
+
+The `project` case includes the command, contract and tests in Toolshed from the start. The
+`multi` case starts Depot separately. Both use the same stock requests and eight criteria.
+[The case definitions](../lib/cases.mjs) set the order and identify which repository to judge.
+
 ### The scoped tickets
 
 A wrong boundary (`01-overdue-boundary`), a misleading message (`02-not-found-message`), a flag to
@@ -82,8 +95,8 @@ correction to send: it says what fails and what is expected, in the terms of the
 The chain is cumulative: after step k, the hidden tests of steps 1 to k must all pass. A later step
 never takes back what an earlier request asked for.
 
-Where a step has a `reader.md`, one more criterion is judged by a reader who is given that file and
-the delivered project and nothing else. The file holds the id of the criterion, the question, what
+Where a step has a `reader.md`, a reader gets its question and YES rule together with the
+anonymous delivered project. The judge keeps the correction private. The file holds the id of the criterion, the question, what
 to read, the rule for answering YES point by point with the file and line to cite, and the
 correction to send on a NO. A doubt is a NO only if the reader can show the case.
 
@@ -115,13 +128,14 @@ builds everything in a fresh temporary directory, prints one line per check and 
 any check fails. It runs nothing but `node` and the `test` and `build` scripts of the temporary
 projects: no model, no network. It checks that:
 
-1. the seed's own tests pass and its `dist/` equals a fresh build;
-2. for each step of the chain, in order: before its solution is applied, no criterion of the step
+1. both projects pass their own tests and each committed `dist/` equals a fresh build
+2. for each step of the loan and stock sequences, in order, before its solution is applied, no criterion of the step
    is met (each has a failing test); after it is applied, the hidden tests of steps 1 to k pass, the
    project's own tests pass and `dist/` equals a fresh build;
 3. the same holds for each scoped ticket, on a fresh copy of the seed;
 4. every hidden test belongs to exactly one criterion, and every criterion names tests that exist;
-5. no file of the seed and no request mentions the words a working session must not read.
+5. the combined project passes the checks for both subjects after all eleven changes
+6. the seeds and requests keep the hidden material out of the conversation.
 
 | Option              | Effect                                                                  |
 | ------------------- | ----------------------------------------------------------------------- |

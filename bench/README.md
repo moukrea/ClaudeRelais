@@ -1,96 +1,79 @@
 # The benchmark protocol
 
-Does claude-relais do the same work for less than Claude Code used alone, at equal quality? This folder holds what is needed to answer again after each change: a synthetic subject, the rules both sides are held to, and the tools that read cost and judge quality.
+Does Claude Relais cost less than Claude Code alone for work of the same quality? The runner gives each side the same initial files, requests and corrections. The judge checks the result after each step. The report counts every participating role and flags comparisons that need more evidence.
 
-Nothing here runs a model unless you ask for it with `--real`. Checking the subject and the tools is free.
+[Published runs and limitations](../docs/benchmarks/README.md) · [Synthetic projects and criteria](subject/README.md)
 
-## What is in place
+## Preview a case for free
 
-| Part                                                                              | File            | State    |
-| --------------------------------------------------------------------------------- | --------------- | -------- |
-| Synthetic subject: a seed project, a chain of steps, scoped tickets, hidden tests | `subject/`      | in place |
-| Cost reader: transcripts to requests, tokens and dollars                          | `lib/usage.mjs` | in place |
-| Judge: hidden tests, built artifact, correction sentences                         | `lib/judge.mjs` | in place |
-| Runner: leads one side through one case                                           | `run.mjs`       | in place |
-| Report: compares passes                                                           | `report.mjs`    | in place |
-
-## The cases
-
-Each case compares one way of working with Claude Code alone to the same work handed to claude-relais.
-
-| Case            | Claude Code alone                                                                        | claude-relais                                    |
-| --------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| `scoped`        | Each small ticket alone, model and effort fixed in advance                               | Each ticket alone, Relais picks model and effort |
-| `chain`         | One subject from start to finish in one session, steps one after another within the hour | One conversation, one ticket per step            |
-| `chain`, paused | The same with more than one hour before each step                                        | The same                                         |
-| `chain-xhigh`   | The same chain at the highest effort                                                     | The same chain                                   |
-| `project`       | Several subjects in a row in one session, compactions included                           | One conversation, one ticket per step            |
-| `multi`         | Several projects led from one long session                                               | Several projects led by one orchestrator         |
-
-The runner leads `chain` and `scoped` today, at any effort (`--effort xhigh` gives `chain-xhigh`). `project` and `multi` need a second subject and are not driven yet.
-
-The paused variant is computed from the chained pass, not run: the context a session carries at the start of a step is written again at the one-hour price instead of being read. A pass can also be run with `FORCE_PROMPT_CACHING_5M=1` on both sides and more than five minutes before each step, which makes every step start cold without waiting an hour. Its raw total is not the price a subscriber pays: a long test run inside a step then empties the cache too, which weighs on whoever carries the larger context. `node bench/lib/usage.mjs <transcripts> --hour --pause <start of a step>…` prices the same requests as with one hour of cache, and without `--pause`, as steps chained within the hour. `--steady` leaves out the silences that come from the measurement itself, such as the other side's turn or the wait for a calm machine. Every computed figure is labelled as computed.
-
-## Conduct
-
-- **The same message.** Each step has one message, written before any pass. Both sides receive it word for word. The person types nothing else.
-- **Questions.** A question from either side gets one fixed sentence: "Follow the document and the message; where they say nothing, take the simplest." It is counted.
-- **Same means.** Both sides start with the same project and the same commands. What one side is told about the project, the other is told too: in the project's instructions for one, in the recipe for the other.
-- **When a step is over.** For Claude Code alone: the turn has ended, no background command of the session is still running, and the transcript has been quiet for 25 seconds. For claude-relais: the conversation is free and the ticket has left its working states.
-- **Corrections.** After judging, each failed criterion gets its sentence, written in advance: what fails and what is expected, never a word about code or tests. All sentences go in one message. Two rounds at most.
-- **Approval.** On the claude-relais side, a delivery is approved in the conversation, after judging: one message for a recent proposal, otherwise a request to see it and then the approval. Allow one hour for an explicitly local commit and 15 minutes on older binaries, with a minute to spare. The runner sets `RELAIS_REVIEW=chat` and never answers a terminal form. It counts every approval message and reports the conversation requests during those turns separately. A pass in this mode measures the chat path only.
-
-## Cost
-
-- **Source.** The transcripts Claude Code keeps, one request per message identifier, at list prices: input, output, cache reads, and cache writes for five minutes and for one hour. `lib/prices.mjs` holds the prices; a model missing there is refused.
-- **Scope.** Every session a side started: the single session on one side; the orchestrator, each agent and each reviewer on the other.
-- **Per step.** Requests, output tokens, context at both ends and at its peak. On the claude-relais side, by role, with chat approvals separated from the rest of the conversation. The approval line includes requests to show the delivery again. Older passes included those requests in the conversation line.
-- **Set apart.** An outside event (an account change rewrites every open session), a mistake in the setup, or an effect of the machine is set apart with its proof in the transcript. Raw and corrected totals are both given.
-- **Compactions.** The request that summarises a conversation is in no transcript line. Claude Code writes its own account as a session closes, and that account holds it. The runner closes every session, and the report gives the difference on its own line and the total with it. The larger a session grows, the more it weighs.
+Run these commands from the repository root with Node 22 or later. A preview prints the steps, the target repository and the number of words. It creates no files and starts no session.
 
 ```sh
-node bench/lib/usage.mjs ~/.claude/projects/<project> --from 2026-01-01T10:00:00Z --to 2026-01-01T11:00:00Z
+node bench/run.mjs --side plain  --case project --out passes/project-c1
+node bench/run.mjs --side relais --case multi   --out passes/multi-r1
 ```
+
+| Case      | Work in each pass                                  | Conversations | Repositories                  |
+| --------- | -------------------------------------------------- | ------------: | ----------------------------- |
+| `scoped`  | Six independent fixes in the loan service          |             6 | A fresh Toolshed for each fix |
+| `chain`   | Eight cumulative requests for the loan service     |             1 | Toolshed                      |
+| `project` | All eight loan requests, then three stock requests |             1 | Toolshed with both commands   |
+| `multi`   | The same eleven requests, switching projects       |             1 | Toolshed and Depot            |
+
+In `multi`, the stock requests follow loan requests 2, 4 and 6. Both sides work from the parent directory and receive the same short instruction naming the repository. The judge gets only that repository. Changes to the other checkout or its branches stop the pass. In `project`, the stock requests must also keep all eight loan requests working.
+
+Use `--only scoped/01-overdue-boundary` to select one fix. Repeat `--only` for several. A cumulative case can resume from a saved prefix. It refuses to skip a prerequisite. To reproduce the higher-effort variant of the chain, add `--effort xhigh` on both sides. Keep it in separate folders.
+
+## Running a billed pass
+
+Real sessions require Claude Code, Git, tmux and a machine reserved for these throwaway projects. The Relais side also needs `claude-relais` on the path or an explicit `--bin`. Sessions run with permission checks skipped and project commands run with the account's own access. Keep the output folders private and separate from any production checkout.
+
+**Each of the next two commands spends quota.** The budget is a threshold in API-equivalent USD checked between steps. The current step can exceed it. The threshold covers completed work, interrupted attempts, the independent reader and closing costs as they become available. A compaction may only appear when the session closes.
+
+```sh
+node bench/run.mjs --side plain  --case chain --out passes/c1 --budget 30 --real
+node bench/run.mjs --side relais --case chain --out passes/r1 --budget 30 --real
+```
+
+- **Preparation.** Use a new folder for each pass. The runner creates the Git repositories, a private tmux server and an isolated store for Relais. It records the client version, model, effort and Relais binary digest. Keep the same account and setup throughout.
+- **Messages.** Each side gets the exact text of every request. The runner verifies the recorded text after submitting it once. Questions receive one fixed answer, counted like any other message. The answer is defined in [pass.mjs](lib/pass.mjs).
+- **End of a turn.** The transcript must be quiet for 25 seconds. Claude Code must finish its background commands. In Relais, the conversation must also be free and the tickets out of their working states.
+- **Approval.** The runner uses `RELAIS_REVIEW=chat`. It can approve a matching local proposal by message, asking to see it again if needed. It checks the project, ticket revision, commit and integration branch. It leaves one minute of margin within the one-hour local window or the older 15-minute window. When a request is split into dependent tickets, intermediate approvals can be needed to reach the final result. All approval messages count. This protocol measures chat approvals only. It cannot establish the savings of the interactive form.
+- **Interruptions.** The runner leaves trust, sign-in, permission and review dialogs to a person. It stops on a paused ticket or a dialog and prints how to attach. After resolving the issue, repeat the same command. Completed steps stay in `pass.json`. An interrupted step receives its request again. Its comparison cost covers only the completed attempt. Inspect the incident and repeat the pass if it affected the result.
 
 ## Quality
 
-- **Hidden tests.** Written from the message, never from a solution. The sessions never see them. A test that asks for what neither the message nor the project's documents say is removed for both sides.
-- **A reader for what no test can settle.** A fresh session with no context reads an anonymous copy and answers yes or no with a file and a line. The rule for yes is written before the first pass, and a doubt is a no only if the reader shows the case.
-- **The rest.** The project's own tests pass, and a built artifact committed with the sources is identical, byte for byte, to a fresh build.
-- **Counted.** Corrections asked of each side, and findings outside the criteria.
+Each [request](subject/) has hidden tests grouped into criteria and correction sentences written in advance. The judge runs in a temporary copy. It checks all applicable criteria, the project's own tests and the byte-for-byte match between committed artifacts and a fresh build. Each failed round gets one message containing the corresponding sentences. After two rounds of corrections, further failures stay in the report.
+
+An independent reader checks the rules document at loan step 6. A fresh session receives the anonymous project, the question and the rule for answering yes. The correction stays with the judge. The reader cites files and lines. Its cost counts towards the run budget and is excluded from the comparison.
+
+To judge a copy without calling a model, use one of these commands. The exit code is 0 for a pass, 1 for a failure or 3 for a missing reader verdict. Supply that verdict with `--reader yes` or `--reader no`.
 
 ```sh
-node bench/lib/judge.mjs <delivered project> --step chain/03-reservations
+node bench/lib/judge.mjs path/to/toolshed --step chain/03-reservations
+node bench/lib/judge.mjs path/to/combined --step stock/03-audit --case project
+node bench/lib/judge.mjs path/to/depot --step stock/03-audit --case multi
 ```
 
-The judge works on a copy of the project, runs no model, and ends with the one message to send when something fails. It exits with 0 when everything is met, 1 when something fails, and 3 when only the reader's answer is missing (`--reader yes` or `--reader no` gives it).
-
-## A valid pass
-
-- One account for the whole pass.
-- No change of binary during a pass.
-- At least two passes per side, to tell variation from change.
-- A machine with room to spare: a saturated disk or a queue for a shared test bench changes durations, and pushes approvals out of the cache window.
-- Judge quickly: a slow judge measures the judge.
-
-## Running a pass
+## Reading a comparison
 
 ```sh
-node bench/run.mjs --side plain --case chain --out passes/c1                        # says what it would do
-node bench/run.mjs --side plain --case chain --out passes/c1 --budget 30 --real     # billed
-node bench/run.mjs --side relais --case chain --out passes/r1 --budget 30 --real    # billed
 node bench/report.mjs passes/c1 passes/r1
+node bench/report.mjs passes/c1 passes/r1 --json
 ```
 
-- **Sessions.** Real interactive sessions run in a private tmux server, typed into as a person would. Both sides work without permission prompts, in a throwaway project and, for claude-relais, a throwaway store.
-- **Budget.** It is checked between steps: the step under way is finished, the next one does not start.
-- **What it leaves to you.** The runner never answers a dialog (folder trust, sign-in). It stops, shows the screen and how to attach to the session. So does a paused ticket. Once it is settled, the same command takes the pass up at the step that was not finished, and the incident stays in `pass.json`.
-- **A step taken up again** is sent its message again. Its first attempt is not in its cost: leave that step out, or start a new pass.
-- **The reader** is one more session. Its cost is kept out of both sides.
+The report compares the steps every pass completed, in conversation order. It refuses mixed cases, duplicate steps, incompatible setups within a folder or an empty comparison. Check quality, corrections, messages, incidents and missing counters before interpreting any difference. Repeat **at least twice per side** with the same binary and a machine with spare capacity. A single pair cannot separate variation from a change in cost.
+
+- **Measured cost.** [The cost reader](lib/usage.mjs) counts each request identifier once across the conversation, implementers, subagents and reviewers. It prices input, output, cache reads and writes at five minutes and one hour using [the rate table](lib/prices.mjs). An unknown model stops pricing. The approval line includes requests to show the proposal again. Older passes kept them in the conversation line.
+- **Closing difference.** Claude Code records a total when it closes. The difference from the transcript includes compactions. A question mark means the account is still open or contains steps excluded from the comparison.
+- **Pauses, computed.** Only gaps within a conversation count. The chain has seven and the two longer cases have ten. The estimate adds the cost of rewriting the previous context at the one-hour price in place of reading it. It excludes compactions and assumes unchanged work. The first step never inherits the context of an older pass.
+- **Cache experiments.** To reprice a five-minute-cache run with one hour of cache, use `node bench/lib/usage.mjs <transcripts> --hour`. Add `--pause <ISO time>` per simulated return, `--steady` to ignore delays caused by the experiment, or `--kept <path fragment>` for agents whose cache policy stays unchanged.
 
 ## Checking without spending
 
+These checks use synthetic data, local tools and reference solutions. The main CI also exercises the adapter against the built CLI and a deterministic worker in both eleven-step scenarios.
+
 ```sh
-node bench/subject/verify.mjs   # the subject is sound: each step fails before its solution and passes after
-node --test "bench/test/*.test.mjs"          # the tools read what they claim to read
+node --test "bench/test/*.test.mjs"
+node bench/subject/verify.mjs
 ```
