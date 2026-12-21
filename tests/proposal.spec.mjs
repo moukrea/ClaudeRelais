@@ -15,12 +15,20 @@ for (const lang of process.env.RELAIS_TEST_PROPOSAL ? ['fr'] : ['en', 'fr']) {
     test('Isolated proposal · ' + lang + ' · ' + width, async ({ page }) => {
       const issues = [];
       page.on('pageerror', (err) => issues.push(err.message));
-      page.on('request', (req) => issues.push(req.url()));
       await page.setViewportSize({ width, height });
       await page.emulateMedia({ colorScheme });
-      await page.setContent(
-        '<style>*{margin:0;border:0}iframe{display:block;width:100%;height:100%}</style><iframe sandbox="allow-scripts"></iframe>',
+      // Give the parent frame a site before navigating its isolated child.
+      // Some Chromium builds crash on a sandboxed srcdoc under about:blank.
+      const shell = 'https://guide.test/preview';
+      await page.route(shell, (route) =>
+        route.fulfill({
+          contentType: 'text/html',
+          body: '<style>*{margin:0;border:0}iframe{display:block;width:100%;height:100%}</style><iframe sandbox="allow-scripts"></iframe>',
+        }),
       );
+      await page.goto(shell);
+      page.on('request', (req) => issues.push(req.url()));
+      await page.route('**/*', (route) => route.abort());
       await page.locator('iframe').evaluate((frame, source) => (frame.srcdoc = source), html);
       const frame = page.frameLocator('iframe');
       if (!process.env.RELAIS_TEST_PROPOSAL) {
