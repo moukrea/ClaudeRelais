@@ -1893,6 +1893,11 @@ fieldset input:focus-visible + span {
     padding: 24px;
   }
 }
+@media (max-width: 660px) {
+  .bar-end:has(.held) .readonly {
+    display: none;
+  }
+}
 @media (max-width: 540px) {
   :root {
     --pad: 14px;
@@ -1954,6 +1959,15 @@ fieldset input:focus-visible + span {
   }
   .empty {
     padding: 30px 16px;
+  }
+}
+@media (max-width: 460px) {
+  .held ~ .identity {
+    display: none;
+  }
+  .held {
+    gap: 5px;
+    padding-inline: 8px;
   }
 }
 @media (max-width: 400px) {

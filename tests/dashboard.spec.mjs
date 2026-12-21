@@ -708,12 +708,20 @@ test('A general pause shows at every width, and leaves the board when it is lift
   try {
     for (const [width, height] of [
       [1440, 930],
+      [1024, 768],
+      [880, 730],
       [390, 844],
       [320, 760],
     ]) {
       await page.setViewportSize({ width, height });
       await expect(held).toBeVisible();
       await expect(held).toContainText('En pause');
+      await page.evaluate(() => document.fonts.ready);
+      const brand = await page.locator('.bar .brand').boundingBox();
+      const badge = await held.boundingBox();
+      expect(badge.y, 'pause stays in the header row at ' + width).toBeLessThan(brand.y + brand.height);
+      expect(badge.x, 'pause clears the brand at ' + width).toBeGreaterThan(brand.x + brand.width);
+      await expect(page.locator('.bar [data-action=settings]')).toBeInViewport({ ratio: 1 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
       expect(await held.evaluate((el) => el.scrollWidth > el.clientWidth + 1)).toBe(false);
       await capture(page, info, 'pause-' + width);
