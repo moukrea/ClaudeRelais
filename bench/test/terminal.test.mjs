@@ -55,3 +55,40 @@ test('A trust dialog is left to a person, though it marks its choice like a prom
   assert.equal(waiting(screen), 'dialog');
   assert.equal(waiting('Starting…'), undefined);
 });
+
+test('A later dialog wins over the previous prompt, even on a retry or exit', async () => {
+  const term = new Terminal({ name: 'guard', cwd: '.', sockets: '.', limit: 100 });
+  const prompt = [rule, '❯ ', rule].join('\n');
+  const dialog = [prompt, 'Do you want to proceed?', '❯ 1. Yes', '  2. No', 'Enter to confirm'].join(
+    '\n',
+  );
+  assert.equal(waiting(dialog), 'dialog');
+  assert.equal(
+    waiting([prompt, 'Trust this folder?', 'Enter to confirm · esc to cancel'].join('\n')),
+    'dialog',
+  );
+  const writes = [];
+  term.tmux = (...args) => {
+    writes.push(args.at(-1));
+    return { status: 0 };
+  };
+  term.alive = () => true;
+  term.screen = () => dialog;
+  for (const key of ['Enter', 'C-j', 'yes', '/exit']) assert.throws(() => term.type(key), /person/);
+  await assert.rejects(term.close(), /person/);
+  await assert.rejects(term.idle(), /person/);
+  assert.deepEqual(writes, []);
+  term.screen = () => (writes.length ? dialog : prompt);
+  term.shows = async () => {};
+  await assert.rejects(term.say('Do the next step.'), /person/);
+  assert.deepEqual(writes, ['Do the next step.']);
+});
+
+test('A blank pane or an unknown screen receives no keys', () => {
+  const term = new Terminal({ name: 'guard', cwd: '.', sockets: '.' });
+  term.tmux = () => assert.fail('unexpected write');
+  for (const screen of ['', 'Loading…', 'Select a language', '❯ 1. Accept']) {
+    term.screen = () => screen;
+    assert.throws(() => term.type('Enter'), /person/);
+  }
+});

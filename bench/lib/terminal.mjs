@@ -37,11 +37,15 @@ export const literal = (part) => (part.endsWith(';') ? `${part.slice(0, -1)}\\;`
 // prompt: a reply that asks "Do you want…" is not one.
 export function waiting(screen) {
   const lines = screen.split('\n').filter((l) => l.trim());
-  const prompt = lines.some(
-    (l, i) => i > 0 && /^\s*[│|]?\s*[❯>](\s|$)/.test(l) && /^\s*[╭─]─{9,}/.test(lines[i - 1]),
-  );
-  if (prompt) return 'prompt';
-  if (/trust (this|the files)|Do you (want|trust)|Yes, I accept/i.test(screen)) return 'dialog';
+  const choice = lines.findLastIndex((l) => /^\s*[│|]?\s*[❯>](\s|$)/.test(l));
+  if (choice > 0 && /^\s*[╭─]─{9,}/.test(lines[choice - 1])) {
+    // A modal can cover a prompt that is still in the pane's scrollback.
+    const below = lines.slice(choice + 1).join('\n');
+    if (/enter to confirm|esc to cancel|trust this folder\?/i.test(below)) return 'dialog';
+    return 'prompt';
+  }
+  if (choice !== -1 || /trust (this|the files)|enter to confirm|Yes, I accept/i.test(screen))
+    return 'dialog';
   return undefined;
 }
 
@@ -100,9 +104,9 @@ export class Terminal {
   // Leaves as a person would: Claude Code writes what the session cost as it closes.
   async close(patience = 30000) {
     if (!this.alive()) return;
-    this.tmux('send-keys', '-t', `=${this.name}:`, '-l', '--', '/exit');
+    this.type('-l', '--', '/exit');
     await delay(700);
-    this.tmux('send-keys', '-t', `=${this.name}:`, 'Enter');
+    this.type('Enter');
     for (const end = Date.now() + patience; Date.now() < end && this.alive(); ) await delay(250);
     this.stop();
   }
@@ -111,6 +115,14 @@ export class Terminal {
   }
   screen() {
     return this.tmux('capture-pane', '-p', '-t', `=${this.name}:`).stdout ?? '';
+  }
+  // Check again just before every write, including a newline, a retry, or /exit.
+  // A dialog can appear after ready() has seen the conversation prompt.
+  type(...keys) {
+    if (waiting(this.screen()) !== 'prompt')
+      throw this.incident('no conversation prompt, leaving the session for a person');
+    if (this.tmux('send-keys', '-t', `=${this.name}:`, ...keys).status !== 0)
+      throw this.incident('the session did not receive the keys');
   }
   attach() {
     return `TMUX_TMPDIR=${this.env.TMUX_TMPDIR} tmux attach -t ${this.name}`;
@@ -157,19 +169,18 @@ export class Terminal {
   // Claude Code marks pasted text as coming from somewhere else.
   async say(text) {
     await this.ready();
-    const target = ['-t', `=${this.name}:`];
     this.sent = Date.now();
     for (const [i, line] of text.trim().split('\n').entries()) {
-      if (i) this.tmux('send-keys', ...target, 'C-j');
+      if (i) this.type('C-j');
       for (let at = 0; at < line.length; at += 80) {
         const part = line.slice(at, at + 80);
-        this.tmux('send-keys', ...target, '-l', '--', literal(part));
+        this.type('-l', '--', literal(part));
         await this.shows(part);
       }
     }
     for (let tries = 0; tries < 5; tries += 1) {
       await delay(700);
-      this.tmux('send-keys', ...target, 'Enter');
+      this.type('Enter');
       for (const end = Date.now() + 8000; Date.now() < end; await delay(250))
         if ((turn(this.transcript()).typed ?? 0) >= this.sent - 1000) {
           if (/<pasted_content\b/.test(turn(this.transcript()).said ?? ''))
@@ -184,6 +195,8 @@ export class Terminal {
     const end = Date.now() + this.limit;
     for (; Date.now() < end; await delay(1000)) {
       if (!this.alive()) throw new Incident(`the session "${this.name}" has ended`);
+      if (waiting(this.screen()) === 'dialog')
+        throw this.incident('the session is waiting for a person');
       const file = this.transcript();
       const last = turn(file);
       if (!last.ended || last.at < this.sent - 1000) continue;
