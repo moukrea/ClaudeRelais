@@ -263,6 +263,10 @@ impl Conversation {
         let recipe = self.c.recipe(t.s("project"))?;
         let delivery = &recipe["delivery"];
         let remote = remote(t, kind, delivery).then_some(true);
+        let push = kind == "delivery"
+            && recipe["merge"] == "push"
+            && !intermediate(t)
+            && t["proof"] != "report";
         // With --merge push, even an integration branch leads to a publication.
         let local = kind == "delivery"
             && delivery == "integration"
@@ -272,7 +276,7 @@ impl Conversation {
         Ok(revision(t)
             .with(
                 json!({"at":now(),"turn":turn["nonce"],"kind":kind,"keepTests":turn["keepTests"],
-            "sha":t["evidence"]["sha"],"delivery":delivery,"remote":remote,"localCommit":local.then_some(true)}),
+            "sha":t["evidence"]["sha"],"delivery":delivery,"remote":remote,"push":push.then_some(true),"localCommit":local.then_some(true)}),
             )
             .with(fields)
             .compact())

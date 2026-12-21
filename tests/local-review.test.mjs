@@ -17,7 +17,10 @@ import {
 
 const line = 'module.exports = 42\n';
 const many = '// <script>quoted</script>\n'.repeat(240) + line;
-async function setup(project, { desktop = false, opens = true, push = false, risk = 'low' } = {}) {
+async function setup(
+  project,
+  { desktop = false, opens = true, notify = 'auto', push = false, risk = 'low' } = {},
+) {
   const cwd = join(home, project);
   repo(cwd);
   // Both the original and the intended result pass. Only 41 is a regression.
@@ -61,6 +64,7 @@ async function setup(project, { desktop = false, opens = true, push = false, ris
   const { say, api, age } = conversation(scope.projects, cwd, true, scope, {
     path: opens ? path : '',
     display: desktop ? ':42' : '',
+    notify,
   });
   say('Fix the value in answer.cjs.');
   const { id, worktree } = await api.draft({ ...draft(project), route: 'here', risk });
@@ -136,6 +140,8 @@ test('A failed check, unavailable browser or unsupported client cannot approve a
   for (const [name, options] of [
     ['headless', {}],
     ['no-open', { desktop: true, opens: false }],
+    ['private', { desktop: true, notify: 'off' }],
+    ['terminal', { desktop: true, notify: 'terminal' }],
     ['no-form', { desktop: true }],
   ]) {
     const { finish, untouched, path } = await setup(name, options);
@@ -155,7 +161,13 @@ test('A failed check, unavailable browser or unsupported client cannot approve a
 });
 
 test('A form expires if the message, ticket, worktree or delivery settings change', async () => {
-  for (const what of ['message', 'revision', 'worktree', 'settings']) {
+  for (const [what, expected] of [
+    ['message', /Stale review/],
+    ['revision', /changed|revision/i],
+    ['worktree', /Contents changed/],
+    ['settings', /destination or criteria changed/],
+    ['base', /base advanced/],
+  ]) {
     const { say, id, cwd, worktree, finish, untouched } = await setup(what);
     let shown = false;
     await assert.rejects(
@@ -163,11 +175,26 @@ test('A form expires if the message, ticket, worktree or delivery settings chang
         shown = true;
         if (what === 'message') say('Wait.');
         if (what === 'settings') cli(cwd, 'init', '--project', what, '--merge', 'push');
+        if (what === 'base') {
+          writeFileSync(join(cwd, 'new.cjs'), 'module.exports = true\n');
+          git(cwd, 'add', '.');
+          git(
+            cwd,
+            '-c',
+            'user.name=Studio',
+            '-c',
+            'user.email=studio@example.invalid',
+            'commit',
+            '-qm',
+            'New base',
+          );
+        }
         if (what === 'revision')
           await client.change((await client.get(id)).ticket, 'note', { text: 'Look again' });
         if (what === 'worktree') writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 43\n');
         return 'approved';
       }),
+      expected,
     );
     assert.equal(shown, true);
     await untouched();
@@ -182,6 +209,7 @@ test('A local form never approves publication or sensitive work', async () => {
     const { finish, path, untouched } = await setup(project, { desktop: true, ...options });
     const waiting = await finish(line, () => assert.fail('unexpected form'));
     assert.equal(waiting.point.kind, 'delivery');
+    if (options.push) assert.match(waiting.reply, /pushes to the remote base/);
     assert.equal(existsSync(path), false);
     await untouched();
   }

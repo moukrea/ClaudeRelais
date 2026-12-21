@@ -21,6 +21,8 @@ fn instruction(kind: &str, pending: &V) -> &'static str {
         "delivery" if pending.b("long")=>"The report is longer than this message. Give its summary, show the beginning as such, and name the file and the dashboard ticket where it reads in full. “yes” or “oui” accepts it and closes the ticket.",
         "delivery" if pending.b("report")=>"Show the report in full, as written. “yes” or “oui” accepts it and closes the ticket. Nothing is integrated or published.",
         "delivery" if pending["delivery"]!="integration"=>"Explicit “publish” or “publie” opens the remote pull or merge request after review.",
+        "delivery" if pending.b("push") && pending.b("manual")=>"Explain that approval also pushes to the remote base. After full review require “I reviewed and approve” or “J’ai relu et je valide”.",
+        "delivery" if pending.b("push")=>"Show the diff, checks, SHA and target. Warn that “yes” or “oui” also pushes to the remote base.",
         "delivery" if pending.b("manual")=>"After the complete local review, require “I reviewed and approve” or “J’ai relu et je valide” to integrate this commit.",
         "delivery"=>"Show the diff, checks, SHA and target. “yes” or “oui” integrates this local commit.",
         "human-review"=>"Require a human review of all files. “I reviewed and approve” or “J’ai relu et je valide” records only the manual review. Delivery approval is separate.",
@@ -176,7 +178,11 @@ impl Conversation {
             if can_ask && !large {
                 prompt = short::review(t, branch, &diff, width());
             }
-            let sheet = if can_ask && prompt.is_none() && crate::notify::gui() {
+            let sheet = if can_ask
+                && prompt.is_none()
+                && crate::notify::gui()
+                && !matches!(crate::notify::mode().as_str(), "off" | "terminal")
+            {
                 short::sheet_prompt(t, branch, width())
             } else {
                 None
@@ -184,7 +190,7 @@ impl Conversation {
             if large || manual || open || sheet.is_some() {
                 let url = views::sheet(&self.c, t, &diff, branch, p.s("delivery"), git::tree(&w))?;
                 let opened = open && process::browser(&url);
-                p["manual"] = json!(large || manual);
+                p["manual"] = json!(large || manual || sheet.is_some());
                 prompt = sheet;
                 evidence = json!({"sha":e["sha"],"target":p["delivery"],"branch":branch,"files":e["files"].list().len(),"checks":e["gates"],"localReview":url,"opened":opened,"binary":binary});
                 if !large {
@@ -220,10 +226,11 @@ impl Conversation {
                 }
             }
         }
-        let review = if p.b("manual") {
-            "Offer to open the full local review with ticket(openReview=true). Require inspection of binary files in the worktree. "
-        } else {
-            ""
+        let review = match (p.b("manual"), evidence.b("opened"), evidence.b("binary")) {
+            (_, _, true) => "Require inspection of the binary files in the worktree. Offer ticket(openReview=true) for the full review. ",
+            (true, false, _) => "Offer the full local review with ticket(openReview=true). ",
+            (true, true, _) => "The full local review is open. ",
+            _ => "",
         };
         let hint = format!(
             "Present only this decision. {review}{} Wait for a new message before respond.",

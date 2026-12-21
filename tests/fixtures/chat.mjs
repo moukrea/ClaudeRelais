@@ -34,6 +34,7 @@ function leadTools(c, projects, topic, folder, delegate, session, _launch, scope
     run: async (input, review) => {
       host ??= serve('chat', data, cwd, {
         RELAIS_TEST_OPEN: views?.path || '',
+        RELAIS_NOTIFY: views?.notify || 'off',
         DISPLAY: views?.display || '',
         WAYLAND_DISPLAY: '',
       });
