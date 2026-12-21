@@ -262,10 +262,10 @@ if(/^https?:$/.test(location.protocol)){
 </head>
 <body>
 <header id="top">
-<b><span class="brand">${icon}</span>Claude Relais <span class="small">0.15</span></b>
+<b><span class="brand">${icon}</span>Claude Relais</b>
 <a id="switch" href="${url}" lang="${other}" hreflang="${other}">${l('English', 'Français')}</a>
 <nav aria-label="Sections">
-<a href="#routes">${l('Parcours', 'Routes')}</a><a href="#results">${l('Mesures', 'Results')}</a><a href="#decisions">${l('Décisions', 'Decisions')}</a><a href="${guide}">Guide ↗</a>
+<a href="#routes">${l('Parcours', 'Routes')}</a><a href="#results">${l('Archives', 'Archive')}</a><a href="#decisions">${l('Décisions', 'Decisions')}</a><a href="${guide}">Guide ↗</a>
 </nav>
 </header>
 <main>

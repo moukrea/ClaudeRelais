@@ -33,6 +33,12 @@ for (const lang of process.env.RELAIS_TEST_PROPOSAL ? ['fr'] : ['en', 'fr']) {
       const frame = page.frameLocator('iframe');
       if (!process.env.RELAIS_TEST_PROPOSAL) {
         await expect(frame.locator('[data-mode=here]')).toHaveAttribute('aria-pressed', 'true');
+        await expect(frame.locator('#top > b')).toHaveText('Claude Relais');
+        await expect(frame.locator('nav a[href="#results"]')).toHaveText(l('Archives', 'Archive'));
+        await expect(frame.locator('.figures + .caption a')).toHaveAttribute(
+          'href',
+          lang + '/#measured-cost',
+        );
         await expect(frame.locator('.figures')).toContainText('Relais 0.15.1');
         await expect(frame.locator('.figures')).toContainText(l('9,52 $', '$9.52'));
         await expect(frame.locator('.figures')).toContainText(l('8,36 $', '$8.36'));
