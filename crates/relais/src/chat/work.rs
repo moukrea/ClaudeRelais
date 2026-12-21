@@ -184,8 +184,14 @@ impl Conversation {
         let t = Runner::new(&self.c, t, json!({"manual":true}))?.run()?;
         let w = git::checked(&self.c, &t)?;
         self.focus(&t, turn)?;
-        Ok(info(&t).with(json!({"worktree":w["path"],"instruction":
-            "Make the change yourself in this worktree, with absolute paths under it: leave the project folder as it is. Write the tests the change calls for and run them there. Then call manage finish with the id and, as text, what changed: Relais runs the checks, commits and presents the delivery."})))
+        let tests = if t.b("keepTests") {
+            "Leave all test files unchanged."
+        } else {
+            "Add tests as needed."
+        };
+        Ok(info(&t).with(json!({"worktree":w["path"],"instruction":format!(
+            "Edit only under this worktree using absolute paths. {tests} Run only targeted tests you need. Wait for any you start. Call manage finish with id and a one-sentence result in text. Relais runs the project checks, commits and presents the delivery."
+        )})))
     }
     /// The end of a ticket this conversation did itself. Relais checks what its
     /// worktree holds, commits it and delivers it like the work of an agent,

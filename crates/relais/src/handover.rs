@@ -10,11 +10,11 @@ const ROOM: usize = 6000;
 /// The longest closing message a delivery keeps, as the store counts it.
 pub(crate) const NOTE: usize = 4000;
 
-const RULES: &str = r#"Stay on this branch and do not push or open a request. Once you stop, Relais runs the project's checks, the whole suite included, then commits and delivers: on the way, run only the tests you need. Each step you take is charged for the whole conversation so far: when you need several files, or several parts of one, ask for them together in one step, not one after another. Those checks only see what the tests cover: before you stop, follow your change to the place where it takes effect for whoever uses it. End what you left running in the background before your last message."#;
+const RULES: &str = r#"Stay on this branch. Do not push or open a request. Once you stop, Relais runs the project checks including the full suite, then commits and delivers. Run only the targeted tests you need. Read related files or sections together to avoid repeated requests. Trace the effect of your change through to the user. Wait for any tests you started to finish and stop your background servers before replying."#;
 const QUESTION: &str = r#"If you cannot go on without a decision from the person, stop and end your message with {"question":"context and question","choices":["option and effect","other option and effect"],"recommendation":"option and reason"}. Only when they must see or hear something to decide, add "images":["/absolute/path.png"] (up to 6) or "sound":"/absolute/path.mp3", 1 MB each, saved outside this folder."#;
 const CLOSING: &str = r#"Close with a message for whoever takes the subject up next, under 1,800 characters and entirely in the language of the request above: first what is left to do, then what is done and decided, what you tried that did not work, and where it is in the code."#;
 const REPORT: &str = r#"This asks for a written result, not a change: leave every file as you found it. Your last message is the report the person reads, in Markdown, up to 10,000 characters. It must stand alone, with what you checked and how."#;
-const REVIEW: &str = r#"Review this delivery, written by someone else. Read the change and the files it touches in a single step, then what you need around it. Look for what would break, for criteria that are not met and for tests that prove nothing. Change no file, and do not run again a whole suite that has passed. End with only {"ok":true,"text":"what you checked, or the blocking defects"}, its text under 1,500 characters and entirely in the language of the request below. Use false only for a defect that must be fixed before delivery."#;
+const REVIEW: &str = r#"Review this delivery independently. Check the entire diff against the criteria, trace what could break and look for tests that prove nothing. Read any context you need together. Change no file. Skip rerunning a full suite that already passed. End with only {"ok":true,"text":"what you checked, or the blocking defects"}, under 1,500 characters in the language of the request. Use false only for a defect that must be fixed before delivery."#;
 
 /// What earlier deliveries on the same subject have left, latest first: those
 /// this ticket depends on, then its topic, then those that touched its files.
@@ -171,13 +171,13 @@ pub(crate) fn review(
             e["known"].strings().join("; ")
         ))
     }
-    let whole = format!("\n\nThe change:\n{diff}");
+    let whole = format!("\n\nThe complete diff follows. Use this copy.\n{diff}");
     let files = e["files"].strings();
     if units(&text) + units(&whole) <= room {
         text.push_str(&whole)
     } else {
         text.push_str(&format!(
-            "\n\nThe change is in {} ({} lines). It is also `git diff {base} HEAD` in this folder. It touches {}{}",
+            "\n\nThe change is in {} ({} lines). Read that file or run `git diff {base} HEAD` in this folder. It touches {}{}",
             file.display(),
             diff.lines().count(),
             files[..files.len().min(12)].join(", "),
@@ -285,6 +285,23 @@ mod tests {
         assert!(text.starts_with("Sort by name\n\nThe list is sorted.\n\nExpected in: src/list.ts"));
         assert!(units(&text) < 1600, "{}", units(&text));
         assert!(!text.contains("has begun"));
+        assert!(text.contains("Wait for any tests you started to finish"));
+    }
+    #[test]
+    fn a_reviewer_only_fetches_a_diff_that_did_not_fit() {
+        let t =
+            json!({"evidence":{"files":["a.ts"],"gates":["regression"],"known":["old failure"]}});
+        let file = Path::new("change.diff");
+        let diff = "+let a = 1";
+        let prompt = |room| review(&t, "Define a", "base", diff, file, room);
+        let inline = prompt(9000);
+        assert!(inline.contains("old failure"));
+        assert!(inline.ends_with(diff));
+        assert!(!inline.contains("change.diff"));
+        let large = prompt(units(&inline) - 1);
+        assert!(large.contains("change.diff"));
+        assert!(large.contains("git diff base HEAD"));
+        assert!(!large.contains(diff));
     }
     #[test]
     fn a_question_is_told_from_a_closing_message() {

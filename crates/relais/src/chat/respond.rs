@@ -157,7 +157,7 @@ impl Conversation {
         if !report && next["state"] == "delivered" {
             result.without(&["summary", "verified", "implementation"]);
             result["instruction"] = json!(
-                "Delivered as approved. Its summary and checks are those shown before: do not repeat them."
+                "Name the delivered branch or link once. The user saw the checks and summary. Please do not repeat them."
             );
         }
         if let Some(task) = advanced {
