@@ -1,0 +1,146 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { compare, load, render } from '../report.mjs';
+import { plan } from '../lib/cases.mjs';
+import { usd } from '../lib/prices.mjs';
+import { cold } from '../lib/usage.mjs';
+
+function savePass(t) {
+  const root = fs.mkdtempSync(join(tmpdir(), 'bench-report-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const save = (folder, state) => {
+    fs.mkdirSync(join(root, folder), { recursive: true });
+    fs.writeFileSync(join(root, folder, 'pass.json'), JSON.stringify(state));
+  };
+  return { root, save };
+}
+
+const step = (id) => ({
+  id,
+  passed: true,
+  corrections: 0,
+  messages: [{ kind: 'request' }],
+  usage: { total: { usd: 1, requests: 3 }, lines: { conversation: { usd: 1 } }, paused: 2, torn: 0 },
+});
+const trial = (scenario, ids) => ({
+  setup: { case: scenario, side: 'plain', model: 'test', claude: '1', effort: 'high' },
+  steps: ids.map(step),
+  incidents: [],
+  account: { open: 0, unseen: 0.11 },
+});
+
+test('The workspace report preserves alternation and charges only the ten gaps', (t) => {
+  const { root, save } = savePass(t);
+  const ids = plan('multi')[0][1].map((s) => s.id);
+  save('multi', trial('multi', ids));
+  const result = compare([load(root)]);
+  assert.deepEqual(result.steps, ids);
+  assert.equal(result.totals[0].requests, 33);
+  assert.equal(result.totals[0].pausedUsd, 31);
+  assert.equal(result.totals[0].closedUsd, 11.11);
+  const text = render(result);
+  assert.ok(text.indexOf('stock/01') < text.indexOf('chain/03'));
+  assert.match(text, /computed\*\* \| \*\*\$31.00/);
+});
+
+test('A folder holds compatible conversations and the same step only once', (t) => {
+  const { root, save } = savePass(t);
+  save('b', trial('scoped', ['b']));
+  save('a', trial('scoped', ['a']));
+  const result = compare([load(root)]);
+  assert.deepEqual(result.steps, ['a', 'b']);
+  assert.equal(result.totals[0].pausedUsd, 2);
+  assert.doesNotMatch(render(result), /computed/);
+  save('b', trial('scoped', ['a']));
+  assert.throws(() => compare([load(root)]), /duplicate/);
+  const other = trial('scoped', ['b']);
+  other.setup.claude = '2';
+  save('b', other);
+  assert.throws(() => load(root), /different setups/);
+  save('b', trial('chain', ['b']));
+  assert.throws(() => load(root), /different setups/);
+  save('a', trial('chain', ['a']));
+  assert.throws(() => load(root), /one conversation/);
+});
+
+test('An incomplete comparison never adds the full closing account to a subset', () => {
+  const make = (name, ...ids) => ({ name, ...trial('project', ids), unseen: 0.22 });
+  const result = compare([make('first', 'a', 'b'), make('second', 'a')]);
+  assert.equal(result.totals[0].closedUsd, undefined);
+  assert.equal(result.totals[1].closedUsd, 1.22);
+  assert.match(result.warnings.join(' '), /closing total omitted/);
+  assert.throws(() => compare([make('first', 'a'), make('second', 'b')]), /in common/);
+  assert.throws(() => compare([make('first', 'a', 'b'), make('second', 'b', 'a')]), /same order/);
+});
+
+test('Warnings distinguish missing counters in archives from a measured zero', () => {
+  const old = { name: 'old', ...trial('chain', ['a']) };
+  old.setup.side = 'relais';
+  old.steps[0].messages.push({ kind: 'approval' });
+  old.steps[0].usage.torn = 1;
+  const recent = structuredClone(old);
+  recent.name = 'recent';
+  recent.steps[0].usage.lines = { conversation: { usd: 0.8 }, approval: { usd: 0.2 } };
+  recent.steps[0].usage.torn = 0;
+  const result = compare([old, recent]);
+  assert.equal(result.totals[0].approvalUsd, undefined);
+  assert.equal(result.totals[1].usd, 1);
+  assert.equal(result.totals[1].approvalUsd, 0.2);
+  assert.equal(result.totals[1].approvalMessages, 1);
+  assert.match(render(result), /approval \| \? \| \$0.20/);
+  assert.match(result.warnings.join(' '), /old: unreadable/);
+});
+
+test('The published counters reproduce the measured, closing and paused totals for all four passes', () => {
+  const data = JSON.parse(
+    fs.readFileSync(new URL('../../docs/benchmarks/chain.json', import.meta.url), 'utf8'),
+  );
+  const model = data.model;
+  const passes = data.runs.map((run) => {
+    const account = trial('chain', []);
+    let measured = 0;
+    for (const [index, s] of run.steps.entries()) {
+      const record = step(s.id);
+      record.messages = Array.from({ length: s.messages }, (_, i) => ({
+        kind: i ? 'approval' : 'request',
+      }));
+      const amount = usd({
+        model,
+        input: s.input,
+        write5: s.cache5,
+        write60: s.cache60,
+        read: s.cacheRead,
+        output: s.output,
+      });
+      measured += amount;
+      const previous = run.steps[index - 1]?.leadLast ?? 0;
+      record.usage = {
+        total: { usd: amount, requests: s.requests },
+        lines: {
+          conversation: { usd: s.leadUsd - s.approvalWindowUsd },
+          approval: { usd: s.approvalWindowUsd },
+          agent: { usd: amount - s.leadUsd },
+        },
+        paused: cold([{ model, at: 1, write5: 0, write60: 0, read: previous, input: 0 }], 2),
+      };
+      account.steps.push(record);
+    }
+    return {
+      ...account,
+      name: run.side + run.pair,
+      setup: { ...account.setup, side: run.side, relais: run.version },
+      unseen: run.closingUsd - measured,
+    };
+  });
+  const result = compare(passes);
+  const nums = (k) => result.totals.map((t) => +t[k].toFixed(7));
+  assert.deepEqual(nums('usd'), [7.9504552, 13.2077416, 9.037933, 9.137753]);
+  assert.deepEqual(nums('closedUsd'), [7.9506446, 13.2077416, 9.0381224, 9.3518554]);
+  assert.deepEqual(nums('pausedUsd'), [17.0456374, 17.8613698, 19.2029476, 18.9139376]);
+  assert.deepEqual(nums('requests'), [91, 242, 97, 121]);
+  assert.deepEqual(nums('approvalUsd'), [0, 1.8428426, 0, 0.7777872]);
+  assert.match(result.warnings.join(' '), /one binary/);
+});

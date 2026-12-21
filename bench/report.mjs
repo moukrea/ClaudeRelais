@@ -4,7 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseArgs } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 export function load(folder) {
@@ -13,25 +13,36 @@ export function load(folder) {
     .filter((e) => e.isDirectory() && fs.existsSync(path.join(folder, e.name, 'pass.json')))
     .map((e) => JSON.parse(fs.readFileSync(path.join(folder, e.name, 'pass.json'), 'utf8')));
   if (!files.length) throw new Error(`no pass in ${folder}`);
+  const setup = files[0].setup;
+  if (!files.every((f) => isDeepStrictEqual(f.setup, setup)))
+    throw new Error(`different setups in ${folder}`);
+  if (setup.case !== 'scoped' && files.length !== 1)
+    throw new Error(`expected one conversation in ${folder}`);
+  // Only a later step of the same conversation can have a pause. Old archives
+  // could charge the first step for the previous pass's context.
+  const steps = files.flatMap((f) =>
+    f.steps.map((s, i) => (i ? s : { ...s, usage: { ...s.usage, paused: 0 } })),
+  );
+  // The workspace alternates between subjects. Sorting would undo those switches.
+  if (setup.case === 'scoped') steps.sort((a, b) => a.id.localeCompare(b.id));
   return {
     name: path.basename(path.resolve(folder)),
-    setup: files[0].setup,
+    setup,
     incidents: files.flatMap((f) => f.incidents),
     // What Claude Code counted and no transcript shows. Unknown as long as one session is open.
     unseen: files.every((f) => f.account && !f.account.open)
       ? files.reduce((s, f) => s + f.account.unseen, 0)
       : undefined,
-    // Older passes could charge the first step for the previous pass's context.
-    // Only the following steps of this same conversation can have a pause.
-    steps: files
-      .flatMap((f) => f.steps.map((s, i) => (i ? s : { ...s, usage: { ...s.usage, paused: 0 } })))
-      .sort((a, b) => a.id.localeCompare(b.id)),
+    steps,
   };
 }
 
 const sum = (list, pick) => list.reduce((s, x) => s + pick(x), 0);
 export function summary(pass) {
   const s = pass.steps;
+  const usd = sum(s, (x) => x.usage.total.usd);
+  const approvals = (x) => x.messages.filter((m) => m.kind === 'approval').length;
+  const separated = s.every((x) => !approvals(x) || x.usage.lines.approval);
   return {
     name: pass.name,
     side: pass.setup.side,
@@ -39,22 +50,42 @@ export function summary(pass) {
     passed: s.filter((x) => x.passed).length,
     corrections: sum(s, (x) => x.corrections),
     messages: sum(s, (x) => x.messages.length),
-    usd: sum(s, (x) => x.usage.total.usd),
+    requests: s.every((x) => Number.isInteger(x.usage.total.requests))
+      ? sum(s, (x) => x.usage.total.requests)
+      : undefined,
+    approvalMessages: sum(s, approvals),
+    approvalUsd: separated ? sum(s, (x) => x.usage.lines.approval?.usd ?? 0) : undefined,
+    usd,
+    closedUsd: pass.unseen === undefined ? undefined : usd + pass.unseen,
     // Computed: every step after the first preceded by a pause longer than the cache lasts.
-    pausedUsd: sum(s, (x) => x.usage.total.usd) + sum(s.slice(1), (x) => x.usage.paused),
+    pausedUsd: usd + (pass.setup.case === 'scoped' ? 0 : sum(s.slice(1), (x) => x.usage.paused)),
     unseen: pass.unseen,
     incidents: pass.incidents.length,
   };
 }
 
 export function compare(passes) {
+  if (!passes.length) throw new Error('no passes to compare');
   const cases = new Set(passes.map((p) => p.setup.case));
   if (cases.size > 1) throw new Error('these passes are not of the same case');
+  for (const p of passes) {
+    if (new Set(p.steps.map((x) => x.id)).size !== p.steps.length)
+      throw new Error(`${p.name}: duplicate step`);
+  }
   // Only steps every pass has done are compared: a missing step would flatter its side.
   const common = passes[0].steps
     .map((s) => s.id)
     .filter((id) => passes.every((p) => p.steps.some((s) => s.id === id)));
-  const cut = passes.map((p) => ({ ...p, steps: p.steps.filter((s) => common.includes(s.id)) }));
+  if (!common.length) throw new Error('no completed step in common');
+  const cut = passes.map((p) => {
+    const steps = p.steps.filter((s) => common.includes(s.id));
+    if (p.setup.case !== 'scoped' && steps.some((s, i) => s.id !== common[i] || p.steps[i].id !== s.id))
+      throw new Error(`${p.name}: the conversations do not follow the same order`);
+    // The closing account covers the whole conversation. Its difference cannot
+    // be attributed to an arbitrary subset of steps.
+    const unseen = steps.length === p.steps.length ? p.unseen : undefined;
+    return { ...p, steps, unseen };
+  });
   const warnings = [];
   for (const p of passes)
     if (p.steps.length > common.length)
@@ -64,8 +95,8 @@ export function compare(passes) {
   for (const p of passes)
     if (p.unseen === undefined)
       warnings.push(`${p.name}: not closed, so what its compactions cost is not known`);
-    else if (p.steps.length > common.length && p.unseen > 0.005)
-      warnings.push(`${p.name}: its compactions are those of every step it did, left out ones included`);
+    else if (p.steps.length > common.length)
+      warnings.push(`${p.name}: closing total omitted because it includes steps left out`);
   for (const key of ['model', 'effort', 'claude'])
     if (new Set(passes.map((p) => p.setup[key])).size > 1) warnings.push(`the passes differ by ${key}`);
   for (const side of ['plain', 'relais']) {
@@ -74,9 +105,16 @@ export function compare(passes) {
   }
   if (new Set(passes.filter((p) => p.setup.relais).map((p) => p.setup.relais)).size > 1)
     warnings.push('the relais passes do not share one binary');
-  for (const p of passes)
+  for (const p of passes) {
     if (p.incidents.length)
       warnings.push(`${p.name}: ${p.incidents.length} incident(s), read pass.json`);
+    if (p.steps.some((s) => s.usage.torn))
+      warnings.push(`${p.name}: unreadable transcript lines, check the request counts`);
+    if (p.steps.some((s) => s.usage.total.requests === 0))
+      warnings.push(`${p.name}: at least one step has no recorded request`);
+    if (summary(p).approvalUsd === undefined)
+      warnings.push(`${p.name}: approval cost is included but cannot be separated`);
+  }
   return { case: [...cases][0], steps: common, passes: cut, totals: cut.map(summary), warnings };
 }
 
@@ -104,19 +142,28 @@ export function render({ case: name, steps, passes, totals, warnings }) {
     );
   const total = (label, cell) => out.push(row([`**${label}**`, ...totals.map((t) => `**${cell(t)}**`)]));
   total('Total, measured', (t) => money(t.usd));
-  total("Compactions, in Claude Code's own account only", (t) =>
+  total('Closing difference, including compactions', (t) =>
     t.unseen === undefined ? '?' : money(t.unseen),
   );
-  total('Total with compactions', (t) => (t.unseen === undefined ? '?' : money(t.usd + t.unseen)));
-  if (name === 'chain') total('With pauses between steps, computed', (t) => money(t.pausedUsd));
+  total('Total with compactions', (t) => (t.closedUsd === undefined ? '?' : money(t.closedUsd)));
+  if (name !== 'scoped') total('With pauses between steps, computed', (t) => money(t.pausedUsd));
   total('Steps passed', (t) => `${t.passed} of ${t.steps}`);
   total('Corrections', (t) => t.corrections);
   total('Messages typed', (t) => t.messages);
+  total('Of which approvals', (t) => t.approvalMessages);
+  total('Requests across all roles', (t) => t.requests ?? '?');
   out.push('', 'Where it was spent, measured:', '');
   out.push(row(['Line', ...passes.map((p) => p.name)]), row(['---', ...passes.map(() => '---:')]));
   for (const line of lines)
     out.push(
-      row([line, ...passes.map((p) => money(sum(p.steps, (s) => s.usage.lines[line]?.usd ?? 0)))]),
+      row([
+        line,
+        ...passes.map((p, i) =>
+          line === 'approval' && totals[i].approvalUsd === undefined
+            ? '?'
+            : money(sum(p.steps, (s) => s.usage.lines[line]?.usd ?? 0)),
+        ),
+      ]),
     );
   if (warnings.length) out.push('', 'Read with care:', '', ...warnings.map((w) => `- ${w}`));
   return out.join('\n');
