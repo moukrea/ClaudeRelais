@@ -143,13 +143,15 @@ export class Terminal {
       await delay(700);
     }
     this.#write(['Enter'], exitReady);
-    for (const end = Date.now() + patience; Date.now() < end && this.alive(); ) {
-      const screen = this.screen();
-      if (waiting(screen) === 'dialog' && !exitReady(screen))
-        throw this.incident('a person has to finish closing the session');
-      await delay(250);
-    }
-    if (this.alive()) throw this.incident('the session did not close');
+    // Nothing else will be typed. While the client is exiting it can print
+    // a resume hint below the old menu before tmux removes the pane.
+    const end = Date.now() + patience;
+    while (this.alive() && Date.now() < end) await delay(250);
+    if (!this.alive()) return;
+    const screen = this.screen();
+    if (waiting(screen) === 'dialog' && !exitReady(screen))
+      throw this.incident('a person has to finish closing the session');
+    throw this.incident('the session did not close');
   }
   stop() {
     this.tmux('kill-session', '-t', `=${this.name}`);

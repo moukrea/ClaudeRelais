@@ -91,7 +91,7 @@ let input = '';
 const paint = () => {
   const lines = [rule, '❯ ' + input.replaceAll('\n', '\r\n'), rule];
   // The reader can keep a selected completion below the finished command.
-  if (!settings && input === '/exit')
+  if ((!settings || server) && input === '/exit')
     lines.push('  ❯ /exit       Exit the CLI', '    /context    Show what fills the context');
   process.stdout.write('\x1b[2J\x1b[H' + lines.join('\r\n') + '\r\n');
 };
@@ -107,6 +107,10 @@ try {
       }
       if (input === '/exit') {
         row({ type: 'cost-state', totalCostUSD: count * 0.004 + 0.001 });
+        if (server) {
+          process.stdout.write('Resume this session with:\r\n  claude --resume fixture\r\n');
+          await new Promise((resolve) => setTimeout(resolve, 120));
+        }
         process.exit();
       }
       row({ type: 'user', message: { content: input } });

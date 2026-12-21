@@ -142,6 +142,31 @@ test('An isolated choice after a rule never establishes a conversation prompt', 
   assert.equal(waiting([rule, '❯ Write tests.', '  Then check them.', rule].join('\n')), 'prompt');
 });
 
+test('A resume hint can outlive the exit menu without needing another keystroke', async () => {
+  const term = new Terminal({ name: 'relais', cwd: '.', sockets: '.' });
+  const exit = [rule, '❯ /exit', rule, '❯ /exit     Exit the CLI'].join('\n');
+  const writes = [];
+  let alive = true;
+  term.alive = () => alive;
+  term.tmux = (...args) => {
+    writes.push(args.at(-1));
+    setTimeout(() => (alive = false), 40);
+    return { status: 0 };
+  };
+  term.screen = () =>
+    writes.length ? exit + '\nResume this session with:\n  claude --resume id' : exit;
+  await term.close(1000);
+  assert.deepEqual(writes, ['Enter']);
+  assert.equal(alive, false);
+
+  // An actual dialog that remains on screen is left for a person.
+  writes.length = 0;
+  term.alive = () => true;
+  term.screen = () => (writes.length ? '❯ 1. Confirm\nEnter to confirm' : exit);
+  await assert.rejects(term.close(50), /person has to finish/);
+  assert.deepEqual(writes, ['Enter']);
+});
+
 test('Tool results and compaction summaries never count as a new message from the person', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'bench-turn-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
