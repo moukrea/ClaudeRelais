@@ -14,7 +14,7 @@ function route(el) {
   ['route', 'job', 'reason', 'command', 'when'].forEach((id, i) => (byId(id).textContent = data[i]));
 }
 for (const button of document.querySelectorAll('[data-mode]')) button.onclick = () => route(button);
-route(document.querySelector('[data-mode="quick"]'));
+route(document.querySelector('[data-mode][aria-pressed="true"]'));
 const median = (values) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
 const num = (x, k = 0) =>
   x.toLocaleString(en ? 'en-US' : 'fr-FR', { minimumFractionDigits: k, maximumFractionDigits: k });

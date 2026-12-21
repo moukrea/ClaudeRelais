@@ -23,6 +23,10 @@ for (const lang of process.env.RELAIS_TEST_PROPOSAL ? ['fr'] : ['en', 'fr']) {
       );
       await page.locator('iframe').evaluate((frame, source) => (frame.srcdoc = source), html);
       const frame = page.frameLocator('iframe');
+      if (!process.env.RELAIS_TEST_PROPOSAL) {
+        await expect(frame.locator('[data-mode=here]')).toHaveAttribute('aria-pressed', 'true');
+        await expect(frame.locator('.figures')).toContainText(l('9,35 $', '$9.35'));
+      }
       await expect(frame.locator('#finding')).toContainText(l('84,76 %', '84.76%'));
       await expect(frame.locator('#saving')).toHaveText(l('−9,97 %', '−9.97%'));
       const overflow = async () =>
@@ -43,7 +47,15 @@ for (const lang of process.env.RELAIS_TEST_PROPOSAL ? ['fr'] : ['en', 'fr']) {
       expect(await frame.locator('html').evaluate(() => JSON.parse(JSON.stringify(trials)))).toEqual(
         rows,
       );
-      for (const mode of ['direct', 'long', 'lot', 'deps', 'read', 'quick']) {
+      for (const mode of [
+        'direct',
+        ...(process.env.RELAIS_TEST_PROPOSAL ? [] : ['here']),
+        'long',
+        'lot',
+        'deps',
+        'read',
+        'quick',
+      ]) {
         await frame.locator('[data-mode="' + mode + '"]').click();
         await expect(frame.locator('#command')).toContainText('claude-relais');
         await overflow();

@@ -24,9 +24,9 @@ The terminal and browser follow your system language with an English fallback. T
 
 ## 2. Daily use
 
-- [A fix, from your message to delivery](https://moukrea.github.io/ClaudeRelais/en/#start) follows one request across six stations: you, the ticket, the agent, the checks, your approval, the delivery. Every other walkthrough uses the same track.
+- [A ticket in the conversation](https://moukrea.github.io/ClaudeRelais/en/#in-chat) follows a failed check through correction and local approval. [The delegated walkthrough](https://moukrea.github.io/ClaudeRelais/en/#start) shows an agent working separately while you keep your draft.
 - [The other walkthroughs](https://moukrea.github.io/ClaudeRelais/en/#demo) cover [a sensitive file with a plan and a review](https://moukrea.github.io/ClaudeRelais/en/#protected), [a typo](https://moukrea.github.io/ClaudeRelais/en/#express), [an agent's question](https://moukrea.github.io/ClaudeRelais/en/#remote-reply), [an approval from the dashboard](https://moukrea.github.io/ClaudeRelais/en/#review), [a ticket without code](https://moukrea.github.io/ClaudeRelais/en/#report-ticket), [two linked projects](https://moukrea.github.io/ClaudeRelais/en/#cross-project) and [a team](https://moukrea.github.io/ClaudeRelais/en/#team).
-- [Archived measurements](https://moukrea.github.io/ClaudeRelais/en/#measured-cost) compare three pairs of version 0.1 runs. [A separate trial](https://moukrea.github.io/ClaudeRelais/en/#extra-turn) shows how another chat message can erase the saving.
+- [Eight related tickets](https://moukrea.github.io/ClaudeRelais/en/#measured-cost) compares 0.13.0 and 0.14.0 with their controls. Switch between measured requests, closing totals and simulated pauses. The [0.1 archive](https://moukrea.github.io/ClaudeRelais/en/#archive-cost) covers an isolated fix.
 
 A walkthrough plays once by itself and waits while the pointer rests on it. **Next** and **Previous**, the marks between them or ← and → move one step at a time. Without motion or without JavaScript, the same steps read as a numbered list. You can also [compare two checkouts](https://moukrea.github.io/ClaudeRelais/en/#checkout), [see where a question reaches you](https://moukrea.github.io/ClaudeRelais/en/#question-routes) and [set up the joint check](https://moukrea.github.io/ClaudeRelais/en/#joint-check).
 

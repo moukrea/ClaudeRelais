@@ -31,6 +31,19 @@ export function proposal(lang) {
         'The second command resumes the topic after you close it. Use --direct to work without ticket tools.',
       ),
     ],
+    here: [
+      l('Conversation · ticket isolé', 'Conversation · isolated ticket'),
+      l('Corriger sans perdre le fil', 'Fix it in context'),
+      l(
+        'Demande à la conversation de traiter le ticket ici. Elle modifie sa copie Git. Relais exécute les contrôles du projet et rend les erreurs à corriger dans la même copie.',
+        'Ask the conversation to handle the ticket here. It edits an isolated worktree. Relais runs the project checks and returns failures for correction in that same worktree.',
+      ),
+      'claude-relais',
+      l(
+        'Un formulaire peut recueillir ton accord sur le commit local. Tes échanges restent comptés dans la consommation de la conversation.',
+        'A form can collect your approval for the local commit. Your exchanges still count towards conversation usage.',
+      ),
+    ],
     quick: [
       l('Express · un ticket suivi', 'Express · a tracked ticket'),
       l('Aller directement à la correction', 'Go straight to the fix'),
@@ -114,6 +127,7 @@ export function proposal(lang) {
   ];
   const options = [
     ['direct', 'Je retouche en direct', 'I’m refining a change'],
+    ['here', 'Je suis un ticket ici', 'I’m following a ticket here'],
     ['quick', 'Je corrige un détail isolé', 'I’m fixing a small bug'],
     ['long', 'Je confie une fonctionnalité', 'I’m delegating a feature'],
     ['lot', 'Je veux une seule livraison', 'I want a single delivery'],
@@ -124,8 +138,8 @@ export function proposal(lang) {
     [
       l('Fenêtres et sorties', 'Windows and output'),
       l(
-        'Effort high, fenêtre de 300 000 tokens en conversation et 250 000 en implémentation. Bash à 8 000 et 20 000 caractères. Relever le plafond si une sortie trop courte provoque des relectures.',
-        'High effort, 300k tokens for chat and 250k for implementation. Bash output limits of 8k and 20k characters. Raise them if short outputs trigger rereads.',
+        'Effort high, fenêtre de 400 000 tokens en conversation et 250 000 en implémentation. Bash à 8 000 et 20 000 caractères. Relever le plafond si une sortie trop courte provoque des relectures.',
+        'High effort, 400k tokens for chat and 250k for implementation. Bash output limits of 8k and 20k characters. Raise them if short outputs trigger rereads.',
       ),
     ],
     [
@@ -246,7 +260,7 @@ if(/^https?:$/.test(location.protocol)){
 </head>
 <body>
 <header id="top">
-<b><span class="brand">${icon}</span>Claude Relais <span class="small">v3</span></b>
+<b><span class="brand">${icon}</span>Claude Relais <span class="small">0.15</span></b>
 <a id="switch" href="${url}" lang="${other}" hreflang="${other}">${l('English', 'Français')}</a>
 <nav aria-label="Sections">
 <a href="#routes">${l('Parcours', 'Routes')}</a><a href="#results">${l('Mesures', 'Results')}</a><a href="#decisions">${l('Décisions', 'Decisions')}</a><a href="${guide}">Guide ↗</a>
@@ -255,20 +269,20 @@ if(/^https?:$/.test(location.protocol)){
 <main>
 <section>
 <div class="hero"><div>
-<div class="eyebrow">${l('Proposition de refonte · 14 déc. 2026', 'Design proposal · 14 Dec 2026')}</div>
-<h1>${l('Un ticket, <em>une requête</em> quand elle suffit.', 'One ticket, <em>one request</em> when it’s enough.')}</h1>
-${p(l('Le lanceur tient le ticket, isole les fichiers et exécute les tests. Pour une petite correction, il peut utiliser directement la proposition du chat. Si la tâche s’élargit, le même ticket continue avec un implémenteur.', 'The launcher records the ticket, isolates the change and runs tests. For a small fix it can apply the edit proposed in chat. If the task grows, an implementer can take over the same ticket.'))}
-</div><div class="ticket"><div class="line"><span>${l('Exemple · pluriel', 'Example · plurals')}</span><span class="stamp">Express</span></div>
+<div class="eyebrow">${l('Choix de conception · 21 déc. 2026', 'Design decisions · 21 Dec 2026')}</div>
+<h1>${l('Un ticket dans <em>la conversation</em>.', 'A ticket in <em>the conversation</em>.')}</h1>
+${p(l('La conversation peut réutiliser ce qu’elle a lu et travailler dans une copie Git par ticket. Relais garde les contrôles et la livraison. Pour un travail indépendant, un agent prend le relais dans sa propre session.', 'The conversation can reuse what it read and work in a separate Git checkout for each ticket. Relais handles checks and delivery. A separate session can handle independent work.'))}
+</div><div class="ticket"><div class="line"><span>${l('Exemple · un prix à zéro', 'Example · a zero price')}</span><span class="stamp">Chat</span></div>
 <ol>${l(
     [
       'Ticket et branche isolée',
-      'Correction par le modèle',
+      'Correction dans le chat',
       'Tests et non-régression',
       'Accord sur le commit livré',
     ],
     [
       'Ticket and isolated branch',
-      'Patch from the model',
+      'Change made in chat',
       'Tests and regression checks',
       'Approve the exact commit',
     ],
@@ -277,17 +291,17 @@ ${p(l('Le lanceur tient le ticket, isole les fichiers et exécute les tests. Pou
     .join('')}</ol>
 </div></div>
 <div class="figures">
-<div class="tile"><b>${l('−84,76 %', '−84.76%')}</b><span>${l('de tokens par comparaison', 'tokens in paired comparisons')}</span></div>
-<div class="tile"><b>${l('−64,07 %', '−64.07%')}</b><span>${l('de coût équivalent API', 'API-equivalent cost')}</span></div>
-<div class="tile"><b>${l('9 sur 9', '9 of 9')}</b><span>${l('corrections express en un appel', 'express fixes in one call')}</span></div></div>
-<p class="caption">${l('Version 0.1, avant les sessions interactives. Médianes des écarts appariés face à l’implémenteur avec outils. Trois petits cas synthétiques répétés trois fois. Conversation exclue. Le gain en usage quotidien reste à mesurer.', 'Version 0.1, before interactive agents. Paired medians against the implementer with tools. Three small synthetic tasks, each repeated three times. Chat is excluded. Daily savings still need to be measured.')}</p>
+<div class="tile"><b>${l('8 sur 8', '8 of 8')}</b><span>${l('étapes réussies de chaque côté', 'steps passed on both sides')}</span></div>
+<div class="tile"><b>${l('9,04 $', '$9.04')}</b><span>${l('Claude Code seul', 'Claude Code alone')}</span></div>
+<div class="tile"><b>${l('9,35 $', '$9.35')}</b><span>Relais 0.14.0</span></div></div>
+<p class="caption">${l('Second essai sur huit tickets liés. Coût à la clôture des sessions, compactage compris. Un seul passage par version. Le formulaire de la 0.15.0 reste à mesurer.', 'Second comparison on eight related tickets. Cost at session close includes compaction. One pass per release. The 0.15.0 form has yet to be measured.')} <a href="${lang}/#measured-cost">${l('Voir les deux essais', 'See both comparisons')} ↗</a></p>
 </section>
 <section id="routes">
 <div class="eyebrow">01 / ${l('Orienter la demande', 'Choose a route')}</div>
 <h2>${l('Qu’est-ce qui doit rester après le tour ?', 'What do you need after this turn?')}</h2>
 ${p(l('Lance claude-relais dans ton projet ou à la racine de ton espace. Une question reste dans la conversation. Une demande de réalisation peut créer et lancer un ticket. Voici aussi les commandes pour piloter chaque parcours au terminal.', 'Run claude-relais in your project or at your workspace root. Questions stay in chat. An implementation request can create and start a ticket. You can also use the terminal commands below.'))}
 <div class="work"><div class="choices" data-rail role="group" aria-label="${l('Choisir le travail', 'Select a task')}">
-${options.map(([id, fr, english]) => `<button data-mode="${id}" aria-pressed="${id === 'quick'}">${l(fr, english)}</button>`).join('\n')}
+${options.map(([id, fr, english]) => `<button data-mode="${id}" aria-pressed="${id === 'here'}">${l(fr, english)}</button>`).join('\n')}
 </div><div class="box" aria-live="polite">
 <div class="key" id="route"></div><h3 id="job"></h3><p id="reason"></p>
 <pre id="command"></pre><p class="hint" id="when"></p>
@@ -304,8 +318,8 @@ ${p(l('Découper quand chaque partie a son résultat, sa preuve, une interface s
 </details>
 </section>
 <section id="results">
-<div class="eyebrow">02 / ${l('Vérifier le gain', 'Check the savings')}</div>
-<h2>${l('Où partent les tokens ?', 'Where do the tokens go?')}</h2>
+<div class="eyebrow">02 / ${l('Archives · version 0.1', 'Archive · version 0.1')}</div>
+<h2>${l('Comparer les implémenteurs seuls', 'Compare implementation alone')}</h2>
 ${p(l('Les quatre parcours ont réussi les 36 essais du banc final, tests visibles et assertions cachées compris. Un tour de cadrage supplémentaire a coûté 77,63 % de plus sur ces petites tâches. Une étude séparée devra juger les travaux longs.', 'All four routes passed the visible and hidden checks across 36 trials. An additional scoping step increased cost by 77.63% on these small tasks. Longer tasks need a separate study.'))}
 <div class="pair"><div class="box"><div class="control">
 <div class="metric" data-rail role="group" aria-label="${l('Unité', 'Unit')}">

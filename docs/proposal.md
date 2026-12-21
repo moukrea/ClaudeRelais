@@ -12,14 +12,15 @@ Earlier designs already separated guided and delegated work. The gap was **small
 
 The CLI validates the request, records the ticket, claims it and sets up the worktree without a coordination call. One number follows the patch, any fallback to tools, checks, questions, review and delivery.
 
-| Situation                                | First choice                                       | Cost avoided                                               | When to expand                                           |
-| ---------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------- |
-| Question, incident, iterative edits      | Conversation, or `--direct` without ticket tools   | Repeated launches and context                              | Separate a task once its contract is clear               |
-| Independent testable fix                 | Express ticket in chat or `quick`                  | Another scoping model, tool definitions and repeated reads | Missing scope, ambiguous replacement or failed evidence  |
-| Larger autonomous change                 | Work request or `ticket` then `go`                 | Reading the entire conversation again                      | Ask one specific question if a product choice is missing |
-| Interdependent changes with one delivery | `bundle` in one repository                         | Repeated framing and delivery approvals                    | Review sensitive steps and prove the combined result     |
-| Separate projects                        | Link tickets in chat or agree on a workspace plan  | Continuous coordination across agents                      | Use a joint regression for a shared outcome              |
-| Tracking or sorting                      | `status`, `inbox`, `triage`, `stats` and dashboard | Starting a model just to read state                        | Open a conversation when reasoning is needed             |
+| Situation                                | First choice                                        | Cost avoided                                               | When to expand                                           |
+| ---------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------- |
+| Question, incident, iterative edits      | Conversation, or `--direct` without ticket tools    | Repeated launches and context                              | Separate a task once its contract is clear               |
+| Related changes you follow               | One ticket per outcome in the conversation (`here`) | Repeated project reads in fresh sessions                   | Delegate when you need the conversation for other work   |
+| Independent testable fix                 | Express ticket in chat or `quick`                   | Another scoping model, tool definitions and repeated reads | Missing scope, ambiguous replacement or failed evidence  |
+| Larger autonomous change                 | Work request or `ticket` then `go`                  | Reading the entire conversation again                      | Ask one specific question if a product choice is missing |
+| Interdependent changes with one delivery | `bundle` in one repository                          | Repeated framing and delivery approvals                    | Review sensitive steps and prove the combined result     |
+| Separate projects                        | Link tickets in chat or agree on a workspace plan   | Continuous coordination across agents                      | Use a joint regression for a shared outcome              |
+| Tracking or sorting                      | `status`, `inbox`, `triage`, `stats` and dashboard  | Starting a model just to read state                        | Open a conversation when reasoning is needed             |
 
 When the orchestrator already has the complete solution to a one-file fix, let it pass the replacement with the draft. The launcher checks the original Git blob, exact excerpt and worktree before running normal checks. A small local approval form can return the decision without another chat turn. The ticket, claim and evidence still exist.
 
@@ -33,7 +34,11 @@ This model compares ways to divide work that can already be separated. A one-req
 
 **Split when the part has its own outcome, evidence, delivery point and stable interface.** Use a bundle when separate checks contribute to one delivery. Keep context for iterative edits. Request a read-only consultation only when the answer will affect a decision.
 
-## 3. What the early results support
+## 3. What the trials show
+
+**Eight related tickets.** The [two comparisons](benchmarks/README.md) start with the same tool library. In 0.13.0, agents and conversation cost $13.21 together against $7.95 for Claude Code alone. In 0.14.0, the conversation works in each Git worktree and returns the result to Relais with `manage finish`. At session close that cost $9.35 against $9.04 for the second control. All four runs passed eight steps without corrections.
+
+**Local approval.** The second Relais run spent $0.78 on eight approval exchanges within the $9.14 measured before close. From 0.15.0 a form can collect explicit approval for a low-risk local commit. For a multi-line edit made here, the full review opens in a local browser. Without a browser or a compatible form, review continues in chat. The cost effect remains unmeasured.
 
 **Archived 0.1 measurements.** These predate interactive sessions in the Rust release. Repeat them to estimate savings today.
 
@@ -108,7 +113,7 @@ Count sends and the first requests following incoming messages separately from w
 
 | Choice         | Default or recommendation                                                                                                                   | When to reconsider                                                                            |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Session limits | High effort, 300k chat window, 250k implementer window, Bash output limits of 8k and 20k characters                                         | When compaction costs more than avoided rereads                                               |
+| Session limits | High effort, 400k chat window, 250k implementer window, Bash output limits of 8k and 20k characters                                         | When compaction costs more than avoided rereads                                               |
 | Cache          | One hour for chat, five minutes for short work and subagents, configurable per profile                                                      | Read 30 days of usage. Try 5 min below 2% long gaps and 1 h above 3%                          |
 | Evaluation     | Synthetic controls, then an opt-in real project                                                                                             | Agree budget and privacy first                                                                |
 | Dispatch       | Available from chat, one start or one confirmed group per work message                                                                      | Track unwanted starts, interruptions and total cost including chat                            |

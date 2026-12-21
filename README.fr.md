@@ -18,21 +18,20 @@
   </picture>
 </p>
 
-Claude Relais ajoute **les tickets, les contrôles et les alertes à Claude Code**.
-Lance **`claude-relais`** dans un projet ou son espace. Tu retrouves une session interactive
-de Claude Code, d’où tu peux piloter plusieurs projets. Décris le résultat attendu dans le chat.
-Relais confie à chaque agent un ticket ciblé, sans lui renvoyer toute la conversation.
+**Garde la modification, ses contrôles et ton accord ensemble dans Claude Code.**
+Ouvre `claude-relais` dans un projet Git et décris le résultat attendu. Le ticket conserve
+la demande, les résultats des tests et le commit exact. Ton brouillon peut rester dans ton dossier habituel.
 
-- **Une petite correction** peut reprendre la ligne proposée dans le chat. Si des outils sont
-  nécessaires, l’agent continue sur le même ticket avec le budget restant.
-- **Chaque agent** a sa session Claude Code dans Jaunt ou tmux. La fenêtre **Questions**
-  s’ouvre quand il a besoin de toi. L’attente ne consomme aucun token.
-- **Deux projets liés** peuvent échanger une fiche ou une demande et vérifier ensemble
-  les commits livrés. [Voir les deux projets en action](https://moukrea.github.io/ClaudeRelais/fr/#cross-project).
-- **Un ticket autonome** s’exécute dans une copie Git séparée. Le diff, les tests et le commit
-  restent associés au ticket.
-- **Le tableau de bord** affiche les tickets et la consommation par projet, et reçoit tes
-  réponses et tes accords. En local ou à plusieurs, avec des droits par projet.
+- **Tu suis une correction ?** Continue dans la même conversation. Elle travaille dans une
+  copie isolée et peut réutiliser ce qu’elle a lu. [Voir la correction après un test raté](https://moukrea.github.io/ClaudeRelais/fr/#in-chat).
+- **Tu veux laisser tourner une tâche ?** Demande un travail en arrière-plan. Une session Claude Code
+  s’ouvre dans Jaunt ou tmux. Si l’agent a besoin de toi, la fenêtre Questions te permet de répondre et de le relancer.
+- **Deux projets changent ensemble ?** Lie les tickets et vérifie les commits livrés ensemble.
+  [Suivre l’API et la boutique](https://moukrea.github.io/ClaudeRelais/fr/#cross-project).
+
+Le tableau de bord regroupe l’avancement, les décisions et la consommation. Commence en local
+avec SQLite ou partage les tickets avec ton équipe sur plusieurs postes. Tu peux laisser Relais
+choisir le parcours, le modèle et l’effort.
 
 <p align="center">
   <a href="README.md">English</a> · <a href="https://moukrea.github.io/ClaudeRelais/fr/">Guide illustré</a> · <a href="https://moukrea.github.io/ClaudeRelais/fr/#demo">Parcours animé</a> · <a href="#installation">Installation</a> · <a href="#premier-ticket">Premier ticket</a>
@@ -94,6 +93,18 @@ Relais lance les contrôles, lui rend les erreurs à corriger et prépare le com
 Demande un travail en arrière-plan pour lancer une autre session, ou un brouillon pour garder une idée.
 Tu peux laisser Relais choisir le modèle et l’effort.
 
+```mermaid
+flowchart TD
+    T["Ticket dans une copie Git isolée"] --> C["Même conversation"]
+    T --> A["Session en arrière-plan"]
+    C --> V{"Contrôles du projet réussis ?"}
+    A --> V
+    V -->|Non| F["Corriger sur le même ticket"]
+    F --> V
+    V -->|Oui| R["Relire le diff, le commit et la cible"]
+    R -->|Accord| B["Branche locale d’intégration"]
+```
+
 **Si l’agent a besoin de toi**, la fenêtre Questions s’ouvre sur ton bureau. Choisis une
 option ou écris ta réponse. **Répondre et reprendre** réveille le bon ticket sur le poste
 d’origine. Sans interface graphique, la question et ses choix apparaissent dans le terminal.
@@ -137,10 +148,26 @@ Une fois la configuration terminée, la seule commande à taper est **`claude-re
 
 [Au quotidien](https://moukrea.github.io/ClaudeRelais/fr/#chat) · [Collaborer](https://moukrea.github.io/ClaudeRelais/fr/#team) · [Commandes facultatives](https://moukrea.github.io/ClaudeRelais/fr/#commands)
 
-Les outils directs peuvent modifier ton dossier courant. Le budget des tickets se mesure en
-dollars équivalent API. Le chat et les consultations demandées sont comptés séparément.
-Relais vérifie la consommation déclarée en cours de session. Une requête déjà lancée peut
-dépasser le budget restant. [Comprendre les accords](https://moukrea.github.io/ClaudeRelais/fr/#review).
+Les outils directs peuvent modifier ton dossier courant. Le budget du ticket couvre le travail
+délégué et la revue. Les requêtes de la conversation, y compris les modifications faites ici,
+et les consultations demandées sont comptées séparément. Une requête en cours peut dépasser
+le budget restant. [Comprendre les accords](https://moukrea.github.io/ClaudeRelais/fr/#review).
+
+## Combien coûtent huit tickets ?
+
+Chaque parcours a réussi les huit changements demandés sur un projet synthétique de prêt d’outils,
+sans correction. Les montants sont des équivalents API en dollars, avec Opus 5.5 et un effort élevé.
+
+| Essai                                           | Claude Code seul |  Relais | Relais à la clôture |
+| ----------------------------------------------- | ---------------: | ------: | ------------------: |
+| 1 · Relais 0.13.0, un agent par ticket          |           7,95 $ | 13,21 $ |             13,21 $ |
+| 2 · Relais 0.14.0, travail dans la conversation |           9,04 $ |  9,14 $ |              9,35 $ |
+
+La dernière colonne inclut les coûts signalés uniquement à la fermeture des sessions. Les deux
+témoins gardent le même montant arrondi. Avec un seul passage par version et près de 14 % d’écart
+entre témoins, ces essais ne suffisent pas à établir une économie. Le formulaire de la 0.15.0 reste à mesurer.
+
+[Comparer les coûts mesurés et les pauses simulées](https://moukrea.github.io/ClaudeRelais/fr/#measured-cost) · [Méthode, interruptions et compteurs par étape](docs/benchmarks/README.fr.md)
 
 ## Travailler à plusieurs
 
@@ -152,10 +179,8 @@ son clone, ses réglages et ses conversations Claude.
 
 ## Questions
 
-- **Combien puis-je économiser ?** Sur [trois essais appariés avec la version 0.1](docs/benchmarks/README.fr.md),
-  le même petit correctif a consommé **35,5 % de tokens en moins** et coûté **15,1 % de moins**
-  en équivalent API en médiane, conversation et validation courte comprises. Un échange de plus
-  peut annuler le gain. Ces essais précèdent les agents interactifs. Mesure tes propres projets.
+- **Quand garder le même chat ?** Pour des changements liés. Sur une petite correction précise,
+  Relais peut vérifier la modification directement. Une session en arrière-plan libère la conversation et peut coûter plus cher.
 - **Comment mesurer ma consommation ?** Demande à Relais de comparer les sessions locales et la consommation des tickets. [Explorer les mesures](https://moukrea.github.io/ClaudeRelais/fr/#savings).
 - **Comment changer la langue et le thème ?** Ils suivent le système. Les replis sont l’anglais
   et le thème sombre. Utilise `--lang fr` ou `--lang en` dans le terminal et les sélecteurs sur le web.

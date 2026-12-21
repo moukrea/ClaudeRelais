@@ -18,21 +18,19 @@
   </picture>
 </p>
 
-Claude Relais adds **tickets, checks and notifications to Claude Code**.
-Run **`claude-relais`** in a project or workspace. It opens an interactive Claude Code
-session where you can work across projects. Describe what you need in chat.
-Relais gives each agent a focused ticket without forwarding the whole conversation.
+**Keep a change, its checks and your approval together in Claude Code.**
+Open `claude-relais` in a Git project and describe the result. A ticket keeps the request,
+test results and exact commit. Your current checkout can still hold unfinished work.
 
-- **Small fixes** can reuse an edit from chat. When a fix needs tools, an agent picks up
-  the same ticket with the remaining budget.
-- **Agents** run in their own Claude Code terminals in Jaunt or tmux.
-  A **Questions** window opens when an agent needs you. Waiting costs no tokens.
-- **Linked projects** exchange a short contract or a request. Run a joint check against
-  the delivered commits. [Watch two projects work together](https://moukrea.github.io/ClaudeRelais/en/#cross-project).
-- **Independent work** runs in a separate Git worktree. The ticket keeps the diff, test
-  results and exact commit together.
-- **One dashboard** shows tickets and measured usage, and takes your answers and approvals.
-  Run it locally or share it across devices with project roles.
+- **Following a change?** Keep working in the same conversation. It edits an isolated copy
+  and can reuse what it already read. [Watch a failed check get fixed](https://moukrea.github.io/ClaudeRelais/en/#in-chat).
+- **Leaving a job running?** Ask for background work. A separate Claude Code session runs
+  in Jaunt or tmux. If it needs a decision, the Questions window lets you reply and resume.
+- **Changing two projects?** Link the tickets and check the delivered commits together.
+  [Follow the API and shop](https://moukrea.github.io/ClaudeRelais/en/#cross-project).
+
+The dashboard shows progress, decisions and usage. Start locally with SQLite or share tickets
+across devices and team members. You can leave route, model and effort selection to Relais.
 
 <p align="center">
   <a href="README.fr.md">Français</a> · <a href="https://moukrea.github.io/ClaudeRelais/en/">Illustrated guide</a> · <a href="https://moukrea.github.io/ClaudeRelais/en/#demo">Animated walkthrough</a> · <a href="#install">Install</a> · <a href="#your-first-ticket">First ticket</a>
@@ -91,6 +89,18 @@ Relais runs the checks, hands back any failure for correction and prepares the c
 Ask for background work to start a separate session, or for a draft to save an idea.
 You can leave the model and effort to Relais.
 
+```mermaid
+flowchart TD
+    T["Ticket in an isolated Git worktree"] --> C["Same conversation"]
+    T --> A["Background session"]
+    C --> V{"Project checks pass?"}
+    A --> V
+    V -->|No| F["Return the failure to the same ticket"]
+    F --> V
+    V -->|Yes| R["Review the diff, commit and target"]
+    R -->|Approve| B["Local integration branch"]
+```
+
 **If the agent needs a decision**, the Questions window opens on your desktop. Choose an option or
 write your answer. **Reply and resume** wakes the right job on its original device. Without a desktop
 the question and choices appear in your terminal. You can also answer in chat.
@@ -133,9 +143,25 @@ Once setup is complete, the only command you need is **`claude-relais`**. Keep t
 
 [Daily use](https://moukrea.github.io/ClaudeRelais/en/#chat) · [Collaborate](https://moukrea.github.io/ClaudeRelais/en/#team) · [Optional commands](https://moukrea.github.io/ClaudeRelais/en/#commands)
 
-Direct tools can edit your checkout. Work on tickets uses the project budget in API-equivalent
-dollars. Chat and requested consultations are separate. Relais checks reported usage during a session.
+Direct tools can edit your checkout. The ticket budget covers delegated execution and review.
+Conversation usage, including work done here, and requested consultations count separately.
 A request in progress can exceed the remaining budget. [Review the controls](https://moukrea.github.io/ClaudeRelais/en/#review).
+
+## What eight tickets cost
+
+Each run completed the same eight changes to a synthetic tool library with zero corrections.
+These are USD equivalents at API rates with Opus 5.5 and high effort.
+
+| Run                                         | Claude Code alone | Relais | Relais at close |
+| ------------------------------------------- | ----------------: | -----: | --------------: |
+| 1 · Relais 0.13.0, one agent per ticket     |             $7.95 | $13.21 |          $13.21 |
+| 2 · Relais 0.14.0, work in the conversation |             $9.04 |  $9.14 |           $9.35 |
+
+The last column includes the cost reported only when a session closed. The controls stayed
+at the same rounded amounts. Each release ran once. The controls varied by nearly 14%, so
+these trials cannot establish a saving. The 0.15.0 form has yet to be measured.
+
+[Compare measured costs and simulated pauses](https://moukrea.github.io/ClaudeRelais/en/#measured-cost) · [See the method, interruptions and per-step counts](docs/benchmarks/README.md)
 
 ## Work together
 
@@ -147,10 +173,8 @@ clone, settings and Claude conversations.
 
 ## Questions
 
-- **How much can I save?** In [three paired trials on version 0.1](docs/benchmarks/README.md),
-  the same small fix used **35.5% fewer tokens** and **15.1% less API-equivalent cost** in paired
-  medians, including chat and compact approval. Extra conversation can reverse the gain. These trials
-  predate interactive agents. Measure your projects separately.
+- **When does a ticket help?** For related changes, keep the same conversation. For a small exact edit,
+  Relais can check a replacement directly. A background session buys independence and can cost more.
 - **How do I measure it?** Ask Relais to compare local sessions and ticket usage. [Explore the numbers](https://moukrea.github.io/ClaudeRelais/en/#savings).
 - **How do I change the language or theme?** By default the system decides. The fallbacks
   are English and dark. Use `--lang fr` or `--lang en` in the CLI and the selectors on the web.
