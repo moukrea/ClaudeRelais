@@ -359,6 +359,7 @@ test('An empty search leaves a single draft in focus, without clearing real ambi
   // Claiming the draft changed its revision. It is still the same ticket.
   say('Stop it.');
   assert.equal((await api.manage({ id: fresh, action: 'stop' })).state, 'paused');
+  cli(cwd, 'retire', fresh);
 });
 
 test('Ambiguous work requires an explicit chat choice with revision protection', async () => {
@@ -557,6 +558,8 @@ test('A publication still needs a recent proposal, including when integration pu
     await assert.rejects(api.respond({ id }), /Present one decision/);
     assert.equal((await client.get(id)).ticket.state, 'approval');
     assert.equal(git(remote, 'rev-parse', 'main'), git(cwd, 'rev-parse', 'main'));
+    // The following tests share this profile and its pending decision limit.
+    cli(cwd, 'retire', id);
   }
 });
 
