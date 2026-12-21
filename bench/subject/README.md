@@ -157,6 +157,14 @@ projects: no model, no network. It checks that:
   says what the test demands.
 - The helper block that opens the hidden test files is the same everywhere: change it everywhere.
 
+## Testing the terminal driver
+
+With the CLI built and tmux installed, `node --test bench/subject/driver.mjs` runs all four cases on both sides. The pull request checks cover `chain` and `scoped`. Starting the Bench workflow manually also covers `project` and `multi`.
+
+The test gives the runner a private home, configuration and terminal. A local fixture receives the exact requests, applies reference solutions and writes synthetic counters. On the Relais side it calls the prompt hook and the real conversation tools to create a ticket, finish its worktree and respond to the local delivery. The independent reader has a fixed answer. In `chain` its cost takes each side over the threshold after step six. The test verifies that the seventh request waits for the next run and the closing totals count the first six steps exactly once.
+
+These runs check the terminal, the judge and the arithmetic. They cannot establish model quality, actual savings or how the live client renders a dialog.
+
 ## Replaying both long cases
 
 The Bench workflow also runs `node --test bench/subject/replay.mjs` against the CLI built from the same commit. The script uses `target/debug/claude-relais` by default. Set `RELAIS_TEST_CLI` to an absolute path to select another build.

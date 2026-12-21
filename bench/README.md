@@ -28,7 +28,7 @@ Use `--only scoped/01-overdue-boundary` to select one fix. Repeat `--only` for s
 
 Real sessions require Claude Code, Git, tmux and a machine reserved for these throwaway projects. The Relais side also needs `claude-relais` on the path or an explicit `--bin`. Sessions run with permission checks skipped and project commands run with the account's own access. Keep the output folders private and separate from any production checkout.
 
-**Each of the next two commands spends quota.** The budget is a threshold in API-equivalent USD checked between steps. The current step can exceed it. The threshold covers completed work, interrupted attempts, the independent reader and closing costs as they become available. A compaction may only appear when the session closes.
+**Each of the next two commands spends quota.** Each command has its own budget. Two thresholds of $30 allow $60 in total before any overshoot. For a shared budget, subtract the first pass's spending before starting the second side. The runner checks the threshold in API-equivalent USD between steps. The current step can exceed it. The threshold covers completed work, interrupted attempts, the independent reader and closing costs as they become available. A compaction may only appear when the session closes.
 
 ```sh
 node bench/run.mjs --side plain  --case chain --out passes/c1 --budget 30 --real
@@ -40,6 +40,7 @@ node bench/run.mjs --side relais --case chain --out passes/r1 --budget 30 --real
 - **End of a turn.** The transcript must be quiet for 25 seconds. Claude Code must finish its background commands. In Relais, the conversation must also be free and the tickets out of their working states.
 - **Approval.** The runner uses `RELAIS_REVIEW=chat`. It can approve a matching local proposal by message, asking to see it again if needed. It checks the project, ticket revision, commit and integration branch. It leaves one minute of margin within the one-hour local window or the older 15-minute window. When a request is split into dependent tickets, intermediate approvals can be needed to reach the final result. All approval messages count. This protocol measures chat approvals only. It cannot establish the savings of the interactive form.
 - **Interruptions.** The runner leaves trust, sign-in, permission and review dialogs to a person. It stops on a paused ticket or a dialog and prints how to attach. After resolving the issue, repeat the same command. Completed steps stay in `pass.json`. An interrupted step receives its request again. Its comparison cost covers only the completed attempt. Inspect the incident and repeat the pass if it affected the result.
+- **Spending.** The runner updates `spentUsd` in each conversation's `pass.json` after every step, on an interruption and at closing. Sum these amounts for all six conversations in a full `scoped` pass. A missing request count stops the run before the next step. Inspect the transcript and its accounting before resuming.
 
 ## Quality
 
@@ -62,7 +63,7 @@ node bench/report.mjs passes/c1 passes/r1
 node bench/report.mjs passes/c1 passes/r1 --json
 ```
 
-The report compares the steps every pass completed, in conversation order. It refuses mixed cases, duplicate steps, incompatible setups within a folder or an empty comparison. Check quality, corrections, messages, incidents and missing counters before interpreting any difference. Repeat **at least twice per side** with the same binary and a machine with spare capacity. A single pair cannot separate variation from a change in cost.
+The report compares the steps every pass completed, in conversation order. It refuses mixed cases, duplicate steps, incompatible setups within a folder or an empty comparison. It flags a partial case even when both sides stopped at the same step. It also names failed steps. Check quality, corrections, messages, incidents and missing counters before interpreting any difference. Repeat **at least twice per side** with the same binary and a machine with spare capacity. A single pair cannot separate variation from a change in cost.
 
 - **Measured cost.** [The cost reader](lib/usage.mjs) counts each request identifier once across the conversation, implementers, subagents and reviewers. It prices input, output, cache reads and writes at five minutes and one hour using [the rate table](lib/prices.mjs). An unknown model stops pricing. The approval line includes requests to show the proposal again. Older passes kept them in the conversation line.
 - **Closing difference.** Claude Code records a total when it closes. The difference from the transcript includes compactions. A question mark means the account is still open, includes steps left out of the comparison or fails to match the recorded requests. Older archives can include the costs of a previous session in the same folder. Recheck them against the original transcripts for the pass before quoting a closing total.
@@ -71,7 +72,7 @@ The report compares the steps every pass completed, in conversation order. It re
 
 ## Checking without spending
 
-These checks use synthetic data, local tools and reference solutions. The main CI exercises the adapter against the built CLI and a deterministic worker. The Bench workflow also [replays both eleven-step cases](subject/README.md#replaying-both-long-cases) through the CLI using only reference solutions.
+These checks use synthetic data, local tools and reference solutions. The main CI exercises the adapter against the built CLI and a deterministic worker. The Bench workflow also [drives an isolated terminal](subject/README.md#testing-the-terminal-driver) and [replays both eleven-step cases](subject/README.md#replaying-both-long-cases) through the CLI.
 
 ```sh
 node --test "bench/test/*.test.mjs"
