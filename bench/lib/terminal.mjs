@@ -32,16 +32,20 @@ const quote = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`;
 // semicolon, even with -l; a backslash before it keeps it as text.
 export const literal = (part) => (part.endsWith(';') ? `${part.slice(0, -1)}\\;` : part);
 
-// What a screen waits for. The prompt sits right under a rule; a dialog marks its choice with the
-// same sign but has no rule above it. The words of a dialog are only looked for when there is no
-// prompt: a reply that asks "Do you want…" is not one.
+// The conversation prompt sits between rules. A choice can carry the same
+// marker, and a previous prompt can remain visible above a dialog.
 export function waiting(screen) {
   const lines = screen.split('\n').filter((l) => l.trim());
   const choice = lines.findLastIndex((l) => /^\s*[│|]?\s*[❯>](\s|$)/.test(l));
   if (choice > 0 && /^\s*[╭─]─{9,}/.test(lines[choice - 1])) {
     // A modal can cover a prompt that is still in the pane's scrollback.
-    const below = lines.slice(choice + 1).join('\n');
-    if (/enter to confirm|esc to cancel|trust this folder\?/i.test(below)) return 'dialog';
+    const below = lines.slice(choice + 1);
+    if (
+      !below.some((l) => /^\s*[╰─]─{9,}/.test(l)) ||
+      /^\s*[│|]?\s*[❯>]\s*(?:\d+[.)]\s+|yes,?\s|no,?\s)/i.test(lines[choice]) ||
+      /enter to confirm|esc to cancel|trust this folder\?/i.test(below.join('\n'))
+    )
+      return 'dialog';
     return 'prompt';
   }
   if (choice !== -1 || /trust (this|the files)|enter to confirm|Yes, I accept/i.test(screen))
@@ -61,7 +65,14 @@ export function turn(file) {
     } catch {
       continue;
     }
-    if (row.isSidechain || row.isMeta || !['user', 'assistant'].includes(row.type)) continue;
+    if (
+      row.isSidechain ||
+      row.isMeta ||
+      row.isCompactSummary ||
+      row.isVisibleInTranscriptOnly ||
+      !['user', 'assistant'].includes(row.type)
+    )
+      continue;
     const said = row.message?.content;
     const text =
       typeof said === 'string'
@@ -70,12 +81,18 @@ export function turn(file) {
             .filter((b) => b.type === 'text')
             .map((b) => b.text)
             .join('\n');
+    // Tool results also have type "user". They continue the turn without
+    // replacing the message whose text the runner needs to verify.
+    const typed =
+      row.type === 'user' &&
+      text.trim() &&
+      !(Array.isArray(said) && said.some((b) => b.type === 'tool_result'));
     last = {
       ended: row.type === 'assistant' && ['end_turn', 'stop_sequence'].includes(row.message.stop_reason),
       at: Date.parse(row.timestamp),
       text,
-      typed: row.type === 'user' ? Date.parse(row.timestamp) : last.typed,
-      said: row.type === 'user' ? text : last.said,
+      typed: typed ? Date.parse(row.timestamp) : last.typed,
+      said: typed ? text : last.said,
     };
   }
   return last;
@@ -107,8 +124,12 @@ export class Terminal {
     this.type('-l', '--', '/exit');
     await delay(700);
     this.type('Enter');
-    for (const end = Date.now() + patience; Date.now() < end && this.alive(); ) await delay(250);
-    this.stop();
+    for (const end = Date.now() + patience; Date.now() < end && this.alive(); ) {
+      if (waiting(this.screen()) === 'dialog')
+        throw this.incident('a person has to finish closing the session');
+      await delay(250);
+    }
+    if (this.alive()) throw this.incident('the session did not close');
   }
   stop() {
     this.tmux('kill-session', '-t', `=${this.name}`);
@@ -178,15 +199,20 @@ export class Terminal {
         await this.shows(part);
       }
     }
-    for (let tries = 0; tries < 5; tries += 1) {
-      await delay(700);
-      this.type('Enter');
-      for (const end = Date.now() + 8000; Date.now() < end; await delay(250))
-        if ((turn(this.transcript()).typed ?? 0) >= this.sent - 1000) {
-          if (/<pasted_content\b/.test(turn(this.transcript()).said ?? ''))
-            throw this.incident('the message was typed but Claude Code took it for pasted text');
-          return;
-        }
+    await delay(700);
+    this.type('Enter');
+    // Once submitted, a delayed transcript is never a reason to press Enter
+    // again. The exact message must appear before the pass can count it.
+    for (const end = Date.now() + 40000; Date.now() < end; await delay(250)) {
+      if (waiting(this.screen()) === 'dialog')
+        throw this.incident('the session is waiting for a person');
+      const last = turn(this.transcript());
+      if ((last.typed ?? 0) < this.sent - 1000) continue;
+      if (/<pasted_content\b/.test(last.said))
+        throw this.incident('the message was typed but Claude Code took it for pasted text');
+      if (last.said.trim().replaceAll('\r\n', '\n') !== text.trim().replaceAll('\r\n', '\n'))
+        throw this.incident('the recorded message differs from what was typed');
+      return;
     }
     throw this.incident('the message was typed but the session never took it');
   }

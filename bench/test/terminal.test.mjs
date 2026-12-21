@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { Terminal, cleanEnv, literal, waiting } from '../lib/terminal.mjs';
+import { Terminal, cleanEnv, literal, turn, waiting } from '../lib/terminal.mjs';
 
 const tmux = spawnSync('tmux', ['-V']).status === 0;
 
@@ -90,5 +90,66 @@ test('A blank pane or an unknown screen receives no keys', () => {
   for (const screen of ['', 'Loading…', 'Select a language', '❯ 1. Accept']) {
     term.screen = () => screen;
     assert.throws(() => term.type('Enter'), /person/);
+  }
+});
+
+test('An isolated choice after a rule never establishes a conversation prompt', () => {
+  for (const lines of [
+    [rule, '❯ 1. Yes', rule],
+    [rule, '❯ Allow access?'],
+    [rule, '❯ Yes, continue', rule],
+  ])
+    assert.equal(waiting(lines.join('\n')), 'dialog');
+  assert.equal(waiting([rule, '❯ Write tests.', '  Then check them.', rule].join('\n')), 'prompt');
+});
+
+test('Tool results and compaction summaries never count as a new message from the person', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bench-turn-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'transcript.jsonl');
+  const at = Date.UTC(2026, 1, 1);
+  const rows = [
+    { type: 'user', message: { content: 'Make it work.' } },
+    { type: 'assistant', message: { content: [], stop_reason: 'tool_use' } },
+    { type: 'user', message: { content: [{ type: 'tool_result', content: 'Done' }] } },
+    { type: 'user', isCompactSummary: true, message: { content: 'Summary of previous work' } },
+    { type: 'user', isVisibleInTranscriptOnly: true, message: { content: 'Internal note' } },
+    { type: 'assistant', message: { content: 'All done.', stop_reason: 'end_turn' } },
+  ];
+  writeFileSync(
+    file,
+    rows.map((r, i) => JSON.stringify({ ...r, timestamp: new Date(at + i) })).join('\n'),
+  );
+  const last = turn(file);
+  assert.equal(last.typed, at);
+  assert.equal(last.said, 'Make it work.');
+  assert.equal(last.ended, true);
+});
+
+test('A changed message stops the run and a delayed transcript never gets a second Enter', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bench-typed-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const recorded of ['Correct;', 'Correct', undefined]) {
+    const term = new Terminal({ name: 'verify', cwd: dir, sockets: dir });
+    const file = join(dir, 'transcript.jsonl');
+    const sent = [];
+    term.alive = () => true;
+    term.shows = async () => {};
+    term.screen = () =>
+      !recorded && sent.includes('Enter') ? '❯ 1. Accept' : [rule, '❯ ', rule].join('\n');
+    term.tmux = (...args) => {
+      sent.push(args.at(-1));
+      if (sent.at(-1) === 'Enter' && recorded)
+        writeFileSync(
+          file,
+          JSON.stringify({ type: 'user', timestamp: new Date(), message: { content: recorded } }),
+        );
+      return { status: 0 };
+    };
+    term.transcript = () => file;
+    const run = term.say('Correct;');
+    if (recorded === 'Correct;') await run;
+    else await assert.rejects(run, recorded ? /differs/ : /person/);
+    assert.deepEqual(sent, [literal('Correct;'), 'Enter']);
   }
 });
