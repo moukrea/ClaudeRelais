@@ -1,6 +1,7 @@
 // How one side is led through a case. What the person types is fixed here, word for word, and is the
 // same on both sides. Nothing in this file starts a session: a side is an object with
 //
+//   select(step)       selects the repository within the conversation
 //   say(text)          types one message
 //   settle()           waits for the work to stop: { kind: 'done' } | { kind: 'question' }
 //   delivered(dir)     writes the delivered project in a fresh directory
@@ -28,8 +29,8 @@ async function ask(side, text, record, kind) {
 }
 
 // `judge(dir)` resolves to the judge's result once a reader, if one is due, has answered.
-export async function step(side, { id, request }, { judge, scratch }) {
-  const record = { id, from: Date.now(), messages: [], rounds: [] };
+export async function step(side, { id, target, request }, { judge, scratch }) {
+  const record = { id, target, from: Date.now(), messages: [], rounds: [] };
   await ask(side, request, record, 'request');
   for (;;) {
     const dir = scratch(id, record.rounds.length);
@@ -66,6 +67,7 @@ export async function pass(side, steps, state, { save, budget = Infinity, ...too
       throw new Incident(
         `the budget of $${budget} is spent ($${spent.toFixed(2)}): ${each.id} was not started`,
       );
+    side.select?.(each);
     const record = await step(side, each, tools);
     record.usage = await side.usage(record.from, record.to);
     if (!state.steps.length) record.usage.paused = 0;

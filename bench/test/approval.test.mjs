@@ -13,21 +13,31 @@ function fixture(t) {
   const dir = join(side.home, 'profiles', 'local', 'topics', 'sample');
   mkdirSync(dir, { recursive: true });
   const id = 'R-AA00000000';
+  const ticket = {
+    id,
+    rev: 5,
+    project: 'toolshed',
+    state: 'approval',
+    evidence: { sha: 'a'.repeat(40) },
+  };
   const show = (minutes, more = {}) =>
     writeFileSync(
       join(dir, 'sample.decision.json'),
       JSON.stringify({
         id,
+        rev: ticket.rev,
+        sha: ticket.evidence.sha,
+        delivery: 'integration',
         kind: 'delivery',
         at: Date.now() - minutes * 60000,
         ...more,
       }),
     );
-  return { root, id, side, show };
+  return { root, ticket, side, show };
 }
 
 test('Only a local commit gets an hour, including when the bench compares older releases', async (t) => {
-  const { id, side, show } = fixture(t);
+  const { ticket, side, show } = fixture(t);
   assert.equal(side.env.RELAIS_REVIEW, 'chat');
   const sent = [];
   side.terminal.say = async (text) => {
@@ -36,7 +46,11 @@ test('Only a local commit gets an hour, including when the bench compares older 
     if (text === SHOW) show(0);
   };
   side.terminal.idle = async () => {};
-  side.cli = () => ({ ticket: { state: 'delivered' } });
+  let delivered = false;
+  side.cli = () => {
+    delivered = !delivered;
+    return { ticket: delivered ? ticket : { ...ticket, state: 'delivered' } };
+  };
   for (const [minutes, fields, ready] of [
     [10, {}, true],
     [15, {}, false],
@@ -45,17 +59,22 @@ test('Only a local commit gets an hour, including when the bench compares older 
     [20, { delivery: 'integration' }, false],
     [20, { delivery: 'github' }, false],
     [20, { report: true }, false],
+    [1, { delivery: 'github' }, false],
+    [1, { push: true }, false],
+    [1, { report: true }, false],
+    [1, { rev: 4 }, false],
+    [1, { sha: 'b'.repeat(40) }, false],
     [2, { kind: 'plan' }, false],
     [-1, { localCommit: true }, false],
   ]) {
     side.terminal.sent = 0;
     show(minutes, fields);
-    assert.equal(side.presented(id), ready, JSON.stringify(fields));
+    assert.equal(side.presented(ticket), ready, JSON.stringify(fields));
   }
   show(40, { localCommit: true });
-  assert.equal(await side.approve({ id }), 1);
+  assert.equal(await side.approve(ticket), 1);
   assert.deepEqual(sent, [APPROVE]);
-  assert.equal(await side.approve({ id }), 2);
+  assert.equal(await side.approve(ticket), 2);
   assert.deepEqual(sent, [APPROVE, SHOW, APPROVE]);
   assert.equal(side.approvals.length, 3);
 });

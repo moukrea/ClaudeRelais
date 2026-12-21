@@ -1,6 +1,6 @@
 // Leads one side through one case. See README.md.
 //
-//   node bench/run.mjs --side plain|relais --case chain|scoped --out <folder>
+//   node bench/run.mjs --side plain|relais --case chain|scoped|project|multi --out <folder>
 //        [--only <step>]… [--bin claude-relais] [--model claude-opus-5-5] [--effort high]
 //        --budget <usd> --real
 //
@@ -14,11 +14,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { cases, plan, prepare, remaining } from './lib/cases.mjs';
 import { judge, readerRule } from './lib/judge.mjs';
 import { Incident, pass } from './lib/pass.mjs';
 import { Plain, Relais } from './lib/sides.mjs';
 import { Terminal, cleanEnv } from './lib/terminal.mjs';
-import { SEED, copyProject, listSteps } from './subject/project.mjs';
 
 const { values } = parseArgs({
   options: {
@@ -36,26 +36,26 @@ const { values } = parseArgs({
 const budget = Number(values.budget);
 if (
   !['plain', 'relais'].includes(values.side) ||
-  !['chain', 'scoped'].includes(values.case) ||
+  !cases.includes(values.case) ||
   !values.out ||
-  (values.real && !(budget > 0))
+  (values.real && !(Number.isFinite(budget) && budget > 0))
 ) {
   console.error(
-    'Usage: node bench/run.mjs --side plain|relais --case chain|scoped --out <folder> [--only <step>]… ' +
+    'Usage: node bench/run.mjs --side plain|relais --case ' +
+      cases.join('|') +
+      ' --out <folder> [--only <step>]… ' +
       '[--bin …] [--model …] [--effort …] --budget <usd> --real',
   );
   process.exit(2);
 }
-const steps = listSteps(values.case)
-  .filter((s) => !values.only.length || values.only.includes(s.id))
-  .map((s) => ({ id: s.id, request: fs.readFileSync(path.join(s.root, 'request.md'), 'utf8').trim() }));
-const missing = values.only.find((id) => !steps.some((s) => s.id === id));
-if (missing) throw new Error(`no such step: ${missing}`);
+const groups = plan(values.case, values.only);
 const out = path.resolve(values.out);
 
 if (!values.real) {
   console.log(`${values.side} · ${values.case} · ${values.model} at ${values.effort} · in ${out}`);
-  for (const s of steps) console.log(`  ${s.id} (${s.request.split(/\s+/).length} words)`);
+  for (const [, list] of groups)
+    for (const s of list)
+      console.log(`  ${s.id} → ${s.target} (${s.request.split(/\s+/).length} words)`);
   console.log('Nothing was started. Add --budget <usd> --real to run billed sessions.');
   process.exit(0);
 }
@@ -73,33 +73,39 @@ const setup = {
   ...(bin && { relais: createHash('sha256').update(fs.readFileSync(bin)).digest('hex') }),
 };
 
-// The chain shares one project and one conversation; each scoped ticket has its own.
-const groups =
-  values.case === 'chain' ? [['chain', steps]] : steps.map((s) => [path.basename(s.id), [s]]);
+// One conversation per group. Read the entire selection before opening the first session.
+const spends = (state) => state.steps.reduce((sum, s) => sum + s.usage.total.usd, 0);
 let left = budget;
+const planned = [];
 for (const [name, list] of groups) {
   const root = path.join(out, name);
   const file = path.join(root, 'pass.json');
-  const project = path.join(root, 'project');
-  if (!fs.existsSync(file)) {
-    copyProject(SEED, project);
-    const git = (...args) => execFileSync('git', args, { cwd: project });
-    git('init', '-q', '-b', 'main');
-    git('config', 'user.name', 'Toolshed');
-    git('config', 'user.email', 'toolshed@example.invalid');
-    git('add', '-A');
-    git('-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Toolshed');
-    fs.writeFileSync(
-      file,
-      JSON.stringify({ setup, session: randomUUID(), begun: Date.now(), incidents: [], steps: [] }),
-    );
-  }
-  const state = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const save = () => fs.writeFileSync(file, JSON.stringify(state, null, 2) + '\n');
+  const fresh = !fs.existsSync(file);
+  const state = fresh
+    ? { setup, session: randomUUID(), incidents: [], steps: [] }
+    : JSON.parse(fs.readFileSync(file, 'utf8'));
   if (JSON.stringify(state.setup) !== JSON.stringify(setup))
     throw new Error(
       `${root} was started with another setup: use a new folder\n${JSON.stringify(state.setup)}`,
     );
+  const todo = remaining(values.case, list, state);
+  left -= spends(state);
+  if (todo.length || !state.account || state.account.open)
+    planned.push({ name, root, file, state, fresh, todo });
+  else console.log(`${name}: already done · ${file}`);
+}
+
+for (const { name, root, file, state, fresh, todo } of planned) {
+  if (todo.length && !(left > 0)) throw new Error(`Budget spent: ${todo[0].id} was not started`);
+  const save = () => {
+    fs.writeFileSync(file + '.tmp', JSON.stringify(state, null, 2) + '\n');
+    fs.renameSync(file + '.tmp', file);
+  };
+  if (fresh) {
+    prepare(root, values.case);
+    state.begun = Date.now();
+    save();
+  }
 
   // tmux refuses a long socket path: it lives in the temporary folder, not in the pass.
   const tag = createHash('sha256').update(root).digest('hex').slice(0, 10);
@@ -107,6 +113,7 @@ for (const [name, list] of groups) {
   fs.mkdirSync(sockets, { recursive: true, mode: 0o700 });
   const options = {
     root,
+    scenario: values.case,
     sockets,
     bin,
     model: values.model,
@@ -133,7 +140,7 @@ for (const [name, list] of groups) {
     await reader.say(
       'Review the anonymous submission under project/. Leave that folder unchanged. ' +
         'Write answer.md with YES or NO alone on the first line, then one line per point.\n\n' +
-        rule.question.replace(/(?<!\n)\n(?!\n)/g, ' '),
+        rule.question.replace(/\s+/g, ' '),
     );
     await reader.idle();
     await reader.close();
@@ -142,30 +149,39 @@ for (const [name, list] of groups) {
       throw new Incident(`${cwd}/answer.md does not start with YES or NO`);
     return /YES/.test(answer) ? 'yes' : 'no';
   };
+  const before = spends(state);
+  const scratch = fs.mkdtempSync(path.join(sockets, 'deliveries-'));
   const tools = {
-    budget: left,
+    budget: before + left,
     save,
-    scratch: (id, round) => fs.mkdtempSync(path.join(sockets, `${path.basename(id)}-${round}-`)),
+    scratch: (id, round) => fs.mkdtempSync(path.join(scratch, `${path.basename(id)}-${round}-`)),
     judge: async (dir, id) => {
-      const rule = readerRule(listSteps(values.case).find((s) => s.id === id));
+      const rule = readerRule(todo.find((s) => s.id === id));
       const reader = rule ? await read(dir, rule, `${path.basename(id)}-${Date.now()}`) : undefined;
-      return judge(dir, id, { reader });
+      return judge(dir, id, { reader, scenario: values.case });
     },
   };
   const begun = Date.now();
-  side.start();
-  side.mark();
   try {
-    await pass(side, list, state, tools);
+    if (todo.length) {
+      delete state.account;
+      save();
+      side.start();
+      side.mark();
+      await pass(side, todo, state, tools);
+    }
+    state.account = await side.close(options.since);
+    save();
   } catch (error) {
     if (!(error instanceof Incident)) throw error;
     state.incidents.push({ at: Date.now(), since: begun, what: error.message });
     save();
     console.error(`Stopped: ${error.message}\n\nOnce it is settled, run the same command again.`);
-    process.exit(1);
+    process.exitCode = 1;
+    break;
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
   }
-  state.account = await side.close(options.since);
-  save();
-  left -= state.steps.reduce((sum, s) => sum + s.usage.total.usd, 0);
+  left -= spends(state) - before;
   console.log(`${name}: ${state.steps.length} step(s) done · ${file}`);
 }

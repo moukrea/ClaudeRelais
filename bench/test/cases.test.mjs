@@ -86,3 +86,28 @@ test('The second subject starts from identical files in one or two Git repositor
   }
   assert.throws(() => prepare(join(root, 'workspace'), 'multi'), /empty project directory/);
 });
+
+test('Previewing any plan on either side writes nothing and invokes no model', (t) => {
+  const root = folder(t);
+  const out = join(root, 'absent');
+  const run = (side, scenario, ...args) =>
+    execFileSync(
+      process.execPath,
+      ['bench/run.mjs', '--out', out, '--case', scenario, '--side', side, ...args],
+      { encoding: 'utf8', env: { ...process.env, PATH: root }, stdio: 'pipe' },
+    );
+  for (const scenario of ['chain', 'scoped', 'project', 'multi']) {
+    const preview = (side) => run(side, scenario).split('\n').slice(1);
+    const plain = preview('plain');
+    assert.deepEqual(plain, preview('relais'));
+    const steps = plan(scenario).flatMap(([, list]) => list);
+    assert.deepEqual(
+      plain.filter((s) => s.includes('→')).map((s) => s.split(' (')[0].trim()),
+      steps.map((step) => step.id + ' → ' + step.target),
+    );
+    assert.match(plain.at(-2), /Nothing was started/);
+  }
+  assert.throws(() => run('relais', 'chain', '--only', 'stock/01-transfers'), /no such step/);
+  assert.throws(() => run('plain', 'chain', '--budget', 'Infinity', '--real'), /Usage/);
+  assert.equal(fs.existsSync(out), false);
+});
