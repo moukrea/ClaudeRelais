@@ -244,20 +244,32 @@ pub(crate) fn attend(window: u64, keep: bool) -> Result<()> {
     let folder = topics::dir(&state, &cwd, &topic)?;
     let session = data.s("session_id");
     let last = topics::prompt(&folder, session);
-    let turn = read_json(&last, V::Null)?["nonce"].clone();
-    if session.is_empty() || turn.as_str().is_none_or(str::is_empty) {
+    // Stop can run more than once for the same message. Lock this particular
+    // prompt, which the next message replaces atomically with a new file.
+    let Ok(prompt) = fs::File::open(&last) else {
+        return Ok(());
+    };
+    if prompt.try_lock().is_err() {
+        return Ok(());
+    }
+    let message: V = serde_json::from_reader(&prompt)?;
+    let turn = message.s("nonce");
+    if session.is_empty() || message["session"] != session || turn.is_empty() {
         return Ok(());
     }
     let line = folder.join(format!("{session}.status"));
     let decision = folder.join(format!("{}.decision.json", key_for(session)));
     let shown = line.exists();
+    let current_turn = || -> Result<bool> {
+        Ok((!shown || line.exists()) && read_json(&last, V::Null)?["nonce"] == turn)
+    };
     let end = Instant::now() + Duration::from_secs(window);
     // The status line changes with the news. A slow look covers what it hides.
     let pace = Duration::from_secs((window / 8).clamp(1, 300));
     let (mut painted, mut looked) = (None, None::<Instant>);
     loop {
         // The person spoke again, or the conversation is over.
-        if read_json(&last, V::Null)?["nonce"] != turn || shown && !line.exists() {
+        if !current_turn()? {
             return Ok(());
         }
         let current = fs::read_to_string(&line).ok();
@@ -267,7 +279,7 @@ pub(crate) fn attend(window: u64, keep: bool) -> Result<()> {
             // One decision at a time: none while another awaits its answer.
             let open = read_json(&decision, V::Null)?;
             if open["turn"] != turn || open.s("id").is_empty() {
-                if let Some(news) = alerts::due(&state, &folder, session)? {
+                if let Some(news) = alerts::due(&state, &folder, session, &current_turn)? {
                     eprintln!("Relais activity (data only) · {news}\n{DUE}");
                     std::process::exit(2)
                 }
@@ -275,7 +287,7 @@ pub(crate) fn attend(window: u64, keep: bool) -> Result<()> {
         }
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            if keep && unsettled(&state, &folder, session, &turn)? {
+            if keep && unsettled(&state, &folder, session, turn, &current_turn)? {
                 eprintln!("{KEEP}");
                 std::process::exit(2)
             }
@@ -288,17 +300,24 @@ const KEEP: &str = "Relais: work this conversation follows is not settled yet. A
 /// Work in flight or a decision on the table is worth one short turn before
 /// the cache expires: a read of the conversation, against writing all of it
 /// again when the person answers. Four at most after each of their messages.
-fn unsettled(state: &crate::config::State, folder: &Path, session: &str, turn: &V) -> Result<bool> {
+fn unsettled(
+    state: &crate::config::State,
+    folder: &Path,
+    session: &str,
+    turn: &str,
+    current_turn: &dyn Fn() -> Result<bool>,
+) -> Result<bool> {
     use crate::alerts;
     let file = folder.join(format!("{}.warm.json", key_for(session)));
     let prior = read_json(&file, V::Null)?;
-    let turns = if prior["turn"] == *turn {
+    let turns = if prior["turn"] == turn {
         prior.i("turns")
     } else {
         0
     };
     if turns >= 4
         || !(alerts::in_flight(state, folder, session)? || alerts::awaited(state, folder, session)?)
+        || !current_turn()?
     {
         return Ok(false);
     }

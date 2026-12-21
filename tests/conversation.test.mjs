@@ -728,7 +728,11 @@ test(
     // Keeping context cannot refresh the person's approval window.
     assert.equal(readFileSync(decision, 'utf8'), proposal);
     // The person's next message leaves any earlier wait without a word.
-    const waiting = spawn(bin, ['__attend', '30'], { cwd, env, stdio: ['pipe', 'ignore', 'ignore'] });
+    const waiting = spawn(bin, ['__attend', '30', 'keep'], {
+      cwd,
+      env,
+      stdio: ['pipe', 'ignore', 'ignore'],
+    });
     waiting.stdin.end(turn);
     const left = new Promise((resolve) => waiting.on('exit', resolve));
     await new Promise((resolve) => setTimeout(resolve, 2000));
@@ -755,9 +759,37 @@ test(
     cli(cwd, 'go', made.id, '--manual');
     say('And this one?');
     await api.ticket({ id });
+    // Settings applied inside the terminal may shorten the configured window.
+    for (const [key, value] of [
+      ['FORCE_PROMPT_CACHING_5M', '1'],
+      ['CLAUDE_CODE_PROMPT_CACHE_TTL', '5m'],
+      ['DISABLE_PROMPT_CACHING', '1'],
+    ]) {
+      const short = spawnSync(bin, ['__attend', '0', 'keep'], {
+        cwd,
+        env: { ...env, [key]: value },
+        input: turn,
+        encoding: 'utf8',
+      });
+      assert.equal(short.status, 0, short.stderr);
+    }
+    // Overlapping Stop hooks must not each spend a read on the same turn.
+    const first = spawn(bin, ['__attend', '30', 'keep'], {
+      cwd,
+      env,
+      stdio: ['pipe', 'ignore', 'ignore'],
+    });
+    first.stdin.end(turn);
+    const closed = new Promise((resolve) => first.on('exit', resolve));
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    assert.equal(attend(0, 'keep').status, 0);
+    say('Keep me posted.');
+    // A replacement prompt can start watching immediately, even before the
+    // previous watcher notices that the person spoke again.
     const busy = attend(1, 'keep');
     assert.equal(busy.status, 2, busy.stderr);
     assert.match(busy.stderr, /single word Waiting/);
+    assert.equal(await closed, 0);
     // A session without a message from the person cannot spend on their behalf.
     const noMessage = spawnSync(bin, ['__attend', '0', 'keep'], {
       cwd,

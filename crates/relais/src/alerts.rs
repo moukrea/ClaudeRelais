@@ -284,10 +284,20 @@ fn waiting(state: &State, folder: &Path, session: &str) -> Result<Option<(Client
 }
 /// One of them that this conversation has not heard of. It is taken here:
 /// neither a later look nor the digest of the next message says it again.
-pub(crate) fn due(state: &State, folder: &Path, session: &str) -> Result<Option<String>> {
+pub(crate) fn due(
+    state: &State,
+    folder: &Path,
+    session: &str,
+    current_turn: &dyn Fn() -> Result<bool>,
+) -> Result<Option<String>> {
     let Some((c, rows)) = waiting(state, folder, session)? else {
         return Ok(None);
     };
+    // The person may have spoken while the server was answering. Leave the
+    // receipt to the new message and its own digest in that case.
+    if rows.is_empty() || !current_turn()? {
+        return Ok(None);
+    }
     Ok(take(&c, &channel(folder, session), &rows, 1)?
         .first()
         .map(told))
