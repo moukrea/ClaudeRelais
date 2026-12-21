@@ -12,7 +12,68 @@ import {
   draft,
   repo,
   resolveScope,
+  saveScope,
 } from './fixtures/chat.mjs';
+
+test('Only fresh, writable local scopes can skip an empty duplicate search', async () => {
+  const cwd = join(home, 'vacant');
+  repo(cwd);
+  cli(cwd, 'init', ...checks);
+  const scope = await resolveScope(client, cwd);
+  const { api, say, folder } = conversation(scope.projects, cwd, true, scope);
+  const request = 'Fix the displayed price and check the totals.';
+  const hint = /No active tickets/;
+  assert.doesNotMatch(say(request).toString(), hint);
+  saveScope(folder, 'Tests', scope.projects, client.profile.device);
+  assert.match(say(request).toString(), hint);
+  for (const msg of ['Why is it wrong?', 'Yes.', 'I reviewed and approve.', 'Fix R-0123456789.'])
+    assert.doesNotMatch(say(msg).toString(), hint);
+  assert.doesNotMatch(conversation(scope.projects, cwd, false, scope).say(request).toString(), hint);
+  saveScope(folder, 'Tests', scope.projects, 'another-device');
+  assert.doesNotMatch(say(request).toString(), hint);
+  saveScope(
+    folder,
+    'Tests',
+    scope.projects.map((p) => ({ ...p, role: 'reader' })),
+    client.profile.device,
+  );
+  assert.doesNotMatch(say(request).toString(), hint);
+  saveScope(folder, 'Tests', scope.projects, client.profile.device);
+  say(request);
+  const saved = await api.draft({ ...draft('vacant'), title: 'Private draft', start: false });
+  assert.doesNotMatch(say(request).toString(), /No active tickets|Private draft/);
+  cli(cwd, 'retire', saved.split(' ')[0]);
+  assert.match(say(request).toString(), hint);
+});
+
+test('A foreground ticket names each safe automatic check once and keeps custom commands private', async () => {
+  for (const [name, check, regression, expected] of [
+    ['same-suite', 'npm test', 'npm test', ['npm test']],
+    ['two-suites', 'node --test', 'npm test', ['node --test', 'npm test']],
+    ['custom-suite', 'echo private-command', 'npm test', ['npm test']],
+    ['private-suite', 'echo private-command', '', undefined],
+  ]) {
+    const cwd = join(home, name);
+    repo(cwd);
+    cli(
+      cwd,
+      'init',
+      '--check',
+      check,
+      ...(regression ? ['--regression', regression] : []),
+      ...checks.slice(4),
+    );
+    const { projects } = await resolveScope(client, cwd);
+    const { api, say } = conversation(projects, cwd);
+    say('Fix the value.');
+    const job = await api.draft({ ...draft(name), route: 'here' });
+    assert.equal(job.base, git(job.worktree, 'rev-parse', 'HEAD'));
+    assert.deepEqual(job.automaticChecks, expected);
+    assert.doesNotMatch(JSON.stringify(job), /private-command/);
+    assert.match(job.instruction, /manage finish/);
+    assert.equal(job.state, 'working');
+  }
+});
 
 test('A tiny fix can reuse the chat result while preserving the proof, ticket, and explicit approval', async () => {
   const cwd = join(home, 'tiny');

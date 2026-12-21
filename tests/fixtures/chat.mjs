@@ -108,6 +108,7 @@ function conversation(projects, cwd, delegate = true, scope, views) {
         RELAIS_CWD: cwd,
         RELAIS_JOURNAL: '0',
         RELAIS_PREVIEW: preview,
+        RELAIS_TICKET_HINTS: delegate ? '1' : '0',
         RELAIS_FROM: from,
       },
     });
