@@ -33,6 +33,9 @@ if (!process.env.RELAIS_TTY) {
         ? readFileSync(val('--append-system-prompt-file'), 'utf8')
         : '',
       ttl: process.env.CLAUDE_CODE_PROMPT_CACHE_TTL,
+      stop: args.includes('--settings')
+        ? JSON.parse(readFileSync(val('--settings'), 'utf8')).hooks?.Stop?.[0]?.hooks?.[0]
+        : undefined,
       window: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW,
       cap: process.env.BASH_MAX_OUTPUT_LENGTH,
       code: process.env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE,

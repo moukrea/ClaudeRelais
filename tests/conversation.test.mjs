@@ -16,6 +16,7 @@ import {
   cli,
   cmd,
   git,
+  keyFor,
   conversation,
   draft,
   repo,
@@ -713,6 +714,8 @@ test(
     assert.equal(attend(1).status, 0);
     const shown = await api.ticket({ id });
     assert.equal(shown.point.kind, 'delivery');
+    const decision = join(folder, keyFor(session) + '.decision.json');
+    const proposal = readFileSync(decision, 'utf8');
     // One decision at a time: nothing wakes while this one awaits its answer.
     assert.equal(attend(1).status, 0);
     // Meanwhile a short turn keeps the conversation cached, four times at most.
@@ -722,6 +725,8 @@ test(
       assert.match(kept.stderr, /single word Waiting/);
     }
     assert.equal(attend(1, 'keep').status, 0);
+    // Keeping context cannot refresh the person's approval window.
+    assert.equal(readFileSync(decision, 'utf8'), proposal);
     // The person's next message leaves any earlier wait without a word.
     const waiting = spawn(bin, ['__attend', '30'], { cwd, env, stdio: ['pipe', 'ignore', 'ignore'] });
     waiting.stdin.end(turn);
@@ -753,6 +758,15 @@ test(
     const busy = attend(1, 'keep');
     assert.equal(busy.status, 2, busy.stderr);
     assert.match(busy.stderr, /single word Waiting/);
+    // A session without a message from the person cannot spend on their behalf.
+    const noMessage = spawnSync(bin, ['__attend', '0', 'keep'], {
+      cwd,
+      env,
+      input: JSON.stringify({ session_id: randomUUID() }),
+      encoding: 'utf8',
+      timeout: 5000,
+    });
+    assert.equal(noMessage.status, 0, noMessage.stderr);
   },
 );
 

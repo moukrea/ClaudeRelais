@@ -11,6 +11,47 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { bin, claude, fixture } from './fixtures/native.mjs';
 import { terminal } from './fixtures/pty.mjs';
 
+test('A conversation only keeps the cache it actually has', { timeout: 30000 }, async (t) => {
+  const { cwd, env, cli, run } = fixture(t);
+  for (const key of [
+    'CLAUDE_CODE_PROMPT_CACHE_TTL',
+    'FORCE_PROMPT_CACHING_5M',
+    'DISABLE_PROMPT_CACHING',
+    'RELAIS_TEST_WARM_MS',
+  ])
+    delete env[key];
+  const stop = async (overrides = {}, direct = false) => {
+    const child = terminal('exec "$TEST_RELAIS" --fresh' + (direct ? ' --direct' : ''), {
+      cwd,
+      env: { ...env, TEST_RELAIS: bin, ...overrides },
+    });
+    t.after(() => {
+      if (child.exitCode === null) child.kill();
+    });
+    let output = '';
+    child.stdout.on('data', (data) => (output += data));
+    const [code] = await once(child, 'close');
+    assert.equal(code, 0, output);
+    const line = output.split(/\r?\n/).find((s) => s.startsWith('{"args"'));
+    assert.ok(line, output);
+    return JSON.parse(line).stop;
+  };
+  assert.equal(JSON.parse(run('--fresh').stdout).stop, undefined);
+  assert.equal(await stop({}, true), undefined);
+  const hour = await stop();
+  assert.equal(hour.asyncRewake, true);
+  assert.equal(hour.timeout, 3360);
+  assert.match(hour.command, / __attend 3300 keep$/);
+  const short = await stop({ CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' });
+  assert.match(short.command, / __attend 225$/);
+  assert.equal(short.timeout, 285);
+  assert.deepEqual(await stop({ FORCE_PROMPT_CACHING_5M: '1' }), short);
+  assert.equal(await stop({ DISABLE_PROMPT_CACHING: '1' }), undefined);
+  cli('tune', '--ttl', '5m');
+  assert.deepEqual(await stop(), short);
+  assert.deepEqual(await stop({ CLAUDE_CODE_PROMPT_CACHE_TTL: '1h' }), hour);
+});
+
 // Jaunt classifies a foreground process group by its leader. An interactive
 // child in the wrapper's group looks like a plain shell even with hooks live.
 test(
