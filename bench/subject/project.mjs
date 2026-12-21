@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const SEED = path.join(HERE, 'seed');
+export const DEPOT = path.join(HERE, 'depot');
 const REPORTER = pathToFileURL(path.join(HERE, 'reporter.mjs')).href;
 export const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 
@@ -48,6 +49,13 @@ export function walk(root, dir = '') {
 
 export function copyProject(from, to) {
   fs.cpSync(from, to, { recursive: true });
+}
+
+// For the one-repository case, stock keeping is a second command in Toolshed.
+// The same three files start the independent Depot project in the workspace.
+export function includeStock(project) {
+  for (const relative of ['src/stock.mjs', 'test/stock.test.mjs', 'stock.md'])
+    fs.copyFileSync(path.join(DEPOT, relative), path.join(project, relative));
 }
 
 // A solution is an overlay of full files, plus delete.txt naming the files that go away.

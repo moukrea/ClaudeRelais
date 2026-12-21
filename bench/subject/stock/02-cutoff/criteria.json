@@ -1,0 +1,15 @@
+[
+  {
+    "id": "prefix",
+    "tests": [
+      "A cutoff selects a prefix before validation",
+      "A large cutoff and the default retain all movements"
+    ],
+    "sentence": "Count and validate only the first N entries including transfers. Zero selects nothing, while omitting the cutoff or going beyond the end selects everything."
+  },
+  {
+    "id": "option-errors",
+    "tests": ["Cutoff parsing is strict and precedes file access"],
+    "sentence": "Accept --through once with a nonnegative safe integer in decimal digits. Reject other options with Invalid options before opening the journal."
+  }
+]

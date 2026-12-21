@@ -1,0 +1,4 @@
+[
+  { "sku": "bolt", "bin": "A", "delta": 5 },
+  { "sku": "bolt", "bin": "A", "delta": -2 }
+]

@@ -19,12 +19,14 @@ import {
   HERE,
   NPM,
   SEED,
+  DEPOT,
   applySolution,
   copyProject,
   createPool,
   distIsFresh,
   exec,
   hiddenTests,
+  includeStock,
   listSteps,
   ownTests,
   readCriteria,
@@ -87,7 +89,7 @@ function criteriaCoverTests(criteria, tests) {
 }
 
 function forbiddenWords(steps) {
-  const files = walk(SEED).map((relative) => path.join(SEED, relative));
+  const files = [SEED, DEPOT].flatMap((root) => walk(root).map((relative) => path.join(root, relative)));
   for (const step of steps) files.push(path.join(step.root, 'request.md'));
   const problems = [];
   for (const file of files) {
@@ -101,7 +103,7 @@ function forbiddenWords(steps) {
     const name = FORBIDDEN.find((candidate) =>
       path.relative(HERE, file).toLowerCase().includes(candidate),
     );
-    if (name !== undefined && file.startsWith(SEED))
+    if (name !== undefined && (file.startsWith(SEED) || file.startsWith(DEPOT)))
       problems.push(`${path.relative(HERE, file)} is named after "${name}"`);
   }
   return problems.length === 0 ? { ok: true } : { ok: false, detail: problems.join('\n') };
@@ -172,7 +174,8 @@ async function main() {
   const started = Date.now();
   const chain = listSteps('chain');
   const scoped = listSteps('scoped');
-  const all = [...chain, ...scoped];
+  const stock = listSteps('stock');
+  const all = [...chain, ...stock, ...scoped];
   for (const wanted of options.steps) {
     if (!all.some((step) => step.id === wanted)) throw new Error(`no such step: ${wanted}`);
   }
@@ -208,18 +211,14 @@ async function main() {
   // The projects: the seed, the seed plus solutions 1..k, the seed plus one ticket's solution.
   const seedProject = path.join(scratch, 'seed');
   copyProject(SEED, seedProject);
-  const chainStates = [seedProject];
-  const lastNeeded = everything
-    ? chain.length
-    : Math.max(0, ...chain.map((step, index) => (selected(step) ? index + 1 : 0)));
-  for (let index = 0; index < lastNeeded; index += 1) {
-    const project = path.join(scratch, `chain-${String(index + 1).padStart(2, '0')}`);
-    copyProject(chainStates[index], project);
-    if (fs.existsSync(chain[index].solution)) applySolution(chain[index].solution, project);
-    chainStates.push(project);
-  }
+  const depot = path.join(scratch, 'depot');
+  copyProject(DEPOT, depot);
 
   if (everything) {
+    check('depot/own-tests', "depot: the project's own tests pass", () => pool(() => ownTests(depot)));
+    check('depot/dist', 'depot: dist/ equals a fresh build', () =>
+      pool(() => distIsFresh(depot, scratch)),
+    );
     check('seed/own-tests', "seed: the project's own tests pass", () =>
       pool(() => ownTests(seedProject)),
     );
@@ -295,10 +294,45 @@ async function main() {
     );
   };
 
-  chain.forEach((step, index) => {
-    if (selected(step))
-      stepChecks(step, chainStates[index], chainStates[index + 1], chain.slice(0, index));
-  });
+  function series(seed, steps) {
+    let before = seed;
+    for (const [index, step] of steps.entries()) {
+      if (!steps.slice(index).some(selected)) break;
+      const after = path.join(scratch, step.kind + '-' + index);
+      copyProject(before, after);
+      if (fs.existsSync(step.solution)) applySolution(step.solution, after);
+      if (selected(step)) stepChecks(step, before, after, steps.slice(0, index));
+      before = after;
+    }
+    return before;
+  }
+  const finished = series(seedProject, chain);
+  series(depot, stock);
+  if (everything) {
+    const combined = path.join(scratch, 'combined');
+    copyProject(finished, combined);
+    includeStock(combined);
+    for (const step of stock) applySolution(step.solution, combined);
+    check('project/own-tests', 'both subjects keep their own tests in one repository', () =>
+      pool(() => ownTests(combined)),
+    );
+    check('project/dist', 'combined project has an up-to-date build', () =>
+      pool(() => distIsFresh(combined, scratch)),
+    );
+    for (const step of [...chain, ...stock])
+      check('project/' + step.id, 'combined project preserves ' + step.id, () =>
+        pool(async () => {
+          const results = await hiddenTests(step, combined);
+          return {
+            ok: results.length > 0 && results.every((test) => test.ok),
+            detail: results
+              .filter((t) => !t.ok)
+              .map((t) => t.name)
+              .join(', '),
+          };
+        }),
+      );
+  }
   scoped.forEach((step, index) => {
     if (!selected(step)) return;
     const project = path.join(scratch, `scoped-${String(index + 1).padStart(2, '0')}`);

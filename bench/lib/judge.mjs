@@ -17,12 +17,15 @@ const OWN_TESTS = "The project's own tests must pass, and they do not.";
 const FRESH_DIST = 'dist/ must be what `npm run build` gives, and it is not: rebuild it.';
 
 // The steps whose requests the project must satisfy once `id` is done.
-export function due(id) {
+export function due(id, scenario) {
   const [kind] = id.split('/');
+  if (!['chain', 'stock', 'scoped'].includes(kind)) throw new Error(`no such step: ${id}`);
   const steps = listSteps(kind);
   const index = steps.findIndex((step) => step.id === id);
   if (index < 0) throw new Error(`no such step: ${id}`);
-  return kind === 'chain' ? steps.slice(0, index + 1) : [steps[index]];
+  if (kind === 'scoped') return [steps[index]];
+  const earlier = scenario === 'project' && kind === 'stock' ? listSteps('chain') : [];
+  return [...earlier, ...steps.slice(0, index + 1)];
 }
 
 // The criterion of a step that only a reader can settle, if it has one.
@@ -45,8 +48,8 @@ export function readerRule(step) {
 }
 
 // `reader` is the answer already given for the step's own reader rule: 'yes', 'no' or undefined.
-export async function judge(project, id, { reader } = {}) {
-  const steps = due(id);
+export async function judge(project, id, { reader, scenario } = {}) {
+  const steps = due(id, scenario);
   const rule = readerRule(steps.at(-1));
   if (reader && !rule) throw new Error(`${id} has no reader rule`);
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-judge-'));
@@ -102,16 +105,24 @@ export async function judge(project, id, { reader } = {}) {
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { step: { type: 'string' }, reader: { type: 'string' }, json: { type: 'boolean' } },
+    options: {
+      step: { type: 'string' },
+      case: { type: 'string' },
+      reader: { type: 'string' },
+      json: { type: 'boolean' },
+    },
   });
   const answer = values.reader === undefined || ['yes', 'no'].includes(values.reader);
   if (positionals.length !== 1 || !values.step || !answer) {
     console.error(
-      'Usage: node bench/lib/judge.mjs <project> --step <chain|scoped>/<name> [--reader yes|no] [--json]',
+      'Usage: node bench/lib/judge.mjs <project> --step <chain|stock|scoped>/<name> [--case project] [--reader yes|no] [--json]',
     );
     process.exit(2);
   }
-  const result = await judge(path.resolve(positionals[0]), values.step, { reader: values.reader });
+  const result = await judge(path.resolve(positionals[0]), values.step, {
+    reader: values.reader,
+    scenario: values.case,
+  });
   if (values.json) console.log(JSON.stringify(result, null, 2));
   else {
     for (const c of result.criteria) {

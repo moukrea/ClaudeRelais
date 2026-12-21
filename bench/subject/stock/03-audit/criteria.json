@@ -1,0 +1,17 @@
+[
+  {
+    "id": "audit-totals",
+    "tests": ["Audit groups receipts, issues and moved units by sku"],
+    "sentence": "In audit mode give each seen sku one sorted row of received, issued, moved and onHand totals. Count each transferred unit once and retain zero balances."
+  },
+  {
+    "id": "audit-cutoff",
+    "tests": ["Audit respects the cutoff in either option order"],
+    "sentence": "Accept --audit before or after --through N. Include only the selected prefix."
+  },
+  {
+    "id": "audit-errors",
+    "tests": ["Audit enforces stock and option errors"],
+    "sentence": "Keep the normal movement errors and reject a repeated --audit with Invalid options."
+  }
+]

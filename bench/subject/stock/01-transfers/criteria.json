@@ -1,0 +1,20 @@
+[
+  {
+    "id": "conservation",
+    "tests": [
+      "Transfers conserve units and omit depleted bins",
+      "Bin and sku keys are distinct even with punctuation"
+    ],
+    "sentence": "A transfer moves units between distinct bins of one sku. Report the resulting nonempty bins in their usual order, including names with punctuation."
+  },
+  {
+    "id": "stock-bounds",
+    "tests": ["An impossible transfer fails where posted"],
+    "sentence": "Reject a transfer at its own position if its source would go negative or its destination would overflow, even if a later entry would cover it."
+  },
+  {
+    "id": "transfer-shape",
+    "tests": ["Reject mixed and malformed transfer fields"],
+    "sentence": "Reject mixing transfer and delta fields. Require distinct nonempty bin names, a nonempty sku and a positive safe integer quantity."
+  }
+]
