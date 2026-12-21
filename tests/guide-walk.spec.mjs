@@ -256,6 +256,8 @@ for (const width of [320, 390])
               return r.width && (r.right > box.right + 1 || r.left < box.left - 1);
             });
             if (wide) return 'overflow: ' + wide.className + ' ' + wide.textContent.slice(0, 40);
+            const dots = el.querySelector('.walk-dots');
+            if (dots.scrollWidth > dots.clientWidth + 1) return 'step markers overlap the controls';
             // Each control keeps its label on one line.
             const tall = [...el.querySelectorAll('.walk-nav > button')].find(
               (b) => b.getBoundingClientRect().height > 44,

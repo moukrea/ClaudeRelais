@@ -491,6 +491,24 @@
     grid-template-columns: 1fr;
   }
 }
+@media (max-width: 380px) {
+  .walk-nav {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    margin-top: 6px;
+    gap: 4px 10px;
+  }
+  .walk-nav .walk-dots {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .walk-nav .walk-play {
+    justify-self: center;
+  }
+  .walk-nav .walk-play span {
+    display: inline;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .walk *,
   .walk *::before,
