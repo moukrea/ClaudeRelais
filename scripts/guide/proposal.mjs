@@ -140,7 +140,7 @@ export function proposal(lang) {
     [
       l('Fenêtres et sorties', 'Windows and output'),
       l(
-        'Effort high, fenêtre de 400 000 tokens en conversation et 250 000 en implémentation. Bash à 8 000 et 20 000 caractères. Relever le plafond si une sortie trop courte provoque des relectures.',
+        'Effort high, fenêtre de 400 000 tokens en conversation et 250 000 en implémentation. Bash à 20 000 caractères. Relever le plafond si une sortie trop courte provoque des relectures.',
         'High effort, 400k tokens for chat and 250k for implementation. Bash output limits of 8k and 20k characters. Raise them if short outputs trigger rereads.',
       ),
     ],

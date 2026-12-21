@@ -852,6 +852,17 @@ test('Parent conversation receives one update for the right topic on the next pr
   assert.match(first, /Delivered/);
   assert.equal(prompt('catalogue'), '');
 });
+test('Command output stays whole in the conversation up to the same length as in a session', (t) => {
+  const { cli, run, env } = fixture(t);
+  const cap = () => JSON.parse(run('--dry-run').stdout).cap;
+  delete env.BASH_MAX_OUTPUT_LENGTH;
+  assert.equal(cap(), '20000');
+  assert.equal(cli('tune').workerOutput, 20000);
+  cli('tune', '--lead-output', '8000');
+  assert.equal(cap(), '8000');
+  env.BASH_MAX_OUTPUT_LENGTH = '30000';
+  assert.equal(cap(), '30000');
+});
 test('A longer conversation window leaves agent limits and explicit overrides intact', (t) => {
   const { cli, run, env } = fixture(t);
   const window = () => JSON.parse(run('--dry-run').stdout).window;

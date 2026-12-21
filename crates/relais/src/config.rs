@@ -404,7 +404,7 @@ pub(crate) fn defaults() -> V {
     json!({"base":"","model":"opus","effort":"high","check":"","regression":"","prepare":"","deps":[],"sensitive":[],
         "tests":["test","tests","__tests__","spec"],"timeoutSeconds":600,"maxTurns":300,"budget":12,"dossierChars":56000,
         "sessionTTL":"1h","agentTTL":"5m","subagentTTL":"5m","flow":"plain","review":"auto","reviewLines":400,"reviewTurns":15,"generated":[],"delivery":"integration","expressPatch":true,"autoLand":false,"sandbox":"linux",
-        "codeMode":false,"leadWindow":400000,"workerWindow":250000,"leadOutput":8000,"workerOutput":20000,"mcpConfig":"","keepPlugins":[],"keepTools":[],
+        "codeMode":false,"leadWindow":400000,"workerWindow":250000,"leadOutput":20000,"workerOutput":20000,"mcpConfig":"","keepPlugins":[],"keepTools":[],
         "agents":"open","commitSubject":"","branchName":"","maxDecisions":5,"maxRuns":3,"reviewModel":"","reviewEffort":"","instructions":""})
     .with(json!({"merge":"person","mergeCommand":"","deploy":"","autoStart":false,"dayBudget":0}))
 }
