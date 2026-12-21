@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chainData, chainTotals } from '../scripts/guide/chain.mjs';
+import { chainData, chainTotals, latestChain } from '../scripts/guide/chain.mjs';
 
 test('The guide prices all eight steps and only the seven gaps inside each session', () => {
   const rows = chainTotals(chainData);
@@ -78,4 +78,31 @@ test('The repeated comparison separates the readers and keeps the actual run ord
   const approvals = structuredClone(chainData);
   approvals.runs[5].steps[0].approvalRequests = 0;
   assert.throws(() => chainTotals(approvals), /approvals/);
+});
+
+test('The latest result pairs each run with its own control and keeps costly tickets visible', () => {
+  const input = structuredClone(chainData);
+  const { average, version, trials, approvals } = latestChain(input);
+  assert.equal(version, '0.15.1');
+  assert.equal(trials.length, 2);
+  assert.equal(average.total.plain.toFixed(7), '9.5242664');
+  assert.equal(average.total.relais.toFixed(7), '8.3611767');
+  assert.equal((average.total.change * 100).toFixed(1), '-12.2');
+  assert.equal(approvals.toFixed(7), '1.3263350');
+  assert.deepEqual(
+    average.steps.map((s) => (s.change * 100).toFixed(1)),
+    ['-4.4', '-10.4', '-15.2', '-18.7', '2.6', '-20.4', '0.2', '-14.8'],
+  );
+  assert.deepEqual(
+    trials.map((t) => t.steps.filter((s) => s.change > 0).length),
+    [0, 3],
+  );
+  input.runs.at(-1).version = '0.17.1';
+  const latest = latestChain(input);
+  assert.equal(latest.version, '0.17.1');
+  assert.deepEqual(latest.average, trials[1]);
+  assert.equal(latest.trials.length, 1);
+  input.runs.at(-1).steps[0].passed = false;
+  input.runs.at(-1).passed--;
+  assert.throws(() => latestChain(input), /quality/);
 });

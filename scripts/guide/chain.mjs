@@ -91,72 +91,129 @@ export const chainData = JSON.parse(
   readFileSync(new URL('../../docs/benchmarks/chain.json', import.meta.url), 'utf8'),
 );
 
-function prices({ l, lang }) {
-  const number = new Intl.NumberFormat(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function prices({ l, lang }, digits = 2) {
+  const number = new Intl.NumberFormat(lang, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
   return (n) => l(number.format(n) + ' $', '$' + number.format(n));
 }
 
-// Keep both guide pages on the same pair of controls. Only round after averaging.
-export function chainComparison(kit) {
-  const money = prices(kit);
-  const rows = chainTotals(chainData);
-  const relais = rows.filter((run) => run.version === '0.15.1');
-  if (relais.length !== 2) throw Error('Expected two runs of Relais 0.15.1');
-  const controls = relais.map((run) => rows.find((r) => r.pair === run.pair && r.side === 'plain'));
-  const mean = (runs) => money((runs[0].closed + runs[1].closed) / 2);
+// A control only belongs to the run that started with the same project.
+// Never mix earlier releases into the latest result or average percentages.
+export function latestChain(data) {
+  chainTotals(data);
+  const { runs } = data;
+  const version = runs.at(-1).version;
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('Missing Relais version');
+  const pairs = [];
+  for (let i = runs.length - 1; i > 0 && runs[i].version === version; i -= 2) {
+    const pair = runs.slice(i - 1, i + 1);
+    if (pair.some((run) => run.passed !== run.steps.length || run.corrections || !run.closingUsd))
+      throw Error('Review the quality and closing costs before comparing runs');
+    pairs.unshift(pair);
+  }
+  const compare = (group) => {
+    const mean = (side, read) => group.reduce((n, pair) => n + read(pair[side]), 0) / group.length;
+    const cost = (read) => {
+      const plain = mean(0, read);
+      const relais = mean(1, read);
+      if (!plain) throw Error('Missing comparison cost');
+      return { plain, relais, change: (relais - plain) / plain };
+    };
+    return {
+      total: cost((run) => run.closingUsd),
+      steps: group[0][0].steps.map(({ id }, i) => ({ id, ...cost((run) => run.steps[i].usd) })),
+    };
+  };
   return {
-    plain: mean(controls),
-    relais: mean(relais),
-    approvals: money(relais[0].approvals + relais[1].approvals),
+    version,
+    average: compare(pairs),
+    trials: pairs.map((pair) => compare([pair])),
+    approvals: pairs.reduce(
+      (sum, [, run]) => sum + run.steps.reduce((n, step) => n + step.approvalWindowUsd, 0),
+      0,
+    ),
   };
 }
 
-export function chainChart({ l, lang, choices, p }) {
-  const runs = chainTotals(chainData);
-  const money = prices({ l, lang });
-  const options = [
-    [
-      'measured',
-      l('Mesuré', 'Measured'),
-      l(
-        'Coût des requêtes des huit étapes, accords compris. Les lecteurs indépendants sont exclus des trois vues.',
-        'Requests across eight steps, including approvals. All three views exclude independent readers.',
-      ),
-    ],
-    [
-      'closed',
-      l('Clôture', 'At close'),
-      l(
-        'Totaux à la fermeture des sessions, résumés automatiques compris. Un compactage ajoute environ 0,21 $ à Relais dans la paire 2.',
-        'Totals at session close, including automatic summaries. A compaction adds about $0.21 to Relais in pair 2.',
-      ),
-    ],
-    [
-      'paused',
-      l('Pauses', 'Pauses'),
-      l(
-        'Estimation avec sept pauses de plus d’une heure. Le contexte est réécrit entre deux tickets. Ce calcul exclut les compactages.',
-        'Estimate with seven gaps longer than one hour. Each gap rewrites the previous context. This calculation excludes compactions.',
-      ),
-    ],
-  ];
-  const limit = Math.ceil(Math.max(...runs.flatMap((run) => options.map(([key]) => run[key]))));
-  const pair = (key, n) => {
-    const [plain, relais] = runs.filter((r) => r.pair === n);
-    const row = (run) =>
-      `<div class="chain-row ${run.side}"><span>${run.version ? 'Relais ' + run.version : 'Claude Code'}</span><b>${money(run[key])}</b><div aria-hidden="true"><i style="width:${((run[key] / limit) * 100).toFixed(2)}%"></i></div></div>`;
-    return `<section class="chain-pair"><h3>${l('Paire', 'Pair')} ${n}</h3>${row(plain)}${row(relais)}</section>`;
+export function chainComparison(kit) {
+  const money = prices(kit);
+  const { average, version, approvals } = latestChain(chainData);
+  return {
+    plain: money(average.total.plain),
+    relais: money(average.total.relais),
+    version,
+    approvals: money(approvals),
+  };
+}
+
+const titles = {
+  '01-loan-rules': ['Règles de prêt', 'Loan rules'],
+  '02-late-fees': ['Pénalités de retard', 'Late fees'],
+  '03-reservations': ['Réservations', 'Reservations'],
+  '04-renewals': ['Renouvellements', 'Renewals'],
+  '05-rules-card': ['Fiche à imprimer', 'Printable rules'],
+  '06-suspensions': ['Suspensions', 'Suspensions'],
+  '07-statement': ['Relevé de compte', 'Account statement'],
+  '08-loan-terms': ['Conditions de prêt', 'Loan terms'],
+};
+
+export function chainChart(kit) {
+  const { l, lang, choices } = kit;
+  const { version, average, trials } = latestChain(chainData);
+  const money = prices(kit);
+  const precise = prices(kit, 3);
+  const percent = new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: 1 });
+  const difference = (change) => {
+    if (!change) return l('Même coût', 'Same cost');
+    const value = Math.abs(change);
+    const amount = value < 0.0005 ? '&lt; ' + percent.format(0.001) : percent.format(value);
+    return change > 0
+      ? l(`${amount} de plus`, `${amount} more`)
+      : l(`${amount} de moins`, `${amount} less`);
+  };
+  const sign = (change) => (change < 0 ? 'lower' : change > 0 ? 'higher' : 'equal');
+  const compare = ({ total, steps }, i) => {
+    const { plain, relais, change } = total;
+    const label = i ? l(`Essai ${i}`, `Run ${i}`) : l('Moyenne', 'Average');
+    const row = (name, value, side) =>
+      `<div class="chain-row ${side}"><span>${name}</span><b>${money(value)}</b><div aria-hidden="true"><i style="width:${((value / Math.max(plain, relais)) * 100).toFixed(2)}%"></i></div></div>`;
+    const lower = steps.filter((s) => s.change < 0).length;
+    const note = l(
+      `Relais coûte moins cher sur ${lower} des ${steps.length} tickets.`,
+      `Relais costs less on ${lower} of ${steps.length} tickets.`,
+    );
+    const delta = Math.abs(plain - relais);
+    const gap =
+      change > 0
+        ? l(`${money(delta)} de surcoût`, `${money(delta)} extra`)
+        : l(`${money(delta)} d’économie`, `${money(delta)} saved`);
+    const ticket = (s) => {
+      const price = s.change && money(s.plain) === money(s.relais) ? precise : money;
+      return `<div class="chain-step">
+        <dt>${l(...titles[s.id])}</dt>
+        <dd class="chain-change ${sign(s.change)}">${difference(s.change)}</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>${price(s.plain)}</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>${price(s.relais)}</strong></dd>
+      </div>`;
+    };
+    return [
+      label,
+      `<section class="chain-chart" data-chain="${i}">
+      <h2>${l('8 tickets liés', '8 related tickets')} · Relais ${version}</h2>
+      <div class="chain-total"><strong class="${sign(change)}">${difference(change)}</strong><span>${gap}</span></div>
+      ${row(l('Claude Code seul', 'Claude Code alone'), plain, 'plain')}
+      ${row(l('Avec Relais', 'With Relais'), relais, 'relais')}
+      <p class="chain-count">${note}</p>
+      <h3>${l('Coût par ticket', 'Cost per ticket')}</h3>
+      <p class="chain-key">Claude Code → ${l('avec Relais', 'with Relais')}</p>
+      <dl>${steps.map(ticket).join('')}</dl>
+    </section>`,
+    ];
   };
   return choices(
     l('Coût des huit tickets', 'Cost of eight tickets'),
-    options.map(([key, label, description]) => [
-      label,
-      `<div class="chain-chart" data-chain="${key}">${runs
-        .filter((run) => run.side === 'plain')
-        .map((run) => pair(key, run.pair))
-        .join('')}</div>`,
-      p(description),
-    ]),
+    [average, ...trials].map(compare),
     'chain-cost',
   );
 }

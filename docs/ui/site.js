@@ -284,6 +284,14 @@
     const current = showArticle(target);
     if (focus) current.focus({ preventScroll: true });
     if (target.matches('[data-guide-anchor]')) {
+      // A shared link can point inside a folded archive.
+      for (
+        let parent = target.parentElement;
+        parent && parent !== current;
+        parent = parent.parentElement
+      ) {
+        if (parent.tagName === 'DETAILS') parent.open = true;
+      }
       // An anchor placed before a folded answer opens it.
       const answer = target.nextElementSibling;
       if (answer?.tagName === 'DETAILS') answer.open = true;

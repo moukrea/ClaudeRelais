@@ -282,8 +282,8 @@ function stories(k) {
           'agent',
           l('L’agent s’arrête au lieu de deviner', 'The agent stops instead of guessing'),
           l(
-            'Il pose sa question et s’arrête. Pendant l’attente, aucun appel à Claude : attendre ne coûte rien.',
-            'It asks its question and stops. While it waits there is no call to Claude: waiting costs nothing.',
+            'Il pose sa question et s’arrête. Le poste garde la question en attente. Le chat peut la présenter en un tour.',
+            'It asks its question and stops. The device keeps the question pending. Chat can present it in one turn.',
           ),
           bubble('Agent', say.question, 'asking'),
         ],

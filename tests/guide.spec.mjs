@@ -112,21 +112,33 @@ test('Savings distinguish whole conversations from implementation-only compariso
     await page.goto(host.url + lang + '/#savings');
     const current = page.locator('#savings .chain-cost');
     const chart = current.locator('[data-chain]:visible');
-    await expect(chart).toHaveAttribute('data-chain', 'measured');
-    await expect(chart.locator('.chain-pair')).toHaveCount(4);
     const prices = (...values) => values.map((v) => (fr ? v.replace('.', ',') + ' $' : '$' + v));
-    await expect(chart.locator('.chain-row b')).toHaveText(
-      prices('7.95', '13.21', '9.04', '9.14', '9.99', '7.88', '9.05', '8.84'),
+    const total = chart.locator('.chain-row b');
+    const higher = chart.locator('.chain-step:has(.higher) dt');
+    await expect(chart).toHaveAttribute('data-chain', '0');
+    await expect(current).not.toContainText(/0\.13\.0|0\.14\.0|Paire|Pair |Pauses/);
+    await expect(chart.locator('h2')).toContainText('0.15.1');
+    await expect(total).toHaveText(prices('9.52', '8.36'));
+    await expect(chart.locator('.chain-total strong')).toHaveText(fr ? '12,2 % de moins' : '12.2% less');
+    await expect(chart.locator('.chain-step')).toHaveCount(8);
+    await expect(chart.locator('.chain-step .lower')).toHaveCount(6);
+    await expect(higher).toHaveText(
+      fr ? ['Fiche à imprimer', 'Relevé de compte'] : ['Printable rules', 'Account statement'],
     );
-    await current.getByRole('button', { name: fr ? 'Clôture' : 'At close' }).click();
-    await expect(chart.locator('.chain-row b')).toHaveText(
-      prices('7.95', '13.21', '9.04', '9.35', '9.99', '7.88', '9.05', '8.84'),
+    await expect(chart.locator('.chain-step .higher')).toHaveText(
+      fr ? ['2,6 % de plus', '0,2 % de plus'] : ['2.6% more', '0.2% more'],
     );
-    await current.getByRole('button', { name: 'Pauses' }).click();
-    await expect(chart.locator('.chain-row b')).toHaveText(
-      prices('17.05', '17.86', '19.20', '18.91', '20.33', '16.75', '19.28', '18.30'),
+    await expect(chart.locator('.chain-step').nth(6).locator('.chain-figures')).toContainText(
+      fr ? '0,819' : '0.819',
     );
-    await expect(current.locator('[data-view]:visible')).toContainText(fr ? 'Estimation' : 'Estimate');
+    await current.getByRole('button', { name: fr ? 'Essai 1' : 'Run 1' }).click();
+    await expect(total).toHaveText(prices('9.99', '7.88'));
+    await expect(higher).toHaveCount(0);
+    await current.getByRole('button', { name: fr ? 'Essai 2' : 'Run 2' }).click();
+    await expect(total).toHaveText(prices('9.05', '8.84'));
+    await expect(higher).toHaveCount(3);
+    await expect(page.locator('#savings .chart:visible')).toHaveCount(0);
+    await page.goto(host.url + lang + '/#archive-cost');
     const graph = page.locator('#savings .chart:visible');
     await expect(graph).toHaveCount(1);
     await expect(graph).toContainText('Version 0.1');
@@ -141,16 +153,21 @@ test('Savings distinguish whole conversations from implementation-only compariso
     await expect(graph).toContainText(fr ? '15,14' : '15.14');
     await expect(page.locator('#savings .notice')).toContainText(fr ? '40 265' : '40,265');
     await page.locator('#savings summary').last().click();
-    await expect(page.locator('#savings details .chart:visible')).toContainText(fr ? '84,76' : '84.76');
+    await expect(page.locator('#savings details .chart:visible').last()).toContainText(
+      fr ? '84,76' : '84.76',
+    );
     // The three published pairs are a plain table, with both units.
     const rows = page.locator('#savings .measures tbody tr');
     await expect(rows).toHaveCount(3);
     await expect(rows.first()).toContainText(fr ? '29 745 tokens' : '29,745 tokens');
     await expect(rows.first()).toContainText(fr ? '−35,5 %' : '−35.5%');
+    await page.locator('#archive-cost + details > summary').click();
+    await expect(page.locator('#savings .notice')).toBeHidden();
     for (const id of ['measured-cost', 'extra-turn']) {
       await page.goto(host.url + lang + '/#' + id);
       await expect(page.locator('#savings')).toBeVisible();
     }
+    await expect(page.locator('#savings .notice')).toBeVisible();
     await page.goto(host.url + lang + '/#savings');
     await page.locator('#savings a[href="#express"]').click();
 

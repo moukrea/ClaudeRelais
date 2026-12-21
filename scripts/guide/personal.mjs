@@ -39,8 +39,8 @@ export function personal(k, page) {
         [
           l('Travail de fond', 'Long jobs'),
           l(
-            'Une question interrompt l’agent. Relais t’alerte et reprend sur le poste qui a le code. L’attente ne nécessite aucun tour de modèle.',
-            'A question stops the agent. Relais alerts you and resumes on the device with the code. Waiting takes no model turns.',
+            'Une question interrompt l’agent. Relais t’alerte et reprend sur le poste qui a le code. Le chat ouvert peut te la présenter en un tour.',
+            'A question stops the agent. Relais alerts you and resumes on the device with the code. An open chat can present the question in one turn.',
           ),
         ],
         [
@@ -82,8 +82,8 @@ export function personal(k, page) {
       l('Et les économies ?', 'What about savings?'),
       p(
         l(
-          `Sur huit tickets liés, deux passages par côté ont coûté en moyenne ${costs.plain} avec Claude Code seul et ${costs.relais} avec Relais 0.15.1 à la clôture. Le coût dépend du travail et des pauses.`,
-          `Across two runs per side, eight related tickets averaged ${costs.plain} with Claude Code alone and ${costs.relais} with Relais 0.15.1 at session close. Cost depends on the work and the gaps between tickets.`,
+          `Sur huit tickets liés, deux passages par côté ont coûté en moyenne ${costs.plain} avec Claude Code seul et ${costs.relais} avec Relais ${costs.version} à la clôture. Le coût dépend du travail et des pauses.`,
+          `Across two runs per side, eight related tickets averaged ${costs.plain} with Claude Code alone and ${costs.relais} with Relais ${costs.version} at session close. Cost depends on the work and the gaps between tickets.`,
         ),
       ),
       link('#savings', l('Mesurer sur mes projets', 'Measure my own projects'), 'chart'),
@@ -157,8 +157,8 @@ export function personal(k, page) {
         [
           l('Coût en tokens', 'Token use'),
           l(
-            'L’agent reçoit les consignes utiles. Pendant l’attente, Relais n’appelle pas Claude. Sur une petite tâche, déléguer peut coûter plus cher.',
-            'The agent gets a focused brief. Waiting for an answer makes zero Claude calls. On a small task, delegation can cost more.',
+            'L’agent reçoit les consignes utiles. L’agent s’arrête en attendant ta réponse. Sur une petite tâche, déléguer peut coûter plus cher.',
+            'The agent gets a focused brief. The agent stops while waiting for your reply. On a small task, delegation can cost more.',
           ),
         ],
       ),
@@ -941,49 +941,54 @@ export function personal(k, page) {
     1,
     'chart',
     l('Comparer les coûts', 'Compare costs'),
-    l('Combien coûtent huit tickets liés ?', 'What do eight related tickets cost?'),
+    l('Relais coûte-t-il moins cher ?', 'Does Relais cost less?'),
     l(
-      'Quatre comparaisons avec Claude Code seul sur le même projet de prêt d’outils. Les huit parcours réussissent les huit étapes sans correction. Montants en équivalent API, avec Opus 5.5 et un effort élevé.',
-      'Four comparisons with Claude Code alone on the same tool library. All eight runs passed eight steps without corrections. Amounts are API equivalents with Opus 5.5 at high effort.',
+      'On a demandé à Claude Code de réaliser les mêmes huit tickets avec et sans Relais. Les deux ont tout réussi du premier coup lors des deux essais.',
+      'We gave Claude Code the same eight tickets with and without Relais. Both completed every ticket on the first attempt in both trials.',
     ),
     `<span id="measured-cost" data-guide-anchor></span>`,
     chainChart(k),
-    section(
-      l('Ce qui change', 'What changed'),
-      list(
-        [
-          l('Paire 1', 'Pair 1'),
-          l(
-            'En 0.13.0, un agent par ticket relit le projet. Les agents font 159 requêtes et la conversation 83, soit 242 au total. Claude Code seul en fait 91.',
-            'In 0.13.0, a new agent reads the project on each ticket. Agents made 159 requests and the conversation 83, for 242 in total. Claude Code alone made 91.',
-          ),
-        ],
-        [
-          l('Paire 2', 'Pair 2'),
-          l(
-            'En 0.14.0, la conversation traite les huit tickets. Sur ses 121 requêtes, 19 suivent les demandes d’accord et coûtent 0,78 $ au total. Claude Code seul fait 97 requêtes.',
-            'In 0.14.0, the conversation handles all eight tickets. Of its 121 requests, 19 followed approval prompts and cost $0.78 in total. Claude Code alone made 97 requests.',
-          ),
-        ],
-        [
-          l('Paires 3 et 4', 'Pairs 3 and 4'),
-          l(
-            `Chaque côté commence une fois. À la clôture, le coût moyen des huit tickets est de ${costs.plain} avec Claude Code seul et de ${costs.relais} avec Relais 0.15.1. Les seize accords dans le chat ont coûté ${costs.approvals} au total sur les deux passages de Relais.`,
-            `Each side went first once. At close, eight tickets averaged ${costs.plain} with Claude Code alone and ${costs.relais} with Relais 0.15.1. The sixteen approvals in chat cost ${costs.approvals} across both Relais runs.`,
-          ),
-        ],
+    details(
+      l('Comment lire les résultats ?', 'How to read the results'),
+      p(
+        l(
+          'Chaque essai commence avec la même application de prêt d’outils. Les huit tickets se suivent dans une conversation. Claude Code seul commence le premier essai, Relais le second. Les deux utilisent Opus 5.5 avec un effort élevé.',
+          'Each run starts with the same tool library app. One conversation handles eight successive tickets. Claude Code alone went first in the first trial and Relais in the second. Both used Opus 5.5 at high effort.',
+        ),
       ),
       p(
         l(
-          'Sur ce projet, la 0.15.1 coûte en moyenne 12,2 % de moins à la clôture. Sur 16 étapes comparées, 13 coûtent moins cher et 3 coûtent plus cher. Deux passages par côté ne suffisent pas à généraliser. Le coût du formulaire reste à mesurer.',
-          'On this project, 0.15.1 averaged 12.2% less at close. Of 16 steps compared, 13 cost less and 3 cost more. Two runs per side cannot establish a general saving. The cost of the form remains unmeasured.',
+          `Les montants indiquent le coût en dollars au tarif de l’API à la fermeture de la conversation. Les 16 accords dans le chat sont compris dans les deux parcours avec Relais (${costs.approvals} au total). On exclut le lecteur indépendant qui vérifie le résultat des deux côtés.`,
+          `The amounts are API equivalents in US dollars at session close. Both Relais runs include chat approvals (${costs.approvals} for all 16). We exclude the independent reader who checks both sides.`,
         ),
       ),
-      docs(
-        'benchmarks/README.md',
-        l('Protocole, interruptions et compteurs', 'Protocol, interruptions and counters'),
+      p(
+        l(
+          'On calcule chaque écart sur les prix avant arrondi. On compare les coûts moyens de chaque ticket. Un ticket profite du travail des précédents et peut coûter plus cher dans un essai que dans l’autre.',
+          'Each difference uses unrounded prices. We compare the average cost of each ticket. Tickets build on earlier work and can cost more in one run than in the other.',
+        ),
       ),
-      link('#in-chat', l('Suivre un ticket dans la conversation', 'Follow a ticket in chat'), 'play'),
+      docs('benchmarks/README.md', l('Méthode, compteurs et archives', 'Method, counters and archives')),
+    ),
+    section(
+      l('Quels cas ont été mesurés ?', 'Which cases have cost data?'),
+      p(
+        l(
+          `**Huit tickets liés** est le seul scénario du banc actuel mesuré avec un modèle. Ces chiffres portent sur Relais ${costs.version} et les accords en chat. Le formulaire et les relances pendant ton absence restent à mesurer.`,
+          `**Eight related tickets** is the only scenario in the current benchmark measured with a live model. These results cover Relais ${costs.version} with chat approvals. The form and automatic turns while you are away remain unmeasured.`,
+        ),
+      ),
+      p(
+        l(
+          'Pour les **six correctifs indépendants** et les **onze tickets dans un ou deux dépôts**, les tests utilisent des réponses préparées. Ils vérifient le fonctionnement. Le coût reste inconnu.',
+          'Tests for **six independent fixes** and **eleven tickets in one or two repositories** use scripted answers. They check behavior. The cost is still unknown.',
+        ),
+      ),
+      link(
+        gh + '/blob/main/bench/README.md',
+        l('Voir les quatre scénarios', 'See the four scenarios'),
+        'external',
+      ),
     ),
     section(
       l('Mesure ton propre usage', 'Measure your own usage'),
@@ -1006,8 +1011,8 @@ export function personal(k, page) {
         [
           l('Pendant l’attente', 'While waiting'),
           l(
-            'Aucun appel à Claude. Le poste écoute les changements du ticket, même si tu fermes le chat.',
-            'Zero calls to Claude. The device listens for ticket changes even if you close the chat.',
+            'L’agent s’arrête. Le poste écoute les changements du ticket, même si tu fermes le chat.',
+            'The agent stops. The device listens for ticket changes even if you close the chat.',
           ),
         ],
         [
@@ -1017,6 +1022,12 @@ export function personal(k, page) {
             'One resumption on the original device. The other device sent the reply without starting a Claude session.',
           ),
         ],
+      ),
+      p(
+        l(
+          'Avec un chat ouvert, Claude peut te présenter une décision pendant ton absence. Avec un cache d’une heure et un travail encore en cours ou en attente de ta réponse, le chat peut ensuite se relancer jusqu’à quatre fois pour garder le contexte en cache. Ces tours consomment du quota et ne donnent aucun accord.',
+          'With chat open, Claude can present a decision while you are away. With a one-hour cache and work still running or awaiting a reply, chat can take up to four more turns to keep the context cached. These turns use quota and never approve anything.',
+        ),
       ),
       p(
         l(
@@ -1032,27 +1043,29 @@ export function personal(k, page) {
       ),
     ),
     `<span id="archive-cost" data-guide-anchor></span>`,
-    section(l('Archives · un correctif en 0.1', 'Archive · one fix in 0.1')),
-    graph(k, true),
-    p(
-      l(
-        'Mesures de la version 0.1, avant les sessions interactives. Même prix à corriger, même modèle et cache chaud. Les six essais ont produit le même code vérifié. Chaque paire compare Relais à Claude Code seul, en base 100.',
-        'Measurements from version 0.1, before interactive agents. Same price fix, same model, warm cache. All six runs produced identical verified code. Each pair compares Relais with Claude Code alone, indexed to 100.',
+    details(
+      l('Archives · un correctif en 0.1', 'Archive · one fix in 0.1'),
+      graph(k, true),
+      p(
+        l(
+          'Mesures de la version 0.1, avant les sessions interactives. Même prix à corriger, même modèle et cache chaud. Les six essais ont produit le même code vérifié. Chaque paire compare Relais à Claude Code seul, en base 100.',
+          'Measurements from version 0.1, before interactive agents. Same price fix, same model, warm cache. All six runs produced identical verified code. Each pair compares Relais with Claude Code alone, indexed to 100.',
+        ),
       ),
-    ),
-    measured(k),
-    p(
-      l(
-        'Tokens de toute la conversation, chat et accord compris. Sous chaque nombre, l’équivalent au tarif de l’API.',
-        'Tokens for the whole conversation, chat and approval included. Under each number, the equivalent at API prices.',
+      measured(k),
+      p(
+        l(
+          'Tokens de toute la conversation, chat et accord compris. Sous chaque nombre, l’équivalent au tarif de l’API.',
+          'Tokens for the whole conversation, chat and approval included. Under each number, the equivalent at API prices.',
+        ),
       ),
-    ),
-    link('#express', l('Voir le parcours d’une correction express', 'Watch an express fix'), 'play'),
-    `<span id="extra-turn" data-guide-anchor></span>`,
-    note(
-      l(
-        'Un seul cas ne prédit pas ton quota. Sur un autre essai, la validation par message a porté le total à 40 265 tokens, contre 29 575 pour Claude Code seul.',
-        'One case cannot predict your quota. In an earlier trial, a chat approval brought the total to 40,265 tokens against 29,575 for Claude Code alone.',
+      link('#express', l('Voir le parcours d’une correction express', 'Watch an express fix'), 'play'),
+      `<span id="extra-turn" data-guide-anchor></span>`,
+      note(
+        l(
+          'Un seul cas ne prédit pas ton quota. Sur un autre essai, la validation par message a porté le total à 40 265 tokens, contre 29 575 pour Claude Code seul.',
+          'One case cannot predict your quota. In an earlier trial, a chat approval brought the total to 40,265 tokens against 29,575 for Claude Code alone.',
+        ),
       ),
     ),
     details(

@@ -175,8 +175,8 @@ export function proposal(lang) {
     [
       l('Attentes et questions', 'Waiting and questions'),
       l(
-        'La fenêtre Questions reçoit les choix. Une attente de réponse, de quota ou de fusion arrête les appels. Un poste silencieux ne cède jamais automatiquement un travail à un autre poste.',
-        'The Questions window receives pending decisions. Waiting for replies, quota or a merge uses no model calls. A missing heartbeat never transfers a claim automatically.',
+        'La fenêtre Questions reçoit les choix. L’agent en attente s’arrête. Les relances du chat ouvert consomment du quota. Un poste silencieux ne cède jamais automatiquement un travail à un autre poste.',
+        'The Questions window receives pending decisions. The waiting agent stops. Automatic turns in an open chat use quota. A missing heartbeat never transfers a claim automatically.',
       ),
     ],
     [
@@ -295,8 +295,8 @@ ${p(l('La conversation peut réutiliser ce qu’elle a lu et travailler dans une
 <div class="figures">
 <div class="tile"><b>${l('8 sur 8', '8 of 8')}</b><span>${l('étapes réussies de chaque côté', 'steps passed on both sides')}</span></div>
 <div class="tile"><b>${costs.plain}</b><span>${l('Claude Code seul', 'Claude Code alone')}</span></div>
-<div class="tile"><b>${costs.relais}</b><span>Relais 0.15.1</span></div></div>
-<p class="caption">${l('Coût moyen des huit tickets à la clôture. Deux passages par côté sur un même projet, accords dans le chat. Le coût du formulaire reste à mesurer.', 'Average cost of eight tickets at session close. Two runs per side on one project, with approvals in chat. The form’s cost remains unmeasured.')} <a href="${lang}/#measured-cost">${l('Voir les quatre comparaisons', 'See all four comparisons')} ↗</a></p>
+<div class="tile"><b>${costs.relais}</b><span>Relais ${costs.version}</span></div></div>
+<p class="caption">${l('Coût moyen des huit tickets à la clôture. Deux passages par côté sur un même projet, accords dans le chat. Le coût du formulaire reste à mesurer.', 'Average cost of eight tickets at session close. Two runs per side on one project, with approvals in chat. The form’s cost remains unmeasured.')} <a href="${lang}/#measured-cost">${l('Voir le coût par ticket', 'See the cost per ticket')} ↗</a></p>
 </section>
 <section id="routes">
 <div class="eyebrow">01 / ${l('Orienter la demande', 'Choose a route')}</div>

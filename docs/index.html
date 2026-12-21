@@ -1837,31 +1837,44 @@ dialog::backdrop {
   }
 }
 
-/* Each comparison uses the same scale, including the estimated pauses. */
+/* One scale per comparison. The amounts and words also stand on their own. */
 .chain-chart {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-  gap: 20px 34px;
-  margin: 20px 0;
+  container-type: inline-size;
 }
-.chain-pair h3 {
+.chain-chart h2 {
+  font-size: 15px;
+  font-weight: 500;
   color: var(--sub);
-  font-size: 13px;
-  font-weight: 600;
-  margin: 0 0 12px;
+}
+.chain-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+  margin: 4px 0 18px;
+}
+.chain-total strong {
+  font-size: clamp(24px, 6cqi, 32px);
+  letter-spacing: -0.035em;
+  line-height: 1.22;
+}
+.chain-chart .lower {
+  color: var(--go-ink);
+}
+.chain-chart .higher {
+  color: var(--stop);
 }
 .chain-row {
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: baseline;
   gap: 5px 8px;
-  font-size: 14px;
 }
 .chain-row + .chain-row {
   margin-top: 12px;
 }
 .chain-row b {
-  font: 500 14px var(--mono);
+  font: 500 15px var(--mono);
   white-space: nowrap;
 }
 .chain-row div {
@@ -1869,7 +1882,7 @@ dialog::backdrop {
   background: var(--track);
   border-radius: 6px;
   overflow: hidden;
-  height: 11px;
+  height: 9px;
 }
 .chain-row i {
   display: block;
@@ -1881,10 +1894,67 @@ dialog::backdrop {
 .chain-row.relais i {
   background: var(--teal);
 }
-.chain-cost [data-view] p {
-  margin: 0;
-  color: var(--sub);
+.chain-chart .chain-count {
+  margin: 16px 0 22px;
+}
+.chain-chart h3 {
+  font-size: 17px;
+}
+.chain-chart .chain-key,
+.chain-figures {
   font-size: 14px;
+  color: var(--sub);
+}
+.chain-step {
+  border-top: 1px solid var(--edge);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px 8px;
+  padding: 11px 0;
+  break-inside: avoid;
+}
+.chain-chart dl {
+  margin-top: 10px;
+}
+.chain-step:last-child {
+  padding-bottom: 0;
+}
+.chain-step dt {
+  font-weight: 500;
+}
+.chain-figures {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 8px;
+  align-items: center;
+}
+.chain-figures strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.chain-change {
+  font-weight: 600;
+  font-size: 14px;
+  text-align: right;
+}
+@container (min-width: 470px) {
+  .chain-step {
+    grid-template-columns: minmax(0, 1fr) auto 8.5em;
+    gap: 16px;
+  }
+  .chain-figures {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .chain-change {
+    grid-column: 3;
+  }
+  .chain-figures > :first-child,
+  .chain-figures > strong {
+    width: 5em;
+    text-align: end;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .chain-row i {
@@ -2691,7 +2761,7 @@ dialog::backdrop {
   </div>
 </section>
 <div class="after"><a class="next" href="#install">Install Relais<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4M12 3v12m-5-5 5 5 5-5"/></svg></a><a class="next" href="#in-chat">Work in chat<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5Z"/></svg></a><a class="next" href="#measured-cost">Jump to results<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10m8 10V4m8 16v-6"/></svg></a></div>
-<section class="block"><h2>When does Relais help?</h2><dl class="facts"><div><dt>Related tickets</dt><dd>When you follow the changes, the conversation can keep its context and edit a separate Git worktree for each ticket. Relais checks each result and presents it to you.</dd></div><div><dt>Small fix</dt><dd>For a small clean file, chat can supply the edit. Relais keeps the ticket and runs checks. A failed patch can trigger a full working session.</dd></div><div><dt>Long jobs</dt><dd>A question stops the agent. Relais alerts you and resumes on the device with the code. Waiting takes no model turns.</dd></div><div><dt>Teamwork</dt><dd>Projects share a rule and the delivered revisions. Check them together without sharing private conversations.</dd></div></dl><a class="next" href="#checkout">See how to protect a Git draft<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg></a></section>
+<section class="block"><h2>When does Relais help?</h2><dl class="facts"><div><dt>Related tickets</dt><dd>When you follow the changes, the conversation can keep its context and edit a separate Git worktree for each ticket. Relais checks each result and presents it to you.</dd></div><div><dt>Small fix</dt><dd>For a small clean file, chat can supply the edit. Relais keeps the ticket and runs checks. A failed patch can trigger a full working session.</dd></div><div><dt>Long jobs</dt><dd>A question stops the agent. Relais alerts you and resumes on the device with the code. An open chat can present the question in one turn.</dd></div><div><dt>Teamwork</dt><dd>Projects share a rule and the delivered revisions. Check them together without sharing private conversations.</dd></div></dl><a class="next" href="#checkout">See how to protect a Git draft<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg></a></section>
 <span id="native-tools" data-guide-anchor></span>
 <section class="block"><h2>What Claude Code already does</h2><p>Claude Code can delegate to subagents, resume a session and work in separate Git checkouts. Relais changes none of that: its agents are real Claude Code sessions, with their tools.</p><p>What Relais adds is the ticket. The request, your answers, the evidence and the delivery order stay on it, even when the chat closes. A small local service watches dependencies and passes your answers on without calling a model.</p><a class="next" href="https://code.claude.com/docs/en/agent-teams">Native Claude Code teams<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></section>
 <section class="block"><h2>What about savings?</h2><p>Across two runs per side, eight related tickets averaged $9.52 with Claude Code alone and $8.36 with Relais 0.15.1 at session close. Cost depends on the work and the gaps between tickets.</p><a class="next" href="#savings">Measure my own projects<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10m8 10V4m8 16v-6"/></svg></a><a class="next" href="https://github.com/moukrea/ClaudeRelais/blob/main/docs/benchmarks/README.md">Check the measurements<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a><a class="next" href="https://github.com/moukrea/ClaudeRelais/blob/main/tests/feature.test.mjs">Check the current version<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></section>
@@ -2709,7 +2779,7 @@ dialog::backdrop {
    <div class="intro"><p>Léa is working on the home page when a cart bug comes in. Her draft breaks a test. With <code>claude-relais</code>, she can ask for the fix in the same chat and have it tested separately.</p></div>
    <div class="w-pair w-compare"><div class="w-card"><div class="w-cap"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg><b>claude, in your folder</b></div><div class="w-row"><span>cart.js</span><b>fixed</b></div><div class="w-row"><span>home.js</span><b>draft, empty title</b></div><div class="w-row bad"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 8 0 0 1-9 8H5l-3 2 1.5-6A9 8 0 1 1 21 11ZM12 7v4m0 3v.1"/></svg><span>node --test</span><b>fails: missing title</b></div></div><div class="w-card"><div class="w-cap"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16a1 1 0 0 1 1 1v4a2 2 0 0 0 0 4v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a2 2 0 0 0 0-4V6a1 1 0 0 1 1-1Zm11 0v2m0 4v2m0 4v2"/></svg><b>claude-relais, in a copy</b></div><div class="w-row"><span>cart.js</span><b>fixed</b></div><div class="w-row"><span>home.js</span><b>the version on main</b></div><div class="w-row ok"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>node --test</span><b>passed</b></div></div></div>
 <div class="after"><a class="next" href="#demo">Watch the agents work<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5Z"/></svg></a><a class="next" href="#install">Install Relais<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4M12 3v12m-5-5 5 5 5-5"/></svg></a></div>
-<section class="block"><h2>Why do the results differ?</h2><p>Claude Code also supports worktrees and subagents. This example compares an in-place edit to a Relais ticket. The patch is identical. The home page test fails only in the checkout where Léa left the title blank.</p><dl class="facts"><div><dt>In the folder</dt><dd>To get a clean test run, the two changes still need to be separated and the cart retested. You can ask Claude to do this.</dd></div><div><dt>With a ticket</dt><dd>Relais separates the work at the start. Your coupon decision, tests and commit stay together even when you move to another conversation.</dd></div><div><dt>Token use</dt><dd>The agent gets a focused brief. Waiting for an answer makes zero Claude calls. On a small task, delegation can cost more.</dd></div></dl><a class="next" href="#savings">See measurements<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10m8 10V4m8 16v-6"/></svg></a><a class="next" href="https://code.claude.com/docs/en/common-workflows">Built-in Claude Code workflows<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></section>
+<section class="block"><h2>Why do the results differ?</h2><p>Claude Code also supports worktrees and subagents. This example compares an in-place edit to a Relais ticket. The patch is identical. The home page test fails only in the checkout where Léa left the title blank.</p><dl class="facts"><div><dt>In the folder</dt><dd>To get a clean test run, the two changes still need to be separated and the cart retested. You can ask Claude to do this.</dd></div><div><dt>With a ticket</dt><dd>Relais separates the work at the start. Your coupon decision, tests and commit stay together even when you move to another conversation.</dd></div><div><dt>Token use</dt><dd>The agent gets a focused brief. The agent stops while waiting for your reply. On a small task, delegation can cost more.</dd></div></dl><a class="next" href="#savings">See measurements<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10m8 10V4m8 16v-6"/></svg></a><a class="next" href="https://code.claude.com/docs/en/common-workflows">Built-in Claude Code workflows<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></section>
 
    </article>
 <article id="install" data-title="Installation" tabindex="-1">
@@ -3057,7 +3127,7 @@ claude-relais quick &quot;Keep zero&quot; --criteria &quot;Return 0 for a zero p
       <div class="walk-text">
         <small>1 / 4 · Agent</small>
         <h3>The agent stops instead of guessing</h3>
-        <p>It asks its question and stops. While it waits there is no call to Claude: waiting costs nothing.</p>
+        <p>It asks its question and stops. The device keeps the question pending. Chat can present it in one turn.</p>
       </div>
       <div class="walk-art"><div class="w-bubble asking"><b>Agent</b><span>A coupon cuts a $52 order to $48. Does it still ship free?</span></div></div>
     </li><li data-at="0">
@@ -3220,18 +3290,141 @@ claude-relais quick &quot;Keep zero&quot; --criteria &quot;Return 0 for a zero p
    </article>
 <article id="savings" data-title="Compare costs" tabindex="-1">
    <div class="crumb"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10m8 10V4m8 16v-6"/></svg>Daily work<span>/</span>Compare costs</div>
-   <h1>What do eight related tickets cost?</h1>
-   <div class="intro"><p>Four comparisons with Claude Code alone on the same tool library. All eight runs passed eight steps without corrections. Amounts are API equivalents with Opus 5.5 at high effort.</p></div>
+   <h1>Does Relais cost less?</h1>
+   <div class="intro"><p>We gave Claude Code the same eight tickets with and without Relais. Both completed every ticket on the first attempt in both trials.</p></div>
    <span id="measured-cost" data-guide-anchor></span>
 <div class="choices chain-cost" data-switch>
- <div role="group" aria-label="Cost of eight tickets" class="tabs" data-rail><button data-index="0" aria-pressed="true">Measured</button><button data-index="1" aria-pressed="false">At close</button><button data-index="2" aria-pressed="false">Pauses</button></div>
- <div data-view="0"><h3 class="fallback">Measured</h3><div class="chain-chart" data-chain="measured"><section class="chain-pair"><h3>Pair 1</h3><div class="chain-row plain"><span>Claude Code</span><b>$7.95</b><div aria-hidden="true"><i style="width:37.86%"></i></div></div><div class="chain-row relais"><span>Relais 0.13.0</span><b>$13.21</b><div aria-hidden="true"><i style="width:62.89%"></i></div></div></section><section class="chain-pair"><h3>Pair 2</h3><div class="chain-row plain"><span>Claude Code</span><b>$9.04</b><div aria-hidden="true"><i style="width:43.04%"></i></div></div><div class="chain-row relais"><span>Relais 0.14.0</span><b>$9.14</b><div aria-hidden="true"><i style="width:43.51%"></i></div></div></section><section class="chain-pair"><h3>Pair 3</h3><div class="chain-row plain"><span>Claude Code</span><b>$9.99</b><div aria-hidden="true"><i style="width:47.59%"></i></div></div><div class="chain-row relais"><span>Relais 0.15.1</span><b>$7.88</b><div aria-hidden="true"><i style="width:37.52%"></i></div></div></section><section class="chain-pair"><h3>Pair 4</h3><div class="chain-row plain"><span>Claude Code</span><b>$9.05</b><div aria-hidden="true"><i style="width:43.12%"></i></div></div><div class="chain-row relais"><span>Relais 0.15.1</span><b>$8.84</b><div aria-hidden="true"><i style="width:42.11%"></i></div></div></section></div><p>Requests across eight steps, including approvals. All three views exclude independent readers.</p></div><div data-view="1"><h3 class="fallback">At close</h3><div class="chain-chart" data-chain="closed"><section class="chain-pair"><h3>Pair 1</h3><div class="chain-row plain"><span>Claude Code</span><b>$7.95</b><div aria-hidden="true"><i style="width:37.86%"></i></div></div><div class="chain-row relais"><span>Relais 0.13.0</span><b>$13.21</b><div aria-hidden="true"><i style="width:62.89%"></i></div></div></section><section class="chain-pair"><h3>Pair 2</h3><div class="chain-row plain"><span>Claude Code</span><b>$9.04</b><div aria-hidden="true"><i style="width:43.04%"></i></div></div><div class="chain-row relais"><span>Relais 0.14.0</span><b>$9.35</b><div aria-hidden="true"><i style="width:44.53%"></i></div></div></section><section class="chain-pair"><h3>Pair 3</h3><div class="chain-row plain"><span>Claude Code</span><b>$9.99</b><div aria-hidden="true"><i style="width:47.59%"></i></div></div><div class="chain-row relais"><span>Relais 0.15.1</span><b>$7.88</b><div aria-hidden="true"><i style="width:37.52%"></i></div></div></section><section class="chain-pair"><h3>Pair 4</h3><div class="chain-row plain"><span>Claude Code</span><b>$9.05</b><div aria-hidden="true"><i style="width:43.12%"></i></div></div><div class="chain-row relais"><span>Relais 0.15.1</span><b>$8.84</b><div aria-hidden="true"><i style="width:42.11%"></i></div></div></section></div><p>Totals at session close, including automatic summaries. A compaction adds about $0.21 to Relais in pair 2.</p></div><div data-view="2"><h3 class="fallback">Pauses</h3><div class="chain-chart" data-chain="paused"><section class="chain-pair"><h3>Pair 1</h3><div class="chain-row plain"><span>Claude Code</span><b>$17.05</b><div aria-hidden="true"><i style="width:81.17%"></i></div></div><div class="chain-row relais"><span>Relais 0.13.0</span><b>$17.86</b><div aria-hidden="true"><i style="width:85.05%"></i></div></div></section><section class="chain-pair"><h3>Pair 2</h3><div class="chain-row plain"><span>Claude Code</span><b>$19.20</b><div aria-hidden="true"><i style="width:91.44%"></i></div></div><div class="chain-row relais"><span>Relais 0.14.0</span><b>$18.91</b><div aria-hidden="true"><i style="width:90.07%"></i></div></div></section><section class="chain-pair"><h3>Pair 3</h3><div class="chain-row plain"><span>Claude Code</span><b>$20.33</b><div aria-hidden="true"><i style="width:96.83%"></i></div></div><div class="chain-row relais"><span>Relais 0.15.1</span><b>$16.75</b><div aria-hidden="true"><i style="width:79.78%"></i></div></div></section><section class="chain-pair"><h3>Pair 4</h3><div class="chain-row plain"><span>Claude Code</span><b>$19.28</b><div aria-hidden="true"><i style="width:91.80%"></i></div></div><div class="chain-row relais"><span>Relais 0.15.1</span><b>$18.30</b><div aria-hidden="true"><i style="width:87.16%"></i></div></div></section></div><p>Estimate with seven gaps longer than one hour. Each gap rewrites the previous context. This calculation excludes compactions.</p></div></div>
-<section class="block"><h2>What changed</h2><dl class="facts"><div><dt>Pair 1</dt><dd>In 0.13.0, a new agent reads the project on each ticket. Agents made 159 requests and the conversation 83, for 242 in total. Claude Code alone made 91.</dd></div><div><dt>Pair 2</dt><dd>In 0.14.0, the conversation handles all eight tickets. Of its 121 requests, 19 followed approval prompts and cost $0.78 in total. Claude Code alone made 97 requests.</dd></div><div><dt>Pairs 3 and 4</dt><dd>Each side went first once. At close, eight tickets averaged $9.52 with Claude Code alone and $8.36 with Relais 0.15.1. The sixteen approvals in chat cost $1.33 across both Relais runs.</dd></div></dl><p>On this project, 0.15.1 averaged 12.2% less at close. Of 16 steps compared, 13 cost less and 3 cost more. Two runs per side cannot establish a general saving. The cost of the form remains unmeasured.</p><a class="next" href="https://github.com/moukrea/ClaudeRelais/blob/main/docs/benchmarks/README.md">Protocol, interruptions and counters<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a><a class="next" href="#in-chat">Follow a ticket in chat<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5Z"/></svg></a></section>
+ <div role="group" aria-label="Cost of eight tickets" class="tabs" data-rail><button data-index="0" aria-pressed="true">Average</button><button data-index="1" aria-pressed="false">Run 1</button><button data-index="2" aria-pressed="false">Run 2</button></div>
+ <div data-view="0"><h3 class="fallback">Average</h3><section class="chain-chart" data-chain="0">
+      <h2>8 related tickets · Relais 0.15.1</h2>
+      <div class="chain-total"><strong class="lower">12.2% less</strong><span>$1.16 saved</span></div>
+      <div class="chain-row plain"><span>Claude Code alone</span><b>$9.52</b><div aria-hidden="true"><i style="width:100.00%"></i></div></div>
+      <div class="chain-row relais"><span>With Relais</span><b>$8.36</b><div aria-hidden="true"><i style="width:87.79%"></i></div></div>
+      <p class="chain-count">Relais costs less on 6 of 8 tickets.</p>
+      <h3>Cost per ticket</h3>
+      <p class="chain-key">Claude Code → with Relais</p>
+      <dl><div class="chain-step">
+        <dt>Loan rules</dt>
+        <dd class="chain-change lower">4.4% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.22</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.16</strong></dd>
+      </div><div class="chain-step">
+        <dt>Late fees</dt>
+        <dd class="chain-change lower">10.4% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.17</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.05</strong></dd>
+      </div><div class="chain-step">
+        <dt>Reservations</dt>
+        <dd class="chain-change lower">15.2% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.35</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.15</strong></dd>
+      </div><div class="chain-step">
+        <dt>Renewals</dt>
+        <dd class="chain-change lower">18.7% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$0.97</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.79</strong></dd>
+      </div><div class="chain-step">
+        <dt>Printable rules</dt>
+        <dd class="chain-change higher">2.6% more</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$0.57</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.58</strong></dd>
+      </div><div class="chain-step">
+        <dt>Suspensions</dt>
+        <dd class="chain-change lower">20.4% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.96</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.56</strong></dd>
+      </div><div class="chain-step">
+        <dt>Account statement</dt>
+        <dd class="chain-change higher">0.2% more</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$0.819</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.820</strong></dd>
+      </div><div class="chain-step">
+        <dt>Loan terms</dt>
+        <dd class="chain-change lower">14.8% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.46</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.24</strong></dd>
+      </div></dl>
+    </section></div><div data-view="1"><h3 class="fallback">Run 1</h3><section class="chain-chart" data-chain="1">
+      <h2>8 related tickets · Relais 0.15.1</h2>
+      <div class="chain-total"><strong class="lower">21.2% less</strong><span>$2.11 saved</span></div>
+      <div class="chain-row plain"><span>Claude Code alone</span><b>$9.99</b><div aria-hidden="true"><i style="width:100.00%"></i></div></div>
+      <div class="chain-row relais"><span>With Relais</span><b>$7.88</b><div aria-hidden="true"><i style="width:78.85%"></i></div></div>
+      <p class="chain-count">Relais costs less on 8 of 8 tickets.</p>
+      <h3>Cost per ticket</h3>
+      <p class="chain-key">Claude Code → with Relais</p>
+      <dl><div class="chain-step">
+        <dt>Loan rules</dt>
+        <dd class="chain-change lower">2.3% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.20</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.17</strong></dd>
+      </div><div class="chain-step">
+        <dt>Late fees</dt>
+        <dd class="chain-change lower">13% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.17</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.02</strong></dd>
+      </div><div class="chain-step">
+        <dt>Reservations</dt>
+        <dd class="chain-change lower">19.9% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.32</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.06</strong></dd>
+      </div><div class="chain-step">
+        <dt>Renewals</dt>
+        <dd class="chain-change lower">19% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$0.90</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.73</strong></dd>
+      </div><div class="chain-step">
+        <dt>Printable rules</dt>
+        <dd class="chain-change lower">11% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$0.62</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.55</strong></dd>
+      </div><div class="chain-step">
+        <dt>Suspensions</dt>
+        <dd class="chain-change lower">39.7% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$2.40</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.45</strong></dd>
+      </div><div class="chain-step">
+        <dt>Account statement</dt>
+        <dd class="chain-change lower">10.3% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$0.81</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.72</strong></dd>
+      </div><div class="chain-step">
+        <dt>Loan terms</dt>
+        <dd class="chain-change lower">25.1% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.58</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.18</strong></dd>
+      </div></dl>
+    </section></div><div data-view="2"><h3 class="fallback">Run 2</h3><section class="chain-chart" data-chain="2">
+      <h2>8 related tickets · Relais 0.15.1</h2>
+      <div class="chain-total"><strong class="lower">2.3% less</strong><span>$0.21 saved</span></div>
+      <div class="chain-row plain"><span>Claude Code alone</span><b>$9.05</b><div aria-hidden="true"><i style="width:100.00%"></i></div></div>
+      <div class="chain-row relais"><span>With Relais</span><b>$8.84</b><div aria-hidden="true"><i style="width:97.65%"></i></div></div>
+      <p class="chain-count">Relais costs less on 5 of 8 tickets.</p>
+      <h3>Cost per ticket</h3>
+      <p class="chain-key">Claude Code → with Relais</p>
+      <dl><div class="chain-step">
+        <dt>Loan rules</dt>
+        <dd class="chain-change lower">6.4% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.24</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.16</strong></dd>
+      </div><div class="chain-step">
+        <dt>Late fees</dt>
+        <dd class="chain-change lower">7.8% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.17</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.08</strong></dd>
+      </div><div class="chain-step">
+        <dt>Reservations</dt>
+        <dd class="chain-change lower">10.7% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.39</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.24</strong></dd>
+      </div><div class="chain-step">
+        <dt>Renewals</dt>
+        <dd class="chain-change lower">18.5% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.05</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.85</strong></dd>
+      </div><div class="chain-step">
+        <dt>Printable rules</dt>
+        <dd class="chain-change higher">18.8% more</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$0.52</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.62</strong></dd>
+      </div><div class="chain-step">
+        <dt>Suspensions</dt>
+        <dd class="chain-change higher">10% more</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.52</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.68</strong></dd>
+      </div><div class="chain-step">
+        <dt>Account statement</dt>
+        <dd class="chain-change higher">10.4% more</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$0.83</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.92</strong></dd>
+      </div><div class="chain-step">
+        <dt>Loan terms</dt>
+        <dd class="chain-change lower">2.7% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.34</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.30</strong></dd>
+      </div></dl>
+    </section></div></div>
+<details><summary>How to read the results<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><div><p>Each run starts with the same tool library app. One conversation handles eight successive tickets. Claude Code alone went first in the first trial and Relais in the second. Both used Opus 5.5 at high effort.</p><p>The amounts are API equivalents in US dollars at session close. Both Relais runs include chat approvals ($1.33 for all 16). We exclude the independent reader who checks both sides.</p><p>Each difference uses unrounded prices. We compare the average cost of each ticket. Tickets build on earlier work and can cost more in one run than in the other.</p><a class="next" href="https://github.com/moukrea/ClaudeRelais/blob/main/docs/benchmarks/README.md">Method, counters and archives<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></div></details>
+<section class="block"><h2>Which cases have cost data?</h2><p><strong>Eight related tickets</strong> is the only scenario in the current benchmark measured with a live model. These results cover Relais 0.15.1 with chat approvals. The form and automatic turns while you are away remain unmeasured.</p><p>Tests for <strong>six independent fixes</strong> and <strong>eleven tickets in one or two repositories</strong> use scripted answers. They check behavior. The cost is still unknown.</p><a class="next" href="https://github.com/moukrea/ClaudeRelais/blob/main/bench/README.md">See the four scenarios<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></section>
 <section class="block"><h2>Measure your own usage</h2><div class="say"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h2v3l5-3h7a2 2 0 0 0 2-2V5ZM7 9h10M7 13h6"/></svg><p data-value>Break down my usage by role over the past seven days. How many express tickets also needed tools?</p><button class="copy iconBtn" aria-label="Copy message" data-tip="Copy message" data-copy><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8h12v13H8zM4 16V3h12"/></svg><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></button></div><p>Under <strong>Usage</strong>, the local dashboard shows device sessions and ticket runs. These numbers overlap. Conversation counters stay off the shared dashboard.</p></section>
-<section class="block"><h2>When an agent asks a question</h2><dl class="facts"><div><dt>While waiting</dt><dd>Zero calls to Claude. The device listens for ticket changes even if you close the chat.</dd></div><div><dt>After your reply</dt><dd>One resumption on the original device. The other device sent the reply without starting a Claude session.</dd></div></dl><p>This version 0.2 test uses two devices and a scripted agent to count resumptions. The token cost depends on what the agent does next.</p><a class="next" href="#remote-reply">Watch a reply arrive<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5Z"/></svg></a><a class="next" href="https://github.com/moukrea/ClaudeRelais/blob/main/tests/remote-reply.mjs">Two-device test<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></section>
+<section class="block"><h2>When an agent asks a question</h2><dl class="facts"><div><dt>While waiting</dt><dd>The agent stops. The device listens for ticket changes even if you close the chat.</dd></div><div><dt>After your reply</dt><dd>One resumption on the original device. The other device sent the reply without starting a Claude session.</dd></div></dl><p>With chat open, Claude can present a decision while you are away. With a one-hour cache and work still running or awaiting a reply, chat can take up to four more turns to keep the context cached. These turns use quota and never approve anything.</p><p>This version 0.2 test uses two devices and a scripted agent to count resumptions. The token cost depends on what the agent does next.</p><a class="next" href="#remote-reply">Watch a reply arrive<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5Z"/></svg></a><a class="next" href="https://github.com/moukrea/ClaudeRelais/blob/main/tests/remote-reply.mjs">Two-device test<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></section>
 <span id="archive-cost" data-guide-anchor></span>
-<section class="block"><h2>Archive · one fix in 0.1</h2></section>
-<div class="choices metrics" data-switch>
+<details><summary>Archive · one fix in 0.1<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><div><div class="choices metrics" data-switch>
  <div role="group" aria-label="Chat comparison" class="tabs" data-rail><button data-index="0" aria-pressed="true">Tokens</button><button data-index="1" aria-pressed="false">API cost</button></div>
  <div data-view="0"><h3 class="fallback">Tokens</h3><div class="chart chat-tokens"><strong>−35.50 %</strong>
  <p>Version 0.1 · Median of 3 pairs · chat and approval included</p>
@@ -3241,15 +3434,9 @@ claude-relais quick &quot;Keep zero&quot; --criteria &quot;Return 0 for a zero p
  <p>Version 0.1 · Median of 3 pairs · chat and approval included</p>
  <div class="barLabel">Claude Code alone<b>100</b></div><div class="bar"><span></span></div>
  <div class="barLabel">Claude Relais<b>84.86</b></div><div class="bar express"><span></span></div>
- </div></div></div>
-<p>Measurements from version 0.1, before interactive agents. Same price fix, same model, warm cache. All six runs produced identical verified code. Each pair compares Relais with Claude Code alone, indexed to 100.</p>
-<div class="tableWrap"><table class="measures">
+ </div></div></div><p>Measurements from version 0.1, before interactive agents. Same price fix, same model, warm cache. All six runs produced identical verified code. Each pair compares Relais with Claude Code alone, indexed to 100.</p><div class="tableWrap"><table class="measures">
   <thead><tr><th>Trial</th><th>Claude Code</th><th>Claude Relais</th><th>Change</th></tr></thead>
-  <tbody><tr><th>1</th><td>29,745 tokens<small>$0.0364</small></td><td>19,185 tokens<small>$0.0309</small></td><td>−35.5%<small>−15.1%</small></td></tr><tr><th>2</th><td>29,656 tokens<small>$0.0346</small></td><td>19,242 tokens<small>$0.0318</small></td><td>−35.1%<small>−7.9%</small></td></tr><tr><th>3</th><td>30,513 tokens<small>$0.0420</small></td><td>19,142 tokens<small>$0.0305</small></td><td>−37.3%<small>−27.4%</small></td></tr></tbody></table></div>
-<p>Tokens for the whole conversation, chat and approval included. Under each number, the equivalent at API prices.</p>
-<a class="next" href="#express">Watch an express fix<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5Z"/></svg></a>
-<span id="extra-turn" data-guide-anchor></span>
-<aside class="notice"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM8 12l3 3 5-6"/></svg><p>One case cannot predict your quota. In an earlier trial, a chat approval brought the total to 40,265 tokens against 29,575 for Claude Code alone.</p></aside>
+  <tbody><tr><th>1</th><td>29,745 tokens<small>$0.0364</small></td><td>19,185 tokens<small>$0.0309</small></td><td>−35.5%<small>−15.1%</small></td></tr><tr><th>2</th><td>29,656 tokens<small>$0.0346</small></td><td>19,242 tokens<small>$0.0318</small></td><td>−35.1%<small>−7.9%</small></td></tr><tr><th>3</th><td>30,513 tokens<small>$0.0420</small></td><td>19,142 tokens<small>$0.0305</small></td><td>−37.3%<small>−27.4%</small></td></tr></tbody></table></div><p>Tokens for the whole conversation, chat and approval included. Under each number, the equivalent at API prices.</p><a class="next" href="#express">Watch an express fix<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5Z"/></svg></a><span id="extra-turn" data-guide-anchor></span><aside class="notice"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM8 12l3 3 5-6"/></svg><p>One case cannot predict your quota. In an earlier trial, a chat approval brought the total to 40,265 tokens against 29,575 for Claude Code alone.</p></aside></div></details>
 <details><summary>When Relais can reuse an edit<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><div><p>On a dedicated machine, Relais may include the named source in the conversation. It must be tracked, clean, low-risk, at most 1,800 bytes, with no applicable local instructions or overlapping open work. The replacement must match once.</p><p>Otherwise, Relais can try a separate express patch and fall back to tools on the same ticket. Disable these shortcuts for the project with <code>claude-relais init --no-patch</code>.</p></div></details>
 <details><summary>Compare implementation only<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><div><div class="choices metrics" data-switch>
  <div role="group" aria-label="Choose a metric" class="tabs" data-rail><button data-index="0" aria-pressed="true">Tokens</button><button data-index="1" aria-pressed="false">API cost</button><button data-index="2" aria-pressed="false">Time</button></div>
@@ -4204,6 +4391,14 @@ claude-relais verify</code></pre></div><a class="next" href="https://github.com/
     const current = showArticle(target);
     if (focus) current.focus({ preventScroll: true });
     if (target.matches('[data-guide-anchor]')) {
+      // A shared link can point inside a folded archive.
+      for (
+        let parent = target.parentElement;
+        parent && parent !== current;
+        parent = parent.parentElement
+      ) {
+        if (parent.tagName === 'DETAILS') parent.open = true;
+      }
       // An anchor placed before a folded answer opens it.
       const answer = target.nextElementSibling;
       if (answer?.tagName === 'DETAILS') answer.open = true;
