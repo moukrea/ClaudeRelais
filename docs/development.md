@@ -42,6 +42,16 @@ RELAIS_UI_BROWSER=webkit npm run test:ui
 
 The terminal suite uses a temporary home and synthetic Git repositories. Five interactive runs check startup inside a project, a workspace, first use, idle alerts, deferral, approval and the actual integration commit. The agent checks cover terminal input, native permission prompts, resumption and the request limit. The final fixture run uses a local test double.
 
+Run these checks after building to exercise automatic turns with the installed client. A loopback provider returns scripted responses and the clock runs in seconds. The first three cases check the pending decision, the four-turn limit and the end of refreshes after delivery. The last two introduce a question while the terminal is idle and verify that it remains unanswered. These checks do not measure costs.
+
+```sh
+node scripts/test-terminal.mjs --watch=1h
+node scripts/test-terminal.mjs --watch=5m
+node scripts/test-terminal.mjs --watch=off
+node scripts/test-terminal.mjs --workspace --watch=5m
+node scripts/test-terminal.mjs --workspace --watch=off
+```
+
 To check the Jaunt backend, run `node scripts/test-terminal.mjs --workspace --jaunt` from an active Jaunt terminal after the build. It opens a temporary tab. The normal suite uses an isolated tmux server. Linux `script` or Python 3 supplies a pseudo-terminal to the lead.
 
 These checks use no paid inference. [Preview any benchmark](../bench/README.md) for free with

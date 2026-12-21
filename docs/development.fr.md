@@ -37,6 +37,16 @@ RELAIS_UI_BROWSER=webkit npm run test:ui
 
 La suite de tests du terminal utilise un dossier personnel temporaire et des dépôts Git synthétiques. Cinq parcours interactifs couvrent le lancement dans un projet, un espace, la première utilisation, la réception d’une alerte au repos, le report, la validation et le commit d’intégration. Côté agent, on vérifie la saisie au clavier, les demandes de permission, la reprise et la limite de requêtes. Le dernier essai utilise un double de test local.
 
+Pour contrôler les relances avec le client installé, lance ces essais après la compilation. Le fournisseur local donne des réponses prédéfinies. Le délai est ramené à quelques secondes. Les trois premiers essais vérifient l’attente avant accord, le plafond de quatre relances et l’arrêt après livraison. Les deux derniers introduisent une question pendant une pause et vérifient qu’elle reste sans réponse. Ces essais ne mesurent aucun prix.
+
+```sh
+node scripts/test-terminal.mjs --watch=1h
+node scripts/test-terminal.mjs --watch=5m
+node scripts/test-terminal.mjs --watch=off
+node scripts/test-terminal.mjs --workspace --watch=5m
+node scripts/test-terminal.mjs --workspace --watch=off
+```
+
 Pour vérifier Jaunt après compilation, lancer `node scripts/test-terminal.mjs --workspace --jaunt` depuis un terminal Jaunt actif. Le test ouvre un onglet temporaire. La suite ordinaire utilise un serveur tmux isolé. Le programme Linux `script` ou Python 3 fournit un pseudo-terminal à l’orchestrateur.
 
 Ces vérifications ne consomment pas de quota. Pour [prévisualiser un scénario](../bench/README.md)
