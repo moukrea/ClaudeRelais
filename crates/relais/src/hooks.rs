@@ -200,6 +200,26 @@ pub(crate) fn hook(kind: &str) -> Result<()> {
     }
     Ok(())
 }
+/// The shell can override the recipe, and Claude Code can supply additional
+/// settings to a hook. Never schedule a paid turn past the shorter window.
+pub(crate) fn cache_window(default: &str) -> Option<(u64, bool)> {
+    if envvar("DISABLE_PROMPT_CACHING") == "1" {
+        return None;
+    }
+    let ttl = envvar("CLAUDE_CODE_PROMPT_CACHE_TTL");
+    let ttl = if ttl.is_empty() { default } else { &ttl };
+    let hour = match (envvar("FORCE_PROMPT_CACHING_5M").as_str(), ttl) {
+        ("1", _) | (_, "5m") => false,
+        (_, "1h") => true,
+        _ => return None,
+    };
+    let seconds = if hour && envvar("RELAIS_TEST_WARM_MS").is_empty() {
+        3300
+    } else {
+        crate::session::warm() / 1000
+    };
+    Some((seconds, hour))
+}
 const DUE: &str = "Relais: this now waits for the user. Present it once with ticket, then wait for their message. Start nothing.";
 /// Runs beside a conversation whose turn has ended. Work it follows may call
 /// for the person while they are away. Presented at once, that decision costs
@@ -214,12 +234,20 @@ pub(crate) fn attend(window: u64, keep: bool) -> Result<()> {
     if topic.is_empty() || envvar("RELAIS_DIRECT") == "1" {
         return Ok(());
     }
+    let Some((limit, hour)) = cache_window(if keep { "1h" } else { "5m" }) else {
+        return Ok(());
+    };
+    let window = window.min(limit);
+    let keep = keep && hour;
     let state = State::here()?;
     let cwd = env::var_os("RELAIS_CWD").map_or(env::current_dir()?, PathBuf::from);
     let folder = topics::dir(&state, &cwd, &topic)?;
     let session = data.s("session_id");
     let last = topics::prompt(&folder, session);
     let turn = read_json(&last, V::Null)?["nonce"].clone();
+    if session.is_empty() || turn.as_str().is_none_or(str::is_empty) {
+        return Ok(());
+    }
     let line = folder.join(format!("{session}.status"));
     let decision = folder.join(format!("{}.decision.json", key_for(session)));
     let shown = line.exists();
