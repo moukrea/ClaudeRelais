@@ -2,6 +2,39 @@
 
 [English](README.md) · [Comprendre la consommation](https://moukrea.github.io/ClaudeRelais/fr/#savings) · [Conception](../proposal.fr.md)
 
+## Huit tickets dans le même projet
+
+**À la clôture du second essai, Claude Code seul a coûté 9,04 $ et Relais 0.14.0 a coûté 9,35 $.** Les quatre parcours ont réussi les huit étapes sans correction. Avec un seul passage par version et près de 14 % d’écart entre les deux témoins, ces résultats ne permettent pas de conclure à une économie.
+
+Chaque paire part du même projet synthétique de prêt d’outils. Les demandes portent sur les règles de prêt, les pénalités de retard, les réservations, les renouvellements, une fiche à imprimer, les suspensions, un relevé et les conditions du prêt. Chaque étape doit préserver les acquis des précédentes. Les deux côtés utilisent Claude Code 2.1.353 avec Opus 5.5 et un effort élevé. Chaque témoin garde une conversation ouverte.
+
+| Paire et session  | Requêtes | Messages saisis | Mesuré en USD | À la clôture en USD | Avec pauses, estimation en USD |
+| ----------------- | -------: | --------------: | ------------: | ------------------: | -----------------------------: |
+| 1 · Claude Code   |       91 |               8 |          7,95 |                7,95 |                          17,05 |
+| 1 · Relais 0.13.0 |      242 |              24 |         13,21 |               13,21 |                          17,86 |
+| 2 · Claude Code   |       97 |               8 |          9,04 |                9,04 |                          19,20 |
+| 2 · Relais 0.14.0 |      121 |              16 |          9,14 |                9,35 |                          18,91 |
+
+[Explorer les comparaisons](https://moukrea.github.io/ClaudeRelais/fr/#measured-cost) · [Compteurs par étape](chain.json) · [Protocole en revue](https://github.com/moukrea/ClaudeRelais/pull/28)
+
+### Ce qui change entre les essais
+
+- **En 0.13.0**, un agent commence chaque ticket. Ces agents font 159 requêtes (9,99 $). La conversation en ajoute 83 (3,22 $). Le total de 242 requêtes couvre les deux rôles.
+- **En 0.14.0**, la conversation d’origine modifie les copies de travail des tickets. Elle effectue les 121 requêtes. Les huit échanges d’approbation représentent 19 requêtes et 0,78 $ sur les 9,14 $. Ce coût correspond à l’intervalle entre l’acceptation de chaque résultat par le banc et la fin de sa validation. Changer la façon de valider peut aussi modifier la suite de la conversation.
+- **La 0.15.0** propose un formulaire pour certaines revues locales et agrandit la fenêtre de conversation par défaut. Ces deux changements sont postérieurs aux essais. Leur effet sur le coût reste à mesurer.
+
+### Comment lire les chiffres
+
+**Mesuré** compte une fois chaque requête distincte de toutes les sessions participantes pendant les huit étapes terminées. Le [fichier JSON](chain.json) contient les compteurs et les tarifs retenus par million de tokens. Multiplie chacune des valeurs `input`, `cache5`, `cache60`, `cacheRead` et `output` par son tarif, additionne et divise par un million. Ces équivalents API ne prédisent pas la consommation de ton abonnement.
+
+**À la clôture** reprend les totaux écrits par Claude Code à la fermeture des sessions concernées. On y retrouve un écart de 0,2141 $ sur le parcours avec compactage. Les trois autres écarts restent sous 0,001 $. Les montants à la clôture incluent déjà les requêtes mesurées.
+
+**Avec pauses** simule sept interruptions de plus d’une heure. Ajoute au total mesuré le contexte de la conversation (`leadLast`) à la fin de chacune des étapes 1 à 7, multiplié par l’écart entre une écriture en cache pour une heure et une lecture (8,00 $ − 0,20 $ par million de tokens). Cette estimation garde le travail identique et exclut les compactages. Aucune attente réelle n’a servi à la mesurer. Un premier calcul donnait 21,27 $ pour le second témoin en ajoutant 265 274 tokens d’une ancienne session avant la première étape. Après retrait de ces 2,07 $, il reste 19,20 $.
+
+**Qualité et limites.** À chaque étape, le banc vérifie les exigences cumulées avec des tests cachés, lance les tests du projet et compare les fichiers distribués à une nouvelle compilation, octet par octet. Un relecteur indépendant examine les règles destinées aux adhérents à la sixième étape. Son coût est exclu des deux côtés. Le premier témoin et chacun des deux parcours Relais ont connu une interruption. Les totaux couvrent les étapes terminées et excluent les tentatives abandonnées. Les contrôles portent sur ce seul sujet. Il faut répéter les deux côtés avec la même version pour conclure.
+
+## Essais antérieurs
+
 **Résultats archivés de la version 0.1.** Ces essais précèdent la CLI Rust et les sessions interactives Jaunt et tmux. Ils expliquent le choix du parcours express. Les chiffres ci-dessous ne mesurent pas la version 0.2. Pour la comparer, rejouer les mêmes scénarios avec un budget dédié et compter aussi la conversation.
 
 ## Une conversation complète

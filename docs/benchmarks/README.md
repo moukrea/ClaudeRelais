@@ -2,6 +2,39 @@
 
 [Français](README.fr.md) · [Reading usage](https://moukrea.github.io/ClaudeRelais/en/#savings) · [Design](../proposal.md)
 
+## Eight tickets in the same project
+
+**The second run cost $9.04 with Claude Code alone and $9.35 with Relais 0.14.0 at session close.** All four runs passed eight steps without a correction. With one run per release and nearly 14% variation between the two controls, these results cannot establish a saving.
+
+Each pair started from the same synthetic tool library. The requests covered loan rules, late fees, reservations, renewals, a printable card, suspensions, a statement and loan terms. Each step had to keep earlier requirements working. Both sides used Claude Code 2.1.353, Opus 5.5 and high effort. Each control kept one conversation open.
+
+| Pair and session  | Requests | Messages typed | Measured USD | At close USD | With pauses, estimated USD |
+| ----------------- | -------: | -------------: | -----------: | -----------: | -------------------------: |
+| 1 · Claude Code   |       91 |              8 |         7.95 |         7.95 |                      17.05 |
+| 1 · Relais 0.13.0 |      242 |             24 |        13.21 |        13.21 |                      17.86 |
+| 2 · Claude Code   |       97 |              8 |         9.04 |         9.04 |                      19.20 |
+| 2 · Relais 0.14.0 |      121 |             16 |         9.14 |         9.35 |                      18.91 |
+
+[Explore the comparisons](https://moukrea.github.io/ClaudeRelais/en/#measured-cost) · [Per-step counters](chain.json) · [Protocol under review](https://github.com/moukrea/ClaudeRelais/pull/28)
+
+### What changed between the runs
+
+- **0.13.0** started an implementer for each ticket. Those agents made 159 requests ($9.99). The conversation made another 83 ($3.22). The combined 242 requests include both roles.
+- **0.14.0** edited the ticket worktrees in the original conversation. All 121 requests came from that conversation. The eight approval exchanges accounted for 19 requests and $0.78 within the $9.14. This is the cost observed between each accepted result and the end of its approval. A different approval flow can change the rest of the session too.
+- **0.15.0** offers a local review form for eligible changes and raises the default conversation window. Neither change was active during these runs. Their effect on cost remains unmeasured.
+
+### How to read the numbers
+
+**Measured** counts each distinct request once across all participating sessions during the eight completed steps. The [JSON](chain.json) records token counts and the prices used per million tokens. Multiply each of `input`, `cache5`, `cache60`, `cacheRead` and `output` by its rate, sum and divide by one million. The figures are API equivalents. They do not predict subscription usage.
+
+**At close** uses the totals Claude Code wrote when the relevant sessions closed. That includes a $0.2141 difference during the run with a compaction. The other three differences were below $0.001. The closing totals already include measured requests.
+
+**With pauses** simulates seven gaps longer than one hour. Add the previous conversation context (`leadLast`) times the difference between a one-hour cache write and a read ($8.00 − $0.20 per million tokens) for steps 1 through 7 to the measured total. This estimate holds the work fixed and excludes compactions. No one waited between steps to measure it. An earlier calculation reported $21.27 for the second control because it charged the first step for 265,274 tokens from an older session. Removing that unrelated $2.07 gives $19.20.
+
+**Quality and limits.** Each step passed the cumulative hidden checks, its project's tests and a byte-for-byte rebuild of the distributed files. An independent reader checked the member rules at step six. Reader costs are outside both sides. The first control and both Relais runs each had one interruption. The totals cover completed steps and exclude abandoned attempts. The checks cover this subject only. Repeat both sides on the same release before drawing conclusions.
+
+## Earlier benchmarks
+
 **Archived 0.1 results.** These trials predate the Rust CLI and interactive sessions in Jaunt and tmux. They explain the express route. They do not measure version 0.2. To evaluate the current version, repeat the scenarios with a dedicated budget and include the conversation.
 
 ## A complete conversation
