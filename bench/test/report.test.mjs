@@ -29,7 +29,7 @@ const trial = (scenario, ids) => ({
   setup: { case: scenario, side: 'plain', model: 'test', claude: '1', effort: 'high' },
   steps: ids.map(step),
   incidents: [],
-  account: { open: 0, unseen: 0.11 },
+  account: { open: 0, usd: ids.length + 0.11, unseen: 0.11 },
 });
 
 test('The workspace report preserves alternation and charges only the ten gaps', (t) => {
@@ -143,4 +143,32 @@ test('The published counters reproduce the measured, closing and paused totals f
   assert.deepEqual(nums('requests'), [91, 242, 97, 121]);
   assert.deepEqual(nums('approvalUsd'), [0, 1.8428426, 0, 0.7777872]);
   assert.match(result.warnings.join(' '), /one binary/);
+});
+
+test('A reused checkout cannot contribute a prior closing difference or stand in for two runs', (t) => {
+  const { root, save } = savePass(t);
+  const old = trial('chain', ['a', 'b']);
+  old.session = 'first';
+  old.account = { usd: 9.950834, unseen: 0.0003788, open: 0 };
+  save('chain', old);
+  const one = load(root);
+  assert.throws(() => compare([one, load(root)]), /same pass/);
+  const clean = structuredClone(old);
+  clean.session = 'second';
+  clean.account = { usd: 2.0001894, unseen: 0.0001894, open: 0 };
+  save('chain', clean);
+  const result = compare([one, load(root)]);
+  assert.deepEqual(
+    result.totals.map((t) => t.name),
+    [one.name + ' #1', one.name + ' #2'],
+  );
+  assert.deepEqual(
+    result.totals.map((t) => t.usd),
+    [2, 2],
+  );
+  assert.deepEqual(
+    result.totals.map((t) => t.closedUsd),
+    [undefined, 2.0001894],
+  );
+  assert.match(result.warnings.join(' '), /closing account does not match/);
 });

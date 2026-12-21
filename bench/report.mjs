@@ -7,6 +7,19 @@ import path from 'node:path';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
+const sum = (list, pick) => list.reduce((s, x) => s + pick(x), 0);
+
+function closing(file) {
+  const { account, steps } = file;
+  if (!account || account.open) return 'not closed, so what its compactions cost is not known';
+  // Archived folders may include the closing totals of previous passes or
+  // abandoned attempts. Their compaction costs cannot be assigned by step.
+  const recorded = sum(steps, (s) => s.usage.total.usd);
+  const difference = account.usd - account.unseen - recorded;
+  if (!Number.isFinite(difference) || Math.abs(difference) > 1e-7)
+    return 'closing account does not match the completed steps, check the original session transcripts';
+}
+
 export function load(folder) {
   const files = fs
     .readdirSync(folder, { withFileTypes: true })
@@ -25,19 +38,18 @@ export function load(folder) {
   );
   // The workspace alternates between subjects. Sorting would undo those switches.
   if (setup.case === 'scoped') steps.sort((a, b) => a.id.localeCompare(b.id));
+  const issue = files.map(closing).find(Boolean);
   return {
     name: path.basename(path.resolve(folder)),
     setup,
+    sessions: files.map((f) => f.session).filter(Boolean),
     incidents: files.flatMap((f) => f.incidents),
-    // What Claude Code counted and no transcript shows. Unknown as long as one session is open.
-    unseen: files.every((f) => f.account && !f.account.open)
-      ? files.reduce((s, f) => s + f.account.unseen, 0)
-      : undefined,
+    issue,
+    unseen: issue ? undefined : sum(files, (f) => f.account.unseen),
     steps,
   };
 }
 
-const sum = (list, pick) => list.reduce((s, x) => s + pick(x), 0);
 export function summary(pass) {
   const s = pass.steps;
   const usd = sum(s, (x) => x.usage.total.usd);
@@ -66,6 +78,17 @@ export function summary(pass) {
 
 export function compare(passes) {
   if (!passes.length) throw new Error('no passes to compare');
+  const sessions = passes.flatMap((p) => p.sessions ?? []);
+  if (new Set(sessions).size !== sessions.length)
+    throw new Error('the same pass was supplied more than once');
+  // Archived pairs often repeat the same two folder names.
+  const names = new Map();
+  passes = passes.map((p) => {
+    if (passes.filter((other) => other.name === p.name).length === 1) return p;
+    const n = (names.get(p.name) ?? 0) + 1;
+    names.set(p.name, n);
+    return { ...p, name: p.name + ' #' + n };
+  });
   const cases = new Set(passes.map((p) => p.setup.case));
   if (cases.size > 1) throw new Error('these passes are not of the same case');
   for (const p of passes) {
@@ -94,7 +117,7 @@ export function compare(passes) {
       );
   for (const p of passes)
     if (p.unseen === undefined)
-      warnings.push(`${p.name}: not closed, so what its compactions cost is not known`);
+      warnings.push(`${p.name}: ${p.issue ?? 'not closed, so what its compactions cost is not known'}`);
     else if (p.steps.length > common.length)
       warnings.push(`${p.name}: closing total omitted because it includes steps left out`);
   for (const key of ['model', 'effort', 'claude'])
