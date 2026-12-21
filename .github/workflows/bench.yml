@@ -32,7 +32,7 @@ jobs:
         run: node bench/subject/verify.mjs
 
   replay:
-    name: Replay project and multi with the CLI
+    name: Replay the benchmark with the CLI
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     env:
@@ -54,5 +54,9 @@ jobs:
         run: |
           npm ci --include=dev --no-fund --no-audit
           cargo build --locked -p claude-relais
-      - name: Replay both cases
+      - name: Exercise the terminal on both sides
+        run: |
+          command -v tmux || (sudo apt-get update && sudo apt-get install -y tmux)
+          node --test bench/subject/driver.mjs
+      - name: Replay both long cases
         run: node --test bench/subject/replay.mjs
