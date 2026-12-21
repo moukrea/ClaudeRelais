@@ -38,13 +38,13 @@ The paused variant is computed from the chained pass, not run: the context a ses
 - **Same means.** Both sides start with the same project and the same commands. What one side is told about the project, the other is told too: in the project's instructions for one, in the recipe for the other.
 - **When a step is over.** For Claude Code alone: the turn has ended, no background command of the session is still running, and the transcript has been quiet for 25 seconds. For claude-relais: the conversation is free and the ticket has left its working states.
 - **Corrections.** After judging, each failed criterion gets its sentence, written in advance: what fails and what is expected, never a word about code or tests. All sentences go in one message. Two rounds at most.
-- **Approval.** On the claude-relais side, a delivery is approved in the conversation, after judging: one message when the delivery was presented less than 15 minutes ago, otherwise a request to see it, then the approval. These messages are counted.
+- **Approval.** On the claude-relais side, a delivery is approved in the conversation, after judging: one message for a recent proposal, otherwise a request to see it and then the approval. Allow one hour for an explicitly local commit and 15 minutes on older binaries, with a minute to spare. The runner sets `RELAIS_REVIEW=chat` and never answers a terminal form. It counts every approval message and reports the conversation requests during those turns separately. A pass in this mode measures the chat path only.
 
 ## Cost
 
 - **Source.** The transcripts Claude Code keeps, one request per message identifier, at list prices: input, output, cache reads, and cache writes for five minutes and for one hour. `lib/prices.mjs` holds the prices; a model missing there is refused.
 - **Scope.** Every session a side started: the single session on one side; the orchestrator, each agent and each reviewer on the other.
-- **Per step.** Requests, output tokens, context at both ends and at its peak. On the claude-relais side, by line: agent, review, conversation, approval, and the turns that only keep the conversation in the cache.
+- **Per step.** Requests, output tokens, context at both ends and at its peak. On the claude-relais side, by role, with chat approvals separated from the rest of the conversation. The approval line includes requests to show the delivery again. Older passes included those requests in the conversation line.
 - **Set apart.** An outside event (an account change rewrites every open session), a mistake in the setup, or an effect of the machine is set apart with its proof in the transcript. Raw and corrected totals are both given.
 - **Compactions.** The request that summarises a conversation is in no transcript line. Claude Code writes its own account as a session closes, and that account holds it. The runner closes every session, and the report gives the difference on its own line and the total with it. The larger a session grows, the more it weighs.
 

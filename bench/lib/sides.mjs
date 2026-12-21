@@ -10,8 +10,8 @@ import { account, between, cold, requests, total } from './usage.mjs';
 
 export const SHOW = 'Show me the delivery.';
 export const APPROVE = 'I reviewed and approve.';
-// Relais takes an approval for what it presented less than 15 minutes ago. One minute is kept aside.
-const FRESH = 14 * 60000;
+// Older binaries have a single 15-minute window. Leave a minute for the reply.
+const freshFor = (p) => (p.localCommit === true ? 59 : 14) * 60000;
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 
 // Every transcript of the folders under `root`, except those of the readers.
@@ -37,7 +37,7 @@ function spent(root, from, to, role) {
     total: total(window),
     lines: Object.fromEntries(Object.entries(lines).map(([name, list]) => [name, total(list)])),
     paused: cold(
-      all.filter((r) => role(r) === 'conversation'),
+      all.filter((r) => ['conversation', 'approval'].includes(role(r))),
       from,
     ),
     torn: all.torn,
@@ -142,6 +142,8 @@ export class Relais {
       RELAIS_DESK: '0',
       RELAIS_NOTIFY: 'off',
       RELAIS_QUESTIONS: 'terminal',
+      // This protocol measures chat approvals. A person alone may answer a form.
+      RELAIS_REVIEW: 'chat',
       TMUX_TMPDIR: sockets,
     });
     this.terminal = new Terminal({
@@ -153,6 +155,7 @@ export class Relais {
     });
     this.poll = timing.poll ?? 5000;
     this.limit = timing.limit ?? 3 * 3600e3;
+    this.approvals = [];
   }
   cli(...args) {
     const out = spawnSync(this.bin, [...args, '--json'], {
@@ -238,21 +241,26 @@ export class Relais {
         (p) =>
           p.id === id &&
           p.kind === 'delivery' &&
-          p.at > Math.max(this.terminal.sent, Date.now() - FRESH),
+          p.at > Math.max(this.terminal.sent, Date.now() - freshFor(p)) &&
+          p.at <= Date.now(),
       );
+  }
+  async approvalTurn(message) {
+    await this.say(message);
+    const from = this.terminal.sent;
+    await this.terminal.idle();
+    this.approvals.push({ from, to: Date.now() });
   }
   // Approves one delivery in the conversation. Resolves to the number of messages typed.
   async approve({ id }) {
     for (let typed = 0; typed < 6; ) {
       if (!this.presented(id)) {
-        await this.say(SHOW);
+        await this.approvalTurn(SHOW);
         typed += 1;
-        await this.terminal.idle();
         if (!this.presented(id)) continue;
       }
-      await this.say(APPROVE);
+      await this.approvalTurn(APPROVE);
       typed += 1;
-      await this.terminal.idle();
       if (this.cli('show', id).ticket.state !== 'approval') return typed;
     }
     throw this.terminal.incident(`${id} could not be approved in the conversation`);
@@ -276,8 +284,11 @@ export class Relais {
       }
     }
     const conversation = encoded(this.project);
-    return spent(this.root, from, to, (r) =>
-      r.file.split(path.sep).includes(conversation) ? 'conversation' : (roles.get(r.session) ?? 'agent'),
-    );
+    return spent(this.root, from, to, (r) => {
+      if (!r.file.split(path.sep).includes(conversation)) return roles.get(r.session) ?? 'agent';
+      return this.approvals.some((interval) => r.at >= interval.from && r.at < interval.to)
+        ? 'approval'
+        : 'conversation';
+    });
   }
 }
