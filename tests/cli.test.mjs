@@ -852,6 +852,20 @@ test('Parent conversation receives one update for the right topic on the next pr
   assert.match(first, /Delivered/);
   assert.equal(prompt('catalogue'), '');
 });
+test('A longer conversation window leaves agent limits and explicit overrides intact', (t) => {
+  const { cli, run, env } = fixture(t);
+  const window = () => JSON.parse(run('--dry-run').stdout).window;
+  delete env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+  assert.equal(window(), '400000');
+  assert.equal(cli('tune').workerWindow, 250000);
+  cli('tune', '--lead-window', '320000');
+  assert.equal(window(), '320000');
+  cli('init', '--project', 'demo', '--lead-window', '280000');
+  assert.equal(window(), '280000');
+  env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = '190000';
+  assert.equal(window(), '190000');
+});
+
 test('Local topics · notes, history and selected resumes stay separate', (t) => {
   const { run, cli, env, cwd } = fixture(t);
   const topic = 'Deadlines';
