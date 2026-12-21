@@ -124,14 +124,14 @@ test('A report compares only what every pass did, and says what weakens it', () 
   assert.deepEqual(
     result.totals.map((t) => [t.usd, t.pausedUsd, t.corrections]),
     [
-      [2, 3, 1],
-      [3, 4, 0],
+      [2, 2, 1],
+      [3, 3, 0],
     ],
   );
   assert.match(result.warnings.join('\n'), /c1: 1 step\(s\) left out[^]*1 pass\(es\) for plain/);
   const text = render(result);
   assert.match(text, /\| a \| \$2\.00 · 1 corr\. \| \$3\.00 \|/);
-  assert.match(text, /computed\*\* \| \*\*\$3\.00/);
+  assert.match(text, /computed\*\* \| \*\*\$2\.00/);
   assert.match(result.warnings.join('\n'), /c1: not closed/);
   assert.match(text, /Total with compactions\*\* \| \*\*\?\*\*/);
   const closed = compare(result.passes.map((p) => ({ ...p, unseen: 0.5 })));
@@ -140,4 +140,21 @@ test('A report compares only what every pass did, and says what weakens it', () 
     () => compare([{ ...result.passes[0], setup: { case: 'scoped' } }, result.passes[1]]),
     /same case/,
   );
+});
+
+test('A pass with eight steps has seven possible pauses even in an older archive', async () => {
+  const { state, run } = lead(fake(), [], [...'abcdefgh']);
+  await run;
+  assert.deepEqual(
+    state.steps.map((s) => s.usage.paused),
+    [0, 1, 1, 1, 1, 1, 1, 1],
+  );
+  state.steps[0].usage.paused = 2.0691372;
+  const trial = {
+    name: 'trial',
+    setup: { side: 'plain', case: 'chain' },
+    steps: state.steps,
+    incidents: [],
+  };
+  assert.equal(compare([trial]).totals[0].pausedUsd, 15);
 });

@@ -78,8 +78,8 @@ export function turn(file) {
 }
 
 export class Terminal {
-  constructor({ name, cwd, env, sockets, quiet = 25000, limit = 3 * 3600e3 }) {
-    Object.assign(this, { name, cwd, quiet, limit, sent: 0 });
+  constructor({ name, cwd, env, sockets, since = 0, quiet = 25000, limit = 3 * 3600e3 }) {
+    Object.assign(this, { name, cwd, quiet, limit, since, sent: 0 });
     this.env = { ...env, TMUX_TMPDIR: sockets };
   }
   tmux(...args) {
@@ -131,6 +131,7 @@ export class Terminal {
       .readdirSync(dir)
       .filter((f) => f.endsWith('.jsonl'))
       .map((f) => path.join(dir, f))
+      .filter((f) => fs.statSync(f).mtimeMs >= this.since)
       .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
   }
   // Waits for the prompt. A dialog (trust, permissions, sign-in) is the person's to answer.

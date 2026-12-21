@@ -68,6 +68,7 @@ export async function pass(side, steps, state, { save, budget = Infinity, ...too
       );
     const record = await step(side, each, tools);
     record.usage = await side.usage(record.from, record.to);
+    if (!state.steps.length) record.usage.paused = 0;
     state.steps.push(record);
     save(state);
   }

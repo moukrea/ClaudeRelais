@@ -89,7 +89,10 @@ for (const [name, list] of groups) {
     git('config', 'user.email', 'toolshed@example.invalid');
     git('add', '-A');
     git('-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Toolshed');
-    fs.writeFileSync(file, JSON.stringify({ setup, session: randomUUID(), incidents: [], steps: [] }));
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ setup, session: randomUUID(), begun: Date.now(), incidents: [], steps: [] }),
+    );
   }
   const state = JSON.parse(fs.readFileSync(file, 'utf8'));
   const save = () => fs.writeFileSync(file, JSON.stringify(state, null, 2) + '\n');
@@ -109,6 +112,7 @@ for (const [name, list] of groups) {
     model: values.model,
     effort: values.effort,
     session: state.session,
+    since: state.begun ?? state.steps[0]?.from ?? state.incidents[0]?.since ?? Date.now(),
   };
   const side = values.side === 'plain' ? new Plain(options) : new Relais(options);
 
@@ -161,7 +165,7 @@ for (const [name, list] of groups) {
     console.error(`Stopped: ${error.message}\n\nOnce it is settled, run the same command again.`);
     process.exit(1);
   }
-  state.account = await side.close();
+  state.account = await side.close(options.since);
   save();
   left -= state.steps.reduce((sum, s) => sum + s.usage.total.usd, 0);
   console.log(`${name}: ${state.steps.length} step(s) done · ${file}`);

@@ -95,3 +95,37 @@ test('Approval requests are separate, still counted once and still carried into 
   assert.equal(next.paused, (5 * (8 - 0.2)) / 1e6);
   assert.equal(next.lines.approval, undefined);
 });
+
+test('A new conversation carries no context from an older pass in the same folder', async (t) => {
+  const { root, side } = fixture(t);
+  const old = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = join(root, 'config');
+  t.after(() => {
+    if (old === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = old;
+  });
+  const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', encoded(side.project));
+  mkdirSync(dir, { recursive: true });
+  const at = Date.UTC(2026, 0, 1);
+  for (const [sessionId, offset, input_tokens] of [
+    ['old', 0, 265274],
+    ['new', 5, 96043],
+  ]) {
+    writeFileSync(
+      join(dir, sessionId + '.jsonl'),
+      JSON.stringify({
+        type: 'assistant',
+        timestamp: new Date(at + offset),
+        sessionId,
+        message: { id: sessionId, model: 'claude-opus-5-5', usage: { input_tokens } },
+      }),
+    );
+  }
+  const first = await side.usage(at + 3, at + 10);
+  assert.equal(first.total.requests, 1);
+  assert.equal(first.paused, 0);
+  side.terminal.since = Date.now() + 10000;
+  assert.equal(side.terminal.transcript(), undefined);
+  side.terminal.start = (_, flag) => assert.equal(flag, '--fresh');
+  side.start();
+});

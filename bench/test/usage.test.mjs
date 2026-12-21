@@ -186,3 +186,19 @@ test('The waits of the measurement itself do not empty the cache', () => {
   assert.deepEqual(written({ waits: false }), [1000, 100]);
   assert.deepEqual(written({ waits: false, pauses: [119 * 60000] }), [1000, 1100]);
 });
+
+test('Closing accounts from earlier sessions under the same folder stay out of a new pass', () => {
+  const closed = (sessionId, totalCostUSD) =>
+    JSON.stringify({ type: 'cost-state', sessionId, totalCostUSD });
+  const dir = transcript([
+    line('old', '2026-01-01T10:00:00Z', { input_tokens: 1000 }),
+    closed('s1', 3),
+    line('new', '2026-01-01T11:00:00Z', { input_tokens: 1000 }, { sessionId: 's2' }),
+    closed('s2', 0.01),
+  ]);
+  assert.equal(account([dir]).usd, 3.01);
+  const recent = account([dir], undefined, Date.parse('2026-01-01T10:59:00Z'));
+  assert.equal(recent.usd, 0.01);
+  assert.equal(recent.unseen, 0.006);
+  assert.equal(recent.open, 0);
+});

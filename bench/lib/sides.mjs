@@ -31,13 +31,15 @@ export function transcriptsUnder(root) {
 function spent(root, from, to, role) {
   const all = requests(transcriptsUnder(root));
   const window = between(all, from, to);
+  const lead = (r) => !r.side && ['conversation', 'approval'].includes(role(r));
+  const current = new Set(window.filter(lead).map((r) => r.session));
   const lines = {};
   for (const r of window) (lines[role(r)] ??= []).push(r);
   return {
     total: total(window),
     lines: Object.fromEntries(Object.entries(lines).map(([name, list]) => [name, total(list)])),
     paused: cold(
-      all.filter((r) => ['conversation', 'approval'].includes(role(r))),
+      all.filter((r) => current.has(r.session) && lead(r)),
       from,
     ),
     torn: all.torn,
@@ -74,9 +76,9 @@ export class Plain {
     );
   }
   // Closes the conversation. Resolves to the account of every session of the pass.
-  async close() {
+  async close(since) {
     await this.terminal.close();
-    return account(transcriptsUnder(this.root));
+    return account(transcriptsUnder(this.root), undefined, since);
   }
   say(text) {
     this.seen = this.records().length;
@@ -168,6 +170,7 @@ export class Relais {
     return JSON.parse(out.stdout);
   }
   start() {
+    const resume = fs.existsSync(this.home) && this.terminal.transcript();
     if (!fs.existsSync(this.home)) {
       fs.mkdirSync(this.home, { mode: 0o700 });
       // Both sides work without permission prompts. This store is thrown away with the pass.
@@ -177,12 +180,12 @@ export class Relais {
       const tuned = ['--model', this.model, '--effort', this.effort];
       this.cli('init', ...recipe, ...tuned, '--trusted', '--accept');
     }
-    this.terminal.start(this.bin, ...(this.terminal.transcript() ? ['-c'] : []));
+    this.terminal.start(this.bin, resume ? '-c' : '--fresh');
   }
   // Closes the conversation. Resolves to the account of every session of the pass.
-  async close() {
+  async close(since) {
     await this.terminal.close();
-    return account(transcriptsUnder(this.root));
+    return account(transcriptsUnder(this.root), undefined, since);
   }
   say(text) {
     return this.terminal.say(text);

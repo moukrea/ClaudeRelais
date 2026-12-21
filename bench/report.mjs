@@ -21,7 +21,11 @@ export function load(folder) {
     unseen: files.every((f) => f.account && !f.account.open)
       ? files.reduce((s, f) => s + f.account.unseen, 0)
       : undefined,
-    steps: files.flatMap((f) => f.steps).sort((a, b) => a.id.localeCompare(b.id)),
+    // Older passes could charge the first step for the previous pass's context.
+    // Only the following steps of this same conversation can have a pause.
+    steps: files
+      .flatMap((f) => f.steps.map((s, i) => (i ? s : { ...s, usage: { ...s.usage, paused: 0 } })))
+      .sort((a, b) => a.id.localeCompare(b.id)),
   };
 }
 
@@ -37,7 +41,7 @@ export function summary(pass) {
     messages: sum(s, (x) => x.messages.length),
     usd: sum(s, (x) => x.usage.total.usd),
     // Computed: every step after the first preceded by a pause longer than the cache lasts.
-    pausedUsd: sum(s, (x) => x.usage.total.usd + x.usage.paused),
+    pausedUsd: sum(s, (x) => x.usage.total.usd) + sum(s.slice(1), (x) => x.usage.paused),
     unseen: pass.unseen,
     incidents: pass.incidents.length,
   };
@@ -104,7 +108,7 @@ export function render({ case: name, steps, passes, totals, warnings }) {
     t.unseen === undefined ? '?' : money(t.unseen),
   );
   total('Total with compactions', (t) => (t.unseen === undefined ? '?' : money(t.usd + t.unseen)));
-  if (name === 'chain') total('With a pause before each step, computed', (t) => money(t.pausedUsd));
+  if (name === 'chain') total('With pauses between steps, computed', (t) => money(t.pausedUsd));
   total('Steps passed', (t) => `${t.passed} of ${t.steps}`);
   total('Corrections', (t) => t.corrections);
   total('Messages typed', (t) => t.messages);

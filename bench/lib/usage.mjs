@@ -84,7 +84,11 @@ export function total(list, prices = PRICES) {
 // it holds what no transcript line shows: the request that summarises a conversation at a compaction.
 // `unseen` is the difference, and `open` the sessions that have written no account since their last
 // request: until they close, nobody can say what they are missing.
-export function account(paths, prices = PRICES) {
+export function account(paths, prices = PRICES, since = -Infinity) {
+  // The same checkout can be used again after archiving a pass. Include only
+  // sessions active in this pass, with their entire closing account.
+  const allRequests = requests(paths);
+  const active = new Set(allRequests.filter((r) => r.at >= since).map((r) => r.session));
   const sessions = new Map();
   const of = (id) => {
     if (!sessions.has(id)) sessions.set(id, { counted: 0, closed: undefined });
@@ -107,8 +111,8 @@ export function account(paths, prices = PRICES) {
         of(row.sessionId).closed = undefined;
     }
   }
-  for (const r of requests(paths)) of(r.session).counted += usd(r, prices);
-  const all = [...sessions.values()];
+  for (const r of allRequests) of(r.session).counted += usd(r, prices);
+  const all = [...sessions].filter(([id]) => since === -Infinity || active.has(id)).map(([, s]) => s);
   const closed = all.filter((s) => s.closed !== undefined);
   return {
     usd: closed.reduce((sum, s) => sum + s.closed, 0),
