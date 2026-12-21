@@ -927,7 +927,7 @@ if(/^https?:$/.test(location.protocol)){
   </g>
   </g>
 </svg>
-</span>Claude Relais <span class="small">v3</span></b>
+</span>Claude Relais <span class="small">0.15</span></b>
 <a id="switch" href="proposal.html?lang=en" lang="en" hreflang="en">English</a>
 <nav aria-label="Sections">
 <a href="#routes">Parcours</a><a href="#results">Mesures</a><a href="#decisions">Décisions</a><a href="fr/#savings">Guide ↗</a>
@@ -936,17 +936,17 @@ if(/^https?:$/.test(location.protocol)){
 <main>
 <section>
 <div class="hero"><div>
-<div class="eyebrow">Proposition de refonte · 14 déc. 2026</div>
-<h1>Un ticket, <em>une requête</em> quand elle suffit.</h1>
-<p>Le lanceur tient le ticket, isole les fichiers et exécute les tests. Pour une petite correction, il peut utiliser directement la proposition du chat. Si la tâche s’élargit, le même ticket continue avec un implémenteur.</p>
-</div><div class="ticket"><div class="line"><span>Exemple · pluriel</span><span class="stamp">Express</span></div>
-<ol><li>Ticket et branche isolée</li><li>Correction par le modèle</li><li>Tests et non-régression</li><li>Accord sur le commit livré</li></ol>
+<div class="eyebrow">Choix de conception · 21 déc. 2026</div>
+<h1>Un ticket dans <em>la conversation</em>.</h1>
+<p>La conversation peut réutiliser ce qu’elle a lu et travailler dans une copie Git par ticket. Relais garde les contrôles et la livraison. Pour un travail indépendant, un agent prend le relais dans sa propre session.</p>
+</div><div class="ticket"><div class="line"><span>Exemple · un prix à zéro</span><span class="stamp">Chat</span></div>
+<ol><li>Ticket et branche isolée</li><li>Correction dans le chat</li><li>Tests et non-régression</li><li>Accord sur le commit livré</li></ol>
 </div></div>
 <div class="figures">
-<div class="tile"><b>−84,76 %</b><span>de tokens par comparaison</span></div>
-<div class="tile"><b>−64,07 %</b><span>de coût équivalent API</span></div>
-<div class="tile"><b>9 sur 9</b><span>corrections express en un appel</span></div></div>
-<p class="caption">Version 0.1, avant les sessions interactives. Médianes des écarts appariés face à l’implémenteur avec outils. Trois petits cas synthétiques répétés trois fois. Conversation exclue. Le gain en usage quotidien reste à mesurer.</p>
+<div class="tile"><b>8 sur 8</b><span>étapes réussies de chaque côté</span></div>
+<div class="tile"><b>9,04 $</b><span>Claude Code seul</span></div>
+<div class="tile"><b>9,35 $</b><span>Relais 0.14.0</span></div></div>
+<p class="caption">Second essai sur huit tickets liés. Coût à la clôture des sessions, compactage compris. Un seul passage par version. Le formulaire de la 0.15.0 reste à mesurer. <a href="fr/#measured-cost">Voir les deux essais ↗</a></p>
 </section>
 <section id="routes">
 <div class="eyebrow">01 / Orienter la demande</div>
@@ -954,7 +954,8 @@ if(/^https?:$/.test(location.protocol)){
 <p>Lance claude-relais dans ton projet ou à la racine de ton espace. Une question reste dans la conversation. Une demande de réalisation peut créer et lancer un ticket. Voici aussi les commandes pour piloter chaque parcours au terminal.</p>
 <div class="work"><div class="choices" data-rail role="group" aria-label="Choisir le travail">
 <button data-mode="direct" aria-pressed="false">Je retouche en direct</button>
-<button data-mode="quick" aria-pressed="true">Je corrige un détail isolé</button>
+<button data-mode="here" aria-pressed="true">Je suis un ticket ici</button>
+<button data-mode="quick" aria-pressed="false">Je corrige un détail isolé</button>
 <button data-mode="long" aria-pressed="false">Je confie une fonctionnalité</button>
 <button data-mode="lot" aria-pressed="false">Je veux une seule livraison</button>
 <button data-mode="deps" aria-pressed="false">J’ai plusieurs dépôts</button>
@@ -975,8 +976,8 @@ if(/^https?:$/.test(location.protocol)){
 </details>
 </section>
 <section id="results">
-<div class="eyebrow">02 / Vérifier le gain</div>
-<h2>Où partent les tokens ?</h2>
+<div class="eyebrow">02 / Archives · version 0.1</div>
+<h2>Comparer les implémenteurs seuls</h2>
 <p>Les quatre parcours ont réussi les 36 essais du banc final, tests visibles et assertions cachées compris. Un tour de cadrage supplémentaire a coûté 77,63 % de plus sur ces petites tâches. Une étude séparée devra juger les travaux longs.</p>
 <div class="pair"><div class="box"><div class="control">
 <div class="metric" data-rail role="group" aria-label="Unité">
@@ -1026,7 +1027,7 @@ if(/^https?:$/.test(location.protocol)){
 <article class="box"><div class="small">03 · Généralisation</div><h3>Où mesurer la suite ?</h3><p>Choisir un projet volontaire, un budget dédié et des cas comparables. Sur une semaine, inclure les retouches, reprises, échecs et minutes humaines. Relire les résultats à l’aveugle avant de généraliser.</p></article>
 </div>
 <h3 style="margin-top:30px">Les réglages et leurs critères de révision</h3>
-<div class="decisions"><details><summary>01 · Fenêtres et sorties</summary><p>Effort high, fenêtre de 300 000 tokens en conversation et 250 000 en implémentation. Bash à 8 000 et 20 000 caractères. Relever le plafond si une sortie trop courte provoque des relectures.</p></details>
+<div class="decisions"><details><summary>01 · Fenêtres et sorties</summary><p>Effort high, fenêtre de 400 000 tokens en conversation et 250 000 en implémentation. Bash à 8 000 et 20 000 caractères. Relever le plafond si une sortie trop courte provoque des relectures.</p></details>
 <details><summary>02 · Durée de cache</summary><p>Une heure en conversation, cinq minutes pour les sous-agents courts. Tester une heure si plus de 3 % des pauses mesurées durent entre cinq minutes et une heure. Tester cinq minutes sous 2 %.</p></details>
 <details><summary>03 · Protocole d’essai</summary><p>Comparer séparément les retouches, l’express et les dossiers longs. Garder les mêmes critères, le même modèle et les mêmes contrôles. Inclure les corrections et les reprises.</p></details>
 <details><summary>04 · Délégation depuis la conversation</summary><p>Demande le changement en langage naturel. Un message peut lancer un ticket ou confirmer un groupe de deux à trois projets dans les quinze minutes. --no-delegate désactive ces lancements.</p></details>
@@ -1055,7 +1056,7 @@ claude-relais stats --days 30</pre>
 <a href="fr/#space">Créer un espace avec ses projets →</a>
 </section></main>
 <footer><span>Claude Relais · Proposition v3</span><a href="#top">Retour au début ↑</a></footer>
-<script id="sample" type="application/json">{"trials":[["T","singular",1,19120,0.025998800000000002,7.597],["R","singular",1,19030,0.0244754,6.292],["X","singular",1,2968,0.014302800000000003,3.9],["V","singular",1,37354,0.05332340000000001,13.424],["R","routing",1,29868,0.0705346,23.762],["X","routing",1,3839,0.0242582,9.066],["V","routing",1,41504,0.09066160000000001,25.348],["T","routing",1,29725,0.06815399999999999,19.191],["X","limits",1,3358,0.0167532,5.72],["V","limits",1,32633,0.0553782,16.68],["T","limits",1,19739,0.0333358,9.319],["R","limits",1,19723,0.032318,9.071],["R","singular",2,19094,0.025471,9.993],["X","singular",2,2908,0.0089682,3.453],["V","singular",2,37203,0.0531456,14.414000000000001],["T","singular",2,19157,0.026941,8.008],["X","routing",2,3882,0.0250282,9.716],["V","routing",2,41707,0.0935966,26.346000000000004],["T","routing",2,36622,0.07447000000000001,19.053],["R","routing",2,36356,0.0696516,17.513],["V","limits",2,38721,0.0656976,16.625],["T","limits",2,19781,0.0337876,12.039],["R","limits",2,19663,0.031618400000000005,8.029],["X","limits",2,3326,0.0162032,6.949],["X","singular",3,2911,0.0089832,3.579],["V","singular",3,37284,0.0530682,14.262],["T","singular",3,19096,0.0255626,10.284],["R","singular",3,19099,0.025491800000000002,7.409],["V","routing",3,49789,0.0993462,66.898],["T","routing",3,36766,0.07657240000000001,115.788],["R","routing",3,37027,0.07629520000000001,20.694],["X","routing",3,3870,0.024803199999999997,10.643],["T","limits",3,19665,0.032185200000000004,10.591],["R","limits",3,19685,0.0321904,8.2],["X","limits",3,3342,0.0164632,7.092],["V","limits",3,32767,0.057181,15.072]],"labels":["T · Témoin","R · Implémenteur avec outils","X · Express","V · Cadrage puis travail"],"routes":{"direct":["Conversation · contexte conservé","Rester sur le même sujet","Ouvre le terminal dans ton espace ou ton projet. Pose ta question, affine la réponse et confie la correction dès que les critères sont clairs.","claude-relais\nclaude-relais -c","La seconde commande reprend le sujet après fermeture. Pour travailler sans les outils de tickets, utilise --direct."],"quick":["Express · un ticket suivi","Aller directement à la correction","Demande la correction à l’orchestrateur. Une seule requête peut suffire pour un à cinq fichiers suivis, 7 200 caractères avec les conventions, un risque faible et une preuve par commande.","claude-relais quick \"Gérer le pluriel\" --scope src/label.js --criteria \"Afficher 1 article et 2 articles\" --budget 0.50 --dry-run","Variante au terminal dans un projet lié. Retire --dry-run pour exécuter. Si la réponse est ambiguë ou les tests échouent, le même ticket peut passer aux outils avec le budget restant."],"long":["Ticket · implémenteur avec outils","Déléguer un résultat vérifiable","Précise les chemins et la preuve attendue. L’implémenteur reçoit les critères utiles. Il peut poser une question. Un risque élevé impose un plan préalable.","claude-relais ticket \"Borner la pagination\" --criteria \"Refuser les limites négatives\" --scope src,tests --proof tests\nclaude-relais go ID --dry-run","Remplace ID par le numéro rendu. La preuve tests exige un test rouge gelé, puis une correction et le passage au vert."],"lot":["Chantier · un seul dépôt","Garder une livraison commune","Groupe deux à douze étapes ordonnées. Chacune a sa preuve. La livraison finale valide le résultat d’ensemble.","claude-relais bundle ./bundle.json\nclaude-relais bundle ID --start --budget 3","Adapte examples/bundle.json et remplace ID par le numéro final. La seconde commande consomme du quota. Un même poste exécute toutes les étapes."],"deps":["Dépendances · plusieurs projets","Livrer chaque dépôt sur sa branche","Ouvre l’espace et demande un ticket par projet. Vérifie le contrat commun, le plafond et le test final. Après ton accord, la livraison de l’API débloque le client.","claude-relais\n« Ajoute le prix à l’API, adapte le client puis vérifie les deux ensemble. »","Le test final doit utiliser RELAIS_PROJECTS. Pour une simple dépendance, précise le jalon attendu. Les déploiements restent indépendants."],"read":["Suivi · zéro appel Claude","Interroger le magasin","Cherche un ticket, consulte les décisions en attente et filtre les mesures par espace, projet ou période. Le navigateur utilise une session authentifiée, qui lit et tranche les décisions en attente.","claude-relais inbox\nclaude-relais dashboard --open\nclaude-relais stats --days 7","Le tableau utilise le profil courant. Demande « Ouvre le tableau de bord » dans la conversation."]}}</script>
+<script id="sample" type="application/json">{"trials":[["T","singular",1,19120,0.025998800000000002,7.597],["R","singular",1,19030,0.0244754,6.292],["X","singular",1,2968,0.014302800000000003,3.9],["V","singular",1,37354,0.05332340000000001,13.424],["R","routing",1,29868,0.0705346,23.762],["X","routing",1,3839,0.0242582,9.066],["V","routing",1,41504,0.09066160000000001,25.348],["T","routing",1,29725,0.06815399999999999,19.191],["X","limits",1,3358,0.0167532,5.72],["V","limits",1,32633,0.0553782,16.68],["T","limits",1,19739,0.0333358,9.319],["R","limits",1,19723,0.032318,9.071],["R","singular",2,19094,0.025471,9.993],["X","singular",2,2908,0.0089682,3.453],["V","singular",2,37203,0.0531456,14.414000000000001],["T","singular",2,19157,0.026941,8.008],["X","routing",2,3882,0.0250282,9.716],["V","routing",2,41707,0.0935966,26.346000000000004],["T","routing",2,36622,0.07447000000000001,19.053],["R","routing",2,36356,0.0696516,17.513],["V","limits",2,38721,0.0656976,16.625],["T","limits",2,19781,0.0337876,12.039],["R","limits",2,19663,0.031618400000000005,8.029],["X","limits",2,3326,0.0162032,6.949],["X","singular",3,2911,0.0089832,3.579],["V","singular",3,37284,0.0530682,14.262],["T","singular",3,19096,0.0255626,10.284],["R","singular",3,19099,0.025491800000000002,7.409],["V","routing",3,49789,0.0993462,66.898],["T","routing",3,36766,0.07657240000000001,115.788],["R","routing",3,37027,0.07629520000000001,20.694],["X","routing",3,3870,0.024803199999999997,10.643],["T","limits",3,19665,0.032185200000000004,10.591],["R","limits",3,19685,0.0321904,8.2],["X","limits",3,3342,0.0164632,7.092],["V","limits",3,32767,0.057181,15.072]],"labels":["T · Témoin","R · Implémenteur avec outils","X · Express","V · Cadrage puis travail"],"routes":{"direct":["Conversation · contexte conservé","Rester sur le même sujet","Ouvre le terminal dans ton espace ou ton projet. Pose ta question, affine la réponse et confie la correction dès que les critères sont clairs.","claude-relais\nclaude-relais -c","La seconde commande reprend le sujet après fermeture. Pour travailler sans les outils de tickets, utilise --direct."],"here":["Conversation · ticket isolé","Corriger sans perdre le fil","Demande à la conversation de traiter le ticket ici. Elle modifie sa copie Git. Relais exécute les contrôles du projet et rend les erreurs à corriger dans la même copie.","claude-relais","Un formulaire peut recueillir ton accord sur le commit local. Tes échanges restent comptés dans la consommation de la conversation."],"quick":["Express · un ticket suivi","Aller directement à la correction","Demande la correction à l’orchestrateur. Une seule requête peut suffire pour un à cinq fichiers suivis, 7 200 caractères avec les conventions, un risque faible et une preuve par commande.","claude-relais quick \"Gérer le pluriel\" --scope src/label.js --criteria \"Afficher 1 article et 2 articles\" --budget 0.50 --dry-run","Variante au terminal dans un projet lié. Retire --dry-run pour exécuter. Si la réponse est ambiguë ou les tests échouent, le même ticket peut passer aux outils avec le budget restant."],"long":["Ticket · implémenteur avec outils","Déléguer un résultat vérifiable","Précise les chemins et la preuve attendue. L’implémenteur reçoit les critères utiles. Il peut poser une question. Un risque élevé impose un plan préalable.","claude-relais ticket \"Borner la pagination\" --criteria \"Refuser les limites négatives\" --scope src,tests --proof tests\nclaude-relais go ID --dry-run","Remplace ID par le numéro rendu. La preuve tests exige un test rouge gelé, puis une correction et le passage au vert."],"lot":["Chantier · un seul dépôt","Garder une livraison commune","Groupe deux à douze étapes ordonnées. Chacune a sa preuve. La livraison finale valide le résultat d’ensemble.","claude-relais bundle ./bundle.json\nclaude-relais bundle ID --start --budget 3","Adapte examples/bundle.json et remplace ID par le numéro final. La seconde commande consomme du quota. Un même poste exécute toutes les étapes."],"deps":["Dépendances · plusieurs projets","Livrer chaque dépôt sur sa branche","Ouvre l’espace et demande un ticket par projet. Vérifie le contrat commun, le plafond et le test final. Après ton accord, la livraison de l’API débloque le client.","claude-relais\n« Ajoute le prix à l’API, adapte le client puis vérifie les deux ensemble. »","Le test final doit utiliser RELAIS_PROJECTS. Pour une simple dépendance, précise le jalon attendu. Les déploiements restent indépendants."],"read":["Suivi · zéro appel Claude","Interroger le magasin","Cherche un ticket, consulte les décisions en attente et filtre les mesures par espace, projet ou période. Le navigateur utilise une session authentifiée, qui lit et tranche les décisions en attente.","claude-relais inbox\nclaude-relais dashboard --open\nclaude-relais stats --days 7","Le tableau utilise le profil courant. Demande « Ouvre le tableau de bord » dans la conversation."]}}</script>
 <script>/* A single interaction layer for both local and hosted surfaces. Native selects
    supply the labels, values and change events even when the menus are enhanced. */
 (() => {
@@ -1398,7 +1399,7 @@ function route(el) {
   ['route', 'job', 'reason', 'command', 'when'].forEach((id, i) => (byId(id).textContent = data[i]));
 }
 for (const button of document.querySelectorAll('[data-mode]')) button.onclick = () => route(button);
-route(document.querySelector('[data-mode="quick"]'));
+route(document.querySelector('[data-mode][aria-pressed="true"]'));
 const median = (values) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
 const num = (x, k = 0) =>
   x.toLocaleString(en ? 'en-US' : 'fr-FR', { minimumFractionDigits: k, maximumFractionDigits: k });
