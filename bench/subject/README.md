@@ -156,3 +156,9 @@ projects: no model, no network. It checks that:
   solution. When a hidden test fails against the reference solution, ask first whether the request
   says what the test demands.
 - The helper block that opens the hidden test files is the same everywhere: change it everywhere.
+
+## Replaying both long cases
+
+The Bench workflow also runs `node --test bench/subject/replay.mjs` against the CLI built from the same commit. The script uses `target/debug/claude-relais` by default. Set `RELAIS_TEST_CLI` to an absolute path to select another build.
+
+For each of `project` and `multi`, the test applies the reference changes to a plain checkout and to a Relais ticket worktree. It stops after five steps, reloads the saved record and continues through all eleven. On each delivery it compares every file byte for byte before running the cumulative judge, then checks the exact commit on the integration branch. This checks the protocol with a simulated conversation and a fixed reader verdict. No session is billed and the test supplies no model quality or cost result.

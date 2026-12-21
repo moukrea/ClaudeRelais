@@ -30,3 +30,29 @@ jobs:
         run: node --test 'bench/test/*.test.mjs'
       - name: The subject is sound
         run: node bench/subject/verify.mjs
+
+  replay:
+    name: Replay project and multi with the CLI
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      RELAIS_LANG: en
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ hashFiles('Cargo.lock') }}
+      - name: Build the CLI
+        run: |
+          npm ci --include=dev --no-fund --no-audit
+          cargo build --locked -p claude-relais
+      - name: Replay both cases
+        run: node --test bench/subject/replay.mjs

@@ -71,7 +71,7 @@ The report compares the steps every pass completed, in conversation order. It re
 
 ## Checking without spending
 
-These checks use synthetic data, local tools and reference solutions. The main CI also exercises the adapter against the built CLI and a deterministic worker in both eleven-step scenarios.
+These checks use synthetic data, local tools and reference solutions. The main CI exercises the adapter against the built CLI and a deterministic worker. The Bench workflow also [replays both eleven-step cases](subject/README.md#replaying-both-long-cases) through the CLI using only reference solutions.
 
 ```sh
 node --test "bench/test/*.test.mjs"
