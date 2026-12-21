@@ -23,7 +23,7 @@ fn instruction(kind: &str, pending: &V) -> &'static str {
         "delivery" if pending["delivery"]!="integration"=>"Explicit “publish” or “publie” opens the remote pull or merge request after review.",
         "delivery" if pending.b("push") && pending.b("manual")=>"Explain that approval also pushes to the remote base. After full review require “I reviewed and approve” or “J’ai relu et je valide”.",
         "delivery" if pending.b("push")=>"Show the diff, checks, SHA and target. Warn that “yes” or “oui” also pushes to the remote base.",
-        "delivery" if pending.b("manual")=>"After the complete local review, require “I reviewed and approve” or “J’ai relu et je valide” to integrate this commit.",
+        "delivery" if pending.b("manual")=>"Local integration requires full review then “I reviewed and approve” or “J’ai relu et je valide”.",
         "delivery"=>"Show the diff, checks, SHA and target. “yes” or “oui” integrates this local commit.",
         "human-review"=>"Require a human review of all files. “I reviewed and approve” or “J’ai relu et je valide” records only the manual review. Delivery approval is separate.",
         "plan"=>"Show the sensitive plan. “yes” or “oui” approves this plan.",
@@ -228,14 +228,21 @@ impl Conversation {
         }
         let review = match (p.b("manual"), evidence.b("opened"), evidence.b("binary")) {
             (_, _, true) => "Require inspection of the binary files in the worktree. Offer ticket(openReview=true) for the full review. ",
-            (true, false, _) => "Offer the full local review with ticket(openReview=true). ",
+            (true, false, _) => "Offer ticket(openReview=true). ",
             (true, true, _) => "The full local review is open. ",
             _ => "",
         };
-        let hint = format!(
-            "Present only this decision. {review}{} Wait for a new message before respond.",
-            instruction(kind, &p)
-        );
+        let hint = if p.b("localCommit") && p.b("manual") && !evidence.b("binary") {
+            format!(
+                "{review}Briefly show change, review link, ticket, checks, SHA and branch. {} Wait for a new reply.",
+                instruction(kind, &p)
+            )
+        } else {
+            format!(
+                "Present only this decision. {review}{} Wait for a new message before respond.",
+                instruction(kind, &p)
+            )
+        };
         let mut data = reply(basic, &hint);
         if evidence.is_object() {
             data["evidence"] = evidence;

@@ -84,14 +84,14 @@ fn compact(t: &V) -> V {
         // still say that the whole suite was not run.
         let whole = e["gates"].strings().contains(&"regression");
         out["instruction"] = json!(format!(
-            "The runner executed and passed the listed checks.{}{} Review comments are separate.",
+            "Listed checks passed.{}{} Review comments are separate.",
             if whole {
-                " The regression check ran the whole suite on this commit, whatever the summary says."
+                " The regression check ran the whole suite on this commit."
             } else {
                 ""
             },
             if known {
-                " The tests under known failed before the change too: they do not count against it."
+                " Tests under known failed before the change too."
             } else {
                 ""
             }

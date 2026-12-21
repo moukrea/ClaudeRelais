@@ -156,9 +156,8 @@ impl Conversation {
         // checks are already in the conversation, which keeps every copy.
         if !report && next["state"] == "delivered" {
             result.without(&["summary", "verified", "implementation"]);
-            result["instruction"] = json!(
-                "Name the delivered branch or link once. The user saw the checks and summary. Please do not repeat them."
-            );
+            result["instruction"] =
+                json!("Name only the branch or link. Checks were shown, do not repeat them.");
         }
         if let Some(task) = advanced {
             result["next"] = task

@@ -200,7 +200,7 @@ impl Conversation {
         Ok(info(&t).with(json!({"worktree":w["path"],"base":w["base"],
             "automaticChecks":(!checks.is_empty()).then_some(checks),
             "instruction":format!(
-            "Edit only in this worktree using absolute paths. Reuse reads from this base. {tests} Run only extra targeted tests you need and wait for them. Call manage finish with id and a one-sentence result in text. It runs the configured checks, returns failures for repair or commits and presents the delivery."
+            "Edit only absolute paths in this worktree. Reuse reads from this base. {tests} Await extra tests. Call manage finish (id, brief result in text) for project checks and commit or errors."
         )}).compact()))
     }
     /// The end of a ticket this conversation did itself. Relais checks what its
@@ -217,7 +217,15 @@ impl Conversation {
         );
         check!(!summary.is_empty(), 400, "Say in text what changed.");
         match Runner::new(&self.c, t, json!({}))?.finish(summary, &json!([]), &json!([]), "") {
-            Ok(done) => self.present(&done, turn, false, ask),
+            Ok(done) => {
+                let mut result = self.present(&done, turn, false, ask)?;
+                // This conversation just wrote that exact summary. Keep it
+                // on the ticket and in every subsequent display of the work.
+                if result["summary"] == summary && result["point"]["kind"] == "delivery" {
+                    result.without(&["summary"]);
+                }
+                Ok(result)
+            }
             Err(e) if e.to_string().starts_with(tr("Failed check")) => {
                 let t = self.ticket(t.s("id"))?;
                 let again = Runner::new(&self.c, &t, json!({"manual":true}))?.run()?;

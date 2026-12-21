@@ -353,18 +353,14 @@ pub(crate) fn digest_for_prompt(
         && scope["device"] == c.device()
         && scope["writable"] == scope["projects"]
         && snapshot["projects"].list().len() == projects.len()
-        && projects.iter().all(|id| {
-            snapshot["projects"]
-                .list()
-                .iter()
-                .any(|p| p.as_str() == Some(*id))
-        })
+        && scope["projects"]
+            .list()
+            .iter()
+            .all(|id| snapshot["projects"].list().contains(id))
         && c.list(json!({"project":projects,"state":"active","limit":1}))
             .is_ok_and(|page| page["total"] == 0 && page["tickets"] == json!([]))
     {
-        return Ok(
-            "Relais · No active tickets in scope. Skip the duplicate search for new work.".into(),
-        );
+        return Ok("Relais · No active tickets. Skip duplicate search for new work.".into());
     }
     Ok(digest)
 }

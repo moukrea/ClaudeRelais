@@ -218,6 +218,12 @@ test('A ticket done in the conversation is checked, committed and delivered from
   const done = await api.manage({ action: 'finish', id: started.id, text: 'Returns 42.' });
   assert.equal(done.point?.kind, 'delivery', JSON.stringify(done));
   assert.deepEqual(done.verified.passed, ['check', 'regression']);
+  assert.equal(done.summary, undefined);
+  const again = await api.ticket({ id: started.id });
+  assert.equal(again.summary, 'Returns 42.');
+  assert.deepEqual(again.verified, done.verified);
+  assert.deepEqual(again.evidence, done.evidence);
+  assert.equal((await client.get(started.id)).ticket.state, 'approval');
   // The project folder itself is left as it was.
   assert.equal(readFileSync(join(cwd, 'answer.cjs'), 'utf8'), 'module.exports = 40\n');
 });
