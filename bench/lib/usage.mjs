@@ -111,7 +111,8 @@ export function account(paths, prices = PRICES, since = -Infinity) {
         of(row.sessionId).closed = undefined;
     }
   }
-  for (const r of allRequests) of(r.session).counted += usd(r, prices);
+  for (const r of allRequests)
+    if (since === -Infinity || active.has(r.session)) of(r.session).counted += usd(r, prices);
   const all = [...sessions].filter(([id]) => since === -Infinity || active.has(id)).map(([, s]) => s);
   const closed = all.filter((s) => s.closed !== undefined);
   return {

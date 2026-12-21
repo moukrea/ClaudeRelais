@@ -59,11 +59,13 @@ export async function step(side, { id, target, request }, { judge, scratch }) {
 
 // Runs the steps that are not done yet. `save` is called after each, so that a pass cut short loses
 // at most the step it was in.
-export async function pass(side, steps, state, { save, budget = Infinity, ...tools }) {
+export async function pass(side, steps, state, { save, budget = Infinity, spending, ...tools }) {
   for (const each of steps) {
     if (state.steps.some((done) => done.id === each.id)) continue;
-    const spent = state.steps.reduce((sum, done) => sum + done.usage.total.usd, 0);
-    if (spent >= budget)
+    const spent = spending
+      ? spending(state)
+      : state.steps.reduce((sum, done) => sum + done.usage.total.usd, 0);
+    if (!(spent < budget))
       throw new Incident(
         `the budget of $${budget} is spent ($${spent.toFixed(2)}): ${each.id} was not started`,
       );

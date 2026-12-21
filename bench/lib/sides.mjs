@@ -15,16 +15,35 @@ export const APPROVE = 'I reviewed and approve.';
 const freshFor = (p) => (p.localCommit === true ? 59 : 14) * 60000;
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 
-// Every transcript of the folders under `root`, except those of the readers.
-export function transcriptsUnder(root) {
+// The readers count against the budget but stay out of side-by-side comparisons.
+export function transcriptsUnder(root, { readers = false } = {}) {
   const prefix = encoded(root);
   const dir = projects();
   if (!fs.existsSync(dir)) return [];
   return fs
     .readdirSync(dir)
     .filter((name) => name === prefix || name.startsWith(`${prefix}-`))
-    .filter((name) => !name.startsWith(`${prefix}-reader`))
+    .filter((name) => readers || !name.startsWith(`${prefix}-reader-`))
     .map((name) => path.join(dir, name));
+}
+
+export function since(state) {
+  return (
+    state.begun ??
+    Math.min(state.steps[0]?.from ?? Infinity, state.incidents[0]?.since ?? Infinity, Date.now())
+  );
+}
+
+// Attempts interrupted before a step could be recorded and the independent
+// reader also use quota. Previous sessions in a reused checkout do not.
+export function expenses(root, state) {
+  const start = since(state);
+  const paths = transcriptsUnder(root, { readers: true });
+  const billed = total(requests(paths).filter((r) => r.at >= start)).usd;
+  const extra = Math.max(0, account(paths, undefined, start).unseen);
+  const saved = state.steps.reduce((sum, s) => sum + s.usage.total.usd, 0);
+  const floor = saved + Math.max(0, state.account?.unseen ?? 0);
+  return Math.max(billed + extra, floor, state.spentUsd ?? 0);
 }
 
 // What was spent in a window, in total and by line. `role` names the line of a request; `paused` is

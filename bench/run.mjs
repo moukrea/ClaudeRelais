@@ -17,7 +17,8 @@ import { parseArgs } from 'node:util';
 import { cases, plan, prepare, remaining } from './lib/cases.mjs';
 import { judge, readerRule } from './lib/judge.mjs';
 import { Incident, pass } from './lib/pass.mjs';
-import { Plain, Relais } from './lib/sides.mjs';
+import { priceOf } from './lib/prices.mjs';
+import { Plain, Relais, expenses, since } from './lib/sides.mjs';
 import { Terminal, cleanEnv } from './lib/terminal.mjs';
 
 const { values } = parseArgs({
@@ -60,6 +61,7 @@ if (!values.real) {
   process.exit(0);
 }
 
+priceOf(values.model);
 const version = (bin) => execFileSync(bin, ['--version'], { encoding: 'utf8' }).trim();
 const which = (bin) => fs.realpathSync(execFileSync('which', [bin], { encoding: 'utf8' }).trim());
 const bin = values.side === 'relais' ? which(values.bin) : undefined;
@@ -74,13 +76,15 @@ const setup = {
 };
 
 // One conversation per group. Read the entire selection before opening the first session.
-const spends = (state) => state.steps.reduce((sum, s) => sum + s.usage.total.usd, 0);
 let left = budget;
 const planned = [];
-for (const [name, list] of groups) {
+const selected = new Map(groups);
+for (const [name] of plan(values.case)) {
   const root = path.join(out, name);
   const file = path.join(root, 'pass.json');
   const fresh = !fs.existsSync(file);
+  const list = selected.get(name);
+  if (!list && fresh) continue;
   const state = fresh
     ? { setup, session: randomUUID(), incidents: [], steps: [] }
     : JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -88,8 +92,10 @@ for (const [name, list] of groups) {
     throw new Error(
       `${root} was started with another setup: use a new folder\n${JSON.stringify(state.setup)}`,
     );
+  state.spentUsd = fresh ? 0 : expenses(root, state);
+  left -= state.spentUsd;
+  if (!list) continue;
   const todo = remaining(values.case, list, state);
-  left -= spends(state);
   if (todo.length || !state.account || state.account.open)
     planned.push({ name, root, file, state, fresh, todo });
   else console.log(`${name}: already done · ${file}`);
@@ -108,7 +114,10 @@ for (const { name, root, file, state, fresh, todo } of planned) {
   }
 
   // tmux refuses a long socket path: it lives in the temporary folder, not in the pass.
-  const tag = createHash('sha256').update(root).digest('hex').slice(0, 10);
+  const tag = createHash('sha256')
+    .update(root + '\n' + state.session)
+    .digest('hex')
+    .slice(0, 10);
   const sockets = path.join(os.tmpdir(), `bench-${tag}`);
   fs.mkdirSync(sockets, { recursive: true, mode: 0o700 });
   const options = {
@@ -119,7 +128,7 @@ for (const { name, root, file, state, fresh, todo } of planned) {
     model: values.model,
     effort: values.effort,
     session: state.session,
-    since: state.begun ?? state.steps[0]?.from ?? state.incidents[0]?.since ?? Date.now(),
+    since: since(state),
   };
   const side = values.side === 'plain' ? new Plain(options) : new Relais(options);
 
@@ -149,10 +158,11 @@ for (const { name, root, file, state, fresh, todo } of planned) {
       throw new Incident(`${cwd}/answer.md does not start with YES or NO`);
     return /YES/.test(answer) ? 'yes' : 'no';
   };
-  const before = spends(state);
+  const before = state.spentUsd;
   const scratch = fs.mkdtempSync(path.join(sockets, 'deliveries-'));
   const tools = {
     budget: before + left,
+    spending: () => (state.spentUsd = expenses(root, state)),
     save,
     scratch: (id, round) => fs.mkdtempSync(path.join(scratch, `${path.basename(id)}-${round}-`)),
     judge: async (dir, id) => {
@@ -171,6 +181,7 @@ for (const { name, root, file, state, fresh, todo } of planned) {
       await pass(side, todo, state, tools);
     }
     state.account = await side.close(options.since);
+    state.spentUsd = expenses(root, state);
     save();
   } catch (error) {
     if (!(error instanceof Incident)) throw error;
@@ -182,6 +193,6 @@ for (const { name, root, file, state, fresh, todo } of planned) {
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
-  left -= spends(state) - before;
+  left -= state.spentUsd - before;
   console.log(`${name}: ${state.steps.length} step(s) done · ${file}`);
 }
