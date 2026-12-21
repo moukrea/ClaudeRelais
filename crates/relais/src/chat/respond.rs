@@ -181,7 +181,7 @@ impl Conversation {
         let shown = if correction {
             p["turn"] == turn["previous"] || p["turn"] == turn["nonce"]
         } else {
-            p["turn"] == turn["previous"] && fresh(p.i("at"))
+            p["turn"] == turn["previous"] && decision_fresh(&p)
         };
         check!(
             !p.s("id").is_empty() && p["id"] == ticket_id(b.s("id"))? && shown,

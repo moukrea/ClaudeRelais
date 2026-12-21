@@ -26,7 +26,16 @@ const ACTIONS: &[&str] = &[
 ];
 const CONFLICT: &str = "Multiple decisions. Present just one separately before approval.";
 fn fresh(at: i64) -> bool {
-    (0..900000).contains(&now().saturating_sub(at))
+    (0..15 * 60_000).contains(&now().saturating_sub(at))
+}
+/// Only the presentation of a local commit lasts an hour. The reply itself
+/// and the right to start a job still expire after fifteen minutes.
+fn decision_fresh(p: &V) -> bool {
+    if p.b("localCommit") {
+        (0..60 * 60_000).contains(&now().saturating_sub(p.i("at")))
+    } else {
+        fresh(p.i("at"))
+    }
 }
 /// A delivery that leaves this machine wants "publish", not a plain yes.
 fn remote(t: &V, kind: &str, delivery: &V) -> bool {
@@ -249,12 +258,19 @@ impl Conversation {
         self.focus(t, turn)
     }
     fn decision(&self, t: &V, turn: &V, kind: &str, fields: V) -> Result<V> {
-        let delivery = self.c.recipe(t.s("project"))?["delivery"].clone();
-        let remote = remote(t, kind, &delivery).then_some(true);
+        let recipe = self.c.recipe(t.s("project"))?;
+        let delivery = &recipe["delivery"];
+        let remote = remote(t, kind, delivery).then_some(true);
+        // With --merge push, even an integration branch leads to a publication.
+        let local = kind == "delivery"
+            && delivery == "integration"
+            && recipe["merge"] == "person"
+            && t["proof"] != "report"
+            && t["evidence"]["sha"].is_string();
         Ok(revision(t)
             .with(
                 json!({"at":now(),"turn":turn["nonce"],"kind":kind,"keepTests":turn["keepTests"],
-            "sha":t["evidence"]["sha"],"delivery":delivery,"remote":remote}),
+            "sha":t["evidence"]["sha"],"delivery":delivery,"remote":remote,"localCommit":local.then_some(true)}),
             )
             .with(fields)
             .compact())
@@ -275,10 +291,10 @@ impl Conversation {
             return Ok(false);
         }
         if prior["turn"] == turn["previous"]
-            && ["id", "kind", "rev", "sha", "delivery"]
+            && ["id", "kind", "rev", "sha", "delivery", "localCommit"]
                 .iter()
                 .all(|k| prior[*k] == p[*k])
-            && fresh(prior.i("at"))
+            && decision_fresh(&prior)
             && settles(p, turn)
             && !self.grant(turn).exists()
         {

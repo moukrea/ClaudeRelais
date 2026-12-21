@@ -32,7 +32,7 @@ const open = async (name, mode) => {
 };
 
 test('A ticket without code ends with a report the person reads and approves', async () => {
-  const { dir, say, api } = await open('study', 'report');
+  const { dir, say, api, age } = await open('study', 'report');
   say('Compare the two values and tell me which one to keep.');
   const shown = await api.draft(asked('study'));
   assert.deepEqual(
@@ -45,6 +45,11 @@ test('A ticket without code ends with a report the person reads and approves', a
   assert.match(shown.reply, /accepts it and closes the ticket/);
   let t = (await client.get(shown.id)).ticket;
   assert.deepEqual([t.route, t.risk, t.evidence.files, t.evidence.gates], ['delegated', 'low', [], []]);
+  age(16);
+  say('yes');
+  await assert.rejects(api.respond({ id: shown.id }), /Present one decision/);
+  say('Show me the report again.');
+  await api.ticket({ id: shown.id });
   say('yes');
   const done = await api.respond({ id: shown.id });
   assert.equal(done.state, 'delivered');

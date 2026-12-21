@@ -83,7 +83,7 @@ test('One natural request dispatches one ticket. Chat approves the exact commit 
   repo(path);
   cli(path, 'init', ...checks);
   const { projects } = await resolveScope(client, path);
-  const { say, api, folder } = conversation(projects, path);
+  const { say, api, folder, age } = conversation(projects, path);
   const request = draft('calcul');
   for (const text of [
     'Comment corriger ça ?',
@@ -119,6 +119,7 @@ test('One natural request dispatches one ticket. Chat approves the exact commit 
   await assert.rejects(api.respond({ id }));
   say('Montre le changement');
   await api.ticket({ id });
+  age(35);
   await client.change((await client.get(id)).ticket, 'note', { text: 'Attendre' });
   say('Yes');
   await assert.rejects(api.respond({ id }), /changed/);
@@ -142,6 +143,7 @@ test('One natural request dispatches one ticket. Chat approves the exact commit 
   writeFileSync(file, verified);
   say('Montre le ticket');
   await api.ticket({ id });
+  age(59);
   say('Je valide.');
   await api.ticket({ id });
   const done = await api.respond({ id });
@@ -157,7 +159,7 @@ test('Questions and sensitive plans can be resolved without leaving the conversa
     repo(cwd, mode);
     cli(cwd, 'init', ...checks, '--flow', 'guided');
     const { projects } = await resolveScope(client, cwd);
-    const { say, api } = conversation(projects, cwd);
+    const { say, api, age } = conversation(projects, cwd);
     say('Il faudrait que le résultat soit 42. Tu peux faire ça ?');
     const { id, point } = await api.draft({
       ...draft(mode),
@@ -165,6 +167,11 @@ test('Questions and sensitive plans can be resolved without leaving the conversa
       risk: mode === 'ask' ? 'low' : 'high',
     });
     assert.equal(point.kind, mode === 'ask' ? 'question' : 'plan');
+    age(16);
+    say(mode === 'ask' ? '1' : 'Oui, je valide le plan.');
+    await assert.rejects(api.respond({ id, text: '1' }), /Present one decision/);
+    say('Montre la décision.');
+    await api.ticket({ id });
     if (mode === 'ask') {
       say('Do not start this yet');
       await assert.rejects(api.respond({ id, text: 'Do not start this yet' }));
@@ -528,6 +535,31 @@ test('A large delivery has a private, escaped, complete view and a human confirm
   assert.equal(git(cwd, 'rev-parse', 'relais/big/integration'), result.evidence.sha);
 });
 
+test('A publication still needs a recent proposal, including when integration pushes the base', async () => {
+  for (const kind of ['push', 'github', 'gitlab']) {
+    const project = 'publish-' + kind;
+    const cwd = join(home, project);
+    repo(cwd);
+    const remote = join(home, project + '.git');
+    git(cwd, 'init', '--bare', '--initial-branch=main', '-q', remote);
+    git(cwd, 'remote', 'add', 'origin', remote);
+    git(cwd, 'push', '-q', 'origin', 'main');
+    git(cwd, 'config', 'user.name', 'Studio');
+    git(cwd, 'config', 'user.email', 'studio@example.invalid');
+    cli(cwd, 'init', '--project', project, ...checks, kind === 'push' ? '--merge' : '--delivery', kind);
+    const { projects } = await resolveScope(client, cwd);
+    const { say, api, age } = conversation(projects, cwd);
+    say('Fix the value.');
+    const { id, point } = await api.draft(draft(project));
+    assert.equal(point.kind, 'delivery');
+    age(16);
+    say(kind === 'push' ? 'yes' : 'publish');
+    await assert.rejects(api.respond({ id }), /Present one decision/);
+    assert.equal((await client.get(id)).ticket.state, 'approval');
+    assert.equal(git(remote, 'rev-parse', 'main'), git(cwd, 'rev-parse', 'main'));
+  }
+});
+
 test('A correction reaches the agent in full, however late it comes. An approval does not', async () => {
   const words = 'Corrige aussi la note : elle doit contenir 42.';
   for (const late of [true, false]) {
@@ -545,13 +577,13 @@ test('A correction reaches the agent in full, however late it comes. An approval
     });
     assert.equal(point.kind, 'delivery');
     // A yes to what was shown too long ago, or only after it, approves nothing.
-    age(16);
+    age(60);
     say('yes');
     await assert.rejects(api.respond({ id }), /Present one decision/);
     await api.ticket({ id });
     await assert.rejects(api.respond({ id }), /Present one decision/);
     assert.equal((await client.get(id)).ticket.state, 'approval');
-    if (late) age(16);
+    if (late) age(61);
     else say('Merci');
     say(words);
     if (!late) {

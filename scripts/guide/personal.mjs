@@ -867,8 +867,8 @@ export function personal(k, page) {
     ]),
     note(
       l(
-        'La décision doit suivre la présentation d’un seul ticket dans cette session, sous 15 minutes. Si le ticket change, demande à Relais de le présenter à nouveau.',
-        'Reply immediately after a single ticket is presented in this session, within 15 minutes. If the ticket changes, ask Relais to show it again.',
+        'Réponds au message qui présente une seule décision, dans la même session. Tu as une heure pour intégrer un commit uniquement en local, 15 minutes pour valider un plan ou une publication. Si le délai est passé ou si le ticket change, demande à le revoir.',
+        'Reply to a single proposal in your next message in the same session. You have one hour to integrate a commit locally without publishing it and 15 minutes to approve a plan or publication. If time runs out or the ticket changes, ask to see it again.',
       ),
     ),
     section(
