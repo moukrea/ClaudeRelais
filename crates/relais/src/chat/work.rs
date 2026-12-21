@@ -200,7 +200,7 @@ impl Conversation {
         Ok(info(&t).with(json!({"worktree":w["path"],"base":w["base"],
             "automaticChecks":(!checks.is_empty()).then_some(checks),
             "instruction":format!(
-            "Edit only absolute paths in this worktree. Reuse reads from this base. {tests} Await extra tests. Call manage finish (id, brief result in text) for project checks and commit or errors."
+            "Edit only in this worktree via absolute paths. Reuse reads at this base. {tests} Await extra tests. Call manage finish (id, brief text) for checks and commit."
         )}).compact()))
     }
     /// The end of a ticket this conversation did itself. Relais checks what its

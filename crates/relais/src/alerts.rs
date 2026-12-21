@@ -360,7 +360,7 @@ pub(crate) fn digest_for_prompt(
         && c.list(json!({"project":projects,"state":"active","limit":1}))
             .is_ok_and(|page| page["total"] == 0 && page["tickets"] == json!([]))
     {
-        return Ok("Relais · No active tickets. Skip duplicate search for new work.".into());
+        return Ok("Relais · No active tickets. Skip duplicate search.".into());
     }
     Ok(digest)
 }

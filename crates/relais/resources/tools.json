@@ -276,14 +276,14 @@
     "required": ["action"]
   },
   "draft": {
-    "description": "Create a ticket. Set start=true to implement. For clean source supplied by Relais include exact before and after if the fix is clear. background=true returns immediately. Omit start for a draft.",
+    "description": "Save a draft. Set start=true to implement, background=true to return immediately. For a clear fix to clean source supplied by Relais include exact before and after.",
     "properties": {
       "title": {
         "type": "string"
       },
       "criteria": {
         "type": "string",
-        "description": "For here, state the testable outcome and constraints briefly. For separate agents, include all names, values and rules they need. They cannot see this chat."
+        "description": "Brief outcome and constraints for here. Include all names, values and rules for agents without this chat."
       },
       "scope": {
         "type": "array",
@@ -294,12 +294,12 @@
       "proof": {
         "type": "string",
         "enum": ["command", "tests", "regression", "visual", "report"],
-        "description": "command is the usual choice: the agent writes the tests the change calls for and the project checks run. tests freezes a failing test before the fix and costs more: only when the person asks for it, with its path in scope. report is for work whose outcome is a text and no file change (analysis, investigation, comparison, decision to prepare): scope is optional and the person approves the text."
+        "description": "Normally use command. Add needed tests and let Relais run project checks. Use tests only for a requested failing test first, with its path in scope. Use report for text approval without file changes. Scope may be empty."
       },
       "route": {
         "type": "string",
         "enum": ["here", "express", "delegated"],
-        "description": "Use here for one foreground change with proof command. Edit in its worktree. Leave the configured checks to manage finish. Use delegated for a separate session, express for an exact replacement."
+        "description": "Prefer here with command for one foreground change. Edit in its worktree. Let manage finish run configured checks. Use express for exact fixes, delegated for separate work."
       },
       "depends": {
         "type": "array",
@@ -366,7 +366,7 @@
       "effort": {
         "type": "string",
         "enum": ["low", "medium", "high", "xhigh"],
-        "description": "The thought this ticket needs. low: a small change already spelled out. medium: the place and the expected result are clear. high: something to understand or design first. xhigh: a cause nobody has found, or a choice the rest depends on. What the person asks for comes first. Left out, the project's own applies."
+        "description": "Honor explicit requests. Otherwise omit for project defaults or choose low for a precise small edit, medium for clear scope, high for design, xhigh for a hard diagnosis or critical choice."
       },
       "model": {
         "type": "string",
@@ -396,7 +396,7 @@
       "proof": {
         "type": "string",
         "enum": ["command", "tests", "regression", "visual", "report"],
-        "description": "command is the usual choice: the agent writes the tests the change calls for and the project checks run. tests freezes a failing test before the fix and costs more: only when the person asks for it, with its path in scope. report is for work whose outcome is a text and no file change (analysis, investigation, comparison, decision to prepare): scope is optional and the person approves the text."
+        "description": "Normally use command. Add needed tests and let Relais run project checks. Use tests only for a requested failing test first, with its path in scope. Use report for text approval without file changes. Scope may be empty."
       },
       "route": {
         "type": "string",
@@ -498,7 +498,7 @@
             "proof": {
               "type": "string",
               "enum": ["command", "tests", "regression", "visual"],
-              "description": "command is the usual choice: the agent writes the tests the change calls for and the project checks run. tests freezes a failing test before the fix and costs more: only when the person asks for it, with its path in scope."
+              "description": "Normally use command. Add needed tests and let Relais run project checks. Use tests only for a requested failing test first, with its path in scope."
             },
             "risk": {
               "type": "string",
@@ -545,7 +545,7 @@
     "required": []
   },
   "respond": {
-    "description": "Answer one presented decision, or “reply 2 to the question about Exports” with one exact subject match. Pass verbatim text except for explicit approval. A correction reaches the agent as the person’s latest message and nothing else: never offer a single word to send it.",
+    "description": "Answer one shown decision or an explicitly addressed option with one exact subject match. Send verbatim text except for explicit approval. Corrections send only the latest user message. Never suggest a one-word shortcut.",
     "properties": {
       "id": {
         "type": "string"
@@ -557,7 +557,7 @@
     "required": ["id"]
   },
   "manage": {
-    "description": "Show any confirmation and wait for respond. finish runs checks, commits and presents work done here. Give a one-sentence result in text. recheck refreshes an advanced base before fresh approval. sync checks the forge. revise requests changes. For other actions text is a reason, question, comment or criteria. follow also takes a finding index and scope.",
+    "description": "Show confirmations and wait for respond. Give finish a one-sentence result in text. It runs checks, commits and presents. recheck updates the base for fresh approval. sync checks the forge. revise requests changes. Otherwise text gives reasons, questions, comments or criteria. follow also takes index and scope.",
     "properties": {
       "action": {
         "type": "string",
@@ -598,7 +598,7 @@
       "proof": {
         "type": "string",
         "enum": ["command", "tests", "regression", "visual", "report"],
-        "description": "command is the usual choice: the agent writes the tests the change calls for and the project checks run. tests freezes a failing test before the fix and costs more: only when the person asks for it, with its path in scope. report is for work whose outcome is a text and no file change (analysis, investigation, comparison, decision to prepare): scope is optional and the person approves the text."
+        "description": "Normally use command. Add needed tests and let Relais run project checks. Use tests only for a requested failing test first, with its path in scope. Use report for text approval without file changes. Scope may be empty."
       }
     },
     "required": ["action", "id"]
