@@ -44,8 +44,13 @@ The terminal suite uses a temporary home and synthetic Git repositories. Five in
 
 To check the Jaunt backend, run `node scripts/test-terminal.mjs --workspace --jaunt` from an active Jaunt terminal after the build. It opens a temporary tab. The normal suite uses an isolated tmux server. Linux `script` or Python 3 supplies a pseudo-terminal to the lead.
 
-These checks require no paid inference. The [live benchmark](benchmarks/README.md) is a separate,
-explicit opt-in. Never use a real codebase, credentials or customer data as benchmark fixtures.
+These checks use no paid inference. [Preview any benchmark](../bench/README.md) for free with
+`node bench/run.mjs --side plain --case chain --out passes/c1`. The preview starts no session.
+Real runs require both `--real` and a positive `--budget` in API-equivalent USD. The runner checks
+the threshold between steps and includes the independent reader. Each pass has its own budget.
+For a shared limit, subtract earlier passes’ `spentUsd` before starting the next one.
+[Published results](benchmarks/README.md) separate the comparison costs from this total.
+Never use a real codebase, credentials or customer data as benchmark fixtures.
 
 ## Build a Linux release
 

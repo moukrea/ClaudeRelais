@@ -39,7 +39,13 @@ La suite de tests du terminal utilise un dossier personnel temporaire et des dé
 
 Pour vérifier Jaunt après compilation, lancer `node scripts/test-terminal.mjs --workspace --jaunt` depuis un terminal Jaunt actif. Le test ouvre un onglet temporaire. La suite ordinaire utilise un serveur tmux isolé. Le programme Linux `script` ou Python 3 fournit un pseudo-terminal à l’orchestrateur.
 
-Ces vérifications ne consomment pas de quota. Le [banc réel](benchmarks/README.fr.md) demande une action distincte. Ne jamais utiliser un dépôt réel, des identifiants ou des données client comme exemples de test.
+Ces vérifications ne consomment pas de quota. Pour [prévisualiser un scénario](../bench/README.md)
+sans lancer de session, exécute `node bench/run.mjs --side plain --case chain --out passes/c1`.
+Un passage réel exige `--real` et un `--budget` positif en équivalent API, en dollars. Le banc
+contrôle le seuil entre les étapes et inclut le lecteur indépendant. Chaque passage a son budget.
+Pour respecter un seuil global, déduis les `spentUsd` des passages précédents avant le suivant.
+Les [résultats publiés](benchmarks/README.fr.md) distinguent ce total du coût comparé.
+Ne jamais utiliser un dépôt réel, des identifiants ou des données client comme exemples de test.
 
 ## Préparer une version Linux
 
