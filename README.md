@@ -86,8 +86,10 @@ Continue in the same conversation. On another day just run `claude-relais` again
 > Fix src/price.js so a zero price stays zero and a missing price returns null.
 > Run the existing tests without changing them.
 
-The orchestrator can create the ticket, run it and show the result. No launch flag or special
-prefix is needed. Ask for a draft if you only want a plan on file. A question alone stays in chat.
+For a change you follow here, the conversation can edit a separate Git worktree itself.
+Relais runs the checks, hands back any failure for correction and prepares the commit for review.
+Ask for background work to start a separate session, or for a draft to save an idea.
+You can leave the model and effort to Relais.
 
 **If the agent needs a decision**, the Questions window opens on your desktop. Choose an option or
 write your answer. **Reply and resume** wakes the right job on its original device. Without a desktop
@@ -101,10 +103,11 @@ use their own Claude Code tab.
 **To talk to a running agent**, switch to its Jaunt tab or say “Open the agent terminal.”
 In standard mode, approve tool requests there. Jaunt controls tab creation separately.
 
-**Read the diff, checks and target.** For a one-line fix you may see **Integrate commit** in the terminal.
-Select **Yes** and accept, or leave it pending. In chat, reply **yes** to the individual delivery
-to integrate the shown commit into `relais/shop/integration`. A sensitive plan has its own approval.
-For a large change, ask Relais to open the full local review. You decide when to merge into `main`.
+**Read the diff, checks and target.** For a low-risk local change, a terminal form can show a one-line fix
+or point to the full review in your browser. The default **No** leaves the ticket pending.
+Choose **Yes** and accept to integrate the displayed commit into `relais/shop/integration`.
+In chat, answer the single proposal in your next message within one hour.
+Sensitive plans and publications have separate rules. [Review and delivery](docs/guide.md#5-answer-review-and-deliver).
 
 [Follow a fix from your message to delivery](https://moukrea.github.io/ClaudeRelais/en/#start) · [Watch the other walkthroughs](https://moukrea.github.io/ClaudeRelais/en/#demo) · [Follow two linked projects](https://moukrea.github.io/ClaudeRelais/en/#cross-project)
 

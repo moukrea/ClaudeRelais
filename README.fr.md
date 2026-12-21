@@ -89,9 +89,10 @@ Continue dans la même conversation. Pour revenir un autre jour, relance simplem
 > Corrige src/prix.js pour conserver un prix de zéro et renvoyer null si le prix est absent.
 > Vérifie avec les tests existants sans les modifier.
 
-L’orchestrateur peut créer le ticket, le lancer et te présenter le résultat. Tu n’as besoin
-d’aucun préfixe ni d’option de lancement. Demande un brouillon si tu veux seulement préparer
-le travail. Une simple question reste dans la conversation.
+Pour une modification que tu suis ici, la conversation peut travailler elle-même dans une copie Git isolée.
+Relais lance les contrôles, lui rend les erreurs à corriger et prépare le commit pour ta revue.
+Demande un travail en arrière-plan pour lancer une autre session, ou un brouillon pour garder une idée.
+Tu peux laisser Relais choisir le modèle et l’effort.
 
 **Si l’agent a besoin de toi**, la fenêtre Questions s’ouvre sur ton bureau. Choisis une
 option ou écris ta réponse. **Répondre et reprendre** réveille le bon ticket sur le poste
@@ -106,11 +107,11 @@ agent en cours de travail ont leur propre onglet Claude Code.
 la session de l’agent ». En mode standard, tu y autorises ou refuses les outils.
 Jaunt garde la main sur le droit d’ouvrir un onglet.
 
-**Lis le diff, les contrôles et la destination.** Pour une ligne, le terminal peut proposer
-**Intégrer le commit**. Choisis **Yes** puis valide, ou laisse le ticket en attente.
-Dans le chat, réponds **oui** à cette livraison pour intégrer le commit sur `relais/boutique/integration`.
-Un plan sensible a son propre accord. Pour un gros changement, demande à Relais d’ouvrir la revue complète sur ton poste.
-Tu décides quand fusionner dans `main`.
+**Lis le diff, les contrôles et la destination.** Pour un changement local à faible risque, le formulaire du terminal
+peut montrer la ligne corrigée ou ouvrir la revue complète dans ton navigateur. Le choix initial **No** laisse le ticket en attente.
+Choisis **Yes** puis valide pour intégrer le commit affiché sur `relais/boutique/integration`.
+Dans la conversation, réponds à cette seule proposition au message suivant, dans l’heure.
+Les plans sensibles et les publications ont leurs propres règles. [Revue et livraison](docs/guide.fr.md#5-répondre-valider-et-livrer).
 
 [Suivre un correctif du message à la livraison](https://moukrea.github.io/ClaudeRelais/fr/#start) · [Voir les autres parcours animés](https://moukrea.github.io/ClaudeRelais/fr/#demo) · [Suivre deux projets liés](https://moukrea.github.io/ClaudeRelais/fr/#cross-project)
 

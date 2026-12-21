@@ -250,6 +250,16 @@ Scripts can read the mounted contents. Keep secrets out. The runner does not che
 
 ## 4. Choose how work runs
 
+### A change you follow in the conversation
+
+> Fix the price calculation here. Add a test for zero and show me the result.
+
+The conversation can handle a single ticket with project checks itself (`route=here`, `proof=command`). Relais claims the ticket and prepares an isolated Git worktree. The same conversation edits files there using absolute paths. It can reuse what it already read. You can ask for this in plain language without naming a route, model or effort.
+
+When the conversation calls `manage finish`, Relais runs the configured checks. A failure returns its output and the same worktree for correction. After the checks pass, Relais records the commit and arranges any required review. A new review session can still incur costs. The conversation's requests count towards conversation usage, outside the ticket execution budget.
+
+For an independent task you want to leave running, ask for background work. Relais can start a separate session in its own worktree. A different model or effort, an independent investigation or a series of steps can also justify a separate session.
+
 ### A small independent fix
 
 ```sh
@@ -361,9 +371,13 @@ If you shut down the device, lose the session or change the configuration, reope
 
 **Privacy settings** apply to future launches. Titles can appear in system alerts. `RELAIS_QUESTIONS=terminal` keeps choices in the terminal. `RELAIS_QUESTIONS=window` requests a local window. `RELAIS_QUESTIONS=off` disables the question preview. `RELAIS_NOTIFY=terminal` keeps alerts local to the terminal. `RELAIS_NOTIFY=off` mutes alerts and automatic opening unless you explicitly requested the window. `RELAIS_STATUS_LINE=off` preserves your original status line. The one-time link belongs to the local device. Do not share it.
 
-**Compact approval.** For a low-risk single-line edit from chat, Claude Code can show both lines, the file, checks, destination and a switch for the exact commit. Press **Space**, move down to **Accept** and confirm. The default **No**, a declined form or a cancelled form leaves the ticket pending. No remote publication, sensitive plan or large change uses this shortcut. Relais checks the revision, commit, configuration and base again before integrating. To keep all decisions in chat, set `RELAIS_REVIEW=chat`. Claude Code elicitation hooks can answer forms. Use only a trusted configuration. See [MCP elicitation](https://code.claude.com/docs/en/mcp#respond-to-mcp-elicitation-requests).
+**Local approval in the terminal.** For a low-risk one-line fix, Claude Code can show both lines, the file, checks and target in a form for the exact commit. For a longer text change made in the conversation, Relais can open a private read-only sheet in the local browser. Read the entire diff, checks and review there. Match the commit and destination to the form before you confirm.
 
-**In chat**, ask to see the ticket. Answer a question with the option number or your exact reply. For a sensitive plan or a local delivery, read the single proposal and reply **yes**. For a delivery, review the complete diff, checks, commit and target. A remote request requires **publish**. A plan approval never approves delivery.
+The switch starts at **No**. Select **Yes** and accept to integrate locally. Relais checks the session, ticket revision, commit, worktree, settings and base again. A refusal, cancellation or timeout leaves the ticket pending. The form waits up to two minutes. You can return to the ticket in chat. Sensitive changes, binary files and publications stay outside this shortcut.
+
+Use `RELAIS_REVIEW=chat` or `--full` for chat approvals. `RELAIS_NOTIFY=off` and `RELAIS_NOTIFY=terminal` prevent the automatic browser opening. Without a compatible form or an available browser for longer changes, review in chat. Claude Code elicitation hooks can answer forms. Use only a trusted configuration. See [MCP elicitation](https://code.claude.com/docs/en/mcp#respond-to-mcp-elicitation-requests).
+
+**In chat**, ask to see the ticket. Answer a question with the option number or your exact reply. For a sensitive plan or a local delivery, read the single proposal and reply **yes**. For a delivery, review the complete diff, checks, commit and target. A remote pull or merge request requires **publish**. If the project uses `--merge push`, approving the integration also pushes to the remote base. A plan approval never approves delivery.
 
 Approve in your next message in the same session. You have **one hour** from the presentation to integrate a commit on the local branch without publishing it. For a plan, report, separate human review or publication (including `--merge push`), you have **15 minutes**. After that, ask to see the ticket again. You can request a correction at any time. Describe it in one message so the agent receives your exact words. Review and delivery require the working device. A revised ticket, moved base or another decision can invalidate the presentation. Ask to see it again. For large changes, ask “Open the full review.” Inspect the private read-only sheet, including the files in the listed checkout for any binary changes. Reply “I reviewed and approve” after inspection. When manual review is required, delivery approval follows separately.
 
@@ -523,6 +537,8 @@ In `stats --json` and **Usage**, `inline` counts verified edits supplied in chat
 `partial` counts tickets with a run whose final cost is not known. Relais reads the cost from the status line of Claude Code, then from the total Claude Code writes when the session closes. Without either, it estimates the requests left out from the cost of the others and marks the run as incomplete. Finished work goes on to its checks. A crash or network failure can also leave a cost unknown: inspect `runs ID` and local logs before retrying. The server receives no transcripts.
 
 The cache suggestion uses intervals between responses. Fewer than 30 intervals are inconclusive. Try one hour if more than 3% of gaps exceed five minutes and stay within an hour. Try five minutes below 2%. Longer gaps benefit from neither. No settings change automatically.
+
+The default window for automatic compaction is 400,000 tokens in the conversation and 250,000 for agents. A longer window can postpone a summary on related tickets. It also leaves more context to read on later turns. Check the effective value with `claude-relais --dry-run` and compare total usage over the same work.
 
 `tune` applies to the selected profile. Project settings override it. Existing Claude environment variables can take precedence in chat. Check `--dry-run`. Try `--subagent-ttl 1h` for subagents that often wait over five minutes. Adjust `--lead-window`, `--worker-window`, `--worker-output` and `--max-chars` one at a time. See [Claude Code variables](https://code.claude.com/docs/en/env-vars) and the [CLI reference](https://code.claude.com/docs/en/cli-reference).
 
