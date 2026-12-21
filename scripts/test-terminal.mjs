@@ -36,6 +36,12 @@ const taskMessage = fromSpace
   ? 'In the shop project fix price.cjs to keep zero and return null for missing prices. Run existing checks.'
   : 'Corrige price.cjs pour garder un prix nul et renvoyer null si absent. Verifie avec les tests existants.';
 const defer = process.argv.includes('--defer');
+const watch = process.argv.find((arg) => arg.startsWith('--watch='))?.slice(8);
+if (watch !== undefined) {
+  assert.ok(['1h', '5m', 'off'].includes(watch) && !firstRun && !defer && !jaunt);
+  assert.ok(!fromSpace || watch !== '1h', 'Use --watch=5m or --watch=off for the workspace question');
+}
+let refreshes = 0;
 const check = "node -e \"require('node:assert/strict').equal(require('./price.cjs')(0),0)\"";
 const tmp = mkdtempSync(join(tmpdir(), 'relais-tty-'));
 const cwd = join(tmp, 'Studio', 'shop');
@@ -88,7 +94,16 @@ const provider = createServer(async (req, res) => {
             assumptions: [],
           })
         : 'ready';
-  if (chat) {
+  if (chat && watch && fromSpace) {
+    if (!history.includes('Present it once with ticket')) reply = 'FOLLOWING_READY';
+    else if (!results.length) {
+      name = actions.find((a) => a.endsWith('__ticket'));
+      payload = { id: history.match(/R-[0-9A-F]{10}/)?.[0] };
+    } else {
+      const shown = JSON.stringify(results.at(-1).content);
+      if (['Which format?', 'CSV', 'JSON'].every((s) => shown.includes(s))) reply = 'DECISION_READY';
+    }
+  } else if (chat) {
     const turn = history.includes('Oui') || history.includes('I approve');
     const tasks = results.slice(firstRun ? 2 : 0);
     const result = tasks.find((r) => JSON.stringify(r.content).includes('RELAIS_INTERACTIVE_PRICE'));
@@ -137,7 +152,10 @@ const provider = createServer(async (req, res) => {
       result?.content.some((part) => part.type === 'text' && /"state":\s*"delivered"/.test(part.text))
     )
       reply = 'INTEGRATED_LEAD';
-    else if (result) reply = 'REVIEW_READY';
+    else if (watch && result && history.includes('single word Waiting')) {
+      refreshes++;
+      reply = 'Waiting';
+    } else if (result) reply = 'REVIEW_READY';
   }
   if (++called > 24) {
     res.writeHead(400);
@@ -220,7 +238,15 @@ try {
     DISABLE_TELEMETRY: '1',
     DISABLE_AUTOUPDATER: '1',
     ENABLE_TOOL_SEARCH: 'false',
-    CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
+    ...(watch
+      ? {
+          RELAIS_REVIEW: 'chat',
+          RELAIS_TEST_WARM_MS: fromSpace ? '9000' : '4000',
+          CLAUDE_CODE_PROMPT_CACHE_TTL: watch === '5m' ? '5m' : '1h',
+          DISABLE_PROMPT_CACHING: watch === 'off' ? '1' : '0',
+          RELAIS_DESK: '0',
+        }
+      : { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }),
     RELAIS_NOTIFY: 'terminal',
     RELAIS_TERMINAL: jaunt ? 'jaunt' : 'tmux',
     ...(jaunt ? jauntEnv : {}),
@@ -311,17 +337,56 @@ try {
     if (d.includes('\x1b[6n')) child.stdin.write('\x1b[1;1R');
   });
 
+  await runConversation({ cli, env, native, git });
+} finally {
+  if (child?.exitCode === null) {
+    const exited = once(child, 'exit');
+    child.stdin.write('\x03');
+    await delay(500);
+    child.stdin.write('\x03');
+    await delay(850);
+    if (child.exitCode === null) child.kill('SIGTERM');
+    await Promise.race([exited, delay(2500)]);
+  }
+  provider.closeAllConnections();
+  provider.close();
+  tty.dispose();
+  // The last session may still be writing its usage.
+  await rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+}
+
+async function runConversation({ cli, env, native, git }) {
+  const topics = join(state, 'profiles/local/topics');
+  const records = (suffix) =>
+    readdirSync(topics, { recursive: true })
+      .filter((name) => name.endsWith(suffix))
+      .flatMap((name) => {
+        const raw = readFileSync(join(topics, name), 'utf8').trim();
+        return suffix.endsWith('.jsonl')
+          ? raw
+              .split('\n')
+              .filter(Boolean)
+              .map((s) => JSON.parse(s))
+          : [JSON.parse(raw)];
+      });
+  const until = async (fn, diagnostic, polls = 75) => {
+    for (let n = 0; n < polls && child.exitCode === null; n++) {
+      if (fn()) return;
+      await delay(200);
+    }
+    assert.fail(diagnostic + ' · ' + clean.slice(-450));
+  };
   if (idleCheck) {
-    // Nothing is typed. An independent API client commits a decision in
-    // the second project while the actual Claude Code terminal is idle.
-    const until = async (fn, diagnostic) => {
-      for (let n = 0; n < 75 && child.exitCode === null; n++) {
-        if (fn()) return;
-        await delay(200);
-      }
-      assert.fail(diagnostic + ' · ' + clean.slice(-450));
-    };
+    // A separate client posts a decision in the second project. Without a
+    // user message only the status line and the terminal alert can change.
     await until(() => screen().includes('STUDIO_STATUS'), 'The original status line must still run');
+    if (watch) {
+      await delay(3800);
+      await send('Tell me when a decision is needed.');
+      await until(() => clean.includes('FOLLOWING_READY'), 'First response');
+      await delay(1200);
+      assert.equal(hooks.length, 1);
+    }
     const leads = hooks.length;
     const board = spawn(native, ['dashboard', '--port', '0'], {
       cwd,
@@ -338,7 +403,7 @@ try {
       const ticket = await client.create({
         project: 'api',
         title: 'API_EXPORT',
-        topic: 'Formats',
+        topic: watch ? records('scope.json')[0].topic : 'Formats',
         criteria: 'One format',
         scope: ['src'],
         origin: 'test',
@@ -358,6 +423,25 @@ try {
         board.kill();
         await once(board, 'exit');
       }
+    }
+    if (watch) {
+      if (watch !== 'off')
+        await until(() => clean.includes('DECISION_READY'), 'Show the pending choices');
+      await delay(13000);
+      assert.equal(hooks.length, leads + (watch === 'off' ? 0 : 2));
+      assert.equal(cli('show', id).ticket.state, 'waiting');
+      const messages = records('messages.jsonl');
+      assert.equal(messages.length, 1);
+      const decisions = records('.decision.json');
+      if (watch === 'off') assert.equal(decisions.length, 0);
+      else {
+        assert.equal(decisions.length, 1);
+        assert.equal(decisions[0].id, id);
+        assert.equal(decisions[0].kind, 'question');
+        assert.equal(decisions[0].turn, messages[0].nonce);
+      }
+      console.log('Pending question', watch, 'presentations', decisions.length, 'still waiting');
+      return;
     }
     await until(
       () => buffer.includes('\x1b]9;Claude Relais · Question · ' + id),
@@ -422,7 +506,18 @@ try {
       await delay(280);
       child.stdin.write('\r');
     } else if (sent && !answered && clean.includes('REVIEW_READY')) {
-      if (defer) assert.equal(cli('status', '--all').tickets[0].state, 'approval');
+      if (defer || watch) assert.equal(cli('status', '--all').tickets[0].state, 'approval');
+      if (watch) {
+        const original = records('.decision.json');
+        assert.equal(original.length, 1);
+        if (watch === '1h') await until(() => refreshes === 4, 'Four refreshes', 300);
+        await delay(10000);
+        assert.equal(refreshes, watch === '1h' ? 4 : 0);
+        assert.equal(hooks.length, refreshes + 2);
+        assert.deepEqual(records('.decision.json'), original);
+        assert.equal(records('messages.jsonl').length, 1);
+        assert.equal(cli('status', '--all').tickets[0].state, 'approval');
+      }
       answered = true;
       await delay(370);
       await send(fromSpace ? 'I approve' : 'Oui');
@@ -448,7 +543,12 @@ try {
   const results = cli('status', '--all', '--project', 'shop');
   assert.equal(results.total, 1);
   assert.equal(results.tickets[0].state, 'delivered', JSON.stringify(results.tickets[0].point));
-  if (!fromSpace) {
+  if (watch) {
+    await delay(10000);
+    assert.equal(hooks.length, 4 + (watch === '1h' ? 4 : 0));
+    assert.equal(records('messages.jsonl').length, 2);
+    console.log('Approved in chat', watch, 'refreshes', refreshes, 'none after approval');
+  } else if (!fromSpace) {
     assert.ok(presented, 'Expected compact review in the interactive client');
     assert.equal(hooks.length, (firstRun ? 4 : 0) + (defer ? 4 : 2));
   } else assert.ok(hooks.length >= 3);
@@ -470,6 +570,7 @@ try {
   }
   assert.equal(results.tickets[0].calls?.worker ?? 0, 0);
   assert.equal(git('status', '--porcelain'), '');
+  if (watch) return;
   console.log(
     'Interactive claude-relais · ' +
       (firstRun
@@ -484,19 +585,4 @@ try {
       (jaunt ? ' · Jaunt' : '') +
       ' · chat, ticket, checks and approval without CLI arguments, loopback only',
   );
-} finally {
-  if (child?.exitCode === null) {
-    const exited = once(child, 'exit');
-    child.stdin.write('\x03');
-    await delay(500);
-    child.stdin.write('\x03');
-    await delay(850);
-    if (child.exitCode === null) child.kill('SIGTERM');
-    await Promise.race([exited, delay(2500)]);
-  }
-  provider.closeAllConnections();
-  provider.close();
-  tty.dispose();
-  // The last session may still be writing its usage.
-  await rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
