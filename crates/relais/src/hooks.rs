@@ -393,7 +393,13 @@ fn topic_hook(kind: &str, data: &V) -> Result<()> {
     record.without(&["snapshot"]);
     append(path.join("messages.jsonl"), &record)?;
     if envvar("RELAIS_DIRECT") != "1" {
-        if let Ok(text) = alerts::digest_for_prompt(&state, &path, session) {
+        let new_work = envvar("RELAIS_TICKET_HINTS") == "1"
+            && extra.is_empty()
+            && record.b("canStart")
+            && !record.b("canCorrect")
+            && !record.has("addressed")
+            && record["refs"].list().is_empty();
+        if let Ok(text) = alerts::digest_for_prompt(&state, &path, session, new_work) {
             if !text.is_empty() {
                 println!("{text}")
             }

@@ -399,7 +399,7 @@ fn context(c: &Client, t: &Topic, s: &V, can_launch: bool, setup: bool) -> Resul
         if can_launch || setup {
             parts.push(concat!(
                 "Answer questions and handle diagnostics or live guided edits directly. A question, quote or plan alone never authorises execution. ",
-                "For implementation check likely duplicates, then draft(start=true). Usually choose here with proof command. Edit in its worktree and use manage finish. ",
+                "For new work check likely active duplicates unless Relais already checked, then draft(start=true). Usually choose here with proof command. Edit in its worktree and use manage finish. ",
                 "For an exact fix to clean source supplied by Relais use express with before and after directly. Delegate background or parallel jobs, large unrelated reads or a requested different model or effort. Avoid duplicating the implementer's reads. ",
                 "Use proof tests or risk high only for a requested frozen test or review. Split only independent deliveries. Use bundle for ordered steps, dispatch for existing tickets or a confirmed group. ",
                 "For a pending foreground job wait once with ticket(wait=true), then return control. Questions appear automatically. Relais resumes authorised work on reply. Never poll, send cross-session messages or keep a model awake. ",
@@ -595,6 +595,7 @@ pub(crate) fn lead(args: Vec<String>) -> Result<()> {
         &line,
     )?;
     vars.without(&["RELAIS_PREVIEW", "RELAIS_PORTAL"]);
+    vars["RELAIS_TICKET_HINTS"] = json!(if can_launch && !o.full { "1" } else { "0" });
     vars.merge(json!({"RELAIS_TOPIC":t.topic,"RELAIS_CWD":t.cwd,"RELAIS_PROFILE":c.name,"RELAIS_HOME":c.home,
         "RELAIS_JOURNAL":if o.journal{"1"}else{"0"},"RELAIS_DIRECT":if o.direct{"1"}else{"0"},"RELAIS_FROM":from}));
     if delegate && !o.full && dedicated {

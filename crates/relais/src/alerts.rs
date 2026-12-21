@@ -326,7 +326,12 @@ pub(crate) fn in_flight(state: &State, folder: &Path, session: &str) -> Result<b
         .iter()
         .any(|t| subjects.contains(&topic_key(t.s("topic")))))
 }
-pub(crate) fn digest_for_prompt(state: &State, folder: &Path, session: &str) -> Result<String> {
+pub(crate) fn digest_for_prompt(
+    state: &State,
+    folder: &Path,
+    session: &str,
+    new_work: bool,
+) -> Result<String> {
     let scope = read_json(folder.join("scope.json"), V::Null)?;
     if scope["projects"].list().is_empty() {
         return Ok(String::new());
@@ -336,7 +341,32 @@ pub(crate) fn digest_for_prompt(state: &State, folder: &Path, session: &str) -> 
         return Ok(String::new());
     }
     let snapshot = feed(&c, "", 1600, &scope, false)?;
-    digest_rows(&c, folder, &scope, snapshot["rows"].list(), session)
+    let digest = digest_rows(&c, folder, &scope, snapshot["rows"].list(), session)?;
+    // An empty inbox can still hide a draft or another topic's work. Only a
+    // complete local search can replace a duplicate lookup by the model.
+    let projects = scope["projects"].strings();
+    if new_work
+        && c.local()
+        && digest.is_empty()
+        && !projects.is_empty()
+        && projects.len() <= 60
+        && scope["device"] == c.device()
+        && scope["writable"] == scope["projects"]
+        && snapshot["projects"].list().len() == projects.len()
+        && projects.iter().all(|id| {
+            snapshot["projects"]
+                .list()
+                .iter()
+                .any(|p| p.as_str() == Some(*id))
+        })
+        && c.list(json!({"project":projects,"state":"active","limit":1}))
+            .is_ok_and(|page| page["total"] == 0 && page["tickets"] == json!([]))
+    {
+        return Ok(
+            "Relais · No active tickets in scope. Skip the duplicate search for new work.".into(),
+        );
+    }
+    Ok(digest)
 }
 pub(crate) fn status_line(file: &Path) -> Result<V> {
     // Only the user's trusted status line can precede the Relais line.
