@@ -1,3 +1,4 @@
+import { chainChart } from './chain.mjs';
 import { tree, graph } from './scenes.mjs';
 import { walk, compare, measured } from './walk.mjs';
 import { questions } from './questions.mjs';
@@ -16,10 +17,17 @@ export function personal(k, page) {
       'Once your project is set up, run `claude-relais`. You get the Claude Code chat. Relais tracks the work through approval, even after you close the chat.',
     ),
     walk(k, 'fix'),
-    `<div class="after">${link('#install', l('Installer Relais', 'Install Relais'), 'download')}${link('#demo', l('Voir les autres parcours', 'See the other walkthroughs'), 'play')}${link('#measured-cost', l('Voir les chiffres', 'Jump to results'), 'chart')}</div>`,
+    `<div class="after">${link('#install', l('Installer Relais', 'Install Relais'), 'download')}${link('#in-chat', l('Travailler dans le chat', 'Work in chat'), 'play')}${link('#measured-cost', l('Voir les chiffres', 'Jump to results'), 'chart')}</div>`,
     section(
       l('Quand utiliser Relais ?', 'When does Relais help?'),
       list(
+        [
+          l('Tickets liés', 'Related tickets'),
+          l(
+            'Quand tu suis les changements, la conversation peut garder le fil et travailler dans une copie Git par ticket. Relais contrôle chaque résultat et te le présente.',
+            'When you follow the changes, the conversation can keep its context and edit a separate Git worktree for each ticket. Relais checks each result and presents it to you.',
+          ),
+        ],
         [
           l('Correctif précis', 'Small fix'),
           l(
@@ -73,8 +81,8 @@ export function personal(k, page) {
       l('Et les économies ?', 'What about savings?'),
       p(
         l(
-          'Les parcours animés montrent le fonctionnement, pas un prix. Trois comparaisons mesurées sur la version 0.1 sont détaillées plus loin, avec leurs limites.',
-          'The animated walkthroughs show how it works, not a price. Three comparisons measured on version 0.1 are detailed further on, with their limits.',
+          'Sur huit tickets liés, le second essai a coûté 9,04 $ avec Claude Code seul et 9,35 $ avec Relais 0.14.0, compactage compris. Les deux ont réussi les huit étapes. Le coût dépend du travail et des pauses.',
+          'On eight related tickets, the second run cost $9.04 with Claude Code alone and $9.35 with Relais 0.14.0, including compaction. Both passed all eight steps. Cost depends on the work and the gaps between tickets.',
         ),
       ),
       link('#savings', l('Mesurer sur mes projets', 'Measure my own projects'), 'chart'),
@@ -591,11 +599,18 @@ export function personal(k, page) {
     l('Démonstration', 'Walkthrough'),
     l('Les parcours animés', 'The animated walkthroughs'),
     l(
-      'Tous les parcours suivent la même piste : toi, le ticket, l’agent, les contrôles, ton accord, la livraison. Avance avec **Suivant** ou laisse défiler.',
-      'Every walkthrough follows the same track: you, the ticket, the agent, the checks, your approval, the delivery. Step through with **Next** or let it play.',
+      'Suis le travail de la demande à la livraison. La conversation peut écrire le code ou le confier à un agent. Avance avec **Suivant** ou laisse défiler.',
+      'Follow the work from request to delivery. The conversation can write the code or hand the ticket to an agent. Step through with **Next** or let it play.',
     ),
     `<span id="solo" data-guide-anchor></span>`,
     walk(k, 'fix'),
+    walk(k, 'here', 'in-chat'),
+    p(
+      l(
+        'Le travail fait ici compte dans la consommation du chat. Un agent en arrière-plan ou une revue séparée utilise le budget du ticket. Tu peux demander l’un ou l’autre en une phrase.',
+        'Work done here counts towards chat usage. A background agent or a separate review uses the ticket budget. Ask for either in plain language.',
+      ),
+    ),
     walk(k, 'plan', 'protected'),
     p(
       l(
@@ -852,8 +867,8 @@ export function personal(k, page) {
         l('Livraison', 'Delivery'),
         p(
           l(
-            'Lis le diff, les contrôles réussis et la destination. Si tout convient, « oui » intègre le commit présenté sur la branche locale. Pour une publication sur la forge configurée, confirme avec « publie ».',
-            'Review the diff, passed checks and destination. If satisfied, “yes” integrates the displayed commit into the local branch. To publish to a configured Git host, confirm with “publish”.',
+            'Lis le diff, les contrôles réussis et la destination. Si tout convient, « oui » intègre le commit présenté sur la branche locale. Une demande de fusion distante exige « publie ». Avec `--merge push`, l’accord envoie aussi le commit sur la branche distante.',
+            'Review the diff, passed checks and destination. If satisfied, “yes” integrates the displayed commit into the local branch. A remote request requires “publish”. With `--merge push`, your approval also pushes the commit to the remote base.',
           ),
         ),
         say(l('Oui', 'Yes')),
@@ -870,6 +885,22 @@ export function personal(k, page) {
         'Réponds au message qui présente une seule décision, dans la même session. Tu as une heure pour intégrer un commit uniquement en local, 15 minutes pour valider un plan ou une publication. Si le délai est passé ou si le ticket change, demande à le revoir.',
         'Reply to a single proposal in your next message in the same session. You have one hour to integrate a commit locally without publishing it and 15 minutes to approve a plan or publication. If time runs out or the ticket changes, ask to see it again.',
       ),
+    ),
+    section(
+      l('Valider dans le terminal', 'Approve in the terminal'),
+      p(
+        l(
+          'Pour une correction locale à faible risque, le formulaire montre la ligne avant et après. Pour un changement plus long fait ici, le navigateur peut ouvrir la revue complète en lecture seule. Lis les contrôles et compare le commit et la cible au formulaire. Le choix initial est **No**. Sélectionne **Yes** puis valide pour intégrer.',
+          'For a low-risk local fix, the form shows the line before and after. For a longer change made here, your browser can open the full read-only review. Check the tests, commit and target against the form. It starts at **No**. Choose **Yes** and accept to integrate.',
+        ),
+      ),
+      p(
+        l(
+          'Après deux minutes, un refus ou une annulation, le ticket reste en attente. Tu peux reprendre dans le chat. Pour toujours valider par message, utilise `RELAIS_REVIEW=chat`. Une publication ou un fichier binaire exige une autre validation.',
+          'After two minutes, a refusal or a cancellation, the ticket stays pending. Return to it in chat. Set `RELAIS_REVIEW=chat` to always use messages. Publications and binary files require a separate decision.',
+        ),
+      ),
+      link('#in-chat', l('Voir le formulaire en situation', 'See the review in context'), 'play'),
     ),
     section(
       l('Changements volumineux ou binaires', 'Large or binary changes'),
@@ -908,11 +939,43 @@ export function personal(k, page) {
     'savings',
     1,
     'chart',
-    l('Mesurer les gains', 'Measure savings'),
-    l('Où sont les économies ?', 'Where do savings come from?'),
+    l('Comparer les coûts', 'Compare costs'),
+    l('Combien coûtent huit tickets liés ?', 'What do eight related tickets cost?'),
     l(
-      'Sur un petit fichier nommé dans ta demande, l’orchestrateur peut donner le correctif avec le ticket. Le lanceur vérifie le code. Une validation dans le terminal peut éviter deux appels supplémentaires.',
-      'Name a small file and the orchestrator can supply the edit with the ticket. Relais checks the code. Approving in the terminal can save two more model calls.',
+      'Un même projet de prêt d’outils, deux comparaisons avec Claude Code seul. Les quatre parcours réussissent les huit étapes sans correction. Montants en équivalent API, avec Opus 5.5 et un effort élevé.',
+      'One tool library project, two comparisons with Claude Code alone. All four runs passed eight steps without corrections. Amounts are API equivalents with Opus 5.5 at high effort.',
+    ),
+    `<span id="measured-cost" data-guide-anchor></span>`,
+    chainChart(k),
+    section(
+      l('Ce qui change', 'What changed'),
+      list(
+        [
+          l('Essai 1', 'Pair 1'),
+          l(
+            'En 0.13.0, un agent par ticket relit le projet. Les agents font 159 requêtes et la conversation 83, soit 242 au total. Claude Code seul en fait 91.',
+            'In 0.13.0, a new agent reads the project on each ticket. Agents made 159 requests and the conversation 83, for 242 in total. Claude Code alone made 91.',
+          ),
+        ],
+        [
+          l('Essai 2', 'Pair 2'),
+          l(
+            'En 0.14.0, la conversation traite les huit tickets. Sur ses 121 requêtes, 19 suivent les demandes d’accord et coûtent 0,78 $ au total. Claude Code seul fait 97 requêtes.',
+            'In 0.14.0, the conversation handles all eight tickets. Of its 121 requests, 19 followed approval prompts and cost $0.78 in total. Claude Code alone made 97 requests.',
+          ),
+        ],
+      ),
+      p(
+        l(
+          'Chaque version a été mesurée une fois. Les deux témoins diffèrent de près de 14 %. Ces chiffres ne suffisent pas à établir un gain. Le formulaire de la 0.15.0 est arrivé après ces essais.',
+          'Each release was measured once. The two controls differ by nearly 14%. These results cannot establish a saving. The 0.15.0 form came after these trials.',
+        ),
+      ),
+      docs(
+        'benchmarks/README.md',
+        l('Protocole, interruptions et compteurs', 'Protocol, interruptions and counters'),
+      ),
+      link('#in-chat', l('Suivre un ticket dans la conversation', 'Follow a ticket in chat'), 'play'),
     ),
     section(
       l('Mesure ton propre usage', 'Measure your own usage'),
@@ -960,7 +1023,8 @@ export function personal(k, page) {
         'external',
       ),
     ),
-    `<span id="measured-cost" data-guide-anchor></span>`,
+    `<span id="archive-cost" data-guide-anchor></span>`,
+    section(l('Archives · un correctif en 0.1', 'Archive · one fix in 0.1')),
     graph(k, true),
     p(
       l(

@@ -1621,3 +1621,58 @@ dialog::backdrop {
     break-inside: avoid;
   }
 }
+
+/* Each comparison uses the same scale, including the estimated pauses. */
+.chain-chart {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 20px 34px;
+  margin: 20px 0;
+}
+.chain-pair h3 {
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0 0 12px;
+}
+.chain-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 5px 8px;
+  font-size: 14px;
+}
+.chain-row + .chain-row {
+  margin-top: 12px;
+}
+.chain-row b {
+  font: 500 14px var(--mono);
+  white-space: nowrap;
+}
+.chain-row div {
+  grid-column: 1 / -1;
+  background: var(--track);
+  border-radius: 6px;
+  overflow: hidden;
+  height: 11px;
+}
+.chain-row i {
+  display: block;
+  background: var(--ink-2);
+  height: 100%;
+  border-radius: inherit;
+  transform-origin: left;
+}
+.chain-row.relais i {
+  background: var(--teal);
+}
+.chain-cost [data-view] p {
+  margin: 0;
+  color: var(--sub);
+  font-size: 14px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chain-row i {
+    animation: fill 0.45s ease-out;
+  }
+}

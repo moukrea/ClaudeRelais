@@ -32,6 +32,10 @@ export function script(lang) {
     plan: l('Je valide le plan.', 'I approve the plan.'),
     delivery: l('Je valide cette livraison.', 'I approve this delivery.'),
     yes: l('Oui.', 'Yes.'),
+    price: l(
+      'Corrige prix.js ici. Garde zéro et renvoie null si le prix manque. Ajoute un test pour zéro.',
+      'Fix price.js here. Keep zero and return null for a missing price. Add a test for zero.',
+    ),
     typo: l(
       'Dans libelles.js, corrige « Livraion » en « Livraison ».',
       'In labels.js, change “Shiping” to “Shipping”.',
@@ -51,6 +55,7 @@ function stories(k) {
     cartTest = l('panier.test.js', 'cart.test.js'),
     home = l('accueil.js', 'home.js'),
     shop = l('boutique', 'shop');
+  const price = l('prix.js', 'price.js');
   const passed = l('réussi', 'passed'),
     changed = l('modifié', 'changed');
   // Small, concrete objects. Each panel shows one or two of them.
@@ -68,6 +73,111 @@ function stories(k) {
   const copy = (...rows) => card('folder', l('Copie de l’agent', 'The agent’s copy'), ...rows);
 
   return {
+    here: {
+      title: l('Un ticket dans la conversation', 'A ticket in the conversation'),
+      lede: l(
+        'Un prix à zéro disparaît. Tu suis la correction dans le chat, du premier test raté à l’accord local.',
+        'A zero price disappears. Follow the fix in chat from a failed check to local approval.',
+      ),
+      names: { agent: 'Chat' },
+      steps: [
+        [
+          'you',
+          l('Tu décris le cas à corriger', 'Describe the failing case'),
+          l(
+            'La conversation connaît déjà le calcul des prix. Tu peux continuer ici sans choisir de modèle ni d’effort.',
+            'The conversation already knows the price calculation. Keep going here without choosing a model or effort.',
+          ),
+          bubble(you, say.price, 'mine'),
+        ],
+        [
+          'ticket',
+          l('Relais isole les fichiers', 'Relais isolates the change'),
+          l(
+            'Le ticket a sa propre copie Git. La conversation y travaille avec ce qu’elle a déjà lu. Tes fichiers en cours restent en place.',
+            'The ticket gets a separate Git worktree. The conversation reuses what it has read. Your current files stay in place.',
+          ),
+          card(
+            'folder',
+            l('Copie du ticket', 'Ticket worktree'),
+            row(price, 'p || null'),
+            row(l('Test existant', 'Existing test'), l('absent → null', 'missing → null')),
+          ),
+        ],
+        [
+          'agent',
+          l('Le chat essaie une correction', 'Chat tries a fix'),
+          l(
+            'La première tentative affiche bien zéro. La conversation ajoute le test demandé puis passe la main à Relais pour les contrôles du projet.',
+            'The first attempt shows zero. The conversation adds the requested test and asks Relais to run the project checks.',
+          ),
+          card(
+            'terminal',
+            price,
+            row(l('Essai', 'Attempt'), 'p || 0'),
+            row(l('Nouveau test', 'New test'), '0 → 0'),
+          ),
+        ],
+        [
+          'checks',
+          l('Un test bloque la livraison', 'A check blocks delivery'),
+          l(
+            'Un prix absent vaut maintenant zéro. Relais rend la sortie du test et le même dossier à la conversation. Le ticket reste en cours.',
+            'A missing price now becomes zero. Relais returns the failure and the same worktree to the conversation. The ticket stays open.',
+          ),
+          card(
+            'point',
+            'node --test',
+            row(l('Zéro', 'Zero'), '0 → 0', 'ok'),
+            row(l('Prix absent', 'Missing price'), l('0 au lieu de null', '0 instead of null'), 'bad'),
+          ),
+        ],
+        [
+          'agent',
+          l('La conversation corrige et vérifie', 'Chat fixes it and checks again'),
+          l(
+            'Le changement conserve zéro et réserve null aux valeurs absentes. Les contrôles passent. Relais prépare le commit.',
+            'The fix keeps zero and returns null for missing values. Both checks pass. Relais prepares the commit.',
+          ),
+          card(
+            'terminal',
+            price,
+            row(l('Correction', 'Fix'), 'p ?? null'),
+            row('0', '0', 'ok'),
+            row(l('Absent', 'Missing'), 'null', 'ok'),
+          ),
+        ],
+        [
+          'approval',
+          l('Tu relis avant de valider', 'Review before approving'),
+          l(
+            'La revue complète s’ouvre sur ton poste. Vérifie les deux fichiers, les contrôles et la cible. Le formulaire attend sur **No**. Tu choisis **Yes** puis tu valides.',
+            'The full review opens locally. Inspect both files, the checks and the target. The form starts at **No**. Choose **Yes** and confirm.',
+          ),
+          card(
+            'eye',
+            'relais/' + shop + '/integration',
+            row('node --test', passed, 'ok'),
+            row(l('Commit relu', 'Reviewed commit'), 'fb5e782cb292'),
+            row(l('Accord', 'Approval'), 'No → Yes'),
+          ),
+        ],
+        [
+          'delivered',
+          l('Le commit relu est intégré', 'The reviewed commit lands'),
+          l(
+            'Relais vérifie à nouveau la base et la révision du ticket. Le commit rejoint la branche locale. Tu peux poursuivre la conversation sans message d’accord supplémentaire.',
+            'Relais checks the base and ticket revision again. The commit lands on the local branch. You can continue without another approval message.',
+          ),
+          card(
+            'branch',
+            'relais/' + shop + '/integration',
+            row('fb5e782cb292', l('intégré', 'integrated'), 'ok'),
+            row('main', l('inchangée', 'unchanged')),
+          ),
+        ],
+      ],
+    },
     fix: {
       title: l('Un correctif, du message à la livraison', 'A fix, from your message to delivery'),
       lede: l(
@@ -637,7 +747,17 @@ function stories(k) {
   };
 }
 
-export const kinds = ['fix', 'question', 'approve', 'report', 'cross', 'team', 'plan', 'express'];
+export const kinds = [
+  'here',
+  'fix',
+  'question',
+  'approve',
+  'report',
+  'cross',
+  'team',
+  'plan',
+  'express',
+];
 
 // Without scripts every step is a readable numbered list. The script turns
 // the same markup into one panel at a time.

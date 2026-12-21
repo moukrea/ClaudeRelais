@@ -10,6 +10,7 @@ test.use({ locale: 'fr-FR', colorScheme: 'dark', reducedMotion: 'reduce' });
 
 // Where each walkthrough lives, and the station of each of its steps.
 const walks = {
+  here: ['demo', ['Toi', 'Ticket', 'Chat', 'Contrôles', 'Chat', 'Accord', 'Livré']],
   fix: ['start', ['Toi', 'Ticket', 'Agent', 'Contrôles', 'Accord', 'Livré']],
   question: ['questions', ['Agent', 'Toi', 'Toi', 'Agent']],
   approve: ['review', ['Contrôles', 'Accord', 'Livré']],
@@ -215,6 +216,7 @@ test.describe('with motion', () => {
 
 test('Links published before the redo still open the right place', async ({ page }) => {
   for (const [hash, target] of [
+    ['in-chat', '#demo [data-walk=here]'],
     ['solo', '#demo [data-walk=fix]'],
     ['protected', '#demo [data-walk=plan]'],
     ['express', '#demo [data-walk=express]'],

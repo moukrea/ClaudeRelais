@@ -73,8 +73,8 @@ test('Folder map, walkthrough, filters, copy and search use only local resources
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('claude-relais');
   }
   await page.locator('#modes [href="#demo"]').click();
-  await expect(page.locator('#demo .walk')).toHaveCount(3);
-  await expect(page.locator('#demo .walk-steps > li:visible')).toHaveCount(3);
+  await expect(page.locator('#demo .walk')).toHaveCount(4);
+  await expect(page.locator('#demo .walk-steps > li:visible')).toHaveCount(4);
   await expect(page.locator('#demo [data-walk=fix]')).toContainText('relais/boutique/integration');
   await expect(page.locator('#demo [data-walk=express]')).toContainText('Livraion');
   // A step is something to read: its only controls are the ones under it.
@@ -110,6 +110,16 @@ test('Savings distinguish whole conversations from implementation-only compariso
   for (const lang of ['en', 'fr']) {
     const fr = lang === 'fr';
     await page.goto(host.url + lang + '/#savings');
+    const current = page.locator('#savings .chain-cost');
+    const chart = current.locator('[data-chain]:visible');
+    await expect(chart).toHaveAttribute('data-chain', 'measured');
+    const prices = (...values) => values.map((v) => (fr ? v.replace('.', ',') + ' $' : '$' + v));
+    await expect(chart.locator('.chain-row b')).toHaveText(prices('7.95', '13.21', '9.04', '9.14'));
+    await current.getByRole('button', { name: fr ? 'Clôture' : 'At close' }).click();
+    await expect(chart.locator('.chain-row b')).toHaveText(prices('7.95', '13.21', '9.04', '9.35'));
+    await current.getByRole('button', { name: 'Pauses' }).click();
+    await expect(chart.locator('.chain-row b')).toHaveText(prices('17.05', '17.86', '19.20', '18.91'));
+    await expect(current.locator('[data-view]:visible')).toContainText(fr ? 'Estimation' : 'Estimate');
     const graph = page.locator('#savings .chart:visible');
     await expect(graph).toHaveCount(1);
     await expect(graph).toContainText('Version 0.1');
@@ -284,6 +294,8 @@ test('The full guide remains available with scripts disabled', async ({ browser 
   await expect(page.locator('#start [data-walk=fix] .walk-steps > li:visible')).toHaveCount(6);
   await expect(page.locator('#questions [data-walk=question] .walk-steps > li:visible')).toHaveCount(4);
   await expect(page.locator('#demo [data-walk=plan] .walk-steps > li:visible')).toHaveCount(5);
+  await expect(page.locator('#demo [data-walk=here] .walk-steps > li:visible')).toHaveCount(7);
+  await expect(page.locator('#savings .chain-chart:visible')).toHaveCount(3);
   await expect(page.locator('.walk-nav:visible')).toHaveCount(0);
   await expect(page.locator('#checkout .w-compare .w-card:visible')).toHaveCount(2);
   await expect(page.locator('#savings .measures')).toContainText('35,5');
