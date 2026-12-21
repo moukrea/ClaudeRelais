@@ -1,8 +1,13 @@
 //! Interactive entry point. The current directory determines the profile,
 //! workspace and project. Only a fresh, explicit user turn can authorize work.
 use crate::{
-    alerts, chat::Conversation, client::Client, common::*, desk, git, ipc, jobs, mcp::Mcp, process,
-    scope, session, topics, usage, views,
+    alerts,
+    chat::Conversation,
+    client::Client,
+    common::*,
+    desk, git, ipc, jobs,
+    mcp::{Mcp, CALL_LIMIT},
+    process, scope, session, topics, usage, views,
 };
 
 fn chosen<'a>(args: &'a [String], keys: &[&str]) -> Option<&'a str> {
@@ -399,7 +404,7 @@ fn context(c: &Client, t: &Topic, s: &V, can_launch: bool, setup: bool) -> Resul
         if can_launch || setup {
             parts.push(concat!(
                 "Handle questions, diagnostics and live guided edits here. Questions, quotes and plans alone never authorize work. ",
-                "Check active duplicates unless already checked by Relais, then draft(start=true). Prefer here with proof command. Edit in its worktree. Leave project checks to manage finish. ",
+                "Check active duplicates unless already checked by Relais, then draft(start=true). Prefer here with proof command. Edit in its worktree. Leave project checks to Relais as the draft result says. ",
                 "Use express with exact before and after for clean source supplied by Relais. Delegate background or parallel work, large unrelated reads and requested model or effort changes. Avoid duplicate reads. ",
                 "Reserve proof tests and risk high for requested frozen tests and reviews. Split only independent deliveries. Use bundle for ordered steps, dispatch for existing tickets or confirmed groups. ",
                 "For a pending foreground job call ticket(wait=true) once, then yield. Questions appear automatically and replies resume authorized work. Never poll, message other sessions or keep a model awake. ",
@@ -468,6 +473,20 @@ fn configure(
             settings["statusLine"] = status
         }
     }
+    let at_end = o.interactive() && o.delegate;
+    if let (Some(rpc), true) = (rpc, at_end) {
+        let command = format!(
+            "{} __turn-end {}",
+            process::quote(&current_exe()?.to_string_lossy()),
+            process::quote(
+                rpc.config["args"][1]
+                    .as_str()
+                    .context("Missing connection")?
+            )
+        );
+        let status = l("Relais · checks and commit", "Relais · contrôles et commit");
+        settings["hooks"]["Stop"] = json!([{"hooks":[{"type":"command","command":command,"timeout":CALL_LIMIT/1000,"statusMessage":status}]}]);
+    }
     if o.interactive() && !o.direct {
         if let Some((window, keep)) = crate::hooks::cache_window(r.s("sessionTTL")) {
             let attend = format!(
@@ -475,7 +494,11 @@ fn configure(
                 process::quote(&current_exe()?.to_string_lossy()),
                 if keep { " keep" } else { "" }
             );
-            settings["hooks"]["Stop"] = json!([{"hooks":[{"type":"command","command":attend,"asyncRewake":true,"timeout":window + 60}]}]);
+            let mut stop = vec![
+                json!({"hooks":[{"type":"command","command":attend,"asyncRewake":true,"timeout":window + 60}]}),
+            ];
+            stop.extend_from_slice(settings["hooks"]["Stop"].list());
+            settings["hooks"]["Stop"] = V::Array(stop);
         }
     }
     if !o.full {
@@ -572,6 +595,7 @@ pub(crate) fn lead(args: Vec<String>) -> Result<()> {
     let setup = o.delegate && conversation.can_link()?;
     let delegate = can_launch || setup;
     conversation.delegate = delegate;
+    conversation.at_end = o.interactive() && o.delegate;
     let rpc = if !o.direct {
         Some(
             conversation
@@ -597,7 +621,8 @@ pub(crate) fn lead(args: Vec<String>) -> Result<()> {
     vars.without(&["RELAIS_PREVIEW", "RELAIS_PORTAL"]);
     vars["RELAIS_TICKET_HINTS"] = json!(if can_launch && !o.full { "1" } else { "0" });
     vars.merge(json!({"RELAIS_TOPIC":t.topic,"RELAIS_CWD":t.cwd,"RELAIS_PROFILE":c.name,"RELAIS_HOME":c.home,
-        "RELAIS_JOURNAL":if o.journal{"1"}else{"0"},"RELAIS_DIRECT":if o.direct{"1"}else{"0"},"RELAIS_FROM":from}));
+        "RELAIS_JOURNAL":if o.journal{"1"}else{"0"},"RELAIS_DIRECT":if o.direct{"1"}else{"0"},
+        "RELAIS_AT_END":if o.interactive()&&o.delegate{"1"}else{"0"},"RELAIS_FROM":from}));
     if delegate && !o.full && dedicated {
         vars["RELAIS_PREVIEW"] = json!(s["project"].as_str().unwrap_or("@folder"))
     }

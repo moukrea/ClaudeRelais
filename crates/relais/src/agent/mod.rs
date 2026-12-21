@@ -181,7 +181,7 @@ fn fitted_report(raw: &str) -> String {
 /// A plan, a summary or an analysis a session wrote, made to fit its field.
 /// The work behind it is done: its text is cut, with a closing note that
 /// says so, where a refusal would throw the work away.
-pub(super) fn fitted(v: &V, max: usize) -> Result<String> {
+pub(crate) fn fitted(v: &V, max: usize) -> Result<String> {
     let (text, size) = report_text(v.as_str().ok_or_else(|| fault(400, "Expected text"))?);
     if size <= max {
         return Ok(field(&json!(text), max, 1)?.to_owned());
@@ -221,6 +221,11 @@ impl<'a> Runner<'a> {
             executing: false,
             lease: Arc::default(),
         })
+    }
+    /// Work that stops as soon as this says so.
+    pub fn until(mut self, stop: &Cancel) -> Self {
+        self.stop = stop.clone();
+        self
     }
     fn budget(&self) -> f64 {
         let cap = self.r.n("budget");

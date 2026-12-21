@@ -1,6 +1,7 @@
 //! The orchestration tools share one pinned profile, scope and conversation.
 //! A tool can propose a decision. Only the user's latest turn may authorize it.
 mod coordinate;
+mod finish;
 mod link;
 mod members;
 mod present;
@@ -19,6 +20,8 @@ use crate::{
     short, topics, views,
 };
 use std::collections::{BTreeMap, BTreeSet};
+
+pub(crate) use finish::{asks, settled, spoke, unfinished, unread};
 
 const ACTIONS: &[&str] = &[
     "stop", "recover", "release", "retire", "reopen", "recheck", "review", "land", "sync",
@@ -107,6 +110,8 @@ pub(crate) struct Conversation {
     session: String,
     scope: V,
     pub(crate) delegate: bool,
+    /// Claude Code reports the end of each reply through the Stop hook.
+    pub(crate) at_end: bool,
     views: views::Views,
     pending_profile: V,
     pending_link: V,
@@ -137,6 +142,7 @@ impl Conversation {
             session: session.into(),
             scope,
             delegate,
+            at_end: false,
             views,
             pending_profile: V::Null,
             pending_link: V::Null,
@@ -267,6 +273,9 @@ impl Conversation {
             && recipe["merge"] == "push"
             && !intermediate(t)
             && t["proof"] != "report";
+        // Projects can go on to merge and deploy what a person approves.
+        let merges = remote.is_some() && recipe["merge"] != "person";
+        let deploys = (push || merges) && !recipe.s("deploy").is_empty();
         // With --merge push, even an integration branch leads to a publication.
         let local = kind == "delivery"
             && delivery == "integration"
@@ -276,7 +285,8 @@ impl Conversation {
         Ok(revision(t)
             .with(
                 json!({"at":now(),"turn":turn["nonce"],"kind":kind,"keepTests":turn["keepTests"],
-            "sha":t["evidence"]["sha"],"delivery":delivery,"remote":remote,"push":push.then_some(true),"localCommit":local.then_some(true)}),
+            "sha":t["evidence"]["sha"],"delivery":delivery,"remote":remote,"push":push.then_some(true),
+            "merges":merges.then_some(true),"deploys":deploys.then_some(true),"localCommit":local.then_some(true)}),
             )
             .with(fields)
             .compact())
@@ -361,10 +371,14 @@ impl Conversation {
         if action == "revise" {
             o.fields.insert("retry".into(), vec!["true".into()]);
         }
-        tickets::action(
+        let changed = tickets::action(
             &self.c,
             if action == "revise" { "sync" } else { action },
             &o,
-        )
+        )?;
+        if matches!(action, "retire" | "stop") {
+            self.unfollow(t.s("id"))
+        }
+        Ok(changed)
     }
 }

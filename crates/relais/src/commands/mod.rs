@@ -141,6 +141,12 @@ pub(crate) fn run(mut args: Vec<String>) -> Result<()> {
             let _ = crate::hooks::attend(window, keep);
             return Ok(());
         }
+        "__turn-end" => {
+            // Without an answer the reply simply ends: the ticket stays as it
+            // is, and the next message can still finish it.
+            let _ = crate::hooks::turn_end(Path::new(args.get(1).context("Missing connection")?));
+            return Ok(());
+        }
         "__hook" => {
             let name = args.get(1).context("Missing hook")?;
             if let Err(e) = crate::hooks::hook(name) {

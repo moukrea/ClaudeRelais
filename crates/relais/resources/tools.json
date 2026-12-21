@@ -299,7 +299,7 @@
       "route": {
         "type": "string",
         "enum": ["here", "express", "delegated"],
-        "description": "Prefer here with command for one foreground change. Edit in its worktree. Let manage finish run configured checks. Use express for exact fixes, delegated for separate work."
+        "description": "Prefer here with command for one foreground change. Edit in its worktree. Its result says how the configured checks run. Use express for exact fixes, delegated for separate work."
       },
       "depends": {
         "type": "array",
@@ -557,7 +557,7 @@
     "required": ["id"]
   },
   "manage": {
-    "description": "Show confirmations and wait for respond. Give finish a one-sentence result in text. It runs checks, commits and presents. recheck updates the base for fresh approval. sync checks the forge. revise requests changes. Otherwise text gives reasons, questions, comments or criteria. follow also takes index and scope.",
+    "description": "Show confirmations and wait for respond. finish runs checks, commits and presents a here ticket when its result asks for it. Give it one sentence in text. recheck updates the base for fresh approval. sync checks the forge. revise requests changes. Otherwise text gives reasons, questions, comments or criteria. follow also takes index and scope.",
     "properties": {
       "action": {
         "type": "string",

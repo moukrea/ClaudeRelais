@@ -20,7 +20,7 @@ test('A conversation only keeps the cache it actually has', { timeout: 30000 }, 
     'RELAIS_TEST_WARM_MS',
   ])
     delete env[key];
-  const stop = async (overrides = {}, direct = false) => {
+  const launch = async (overrides = {}, direct = false) => {
     const child = terminal('exec "$TEST_RELAIS" --fresh' + (direct ? ' --direct' : ''), {
       cwd,
       env: { ...env, TEST_RELAIS: bin, ...overrides },
@@ -34,10 +34,17 @@ test('A conversation only keeps the cache it actually has', { timeout: 30000 }, 
     assert.equal(code, 0, output);
     const line = output.split(/\r?\n/).find((s) => s.startsWith('{"args"'));
     assert.ok(line, output);
-    return JSON.parse(line).stop;
+    return JSON.parse(line);
   };
+  const stop = async (...args) => (await launch(...args)).stop;
   assert.equal(JSON.parse(run('--fresh').stdout).stop, undefined);
   assert.equal(await stop({}, true), undefined);
+  // Finishing a ticket at the end of a reply does not depend on the cache.
+  assert.equal((await launch({}, true)).end, undefined);
+  assert.match(
+    (await launch({ DISABLE_PROMPT_CACHING: '1' })).end.command,
+    / __turn-end '.+rpc\.sock'$/,
+  );
   const hour = await stop();
   assert.equal(hour.asyncRewake, true);
   assert.equal(hour.timeout, 3360);

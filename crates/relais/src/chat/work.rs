@@ -197,10 +197,16 @@ impl Conversation {
             .filter(|cmd| reportable(cmd))
             .collect::<Vec<_>>();
         checks.dedup();
+        let end = if self.concludes(t.s("project"), &recipe)? {
+            self.follow(t.s("id"), &w)?;
+            "When done, end your reply with a brief summary of the change. Relais then runs the checks, commits and shows the person diff, checks and commit. Do not announce or repeat them. A question in your last paragraph holds all this until its answer: ask only what you need. Call manage finish yourself only when Relais says so."
+        } else {
+            "Call manage finish (id, brief text) for checks and commit."
+        };
         Ok(info(&t).with(json!({"worktree":w["path"],"base":w["base"],
             "automaticChecks":(!checks.is_empty()).then_some(checks),
             "instruction":format!(
-            "Edit only in this worktree via absolute paths. Reuse reads at this base. {tests} Await extra tests. Call manage finish (id, brief text) for checks and commit."
+            "Edit only in this worktree via absolute paths. Reuse reads at this base. {tests} Await extra tests. {end}"
         )}).compact()))
     }
     /// The end of a ticket this conversation did itself. Relais checks what its
@@ -208,16 +214,14 @@ impl Conversation {
     /// with the review that is due. A failed check hands the work back.
     fn finish(&mut self, t: &V, turn: &V, summary: &str, ask: Option<&mut Form>) -> Result<V> {
         check!(
-            t["route"] == "here"
-                && t["state"] == "working"
-                && t["claim"]["device"] == self.c.device()
-                && jobs::running(&self.c, t.s("id"))?.is_null(),
+            self.doing(t)?,
             409,
             "Only a ticket this conversation is doing can be finished here."
         );
         check!(!summary.is_empty(), 400, "Say in text what changed.");
         match Runner::new(&self.c, t, json!({}))?.finish(summary, &json!([]), &json!([]), "") {
             Ok(done) => {
+                self.unfollow(t.s("id"));
                 let mut result = self.present(&done, turn, false, ask)?;
                 // This conversation just wrote that exact summary. Keep it
                 // on the ticket and in every subsequent display of the work.
@@ -227,10 +231,7 @@ impl Conversation {
                 Ok(result)
             }
             Err(e) if e.to_string().starts_with(tr("Failed check")) => {
-                let t = self.ticket(t.s("id"))?;
-                let again = Runner::new(&self.c, &t, json!({"manual":true}))?.run()?;
-                let w = git::checked(&self.c, &again)?;
-                self.focus(&again, turn)?;
+                let (again, w) = self.reclaim(t.s("id"), turn)?;
                 Ok(info(&again).with(json!({"failed":cut(&e.to_string(),6000),"worktree":w["path"],"instruction":
                     "Quoted test output. Fix this failure in the worktree without weakening the checks, then call manage finish again. If it does not come from your change, leave everything as it is and tell the person."})))
             }

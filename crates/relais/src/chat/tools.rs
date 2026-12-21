@@ -133,6 +133,9 @@ impl Conversation {
     pub fn rpc(mut self, interactive: bool) -> Result<Mcp> {
         let tools = self.tools()?;
         Mcp::start(tools, interactive, move |name, b, ask| {
+            if name == crate::mcp::TURN_END {
+                return self.turn_end(b, ask);
+            }
             self.call(name, b, Some(ask))
         })
     }

@@ -220,6 +220,22 @@ pub(crate) fn cache_window(default: &str) -> Option<(u64, bool)> {
     };
     Some((seconds, hour))
 }
+/// The reply is over. The conversation answers for this hook, which carries
+/// the message: it finishes the ticket it was doing, if any.
+pub(crate) fn turn_end(path: &Path) -> Result<()> {
+    let data: V = serde_json::from_str(&stdin(16 * 1024 * 1024)?)?;
+    let said = data.s("last_assistant_message");
+    let tasks = data["background_tasks"].list();
+    let params = json!({"session_id":data["session_id"],"stop_hook_active":data["stop_hook_active"],
+        "background_tasks":tasks.iter().map(|t|&t["id"]).collect::<Vec<_>>(),
+        "last_assistant_message":excerpt(said,12000),"asks":crate::chat::asks(said)});
+    let request = json!({"jsonrpc":"2.0","id":uid(),"method":crate::mcp::TURN_END,"params":params});
+    let reply = crate::ipc::exchange(path, &request, crate::mcp::CALL_LIMIT / 1000)?;
+    if reply["result"].is_object() {
+        println!("{}", reply["result"])
+    }
+    Ok(())
+}
 const DUE: &str = "Relais: this now waits for the user. Present it once with ticket, then wait for their message. Start nothing.";
 /// Runs beside a conversation whose turn has ended. Work it follows may call
 /// for the person while they are away. Presented at once, that decision costs
@@ -273,7 +289,10 @@ pub(crate) fn attend(window: u64, keep: bool) -> Result<()> {
             return Ok(());
         }
         let current = fs::read_to_string(&line).ok();
-        if looked.is_none_or(|at| at.elapsed() >= pace) || current != painted {
+        // The end of this turn may be about to show a delivery of its own.
+        if crate::chat::settled(&folder, session, turn)
+            && (looked.is_none_or(|at| at.elapsed() >= pace) || current != painted)
+        {
             painted = current;
             looked = Some(Instant::now());
             // One decision at a time: none while another awaits its answer.
@@ -379,6 +398,10 @@ fn topic_hook(kind: &str, data: &V) -> Result<()> {
     let mut record = intent::flags(text)
         .with(json!({"at":now(),"session":session,"nonce":uid(),"previous":seen["nonce"]}))
         .compact();
+    let unread = crate::chat::unread(&path, session);
+    if unread {
+        record.without(&["decision", "reviewed", "approvalFor"]);
+    }
     if envvar("RELAIS_JOURNAL") == "1" {
         record["text"] = json!(text)
     }
@@ -399,6 +422,11 @@ fn topic_hook(kind: &str, data: &V) -> Result<()> {
             && !record.b("canCorrect")
             && !record.has("addressed")
             && record["refs"].list().is_empty();
+        if let Ok(text) = crate::chat::spoke(&path, session, unread) {
+            if !text.is_empty() {
+                println!("{text}")
+            }
+        }
         if let Ok(text) = alerts::digest_for_prompt(&state, &path, session, new_work) {
             if !text.is_empty() {
                 println!("{text}")

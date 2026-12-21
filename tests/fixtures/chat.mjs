@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { bin } from './native.mjs';
 import { suite, invoke } from './bridge.mjs';
+import { front } from './rpc.mjs';
 import { Client } from './http.mjs';
 
 const { home, env, call, serve } = suite('chat');
@@ -26,25 +27,31 @@ const resolveScope = async (c, cwd) => call('scope', { profile: c.profile }, cwd
 const pinnedProfile = (cwd) => call('pin', {}, cwd) ?? undefined;
 function leadTools(c, projects, topic, folder, delegate, session, _launch, scope, views) {
   const cwd = scope?.root || home;
-  const data = { profile: c.profile, topic, folder, delegate, session, scope: { ...scope, projects } };
+  const atEnd = !!views?.atEnd;
+  const data = {
+    ...{ profile: c.profile, topic, folder, delegate, session, atEnd },
+    scope: { ...scope, projects },
+  };
   let host;
+  const open = () =>
+    (host ??= serve('chat', data, cwd, {
+      RELAIS_TEST_OPEN: views?.path || '',
+      RELAIS_NOTIFY: views?.notify || 'off',
+      DISPLAY: views?.display || '',
+      WAYLAND_DISPLAY: '',
+    }));
   const available = call('tools', data, cwd);
-  return available.map(({ name }) => ({
+  const tools = available.map(({ name }) => ({
     name,
     run: async (input, review) => {
-      host ??= serve('chat', data, cwd, {
-        RELAIS_TEST_OPEN: views?.path || '',
-        RELAIS_NOTIFY: views?.notify || 'off',
-        DISPLAY: views?.display || '',
-        WAYLAND_DISPLAY: '',
-      });
-      const { value } = await host;
+      const { value } = await open();
       const result = await invoke(value, name, input, review);
       if (name === 'link' && input.action === 'confirm' && scope)
         Object.assign(scope, await resolveScope(c, cwd));
       return result;
     },
   }));
+  return Object.assign(tools, { open });
 }
 const cmd = (cwd, ...args) => spawnSync(bin, args, { cwd, encoding: 'utf8', timeout: 15000 });
 function run(cwd, ...args) {
@@ -85,19 +92,18 @@ function conversation(projects, cwd, delegate = true, scope, views) {
   const session = randomUUID(),
     topic = 'Tests',
     folder = topicDir(topic, cwd);
-  const api = Object.fromEntries(
-    leadTools(
-      client,
-      projects,
-      topic,
-      folder,
-      delegate,
-      session,
-      undefined,
-      scope || { root: cwd },
-      views,
-    ).map((t) => [t.name, t.run]),
+  const tools = leadTools(
+    client,
+    projects,
+    topic,
+    folder,
+    delegate,
+    session,
+    undefined,
+    scope || { root: cwd },
+    views,
   );
+  const api = Object.fromEntries(tools.map((t) => [t.name, t.run]));
   const hook = (kind, input, preview = '', from = cwd) =>
     execFileSync(bin, ['__hook', kind], {
       cwd,
@@ -121,7 +127,35 @@ function conversation(projects, cwd, delegate = true, scope, views) {
   const say = (prompt, preview, from) => hook('prompt', { prompt }, preview, from);
   // The conversation schedules a prompt for itself.
   const plan = (prompt) => hook('scheduled', { tool_name: 'CronCreate', tool_input: { prompt } });
-  return { api, say, plan, age, folder, session };
+  // Claude Code has finished its reply. What its Stop hook prints, if anything.
+  const end = async (said, { review, tasks = [], active = false, meanwhile } = {}) => {
+    const { value } = await tools.open();
+    const close = review && (await front(value, review));
+    try {
+      const child = spawn(bin, ['__turn-end', value.args.at(-1)], {
+        cwd,
+        stdio: ['pipe', 'pipe', 'inherit'],
+      });
+      child.stdin.end(
+        JSON.stringify({
+          session_id: session,
+          hook_event_name: 'Stop',
+          stop_hook_active: active,
+          last_assistant_message: said,
+          background_tasks: tasks,
+        }),
+      );
+      let out = '';
+      child.stdout.on('data', (part) => (out += part));
+      const closed = new Promise((resolve) => child.on('close', resolve));
+      await meanwhile?.(child);
+      await closed;
+      return out ? JSON.parse(out) : undefined;
+    } finally {
+      close?.();
+    }
+  };
+  return { api, say, plan, age, end, folder, session };
 }
 const draft = (project) => ({
   project,

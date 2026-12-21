@@ -1,0 +1,394 @@
+// The end of a reply runs the checks, commits and shows the change of the
+// ticket the conversation was doing, without another request to the model.
+import { afterEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import {
+  checks,
+  cli,
+  client,
+  conversation,
+  draft,
+  git,
+  home,
+  repo,
+  resolveScope,
+} from './fixtures/chat.mjs';
+
+// Decisions left open would keep the next test from starting work.
+afterEach(async () => {
+  for (const { id } of (await client.list({ limit: 60 })).tickets) {
+    const { ticket } = await client.get(id);
+    if (['delivered', 'retired'].includes(ticket.state)) continue;
+    const idle = ['working', 'review', 'landing'].includes(ticket.state)
+      ? await client.change(ticket, 'stop')
+      : ticket;
+    await client.change(idle, 'retire');
+  }
+});
+
+async function setup(project, { views = {}, options = [], push = false } = {}) {
+  const cwd = join(home, project);
+  repo(cwd);
+  if (push) {
+    const remote = join(home, project + '.git');
+    git(cwd, 'init', '--bare', '--initial-branch=main', '-q', remote);
+    git(cwd, 'remote', 'add', 'origin', remote);
+    git(cwd, 'push', '-q', 'origin', 'main');
+    git(cwd, 'config', 'user.name', 'Studio');
+    git(cwd, 'config', 'user.email', 'studio@example.invalid');
+  }
+  cli(cwd, 'init', '--project', project, ...checks, ...options, ...(push ? ['--merge', 'push'] : []));
+  const scope = await resolveScope(client, cwd);
+  const chat = conversation(scope.projects, cwd, true, scope, { atEnd: true, ...views });
+  const start = async () => {
+    chat.say('Fix the value in answer.cjs.');
+    return chat.api.draft({ ...draft(project), route: 'here' });
+  };
+  const state = async (id) => (await client.get(id)).ticket;
+  const branch = 'relais/' + project + '/integration';
+  const edit = (job, value) =>
+    writeFileSync(join(job.worktree, 'answer.cjs'), `module.exports = ${value}\n`);
+  // Nobody reads a change in less time than that.
+  const read = () => delay(1600);
+  return { ...chat, cwd, branch, start, state, edit, read };
+}
+// The check of this project waits for a word from the test.
+function slow(cwd, project) {
+  const [running, go] = ['running', 'go'].map((name) => join(home, project + '.' + name));
+  const wait = `const fs=require('fs');fs.writeFileSync(${JSON.stringify(running)},'');const end=Date.now()+60000;while(!fs.existsSync(${JSON.stringify(go)})&&Date.now()<end)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,50)`;
+  const file = join(home, project + '.check.cjs');
+  writeFileSync(file, wait);
+  cli(cwd, 'init', '--project', project, '--check', `node ${file}`, '--trusted', '--accept');
+  return {
+    go: () => writeFileSync(go, ''),
+    started: async () => {
+      for (let n = 0; n < 150 && !existsSync(running); n++) await delay(100);
+      assert.ok(existsSync(running));
+    },
+  };
+}
+
+test('A finished reply delivers the change, and the next yes integrates that commit', async () => {
+  const { api, say, end, start, state, edit, read, cwd, branch } = await setup('reply');
+  assert.equal(await end('Nothing to do.'), undefined);
+  const job = await start();
+  assert.match(job.instruction, /end your reply with a brief summary/);
+  edit(job, 42);
+  const shown = await end('The answer is now 42.');
+  assert.deepEqual(Object.keys(shown), ['systemMessage']);
+  const ticket = await state(job.id);
+  assert.equal(ticket.state, 'approval');
+  assert.equal(ticket.evidence.summary, 'The answer is now 42.');
+  assert.deepEqual(ticket.evidence.gates, ['check', 'regression']);
+  for (const fact of [
+    job.id,
+    ticket.evidence.sha.slice(0, 12),
+    branch,
+    'Checks passed',
+    '-module.exports = 40\n+module.exports = 42',
+    'Reply “yes” to integrate this commit',
+  ])
+    assert.ok(shown.systemMessage.includes(fact), fact + ' in ' + shown.systemMessage);
+  assert.equal(git(cwd, 'branch', '--list', branch), '');
+  // Shown once. The model learns of it with the answer, and only then.
+  assert.equal(await end('Waiting'), undefined);
+  await read();
+  const told = String(say('yes'));
+  assert.ok(told.includes(job.id) && told.includes('respond'), told);
+  assert.equal((await api.respond({ id: job.id })).state, 'delivered');
+  assert.equal(git(cwd, 'rev-parse', branch), ticket.evidence.sha);
+  assert.doesNotMatch(String(say('Thanks.')), /was shown to the person/);
+});
+
+test('A question holds the delivery until the person speaks, whoever wakes the model', async () => {
+  const { say, end, start, state, edit } = await setup('held');
+  const job = await start();
+  assert.equal(await end('I read the file. The fix is simple.'), undefined);
+  edit(job, 42);
+  const asked = await end('It returns 42 now. Should zero stay allowed? (yes/no)');
+  assert.match(asked.systemMessage, /follow your answer/);
+  // Relais keeps the cache alive, or a background task ends: no answer yet.
+  assert.equal(await end('Waiting'), undefined);
+  edit(job, 42);
+  assert.equal(await end('The report is ready.'), undefined);
+  assert.equal((await state(job.id)).state, 'working');
+  assert.match(String(say('What would change?')), /not delivered yet/);
+  assert.match((await end('Zero would fail. Keep it?')).systemMessage, /follow your answer/);
+  // The answer calls for no edit, and for no request either.
+  assert.match(String(say('Yes, keep it.')), /when your reply ends/);
+  assert.match((await end('Understood.')).systemMessage, /Reply “yes”/);
+  const ticket = await state(job.id);
+  assert.equal(ticket.state, 'approval');
+  assert.equal(ticket.evidence.summary, 'Zero would fail. Keep it?');
+});
+
+test('Work the person interrupted is delivered at the end of a later reply', async () => {
+  const { say, end, start, state, edit } = await setup('resumed');
+  const job = await start();
+  edit(job, 42);
+  // Escape: no hook runs. A message typed during a turn does the same.
+  assert.match(String(say('Go on.')), /holds changes not delivered yet/);
+  assert.match((await end('It returns 42.')).systemMessage, /Reply “yes”/);
+  assert.equal((await state(job.id)).evidence.summary, 'It returns 42.');
+});
+
+test('Background work of the change is asked about once, a server of before is not', async () => {
+  const { end, start, state, edit } = await setup('background');
+  const server = { id: 'server', status: 'running' };
+  assert.equal(await end('The server is up.', { tasks: [server] }), undefined);
+  const job = await start();
+  edit(job, 42);
+  const tasks = [server, { id: 'suite', status: 'running' }];
+  // Already sent back once for this reply: the question comes with the next.
+  const first = await end('It returns 42.', { tasks, active: true });
+  assert.equal(first.decision, undefined);
+  assert.match(first.systemMessage, /still running/);
+  const asked = await end('It returns 42.', { tasks });
+  assert.equal(asked.decision, 'block');
+  assert.match(asked.reason, /background work still runs[\s\S]*manage finish/);
+  const waits = await end('I wait for the suite.', { tasks, active: true });
+  assert.equal(waits.decision, undefined);
+  assert.match(waits.systemMessage, /still running/);
+  assert.equal((await end('Not yet.', { tasks })).decision, undefined);
+  assert.equal((await state(job.id)).state, 'working');
+  assert.match((await end('The suite passed.', { tasks: [server] })).systemMessage, /Reply “yes”/);
+});
+
+test('A yes sent before the change could be read approves nothing', async () => {
+  const { api, say, end, start, state, edit, read, cwd, branch } = await setup('early');
+  const checks = slow(cwd, 'early');
+  const job = await start();
+  edit(job, 42);
+  // Claude Code reports a message as it is typed, checks under way or not.
+  const typed = await end('It returns 42.', {
+    meanwhile: async () => {
+      await checks.started();
+      say('yes');
+      checks.go();
+    },
+  });
+  assert.equal(typed.decision, 'block');
+  assert.match(typed.reason, /approves nothing[\s\S]*call ticket/);
+  await assert.rejects(api.respond({ id: job.id }));
+  assert.equal((await state(job.id)).state, 'approval');
+  assert.equal(git(cwd, 'branch', '--list', branch), '');
+  await api.ticket({ id: job.id });
+  await read();
+  say('yes');
+  assert.equal((await api.respond({ id: job.id })).state, 'delivered');
+
+  const next = await start();
+  edit(next, 43);
+  assert.match((await end('It returns 43.')).systemMessage, /Reply “yes”/);
+  assert.match(String(say('yes')), /before its change could be read/);
+  await assert.rejects(api.respond({ id: next.id }));
+  assert.equal((await state(next.id)).state, 'approval');
+});
+
+test('Stopped from another terminal while its checks run, a ticket stays stopped', async () => {
+  const { api, say, end, start, state, edit, cwd } = await setup('halted');
+  const checks = slow(cwd, 'halted');
+  const job = await start();
+  edit(job, 42);
+  const done = await end('It returns 42.', {
+    meanwhile: async () => {
+      await checks.started();
+      cli(cwd, 'stop', job.id);
+    },
+  });
+  assert.equal(done.decision, undefined);
+  assert.ok(done.systemMessage.includes(job.id), done.systemMessage);
+  assert.equal((await state(job.id)).state, 'paused');
+  assert.equal(String(say('Fine.')).includes('not delivered yet'), false);
+  // Taken up again, it already holds the change: no edit is left to make.
+  checks.go();
+  say(`Resume ${job.id}.`);
+  assert.equal((await api.dispatch({ id: job.id })).state, 'working');
+  assert.match((await end('Nothing is left to edit.')).systemMessage, /Reply “yes”/);
+  assert.equal((await state(job.id)).state, 'approval');
+});
+
+test('A yes to stopping the ticket under way is heard', async () => {
+  const { api, say, start, state, edit } = await setup('dropped');
+  const job = await start();
+  edit(job, 42);
+  say('Forget about this change.');
+  await api.ticket({ id: job.id });
+  assert.equal((await api.manage({ action: 'stop', id: job.id })).action, 'stop');
+  say('yes');
+  await api.respond({ id: job.id });
+  assert.equal((await state(job.id)).state, 'paused');
+});
+
+test('Edits made after the change was shown are said once', async () => {
+  const { end, start, state, edit } = await setup('late');
+  const job = await start();
+  edit(job, 42);
+  assert.match((await end('It returns 42.')).systemMessage, /Reply “yes”/);
+  assert.equal(await end('Waiting'), undefined);
+  // The person's own Stop hook asked for a fix at the same time.
+  edit(job, '42 // checked');
+  const asked = await end('The linter is happy.', { active: true });
+  assert.equal(asked.decision, 'block');
+  assert.ok(asked.reason.includes(job.id), asked.reason);
+  assert.match(asked.reason, /worktree changed since/);
+  assert.equal(await end('I added a comment. Do you want it?', { active: true }), undefined);
+  assert.equal((await state(job.id)).state, 'approval');
+});
+
+test('A worktree that cannot be delivered says so, then delivers once put right', async () => {
+  const { say, end, start, state, edit } = await setup('moved');
+  const job = await start();
+  edit(job, 42);
+  const branch = git(job.worktree, 'branch', '--show-current');
+  git(job.worktree, 'switch', '-qc', 'elsewhere');
+  const asked = await end('It returns 42.');
+  assert.equal(asked.decision, 'block');
+  assert.ok(asked.reason.includes(job.id) && /Nothing was checked/.test(asked.reason), asked.reason);
+  const left = await end('The branch is wrong.', { active: true });
+  assert.equal(left.decision, undefined);
+  assert.ok(left.systemMessage.includes(job.id));
+  assert.equal(await end('Waiting'), undefined);
+  git(job.worktree, 'switch', '-q', branch);
+  say('Go on.');
+  assert.match((await end('It returns 42.')).systemMessage, /Reply “yes”/);
+  assert.equal((await state(job.id)).state, 'approval');
+});
+
+test('A failed check goes back to the model once for the same content', async () => {
+  const { say, end, start, state, edit } = await setup('failing');
+  const job = await start();
+  edit(job, 41);
+  const failed = await end('The answer is now 41.');
+  assert.equal(failed.decision, 'block');
+  assert.ok(failed.reason.includes(job.id), failed.reason);
+  assert.match(failed.reason, /41[\s\S]*without weakening the checks/);
+  const before = await state(job.id);
+  assert.equal(before.state, 'working');
+  const same = await end('This failure does not come from my change.', { active: true });
+  assert.equal(same.decision, undefined);
+  assert.match(same.systemMessage, /nothing changed since/);
+  assert.equal((await state(job.id)).rev, before.rev);
+  assert.match(String(say('Look at it again.')), /failed its checks and nothing changed/);
+  assert.equal(await end('It still does not.'), undefined);
+  edit(job, 42);
+  assert.match((await end('Now 42.', { active: true })).systemMessage, /Reply “yes”/);
+  assert.equal((await state(job.id)).evidence.summary, 'Now 42.');
+});
+
+test('A one-line change is approved in the form that opens as the reply ends', async () => {
+  const { say, end, start, state, edit, cwd, branch } = await setup('at-end-form');
+  const job = await start();
+  edit(job, 42);
+  let asked = 0;
+  const review = async (message, field) => {
+    asked++;
+    assert.equal(field.default, false);
+    assert.match(field.title, /^Integrate commit [a-f0-9]{12}$/);
+    assert.match(message, /-module.exports = 40\n\+module.exports = 42/);
+    assert.equal(git(cwd, 'branch', '--list', branch), '');
+    return 'approved';
+  };
+  const done = await end('The answer is now 42.', { review });
+  assert.equal(asked, 1);
+  assert.match(done.systemMessage, /integrated in relais\/at-end-form\/integration/);
+  const ticket = await state(job.id);
+  assert.equal(ticket.state, 'delivered');
+  assert.equal(git(cwd, 'rev-parse', branch), ticket.evidence.sha);
+  assert.match(String(say('Next.')), /approved it in the terminal/);
+});
+
+test('Declining that form leaves the commit pending for a later answer', async () => {
+  const { api, say, end, start, state, edit, read, cwd, branch } = await setup('at-end-later');
+  const job = await start();
+  edit(job, 42);
+  const left = await end('The answer is now 42.', { review: async () => 'later' });
+  assert.match(left.systemMessage, /\+module.exports = 42\n\nReply “yes”/);
+  assert.equal((await state(job.id)).state, 'approval');
+  assert.equal(git(cwd, 'branch', '--list', branch), '');
+  await read();
+  say('yes');
+  assert.equal((await api.respond({ id: job.id })).state, 'delivered');
+});
+
+test('A long change asks for its full review, and a push is announced', async () => {
+  const { api, say, end, start, state, edit, read } = await setup('at-end-push', { push: true });
+  const job = await start();
+  edit(job, 42 + ' // checked'.repeat(700));
+  const { systemMessage } = await end('The answer is now 42.');
+  assert.match(systemMessage, /Full review · file:/);
+  assert.match(systemMessage, /“I reviewed and approve”.*push it to the remote base/);
+  assert.ok(systemMessage.length < 1500, systemMessage);
+  await read();
+  say('yes');
+  await assert.rejects(api.respond({ id: job.id }), /recognised/);
+  assert.equal((await state(job.id)).state, 'approval');
+});
+
+test('A project whose checks start to approve asks for the explicit step', async () => {
+  const { end, start, state, edit } = await setup('relaxed');
+  const job = await start();
+  edit(job, 42);
+  await client.admin('update-project', { project: 'relaxed', approval: 'checks' });
+  const asked = await end('It returns 42.');
+  assert.equal(asked.decision, 'block');
+  assert.match(asked.reason, /checks now approve[\s\S]*manage finish/);
+  assert.match((await end('Later.', { active: true })).systemMessage, /nothing is delivered yet/);
+  assert.equal((await state(job.id)).state, 'working');
+});
+
+test('Where the checks approve, the end of a reply integrates nothing', async () => {
+  const { api, end, start, state, edit } = await setup('automatic', { options: ['--auto-land'] });
+  const job = await start();
+  assert.match(job.instruction, /Call manage finish \(id, brief text\)/);
+  edit(job, 42);
+  assert.equal(await end('The answer is now 42.'), undefined);
+  assert.equal((await state(job.id)).state, 'working');
+  await api.manage({ action: 'finish', id: job.id, text: 'Returns 42.' });
+  assert.notEqual((await state(job.id)).state, 'working');
+});
+
+test('Interrupted while its checks run, a ticket goes on where it was', async () => {
+  const { say, end, start, state, edit, cwd, branch } = await setup('interrupted');
+  const checks = slow(cwd, 'interrupted');
+  const job = await start();
+  edit(job, 42);
+  const nothing = await end('The answer is now 42.', {
+    meanwhile: async (child) => {
+      await checks.started();
+      child.kill();
+    },
+  });
+  assert.equal(nothing, undefined);
+  let ticket;
+  for (let n = 0; n < 100; n++) {
+    ticket = await state(job.id);
+    if (ticket.state === 'working' && ticket.claim) break;
+    await delay(100);
+  }
+  assert.equal(ticket.state, 'working');
+  assert.equal(git(cwd, 'branch', '--list', branch), '');
+  assert.equal(readFileSync(join(job.worktree, 'answer.cjs'), 'utf8'), 'module.exports = 42\n');
+});
+
+test('A reply that changed two tickets asks for each of them by name', async () => {
+  const names = ['pair-a', 'pair-b'];
+  for (const name of names) {
+    repo(join(home, 'pair', name));
+    cli(join(home, 'pair', name), 'init', '--project', name, ...checks);
+  }
+  const projects = (await client.me()).projects.filter((p) => names.includes(p.id));
+  const { api, say, end } = conversation(projects, join(home, 'pair'), true, undefined, { atEnd: true });
+  const jobs = [];
+  for (const name of names) {
+    say(`Fix the value in ${name}.`);
+    jobs.push(await api.draft({ ...draft(name), route: 'here' }));
+  }
+  for (const job of jobs) writeFileSync(join(job.worktree, 'answer.cjs'), 'module.exports = 42\n');
+  const asked = await end('Both answers are 42.');
+  assert.equal(asked.decision, 'block');
+  for (const job of jobs) assert.ok(asked.reason.includes(job.id), asked.reason);
+});

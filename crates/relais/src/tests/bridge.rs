@@ -178,7 +178,7 @@ fn run(b: &V) -> Result<V> {
             Ok(json!(events.into_inner()))
         }
         "tools" | "chat" => {
-            let conv = Conversation::new(
+            let mut conv = Conversation::new(
                 c,
                 b["scope"].clone(),
                 b.s("topic"),
@@ -187,6 +187,7 @@ fn run(b: &V) -> Result<V> {
                 b.b("delegate"),
                 Views::new(None),
             );
+            conv.at_end = b.b("atEnd");
             if op == "tools" {
                 return Ok(V::Array(conv.tools()?));
             }

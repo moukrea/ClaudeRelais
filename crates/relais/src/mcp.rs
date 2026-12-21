@@ -3,41 +3,153 @@
 use crate::{
     common::*,
     ipc::{self, Socket},
+    process::Cancel,
     session,
 };
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Condvar, Mutex, TryLockError};
 type Ready = Arc<(Mutex<Option<Instant>>, Condvar)>;
 
 pub(crate) fn tool(name: &str, description: &str, properties: V, required: &[&str]) -> V {
     json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}})
 }
 
+/// A connection is written to by its own thread, and by a form opened at the
+/// end of a turn. One line at a time.
+type Output = Arc<Mutex<Socket>>;
+fn write(output: &Output, data: &V) -> Result<()> {
+    ipc::send(&mut output.lock().unwrap(), data)
+}
+/// How long a form stays open without an answer.
+const FORM_LIMIT: Duration = Duration::from_secs(120);
+/// What the person chose, or nothing when the client could not ask them.
+fn choice_made(frame: &V, field: &str) -> Option<&'static str> {
+    if frame.has("error") || !frame["result"].is_object() {
+        return None;
+    }
+    Some(
+        if frame["result"]["action"] == "accept" && frame["result"]["content"].b(field) {
+            "approved"
+        } else {
+            "later"
+        },
+    )
+}
+fn closed(socket: &Socket) -> bool {
+    use std::os::fd::AsRawFd;
+    let mut byte = 0u8;
+    let read = unsafe {
+        libc::recv(
+            socket.as_raw_fd(),
+            (&raw mut byte).cast(),
+            1,
+            libc::MSG_PEEK | libc::MSG_DONTWAIT,
+        )
+    };
+    read == 0
+}
+/// Claude's own connection. A form opened at the end of a turn belongs to no
+/// tool call: its answer comes back here, read by the thread of that
+/// connection.
+#[derive(Default)]
+struct Front {
+    output: Mutex<Option<Output>>,
+    answer: Mutex<V>,
+    heard: Condvar,
+    asking: AtomicBool,
+}
+impl Front {
+    /// `left` tells that nobody waits for the answer any more.
+    fn ask(
+        &self,
+        request: &V,
+        field: &str,
+        limit: Duration,
+        left: impl Fn() -> bool,
+    ) -> Result<&'static str> {
+        let Some(output) = self.output.lock().unwrap().clone() else {
+            return Ok("unavailable");
+        };
+        write(&output, request)?;
+        let current = || {
+            let now = self.output.lock().unwrap();
+            now.as_ref().is_some_and(|now| Arc::ptr_eq(now, &output))
+        };
+        let end = Instant::now() + limit;
+        let mut answer = self.answer.lock().unwrap();
+        while answer["id"] != request["id"] {
+            let rest = end.saturating_duration_since(Instant::now());
+            if rest.is_zero() || left() || !current() {
+                drop(answer);
+                // Without a tool call to end, the client would leave the form open.
+                write(
+                    &output,
+                    &json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":request["id"],"reason":"timeout"}}),
+                )?;
+                return Ok("unavailable");
+            }
+            let pause = rest.min(Duration::from_millis(500));
+            answer = self.heard.wait_timeout(answer, pause).unwrap().0;
+        }
+        Ok(choice_made(&answer.take(), field).unwrap_or("unavailable"))
+    }
+}
 pub(crate) struct Form {
     allowed: bool,
     input: BufReader<Socket>,
-    output: Socket,
+    output: Output,
     pending: VecDeque<V>,
     request: V,
+    front: Option<Arc<Front>>,
 }
 impl Form {
     pub(crate) fn available(&self) -> bool {
         self.allowed && !self.request.is_null()
     }
+    /// Whether it opens as a reply ends, outside any tool call.
+    pub(crate) fn at_end(&self) -> bool {
+        self.front.is_some()
+    }
+    /// Whether the process that asked has left, interrupted by the person.
+    pub(crate) fn gone(&self) -> bool {
+        closed(self.input.get_ref())
+    }
+    /// Stops the work it asked for as soon as that process leaves. Drop the
+    /// result once the work is over.
+    pub(crate) fn watch(&self, stop: &Cancel) -> Result<mpsc::Sender<()>> {
+        let socket = self.input.get_ref().try_clone()?;
+        let stop = stop.clone();
+        let (end, over) = mpsc::channel();
+        std::thread::spawn(move || {
+            while let Err(mpsc::RecvTimeoutError::Timeout) =
+                over.recv_timeout(Duration::from_millis(500))
+            {
+                if closed(&socket) {
+                    stop.stop();
+                    break;
+                }
+            }
+        });
+        Ok(end)
+    }
     fn ask_inner(&mut self, message: &str, approve: &str) -> Result<&'static str> {
         let id = format!("review-{}", uid());
         let field = format!("integrate_{}", &id[id.len() - 12..]);
         let params = json!({"message":message,"mode":"form","requestedSchema":{"type":"object","properties":{(&field):{"title":approve,"type":"boolean","default":false}},"required":[&field]}});
-        ipc::send(
-            &mut self.output,
-            &json!({"jsonrpc":"2.0","id":id,"method":"elicitation/create","params":params}),
-        )?;
-        let limit = Duration::from_secs(120);
+        let request =
+            json!({"jsonrpc":"2.0","id":id,"method":"elicitation/create","params":params});
+        if let Some(front) = &self.front {
+            front.asking.store(true, Ordering::Release);
+            let answer = front.ask(&request, &field, FORM_LIMIT, || self.gone());
+            front.asking.store(false, Ordering::Release);
+            return answer;
+        }
+        write(&self.output, &request)?;
         let start = Instant::now();
-        while start.elapsed() < limit && self.pending.len() < 128 {
+        while start.elapsed() < FORM_LIMIT && self.pending.len() < 128 {
             self.input.get_ref().set_read_timeout(Some(
-                limit
+                FORM_LIMIT
                     .saturating_sub(start.elapsed())
                     .max(Duration::from_millis(1)),
             ))?;
@@ -55,16 +167,7 @@ impl Form {
             if frame["jsonrpc"] != "2.0" || frame["id"] != id {
                 continue;
             }
-            if frame.has("error") || !frame["result"].is_object() {
-                break;
-            }
-            return Ok(
-                if frame["result"]["action"] == "accept" && frame["result"]["content"].b(&field) {
-                    "approved"
-                } else {
-                    "later"
-                },
-            );
+            return Ok(choice_made(&frame, &field).unwrap_or("unavailable"));
         }
         Ok("unavailable")
     }
@@ -85,7 +188,10 @@ struct Calls {
 }
 /// Longer than any check a project may configure. Without it, Claude Code
 /// gives up on a call that stays silent for thirty minutes.
-const CALL_LIMIT: u64 = 5 * 3600 * 1000;
+pub(crate) const CALL_LIMIT: u64 = 5 * 3600 * 1000;
+/// Private to the Stop hook of the conversation. Claude never sees it: it is
+/// not a tool, and only this user can reach the socket.
+pub(crate) const TURN_END: &str = "relais/turn-end";
 type Handler = Box<dyn FnMut(&str, &V, &mut Form) -> Result<V> + Send>;
 struct Service {
     tools: Vec<V>,
@@ -93,8 +199,43 @@ struct Service {
     ready: Ready,
     calls: Arc<Calls>,
     call: Mutex<Handler>,
+    front: Arc<Front>,
 }
 impl Service {
+    fn run(&self, name: &str, args: &V, id: &V, form: &mut Form) -> Result<V> {
+        self.calls.running.fetch_add(1, Ordering::AcqRel);
+        let result = (|| -> Result<V> {
+            check!(
+                name == TURN_END || self.tools.iter().any(|t| t["name"] == name),
+                403,
+                "Tool outside this role"
+            );
+            check!(args.is_object());
+            let mut caller = loop {
+                match self.call.try_lock() {
+                    Ok(caller) => break caller,
+                    Err(TryLockError::Poisoned(_)) => bail!("Tool unavailable in this session"),
+                    // The thread that waits here is the one that reads the answer.
+                    Err(TryLockError::WouldBlock) => check!(
+                        !self.front.asking.load(Ordering::Acquire),
+                        409,
+                        "The person is answering a review. Call this again after it."
+                    ),
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            };
+            form.request = id.clone();
+            let value = caller(name, args, form);
+            form.request = V::Null;
+            value
+        })();
+        if self.calls.running.fetch_sub(1, Ordering::AcqRel) == 1 {
+            if let Some(tell) = self.calls.idle.lock().unwrap().as_ref() {
+                tell()
+            }
+        }
+        result
+    }
     fn dispatch(&self, msg: &V, form: &mut Form) -> V {
         let mut reply = json!({"jsonrpc":"2.0","id":msg["id"]});
         let p = &msg["params"];
@@ -103,6 +244,9 @@ impl Service {
                 let cap = &p["capabilities"]["elicitation"];
                 form.allowed =
                     self.interactive && cap.is_object() && (cap.has("form") || *cap == json!({}));
+                if form.allowed {
+                    *self.front.output.lock().unwrap() = Some(form.output.clone());
+                }
                 json!({"protocolVersion":p["protocolVersion"].as_str().unwrap_or("2025-03-26"),"capabilities":{"tools":{}},"serverInfo":{"name":"claude-relais","version":env!("CARGO_PKG_VERSION")}})
             }
             "ping" => json!({}),
@@ -111,28 +255,7 @@ impl Service {
                 let name = p.s("name");
                 let empty = json!({});
                 let args = p.get("arguments").unwrap_or(&empty);
-                self.calls.running.fetch_add(1, Ordering::AcqRel);
-                let result = (|| -> Result<V> {
-                    check!(
-                        self.tools.iter().any(|t| t["name"] == name),
-                        403,
-                        "Tool outside this role"
-                    );
-                    check!(args.is_object());
-                    let mut caller = self
-                        .call
-                        .lock()
-                        .map_err(|_| anyhow!("Tool unavailable in this session"))?;
-                    form.request = msg["id"].clone();
-                    let value = caller(name, args, form);
-                    form.request = V::Null;
-                    value
-                })();
-                if self.calls.running.fetch_sub(1, Ordering::AcqRel) == 1 {
-                    if let Some(tell) = self.calls.idle.lock().unwrap().as_ref() {
-                        tell()
-                    }
-                }
+                let result = self.run(name, args, &msg["id"], form);
                 let error = result.is_err();
                 let text = match result {
                     Err(e) => local_error(&e.to_string()),
@@ -140,6 +263,16 @@ impl Service {
                     Ok(v) => v.to_string(),
                 };
                 json!({"content":[{"type":"text","text":excerpt(&text,6000)}],"isError":error})
+            }
+            TURN_END => {
+                form.allowed = self.front.output.lock().unwrap().is_some();
+                form.front = Some(self.front.clone());
+                match self.run(TURN_END, p, &msg["id"], form) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        json!({"systemMessage":format!("Relais · {}",one_line(&local_error(&e.to_string()),800))})
+                    }
+                }
             }
             _ => {
                 reply["error"] = json!({"code":-32601,"message":tr("Unknown MCP method")});
@@ -154,21 +287,38 @@ impl Service {
         let mut form = Form {
             allowed: false,
             input: BufReader::new(socket.try_clone()?),
-            output: socket,
+            output: Arc::new(Mutex::new(socket)),
             pending: VecDeque::new(),
             request: V::Null,
+            front: None,
         };
+        let end = self.converse(&mut form);
+        let mut front = self.front.output.lock().unwrap();
+        if front
+            .as_ref()
+            .is_some_and(|output| Arc::ptr_eq(output, &form.output))
+        {
+            *front = None
+        }
+        end
+    }
+    fn converse(&self, form: &mut Form) -> Result<()> {
         loop {
             let msg = if let Some(v) = form.pending.pop_front() {
                 v
             } else {
                 ipc::frame(&mut form.input, 120000)?
             };
+            if !msg.has("method") && form.allowed && msg["jsonrpc"] == "2.0" {
+                *self.front.answer.lock().unwrap() = msg;
+                self.front.heard.notify_all();
+                continue;
+            }
             if !msg.has("method") || !msg.has("id") {
                 continue;
             }
-            let response = self.dispatch(&msg, &mut form);
-            ipc::send(&mut form.output, &response)?;
+            let response = self.dispatch(&msg, form);
+            write(&form.output, &response)?;
             if msg["method"] == "tools/list" {
                 *self.ready.0.lock().unwrap() = Some(Instant::now());
                 self.ready.1.notify_all()
@@ -231,6 +381,7 @@ impl Mcp {
             ready: ready.clone(),
             calls: calls.clone(),
             call: Mutex::new(Box::new(call)),
+            front: Arc::default(),
         });
         let server = ipc::Server::bind(&path, move |socket| service.connection(socket))?;
         Ok(Self {
@@ -267,4 +418,50 @@ pub(crate) fn pipe(path: &Path) -> Result<()> {
         out.flush()?
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_form_left_open_at_the_end_of_a_turn_is_withdrawn() -> Result<()> {
+        let (ours, claude) = Socket::pair()?;
+        claude.set_read_timeout(Some(Duration::from_secs(5)))?;
+        let mut claude = BufReader::new(claude);
+        let front = Front::default();
+        let request = json!({"jsonrpc":"2.0","id":"review-1","method":"elicitation/create"});
+        let limit = Duration::from_millis(50);
+        assert_eq!(
+            front.ask(&request, "integrate", limit, || false)?,
+            "unavailable"
+        );
+        *front.output.lock().unwrap() = Some(Arc::new(Mutex::new(ours)));
+        // An answer to an earlier form decides nothing.
+        *front.answer.lock().unwrap() =
+            json!({"id":"review-0","result":{"action":"accept","content":{"integrate":true}}});
+        assert_eq!(
+            front.ask(&request, "integrate", limit, || false)?,
+            "unavailable"
+        );
+        assert_eq!(ipc::frame(&mut claude, 9000)?, request);
+        let withdrawn = ipc::frame(&mut claude, 9000)?;
+        assert_eq!(withdrawn["method"], "notifications/cancelled");
+        assert_eq!(withdrawn["params"]["requestId"], "review-1");
+        *front.answer.lock().unwrap() =
+            json!({"id":"review-1","result":{"action":"accept","content":{"integrate":true}}});
+        assert_eq!(
+            front.ask(&request, "integrate", limit, || false)?,
+            "approved"
+        );
+        *front.answer.lock().unwrap() = json!({"id":"review-1","result":{"action":"decline"}});
+        assert_eq!(front.ask(&request, "integrate", limit, || false)?, "later");
+        // Nobody waits for the answer any more: the form does not stay either.
+        let (asked, long) = (Instant::now(), Duration::from_secs(60));
+        assert_eq!(
+            front.ask(&request, "integrate", long, || true)?,
+            "unavailable"
+        );
+        assert!(asked.elapsed() < Duration::from_secs(10));
+        Ok(())
+    }
 }

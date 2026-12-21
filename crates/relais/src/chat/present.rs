@@ -15,8 +15,8 @@ fn reply(mut data: V, text: &str) -> V {
     data["reply"] = json!(text);
     data
 }
-fn instruction(kind: &str, pending: &V) -> &'static str {
-    match kind{
+fn instruction(kind: &str, pending: &V) -> String {
+    let text = match kind{
         "request"=>"Present the requested scope. Explicit yes accepts the draft, no declines it. Neither answer starts work.",
         "delivery" if pending.b("long")=>"The report is longer than this message. Give its summary, show the beginning as such, and name the file and the dashboard ticket where it reads in full. “yes” or “oui” accepts it and closes the ticket.",
         "delivery" if pending.b("report")=>"Show the report in full, as written. “yes” or “oui” accepts it and closes the ticket. Nothing is integrated or published.",
@@ -29,7 +29,14 @@ fn instruction(kind: &str, pending: &V) -> &'static str {
         "plan"=>"Show the sensitive plan. “yes” or “oui” approves this plan.",
         "question" if pending.b("attached")=>"Present the options and name each attached file so the person can open it before deciding. Forward the verbatim reply or option number.",
         _=>"Present the options and forward the verbatim reply or option number.",
-    }
+    };
+    let after = match (pending.b("merges"), pending.b("deploys")) {
+        (true, true) => " Warn that it then merges the request once its checks pass, and deploys.",
+        (true, false) => " Warn that it then merges the request once its checks pass.",
+        (false, true) => " Warn that it then deploys.",
+        _ => "",
+    };
+    format!("{text}{after}")
 }
 impl Conversation {
     /// A form answers the exact proposal it displayed. Starting the ticket
@@ -67,6 +74,10 @@ impl Conversation {
         self.focus(t, turn)?;
         alerts::shown(&self.c, &self.folder, t, &self.session);
         let mut basic = compact(t);
+        if ask.as_ref().is_some_and(|form| form.at_end()) {
+            // The person has just read it, as the reply itself.
+            basic.without(&["summary"]);
+        }
         let point = &t["point"];
         if point.is_object() {
             basic["point"] = output::decision(point)
@@ -221,7 +232,14 @@ impl Conversation {
                 let field = format!("{label}{}", cut(e.s("sha"), 12));
                 match form.ask(&message, &field) {
                     "approved" => return self.integrate_review(t, turn, &p),
-                    "later" => return Ok(reply(basic, "The user left the local review pending. Summarize briefly and wait. Do not retry or integrate.")),
+                    "later" => {
+                        let mut data = reply(basic, "The user left the local review pending. Summarize briefly and wait. Do not retry or integrate.");
+                        if form.at_end() {
+                            // The form has closed: the change stays readable under the reply.
+                            data["evidence"] = evidence;
+                        }
+                        return Ok(data);
+                    }
                     _ => {}
                 }
             }

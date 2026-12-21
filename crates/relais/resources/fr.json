@@ -642,6 +642,7 @@
   "Integration branch checked out. Free it before delivery.": "La branche d’intégration est extraite. La libérer avant livraison.",
   "Divergent history": "Historique divergent",
   "Tool unavailable in this session": "Outil non autorisé dans cette session",
+  "The person is answering a review. Call this again after it.": "Une revue attend la réponse de la personne. Rappeler cet outil ensuite.",
   "Outside worktree scope": "Hors périmètre du worktree",
   "Pattern outside scope": "Motif hors périmètre",
   "Symlink not allowed": "Lien symbolique refusé",

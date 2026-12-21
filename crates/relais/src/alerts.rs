@@ -279,6 +279,8 @@ fn waiting(state: &State, folder: &Path, session: &str) -> Result<Option<(Client
     let rows = followed(folder, &scope, snapshot["rows"].list(), session)?
         .into_iter()
         .filter(|s| !matches!(s.s("kind"), "ready" | "delivered" | "answered" | "blocked"))
+        // The conversation is finishing it at this very moment.
+        .filter(|s| !crate::chat::unfinished(folder, session, s.s("id")))
         .collect();
     Ok(Some((c, rows)))
 }

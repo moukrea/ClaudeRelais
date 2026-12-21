@@ -26,6 +26,10 @@ if (args.includes('--version')) {
 }
 const val = (k) => args[args.indexOf(k) + 1];
 if (!process.env.RELAIS_TTY) {
+  const settings = args.includes('--settings')
+    ? JSON.parse(readFileSync(val('--settings'), 'utf8'))
+    : {};
+  const stops = (settings.hooks?.Stop ?? []).flatMap((group) => group.hooks);
   console.log(
     JSON.stringify({
       args: args.filter((v) => !v.startsWith('{')),
@@ -33,9 +37,8 @@ if (!process.env.RELAIS_TTY) {
         ? readFileSync(val('--append-system-prompt-file'), 'utf8')
         : '',
       ttl: process.env.CLAUDE_CODE_PROMPT_CACHE_TTL,
-      stop: args.includes('--settings')
-        ? JSON.parse(readFileSync(val('--settings'), 'utf8')).hooks?.Stop?.[0]?.hooks?.[0]
-        : undefined,
+      stop: stops.find((h) => h.asyncRewake),
+      end: stops.find((h) => !h.asyncRewake),
       window: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW,
       cap: process.env.BASH_MAX_OUTPUT_LENGTH,
       code: process.env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE,
