@@ -190,7 +190,7 @@ impl Conversation {
     /// The end of a ticket this conversation did itself. Relais checks what its
     /// worktree holds, commits it and delivers it like the work of an agent,
     /// with the review that is due. A failed check hands the work back.
-    fn finish(&mut self, t: &V, turn: &V, summary: &str) -> Result<V> {
+    fn finish(&mut self, t: &V, turn: &V, summary: &str, ask: Option<&mut Form>) -> Result<V> {
         check!(
             t["route"] == "here"
                 && t["state"] == "working"
@@ -201,7 +201,7 @@ impl Conversation {
         );
         check!(!summary.is_empty(), 400, "Say in text what changed.");
         match Runner::new(&self.c, t, json!({}))?.finish(summary, &json!([]), &json!([]), "") {
-            Ok(done) => self.present(&done, turn, false, None),
+            Ok(done) => self.present(&done, turn, false, ask),
             Err(e) if e.to_string().starts_with(tr("Failed check")) => {
                 let t = self.ticket(t.s("id"))?;
                 let again = Runner::new(&self.c, &t, json!({"manual":true}))?.run()?;
@@ -305,7 +305,7 @@ impl Conversation {
             .offer(&batch[0], &turn, "batch", fields)?
             .with(json!({"jobs":items,"totalLimit":total})))
     }
-    pub(super) fn manage(&mut self, b: &V) -> Result<V> {
+    pub(super) fn manage(&mut self, b: &V, ask: Option<&mut Form>) -> Result<V> {
         let turn = self.latest()?;
         let action = choice(b.s("action"), ACTIONS)?;
         let t = self.ticket(b.s("id"))?;
@@ -332,7 +332,7 @@ impl Conversation {
         // The person authorised this work when it started: finishing it is
         // what the conversation was asked to do.
         if action == "finish" {
-            return self.finish(&t, &turn, detail);
+            return self.finish(&t, &turn, detail, ask);
         }
         self.check(&turn)?;
         match action {

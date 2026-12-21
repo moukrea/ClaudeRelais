@@ -22,9 +22,8 @@ pub(crate) struct Form {
     request: V,
 }
 impl Form {
-    #[cfg(test)]
     pub(crate) fn available(&self) -> bool {
-        self.allowed
+        self.allowed && !self.request.is_null()
     }
     fn ask_inner(&mut self, message: &str, approve: &str) -> Result<&'static str> {
         let id = format!("review-{}", uid());
@@ -70,7 +69,7 @@ impl Form {
         Ok("unavailable")
     }
     pub fn ask(&mut self, message: &str, approve: &str) -> &'static str {
-        if !self.allowed || self.request.is_null() {
+        if !self.available() {
             return "unavailable";
         }
         let result = self.ask_inner(message, approve);

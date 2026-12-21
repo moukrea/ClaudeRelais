@@ -30,6 +30,37 @@ fn instruction(kind: &str, pending: &V) -> &'static str {
     }
 }
 impl Conversation {
+    /// A form answers the exact proposal it displayed. Starting the ticket
+    /// already spent this turn, so only its own grant can reach this path.
+    fn integrate_review(&self, t: &V, turn: &V, p: &V) -> Result<V> {
+        let current = read_json(&self.announced, V::Null)?;
+        check!(
+            current == *p
+                && current.b("localCommit")
+                && decision_fresh(&current)
+                && self.latest()?["nonce"] == turn["nonce"]
+                && self.started(turn, t),
+            409,
+            "Stale review. Inspect the ticket again."
+        );
+        self.writable(t)?;
+        self.verify(t)?;
+        let approved = self.c.change(t, "approve", json!({"sha":p["sha"]}))?;
+        let next = self.land(&approved)?;
+        self.focus(&next, turn)?;
+        let mut result = if next["state"] == "delivered" {
+            info(&next).with(json!({"delivery":next["delivery"],"sha":p["sha"]}))
+        } else {
+            compact(&next)
+        };
+        if let Some(task) = continuation::advance(&self.c, &next)? {
+            result["next"] = task;
+        }
+        Ok(reply(
+            result,
+            "Approved in the terminal. Give the resulting state and branch in one sentence.",
+        ))
+    }
     pub(super) fn present(&self, t: &V, turn: &V, open: bool, ask: Option<&mut Form>) -> Result<V> {
         self.focus(t, turn)?;
         alerts::shown(&self.c, &self.folder, t, &self.session);
@@ -84,6 +115,7 @@ impl Conversation {
         let mut p = self.decision(t, turn, kind, V::Null)?;
         let e = &t["evidence"];
         let mut evidence = V::Null;
+        let mut prompt = None;
         if kind == "question" && !point["media"].list().is_empty() {
             // What the agent wants seen or heard is read here, on any device.
             let dir = jobs::dir(&self.c, t.s("id"))?.join("media");
@@ -133,31 +165,27 @@ impl Conversation {
                         .with(json!({"evidence":facts.clone().with(json!({"diff":diff}))}))
                         .to_string(),
                 ) > 4900;
-            if !open && !large && kind == "delivery" && p["delivery"] == "integration" {
-                if let (Some(form), Some(message)) = (ask, short::review(t, branch, &diff, width()))
-                {
-                    if !self.announce(&p, turn)? {
-                        return Ok(reply(basic, CONFLICT));
-                    }
-                    match form.ask(&message,&format!("{}{}",tr("Integrate commit "),cut(e.s("sha"),12))){
-                        "approved"=>{
-                            let current=read_json(&self.announced,V::Null)?;
-                            check!(current["id"]==t["id"]&&current["rev"]==t["rev"]&&current["turn"]==turn["nonce"]&&current["sha"]==e["sha"]&&current["kind"]=="delivery"&&current["delivery"]=="integration"&&
-                                !current.b("manual")&&fresh(turn.i("at"))&&self.latest()?["nonce"]==turn["nonce"]&&self.c.recipe(t.s("project"))?["delivery"]=="integration",409,"Stale review. Inspect the ticket again.");
-                            self.verify(t)?;
-                            let approved=self.c.change(t,"approve",json!({"sha":e["sha"]}))?;
-                            let next=self.land(&approved)?;
-                            return Ok(reply(compact(&next),"The user approved this exact diff and commit in the terminal. Report the resulting state and branch. No second confirmation."))
-                        }
-                        "later"=>return Ok(reply(basic,"The user left the local review pending. Summarize briefly and wait. Do not retry or integrate.")),
-                        _=>{}
-                    }
-                }
+            // The one-line form carries its entire diff. Longer changes made
+            // here need a full sheet on the desktop, or the usual chat review.
+            let can_ask = !open
+                && !binary
+                && !diff.is_empty()
+                && p.b("localCommit")
+                && ask.as_ref().is_some_and(|form| form.available())
+                && self.started(turn, t);
+            if can_ask && !large {
+                prompt = short::review(t, branch, &diff, width());
             }
-            if large || manual || open {
+            let sheet = if can_ask && prompt.is_none() && crate::notify::gui() {
+                short::sheet_prompt(t, branch, width())
+            } else {
+                None
+            };
+            if large || manual || open || sheet.is_some() {
                 let url = views::sheet(&self.c, t, &diff, branch, p.s("delivery"), git::tree(&w))?;
                 let opened = open && process::browser(&url);
                 p["manual"] = json!(large || manual);
+                prompt = sheet;
                 evidence = json!({"sha":e["sha"],"target":p["delivery"],"branch":branch,"files":e["files"].list().len(),"checks":e["gates"],"localReview":url,"opened":opened,"binary":binary});
                 if !large {
                     evidence.merge(
@@ -172,6 +200,25 @@ impl Conversation {
         }
         if !self.announce(&p, turn)? {
             return Ok(reply(basic, CONFLICT));
+        }
+        if let (Some(form), Some(message)) = (ask, prompt) {
+            let sheet = evidence.has("localReview");
+            let label = if sheet {
+                l("I reviewed and approve ", "J’ai relu et je valide ")
+            } else {
+                tr("Integrate commit ")
+            };
+            if !sheet || process::browser(evidence.s("localReview")) {
+                if sheet {
+                    evidence["opened"] = json!(true);
+                }
+                let field = format!("{label}{}", cut(e.s("sha"), 12));
+                match form.ask(&message, &field) {
+                    "approved" => return self.integrate_review(t, turn, &p),
+                    "later" => return Ok(reply(basic, "The user left the local review pending. Summarize briefly and wait. Do not retry or integrate.")),
+                    _ => {}
+                }
+            }
         }
         let review = if p.b("manual") {
             "Offer to open the full local review with ticket(openReview=true). Require inspection of binary files in the worktree. "

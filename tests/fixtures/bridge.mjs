@@ -123,7 +123,7 @@ export async function invoke(config, name, input, review) {
             required: [field],
           },
         } = packet.params;
-        const decision = await review(message);
+        const decision = await review(message, packet.params.requestedSchema.properties[field]);
         send({
           id: packet.id,
           result: { action: 'accept', content: { [field]: decision === 'approved' } },

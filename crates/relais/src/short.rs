@@ -168,10 +168,12 @@ pub(crate) fn inline(c: &State, t: &V, turn: &V, data: &V) -> Result<V> {
 pub(crate) fn review(t: &V, branch: &str, diff: &str, width: usize) -> Option<String> {
     let e = &t["evidence"];
     let file = e["files"][0].as_str()?;
-    if !e.b("inline")
+    if !(e.b("inline") || t["route"] == "here" && t["proof"] == "command")
         || t["state"] != "approval"
         || t["risk"] != "low"
         || t.has("bundle")
+        || !e["known"].list().is_empty()
+        || !e.s("review").is_empty()
         || !e["assumptions"].list().is_empty()
         || e["files"].list().len() != 1
         || file != t["scope"][0]
@@ -221,6 +223,33 @@ pub(crate) fn review(t: &V, branch: &str, diff: &str, width: usize) -> Option<St
         return None;
     }
     Some(lines.join("\n"))
+}
+/// The complete diff, checks and review are on the local sheet. No prose
+/// from the ticket or repository can change the question in the terminal.
+pub(crate) fn sheet_prompt(t: &V, branch: &str, width: usize) -> Option<String> {
+    if t["route"] != "here"
+        || t["proof"] != "command"
+        || t["state"] != "approval"
+        || t["risk"] != "low"
+        || t.has("bundle")
+        || !branch.starts_with("relais/")
+        || !branch.ends_with("/integration")
+    {
+        return None;
+    }
+    let lines = [
+        format!("{} · {}", t.s("id"), cut(t["evidence"].s("sha"), 12)),
+        format!("→ {branch}"),
+        l(
+            "Read the full diff and checks in your browser before approving.",
+            "Relis le diff et les contrôles dans le navigateur avant accord.",
+        )
+        .to_owned(),
+    ];
+    lines
+        .iter()
+        .all(|s| units(s) <= 104.min(width.saturating_sub(14)) && !s.contains(['\n', '\r', '\x1b']))
+        .then(|| lines.join("\n"))
 }
 #[cfg(test)]
 mod tests {

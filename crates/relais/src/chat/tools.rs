@@ -164,7 +164,7 @@ impl Conversation {
             "dispatch" if b.has("ids") => self.group(b),
             "dispatch" => self.dispatch(b, None),
             "respond" => self.respond(b),
-            "manage" => self.manage(b),
+            "manage" => self.manage(b, form),
             _ => Err(fault(403, "Tool outside this role")),
         }
     }

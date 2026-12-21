@@ -82,6 +82,14 @@ pub(crate) fn sheet(
             t.s("criteria").to_owned(),
         ),
         (l("Checks", "Contrôles"), e["gates"].strings().join("\n")),
+        (
+            l("Commands", "Commandes"),
+            e["commands"].strings().join("\n"),
+        ),
+        (
+            l("Already failing before", "Déjà en échec avant"),
+            e["known"].strings().join("\n"),
+        ),
         (l("Review", "Revue"), e.s("review").into()),
         (
             l("Assumptions", "Hypothèses"),
