@@ -155,20 +155,17 @@ le budget restant. [Comprendre les accords](https://moukrea.github.io/ClaudeRela
 
 ## Combien coûtent huit tickets ?
 
-Sur deux passages par côté, huit tickets ont coûté en moyenne **9,52 $ avec Claude Code seul et 8,36 $ avec Relais 0.15.1** à la clôture des sessions. L’économie moyenne est de 12,2 %. Les quatre nouveaux parcours réussissent chacun les huit étapes sans correction.
+Sur le même projet de prêt d’outils, **huit tickets ont coûté 1,16 $ de moins avec Relais 0.15.1** en moyenne. Les deux côtés ont réussi les huit tickets sans correction à chaque essai.
 
-| Paire et version  | Claude Code seul |  Relais |   Écart |
-| ----------------- | ---------------: | ------: | ------: |
-| 1 · Relais 0.13.0 |           7,95 $ | 13,21 $ | +5,26 $ |
-| 2 · Relais 0.14.0 |           9,04 $ |  9,35 $ | +0,31 $ |
-| 3 · Relais 0.15.1 |           9,99 $ |  7,88 $ | −2,11 $ |
-| 4 · Relais 0.15.1 |           9,05 $ |  8,84 $ | −0,21 $ |
+| Huit tickets | Claude Code seul | Avec Relais |   Économie |
+| ------------ | ---------------: | ----------: | ---------: |
+| **Moyenne**  |       **9,52 $** |  **8,36 $** | **12,2 %** |
+| Essai 1      |           9,99 $ |      7,88 $ |     21,2 % |
+| Essai 2      |           9,05 $ |      8,84 $ |      2,3 % |
 
-Chaque paire part du même projet synthétique de prêt d’outils, avec Opus 5.5 et un effort élevé.
-Le tableau donne les équivalents API en dollars à la fermeture des sessions. Un écart positif indique un surcoût de Relais.
-Deux passages par côté sur un même projet ne permettent pas de prédire le coût sur d’autres tâches. Les deux passages de la 0.15.1 utilisent les accords dans le chat. Le coût du formulaire reste à mesurer.
+Sur les huit tickets, six coûtent moins cher en moyenne. La fiche à imprimer coûte **2,6 % de plus** et le relevé de compte **0,2 % de plus**. Les montants utilisent le tarif de l’API à la clôture des sessions, accords dans le chat compris. Ces deux essais avec Opus 5.5 et un effort élevé ne mesurent ni le formulaire ni les relances automatiques du chat.
 
-[Comparer les coûts mesurés et les pauses simulées](https://moukrea.github.io/ClaudeRelais/fr/#measured-cost) · [Résultats et compteurs par étape](docs/benchmarks/README.fr.md) · [Prévisualiser un scénario](bench/README.md)
+[Voir les huit tickets](https://moukrea.github.io/ClaudeRelais/fr/#measured-cost) · [Méthode et archives](docs/benchmarks/README.fr.md) · [Voir les scénarios](bench/README.md)
 
 ## Travailler à plusieurs
 

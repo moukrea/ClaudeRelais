@@ -36,7 +36,7 @@ This model compares ways to divide work that can already be separated. A one-req
 
 ## 3. What the trials show
 
-**Eight related tickets.** The [four comparisons](benchmarks/README.md) start with the same tool library. In 0.13.0, a new agent handled each ticket. Since 0.14.0, the conversation can work in each Git worktree and return the result to Relais with `manage finish`. Across two runs per side, eight tickets averaged **$9.52 with Claude Code alone and $8.36 with Relais 0.15.1** at session close. All four new runs passed eight steps without corrections. Two runs per side on one project cannot predict the cost of other tasks.
+**Eight related tickets.** The [two latest trials](benchmarks/README.md) start with the same tool library. Every run passed eight steps without corrections. The eight tickets averaged **$9.52 with Claude Code alone and $8.36 with Relais 0.15.1**, a 12.2% saving. The printable rules and the statement cost more on average. Two trials cannot establish a general saving.
 
 **Local approval.** Across both Relais runs, 16 approval messages accounted for 32 requests and $1.33 of the measured cost. From 0.15.0 a form can collect explicit approval for a low-risk local commit. For a multi-line edit made here, the full review opens in a local browser. Without a browser or a compatible form, review continues in chat. The cost effect remains unmeasured.
 
@@ -79,7 +79,7 @@ An independent session can work on a focused ticket while you continue talking t
 
 The worker saves its progress and releases the project slot. The claim stays on its device. Relais records one question, two to four options and a recommendation. Two questions are allowed. A third sends the ticket back for clarification. Five outstanding decisions pause new starts.
 
-The local helper opens **Questions** on the desktop and sends one alert for that event. In a terminal it can show the full question and numbered choices. It listens for committed changes through a file event or an authenticated WebSocket. The wait costs no model requests. The read-only dashboard has its own subscription.
+The local helper opens **Questions** on the desktop and sends one alert for that event. In a terminal it can show the full question and numbered choices. It listens for committed changes through a file event or an authenticated WebSocket. The helper makes no model calls. An open chat can spend quota to present a decision and refresh its cache. The read-only dashboard has its own subscription.
 
 A topic can span projects. The inbox follows access rights. Each relevant chat prompt can receive up to ten short updates. The holder answers technical questions. A manager can settle a product choice. The same account can answer on another device. Only the original job may resume automatically, on its own device after rechecking permissions, scope, revision, budget and available slots. Another account’s decision stays on the ticket until the holder resumes.
 
@@ -118,7 +118,7 @@ Count sends and the first requests following incoming messages separately from w
 | Evaluation     | Synthetic controls, then an opt-in real project                                                                                             | Agree budget and privacy first                                                                |
 | Dispatch       | Available from chat, one start or one confirmed group per work message                                                                      | Track unwanted starts, interruptions and total cost including chat                            |
 | Adoption       | Save at least 15%, twice estimated noise, lower token volume and keep all evidence passing                                                  | At 5–15%, weigh human time saved. Reject over 5% direct-work degradation or over 25% slowdown |
-| Waiting        | A local process listens for events. Waiting for an answer uses no model requests                                                            | Check reconnection, missed alerts and duplicate resumes                                       |
+| Waiting        | A local process listens for events. The agent stops. An open chat can take automatic turns that use quota                                   | Check reconnection, missed alerts and duplicate resumes                                       |
 | Resume         | No routine compaction. Resume while warm or below 100k tokens. Otherwise use a note and fresh context for workers, explicit choice for chat | When lost context harms results                                                               |
 | Review         | High risk and scope expansion                                                                                                               | Manually sample low-risk changes                                                              |
 | Delivery       | Local integration by default. Explicit PR or MR with CI for shared repositories. Human merge                                                | Consider automation only under repository-specific permissions, tests and deployment policy   |
