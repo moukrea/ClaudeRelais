@@ -88,10 +88,13 @@ async function request(text) {
 // Preserve separate line feeds and submits just like the terminal client.
 const rule = '─'.repeat(150);
 let input = '';
-const paint = () =>
-  process.stdout.write(
-    '\x1b[2J\x1b[H' + rule + '\r\n❯ ' + input.replaceAll('\n', '\r\n') + '\r\n' + rule + '\r\n',
-  );
+const paint = () => {
+  const lines = [rule, '❯ ' + input.replaceAll('\n', '\r\n'), rule];
+  // The reader can keep a selected completion below the finished command.
+  if (!settings && input === '/exit')
+    lines.push('  ❯ /exit       Exit the CLI', '    /context    Show what fills the context');
+  process.stdout.write('\x1b[2J\x1b[H' + lines.join('\r\n') + '\r\n');
+};
 process.stdin.setRawMode(true);
 process.stdin.setEncoding('utf8');
 paint();
