@@ -93,6 +93,45 @@ test('A blank pane or an unknown screen receives no keys', () => {
   }
 });
 
+test('Only close can submit the exact /exit command under its own completion menu', async () => {
+  const term = new Terminal({ name: 'reader', cwd: '.', sockets: '.' });
+  const input = [rule, '❯\u00a0/exit', rule];
+  const menu = ['  ❯ /exit       Exit the CLI', '    /context    Show what fills the context'];
+  const screen = [...input, ...menu].join('\n');
+  const writes = [];
+  term.tmux = (...args) => {
+    writes.push(args.at(-1));
+    return { status: 0 };
+  };
+  term.alive = () => !writes.includes('Enter');
+  term.screen = () => screen;
+  assert.equal(waiting(screen), 'dialog');
+  assert.throws(() => term.type('Enter'), /person/);
+  await term.close();
+  assert.deepEqual(writes, ['Enter']);
+  writes.length = 0;
+  term.screen = () => (writes.length ? screen : [rule, '❯', rule].join('\n'));
+  await term.close();
+  assert.deepEqual(writes, ['/exit', 'Enter']);
+  writes.length = 0;
+  term.screen = () => (writes.length ? input : [...input, rule, '❯', rule]).join('\n');
+  await term.close();
+  assert.deepEqual(writes, ['/exit', 'Enter']);
+
+  for (const other of [
+    [...input, '  ❯ /context    Show context'],
+    [rule, '❯ /ex', rule, ...menu],
+    [rule, '❯ /exit', 'Trust this folder?', ...menu],
+    [...input, ...menu, '❯ 1. Yes'],
+    [...input, ...menu, 'Enter to confirm · esc to cancel'],
+  ]) {
+    writes.length = 0;
+    term.screen = () => other.join('\n');
+    await assert.rejects(term.close(), /person/);
+    assert.deepEqual(writes, []);
+  }
+});
+
 test('An isolated choice after a rule never establishes a conversation prompt', () => {
   for (const lines of [
     [rule, '❯ 1. Yes', rule],

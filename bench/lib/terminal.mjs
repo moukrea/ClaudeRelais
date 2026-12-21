@@ -53,6 +53,23 @@ export function waiting(screen) {
   return undefined;
 }
 
+// Some clients keep the slash-command menu open even after /exit is complete.
+// Only close() may submit that selection. Other sends still stop at the menu.
+function exitReady(screen) {
+  const lines = screen
+    .split('\n')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const at = lines.findLastIndex((s) => /^❯\s+\/exit$/.test(s));
+  if (at < 1 || !/^─{10,}/.test(lines[at - 1]) || !/^─{10,}/.test(lines[at + 1])) return false;
+  if (waiting(screen) === 'prompt')
+    return !lines.slice(at + 2).some((s) => /^[│|]?\s*[❯>](\s|$)/.test(s));
+  const [selected, ...others] = lines.slice(at + 2);
+  return (
+    /^❯\s+\/exit\s+Exit the CLI$/.test(selected) && others.every((s) => /^\/[\w-]+\s{2,}\S/.test(s))
+  );
+}
+
 // The last thing a transcript says about its own turn: 'ended' when the model has finished and
 // nothing was typed or returned since, and when that was.
 export function turn(file) {
@@ -121,11 +138,14 @@ export class Terminal {
   // Leaves as a person would: Claude Code writes what the session cost as it closes.
   async close(patience = 30000) {
     if (!this.alive()) return;
-    this.type('-l', '--', '/exit');
-    await delay(700);
-    this.type('Enter');
+    if (!exitReady(this.screen())) {
+      this.type('-l', '--', '/exit');
+      await delay(700);
+    }
+    this.#write(['Enter'], exitReady);
     for (const end = Date.now() + patience; Date.now() < end && this.alive(); ) {
-      if (waiting(this.screen()) === 'dialog')
+      const screen = this.screen();
+      if (waiting(screen) === 'dialog' && !exitReady(screen))
         throw this.incident('a person has to finish closing the session');
       await delay(250);
     }
@@ -140,7 +160,10 @@ export class Terminal {
   // Check again just before every write, including a newline, a retry, or /exit.
   // A dialog can appear after ready() has seen the conversation prompt.
   type(...keys) {
-    if (waiting(this.screen()) !== 'prompt')
+    this.#write(keys, (screen) => waiting(screen) === 'prompt');
+  }
+  #write(keys, ready) {
+    if (!ready(this.screen()))
       throw this.incident('no conversation prompt, leaving the session for a person');
     if (this.tmux('send-keys', '-t', `=${this.name}:`, ...keys).status !== 0)
       throw this.incident('the session did not receive the keys');
