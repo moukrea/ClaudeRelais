@@ -111,3 +111,20 @@ test('Previewing any plan on either side writes nothing and invokes no model', (
   assert.throws(() => run('plain', 'chain', '--budget', 'Infinity', '--real'), /Usage/);
   assert.equal(fs.existsSync(out), false);
 });
+
+test('Private pass data stays out of the parent repository and a new pass cannot reuse a store', (t) => {
+  const parent = folder(t);
+  const git = (...args) => execFileSync('git', args, { cwd: parent, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main');
+  const root = join(parent, 'passes', 'chain');
+  prepare(root, 'chain');
+  fs.writeFileSync(join(root, 'pass.json'), '{}');
+  fs.mkdirSync(join(root, 'state'));
+  fs.writeFileSync(join(root, 'state', 'local.json'), '{}');
+  assert.equal(git('status', '--porcelain'), '');
+  assert.equal(fs.statSync(root).mode & 0o077, 0);
+  const old = join(parent, 'other');
+  fs.mkdirSync(join(old, 'state'), { recursive: true });
+  assert.throws(() => prepare(old, 'chain'), /new pass directory/);
+  assert.deepEqual(fs.readdirSync(old), ['state']);
+});

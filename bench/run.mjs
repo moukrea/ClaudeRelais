@@ -104,8 +104,9 @@ for (const [name] of plan(values.case)) {
 for (const { name, root, file, state, fresh, todo } of planned) {
   if (todo.length && !(left > 0)) throw new Error(`Budget spent: ${todo[0].id} was not started`);
   const save = () => {
-    fs.writeFileSync(file + '.tmp', JSON.stringify(state, null, 2) + '\n');
-    fs.renameSync(file + '.tmp', file);
+    const tmp = file + '.' + randomUUID() + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    fs.renameSync(tmp, file);
   };
   if (fresh) {
     prepare(root, values.case);

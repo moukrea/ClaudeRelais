@@ -62,8 +62,15 @@ export function repositories(root, scenario) {
 export function prepare(root, scenario) {
   const dirs = repositories(root, scenario);
   const base = path.join(root, 'project');
-  if (fs.existsSync(base) && fs.readdirSync(base).length)
+  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  const project = fs.lstatSync(base, { throwIfNoEntry: false });
+  if (project && (!project.isDirectory() || fs.readdirSync(base).length))
     throw Error('expected an empty project directory at ' + base);
+  if (fs.readdirSync(root).some((name) => name !== 'project'))
+    throw Error('expected a new pass directory at ' + root);
+  // The runner creates a private local store, stop hooks and reader copies
+  // next to the checkouts. Keep them out of any surrounding repository.
+  fs.writeFileSync(path.join(root, '.gitignore'), '*\n', { flag: 'wx' });
   for (const [name, dir] of Object.entries(dirs)) {
     copyProject(name === 'toolshed' ? SEED : DEPOT, dir);
     if (scenario === 'project') includeStock(dir);
