@@ -173,11 +173,12 @@ impl Conversation {
     /// the ticket and prepares its worktree; the checks, the commit and the
     /// delivery come when the conversation says the work is finished.
     fn here(&mut self, t: &V, turn: &V) -> Result<V> {
+        let recipe = self.c.recipe(t.s("project"))?;
         check!(
             !t.has("bundle")
                 && !joint(t)
                 && t["proof"] != "report"
-                && crate::agent::plain(t, &self.c.recipe(t.s("project"))?),
+                && crate::agent::plain(t, &recipe),
             409,
             "Only a single ticket with proof command is done in this conversation. Use the delegated route."
         );
@@ -189,9 +190,18 @@ impl Conversation {
         } else {
             "Add tests as needed."
         };
-        Ok(info(&t).with(json!({"worktree":w["path"],"instruction":format!(
-            "Edit only under this worktree using absolute paths. {tests} Run only targeted tests you need. Wait for any you start. Call manage finish with id and a one-sentence result in text. Relais runs the project checks, commits and presents the delivery."
-        )})))
+        // Use the same allowlist as the final evidence. A custom command
+        // can contain private paths or credentials.
+        let mut checks = [recipe.s("check"), recipe.s("regression")]
+            .into_iter()
+            .filter(|cmd| reportable(cmd))
+            .collect::<Vec<_>>();
+        checks.dedup();
+        Ok(info(&t).with(json!({"worktree":w["path"],"base":w["base"],
+            "automaticChecks":(!checks.is_empty()).then_some(checks),
+            "instruction":format!(
+            "Edit only in this worktree using absolute paths. Reuse reads from this base. {tests} Run only extra targeted tests you need and wait for them. Call manage finish with id and a one-sentence result in text. It runs the configured checks, returns failures for repair or commits and presents the delivery."
+        )}).compact()))
     }
     /// The end of a ticket this conversation did itself. Relais checks what its
     /// worktree holds, commits it and delivers it like the work of an agent,

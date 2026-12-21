@@ -283,7 +283,7 @@
       },
       "criteria": {
         "type": "string",
-        "description": "Everything the person asked, with each name, value and rule they gave: the implementer sees nothing else of this chat."
+        "description": "For here, state the testable outcome and constraints briefly. For separate agents, include all names, values and rules they need. They cannot see this chat."
       },
       "scope": {
         "type": "array",
@@ -299,7 +299,7 @@
       "route": {
         "type": "string",
         "enum": ["here", "express", "delegated"],
-        "description": "Use here for one foreground change with proof command. Edit in the returned worktree, then call manage finish. Use delegated for a separate session, express for an exact replacement."
+        "description": "Use here for one foreground change with proof command. Edit in its worktree. Leave the configured checks to manage finish. Use delegated for a separate session, express for an exact replacement."
       },
       "depends": {
         "type": "array",
