@@ -76,6 +76,28 @@ test('An incomplete comparison never adds the full closing account to a subset',
   assert.throws(() => compare([make('first', 'a', 'b'), make('second', 'b', 'a')]), /same order/);
 });
 
+test('Equal partial runs do not masquerade as a full case or equal quality', () => {
+  const ids = plan('chain')[0][1]
+    .slice(0, 6)
+    .map((s) => s.id);
+  const passes = ['plain', 'relais'].flatMap((side) =>
+    [1, 2].map((n) => {
+      const p = trial('chain', ids);
+      p.setup.side = side;
+      return { ...p, name: side + n, unseen: 0.11 };
+    }),
+  );
+  passes[2].steps[3].passed = false;
+  const partial = compare(passes);
+  assert.match(partial.warnings.join(' '), /6 of 8.*chain/);
+  assert.match(partial.warnings.join(' '), /relais1.*failed.*04-renewals/);
+  assert.equal(partial.totals[2].passed, 5);
+  for (const p of passes) p.steps = plan('chain')[0][1].map((s) => step(s.id));
+  assert.deepEqual(compare(passes).warnings, []);
+  for (const p of passes) p.steps[5].id = 'chain/unrelated';
+  assert.match(compare(passes).warnings.join(' '), /sequence.*chain/);
+});
+
 test('Warnings distinguish missing counters in archives from a measured zero', () => {
   const old = { name: 'old', ...trial('chain', ['a']) };
   old.setup.side = 'relais';

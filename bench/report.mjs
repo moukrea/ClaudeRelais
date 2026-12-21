@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
+import { plan } from './lib/cases.mjs';
 
 const sum = (list, pick) => list.reduce((s, x) => s + pick(x), 0);
 
@@ -110,6 +111,22 @@ export function compare(passes) {
     return { ...p, steps, unseen };
   });
   const warnings = [];
+  const scenario = passes[0].setup.case;
+  const expected = plan(scenario).flatMap(([, list]) => list.map((s) => s.id));
+  if (common.length !== expected.length)
+    warnings.push(`only ${common.length} of ${expected.length} steps compared for ${scenario}`);
+  // Two runs can share the same omission or the same wrong sequence.
+  const matches = (id, name) => id === name || id === name?.split('/').at(-1);
+  if (
+    common.some((id, i) =>
+      scenario === 'scoped' ? !expected.some((name) => matches(id, name)) : !matches(id, expected[i]),
+    )
+  )
+    warnings.push(`the common sequence differs from the current ${scenario} protocol`);
+  for (const p of cut) {
+    const failed = p.steps.filter((s) => !s.passed).map((s) => s.id);
+    if (failed.length) warnings.push(`${p.name}: failed steps · ${failed.join(', ')}`);
+  }
   for (const p of passes)
     if (p.steps.length > common.length)
       warnings.push(
