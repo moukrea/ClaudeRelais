@@ -52,6 +52,9 @@ test('A rule no test can settle waits for its reader, then counts like the other
   const steps = due(id);
   const rule = readerRule(steps.at(-1));
   assert.equal(rule.id, 'rules-tell-the-suspended-member');
+  assert.match(rule.question, /docs\/rules\.md/);
+  assert.match(rule.question, /What to return/);
+  assert.doesNotMatch(rule.question, /The correction to send|docs\/rules\.md does not yet/);
   assert.doesNotMatch(rule.sentence, /^>|\n/);
   const dir = project(t, ...steps.map((step) => step.id));
   assert.equal((await judge(dir, id)).verdict, 'reader');

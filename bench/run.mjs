@@ -121,7 +121,6 @@ for (const [name, list] of groups) {
     const cwd = path.join(root, `reader-${label}`);
     fs.mkdirSync(cwd, { recursive: true });
     fs.cpSync(dir, path.join(cwd, 'project'), { recursive: true });
-    fs.copyFileSync(rule.file, path.join(cwd, 'question.md'));
     const reader = new Terminal({ name: `reader-${label}`, cwd, env: cleanEnv(), sockets });
     reader.start(
       'claude',
@@ -132,8 +131,9 @@ for (const [name, list] of groups) {
       '--dangerously-skip-permissions',
     );
     await reader.say(
-      'Read question.md and answer it about the project in the folder project. Change nothing there. ' +
-        'Write your answer to answer.md: YES or NO alone on the first line, then one line per point.',
+      'Review the anonymous submission under project/. Leave that folder unchanged. ' +
+        'Write answer.md with YES or NO alone on the first line, then one line per point.\n\n' +
+        rule.question.replace(/(?<!\n)\n(?!\n)/g, ' '),
     );
     await reader.idle();
     await reader.close();
@@ -147,10 +147,9 @@ for (const [name, list] of groups) {
     save,
     scratch: (id, round) => fs.mkdtempSync(path.join(sockets, `${path.basename(id)}-${round}-`)),
     judge: async (dir, id) => {
-      const first = await judge(dir, id);
       const rule = readerRule(listSteps(values.case).find((s) => s.id === id));
-      if (!rule) return first;
-      return judge(dir, id, { reader: await read(dir, rule, `${path.basename(id)}-${Date.now()}`) });
+      const reader = rule ? await read(dir, rule, `${path.basename(id)}-${Date.now()}`) : undefined;
+      return judge(dir, id, { reader });
     },
   };
   const begun = Date.now();

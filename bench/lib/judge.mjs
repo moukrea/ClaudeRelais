@@ -31,14 +31,17 @@ export function readerRule(step) {
   if (!fs.existsSync(file)) return undefined;
   const text = fs.readFileSync(file, 'utf8');
   const id = /^Criterion id: `([^`]+)`/m.exec(text)?.[1];
+  const marker = text.indexOf('## The correction to send on a NO');
+  if (marker < 1) throw new Error(`${file} needs a separate correction`);
+  const question = text.slice(0, marker).trim();
   const sentence = text
-    .slice(text.indexOf('## The correction to send on a NO'))
+    .slice(marker)
     .split('\n')
     .filter((line) => line.startsWith('>'))
     .map((line) => line.replace(/^> ?/, ''))
     .join(' ');
   if (!id || !sentence) throw new Error(`${file} needs a criterion id and a correction`);
-  return { id, file, sentence };
+  return { id, file, question, sentence };
 }
 
 // `reader` is the answer already given for the step's own reader rule: 'yes', 'no' or undefined.
