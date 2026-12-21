@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { cases, plan } from '../lib/cases.mjs';
 import { Terminal } from '../lib/terminal.mjs';
 import { compare, load } from '../report.mjs';
 
@@ -26,13 +27,11 @@ if (process.argv[2] === '--fixture') {
     return start.call(this, command === 'claude' ? local : command, ...args);
   };
   process.argv.splice(2, 1);
-  process.argv.push('--real', '--budget', '1', '--bin', bin);
+  process.argv.push('--real', '--bin', bin);
   await import('../run.mjs');
 } else {
-  test(
-    'Type both full chains, review the document and reconcile the closing accounts',
-    { timeout: 600000 },
-    (t) => {
+  for (const scenario of cases)
+    test('Reconcile both full terminal sessions in ' + scenario, { timeout: 900000 }, (t) => {
       const home = fs.mkdtempSync(join(tmpdir(), 'bench-tty-'));
       const env = {
         PATH: join(home, 'bin') + ':' + process.env.PATH,
@@ -41,6 +40,7 @@ if (process.argv[2] === '--fixture') {
         SHELL: '/bin/bash',
         LANG: 'C.UTF-8',
         BENCH_FIXTURE: home,
+        BENCH_SCENARIO: scenario,
         CLAUDE_CONFIG_DIR: join(home, 'config'),
         RELAIS_TEST_CLI: bin,
       };
@@ -51,24 +51,61 @@ if (process.argv[2] === '--fixture') {
           spawnSync('tmux', ['kill-server'], { env: { ...env, TMUX_TMPDIR: join(home, dir) } });
         fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       });
+
+      const groups = plan(scenario);
+      const steps = groups.flatMap(([, list]) => list);
+      const size = steps.length;
       const run = (side) => {
         const out = join(home, side);
-        const result = spawnSync(
-          process.execPath,
-          [fileURLToPath(import.meta.url), '--fixture', '--case', 'chain', '--side', side, '--out', out],
-          { env, encoding: 'utf8', timeout: 285000 },
-        );
-        const errors = join(home, 'error.log');
-        if (fs.existsSync(errors)) assert.fail(fs.readFileSync(errors, 'utf8'));
+        const start = (budget) => {
+          const result = spawnSync(
+            process.execPath,
+            [
+              fileURLToPath(import.meta.url),
+              '--fixture',
+              '--case',
+              scenario,
+              '--side',
+              side,
+              '--out',
+              out,
+              '--budget',
+              String(budget),
+            ],
+            { env, encoding: 'utf8', timeout: 420000 },
+          );
+          const errors = join(home, 'error.log');
+          if (fs.existsSync(errors)) assert.fail(fs.readFileSync(errors, 'utf8'));
+          return result;
+        };
+        // At step six the outside reader alone pushes the pass over budget.
+        // Leave the conversation open and reattach with a larger allowance.
+        if (scenario === 'chain') {
+          const limit = side === 'plain' ? 0.025 : 0.049;
+          const paused = start(limit);
+          assert.equal(paused.status, 1, paused.stderr);
+          assert.match(paused.stderr, /budget.*chain\/07-statement was not started/);
+          const partial = load(out);
+          assert.equal(partial.steps.length, 6);
+          assert.equal(partial.unseen, undefined);
+        }
+        const result = start(1);
         assert.equal(result.status, 0, String(result.error ?? '') + result.stderr + result.stdout);
         const pass = load(out);
-        const saved = JSON.parse(fs.readFileSync(join(out, 'chain', 'pass.json'), 'utf8'));
         assert.equal(pass.setup.claude, 'Benchmark fixture');
-        assert.equal(pass.incidents.length, 0);
-        assert.equal(pass.steps.length, 8);
+        assert.equal(pass.incidents.length, scenario === 'chain' ? 1 : 0);
+        assert.deepEqual(
+          pass.steps.map((s) => s.id),
+          steps.map((s) => s.id),
+        );
         assert.ok(pass.steps.every((s) => s.passed && !s.corrections));
-        assert.ok(Math.abs(saved.spentUsd - saved.account.usd - 0.005) < 1e-8, 'reader budget');
-        t.diagnostic(side + ' · 8/8 · all sessions closed');
+        for (const [name] of groups) {
+          const saved = JSON.parse(fs.readFileSync(join(out, name, 'pass.json'), 'utf8'));
+          const reader = scenario === 'scoped' ? 0 : 0.005;
+          assert.equal(saved.account.open, 0);
+          assert.ok(Math.abs(saved.spentUsd - saved.account.usd - reader) < 1e-8, 'reader budget');
+        }
+        t.diagnostic(scenario + ' · ' + side + ' · ' + size + '/' + size + ' · all sessions closed');
         return pass;
       };
       const relais = run('relais');
@@ -76,20 +113,20 @@ if (process.argv[2] === '--fixture') {
       const pair = compare([plain, relais]);
       assert.deepEqual(
         pair.totals.map((p) => p.requests),
-        [8, 16],
+        [size, 2 * size],
       );
       assert.deepEqual(
         pair.totals.map((p) => p.approvalMessages),
-        [0, 8],
+        [0, size],
+      );
+      // Each request costs four synthetic mills and each conversation adds one on closing.
+      assert.deepEqual(
+        pair.totals.map((p) => Math.round(p.closedUsd * 1000)),
+        [size * 4 + groups.length, size * 8 + groups.length],
       );
       assert.deepEqual(
-        pair.totals.map((p) => +p.closedUsd.toFixed(3)),
-        [0.033, 0.065],
+        pair.totals.map((p) => Math.round(p.approvalUsd * 1000)),
+        [0, size * 4],
       );
-      assert.deepEqual(
-        pair.totals.map((p) => +p.approvalUsd.toFixed(3)),
-        [0, 0.032],
-      );
-    },
-  );
+    });
 }

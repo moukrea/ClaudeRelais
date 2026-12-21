@@ -34,7 +34,7 @@ jobs:
   replay:
     name: Replay the benchmark with the CLI
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 35
     env:
       RELAIS_LANG: en
     steps:
@@ -57,6 +57,6 @@ jobs:
       - name: Exercise the terminal on both sides
         run: |
           command -v tmux || (sudo apt-get update && sudo apt-get install -y tmux)
-          node --test bench/subject/driver.mjs
+          node --test --test-name-pattern='${{ github.event_name == 'workflow_dispatch' && '.*' || 'chain|scoped' }}' bench/subject/driver.mjs
       - name: Replay both long cases
         run: node --test bench/subject/replay.mjs

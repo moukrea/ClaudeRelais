@@ -31,7 +31,8 @@ const row = (data) =>
 const config = (key) => args.includes(key) && JSON.parse(fs.readFileSync(arg(key), 'utf8'));
 const server = config('--mcp-config')?.mcpServers?.relais;
 const settings = config('--settings');
-const steps = plan('chain')[0][1];
+const scenario = process.env.BENCH_SCENARIO;
+const steps = plan(scenario).flatMap(([, list]) => list);
 const model = arg('--model');
 let ticket;
 let count = 0;
@@ -58,7 +59,7 @@ async function request(text) {
   assert.ok(step, 'Unexpected request: ' + text.slice(0, 100));
   const solution = join(step.root, 'solution');
   if (!server) {
-    applySolution(solution, cwd);
+    applySolution(solution, scenario === 'multi' ? join(cwd, step.target) : cwd);
     const stop = settings.hooks.Stop[0].hooks[0];
     execFileSync('sh', ['-c', stop.command], { input: JSON.stringify({ background_tasks: [] }) });
     return;
