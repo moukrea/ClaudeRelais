@@ -116,19 +116,23 @@ test('Warnings distinguish missing counters in archives from a measured zero', (
   assert.match(result.warnings.join(' '), /old: unreadable/);
 });
 
-test('The published counters reproduce the measured, closing and paused totals for all four passes', () => {
+test('The published counters reproduce the measured, closing and paused totals for each pair', () => {
   const data = JSON.parse(
     fs.readFileSync(new URL('../../docs/benchmarks/chain.json', import.meta.url), 'utf8'),
   );
   const model = data.model;
   const passes = data.runs.map((run) => {
     const account = trial('chain', []);
+    account.incidents = Array.from({ length: run.interruptions }, () => ({}));
     let measured = 0;
     for (const [index, s] of run.steps.entries()) {
       const record = step(s.id);
+      const approvals = s.approvalMessages ?? s.messages - 1;
       record.messages = Array.from({ length: s.messages }, (_, i) => ({
-        kind: i ? 'approval' : 'request',
+        kind: !i ? 'request' : i >= s.messages - approvals ? 'approval' : 'correction',
       }));
+      record.corrections = s.corrections ?? 0;
+      record.passed = s.passed ?? true;
       const amount = usd({
         model,
         input: s.input,
@@ -159,12 +163,37 @@ test('The published counters reproduce the measured, closing and paused totals f
   });
   const result = compare(passes);
   const nums = (k) => result.totals.map((t) => +t[k].toFixed(7));
-  assert.deepEqual(nums('usd'), [7.9504552, 13.2077416, 9.037933, 9.137753]);
-  assert.deepEqual(nums('closedUsd'), [7.9506446, 13.2077416, 9.0381224, 9.3518554]);
-  assert.deepEqual(nums('pausedUsd'), [17.0456374, 17.8613698, 19.2029476, 18.9139376]);
-  assert.deepEqual(nums('requests'), [91, 242, 97, 121]);
-  assert.deepEqual(nums('approvalUsd'), [0, 1.8428426, 0, 0.7777872]);
+  assert.deepEqual(
+    nums('usd'),
+    [7.9504552, 13.2077416, 9.037933, 9.137753, 9.993413, 7.8799016, 9.054741, 8.8424518],
+  );
+  assert.deepEqual(
+    nums('closedUsd'),
+    [7.9506446, 13.2077416, 9.0381224, 9.3518554, 9.9936024, 7.8799016, 9.0549304, 8.8424518],
+  );
+  assert.deepEqual(
+    nums('pausedUsd'),
+    [17.0456374, 17.8613698, 19.2029476, 18.9139376, 20.3336, 16.7531192, 19.2773352, 18.3031888],
+  );
+  assert.deepEqual(nums('requests'), [91, 242, 97, 121, 104, 112, 97, 121]);
+  assert.deepEqual(nums('approvalUsd'), [0, 1.8428426, 0, 0.7777872, 0, 0.6374018, 0, 0.6889332]);
   assert.match(result.warnings.join(' '), /one binary/);
+  const repeated = compare(passes.slice(4));
+  assert.deepEqual(
+    repeated.warnings,
+    passes
+      .slice(4)
+      .filter((p) => p.incidents.length)
+      .map((p) => p.name + ': ' + p.incidents.length + ' incident(s), read pass.json'),
+  );
+  assert.deepEqual(
+    repeated.totals.map((r) => r.approvalMessages),
+    [0, 8, 0, 8],
+  );
+  assert.deepEqual(
+    repeated.totals.map((r) => r.messages),
+    [8, 16, 8, 16],
+  );
 });
 
 test('A reused checkout cannot contribute a prior closing difference or stand in for two runs', (t) => {

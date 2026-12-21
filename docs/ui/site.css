@@ -1625,7 +1625,7 @@ dialog::backdrop {
 /* Each comparison uses the same scale, including the estimated pauses. */
 .chain-chart {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 20px 34px;
   margin: 20px 0;
 }

@@ -1,4 +1,4 @@
-import { chainChart } from './chain.mjs';
+import { chainChart, chainComparison } from './chain.mjs';
 import { tree, graph } from './scenes.mjs';
 import { walk, compare, measured } from './walk.mjs';
 import { questions } from './questions.mjs';
@@ -6,6 +6,7 @@ import { cross } from './cross.mjs';
 import { gh } from './kit.mjs';
 export function personal(k, page) {
   const { l, section, p, link, docs, terminal: sh, note, steps, choices, cards, details, say, list } = k;
+  const costs = chainComparison(k);
   page(
     'start',
     0,
@@ -81,12 +82,12 @@ export function personal(k, page) {
       l('Et les économies ?', 'What about savings?'),
       p(
         l(
-          'Sur huit tickets liés, le second essai a coûté 9,04 $ avec Claude Code seul et 9,35 $ avec Relais 0.14.0, compactage compris. Les deux ont réussi les huit étapes. Le coût dépend du travail et des pauses.',
-          'On eight related tickets, the second run cost $9.04 with Claude Code alone and $9.35 with Relais 0.14.0, including compaction. Both passed all eight steps. Cost depends on the work and the gaps between tickets.',
+          `Sur huit tickets liés, deux passages par côté ont coûté en moyenne ${costs.plain} avec Claude Code seul et ${costs.relais} avec Relais 0.15.1 à la clôture. Le coût dépend du travail et des pauses.`,
+          `Across two runs per side, eight related tickets averaged ${costs.plain} with Claude Code alone and ${costs.relais} with Relais 0.15.1 at session close. Cost depends on the work and the gaps between tickets.`,
         ),
       ),
       link('#savings', l('Mesurer sur mes projets', 'Measure my own projects'), 'chart'),
-      docs('benchmarks/README.md', l('Vérifier les six essais', 'Check all six trials')),
+      docs('benchmarks/README.md', l('Vérifier les mesures', 'Check the measurements')),
       link(
         gh + '/blob/main/tests/feature.test.mjs',
         l('Vérification de la version actuelle', 'Check the current version'),
@@ -942,8 +943,8 @@ export function personal(k, page) {
     l('Comparer les coûts', 'Compare costs'),
     l('Combien coûtent huit tickets liés ?', 'What do eight related tickets cost?'),
     l(
-      'Un même projet de prêt d’outils, deux comparaisons avec Claude Code seul. Les quatre parcours réussissent les huit étapes sans correction. Montants en équivalent API, avec Opus 5.5 et un effort élevé.',
-      'One tool library project, two comparisons with Claude Code alone. All four runs passed eight steps without corrections. Amounts are API equivalents with Opus 5.5 at high effort.',
+      'Quatre comparaisons avec Claude Code seul sur le même projet de prêt d’outils. Les huit parcours réussissent les huit étapes sans correction. Montants en équivalent API, avec Opus 5.5 et un effort élevé.',
+      'Four comparisons with Claude Code alone on the same tool library. All eight runs passed eight steps without corrections. Amounts are API equivalents with Opus 5.5 at high effort.',
     ),
     `<span id="measured-cost" data-guide-anchor></span>`,
     chainChart(k),
@@ -951,24 +952,31 @@ export function personal(k, page) {
       l('Ce qui change', 'What changed'),
       list(
         [
-          l('Essai 1', 'Pair 1'),
+          l('Paire 1', 'Pair 1'),
           l(
             'En 0.13.0, un agent par ticket relit le projet. Les agents font 159 requêtes et la conversation 83, soit 242 au total. Claude Code seul en fait 91.',
             'In 0.13.0, a new agent reads the project on each ticket. Agents made 159 requests and the conversation 83, for 242 in total. Claude Code alone made 91.',
           ),
         ],
         [
-          l('Essai 2', 'Pair 2'),
+          l('Paire 2', 'Pair 2'),
           l(
             'En 0.14.0, la conversation traite les huit tickets. Sur ses 121 requêtes, 19 suivent les demandes d’accord et coûtent 0,78 $ au total. Claude Code seul fait 97 requêtes.',
             'In 0.14.0, the conversation handles all eight tickets. Of its 121 requests, 19 followed approval prompts and cost $0.78 in total. Claude Code alone made 97 requests.',
           ),
         ],
+        [
+          l('Paires 3 et 4', 'Pairs 3 and 4'),
+          l(
+            `Chaque côté commence une fois. À la clôture, le coût moyen des huit tickets est de ${costs.plain} avec Claude Code seul et de ${costs.relais} avec Relais 0.15.1. Les seize accords dans le chat ont coûté ${costs.approvals} au total sur les deux passages de Relais.`,
+            `Each side went first once. At close, eight tickets averaged ${costs.plain} with Claude Code alone and ${costs.relais} with Relais 0.15.1. The sixteen approvals in chat cost ${costs.approvals} across both Relais runs.`,
+          ),
+        ],
       ),
       p(
         l(
-          'Chaque version a été mesurée une fois. Les deux témoins diffèrent de près de 14 %. Ces chiffres ne suffisent pas à établir un gain. Le formulaire de la 0.15.0 est arrivé après ces essais.',
-          'Each release was measured once. The two controls differ by nearly 14%. These results cannot establish a saving. The 0.15.0 form came after these trials.',
+          'Sur ce projet, la 0.15.1 coûte en moyenne 12,2 % de moins à la clôture. Sur 16 étapes comparées, 13 coûtent moins cher et 3 coûtent plus cher. Deux passages par côté ne suffisent pas à généraliser. Le coût du formulaire reste à mesurer.',
+          'On this project, 0.15.1 averaged 12.2% less at close. Of 16 steps compared, 13 cost less and 3 cost more. Two runs per side cannot establish a general saving. The cost of the form remains unmeasured.',
         ),
       ),
       docs(

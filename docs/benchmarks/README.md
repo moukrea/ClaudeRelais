@@ -4,9 +4,9 @@
 
 ## Eight tickets in the same project
 
-**The second run cost $9.04 with Claude Code alone and $9.35 with Relais 0.14.0 at session close.** All four runs passed eight steps without a correction. With one run per release and nearly 14% variation between the two controls, these results cannot establish a saving.
+Across two runs per side, eight tickets averaged **$9.52 with Claude Code alone and $8.36 with Relais 0.15.1** at session close. The average difference was −$1.16 per run (−12.2%). All four new runs passed eight steps without corrections. Two runs per side on one project cannot predict the cost of other tasks.
 
-Each pair started from the same synthetic tool library. The requests covered loan rules, late fees, reservations, renewals, a printable card, suspensions, a statement and loan terms. Each step had to keep earlier requirements working. Both sides used Claude Code 2.1.353, Opus 5.5 and high effort. Each control kept one conversation open.
+Each pair starts from the same synthetic tool library. The requests cover loan periods, late fees, reservations, renewals, a printable card, suspensions, a statement and loan terms. Each change must preserve the previous ones. Both sides use Claude Code 2.1.353 with Opus 5.5 at high effort. Each control keeps one conversation open.
 
 | Pair and session  | Requests | Messages typed | Measured USD | At close USD | With pauses, estimated USD |
 | ----------------- | -------: | -------------: | -----------: | -----------: | -------------------------: |
@@ -14,24 +14,66 @@ Each pair started from the same synthetic tool library. The requests covered loa
 | 1 · Relais 0.13.0 |      242 |             24 |        13.21 |        13.21 |                      17.86 |
 | 2 · Claude Code   |       97 |              8 |         9.04 |         9.04 |                      19.20 |
 | 2 · Relais 0.14.0 |      121 |             16 |         9.14 |         9.35 |                      18.91 |
+| 3 · Claude Code   |      104 |              8 |         9.99 |         9.99 |                      20.33 |
+| 3 · Relais 0.15.1 |      112 |             16 |         7.88 |         7.88 |                      16.75 |
+| 4 · Claude Code   |       97 |              8 |         9.05 |         9.05 |                      19.28 |
+| 4 · Relais 0.15.1 |      121 |             16 |         8.84 |         8.84 |                      18.30 |
 
-[Explore the comparisons](https://moukrea.github.io/ClaudeRelais/en/#measured-cost) · [Per-step counters](chain.json) · [Protocol under review](https://github.com/moukrea/ClaudeRelais/pull/28)
+[Explore the comparisons](https://moukrea.github.io/ClaudeRelais/en/#measured-cost) · [Per-step counters](chain.json) · [Protocol and commands](../../bench/README.md)
 
-### What changed between the runs
+### What changed between runs
 
-- **0.13.0** started an implementer for each ticket. Those agents made 159 requests ($9.99). The conversation made another 83 ($3.22). The combined 242 requests include both roles.
-- **0.14.0** edited the ticket worktrees in the original conversation. All 121 requests came from that conversation. The eight approval exchanges accounted for 19 requests and $0.78 within the $9.14. This is the cost observed between each accepted result and the end of its approval. A different approval flow can change the rest of the session too.
-- **0.15.0** offers a local review form for eligible changes and raises the default conversation window. Neither change was active during these runs. Their effect on cost remains unmeasured.
+- **Pair 1, Relais 0.13.0.** A new agent starts each ticket. Those agents made 159 requests ($9.99). The conversation added 83 ($3.22). The total of 242 requests covers both roles.
+- **Pair 2, Relais 0.14.0.** The original conversation makes the changes in each ticket's worktree. It made all 121 requests. Eight approval exchanges accounted for 19 requests and $0.78 of the $9.14 measured before close. A compaction explains most of the $0.2141 closing difference.
+- **Pairs 3 and 4, Relais 0.15.1.** Relais cost 21.2% less in pair 3 and 2.3% less in pair 4. Across both Relais runs, 16 approval messages accounted for 32 requests and $1.33 of the measured cost. The driver sets `RELAIS_REVIEW=chat`. The conversation window has grown since 0.14.0. These runs cannot isolate the effect of that change or measure the cost of the interactive form.
 
-### How to read the numbers
+### Two runs per side with 0.15.1
 
-**Measured** counts each distinct request once across all participating sessions during the eight completed steps. The [JSON](chain.json) records token counts and the prices used per million tokens. Multiply each of `input`, `cache5`, `cache60`, `cacheRead` and `output` by its rate, sum and divide by one million. The figures are API equivalents. They do not predict subscription usage.
+We reversed the order in pair 4 so each side went first once. The table follows the actual sequence. The total cost of $36.67 in API equivalents includes $35.77 for both sides at close and $0.90 for independent readers.
 
-**At close** uses the totals Claude Code wrote when the relevant sessions closed. That includes a $0.2141 difference during the run with a compaction. The other three differences were below $0.001. The closing totals already include measured requests.
+| Order and session | At close USD | Reader USD | Total USD |
+| ----------------- | -----------: | ---------: | --------: |
+| 1 · Claude Code   |       9.9936 |     0.2226 |   10.2162 |
+| 2 · Relais        |       7.8799 |     0.2259 |    8.1058 |
+| 3 · Relais        |       8.8425 |     0.2218 |    9.0642 |
+| 4 · Claude Code   |       9.0549 |     0.2273 |    9.2822 |
+
+**Checks.** At each step the benchmark runs cumulative hidden checks, runs the project's own tests and compares the distributed files with a fresh build byte for byte. At step six an independent reader gets an anonymous copy of the project and checks the rules for members. The reader counts toward the benchmark budget and stays outside the comparison. The starting project, requests and criteria match the first two pairs. The reader now gets the instructions in the message.
+
+**Interruptions.** In pair 3 the terminal driver stopped twice on the `/exit` suggestion. After the reader reviewed step six of the control, we kept the original verdict, verified the exact delivery and continued with step seven. At the end of the Relais run we recovered the accounts after shutdown. No request was repeated. Both driver fixes affect session shutdown only. Pair 4 uses both fixes. In the two historical pairs, the first control and both Relais runs each had one interruption. Their totals cover completed steps and exclude abandoned attempts.
+
+### What accounts for the difference in 0.15.1?
+
+Each amount is the cost of Relais minus the cost of Claude Code alone in USD. A negative value means Relais cost less.
+
+| Component          |  Pair 3 |  Pair 4 | Average |
+| ------------------ | ------: | ------: | ------: |
+| Uncached input     | +0.0001 | +0.0003 | +0.0002 |
+| Cache writes       | −0.5647 | −0.2025 | −0.3836 |
+| Cache reads        | −0.4733 | +0.5409 | +0.0338 |
+| Output             | −1.0757 | −0.5510 | −0.8133 |
+| Closing difference | −0.0002 | −0.0002 | −0.0002 |
+| Total at close     | −2.1137 | −0.2125 | −1.1631 |
+
+Claude Code alone made 201 requests. Relais made 233, including 32 for approvals. Across both runs, Relais generated 81,333 fewer output tokens. That accounts for $1.63 of the $2.33 difference. In pair 4, cache reads cost $0.54 more with Relais, offsetting almost all of the $0.55 saved on output.
+
+Relais cost less on 13 of the 16 steps compared and more on the other three. Steps in the same session share context. There are two runs per side for assessing variability.
+
+**The three higher costs** occurred in pair 4 on the printable card (+$0.098), suspensions (+$0.153) and the statement (+$0.086). The same card cost $0.068 less with Relais in pair 3. In pair 4, the approval for that card cost $0.088. Removing that entire amount while holding the work fixed would still leave about $0.010 of additional cost.
+
+**Approvals in chat.** Across both runs with Relais 0.15.1, each of the sixteen approvals took two requests. Reading 5,728,015 cached tokens cost $1.15, or 86.4% of the approval cost. The `approvalTokens` counts let you check that figure. An approval averaged $0.047 on the first ticket and $0.116 on the last. Changing how a delivery is approved can also affect the rest of the conversation.
+
+### Reading the numbers
+
+**Measured** counts each distinct request once across all participating sessions during the eight completed steps. The [JSON file](chain.json) provides the counts and the chosen rates per million tokens. Multiply each of `input`, `cache5`, `cache60`, `cacheRead` and `output` by its rate, sum and divide by one million. Totals already include approval costs. These API equivalents cannot predict subscription usage.
+
+**At close** uses the totals Claude Code wrote when the relevant sessions closed. They already include measured requests and compactions. For pairs 3 and 4, `order` is the run order and `spentUsd` includes the closing total and the reader (`readerUsd`). Averages and differences use unrounded numbers.
 
 **With pauses** simulates seven gaps longer than one hour. Add the previous conversation context (`leadLast`) times the difference between a one-hour cache write and a read ($8.00 − $0.20 per million tokens) for steps 1 through 7 to the measured total. This estimate holds the work fixed and excludes compactions. No one waited between steps to measure it. An earlier calculation reported $21.27 for the second control because it charged the first step for 265,274 tokens from an older session. Removing that unrelated $2.07 gives $19.20.
 
-**Quality and limits.** Each step passed the cumulative hidden checks, its project's tests and a byte-for-byte rebuild of the distributed files. An independent reader checked the member rules at step six. Reader costs are outside both sides. The first control and both Relais runs each had one interruption. The totals cover completed steps and exclude abandoned attempts. The checks cover this subject only. Repeat both sides on the same release before drawing conclusions.
+### Replaying the case
+
+`node bench/run.mjs --side relais --case chain --out passes/r1` previews the eight steps without starting a session. The [protocol](../../bench/README.md) also covers six independent fixes, eleven steps in one repository and the same eleven across two repositories. The [terminal checks](../../bench/subject/README.md#testing-the-terminal-driver) use reference solutions and a stand-in client. Only the `chain` case was measured here with a live model.
 
 ## Earlier benchmarks
 

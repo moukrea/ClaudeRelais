@@ -155,19 +155,20 @@ le budget restant. [Comprendre les accords](https://moukrea.github.io/ClaudeRela
 
 ## Combien coûtent huit tickets ?
 
-Chaque parcours a réussi les huit changements demandés sur un projet synthétique de prêt d’outils,
-sans correction. Les montants sont des équivalents API en dollars, avec Opus 5.5 et un effort élevé.
+Sur deux passages par côté, huit tickets ont coûté en moyenne **9,52 $ avec Claude Code seul et 8,36 $ avec Relais 0.15.1** à la clôture des sessions. L’économie moyenne est de 12,2 %. Les quatre nouveaux parcours réussissent chacun les huit étapes sans correction.
 
-| Essai                                           | Claude Code seul |  Relais | Relais à la clôture |
-| ----------------------------------------------- | ---------------: | ------: | ------------------: |
-| 1 · Relais 0.13.0, un agent par ticket          |           7,95 $ | 13,21 $ |             13,21 $ |
-| 2 · Relais 0.14.0, travail dans la conversation |           9,04 $ |  9,14 $ |              9,35 $ |
+| Paire et version  | Claude Code seul |  Relais |   Écart |
+| ----------------- | ---------------: | ------: | ------: |
+| 1 · Relais 0.13.0 |           7,95 $ | 13,21 $ | +5,26 $ |
+| 2 · Relais 0.14.0 |           9,04 $ |  9,35 $ | +0,31 $ |
+| 3 · Relais 0.15.1 |           9,99 $ |  7,88 $ | −2,11 $ |
+| 4 · Relais 0.15.1 |           9,05 $ |  8,84 $ | −0,21 $ |
 
-La dernière colonne inclut les coûts signalés uniquement à la fermeture des sessions. Les deux
-témoins gardent le même montant arrondi. Avec un seul passage par version et près de 14 % d’écart
-entre témoins, ces essais ne suffisent pas à établir une économie. Le formulaire de la 0.15.0 reste à mesurer.
+Chaque paire part du même projet synthétique de prêt d’outils, avec Opus 5.5 et un effort élevé.
+Le tableau donne les équivalents API en dollars à la fermeture des sessions. Un écart positif indique un surcoût de Relais.
+Deux passages par côté sur un même projet ne permettent pas de prédire le coût sur d’autres tâches. Les deux passages de la 0.15.1 utilisent les accords dans le chat. Le coût du formulaire reste à mesurer.
 
-[Comparer les coûts mesurés et les pauses simulées](https://moukrea.github.io/ClaudeRelais/fr/#measured-cost) · [Méthode, interruptions et compteurs par étape](docs/benchmarks/README.fr.md)
+[Comparer les coûts mesurés et les pauses simulées](https://moukrea.github.io/ClaudeRelais/fr/#measured-cost) · [Résultats et compteurs par étape](docs/benchmarks/README.fr.md) · [Prévisualiser un scénario](bench/README.md)
 
 ## Travailler à plusieurs
 

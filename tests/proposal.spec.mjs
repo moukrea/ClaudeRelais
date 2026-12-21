@@ -33,7 +33,9 @@ for (const lang of process.env.RELAIS_TEST_PROPOSAL ? ['fr'] : ['en', 'fr']) {
       const frame = page.frameLocator('iframe');
       if (!process.env.RELAIS_TEST_PROPOSAL) {
         await expect(frame.locator('[data-mode=here]')).toHaveAttribute('aria-pressed', 'true');
-        await expect(frame.locator('.figures')).toContainText(l('9,35 $', '$9.35'));
+        await expect(frame.locator('.figures')).toContainText('Relais 0.15.1');
+        await expect(frame.locator('.figures')).toContainText(l('9,52 $', '$9.52'));
+        await expect(frame.locator('.figures')).toContainText(l('8,36 $', '$8.36'));
       }
       await expect(frame.locator('#finding')).toContainText(l('84,76 %', '84.76%'));
       await expect(frame.locator('#saving')).toHaveText(l('−9,97 %', '−9.97%'));

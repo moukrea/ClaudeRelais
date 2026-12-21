@@ -36,9 +36,9 @@ Ce modèle compare des découpages d’un travail qu’on sait déjà découper.
 
 ## 3. Ce que montrent les essais
 
-**Huit tickets liés.** Les [deux comparaisons](benchmarks/README.fr.md) commencent avec le même projet de prêt d’outils. En 0.13.0, les agents et la conversation coûtent ensemble 13,21 $ contre 7,95 $ pour Claude Code seul. En 0.14.0, la conversation travaille dans chaque copie Git et remet le résultat à Relais avec `manage finish`. À la clôture, le coût passe à 9,35 $ contre 9,04 $ pour le second témoin. Les quatre parcours réussissent les huit étapes sans correction.
+**Huit tickets liés.** Les [quatre comparaisons](benchmarks/README.fr.md) commencent avec le même projet de prêt d’outils. En 0.13.0, chaque ticket mobilisait un nouvel agent. Depuis la 0.14.0, la conversation peut travailler dans chaque copie Git et remettre le résultat à Relais avec `manage finish`. Sur deux passages par côté, huit tickets ont coûté en moyenne **9,52 $ avec Claude Code seul et 8,36 $ avec Relais 0.15.1** à la clôture des sessions. Les quatre nouveaux parcours réussissent chacun les huit étapes sans correction. Deux passages par côté sur un même projet ne permettent pas de prédire le coût sur d’autres tâches.
 
-**Accord local.** Sur le second passage Relais, les huit échanges d’approbation représentent 0,78 $ sur les 9,14 $ mesurés avant clôture. Depuis la 0.15.0, un formulaire peut recueillir un accord explicite sur un commit local à faible risque. Pour une modification de plusieurs lignes faite ici, la revue complète s’ouvre dans le navigateur du poste. Sans navigateur ou formulaire, la conversation reprend la revue. L’effet sur le coût reste à mesurer.
+**Accord local.** Les deux passages de Relais totalisent 16 messages d’approbation et 32 requêtes sur ces échanges, soit 1,33 $ déjà inclus dans les coûts mesurés. Depuis la 0.15.0, un formulaire peut recueillir un accord explicite sur un commit local à faible risque. Pour une modification de plusieurs lignes faite ici, la revue complète s’ouvre dans le navigateur du poste. Sans navigateur ou formulaire, la conversation reprend la revue. L’effet sur le coût reste à mesurer.
 
 **Mesures archivées de la version 0.1.** Elles précèdent les sessions interactives de la version Rust. Il faut les refaire pour chiffrer le gain actuel.
 

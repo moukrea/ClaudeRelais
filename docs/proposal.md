@@ -36,9 +36,9 @@ This model compares ways to divide work that can already be separated. A one-req
 
 ## 3. What the trials show
 
-**Eight related tickets.** The [two comparisons](benchmarks/README.md) start with the same tool library. In 0.13.0, agents and conversation cost $13.21 together against $7.95 for Claude Code alone. In 0.14.0, the conversation works in each Git worktree and returns the result to Relais with `manage finish`. At session close that cost $9.35 against $9.04 for the second control. All four runs passed eight steps without corrections.
+**Eight related tickets.** The [four comparisons](benchmarks/README.md) start with the same tool library. In 0.13.0, a new agent handled each ticket. Since 0.14.0, the conversation can work in each Git worktree and return the result to Relais with `manage finish`. Across two runs per side, eight tickets averaged **$9.52 with Claude Code alone and $8.36 with Relais 0.15.1** at session close. All four new runs passed eight steps without corrections. Two runs per side on one project cannot predict the cost of other tasks.
 
-**Local approval.** The second Relais run spent $0.78 on eight approval exchanges within the $9.14 measured before close. From 0.15.0 a form can collect explicit approval for a low-risk local commit. For a multi-line edit made here, the full review opens in a local browser. Without a browser or a compatible form, review continues in chat. The cost effect remains unmeasured.
+**Local approval.** Across both Relais runs, 16 approval messages accounted for 32 requests and $1.33 of the measured cost. From 0.15.0 a form can collect explicit approval for a low-risk local commit. For a multi-line edit made here, the full review opens in a local browser. Without a browser or a compatible form, review continues in chat. The cost effect remains unmeasured.
 
 **Archived 0.1 measurements.** These predate interactive sessions in the Rust release. Repeat them to estimate savings today.
 

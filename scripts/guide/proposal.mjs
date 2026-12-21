@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { kit, esc, gh } from './kit.mjs';
+import { chainComparison } from './chain.mjs';
 const source = (name) => readFileSync(new URL(name, import.meta.url), 'utf8');
 // Keep the calculator self-contained, including the numeric data behind the charts.
 // Do not embed prompts, session logs or workspace-specific measurements.
@@ -17,6 +18,7 @@ const json = (obj) => JSON.stringify(obj).replaceAll('<', '\\u003c');
 
 export function proposal(lang) {
   const { l, en, p } = kit(lang, './');
+  const costs = chainComparison({ l, lang });
   const routes = {
     direct: [
       l('Conversation · contexte conservé', 'Conversation · keep context'),
@@ -292,9 +294,9 @@ ${p(l('La conversation peut réutiliser ce qu’elle a lu et travailler dans une
 </div></div>
 <div class="figures">
 <div class="tile"><b>${l('8 sur 8', '8 of 8')}</b><span>${l('étapes réussies de chaque côté', 'steps passed on both sides')}</span></div>
-<div class="tile"><b>${l('9,04 $', '$9.04')}</b><span>${l('Claude Code seul', 'Claude Code alone')}</span></div>
-<div class="tile"><b>${l('9,35 $', '$9.35')}</b><span>Relais 0.14.0</span></div></div>
-<p class="caption">${l('Second essai sur huit tickets liés. Coût à la clôture des sessions, compactage compris. Un seul passage par version. Le formulaire de la 0.15.0 reste à mesurer.', 'Second comparison on eight related tickets. Cost at session close includes compaction. One pass per release. The 0.15.0 form has yet to be measured.')} <a href="${lang}/#measured-cost">${l('Voir les deux essais', 'See both comparisons')} ↗</a></p>
+<div class="tile"><b>${costs.plain}</b><span>${l('Claude Code seul', 'Claude Code alone')}</span></div>
+<div class="tile"><b>${costs.relais}</b><span>Relais 0.15.1</span></div></div>
+<p class="caption">${l('Coût moyen des huit tickets à la clôture. Deux passages par côté sur un même projet, accords dans le chat. Le coût du formulaire reste à mesurer.', 'Average cost of eight tickets at session close. Two runs per side on one project, with approvals in chat. The form’s cost remains unmeasured.')} <a href="${lang}/#measured-cost">${l('Voir les quatre comparaisons', 'See all four comparisons')} ↗</a></p>
 </section>
 <section id="routes">
 <div class="eyebrow">01 / ${l('Orienter la demande', 'Choose a route')}</div>

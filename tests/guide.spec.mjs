@@ -113,12 +113,19 @@ test('Savings distinguish whole conversations from implementation-only compariso
     const current = page.locator('#savings .chain-cost');
     const chart = current.locator('[data-chain]:visible');
     await expect(chart).toHaveAttribute('data-chain', 'measured');
+    await expect(chart.locator('.chain-pair')).toHaveCount(4);
     const prices = (...values) => values.map((v) => (fr ? v.replace('.', ',') + ' $' : '$' + v));
-    await expect(chart.locator('.chain-row b')).toHaveText(prices('7.95', '13.21', '9.04', '9.14'));
+    await expect(chart.locator('.chain-row b')).toHaveText(
+      prices('7.95', '13.21', '9.04', '9.14', '9.99', '7.88', '9.05', '8.84'),
+    );
     await current.getByRole('button', { name: fr ? 'Clôture' : 'At close' }).click();
-    await expect(chart.locator('.chain-row b')).toHaveText(prices('7.95', '13.21', '9.04', '9.35'));
+    await expect(chart.locator('.chain-row b')).toHaveText(
+      prices('7.95', '13.21', '9.04', '9.35', '9.99', '7.88', '9.05', '8.84'),
+    );
     await current.getByRole('button', { name: 'Pauses' }).click();
-    await expect(chart.locator('.chain-row b')).toHaveText(prices('17.05', '17.86', '19.20', '18.91'));
+    await expect(chart.locator('.chain-row b')).toHaveText(
+      prices('17.05', '17.86', '19.20', '18.91', '20.33', '16.75', '19.28', '18.30'),
+    );
     await expect(current.locator('[data-view]:visible')).toContainText(fr ? 'Estimation' : 'Estimate');
     const graph = page.locator('#savings .chart:visible');
     await expect(graph).toHaveCount(1);

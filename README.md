@@ -149,19 +149,20 @@ A request in progress can exceed the remaining budget. [Review the controls](htt
 
 ## What eight tickets cost
 
-Each run completed the same eight changes to a synthetic tool library with zero corrections.
-These are USD equivalents at API rates with Opus 5.5 and high effort.
+Across two runs per side, eight tickets averaged **$9.52 with Claude Code alone and $8.36 with Relais 0.15.1** at session close. Relais cost 12.2% less on average. All four new runs passed eight steps without corrections.
 
-| Run                                         | Claude Code alone | Relais | Relais at close |
-| ------------------------------------------- | ----------------: | -----: | --------------: |
-| 1 · Relais 0.13.0, one agent per ticket     |             $7.95 | $13.21 |          $13.21 |
-| 2 · Relais 0.14.0, work in the conversation |             $9.04 |  $9.14 |           $9.35 |
+| Pair and release  | Claude Code alone | Relais | Difference |
+| ----------------- | ----------------: | -----: | ---------: |
+| 1 · Relais 0.13.0 |             $7.95 | $13.21 |     +$5.26 |
+| 2 · Relais 0.14.0 |             $9.04 |  $9.35 |     +$0.31 |
+| 3 · Relais 0.15.1 |             $9.99 |  $7.88 |     −$2.11 |
+| 4 · Relais 0.15.1 |             $9.05 |  $8.84 |     −$0.21 |
 
-The last column includes the cost reported only when a session closed. The controls stayed
-at the same rounded amounts. Each release ran once. The controls varied by nearly 14%, so
-these trials cannot establish a saving. The 0.15.0 form has yet to be measured.
+Each pair starts from the same synthetic tool library with Opus 5.5 at high effort.
+The table shows API-equivalent USD at session close. A positive difference means Relais cost more.
+Two runs per side on one project cannot predict the cost of other tasks. Both 0.15.1 runs used chat approvals. The interactive form remains unmeasured.
 
-[Compare measured costs and simulated pauses](https://moukrea.github.io/ClaudeRelais/en/#measured-cost) · [See the method, interruptions and per-step counts](docs/benchmarks/README.md)
+[Compare measured costs and simulated pauses](https://moukrea.github.io/ClaudeRelais/en/#measured-cost) · [Results and per-step counts](docs/benchmarks/README.md) · [Preview a benchmark](bench/README.md)
 
 ## Work together
 
