@@ -20,9 +20,10 @@ const many = '// <script>quoted</script>\n'.repeat(240) + line;
 async function setup(project, { desktop = false, opens = true, push = false, risk = 'low' } = {}) {
   const cwd = join(home, project);
   repo(cwd);
+  // Both the original and the intended result pass. Only 41 is a regression.
   writeFileSync(
     join(cwd, 'answer.test.cjs'),
-    "require('node:assert').equal(require('./answer.cjs'),42)\n",
+    "require('node:assert').ok([40, 42].includes(require('./answer.cjs')))\n",
   );
   git(cwd, 'add', '.');
   git(
@@ -153,14 +154,15 @@ test('A failed check, unavailable browser or unsupported client cannot approve a
   }
 });
 
-test('A different message, a moved revision or a changed worktree invalidates the displayed form', async () => {
-  for (const what of ['message', 'revision', 'worktree']) {
-    const { say, id, worktree, finish, untouched } = await setup(what);
+test('A form expires if the message, ticket, worktree or delivery settings change', async () => {
+  for (const what of ['message', 'revision', 'worktree', 'settings']) {
+    const { say, id, cwd, worktree, finish, untouched } = await setup(what);
     let shown = false;
     await assert.rejects(
       finish(line, async () => {
         shown = true;
         if (what === 'message') say('Wait.');
+        if (what === 'settings') cli(cwd, 'init', '--project', what, '--merge', 'push');
         if (what === 'revision')
           await client.change((await client.get(id)).ticket, 'note', { text: 'Look again' });
         if (what === 'worktree') writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 43\n');
