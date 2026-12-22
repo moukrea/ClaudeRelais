@@ -9,6 +9,7 @@ Démarrage
   claude-relais setup --standard         Permissions normales et outils bornés
   claude-relais init --space Studio      Lier un dossier parent hors Git à un espace
   claude-relais init --check 'npm test'  Lier le dépôt courant à un projet
+  claude-relais init --check 'node --test {tests}' --regression 'npm test'   Les tests touchés d’abord
   claude-relais init --discover          Repérer les dépôts du dossier parent
   claude-relais space list | space detach Studio [--apply]
   claude-relais doctor                   Vérifier le poste et la recette
@@ -103,6 +104,7 @@ Sans personne (désactivé par défaut)
   claude-relais store backup fichier.sqlite --profile local
   claude-relais store migrate --profile equipe --project ID [--apply]
 
+Les listes, les statistiques et le tableau suivent ce dossier. --global montre tout le profil.
 Les identifiants de profil et de projet sont en minuscules sans espaces.
 La langue suit le système. Choisis --lang fr|en|system ou RELAIS_LANG pour la modifier.
 Guide illustré · https://moukrea.github.io/ClaudeRelais/fr/
