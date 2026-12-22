@@ -110,6 +110,7 @@ export function turn(file) {
       !(Array.isArray(said) && said.some((b) => b.type === 'tool_result'));
     last = {
       ended: row.type === 'assistant' && ['end_turn', 'stop_sequence'].includes(row.message.stop_reason),
+      failed: !!row.isApiErrorMessage,
       at: Date.parse(row.timestamp),
       text,
       typed: typed ? Date.parse(row.timestamp) : last.typed,
@@ -256,6 +257,8 @@ export class Terminal {
       const last = turn(file);
       if (!last.ended || last.at < this.sent - 1000) continue;
       if (Date.now() - fs.statSync(file).mtimeMs < this.quiet) continue;
+      // No Stop hook follows a request that failed for good.
+      if (last.failed) throw this.incident('the last request failed and the session stopped');
       if (!busy(last)) return last;
     }
     throw this.incident(`no end after ${Math.round(this.limit / 60000)} minutes`);

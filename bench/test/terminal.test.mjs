@@ -84,6 +84,31 @@ test('A later dialog wins over the previous prompt, even on a retry or exit', as
   assert.deepEqual(writes, ['Do the next step.']);
 });
 
+test('A request that failed for good stops the pass instead of waiting for hours', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'relais-bench-'));
+  const file = join(dir, 'session.jsonl');
+  const row = (type, message, more) =>
+    JSON.stringify({ type, timestamp: new Date(), message, ...more }) + '\n';
+  const lost = { stop_reason: 'stop_sequence', content: [{ type: 'text', text: 'API Error' }] };
+  writeFileSync(
+    file,
+    row('user', { content: 'Do it.' }) + row('assistant', lost, { isApiErrorMessage: true }),
+  );
+  const term = new Terminal({ name: 'lost', cwd: '.', sockets: '.', quiet: 0, limit: 3000 });
+  term.tmux = () => ({ status: 0 });
+  term.screen = () => [rule, '❯ ', rule].join('\n');
+  term.transcript = () => file;
+  try {
+    // Claude Code runs no Stop hook then: the session looks busy for ever.
+    await assert.rejects(
+      term.idle(() => true),
+      /request failed/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
 test('A blank pane or an unknown screen receives no keys', () => {
   const term = new Terminal({ name: 'guard', cwd: '.', sockets: '.' });
   term.tmux = () => assert.fail('unexpected write');
