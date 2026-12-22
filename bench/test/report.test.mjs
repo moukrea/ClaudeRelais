@@ -26,7 +26,14 @@ const step = (id) => ({
   usage: { total: { usd: 1, requests: 3 }, lines: { conversation: { usd: 1 } }, paused: 2, torn: 0 },
 });
 const trial = (scenario, ids) => ({
-  setup: { case: scenario, side: 'plain', model: 'test', claude: '1', effort: 'high' },
+  setup: {
+    case: scenario,
+    side: 'plain',
+    model: 'test',
+    claude: '1',
+    effort: 'high',
+    extensions: 'none',
+  },
   steps: ids.map(step),
   incidents: [],
   account: { open: 0, usd: ids.length + 0.11, unseen: 0.11 },
@@ -94,6 +101,10 @@ test('Equal partial runs do not masquerade as a full case or equal quality', () 
   assert.equal(partial.totals[2].passed, 5);
   for (const p of passes) p.steps = plan('chain')[0][1].map((s) => step(s.id));
   assert.deepEqual(compare(passes).warnings, []);
+  // Nothing differs in the setup, and yet the person's plugins weigh on one side only.
+  for (const p of passes) delete p.setup.extensions;
+  assert.match(compare(passes).warnings.join('\n'), /^only the plain passes could load .*plugins.*$/);
+  assert.doesNotMatch(compare(passes.slice(0, 2)).warnings.join('\n'), /plugins/);
   for (const p of passes) p.steps[5].id = 'chain/unrelated';
   assert.match(compare(passes).warnings.join(' '), /sequence.*chain/);
 });

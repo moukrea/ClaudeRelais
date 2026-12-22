@@ -199,6 +199,10 @@ export function compare(passes) {
   }
   if (new Set(passes.filter((p) => p.setup.relais).map((p) => p.setup.relais)).size > 1)
     warnings.push('the relais passes do not share one binary');
+  // Relais starts without them in any case, so an equal setup is not an equal context.
+  const loads = (p) => p.setup.side === 'plain' && (p.setup.extensions ?? usual.extensions) === 'own';
+  if (passes.some(loads) && passes.some((p) => p.setup.side === 'relais'))
+    warnings.push("only the plain passes could load the person's plugins: use --extensions none");
   for (const p of passes) {
     if (p.incidents.length)
       warnings.push(`${p.name}: ${p.incidents.length} incident(s), read pass.json`);
