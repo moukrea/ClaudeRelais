@@ -46,9 +46,14 @@ fn settled(r: &V) -> V {
         }
     }
     // Unset, they used to be recorded as these.
-    for (k, before) in [("model", "opus"), ("effort", "high")] {
-        if copy.s(k).is_empty() {
-            copy[k] = json!(before)
+    for (k, before) in [
+        ("model", json!("opus")),
+        ("effort", json!("high")),
+        ("leadWindow", json!(400_000)),
+        ("workerWindow", json!(250_000)),
+    ] {
+        if copy[k].is_null() || copy[k] == "" {
+            copy[k] = before
         }
     }
     copy
@@ -357,8 +362,8 @@ mod tests {
     #[test]
     fn a_grant_outlives_an_update_of_the_defaults() {
         let now = crate::config::defaults();
-        let before =
-            json!({"model":"opus","effort":"high","leadOutput":20000,"workerOutput":20000});
+        let before = json!({"model":"opus","effort":"high","leadOutput":20000,"workerOutput":20000,
+            "leadWindow":400000,"workerWindow":250000});
         let before = now.clone().with(before);
         assert_eq!(signature(&settled(&now)), signature(&settled(&before)));
         let chosen = now.clone().with(json!({"workerOutput":8000}));
