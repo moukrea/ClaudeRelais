@@ -327,6 +327,37 @@ test('A one-line change is approved in the form that opens as the reply ends', a
   assert.match(String(say('Next.')), /approved it in the terminal/);
 });
 
+test('A push asked for is still to do once that form is approved', async () => {
+  const project = 'at-end-owed';
+  const { api, say, end, state, edit, cwd, branch } = await setup(project);
+  git(cwd, 'remote', 'add', 'origin', join(home, project + '.git'));
+  const review = async () => 'approved';
+  const change = async (text, value, reply) => {
+    say(text);
+    const job = await api.draft({ ...draft(project), route: 'here' });
+    edit(job, value);
+    const done = await end(reply, { review });
+    assert.equal((await state(job.id)).state, 'delivered');
+    assert.match(
+      done.systemMessage,
+      /integration, on this machine only: main unchanged, nothing pushed\. To push it: git push/,
+    );
+    return done;
+  };
+  const push = `more than this commit, such as a push, do it now: git push origin ${branch}.`;
+  const asked = await change('Fix the value in answer.cjs, then push it.', 42, 'It returns 42.');
+  assert.equal(asked.decision, 'block');
+  assert.ok(asked.reason.includes(push), asked.reason);
+  assert.equal(await end('Pushed.', { active: true }), undefined);
+  // So is what the reply itself kept for later.
+  const after = 'It returns 42.\n\nAfter approval:\n- restart the server\n- tell Marc';
+  assert.ok((await change('Tidy answer.cjs.', '42 // tidy', after)).reason.includes(push));
+  assert.equal(await end('Restarted, and Marc knows.', { active: true }), undefined);
+  // Nothing else to do: the form was the last word.
+  const quiet = await change('Tidy it again.', '42 // tidier', 'It still returns 42.');
+  assert.deepEqual(Object.keys(quiet), ['systemMessage']);
+});
+
 test('Declining that form leaves the commit pending for a later answer', async () => {
   const { api, say, end, start, state, edit, read, cwd, branch } = await setup('at-end-later');
   const job = await start();

@@ -509,6 +509,27 @@ test('An approval settles the commit, and leaves to the model what they asked fo
   assert.ok((await send('I reviewed and approve.')).includes(owed));
   await end('Restarted.');
 
+  // So does a ticket whose checks fail, which a correction then sends back, and
+  // which a question delays: the replies in between no longer say it.
+  say('Fix the value for the import.');
+  const job = await api.draft({ ...request, title: 'Import' });
+  edit(job, 'module.exports = 41\n');
+  const failed = await end('It returns 41.\n\nAfter approval:\n- clear the cache');
+  assert.equal(failed.decision, 'block');
+  edit(job, 'module.exports = 42 // import\n');
+  assert.match((await end('Now 42.', { active: true })).systemMessage, /Reply “yes”/);
+  await delay(1600);
+  assert.match(await send('No, say why in the comment instead.'), /open again in/);
+  edit(job, 'module.exports = 42 // the import needs it\n');
+  assert.match((await end('The comment says why.')).systemMessage, /Reply “yes”/);
+  await delay(1600);
+  await send('Which import?');
+  await api.ticket({ id: job.id });
+  await end('The one of the catalogue. The change is above.');
+  await delay(1600);
+  assert.ok((await send('I reviewed and approve.')).includes(owed));
+  await end('Cleared.');
+
   // An earlier push is settled, even one asked for just before: this approval
   // has nothing else to do.
   say('Push it.');

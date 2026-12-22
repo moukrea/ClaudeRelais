@@ -2,7 +2,8 @@
 //! Code tells its Stop hook that the turn is over: Relais then runs the
 //! checks, commits and shows the change itself. The model is asked again only
 //! when something is left for it to do.
-use super::heard::{ended, leaves, offers};
+use super::heard::{ended, leaves, offers, promise};
+use super::respond::{here_only, OWED};
 use super::work::handed_back;
 use super::*;
 use crate::{ipc, process::Cancel};
@@ -298,6 +299,21 @@ impl Conversation {
             return Ok(V::Null);
         }
         let turn = self.latest().unwrap_or_default();
+        let said = stop.s("last_assistant_message");
+        let leaves = leaves(said);
+        if leaves {
+            // Whatever comes before the approval of these tickets.
+            let open = read_json(&self.announced, V::Null)?;
+            let mut ids = rows(&self.folder, &self.session)?
+                .iter()
+                .filter(|row| !row.has("told"))
+                .map(|row| row.s("id").to_owned())
+                .collect::<Vec<_>>();
+            if matches!(open.s("kind"), "delivery" | "human-review") {
+                ids.push(open.s("id").to_owned())
+            }
+            promise(&self.folder, &self.session, &ids)?
+        }
         let done = self.wrap_up(stop, form);
         // Handed back to the model, the reply is not over.
         if !done.as_ref().is_ok_and(|out| out["decision"] == "block") {
@@ -305,9 +321,8 @@ impl Conversation {
             let before = read_json(&path, V::Null)?;
             // A short turn that keeps the cache alive takes nothing back.
             let same = before["turn"] == turn["nonce"];
-            let said = stop.s("last_assistant_message");
             let offers = offers(said) || stop.b("asks") || same && before.b("offers");
-            let leaves = leaves(said) || same && before.b("leaves");
+            let leaves = leaves || same && before.b("leaves");
             write_json(
                 path,
                 &json!({"turn":turn["nonce"],"at":now(),"offers":offers,"leaves":leaves}),
@@ -584,6 +599,22 @@ impl Conversation {
         let Some((text, mut told)) = receipt else {
             return Ok(again(&visible(&data.to_string())));
         };
+        // Approved as the reply ended, with more to do: a push they asked for.
+        if data["state"] == "delivered" && self.owed(&done, turn)? {
+            self.unfollow(id);
+            let place = self.whereabouts(&done)?;
+            let push = if place.b("remote") {
+                format!(": git push origin {}", data.s("delivery"))
+            } else {
+                String::new()
+            };
+            let mut out = again(&format!(
+                "{} {OWED}{push}. Then confirm it in one short sentence.",
+                told.s("told")
+            ));
+            out["systemMessage"] = say(&text)["systemMessage"].clone();
+            return Ok(out);
+        }
         let shown = told.b("shown");
         let withdraw = || -> Result<()> {
             let open = read_json(&self.announced, V::Null)?;
@@ -671,10 +702,12 @@ impl Conversation {
         let mark = git::mark(git::tree(&w))?;
         let told = |shown: bool, text: String| json!({"id":id,"told":text,"shown":shown,"at":now(),"worktree":w["path"],"mark":mark});
         if data["state"] == "delivered" {
+            let place = self.whereabouts(t)?;
             let text = format!(
-                "{id} · ✓ {checks} · {} {}",
+                "{id} · ✓ {checks} · {} {}{}",
                 l("integrated in", "intégré dans"),
-                data.s("delivery")
+                data.s("delivery"),
+                here_only(data.s("delivery"), &place)
             );
             let by = if e.s("approval").starts_with("auto:") {
                 "The rule of the project approved it."

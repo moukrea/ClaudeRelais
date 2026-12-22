@@ -333,7 +333,7 @@ pub(crate) fn approved() -> &'static regex::Regex {
     )
 }
 /// What a sentence says beside that. Nothing when it ties nothing to it.
-pub(crate) fn tied(s: &str) -> Option<String> {
+fn tied(s: &str) -> Option<String> {
     approved()
         .is_match(s)
         .then(|| approved().replace_all(s, ",").into_owned())

@@ -1,4 +1,7 @@
-use super::{heard::ended, *};
+use super::{
+    heard::{ended, leaves, promised},
+    *,
+};
 const CHANGED: &str = "The decision changed. Present the ticket again.";
 const LATE: &str = "This message expired. Present the decision again.";
 /// What one entry of a ticket holds, with room to say that more follows.
@@ -19,14 +22,17 @@ fn parts(text: &str, first: usize) -> Vec<String> {
     out
 }
 /// The approval settles the commit, not the rest of what they asked for.
-const OWED: &str = "If they asked for more than this commit, such as a push, do it now";
-/// The one line a person reads when their approval needs no other answer.
-fn landed(id: &str, sha: &str, branch: &str, at: &V) -> String {
+pub(super) const OWED: &str = "If they asked for more than this commit, such as a push, do it now";
+/// Where an integrated commit stops. Nothing when it went further.
+pub(super) fn here_only(branch: &str, at: &V) -> String {
     let base = at.s("base");
+    if base.is_empty() {
+        return String::new();
+    }
     let mut text = if fr() {
-        format!("Relais · {id} validé · commit {sha} intégré dans {branch}, sur cette machine seulement : {base} inchangé, rien de poussé.")
+        format!(", sur cette machine seulement : {base} inchangé, rien de poussé.")
     } else {
-        format!("Relais · {id} approved · commit {sha} integrated in {branch}, on this machine only: {base} unchanged, nothing pushed.")
+        format!(", on this machine only: {base} unchanged, nothing pushed.")
     };
     if at.b("remote") {
         text.push_str(&format!(
@@ -35,6 +41,15 @@ fn landed(id: &str, sha: &str, branch: &str, at: &V) -> String {
         ))
     }
     text
+}
+/// The one line a person reads when their approval needs no other answer.
+fn landed(id: &str, sha: &str, branch: &str, at: &V) -> String {
+    let place = here_only(branch, at);
+    if fr() {
+        format!("Relais · {id} validé · commit {sha} intégré dans {branch}{place}")
+    } else {
+        format!("Relais · {id} approved · commit {sha} integrated in {branch}{place}")
+    }
 }
 
 impl Conversation {
@@ -150,11 +165,16 @@ impl Conversation {
         Err(e)
     }
     /// Whether something may be left to do once this commit is integrated: their
-    /// words since the ticket began name a push or the like, or the last reply
-    /// kept something for after the approval. In doubt the model has a look.
-    fn owed(&self, t: &V, turn: &V) -> Result<bool> {
+    /// words since the ticket began name a push or the like, or a reply kept
+    /// something for after the approval. In doubt the model has a look.
+    pub(super) fn owed(&self, t: &V, turn: &V) -> Result<bool> {
         let end = read_json(ended(&self.folder, &self.session), V::Null)?;
         if end.b("leaves") && end["turn"].is_string() && end["turn"] == turn["previous"] {
+            return Ok(true);
+        }
+        if promised(&self.folder, &self.session).contains(&t.s("id").to_owned())
+            || leaves(t["evidence"].s("summary"))
+        {
             return Ok(true);
         }
         let p = read_json(&self.announced, V::Null)?;

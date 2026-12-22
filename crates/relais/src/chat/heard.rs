@@ -9,6 +9,26 @@ fn beside(folder: &Path, session: &str, name: &str) -> PathBuf {
 pub(super) fn ended(folder: &Path, session: &str) -> PathBuf {
     beside(folder, session, "ended")
 }
+/// The tickets for which a reply kept something for after the approval. It
+/// stands through a failed check, a correction or a question on the change.
+pub(super) fn promised(folder: &Path, session: &str) -> Vec<String> {
+    let all = read_json(beside(folder, session, "after"), V::Null).unwrap_or_default();
+    all.strings().into_iter().map(str::to_owned).collect()
+}
+pub(super) fn promise(folder: &Path, session: &str, ids: &[String]) -> Result<()> {
+    let mut all = promised(folder, session);
+    let known = all.len();
+    for id in ids {
+        if !id.is_empty() && !all.contains(id) {
+            all.push(id.clone())
+        }
+    }
+    if all.len() == known {
+        return Ok(());
+    }
+    let last = all.split_off(all.len().saturating_sub(20));
+    write_json(beside(folder, session, "after"), &json!(last))
+}
 /// Completes a message with what it answers, and names the kind of decision
 /// shown just before it, if any.
 pub(crate) fn heard(folder: &Path, session: &str, turn: &mut V) -> Result<String> {
@@ -60,28 +80,68 @@ pub(super) fn offers(said: &str) -> bool {
 /// integration itself, which Relais does.
 pub(super) fn leaves(said: &str) -> bool {
     let text = re!(r"(?s)```.*?(?:```|$)|`[^`\n]*`").replace_all(said, "x");
-    let ours = |part: &str| re!(r"(?i)integrat|int[èe]gr|commit|merge|fusionn|land").is_match(part);
-    let theirs = |part: &str| !ours(part) && re!(r"(?i)\b(?:I|we|je|on)\b|\bj['’]").is_match(part);
+    // A list after a colon goes on with its sentence.
+    let list = re!(r":\W*\n\s*(?:[-*•+–]|\d{1,2}[.)])\s+");
+    let item = re!(r"\n\s*(?:[-*•+–]|\d{1,2}[.)])\s+");
+    let text = item
+        .replace_all(&list.replace_all(&text, ": "), ", ")
+        .into_owned();
+    let nothing = |part: &str| {
+        re!(r"(?i)^(?:(?:and|then|et|puis|for|there(?:['’]s| is)|il n['’]y a) )*(?:nothing|none|no|not|without|sans|rien|aucune?|pas|n/a)\b|^(?:\S+ ){0,3}(?:wait(?:s|ing)?|stays?|remains?|unchanged|untouched)\b|^(?:(?:il|elle|tout|(?:le|la|ce|cette) \S+) )?reste(?:nt|ra)?\b|^(?:j['’])?attend").is_match(part)
+    };
+    // "Relais integrates it", "it gets merged": the approval does it.
+    let ours = |part: &str| {
+        re!(r"(?ix)^(?:relais|claude-relais)\b|^(?:
+            (?:it|this|that|they|everything|tout|i|we|je|on|il|elle|ça|(?:the|this|that|your|le|la|ce|cette|ton)\ (?:\w+\ )?(?:commit|change|work|ticket|branch|delivery|changement|livraison|branche|modification)s?
+            |will|then|is|are|gets?|can|be|sera|seront|est|va|vont|peut|être|alors|puis|only|the|le|la|les|automatically|automatiquement)\ |(?:i|we|it|they)['’]ll\ |l['’]\ ?)*
+            (?:(?:local\ )?integrat|int[èée]gr|commit|merg|fusionn|land(?:s|ed)?\b)").is_match(part)
+    };
+    // Words to the person: they answer before any of it.
+    let asked = |part: &str| {
+        re!(r"(?i)^(?:or|ou)\b|^(?:just )?(?:tell me|let me know|say so|reply|answer|dis[- ](?:le|moi)|r[ée]ponds)\b")
+            .is_match(part)
+    };
+    let left = |part: &str| {
+        let part = part.trim_matches(|c: char| !c.is_alphanumeric());
+        !part.is_empty()
+            && !nothing(part)
+            && !asked(part)
+            && (!ours(part) || intent::past_commit(part))
+    };
+    let parts = |text: &str| {
+        re!(r"(?i)[,:()]|\b(?:and|then|et|puis)\b")
+            .split(text)
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
     let all = text
         .split(['.', '!', '?', '\n', ';'])
-        .filter(|s| !s.trim().is_empty())
+        .filter(|s| s.contains(char::is_alphanumeric))
         .collect::<Vec<_>>();
     all.iter().enumerate().any(|(n, s)| {
-        // "Once you approve this commit" names it, and says nothing of what follows.
-        intent::tied(s).is_some_and(|rest| {
-            // "After approval: nothing."
-            !re!(r"(?i)^[\s,:–—*-]*(?:(?:nothing|none|rien|aucune?|n/a)\b.*)?$").is_match(&rest)
-                && (intent::past_commit(&rest)
-                    || !ours(&rest)
-                    // "Relais integrates it, and I restart the server."
-                    || re!(r"(?i)[,:()]|\b(?:and|then|et|puis)\b").split(&rest).any(theirs)
-                    // "I will then restart it", in the next sentence.
-                    || all.get(n + 1).is_some_and(|next| {
-                        theirs(next)
-                            && re!(r"(?i)\b(?:then|next|afterwards?|ensuite|puis|apr[èe]s)\b")
-                                .is_match(next)
-                    }))
-        })
+        let Some(at) = intent::approved().find(s) else {
+            return false;
+        };
+        let next = all.get(n + 1).copied().unwrap_or_default();
+        let (before, after) = (parts(&s[..at.start()]), &s[at.end()..]);
+        let said = |part: &&String| part.contains(char::is_alphanumeric);
+        if !before.iter().any(|part| said(&part)) && !after.contains(char::is_alphanumeric) {
+            // A title of its own: what follows says it.
+            return parts(next).iter().any(|part| left(part));
+        }
+        // "I push it once you approve". What comes before "and once you
+        // approve, I push it" is a sentence of its own.
+        let close = if after.contains(char::is_alphanumeric) {
+            before.last().filter(said)
+        } else {
+            before.iter().rev().find(said)
+        };
+        close.is_some_and(|part| left(part))
+            || parts(after).iter().any(|part| left(part))
+            // "I will then restart it", in the next sentence.
+            || re!(r"(?i)\b(?:I|we|je|on)\b|\bj['’]").is_match(next)
+                && re!(r"(?i)\b(?:then|next|afterwards?|ensuite|puis|apr[èe]s)\b").is_match(next)
+                && parts(next).iter().any(|part| left(part))
     })
 }
 /// "Show me the delivery" is for `ticket`: a change read with Git cannot be
@@ -191,6 +251,20 @@ mod tests {
             // What the instruction of a ticket asks for.
             "The header is fixed.\n\nAfter approval: push to origin.",
             "L’en-tête est corrigé.\n\n**Après accord :** vider le cache.",
+            "C’est corrigé.\n\nAprès approbation :\n- vider le cache\n- prévenir Marc",
+            "Fixed.\n\n**After approval:**\n\n1. Clear the cache.\n2. Tell Marc.",
+            "Fixed.\n\n## After approval\n\nRestart the server.",
+            "Fixed.\n\nAfter approval:\n- Relais integrates the commit\n- I push it",
+            // It may name the commit, or what follows its integration.
+            "After approval: restart the server once the commit is integrated.",
+            "After approval: send Marc the commit link.",
+            "After approval: tag the commit v1.4.2.",
+            "After approval: update the landing page copy in the CMS.",
+            "Après approbation : relancer le serveur une fois le commit intégré.",
+            "Après approbation : je pousse.",
+            "The header is fixed, and I’ll push it once you approve.",
+            "I’ll restart the server after your approval, nothing else.",
+            "Des que tu valides, je préviens Marc.",
         ] {
             assert!(leaves(said), "{said}")
         }
@@ -203,6 +277,23 @@ mod tests {
             "The header is fixed.\n\nAfter approval: nothing.",
             "L’en-tête est corrigé. Après accord : rien de plus.",
             "Once you approve, Relais integrates it. I kept the old name.",
+            "After approval:\n- nothing",
+            "After approval: Relais integrates the commit, nothing else.",
+            "Once you approve, Relais integrates it and nothing is pushed.",
+            "The commit stays local until you approve.",
+            "I’ll wait until you approve.",
+            "It will be integrated once you approve.",
+            "Il sera intégré dès que tu valides.",
+            "Je l’intègre après ton accord.",
+            "Après accord : intégration locale, rien de plus.",
+            "Tell me when you approve.",
+            "I’ll bring you the full diff, the commit and where it would land, and nothing gets delivered until you approve.",
+            "The header is fixed, and Relais integrates it once you approve.",
+            "The header is fixed, and once you approve, Relais integrates it.",
+            "It stays here until you approve or correct it.",
+            "Je l’intègre après ton accord, sans rien pousser.",
+            "La purge des approbations supprime maintenant les demandes de plus de 7 jours.",
+            "Nothing is integrated until you approve.",
         ] {
             assert!(!leaves(said), "{said}")
         }

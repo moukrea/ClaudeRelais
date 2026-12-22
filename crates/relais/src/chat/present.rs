@@ -1,4 +1,4 @@
-use super::*;
+use super::{respond::OWED, *};
 use crate::{commands::output, process};
 
 fn width() -> usize {
@@ -65,10 +65,18 @@ impl Conversation {
         if let Some(task) = continuation::advance(&self.c, &next)? {
             result["next"] = task;
         }
-        Ok(reply(
-            result,
-            "Approved in the terminal. Give the resulting state and branch in one sentence.",
-        ))
+        // This very request may ask for a push too.
+        let text = if next["state"] == "delivered" && self.owed(t, turn)? {
+            let push = if self.whereabouts(t)?.b("remote") {
+                format!(": git push origin {}", next.s("delivery"))
+            } else {
+                String::new()
+            };
+            format!("Approved in the terminal, integrated on this machine only. {OWED}{push}. Then give the resulting state and branch in one sentence.")
+        } else {
+            "Approved in the terminal. Give the resulting state and branch in one sentence.".into()
+        };
+        Ok(reply(result, &text))
     }
     /// Only the local base moved since this delivery passed its checks.
     pub(super) fn overtaken(&self, t: &V) -> Result<bool> {
