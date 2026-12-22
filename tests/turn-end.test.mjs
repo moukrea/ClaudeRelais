@@ -627,6 +627,15 @@ test('An edit in the folder of the person is sent to a ticket once, and passes w
   assert.equal(touch(join(plain, 'notes.md')), undefined);
 });
 
+test('A ticket is done in the conversation unless an agent is asked for', async () => {
+  const { api, say, edit, end } = await setup('no-route');
+  say('Fix the value in answer.cjs.');
+  const job = await api.draft({ ...draft('no-route'), route: undefined });
+  assert.match(job.instruction, /^You do it, not an agent/);
+  edit(job, 42);
+  assert.match((await end('It returns 42.')).systemMessage, /Reply “yes”/);
+});
+
 test('In a conversation on several projects, a change without a commit is remembered too', async () => {
   const names = ['spread-a', 'spread-b'];
   const root = join(home, 'spread');

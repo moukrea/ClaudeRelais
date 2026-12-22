@@ -315,6 +315,18 @@ impl Conversation {
         }
         if snapped && !b.has("route") {
             data["route"] = json!("express")
+        } else if start
+            && self.at_end
+            && b["proof"] != "report"
+            && !b.b("background")
+            && !["route", "model", "effort", "before", "assignee"]
+                .iter()
+                .any(|k| b.has(k))
+            && crate::agent::plain(b, &self.c.recipe(&project)?)
+        {
+            // Left out, it would start an agent for work this conversation
+            // already has in mind.
+            data["route"] = json!("here")
         }
         data.merge(json!({"project":project,"origin":format!("prompt-{}",turn.s("hash")),"topic":self.subject(b,&b["title"])?,"keepTests":turn.b("keepTests")}));
         keep_tests(&mut data, turn.b("keepTests"), &V::Null);
