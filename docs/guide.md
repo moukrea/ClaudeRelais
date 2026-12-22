@@ -444,6 +444,8 @@ git log --oneline main..relais/catalog/integration
 git diff main...relais/catalog/integration
 ```
 
+A delivered commit is named like the one of a request below: by the `--commit-subject` template, else by the name the agent derived from the project's rules, else by the ticket title. Its `Relais-Ticket` line gives the ticket number. Relais does not sign its commits, even when `commit.gpgsign` is set. Where signatures are required, sign when you merge.
+
 Merge according to your repository policy. Avoid checking out the integration branch because Relais will refuse to move it. Share Git commits separately between devices. Prefer a shared forge for dependent changes across machines.
 
 ### Findings outside the scope

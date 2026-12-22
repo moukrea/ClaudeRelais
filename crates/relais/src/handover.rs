@@ -345,7 +345,8 @@ pub(crate) fn weight(dir: &Path, base: &str, files: &[String], r: &V) -> Result<
         .sum())
 }
 /// The subject of the first commit the session made by the project's own
-/// rules. Relais delivers one commit: it takes this name for it.
+/// rules. Relais delivers one commit: it takes this name for it. Its own say
+/// which ticket they are from, or start with its number.
 pub(crate) fn subject(dir: &Path, base: &str, id: &str) -> Result<Option<String>> {
     Ok(git::git(
         dir,
@@ -355,6 +356,9 @@ pub(crate) fn subject(dir: &Path, base: &str, id: &str) -> Result<Option<String>
             "--no-merges",
             "--first-parent",
             "--format=%s",
+            "--fixed-strings",
+            "--invert-grep",
+            &format!("--grep={}{id}", git::TICKET),
             &format!("{base}..HEAD"),
         ],
     )?
@@ -473,6 +477,25 @@ mod tests {
         ] {
             assert_eq!(heard(text)["said"], text)
         }
+    }
+    #[test]
+    fn only_the_session_names_its_commits() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (dir, id) = (tmp.path(), "R-0123456789");
+        let commit = |message: &str| git::git(dir, &["commit", "--allow-empty", "-m", message]);
+        git::git(dir, &["init", "-b", "main"])?;
+        git::git(dir, &["config", "user.name", "Test"])?;
+        git::git(dir, &["config", "user.email", "test@localhost"])?;
+        commit("Initial")?;
+        let base = git::at(dir, "HEAD")?;
+        // The names Relais gives, those of its older releases included.
+        commit(&format!("{id} · Work to verify"))?;
+        commit(&format!("Sort by name\n\n{}{id}", git::TICKET))?;
+        assert_eq!(subject(dir, &base, id)?, None);
+        let own = "feat(list): sort by name";
+        commit(own)?;
+        assert_eq!(subject(dir, &base, id)?.as_deref(), Some(own));
+        Ok(())
     }
     #[test]
     fn earlier_deliveries_share_one_room() {

@@ -750,6 +750,18 @@ test('A published delivery is named by the recipe, then the session, then the ti
   assert.equal(subject('refs/heads/relais/demo/' + id), 'Expected result');
   assert.equal(git('ls-remote', 'origin', 'refs/heads/main'), '');
 });
+for (const [template, name] of [
+  ['', 'Expected result'],
+  ['chore({project}): {title}', 'chore(demo): Expected result'],
+])
+  test(`A local delivery is named ${name}, with its ticket below`, (t) => {
+    const { cli, git, draft } = fixture(t);
+    cli('init', '--project', 'demo', '--commit-subject', template);
+    const { id, state } = draft('--start');
+    assert.equal(state, 'delivered');
+    const log = ['log', '--format=%s %(trailers:key=Relais-Ticket)', 'main..relais/demo/integration'];
+    assert.equal(git(...log), `${name} Relais-Ticket: ${id}`);
+  });
 test('Dry run creates no calls, tickets or worktrees. Large instructions exclude express', (t) => {
   const { cwd, git, cli, run } = fixture(t);
   const preview = () =>

@@ -444,6 +444,8 @@ git log --oneline main..relais/catalogue/integration
 git diff main...relais/catalogue/integration
 ```
 
+Un commit livré est nommé comme celui d’une demande, décrit plus bas : par le modèle `--commit-subject`, sinon par le nom que l’agent a tiré des règles du projet, sinon par le titre du ticket. Sa ligne `Relais-Ticket` donne le numéro du ticket. Relais ne signe pas ses commits, même quand `commit.gpgsign` est activé. Si le dépôt exige des signatures, signer au moment de la fusion.
+
 La décision de fusionner ensuite cette branche de travail selon les usages du dépôt t’appartient. Éviter de garder la branche d’intégration extraite, car Relais refuse alors de la déplacer. Sur un autre poste, le magasin ne remplace ni `git fetch` ni le transport des commits. Si les deux machines doivent enchaîner des changements sur la même branche, préférer une forge partagée.
 
 ### Découvertes hors périmètre

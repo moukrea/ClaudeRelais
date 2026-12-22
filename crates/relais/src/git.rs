@@ -737,19 +737,51 @@ pub(crate) fn stage(cwd: &Path) -> Result<Vec<String>> {
     );
     Ok(files)
 }
-pub(crate) fn snapshot(c: &State, w: &V, message: &str) -> Result<String> {
-    verify(c, w)?;
-    let path = tree(w);
+fn commit(path: &Path, message: &[&str], again: bool) -> Result<String> {
     // A conflict settled with what the ticket already had changes no file: the
     // merge itself still has to be recorded.
-    if !stage(path)?.is_empty() || !rev(path, "MERGE_HEAD")?.is_empty() {
-        let note = format!("{} · {message}", w.s("id"));
+    if !stage(path)?.is_empty() || !rev(path, "MERGE_HEAD")?.is_empty() || again {
         let mut args: Vec<&str> = identity(path);
-        args.extend(["commit", "-m", &note]);
+        args.push("commit");
+        args.extend(message);
         git(path, &args)?;
     }
     check!(!dirty(path)?, 409, "Local changes after saving");
     at(path, "HEAD")
+}
+/// Saves the work of a ticket on its own branch, as it stands.
+pub(crate) fn snapshot(c: &State, w: &V, message: &str) -> Result<String> {
+    verify(c, w)?;
+    let note = format!("{} · {message}", w.s("id"));
+    commit(tree(w), &["-m", &note], false)
+}
+/// Below the message of the commits a ticket delivers, before its number.
+pub(crate) const TICKET: &str = "Relais-Ticket: ";
+/// Saves the work as the commit to check, then to deliver, under the name it
+/// keeps in the history of the project. A mere save, made because the work had
+/// stopped, becomes that commit.
+pub(crate) fn record(c: &State, w: &V, t: &V, name: &str) -> Result<String> {
+    verify(c, w)?;
+    let path = tree(w);
+    let ticket = format!("{TICKET}{}", w.s("id"));
+    let mut message = vec!["--cleanup=whitespace", "-m", name, "-m", &ticket];
+    let head = json!(at(path, "HEAD")?);
+    let (last, red) = (&w["last"], &w["red"]);
+    // The commits something else refers to stay as they are.
+    let kept = [
+        &w["base"],
+        &last["sha"],
+        &red["sha"],
+        &red["revised"],
+        &t["evidence"]["sha"],
+    ];
+    let save = !kept.contains(&&head)
+        && git(path, &["log", "-1", "--format=%s"])?.starts_with(w.s("id"))
+        && rev(path, "MERGE_HEAD")?.is_empty();
+    if save {
+        message.extend(["--amend", "--allow-empty"])
+    }
+    commit(path, &message, save)
 }
 pub(crate) fn assert_clean(c: &State, w: &V, commit: &str) -> Result<()> {
     verify(c, w)?;

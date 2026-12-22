@@ -3,7 +3,7 @@
 use crate::{
     common::*,
     config::State,
-    failures,
+    failures, forge,
     git::*,
     peers,
     process::{self, Cancel},
@@ -1022,7 +1022,7 @@ pub(crate) fn check_work(
     );
     frozen(w)?;
     free(w, r)?;
-    let commit = snapshot(c, w, "Work to verify")?;
+    let commit = record(c, w, t, &forge::subject(w, t, r))?;
     if w.has("handed") {
         w["handed"]["sha"] = json!(commit)
     }

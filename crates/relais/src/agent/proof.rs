@@ -355,7 +355,7 @@ impl Runner<'_> {
             // the base it goes to, this one has no refresh to wait for.
             if s.r["delivery"] == "integration" && s.r["merge"] == "person" && git::overtaken(&s.w)?
             {
-                git::snapshot(s.c, &s.w, "Work to verify")?;
+                git::record(s.c, &s.w, &s.t, &forge::subject(&s.w, &s.t, &s.r))?;
                 s.w = git::prepare(s.c, &s.t, &s.r, false)?;
             }
             s.submit(

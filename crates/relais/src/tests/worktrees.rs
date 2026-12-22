@@ -299,6 +299,37 @@ fn a_merge_that_changes_no_file_is_still_to_record() -> Result<()> {
     Ok(())
 }
 #[test]
+fn a_commit_to_deliver_is_named_after_its_ticket_and_replaces_a_save() -> Result<()> {
+    let Fixture {
+        c,
+        mut w,
+        mut t,
+        _tmp,
+        ..
+    } = fixture()?;
+    let path = tree(&w).to_owned();
+    let range = format!("{}..HEAD", w.s("base"));
+    // Such a name is no comment to leave out, whatever the settings of Git.
+    git(&path, &["config", "commit.cleanup", "strip"])?;
+    // Saved when the work stopped, then taken up again.
+    snapshot(&c, &w, "Stopped, unverified")?;
+    fs::write(path.join("answer.js"), "module.exports = 42")?;
+    let first = record(&c, &w, &t, "#1 Respond with 42")?;
+    assert_eq!(
+        git(&path, &["log", "--format=%B", &range])?,
+        "#1 Respond with 42\n\nRelais-Ticket: R-AABBCC0000\n"
+    );
+    // Checked, it stays below what follows. So does one the person was shown,
+    // under the name an older release gave it.
+    w["last"] = json!({"sha":first});
+    fs::write(path.join("answer.js"), "module.exports = 6 * 7")?;
+    let shown = snapshot(&c, &w, "Work to verify")?;
+    t["evidence"] = json!({"sha":shown});
+    assert_eq!(record(&c, &w, &t, "Respond with 42")?, shown);
+    assert!(ancestor(&path, &first, &shown)?);
+    Ok(())
+}
+#[test]
 fn only_parent_conventions_in_handoffs_including_literal_paths() -> Result<()> {
     let Fixture {
         c,
