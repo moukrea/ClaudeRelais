@@ -529,7 +529,7 @@ fn astray(
         return Ok(None);
     }
     write_json(&told, &json!({"turn":seen["nonce"],"at":now()}))?;
-    if seen.b("asks") && !seen.b("canStart") {
+    if seen.b("asks") {
         return Ok(Some("Relais · They asked a question: answer it and offer the change, without editing. Only if they did ask for this edit in their own folder, make it again and it will pass.".into()));
     }
     let mut place = doing(state, folder, session);
