@@ -27,6 +27,14 @@ fn due(c: &Client, t: &V, w: &V, r: &V, files: &[String]) -> Result<bool> {
         _ => git::sensitive(r, files) || long(c, t, w, r, files)?,
     })
 }
+/// Whether a ticket may have been edited since this entry. The store gives its
+/// latest entries, the last one first: those it leaves out may hold an edit.
+fn edited(events: &[V], since: i64) -> bool {
+    events.last().is_none_or(|e| e.i("rev") > since + 1)
+        || events
+            .iter()
+            .any(|e| e["action"] == "edit" && e.i("rev") > since)
+}
 impl Runner<'_> {
     pub(super) fn submit(
         &mut self,
@@ -220,9 +228,7 @@ impl Runner<'_> {
             return Ok(false);
         }
         // Edited since, the ticket may ask for a review, or for something else.
-        let entries = self.c.get(t.s("id"))?;
-        let edit = |v: &V| v["action"] == "edit" && v.i("rev") > w.i("raised");
-        if entries["events"].list().iter().any(edit) {
+        if edited(self.c.get(t.s("id"))?["events"].list(), w.i("raised")) {
             return Ok(false);
         }
         let text = format!(
@@ -445,5 +451,20 @@ impl Runner<'_> {
             *s.lease.lock().unwrap()=s.t.clone();
             s.verify_or_land()
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn an_edit_out_of_sight_counts_as_one() {
+        let entry = |rev: i64, action: &str| json!({"rev":rev,"action":action});
+        let events = [entry(9, "submit"), entry(8, "edit"), entry(7, "submit")];
+        assert!(edited(&events, 7) && !edited(&events, 8));
+        // The store left out what came before.
+        let latest = [entry(9, "submit"), entry(8, "start")];
+        assert!(edited(&latest, 6) && !edited(&latest, 7));
+        assert!(edited(&[], 6));
     }
 }
