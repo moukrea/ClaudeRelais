@@ -32,6 +32,10 @@ const BACKGROUND: u64 = 600_000;
 const WAITS: usize = 8;
 /// Said when one request is left to a role that reads and answers.
 const LAST_REQUEST: &str = "This session has one request left, so no more tools. Answer now with the JSON object your instructions ask for, from what you have already read. Say in it what you could not check.";
+/// A session may work for hours. Without a sign from it for that long, it hangs.
+const QUIET: u64 = 1_800_000;
+/// No session outlives this, whatever it does.
+const LONGEST: u64 = 12 * 3_600_000;
 fn interrupted() -> &'static str {
     tr("Session interrupted or timed out.")
 }
@@ -86,8 +90,23 @@ struct Controller<'a> {
     /// Turns opened only for that.
     waits: usize,
     deadline: Instant,
+    /// How long it may stay without a sign, when only that bounds it.
+    quiet: Option<Duration>,
+    /// Its last sign: a hook or a line of its transcript. The status line
+    /// repeats by itself and tells nothing.
+    sign: Instant,
+    /// About when it sent its last request, for the age of its cache.
+    last: i64,
+    /// It gave no sign, and no person had been asked for anything.
+    hung: bool,
 }
 impl Controller<'_> {
+    /// When a session that gives no sign is given up. The end of a turn and a
+    /// tool of the launcher have limits of their own.
+    fn silence(&self) -> Option<Instant> {
+        let own = self.hold.is_some() || self.settle.is_some();
+        self.quiet.filter(|_| !own).map(|quiet| self.sign + quiet)
+    }
     fn attention(&mut self, action: &str) {
         if self.terminal["permission"] == action {
             return;
@@ -350,6 +369,19 @@ impl Controller<'_> {
                 self.failure = interrupted().into();
                 break;
             }
+            if self.silence().is_some_and(|t| t <= now) {
+                if self.run.rpc.as_ref().is_some_and(|m| m.busy()) {
+                    self.sign = now;
+                    continue;
+                }
+                self.hung = !self.terminal.has("permission");
+                self.failure = l(
+                    "The session gave no sign for too long.",
+                    "La session n’a plus donné signe de vie.",
+                )
+                .into();
+                break;
+            }
             if self.opening.is_some_and(|t| t <= now) {
                 self.failure = l(
                     "The terminal did not connect.",
@@ -387,6 +419,7 @@ impl Controller<'_> {
                 self.settle,
                 self.hold,
                 sleeper,
+                self.silence(),
             ]
             .into_iter()
             .flatten()
@@ -412,11 +445,19 @@ impl Controller<'_> {
                     }
                 }
                 Ok(Event::Hook(mut socket, data)) => {
+                    if data["type"] != "Status" {
+                        self.sign = Instant::now()
+                    }
+                    if data["type"] == "Stop" {
+                        self.last = crate::common::now()
+                    }
                     if let Some(reply) = self.hook(data) {
                         let _ = ipc::send(&mut socket, &reply);
                     }
                 }
                 Ok(Event::Transcript) => {
+                    self.sign = Instant::now();
+                    self.last = crate::common::now();
                     self.read();
                     if self.meter.requests() as i64 > self.run.turns {
                         self.failure = turns().into()
@@ -424,6 +465,7 @@ impl Controller<'_> {
                     self.conclude()
                 }
                 Ok(Event::Idle) => {
+                    self.sign = Instant::now();
                     // Claude Code now hands the result over in a new turn.
                     if self.ended.is_some() && self.settle.is_none() {
                         self.hold = Some(after(NEXT_TURN))
@@ -493,7 +535,7 @@ impl Controller<'_> {
         } else {
             &self.answer
         };
-        json!({"response":answer,"session":self.session,"usage":usage,"waits":(self.waits>0).then_some(self.waits),"error":(!self.failure.is_empty()).then_some(&self.failure),"partial":partial.then_some(true)}).compact()
+        json!({"response":answer,"session":self.session,"usage":usage,"waits":(self.waits>0).then_some(self.waits),"error":(!self.failure.is_empty()).then_some(&self.failure),"last":self.last,"hung":self.hung.then_some(true),"partial":partial.then_some(true)}).compact()
     }
 }
 pub(super) fn execute(run: &Run, mut start: V) -> Result<V> {
@@ -550,10 +592,16 @@ pub(super) fn execute(run: &Run, mut start: V) -> Result<V> {
         patience: None,
         sleeper: None,
         waits: 0,
-        deadline: after(
-            run.timeout
-                .unwrap_or_else(|| (run.r.i("timeoutSeconds") as u64 * 3000).max(300000)),
-        ),
+        deadline: after(run.timeout.unwrap_or(LONGEST)),
+        quiet: run.timeout.is_none().then(|| {
+            // A command of the project may take that long without a word.
+            let checks = run.r.i("timeoutSeconds") as u64 * 3000;
+            let test = envvar("RELAIS_TEST_QUIET_MS").parse().ok();
+            Duration::from_millis(test.unwrap_or(QUIET.max(checks)))
+        }),
+        sign: Instant::now(),
+        last: now(),
+        hung: false,
     };
     if !run.stop.stopped() {
         terminals::track(&run.state, &runner.terminal, folder)?;

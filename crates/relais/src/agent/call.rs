@@ -293,7 +293,16 @@ impl Runner<'_> {
             )?)
         }
         let shared = (role == "worker").then_some(&work);
-        let result = self.attempt(&run, resume, sent, shared)?;
+        let result = match self.attempt(&run, resume, sent, shared) {
+            // Its work is in the worktree: a session that hangs is taken up
+            // again, once, by the rule that applies to any other.
+            Err(e) if status(&e) == 408 && role == "worker" && !self.opts.b("revived") => {
+                drop(run);
+                self.opts["revived"] = json!(true);
+                return self.call(role, None);
+            }
+            other => other?,
+        };
         if plain && role == "worker" {
             return Ok(handover::heard(result.s("response")));
         }
@@ -436,9 +445,14 @@ impl Runner<'_> {
             "usage",
             json!({"usage":result["usage"],"role":role,"waits":result["waits"],"partial":result.b("partial")}).compact(),
         )?;
-        if role == "worker" && !(result.b("partial") && result.has("error")) {
-            self.w.merge(json!({"session":result["session"],"lastRequest":now(),"peak":result["usage"]["peak"]}));
+        // A session that was cut can go on. One that never got an answer
+        // leaves the one before it as it was.
+        if role == "worker" && result["usage"].i("requests") > 0 {
+            self.w.merge(json!({"session":result["session"],"lastRequest":result["last"],"peak":result["usage"]["peak"]}));
             git::save(self.c, &self.w)?
+        }
+        if result.b("hung") {
+            return Err(fault(408, result.s("error")));
         }
         if result.has("error") {
             bail!("{}", result.s("error"))

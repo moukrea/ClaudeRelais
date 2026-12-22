@@ -99,6 +99,7 @@ if (process.env.FAKE_CLAUDE_RECORD)
 // A long dossier arrives as a file the session reads itself.
 const handed = /(?:The ticket|Your request) is in the file (.+?)\. Read it whole/.exec(opening);
 const input = handed ? opening + '\n' + readFileSync(handed[1], 'utf8') : opening;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // An ordinary session on the plain path ends on a message, not on JSON. It
 // remembers so when it is resumed with nothing but the next thing to do.
 const ordinary = join(folder, session + '.plain');
@@ -319,7 +320,6 @@ const spoke = (content = []) =>
     message: { model: 'synthetic-local', usage, content },
   });
 const queue = (operation) => row({ type: 'queue-operation', operation });
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // A reviewer that never stops reading, until it is told to answer or is cut.
 if (mode === 'long-review' && role === 'review')
   for (;;) {
@@ -332,6 +332,18 @@ if (mode === 'long-review' && role === 'review')
     }
     if (reply.stop) await wait(20000);
   }
+// The first session does its work and hangs. Resumed, it works for longer than
+// a silent one is waited for.
+if (mode === 'hang' && role === 'worker') {
+  const again = args.includes('--resume');
+  for (let step = 0; step < (again ? 9 : 1); step++) {
+    const toolId = randomUUID();
+    spoke([{ type: 'tool_use', id: toolId, name: 'Read', input: {} }]);
+    await pulse('PreToolUse', { toolId });
+    await pulse('Status', { usd: previous + 0.02, prompt });
+    await wait(again ? 400 : 60000);
+  }
+}
 // The first review is cut by an error of the service. The next one ends.
 if (mode === 'cut-review' && role === 'review' && !existsSync(join(folder, 'cut'))) {
   writeFileSync(join(folder, 'cut'), '');

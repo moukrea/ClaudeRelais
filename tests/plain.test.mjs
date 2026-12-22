@@ -199,6 +199,23 @@ test('A word said while tests still run in the background is not the end', (t) =
   );
 });
 
+test('A session that hangs is taken up again once, and one that works is not cut', (t) => {
+  const { cli, draft, env, seen } = recorded(t, 'hang');
+  env.RELAIS_TEST_QUIET_MS = '2500';
+  const ticket = draft('--start');
+  assert.equal(ticket.state, 'delivered');
+  const runs = cli('runs', ticket.id);
+  assert.deepEqual(
+    runs.map((r) => [r.role, r.resume, r.ok]),
+    [
+      ['worker', false, false],
+      ['worker', true, true],
+    ],
+  );
+  assert.equal(runs[0].session, runs[1].session);
+  assert.equal(seen().opening, 'Go on with this ticket from where you stopped.');
+});
+
 // A suite of two files. Run whole it may say more than its files say alone.
 const files = (f, whole) => {
   writeFileSync(

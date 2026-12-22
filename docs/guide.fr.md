@@ -230,6 +230,8 @@ claude-relais init --project catalogue \
   --check 'node --test {tests}' --regression 'node --test'
 ```
 
+**Une session qui ne répond plus.** Un agent peut travailler des heures : seuls son budget et `--turns` le bornent, et douze heures dans tous les cas. Après une demi-heure sans signe, ou trois fois `--timeout` si c’est plus long, Relais arrête la session et la reprend une fois là où elle en était. Si elle se bloque encore, le ticket attend `go ID`.
+
 **Une commande longue de l’agent.** Un cache de cinq minutes expirerait pendant ce temps, et toute la conversation serait réécrite. Au bout de 3 min 45, la commande continue en arrière-plan. Tant qu’elle tourne, un tour d’un mot toutes les 3 min 45 garde le cache, huit fois au plus. Un serveur oublié ne retient pas le résultat : au bout d’une demi-heure, Relais prend le dernier message comme réponse. Le ticket montre combien de ces tours il a fallu. Il n’y en a aucun tant qu’un ticket attend une personne.
 
 Un échec de la suite est ensuite vérifié sur ses seuls fichiers : rejoués deux fois seuls, puis une fois sur la base. La suite entière ne tourne jamais sur la base quand le lanceur de tests nomme le fichier de chaque échec.

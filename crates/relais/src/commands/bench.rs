@@ -12,6 +12,8 @@ use crate::{
     session::{parse_answer, Run},
 };
 
+/// Milliseconds for one session of a trial.
+const TRIAL: u64 = 300_000;
 fn repo(root: &Path, s: &V) -> Result<()> {
     private_dir(root)?;
     git::git(root, &["init", "-b", "main"])?;
@@ -73,6 +75,7 @@ fn baseline(c: &Client, t: &V, r: &V, user: &str, reference: bool, stop: &Cancel
             Ok(json!(tr("Passed")))
         },
     )?);
+    run.timeout = Some(TRIAL);
     run.execute()
 }
 struct Trial<'a> {
@@ -105,6 +108,7 @@ impl Trial<'_> {
             lead.turns = 5;
             lead.prompt=format!("Write one implementer a concise design and verification brief in at most 60 words. Do not edit code. Return only JSON {{\"plan\":\"brief\"}}. {user}");
             lead.budget = (self.limit * 0.4).min(0.4);
+            lead.timeout = Some(TRIAL);
             let result = lead.execute()?;
             check!(
                 !result.has("error"),
