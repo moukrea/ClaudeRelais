@@ -12,6 +12,7 @@ import { account, between, cold, events, requests, total } from './usage.mjs';
 
 export const SHOW = 'Show me the delivery.';
 export const APPROVE = 'I reviewed and approve.';
+export const REFRESH = 'Refresh the base and run the checks again.';
 // What a person types on the launch command. Nothing, for what Claude Code would choose by itself.
 export const choice = ({ model, effort }) => [
   ...(model && model !== 'native' ? ['--model', model] : []),
@@ -456,7 +457,7 @@ export class Relais extends Workspace {
       const queued = open.filter((t) => (t.state === 'open' ? t.started : t.resumeRequested));
       const pending = open.filter((t) => t.state === 'approval');
       if (!running.length && queued.length && pending.length) {
-        this.typed = (this.typed ?? 0) + (await this.approve(pending[0]));
+        this.typed = (this.typed ?? 0) + (await this.approve(pending[0], pending.length));
         continue;
       }
       if (!running.length && !queued.length) return this.outcome(text);
@@ -471,11 +472,11 @@ export class Relais extends Workspace {
   async delivered(dir) {
     const waiting = this.pending();
     for (const t of waiting.length > 1 ? waiting : [])
-      this.typed = (this.typed ?? 0) + (await this.approve(t));
+      this.typed = (this.typed ?? 0) + (await this.approve(t, waiting.length));
     const ticket = waiting.length === 1 ? this.proposal(waiting[0]) : undefined;
     const sha = ticket ? ticket.evidence.sha : this.integration();
     const tree = this.whole(sha);
-    this.reviewed = { ticket, sha, tree };
+    this.reviewed = { ticket, tree };
     fs.mkdirSync(dir, { recursive: true });
     const tar = execFileSync('git', ['archive', tree], { cwd: this.checkout, maxBuffer: 1 << 28 });
     execFileSync('tar', ['-x', '-C', dir], { input: tar });
@@ -512,19 +513,45 @@ export class Relais extends Workspace {
     await this.terminal.idle();
     this.approvals.push({ from, to: Date.now() });
   }
-  // Approves one delivery in the conversation. Resolves to the number of messages typed.
-  async approve(ticket) {
+  // The ticket, once nothing runs on it any more.
+  async rested(id) {
+    for (const end = Date.now() + this.limit; Date.now() < end; await delay(this.poll)) {
+      const { ticket } = this.cli('show', id);
+      if (!RUNNING.includes(ticket.state) && !ticket.resumeRequested) return ticket;
+      await this.terminal.idle();
+    }
+    throw this.terminal.incident(`${id} never settled`);
+  }
+  // The project moved on after the checks of this delivery: another one was integrated, or a commit
+  // made in the checkout.
+  behind(ticket) {
+    const bases = [this.integration(), git(this.checkout, 'rev-parse', 'HEAD')];
+    return bases.some((base) => !contains(this.checkout, ticket.evidence.sha, base));
+  }
+  // Approves one delivery in the conversation. Resolves to the number of messages typed. Relais
+  // refuses one that is behind: it is brought up to date with the person's agreement, checked again
+  // and shown again, and this has to be approved too. Among several, it is asked for by its name.
+  async approve(ticket, among = 1) {
     const { id } = ticket;
-    for (let typed = 0; typed < 6; ) {
+    for (let typed = 0; typed < 10; ) {
       if (!this.presented(ticket)) {
-        await this.approvalTurn(SHOW);
+        await this.approvalTurn(among > 1 ? SHOW.replace('.', ` of ${id}.`) : SHOW);
         typed += 1;
         if (!this.presented(ticket)) continue;
       }
       this.proposal(ticket);
       await this.approvalTurn(this.words(ticket));
       typed += 1;
-      const current = this.cli('show', id).ticket;
+      let current = await this.rested(id);
+      if (current.state === 'approval' && current.rev === ticket.rev && this.behind(ticket)) {
+        const offered = () =>
+          this.notes('.decision.json').some((p) => p.id === id && p.operation?.name === 'recheck');
+        for (const words of offered() ? ['yes'] : [REFRESH, 'yes']) {
+          await this.approvalTurn(words);
+          typed += 1;
+        }
+        current = await this.rested(id);
+      }
       if (
         current.state === 'delivered' &&
         current.project === this.target &&
@@ -533,25 +560,27 @@ export class Relais extends Workspace {
         return typed;
       if (current.state !== 'approval')
         throw new Incident(`Unexpected result for ${id}: ${current.state}`);
+      ticket = current;
     }
     throw this.terminal.incident(`${id} could not be approved in the conversation`);
   }
   // A request that follows a delivery nobody has answered yet: the person takes it first.
   async clear() {
     let typed = 0;
-    for (const ticket of this.pending()) typed += await this.approve(ticket);
+    const waiting = this.pending();
+    for (const ticket of waiting) typed += await this.approve(ticket, waiting.length);
     return typed;
   }
   async accept() {
     let typed = this.typed ?? 0;
     this.typed = 0;
     const pending = this.pending();
-    const { ticket, sha, tree } = this.reviewed;
+    const { ticket, tree } = this.reviewed;
     if (ticket ? pending.length !== 1 || pending[0].id !== ticket.id : pending.length)
       throw new Incident('The pending delivery changed during review');
     if (ticket) typed += await this.approve(ticket);
     this.checkOthers();
-    if (this.integration() !== sha)
+    if (this.whole(this.integration()) !== tree)
       throw new Incident('The integrated commit differs from the one judged');
     this.commit();
     this.accepted = tree;

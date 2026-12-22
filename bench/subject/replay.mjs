@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { plan, prepare, remaining } from '../lib/cases.mjs';
 import { judge, readerRule } from '../lib/judge.mjs';
 import { pass } from '../lib/pass.mjs';
-import { Plain, Relais, APPROVE } from '../lib/sides.mjs';
+import { Plain, Relais, APPROVE, REFRESH } from '../lib/sides.mjs';
 import { applySolution, walk } from './project.mjs';
 
 const bin = resolve(process.env.RELAIS_TEST_CLI || 'target/debug/claude-relais');
@@ -139,3 +139,74 @@ for (const scenario of ['project', 'multi']) {
     assert.ok(state.steps.every((s) => s.passed && s.corrections === 0 && s.messages.length === 2));
   });
 }
+
+// Work given out side by side comes back in several deliveries, all made from the same project. The
+// first one integrated leaves the others behind it.
+test('Deliveries made side by side are all integrated, each brought up to date first', async (t) => {
+  const temp = fs.mkdtempSync(join(tmpdir(), 'bench-replay-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const root = join(temp, 'relais');
+  prepare(root, 'orchestration');
+  const options = { scenario: 'orchestration', bin, model: 'native', effort: 'native', window: 100000 };
+  const side = new Relais({ ...options, root, sockets: temp, poll: 50 });
+  Object.assign(side.env, { RELAIS_CLAUDE: '/bin/false', CLAUDE_CONFIG_DIR: join(temp, 'config') });
+  delete side.env.NODE_TEST_CONTEXT;
+  side.terminal.transcript = () => undefined;
+  side.terminal.start = (...args) => assert.deepEqual(args, [bin, '--fresh']);
+  side.terminal.idle = async () => ({ text: 'Both are ready.', at: 1 });
+  side.start();
+  side.mark();
+  side.select({ target: 'toolshed' });
+  const make = (name) => {
+    const about = ['--criteria', name, '--project', 'toolshed', '--scope', 'notes'];
+    const started = side.cli('quick', name, '--manual', '--route', 'here', ...about);
+    fs.mkdirSync(join(started.worktree, 'notes'), { recursive: true });
+    fs.writeFileSync(join(started.worktree, 'notes', name + '.txt'), name);
+    const done = side.cli('finish', started.id, name);
+    assert.equal(done.state, 'approval', name);
+    return done.id;
+  };
+  const said = [];
+  let shown;
+  const show = (id) => {
+    const { ticket } = side.cli('show', id);
+    shown = ticket;
+    const dir = join(side.home, 'profiles', 'local', 'topics', 'test');
+    fs.mkdirSync(dir, { recursive: true });
+    const decision = { id, rev: ticket.rev, sha: ticket.evidence.sha, at: Date.now() };
+    const what = { kind: 'delivery', delivery: 'integration', localCommit: true };
+    fs.writeFileSync(join(dir, 'test.decision.json'), JSON.stringify({ ...decision, ...what }));
+  };
+  side.terminal.say = async (text) => {
+    said.push(text);
+    side.terminal.sent = Date.now() - 1;
+    if (said.length === 1) return void [make('one'), make('two')];
+    const named = /R-\w+/.exec(text)?.[0];
+    if (named) return show(named);
+    if (text === 'yes') return side.cli('recheck', shown.id) && show(shown.id);
+    if (text !== APPROVE) return assert.equal(text, REFRESH);
+    // The conversation refuses here what the command line would refuse a moment later.
+    if (side.behind(shown)) return;
+    side.cli('approve', shown.id, '--commit', shown.evidence.sha);
+    side.cli('land', shown.id);
+  };
+  await side.say('Write both notes.');
+  assert.equal((await side.settle()).kind, 'done');
+  const copy = join(temp, 'copy');
+  await side.delivered(copy);
+  for (const name of ['one', 'two'])
+    assert.equal(fs.readFileSync(join(copy, 'notes', name + '.txt'), 'utf8'), name);
+  assert.equal(await side.accept(), 7);
+  assert.deepEqual(
+    said.slice(1).map((text) => text.replace(/R-\w+/, 'ID')),
+    [
+      'Show me the delivery of ID.',
+      APPROVE,
+      'Show me the delivery of ID.',
+      APPROVE,
+      REFRESH,
+      'yes',
+      APPROVE,
+    ],
+  );
+});
