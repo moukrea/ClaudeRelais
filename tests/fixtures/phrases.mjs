@@ -786,6 +786,12 @@ export const onward = [
   'Corrige l’en-tête puis redéploie.',
   'Fix the header, then ask Marc to look',
   'Corrige l’en-tête puis vide le cache',
+  'Fix the header and run `bin/reload`.',
+  'Fix the header, then `npm publish`.',
+  'Fix the header and `git push`.',
+  'Fix the header and tell the team. The button on the page is wrong.',
+  'Fix the header, then make a release.',
+  'Corrige l’en-tête et fais la prochaine release',
   // Tied to the approval itself.
   'Fix the header. Once approved, deploy.',
   'Corrige l’en-tête. Dès que c’est validé, vide le cache.',
@@ -819,6 +825,17 @@ export const whole = [
   'Fix the publish button',
   'Add a button and show a toast when the user saves',
   'Fix the header and add a test',
+  // Names, and the steps of the ticket, printed as code.
+  'Rename `feeCents` and `owedCents`.',
+  'Renomme `feeCents` et `owedCents`.',
+  'Call them “Due” and “Late”.',
+  'Fix the header, then run `npm test`.',
+  'Corrige l’en-tête puis lance `cargo test`.',
+  'If I add a category and run `npm run build`, the card must follow.',
+  // When, not what.
+  'Here is what the next release needs: fix the header.',
+  'Fix the header, for the next release.',
+  'Corrige l’en-tête pour la prochaine release.',
 ];
 // Nothing to change: no word on how to open a ticket.
 export const asks = [

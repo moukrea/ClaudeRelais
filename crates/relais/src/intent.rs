@@ -22,6 +22,23 @@ fn printed(line: &str) -> bool {
 /// What the person typed themselves, folded on one line. Code, quotes and what
 /// a program printed order nothing and refuse nothing.
 fn own_words(text: &str) -> String {
+    typed_words(text, |_| "x")
+}
+/// The word that stands for a piece of code where a command may be left for
+/// after the change: a step of the ticket, another command, or only a name.
+fn stand_in(code: &str) -> &'static str {
+    let code = code.trim_matches(|c: char| "`\"“”«» $".contains(c));
+    if !re!(r"^(?:\.{0,2}/|(?:bin|scripts?|tools?)/|(?:sudo|git|gh|glab|npm|npx|pnpm|yarn|bun|node|deno|docker|podman|kubectl|helm|systemctl|ssh|scp|rsync|curl|make|cargo|go|pip|python3?|uv|poetry|terraform|ansible[\w-]*|vercel|netlify|wrangler|firebase|heroku|fly|aws|gcloud|az) )").is_match(code) {
+        "y"
+    } else if re!(r"(?i)\b(?:tests?|check|lint\w*|build|fmt|format|typecheck|tsc|compile)\b").is_match(code)
+        && !re!(r"(?i)\b(?:push|publish|deploy\w*|release|restart|reload|up)\b").is_match(code)
+    {
+        "the build"
+    } else {
+        "x"
+    }
+}
+fn typed_words(text: &str, code: fn(&str) -> &'static str) -> String {
     let text = re!(r"(?s)```.*?```").replace_all(text, "\n");
     let text = re!(r"(?ms)^[ \t]*/\*.*?\*/").replace_all(&text, "\n");
     let mut out = String::new();
@@ -31,7 +48,8 @@ fn own_words(text: &str) -> String {
             gap = true;
             continue;
         }
-        let line = re!(r#"`[^`]*`|"[^"]*"|“[^”]*”|«[^»]*»"#).replace_all(line, "x");
+        let line = re!(r#"`[^`]*`|"[^"]*"|“[^”]*”|«[^»]*»"#)
+            .replace_all(line, |found: &regex::Captures| code(&found[0]));
         let item = re!(r"^(?:[-*•+]|\d{1,3}[.)])\s+").replace(&line, "");
         if item.len() < line.len() && !out.is_empty() && required(&fold(&item)) {
             gap = true;
@@ -178,8 +196,10 @@ fn delivers(text: &str) -> bool {
 /// Speaks of something past the commit: a push, a pull request, a release. Then
 /// an approval may leave work to do, and what is left is for the model to read.
 pub(crate) fn past_commit(text: &str) -> bool {
-    // "The push notifications", "the publish button" speak of the product.
-    let text = re!(r"\bpush(?:es|ed)? (?:notifications?|buttons?|messages?|the \w+ (?:down|up|left|right))\b|\bnotifications? push\b|\b(?:bouton|button|date|page|notes?|etat|status|state|statut) (?:de |of |to |la |the )*(?:push|publi\w*|release|deploy\w*|deploi\w*)\b|\b(?:release|publish(?:ing)?|deploy(?:ment)?) (?:dates?|buttons?|pages?|notes?|status|states?|forms?)\b").replace_all(&fold(text), " ").into_owned();
+    // "The push notifications", "the publish button" speak of the product, and
+    // "for the next release" tells when.
+    let text = re!(r"\b(?:for|in|into|with|of|pour|dans|avec|de) (?:the |this |our |your |la |cette |notre )?(?:next |same |coming |upcoming |current |prochaine |meme )?release\b|\b(?:the|this|our|la|cette|notre) (?:next |coming |upcoming |prochaine )?release (?:needs?|has|is|will|must|should|contains?|doit|sera|est|contient|a besoin)\b").replace_all(&fold(text), " ").into_owned();
+    let text = re!(r"\bpush(?:es|ed)? (?:notifications?|buttons?|messages?|the \w+ (?:down|up|left|right))\b|\bnotifications? push\b|\b(?:bouton|button|date|page|notes?|etat|status|state|statut) (?:de |of |to |la |the )*(?:push|publi\w*|release|deploy\w*|deploi\w*)\b|\b(?:release|publish(?:ing)?|deploy(?:ment)?) (?:dates?|buttons?|pages?|notes?|status|states?|forms?)\b").replace_all(&text, " ").into_owned();
     re!(r"\b(?:push\w*|pousse[rz]?|(?:re-?)?(?:deploy\w*|deploi\w*|publish\w*|publi(?:e|er|es|ez))|releases?|pull requests?|merge requests?|[pm]rs?|(?:merge|fusionne[rz]?)\b[^.!?;]{0,40}\b(?:to|into|in|on|dans|sur|vers|avec) (?:main|master|prod\w*))\b").is_match(&text)
 }
 /// Whether a request goes on after the change itself. An approval that nobody
@@ -204,9 +224,11 @@ fn onward(text: &str) -> bool {
         || re!(r"\b(?:then|afterwards?|after that|finally|once \w+(?:'s| is| are)? \w+|puis|ensuite|enfin|apres ca|une fois \w+)\b[, ]*").split(text).skip(1).any(|rest| {
             clauses(rest).find(|clause| !clause.is_empty()).is_some_and(outlasts)
         })
-        // "And tell the team" as well, unless the product does it.
+        // "And tell the team" as well, unless the product does it. Two names
+        // printed as code are a list.
         || re!(r"\b(?:and|et)\b").split(text).skip(1).any(|rest| {
-            clauses(rest).next().is_some_and(outlasts)
+            let rest = rest.split(['.', '!', '?', ';']).next().unwrap_or("");
+            clauses(rest).next().is_some_and(|clause| clause != "y" && outlasts(clause))
                 && !re!(r"\b(?:users?|members?|clients?|customers?|players?|visitors?|buttons?|pages?|timers?|when|if|on|utilisateurs?|membres?|joueurs?|visiteurs?|boutons?|quand|si|au clic)\b").is_match(rest)
         })
 }
@@ -243,7 +265,7 @@ fn outlasts(clause: &str) -> bool {
         |(?:delete|remove|drop|supprime[rz]?|efface[rz]?)\b.{0,30}\b(?:branch(?:es)?|branches?|worktrees?|tags?)
         |(?:update|mets?\ a\ jour)\b.{0,30}\b(?:issue|ticket|board|server|serveur|machines?|app|appli)
         # Only a command, printed as code.
-        |(?:(?:run|execute[rz]?|do|fais)\ )?x$
+        |(?:(?:run|execute[rz]?|do|fais)\ )?[xy]$
         )(?:\b|$)").is_match(body)
 }
 /// What becomes of the delivery, or of other work. It changes nothing in what
@@ -796,6 +818,7 @@ pub(crate) fn flags(text: &str) -> V {
     let said = own_words(text);
     let (decision, target, reviewed) = permission(&norm);
     let request = free_of_tests(&said);
+    let after = free_of_tests(&typed_words(text, stand_in));
     let mut refs = vec![];
     for m in re!(r"(?i)\bR-[0-9A-F]{10}\b").find_iter(text) {
         let id = m.as_str().to_ascii_uppercase();
@@ -949,7 +972,7 @@ pub(crate) fn flags(text: &str) -> V {
         "canStart":start,"resume":start&&resume,"stop":stop,"openTerminal":terminal,"openQuestions":questions,
         "addressed":addressed_reply(text),"accessHash":access,"delegate":dispatch_order(text),
         "go":goes(&norm).then_some(true),"changes":changes,"fixes":fixes.then_some(true),"asks":answers.then_some(true),"live":live.then_some(true),"delivers":delivers.then_some(true),
-        "beyond":onward(&request).then_some(true),
+        "beyond":onward(&after).then_some(true),
         "shows":shows.then_some(true),"another":(shows&&another(&norm)).then_some(true),"ordered":ordered.then_some(true),"dropped":dropped.then_some(true),"welcome":welcome.then_some(true),
         "assent":accord,"more":more,"hash":key_for(text)
     }).compact()
