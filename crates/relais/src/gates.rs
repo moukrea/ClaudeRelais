@@ -165,6 +165,61 @@ const HOSTS: [(&str, &str); 2] = [
     ),
     ("nsswitch.conf", "hosts: files\n"),
 ];
+/// What the sandbox shows of this machine, besides Node and npm, and where it
+/// looks for programs there.
+const SHOWN: [&str; 9] = [
+    "/usr",
+    "/bin",
+    "/lib",
+    "/lib64",
+    "/sbin",
+    "/etc/ld.so.cache",
+    "/etc/alternatives",
+    "/home/linuxbrew/.linuxbrew",
+    "/opt/homebrew",
+];
+const PROGRAMS: [&str; 4] = [
+    "/home/linuxbrew/.linuxbrew/bin",
+    "/usr/local/bin",
+    "/usr/bin",
+    "/bin",
+];
+/// The folders of dependencies a project has ready for its checks.
+pub(crate) fn mountable(repo: &Path) -> Vec<&'static str> {
+    let ready = |name: &&str| {
+        let own = json!({"repo":repo,"path":repo});
+        dependencies(&own, &json!({"sandbox":"linux","deps":[name]})).is_ok()
+    };
+    ["node_modules", "vendor"]
+        .into_iter()
+        .filter(ready)
+        .collect()
+}
+/// Said of a command whose program is installed on this machine, but not where
+/// the sandbox looks: a version manager keeps its own in the home folder.
+pub(crate) fn hidden(command: &str) -> Option<String> {
+    let name = command.split_whitespace().find(|s| !s.contains('='))?;
+    let seen = |dir: &&str| {
+        let file = Path::new(dir).join(name).canonicalize();
+        file.is_ok_and(|p| SHOWN.iter().any(|d| p.starts_with(d)))
+    };
+    let known = name.contains('/') || matches!(name, "node" | "npm" | "npx");
+    (!known && process::path_to(name).is_some() && !PROGRAMS.iter().any(seen)).then(|| {
+        format!("{name}{}", tr(" is installed where the sandbox does not look. Install it for the whole machine, or run the checks outside with claude-relais init --trusted --accept."))
+    })
+}
+/// What to do about a command that found a program missing in the sandbox.
+fn remedy(w: &V, r: &V, command: &str) -> Option<String> {
+    if r["sandbox"] != "linux" {
+        return None;
+    }
+    hidden(command).or_else(|| {
+        let ready = mountable(source(w));
+        (!ready.is_empty() && r["deps"].list().is_empty()).then(|| {
+            format!("{}{}", tr("The checks do not see the installed dependencies. Mount them with claude-relais init --deps "), ready.join(","))
+        })
+    })
+}
 fn confined(c: &State, w: &V, r: &V, peers: Option<&Path>) -> Result<Command> {
     let mut cmd = Command::new("bwrap");
     cmd.args([
@@ -181,17 +236,7 @@ fn confined(c: &State, w: &V, r: &V, peers: Option<&Path>) -> Result<Command> {
         "--dir",
         "/etc",
     ]);
-    for folder in [
-        "/usr",
-        "/bin",
-        "/lib",
-        "/lib64",
-        "/sbin",
-        "/etc/ld.so.cache",
-        "/etc/alternatives",
-        "/home/linuxbrew/.linuxbrew",
-        "/opt/homebrew",
-    ] {
+    for folder in SHOWN {
         let path = Path::new(folder);
         if !path.exists() {
             continue;
@@ -240,7 +285,7 @@ fn confined(c: &State, w: &V, r: &V, peers: Option<&Path>) -> Result<Command> {
             bins.push("/opt/relais".into())
         }
     }
-    bins.push("/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:/usr/bin:/bin".into());
+    bins.push(PROGRAMS.join(":"));
     cmd.arg("--bind").arg(tree(w)).args([
         "/work",
         "--chdir",
@@ -450,7 +495,13 @@ pub(crate) fn execute(
     check!(
         !output.lines().any(|s| s.starts_with("bwrap:")) && !matches!(exit, None | Some(126 | 127)),
         409,
-        format!("{}{detail}", tr("Check command unavailable · "))
+        format!(
+            "{}{detail}{}",
+            tr("Check command unavailable · "),
+            remedy(w, r, command)
+                .map(|text| format!(" · {text}"))
+                .unwrap_or_default()
+        )
     );
     let ok = exit == Some(0);
     Ok(Outcome {

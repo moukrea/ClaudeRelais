@@ -596,6 +596,8 @@
   " was stopped at its limit of ": " a été arrêté à sa limite de ",
   "Last line · ": "Dernière ligne · ",
   "Check command unavailable · ": "Commande de preuve indisponible · ",
+  "The checks do not see the installed dependencies. Mount them with claude-relais init --deps ": "Les contrôles ne voient pas les dépendances installées. Les monter avec claude-relais init --deps ",
+  " is installed where the sandbox does not look. Install it for the whole machine, or run the checks outside with claude-relais init --trusted --accept.": " est installé là où le bac à sable ne regarde pas. L’installer pour toute la machine, ou lancer les contrôles hors du bac à sable avec claude-relais init --trusted --accept.",
   "No check command. Use init with --check or --regression.": "Aucune commande de contrôle. Préciser --check ou --regression avec init.",
   "Base checks failed · ": "Échec de la recette sur la base · ",
   " · logs in ": " · journaux dans ",

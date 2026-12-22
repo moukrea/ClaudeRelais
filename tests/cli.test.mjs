@@ -863,6 +863,20 @@ test('A check reaches a server it starts itself by the name localhost in the san
   assert.equal(green.sandbox, 'linux');
   assert.equal(green.controls.length, 1);
 });
+test('A check whose program the sandbox does not show says so, with what to do', (t) => {
+  if (spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', '/bin/true']).status !== 0)
+    return t.skip('Bubblewrap unavailable');
+  const { tmp, cli, run, env } = fixture(t);
+  // As a version manager does, in a folder of the person.
+  const own = join(tmp, 'own');
+  mkdirSync(own);
+  writeFileSync(join(own, 'probe'), '#!/bin/sh\n', { mode: 0o755 });
+  env.PATH += ':' + own;
+  cli('init', '--project', 'demo', '--check', 'probe --all', '--regression', 'probe --all');
+  const { status, stderr } = run('verify');
+  assert.equal(status, 1);
+  assert.match(stderr, /unavailable · .*probe is installed where the sandbox does not look\./s);
+});
 test('A finding creates one separate draft only on request', (t) => {
   const { cli, run, draft } = fixture(t, 'finding');
   cli('tune', '--flow', 'guided');

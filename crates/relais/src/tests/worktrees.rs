@@ -195,6 +195,12 @@ fn sandbox_mounts_only_matching_ignored_dependencies() -> Result<()> {
         )?
         .ok
     );
+    let missing = execute(&c, &w, &r, "mini", "private", &stop, None).err();
+    let missing = missing.unwrap().to_string();
+    assert!(
+        missing.contains("unavailable") && missing.ends_with("init --deps node_modules,vendor"),
+        "{missing}"
+    );
     r["deps"] = json!(["node_modules", "vendor"]);
     let run = |cmd| execute(&c, &w, &r, cmd, "deps", &stop, None);
     let outcome = run(
@@ -251,8 +257,14 @@ fn mounted_dependencies_only_ask_for_the_same_packages_and_a_free_place() -> Res
     let base = snapshot(&c, &w, "Manifests")?;
     w["base"] = json!(base);
     git(&root, &["merge", "--ff-only", &base])?;
+    assert!(mountable(&root).is_empty());
     private_dir(&root.join("node_modules/mini"))?;
     fs::write(root.join("node_modules/mini/index.js"), "")?;
+    assert_eq!(mountable(&root), ["node_modules"]);
+    // The checks would ask for this other lock file in the worktree too.
+    fs::write(root.join("yarn.lock"), "")?;
+    assert!(mountable(&root).is_empty());
+    fs::remove_file(root.join("yarn.lock"))?;
     // A new script and a new version of the project install nothing else.
     write(&path, "1.1.0", "2.0.0")?;
     assert_eq!(dependencies(&w, &r)?.len(), 3);
