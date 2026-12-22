@@ -233,7 +233,7 @@ impl Conversation {
             )
         } else {
             let end = if ends {
-                "When done, end your reply with a brief summary of the change. Relais then runs the checks, commits and shows the person diff, checks and commit. Do not announce or repeat them. A question in your last paragraph holds all this until its answer: ask only what you need. Call manage finish yourself only when Relais says so."
+                "When done, end your reply with a brief summary. Relais then runs the checks, commits and shows diff, checks and commit: do not announce or repeat them. A question in your last paragraph holds all this until its answer: ask only what you need. Call manage finish yourself only when Relais says so."
             } else {
                 "Call manage finish (id, brief text) for checks and commit."
             };
