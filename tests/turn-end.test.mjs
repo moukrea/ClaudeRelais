@@ -2,7 +2,7 @@
 // ticket the conversation was doing, without another request to the model.
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
@@ -448,7 +448,7 @@ test('The words of a full review integrate the commit as the message arrives', a
 });
 
 test('An edit in the folder of the person is sent to a ticket once, and passes when it insists', async () => {
-  const { say, touch, start, end, edit, read, cwd } = await setup('astray');
+  const { say, send, touch, start, end, edit, read, cwd } = await setup('astray');
   const file = join(cwd, 'answer.cjs');
   assert.equal(touch(file), undefined);
   say('Fix the value in answer.cjs.');
@@ -472,6 +472,14 @@ test('An edit in the folder of the person is sent to a ticket once, and passes w
 
   say('Change it in my folder, without committing.');
   assert.equal(touch(file), undefined);
+  // What follows builds on that change, which no ticket would start from.
+  const before = readFileSync(file, 'utf8');
+  writeFileSync(file, 'module.exports = 43\n');
+  assert.doesNotMatch(await send('Now rename the value.'), /For a new ticket here/);
+  assert.equal(touch(file), undefined);
+  writeFileSync(file, before);
+  assert.match(await send('Now rename the value.'), /For a new ticket here/);
+  assert.match(touch(file), /goes in a ticket/);
 
   // Settings, ignored files, other folders and subagents are none of its business.
   writeFileSync(join(cwd, '.git', 'info', 'exclude'), 'local.env\n');
@@ -480,6 +488,13 @@ test('An edit in the folder of the person is sent to a ticket once, and passes w
     assert.equal(touch(other), undefined, other);
   assert.equal(touch(file, { agent_id: 'a1' }), undefined);
   assert.match(touch(file), /goes in a ticket/);
+
+  // Nor is a folder where no ticket could run.
+  const plain = join(home, 'astray-plain');
+  mkdirSync(plain);
+  cli(plain, 'init', '--project', 'astray-plain');
+  say('Write the notes.');
+  assert.equal(touch(join(plain, 'notes.md')), undefined);
 });
 
 test('The message after an approval without a reply is heard like any other', async () => {

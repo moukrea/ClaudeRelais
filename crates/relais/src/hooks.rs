@@ -481,6 +481,43 @@ fn doing(state: &crate::config::State, folder: &Path, session: &str) -> String {
     }
     text
 }
+/// The linked project a path belongs to.
+fn linked(state: &crate::config::State, path: &Path) -> Result<Option<(String, PathBuf)>> {
+    let links = state.links()?.into_iter();
+    Ok(links
+        .filter(|(_, root)| path.starts_with(root))
+        .max_by_key(|(_, root)| root.as_os_str().len()))
+}
+/// What Git sees changed in a folder, one line each.
+fn altered(root: &Path) -> Result<Vec<String>> {
+    let seen = crate::git::git(root, &["status", "--porcelain=v1", "--untracked-files=all"])?;
+    Ok(seen.lines().map(|line| line.trim().to_owned()).collect())
+}
+/// Whether a ticket can hold work on this project. Without Git or without a
+/// check, it would be refused as it starts.
+fn ticketed(state: &crate::config::State, id: &str, root: &Path) -> Result<bool> {
+    let recipe = state.recipe(id)?;
+    Ok(
+        (!recipe.s("check").is_empty() || !recipe.s("regression").is_empty())
+            && crate::git::repo(root)?
+                .is_some_and(|top| root.canonicalize().is_ok_and(|r| r == top)),
+    )
+}
+fn aside(folder: &Path, session: &str) -> PathBuf {
+    folder.join(format!("{}.apart.json", key_for(session)))
+}
+/// Asked for no commit, the change is in the person's folder and nowhere else:
+/// a ticket would start without it. This holds until it is committed or undone.
+fn apart(folder: &Path, session: &str, root: &Path) -> Result<bool> {
+    let was = read_json(aside(folder, session), V::Null)?;
+    if was["root"] != json!(root) {
+        return Ok(false);
+    }
+    let held = altered(root)?
+        .iter()
+        .any(|line| !was["seen"].list().contains(&json!(line)));
+    Ok(held)
+}
 /// Work on a project belongs to a ticket, with its checks and an approval. A
 /// model that goes straight to the person's folder hears it once per message.
 /// Trying again is its own choice: they may have asked for just that.
@@ -504,17 +541,14 @@ fn astray(
         return Ok(None);
     }
     let path = resolve(Path::new("/"), file);
-    let links = state.links()?;
-    let Some((root, rel)) = links
-        .values()
-        .find_map(|root| Some((root, path.strip_prefix(root).ok()?)))
-    else {
+    let Some((id, root)) = linked(state, &path)? else {
         return Ok(None);
     };
+    let rel = path.strip_prefix(&root)?;
     // Neither the settings of Claude Code nor what Git ignores go in a commit.
     if rel.starts_with(".claude")
         || crate::process::succeeds(
-            git::command(root)
+            git::command(&root)
                 // This command takes paths, and refuses to be told so.
                 .env_remove("GIT_LITERAL_PATHSPECS")
                 .args(["check-ignore", "-q", "--"])
@@ -524,6 +558,9 @@ fn astray(
         return Ok(None);
     }
     let session = data.s("session_id");
+    if apart(folder, session, &root)? || !ticketed(state, &id, &root)? {
+        return Ok(None);
+    }
     let told = folder.join(format!("{}.astray.json", key_for(session)));
     let last = read_json(&told, V::Null)?;
     // Several edits leave in one request: none of them has read this yet.
@@ -657,6 +694,7 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
                 opened = record.b("fixes") && !lines[0].is_empty()
             }
         }
+        let project = linked(&state, &cwd)?;
         let new_work = hints
             && extra.is_empty()
             && !opened
@@ -665,7 +703,11 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
             && !record.b("asks")
             && (pending.is_empty() || !record.b("canCorrect"))
             && !record.has("addressed")
-            && record["refs"].list().is_empty();
+            && record["refs"].list().is_empty()
+            && !project.as_ref().is_some_and(|(id, root)| {
+                apart(&path, session, root).unwrap_or(false)
+                    || !ticketed(&state, id, root).unwrap_or(true)
+            });
         lines.extend(crate::chat::spoke(&path, session, unread, &record));
         lines.extend(alerts::digest_for_prompt(&state, &path, session, new_work));
         if record.b("next") {
@@ -676,6 +718,13 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
             && (pending.is_empty() || !record.b("canCorrect"))
             && !crate::chat::busy(&path, session)
         {
+            if let Some((_, root)) = &project {
+                if !apart(&path, session, root).unwrap_or(false) {
+                    if let Ok(seen) = altered(root) {
+                        write_json(aside(&path, session), &json!({"root":root,"seen":seen}))?
+                    }
+                }
+            }
             lines.push(
                 "Relais · They want no commit: open no ticket, edit the project folder itself."
                     .into(),
