@@ -192,6 +192,14 @@ pub(crate) fn identify(c: &State, o: &Opts) -> Result<String> {
     );
     Ok(slug(&id)?.to_owned())
 }
+/// Whether a change of this project can land before anyone has seen it.
+pub(crate) fn unattended(c: &Client, project: &str, r: &V) -> Result<bool> {
+    Ok(automatic(r)
+        || c.me()?["projects"]
+            .list()
+            .iter()
+            .any(|p| p["id"] == project && p["approval"] == "checks"))
+}
 pub(crate) fn automatic(r: &V) -> bool {
     r.b("autoLand")
         && !r.s("regression").is_empty()

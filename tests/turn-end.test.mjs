@@ -408,6 +408,21 @@ test('Where the checks approve, the end of a reply integrates nothing', async ()
   assert.notEqual((await state(job.id)).state, 'working');
 });
 
+test('A long change that nobody would approve is read by a second agent', async () => {
+  const { api, start, state } = await setup('automatic-long', { options: ['--auto-land'] });
+  const job = await start();
+  const code = Array.from({ length: 450 }, (_, n) => `const line${n} = ${n}\n`).join('');
+  writeFileSync(join(job.worktree, 'answer.cjs'), code + 'module.exports = 42\n');
+  await api.manage({ action: 'finish', id: job.id, text: 'Returns 42.' });
+  let done;
+  for (let n = 0; n < 200; n++) {
+    done = await state(job.id);
+    if (!['working', 'review'].includes(done.state)) break;
+    await delay(100);
+  }
+  assert.deepEqual([done.state, done.evidence.review], ['approval', 'No defects found']);
+});
+
 test('Interrupted while its checks run, a ticket goes on where it was', async () => {
   const { say, end, start, state, edit, cwd, branch } = await setup('interrupted');
   const checks = slow(cwd, 'interrupted');

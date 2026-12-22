@@ -33,7 +33,7 @@ Conversation
   plain remet à l’agent le ticket comme tu l’as tapé. guided ajoute un plan et un outil de contrôle.
   claude-relais tune [--review auto|always|never] [--review-lines 400] [--review-turns 15]
   auto fait relire un changement sensible ou au-delà de ce nombre de lignes de code.
-  Sans --review-lines, seul le travail d’un agent a une limite : 400 lignes.
+  Sans --review-lines, 400 pour le travail d’un agent, et là où les contrôles valident seuls.
   claude-relais tune [--commit-subject modèle] [--branch-name modèle]
   claude-relais tune [--model nom] [--effort high] [--review-model nom] [--review-effort low]
   claude-relais tune [--instructions fichier]   Consignes remises à chaque agent, 24 000 caractères

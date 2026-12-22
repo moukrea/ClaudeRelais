@@ -105,17 +105,17 @@ Ces refus sont des rappels pour l’agent, pas un bac à sable : une session ouv
 
 Une suite qui s’arrête avant ce nombre, tuée ou bloquée, ne dit rien de sûr sur le travail. Relais la rejoue une fois, puis rejoue les fichiers des échecs affichés. Si aucun nouvel échec n’est confirmé, le ticket s’arrête et t’attend, avec la dernière ligne et le chemin du journal, et aucun agent n’est appelé. `claude-relais recheck ID` rejoue les contrôles sans modèle une fois la machine libre.
 
-**Qui relit.** Le lanceur décide d’après le changement lui-même : un second agent le relit s’il touche un chemin sensible, ou si un agent a modifié plus de 400 lignes de code. Les tests, la documentation, les fichiers de verrou et ceux marqués `linguist-generated` ne comptent pas, et le relecteur ne reçoit que le nom des fichiers générés. Ce que la conversation a écrit elle-même t’est montré avant ton accord, quelle que soit sa longueur : une seconde lecture coûte autant qu’un petit ticket, et Claude Code seul n’en fait aucune. `--review-lines 400` fait aussi relire ces changements. Une livraison relue attend ton accord.
+**Qui relit.** Le lanceur décide d’après le changement lui-même : un second agent le relit s’il touche un chemin sensible, ou si un agent a modifié plus de 400 lignes de code. Les tests, la documentation, les fichiers de verrou et ceux marqués `linguist-generated` ne comptent pas, et le relecteur ne reçoit que le nom des fichiers générés, sauf s’ils sont sensibles. Ce que la conversation a écrit elle-même t’est montré avant ton accord, quelle que soit sa longueur : une seconde lecture coûte autant qu’un petit ticket, et Claude Code seul n’en fait aucune. `--review-lines 400` fait aussi relire ces changements, et `--review-lines default` revient au réglage d’origine. Là où les contrôles valident seuls, personne ne verrait le changement : les 400 lignes y valent pour tous. Une livraison relue attend ton accord.
 
-| Réglage                    | Effet                                                                                                               |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `--flow plain`             | Par défaut. Le ticket comme tu l’as tapé, décrit ci-dessus.                                                         |
-| `--flow guided`            | Ajoute un plan à valider pour un ticket sensible, des fichiers cités, un outil de contrôle et une réponse à champs. |
-| `--review auto`            | Par défaut. `always` fait relire chaque changement, `never` aucun, sauf un ticket créé avec `--risk high`.          |
-| `--review-lines 400`       | Lignes de code modifiées au-delà desquelles tout changement est relu. Sans lui, 400 pour le seul travail d’un agent |
-| `--review-turns 15`        | Requêtes permises à un relecteur. À augmenter pour un changement de plusieurs milliers de lignes                    |
-| `--generated 'src/api/**'` | Chemins laissés hors de ce compte, en plus de ceux que Git marque comme générés                                     |
-| `--agent-ttl 5m`           | Par défaut, et Relais garde ce cache pendant une commande longue. `1h` coûte plus cher à écrire                     |
+| Réglage                    | Effet                                                                                                                                                 |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--flow plain`             | Par défaut. Le ticket comme tu l’as tapé, décrit ci-dessus.                                                                                           |
+| `--flow guided`            | Ajoute un plan à valider pour un ticket sensible, des fichiers cités, un outil de contrôle et une réponse à champs.                                   |
+| `--review auto`            | Par défaut. `always` fait relire chaque changement, `never` aucun, sauf un ticket créé avec `--risk high`.                                            |
+| `--review-lines 400`       | Lignes de code modifiées au-delà desquelles tout changement est relu. Sans lui, 400 pour le travail d’un agent, et là où les contrôles valident seuls |
+| `--review-turns 15`        | Requêtes permises à un relecteur. À augmenter pour un changement de plusieurs milliers de lignes                                                      |
+| `--generated 'src/api/**'` | Chemins laissés hors de ce compte, en plus de ceux que Git marque comme générés                                                                       |
+| `--agent-ttl 5m`           | Par défaut, et Relais garde ce cache pendant une commande longue. `1h` coûte plus cher à écrire                                                       |
 
 Un ticket avec `--proof tests`, ou un projet avec `--agents sealed`, suit toujours le parcours guidé.
 

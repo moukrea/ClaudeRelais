@@ -105,17 +105,17 @@ These refusals remind the agent. They are not a sandbox: an open session has a s
 
 A suite that stops before that count, killed or stuck, says nothing sure about the work. Relais plays it once more, then plays the files of the failures it printed. With no new failure confirmed, the ticket stops for you with the last line and the path of the log, and no agent is called. `claude-relais recheck ID` plays the checks again without a model once the machine is free.
 
-**Who reviews.** The launcher decides from the change itself: a second agent reads it when it touches a sensitive path, or when an agent changed more than 400 lines of code. Tests, documentation, lock files and files marked `linguist-generated` do not count, and the reviewer gets only the names of the generated ones. What the conversation wrote itself is shown to you before you approve it, whatever its length: a second reading costs as much as a small ticket, and Claude Code alone makes none. `--review-lines 400` has those changes read as well. A reviewed delivery waits for your approval.
+**Who reviews.** The launcher decides from the change itself: a second agent reads it when it touches a sensitive path, or when an agent changed more than 400 lines of code. Tests, documentation, lock files and files marked `linguist-generated` do not count, and the reviewer gets only the names of the generated ones, unless they are sensitive. What the conversation wrote itself is shown to you before you approve it, whatever its length: a second reading costs as much as a small ticket, and Claude Code alone makes none. `--review-lines 400` has those changes read as well, and `--review-lines default` goes back. Where the checks approve on their own, nobody would see the change: there the 400 lines apply to all of them. A reviewed delivery waits for your approval.
 
-| Setting                    | Effect                                                                                                |
-| -------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `--flow plain`             | Default. The ticket as you typed it, as described above                                               |
-| `--flow guided`            | Adds a plan to approve for a sensitive ticket, quoted files, a check tool and an answer with fields   |
-| `--review auto`            | Default. `always` has every change reviewed, `never` none, except a ticket created with `--risk high` |
-| `--review-lines 400`       | Changed lines of code above which any change is reviewed. Unset, 400 for the work of an agent only    |
-| `--review-turns 15`        | Requests a reviewer may make. Raise it for changes of several thousand lines                          |
-| `--generated 'src/api/**'` | Paths left out of that count, besides those Git marks as generated                                    |
-| `--agent-ttl 5m`           | Default, and Relais keeps that cache during a long command. `1h` costs more to write                  |
+| Setting                    | Effect                                                                                                                        |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `--flow plain`             | Default. The ticket as you typed it, as described above                                                                       |
+| `--flow guided`            | Adds a plan to approve for a sensitive ticket, quoted files, a check tool and an answer with fields                           |
+| `--review auto`            | Default. `always` has every change reviewed, `never` none, except a ticket created with `--risk high`                         |
+| `--review-lines 400`       | Changed lines of code above which any change is reviewed. Unset, 400 for the work of an agent, and where checks approve alone |
+| `--review-turns 15`        | Requests a reviewer may make. Raise it for changes of several thousand lines                                                  |
+| `--generated 'src/api/**'` | Paths left out of that count, besides those Git marks as generated                                                            |
+| `--agent-ttl 5m`           | Default, and Relais keeps that cache during a long command. `1h` costs more to write                                          |
 
 A ticket with `--proof tests`, or a project with `--agents sealed`, always takes the guided path.
 

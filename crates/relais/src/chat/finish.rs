@@ -232,12 +232,7 @@ impl Conversation {
     /// Where the checks approve on their own, finishing is also delivering.
     /// The model asks for it: the end of a reply never does.
     pub(super) fn concludes(&self, project: &str, recipe: &V) -> Result<bool> {
-        Ok(self.at_end
-            && !crate::commands::init::automatic(recipe)
-            && !self.c.me()?["projects"]
-                .list()
-                .iter()
-                .any(|p| p["id"] == project && p["approval"] == "checks"))
+        Ok(self.at_end && !crate::commands::init::unattended(&self.c, project, recipe)?)
     }
     fn ours(&self, t: &V) -> bool {
         t["route"] == "here" && t["state"] == "working" && t["claim"]["device"] == self.c.device()

@@ -4,13 +4,15 @@ const LONG: i64 = 400;
 /// Whether a delivery is read by someone else before it lands. The launcher
 /// decides from the change itself, without asking a model. The person follows
 /// what their conversation writes and approves it: its length alone calls
-/// nobody, unless they set a limit. Such a reading costs as much as a small
-/// ticket, and Claude Code alone has none.
-fn due(t: &V, w: &V, r: &V, files: &[String]) -> Result<bool> {
-    let limit = if r["reviewLines"].is_null() {
-        (t["route"] != "here").then_some(LONG)
-    } else {
+/// nobody, unless they set a limit or let the checks approve. Such a reading
+/// costs as much as a small ticket, and Claude Code alone has none.
+fn due(c: &Client, t: &V, w: &V, r: &V, files: &[String]) -> Result<bool> {
+    let limit = if !r["reviewLines"].is_null() {
         Some(r.i("reviewLines"))
+    } else if t["route"] != "here" || init::unattended(c, t.s("project"), r)? {
+        Some(LONG)
+    } else {
+        None
     };
     Ok(match (r.s("review"), limit) {
         ("always", _) => true,
@@ -139,7 +141,7 @@ impl Runner<'_> {
             .collect::<Vec<_>>();
         let plain = plain(t, r);
         let high = if plain {
-            due(t, w, r, &files)?
+            due(self.c, t, w, r, &files)?
         } else {
             removed
                 || git::sensitive(r, &files)
