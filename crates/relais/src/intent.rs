@@ -178,7 +178,9 @@ fn delivers(text: &str) -> bool {
 /// Speaks of something past the commit: a push, a pull request, a release. Then
 /// an approval may leave work to do, and what is left is for the model to read.
 pub(crate) fn past_commit(text: &str) -> bool {
-    re!(r"\b(?:push\w*|pousse[rz]?|deploy\w*|deploi\w*|publish\w*|publi(?:e|er|es|ez)|releases?|pull requests?|merge requests?|[pm]rs?|(?:merge|fusionne[rz]?)\b[^.!?;]{0,40}\b(?:to|into|in|on|dans|sur|vers|avec) (?:main|master|prod\w*))\b").is_match(&fold(text))
+    // "The push notifications", "the publish button" speak of the product.
+    let text = re!(r"\bpush(?:es|ed)? (?:notifications?|buttons?|messages?|the \w+ (?:down|up|left|right))\b|\bnotifications? push\b|\b(?:bouton|button|date|page|notes?|etat|status|state|statut) (?:de |of |to |la |the )*(?:push|publi\w*|release|deploy\w*|deploi\w*)\b|\b(?:release|publish(?:ing)?|deploy(?:ment)?) (?:dates?|buttons?|pages?|notes?|status|states?|forms?)\b").replace_all(&fold(text), " ").into_owned();
+    re!(r"\b(?:push\w*|pousse[rz]?|(?:re-?)?(?:deploy\w*|deploi\w*|publish\w*|publi(?:e|er|es|ez))|releases?|pull requests?|merge requests?|[pm]rs?|(?:merge|fusionne[rz]?)\b[^.!?;]{0,40}\b(?:to|into|in|on|dans|sur|vers|avec) (?:main|master|prod\w*))\b").is_match(&text)
 }
 /// Whether a request goes on after the change itself. An approval that nobody
 /// answers would lose the rest, so any doubt counts.
@@ -188,14 +190,34 @@ fn onward(text: &str) -> bool {
             re!(r"\b(?:ship|sen[dt]|envoie[rsz]?|envoyer)(?:-(?:le|la|les))?(?: (?:it|this|that|them|everything|ca|cela|tout)\b|$|[.,;!])|\b(?:envoie[rsz]?|envoyer)-(?:le|la|les)\b"),
             re!(r"\b(?:put|get|take|bring|make|go|goes|mets?|met(?:s|tre|tez)|passe[rsz]?|envoie[rsz]?)\b[^.!?;]{0,40}\b(?:prod|production|live|online|staging|preprod|en ligne)\b"),
             re!(r"\b(?:to|on|sur|vers) (?:origin|upstream|github|gitlab)\b"),
+            re!(r"\b(?:ship|deliver|livre[rz]?)\b[^.!?;]{0,40}\b(?:prod|production|live|online|staging|preprod|en ligne)\b"),
             re!(r"\b(?:restart|redemarre[rz]?|relance[rz]?|migrate|notify|previens|tag (?:it|the|v?\d))\b"),
             re!(r"\b(?:close|ferme[rz]?|resolve) (?:the |l'|le |la )?(?:issue|ticket|task|tache|#)"),
         ]
         .iter()
         .any(|rule| rule.is_match(text))
+        || sentences(text).iter().any(|(s, _)| {
+            tied(s).is_some_and(|rest| {
+                clauses(&rest).any(|c| order(c, false) || reads(c) || outlasts(c))
+            })
+        })
         || re!(r"\b(?:then|afterwards?|after that|finally|once \w+(?:'s| is| are)? \w+|puis|ensuite|enfin|apres ca|une fois \w+)\b[, ]*").split(text).skip(1).any(|rest| {
             clauses(rest).find(|clause| !clause.is_empty()).is_some_and(outlasts)
         })
+        // "And tell the team" as well, unless the product does it.
+        || re!(r"\b(?:and|et)\b").split(text).skip(1).any(|rest| {
+            clauses(rest).next().is_some_and(outlasts)
+                && !re!(r"\b(?:users?|members?|clients?|customers?|players?|visitors?|buttons?|pages?|timers?|when|if|on|utilisateurs?|membres?|joueurs?|visiteurs?|boutons?|quand|si|au clic)\b").is_match(rest)
+        })
+}
+/// What a sentence says beside "once approved" or "après ma validation". Nothing
+/// when it ties nothing to the approval.
+pub(crate) fn tied(s: &str) -> Option<String> {
+    let when = re!(
+        r"(?i)\b(?:(?:after|once|when|as soon as|until|on|upon) (?:(?:you|i)(?:['’]ve| have)? |your |my |the |it(?:['’]s| is) )?(?:approv|validat|accept|go[- ]ahead)|(?:apr[èe]s|une fois|d[èe]s|quand|lorsque) (?:que |qu['’])?(?:tu |ton |ta |vous |votre |je |mon |ma |c['’]est |la |l['’])?(?:j['’])?(?:auras |aurez |aurai |as |ai |avez )?(?:approuv|approb|valid|accord|accept|feu vert))\w*(?: (?:it|this|that|the|le|la|ce|cette|l['’])? ?(?:commits?|changes?|tickets?|delivery|modification|changement|livraison))?"
+    );
+    when.is_match(s)
+        .then(|| when.replace_all(s, ",").into_owned())
 }
 /// What follows a "then" and can only be done once the change is in: a restart,
 /// a word to someone, the next ticket. "Then the total is rounded" tells how
@@ -207,7 +229,7 @@ fn outlasts(clause: &str) -> bool {
     );
     !own.is_match(body)
         && re!(r"(?x)^(?:
-        (?:re)?(?:start|launch|run|install)|reload|reboot|tell|inform|warn|ping|message|e?mail|post|announce
+        (?:re)?(?:start|launch|run|install)|reload|reboot|clear|flush|purge[rz]?|vide[rz]?|ask|demande[rz]?|tell|inform|warn|ping|message|e?mail|post|announce
         |comment\ (?:on|under|in)|remind|schedule|watch|monitor|upload|sync|continue|carry\ on|keep\ going|move\ on
         |go\ (?:on|back|to)|resume|proceed|switch\ to|do\ the\ (?:next|other)
         |(?:the\ )?next\ (?:one|ticket|task|job|issue|item|step|phase)

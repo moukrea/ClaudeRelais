@@ -607,6 +607,20 @@ export const onward = [
   'Corrige l’en-tête puis installe-le sur le serveur.',
   'Fix the header, then run it on the server.',
   'Fix the header, then delete the old branch.',
+  'Corrige l’en-tête et installe la nouvelle version',
+  'Fix the header and tell the team',
+  'Corrige l’en-tête et passe au ticket suivant',
+  'Fix the header and ship to prod',
+  'Corrige l’en-tête et livre en prod',
+  'Fix the header, then redeploy.',
+  'Corrige l’en-tête puis redéploie.',
+  'Fix the header, then ask Marc to look',
+  'Corrige l’en-tête puis vide le cache',
+  // Tied to the approval itself.
+  'Fix the header. Once approved, deploy.',
+  'Corrige l’en-tête. Dès que c’est validé, vide le cache.',
+  'Fix the header. After my approval, clear the cache.',
+  'Corrige l’en-tête. Après validation, demande à Marc.',
 ];
 export const whole = [
   'Fix the header.',
@@ -629,6 +643,12 @@ export const whole = [
   'Fix the header, then tell me what changed.',
   'Corrige l’en-tête puis dis-moi ce que tu as changé.',
   'Corrige l’en-tête puis relis le résultat.',
+  'Fix the push notifications',
+  'Le bouton publier ne marche pas',
+  'Affiche la date de release du film',
+  'Fix the publish button',
+  'Add a button and show a toast when the user saves',
+  'Fix the header and add a test',
 ];
 // Nothing to change: no word on how to open a ticket.
 export const asks = [
