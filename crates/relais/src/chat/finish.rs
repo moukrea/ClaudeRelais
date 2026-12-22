@@ -6,7 +6,7 @@ use super::heard::{ended, leaves, offers, promise};
 use super::respond::{here_only, pushing, OWED};
 use super::work::handed_back;
 use super::*;
-use crate::{ipc, process::Cancel};
+use crate::{gates, ipc, process::Cancel};
 
 /// A model can take the ticket it opened for the job of an agent, and wait for
 /// a result that nobody is making.
@@ -113,6 +113,14 @@ pub(crate) fn unread(folder: &Path, session: &str) -> bool {
         })
     })
 }
+/// Whether the checks refused this very content. No commit holds a folder that
+/// was in their way: once it is gone, the same content is worth another run.
+fn refused(row: &V, mark: &str) -> bool {
+    let tree = json!({"path":row["worktree"]});
+    let gone =
+        !row["blocked"].is_null() && gates::free(&tree, &json!({"deps":row["blocked"]})).is_ok();
+    row["refused"] == mark && !gone
+}
 /// The person speaks: what they were shown without the model, for the model,
 /// and what still waits in a worktree.
 pub(crate) fn spoke(folder: &Path, session: &str, unread: bool, turn: &V) -> Result<String> {
@@ -148,7 +156,7 @@ pub(crate) fn spoke(folder: &Path, session: &str, unread: bool, turn: &V) -> Res
             if turn.b("live") || row["mark"] != mark {
                 lines.push(format!("Relais · {id} stays in its worktree without a commit, as the person asked. Call manage finish only once they want one."))
             }
-        } else if row["refused"] == mark {
+        } else if refused(&row, &mark) {
             lines.push(format!("Relais · {id} failed its checks and nothing changed since. Fix it, or call manage finish if the person says the cause is gone."))
         } else if row["mark"] != mark && !row["waits"].list().is_empty() {
             lines.push(format!("Relais · {id} holds changes that wait for background work. Relais delivers them once it has ended. Call manage finish if they do not depend on it."))
@@ -372,9 +380,12 @@ impl Conversation {
         let t = Runner::new(&self.c, &t, json!({"manual":true}))?.run()?;
         let w = git::checked(&self.c, &t)?;
         self.focus(&t, turn)?;
+        let recipe = self.c.recipe(t.s("project"))?;
+        let blocked = gates::free(&w, &recipe).is_err();
+        let blocked = blocked.then(|| recipe["deps"].clone());
         self.update(
             id,
-            json!({"refused":git::mark(git::tree(&w))?,"attempts":t["attempts"]}),
+            json!({"refused":git::mark(git::tree(&w))?,"blocked":blocked,"attempts":t["attempts"]}),
         )?;
         Ok((t, w))
     }
@@ -535,8 +546,7 @@ impl Conversation {
             // A turn that Relais or Claude Code opens by itself is no answer
             // to a question, whatever that turn wrote.
             let quiet = same
-                || held["mark"] == mark
-                    && (held["turn"] == turn["nonce"] || row["refused"] == mark)
+                || held["mark"] == mark && (held["turn"] == turn["nonce"] || refused(&row, &mark))
                 || row["asked"] == turn["nonce"];
             let running = stop["background_tasks"]
                 .list()
@@ -611,7 +621,7 @@ impl Conversation {
                     "une autre commande y travaille, rien n’est livré pour l’instant",
                 )
                 .into()
-            } else if row["refused"] == mark {
+            } else if refused(&row, &mark) {
                 l(
                     "checks failed and nothing changed since, nothing is delivered",
                     "contrôles en échec et rien de changé depuis, rien n’est livré",

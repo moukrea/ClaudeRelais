@@ -281,6 +281,7 @@ impl Conversation {
         };
         Ok(info(&t).with(json!({"worktree":w["path"],"base":w["base"],"notice":notice,
             "automaticChecks":(!checks.is_empty()).then_some(checks),
+            "dependencies":(!recipe["deps"].list().is_empty()).then_some("The checks use the ones installed in the project folder. Leave none in this worktree, not even a link: the checks would refuse to run."),
             "model":t.has("model").then_some("Applies to a separate agent only. /model changes this conversation."),
             "instruction":how}).compact()))
     }

@@ -2,7 +2,7 @@
 // correction nobody copies, a long reply, and work kept without a commit.
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
@@ -16,6 +16,7 @@ import {
   promptFile,
   repo,
   resolveScope,
+  sandbox,
   saveScope,
 } from './fixtures/chat.mjs';
 
@@ -292,6 +293,36 @@ test('A correction that leaves the sensitive files as they were keeps the review
   const asked = await reviewed('asked-review', 'high');
   const [again, both] = await asked.correct('Yes, but name the constant.', () => asked.sum('total'));
   assert.deepEqual([again.review, both], [review, 2]);
+});
+
+test('Dependencies left in the worktree go back to the model once, and it delivers without them', async (t) => {
+  if (!sandbox) return t.skip('Bubblewrap unavailable');
+  const { api, say, end, request, state, edit, cwd } = await setup('left-dependencies');
+  writeFileSync(join(cwd, '.gitignore'), 'node_modules/\n');
+  writeFileSync(join(cwd, 'package.json'), '{}\n');
+  commit(cwd, 'package-lock.json', '{}\n');
+  const install = (folder) => {
+    mkdirSync(join(folder, 'node_modules'));
+    writeFileSync(join(folder, 'node_modules', 'tool.js'), '');
+  };
+  install(cwd);
+  cli(cwd, 'init', '--project', 'left-dependencies', '--deps', 'node_modules');
+  say('Fix the value in answer.cjs.');
+  const job = await api.draft(request);
+  assert.match(job.dependencies, /Leave none in this worktree/);
+  edit(job, 'module.exports = 42\n');
+  install(job.worktree);
+  const failed = await end('It returns 42.');
+  assert.equal(failed.decision, 'block');
+  assert.match(failed.reason, /Failed check · .*node_modules\. Remove it/);
+  // Still there: nobody is asked a second time.
+  const same = await end('It returns 42.', { active: true });
+  assert.equal(same.decision, undefined);
+  assert.match(same.systemMessage, /nothing changed since/);
+  rmSync(join(job.worktree, 'node_modules'), { recursive: true });
+  assert.match(say('Look at it again.'), /holds changes not delivered yet/);
+  assert.match((await end('It returns 42.')).systemMessage, /Reply “yes”/);
+  assert.equal(await state(job.id), 'approval');
 });
 
 test('The right to start lasts as long as the reply, and an approval no longer than before', async () => {
