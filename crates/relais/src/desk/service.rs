@@ -60,12 +60,23 @@ impl Service {
         let Some(grants) = ledger[project].as_object() else {
             return Ok(0.);
         };
-        for (id, grant) in grants {
-            if jobs::running(&self.c, id)?.is_null() {
-                continue;
+        for grant in grants.values() {
+            // A bundle runs its steps in turn, on one grant.
+            let steps = grant["steps"].strings();
+            let mut runs = false;
+            for id in &steps {
+                runs |= jobs::taken(&self.c, id)?
             }
-            let used = usage::spent(&jobs::dir(&self.c, id)?, project, since)?;
-            sum += (grant.as_f64().unwrap_or(0.) - used).max(0.)
+            if runs {
+                sum += (grant.n("usd") - self.used(&steps, project, since)?).max(0.)
+            }
+        }
+        Ok(sum)
+    }
+    fn used(&self, ids: &[&str], project: &str, since: i64) -> Result<f64> {
+        let mut sum = 0.;
+        for id in ids {
+            sum += usage::spent(&jobs::dir(&self.c, id)?, project, since)?
         }
         Ok(sum)
     }
@@ -132,7 +143,7 @@ impl Service {
         due.extend(ready.map(|t| (t, "start")));
         // A run just launched has not claimed its ticket yet, and takes a place.
         for (t, _) in &due {
-            if jobs::taken(&self.c, t.s("id"))? && self.full(project)? {
+            if jobs::taken(&self.c, t.s("id"))? && self.full(project, &due)? {
                 return Ok(());
             }
         }
@@ -140,7 +151,7 @@ impl Service {
             .c
             .list(json!({"inbox":1,"mine":account,"limit":1}))?
             .i("total");
-        for (t, kind) in due {
+        for &(t, kind) in &due {
             let id = t.s("id");
             // The launch would be refused, and its permit spent for nothing.
             if kind == "start" && asked >= r.i("maxDecisions") {
@@ -172,7 +183,6 @@ impl Service {
                 );
                 return Ok(());
             }
-            let grant = usual.min(left);
             // One start per revision of a ticket: a launch that fails at once
             // is not tried again until something changes on it.
             let permit = jobs::dir(&self.c, id)?.join(format!("{kind}-{}", t.i("rev")));
@@ -180,17 +190,18 @@ impl Service {
                 continue;
             }
             // What the ticket, or the bundle, has cost so far counts in its limit.
-            let past = self
-                .steps(t)?
-                .iter()
-                .map(|s| s["usage"].n("usd"))
-                .sum::<f64>();
-            let options = json!({"budget":past+grant,"bundle":t.has("bundle")});
+            let steps = self.steps(t)?;
+            let past = steps.iter().map(|s| s["usage"].n("usd")).sum::<f64>();
+            let limit = usual.min(past + left);
+            let options = json!({"budget":limit,"bundle":t.has("bundle")});
             match jobs::when_free(&self.c, t, &permit, &options) {
                 Ok(Some(_)) => {
                     // What it spent today before an outage comes on top.
-                    let before = usage::spent(&jobs::dir(&self.c, id)?, project, since)?;
-                    ledger[project][id] = json!(before + grant);
+                    let ids = steps.iter().map(|s| s.s("id")).collect::<Vec<_>>();
+                    let before = self.used(&ids, project, since)?;
+                    // Taken up again from another step, a bundle keeps one grant.
+                    let key = if t.has("bundle") { t.s("bundle") } else { id };
+                    ledger[project][key] = json!({"usd":before+(limit-past).max(0.),"steps":ids});
                     write_json(&file, &ledger)?;
                     self.said.remove(project);
                     log(&format!(
@@ -203,7 +214,7 @@ impl Service {
                         one_line(t.s("title"), 120)
                     ));
                     // The place it takes shows on the next event.
-                    if self.full(project)? {
+                    if self.full(project, &due)? {
                         break;
                     }
                 }
@@ -242,7 +253,9 @@ impl Service {
         }
         Ok(())
     }
-    fn full(&self, project: &str) -> Result<bool> {
+    /// Whether nothing more can start. `due` holds the tickets that wait for a
+    /// place: one that runs has not claimed its own yet.
+    fn full(&self, project: &str, due: &[(&V, &str)]) -> Result<bool> {
         let me = self.c.me()?;
         let places = me["projects"]
             .list()
@@ -253,13 +266,14 @@ impl Service {
             .c
             .list(json!({"project":project,"state":"working,review,landing","limit":60}))?;
         // What a person does by hand takes no place.
-        let busy = page["tickets"]
-            .list()
-            .iter()
-            .filter(|t| !t["claim"].b("manual"))
-            .count() as i64;
-        // A run just launched has not claimed its ticket yet: one at a time.
-        Ok(busy + 1 >= places)
+        let claimed = page["tickets"].list();
+        let mut busy = claimed.iter().filter(|t| !t["claim"].b("manual")).count() as i64;
+        for (t, _) in due {
+            if !claimed.iter().any(|c| c["id"] == t["id"]) && jobs::taken(&self.c, t.s("id"))? {
+                busy += 1
+            }
+        }
+        Ok(busy >= places)
     }
     fn pass(&mut self) -> Result<()> {
         self.next = None;

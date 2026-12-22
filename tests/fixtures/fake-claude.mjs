@@ -233,6 +233,8 @@ if (mode.startsWith('overnight-') && role === 'worker') {
 } else if (role === 'worker' && !existsSync('src/format.cjs')) {
   if (
     (['ask', 'server-ask'].includes(mode) && !input.includes('Choice forty-two')) ||
+    // In a bundle, the second step asks.
+    (mode === 'series-ask' && readFileSync(file, 'utf8').includes('42')) ||
     (mode === 'dependent' && !input.includes('Calculation fixed'))
   )
     result = {

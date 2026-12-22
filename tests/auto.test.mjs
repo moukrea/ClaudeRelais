@@ -33,6 +33,21 @@ const start = (t, mode = 'normal') => {
   f.get = (id) => f.cli('show', id).ticket;
   f.said = (id) => f.cli('show', id).events.map((e) => e.action + ' · ' + e.detail);
   f.rule = () => f.cli('admin', 'update-project', 'demo', '--approval', 'checks');
+  // What the service has set aside today for each ticket or bundle.
+  f.grants = () =>
+    JSON.parse(readFileSync(join(f.dir, 'profiles', 'local', 'service.json'), 'utf8')).demo;
+  // Two tasks delivered together, on a project whose checks accept any value.
+  f.bundle = (...options) => {
+    const check = 'node --check answer.cjs';
+    f.cli('init', '--project', 'demo', '--regression', check, ...options);
+    const file = join(f.tmp, 'bundle.json');
+    const tasks = [
+      { title: 'Calculation', criteria: 'Return 42', scope: ['answer.cjs'] },
+      { title: 'Note', criteria: 'Write 42', scope: ['notes.txt'] },
+    ];
+    writeFileSync(file, JSON.stringify({ topic: 'The answer', design: 'Together', tasks }));
+    return f.cli('bundle', file).tickets;
+  };
   // A remote to merge into, read as anyone else would.
   f.remote = () => {
     const remote = join(f.tmp, 'origin.git');
@@ -208,10 +223,9 @@ test('Without quota the service holds its starts, then takes the ticket up where
         [false, true],
       );
       assert.equal(runs[0].session, runs[1].session);
-      // Nor does it free in the budget of the day what is granted again.
-      const file = join(f.dir, 'profiles', 'local', 'service.json');
-      const grants = JSON.parse(readFileSync(file, 'utf8')).demo;
-      assert.ok(grants[cut] > grants[next], JSON.stringify(grants));
+      // Both parts of its work share the budget of one ticket.
+      const [whole, other] = [cut, next].map((id) => f.grants()[id].usd);
+      assert.ok(Math.abs(whole - other) < 1e-6, JSON.stringify(f.grants()));
     } else assert.equal(f.get(cut).calls.partial, 0);
     assert.ok(!existsSync(join(f.dir, 'profiles', 'local', 'outage.json')));
   }
@@ -220,21 +234,57 @@ test('Without quota the service holds its starts, then takes the ticket up where
 test('A bundle cut in its second step is taken up again by the service that started it', async (t) => {
   const f = start(t, 'series-quota');
   f.rule();
-  const check = 'node --check answer.cjs';
-  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '50', '--regression', check);
-  const file = join(f.tmp, 'bundle.json');
-  const tasks = [
-    { title: 'Calculation', criteria: 'Return 42', scope: ['answer.cjs'] },
-    { title: 'Note', criteria: 'Write 42', scope: ['notes.txt'] },
-  ];
-  writeFileSync(file, JSON.stringify({ topic: 'The answer', design: 'Together', tasks }));
-  const [first, last] = f.cli('bundle', file).tickets;
+  const [first, last] = f.bundle('--auto-start', '--day-budget', '50', '--budget', '2');
   f.cli('launch', first.id);
   const run = f.service();
   await until(() => f.get(last.id).state === 'paused', 'the cut', 40000);
   assert.equal(f.get(first.id).state, 'delivered');
   await until(() => f.get(last.id).state === 'delivered', 'the second step', 40000);
   assert.match(run.log(), new RegExp('Resumed ' + last.id));
+  // Cut or not, all its steps share the budget of one ticket.
+  const { [last.id]: grant, ...others } = f.grants();
+  assert.deepEqual([others, grant.steps], [{}, [first.id, last.id]]);
+  assert.ok(Math.abs(grant.usd - 2) < 1e-6, String(grant.usd));
+});
+
+test('An answer takes the whole bundle up again, on the budget it was given', (t) => {
+  const f = start(t, 'series-ask');
+  const [first, last] = f.bundle('--flow', 'guided');
+  // As the service or a conversation would start it.
+  f.env.RELAIS_MANAGED = '1';
+  f.run('bundle', last.id, '--start', '--budget', '0.5');
+  assert.deepEqual([f.get(first.id).state, f.get(last.id).state], ['delivered', 'waiting']);
+  const file = join(f.dir, 'profiles', 'local', 'jobs', last.id, 'question.json');
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).budget, 0.5);
+});
+
+test('Two places take two tickets at a time, and the third one follows', async (t) => {
+  const f = start(t, 'report');
+  f.rule();
+  f.cli('admin', 'update-project', 'demo', '--parallel', '2');
+  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '50');
+  const topics = ['One', 'Two', 'Three'];
+  const ids = topics.map((topic) => f.draft('--proof', 'report', '--topic', topic).id);
+  for (const id of ids) f.cli('launch', id);
+  const run = f.service();
+  const all = () => ids.every((id) => f.get(id).state === 'delivered');
+  await until(all, 'the three tickets', 40000);
+  assert.equal(run.log().match(/Started R-/g).length, 3);
+});
+
+test('Two launches that follow each other do not share the same money of the day', async (t) => {
+  const f = start(t, 'report');
+  f.rule();
+  f.cli('admin', 'update-project', 'demo', '--parallel', '2');
+  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '2', '--budget', '2');
+  const ids = ['One', 'Two'].map((topic) => f.draft('--proof', 'report', '--topic', topic).id);
+  for (const id of ids) f.cli('launch', id);
+  f.service();
+  const all = () => ids.every((id) => f.get(id).state === 'delivered');
+  await until(all, 'both tickets', 40000);
+  // The second one waited for what the first one left.
+  const grants = ids.map((id) => f.grants()[id].usd);
+  assert.equal(grants.filter((usd) => usd === 2).length, 1, String(grants));
 });
 
 test('A ticket taken up again that then fails for another reason waits for a person', async (t) => {
