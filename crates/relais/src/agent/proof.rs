@@ -304,7 +304,7 @@ impl Runner<'_> {
                 && git::at(tree(&w), "HEAD")? == handed.s("sha")
             {
                 return self.protect(|s| {
-                    s.opts["manual"] = json!(true);
+                    s.opts.merge(json!({"manual":true,"recheck":true}));
                     s.reserve()?;
                     s.submit(
                         handed.s("summary"),

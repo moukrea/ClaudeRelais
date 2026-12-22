@@ -465,7 +465,7 @@ test('A suite that stops before its end is played again, without the session', (
 });
 
 test('A suite that never ends stops the ticket, and a recheck takes it up without a model', (t) => {
-  const f = recorded(t);
+  const f = recorded(t, 'normal', false);
   stalling(f, 'short', 'short', 'green');
   const out = f.run('ticket', 'Answer', '--criteria', 'Return 42', '--start');
   assert.equal(out.status, 1);
@@ -478,7 +478,9 @@ test('A suite that never ends stops the ticket, and a recheck takes it up withou
   assert.deepEqual(f.roles(ticket.id), ['worker']);
   f.cli('recheck', ticket.id);
   const after = f.cli('show', ticket.id).ticket;
-  assert.deepEqual([after.state, after.evidence.summary], ['delivered', 'Calculation fixed']);
+  assert.deepEqual([after.state, after.evidence.summary], ['approval', 'Calculation fixed']);
+  // No person holds it: if this run dies, its ticket is freed.
+  assert.equal(after.claim.manual, undefined);
   assert.deepEqual(f.roles(ticket.id), ['worker']);
 });
 

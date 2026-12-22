@@ -157,7 +157,8 @@ pub(crate) fn unmark(c: &State, id: &str) -> Result<()> {
 }
 /// Jobs that died without a word: a reboot, a crash, a kill. Their tickets
 /// would hold a place until someone noticed. This device only speaks for what
-/// it has claimed itself, and work done by hand has no process to look for.
+/// it has claimed itself, and the work of a person has no process to look for.
+/// The review and the delivery of that work have one.
 pub(crate) fn sweep(c: &Client) -> Result<Vec<String>> {
     let mut found = vec![];
     for folder in files(c.root.join("jobs"))? {
@@ -169,7 +170,7 @@ pub(crate) fn sweep(c: &Client) -> Result<Vec<String>> {
         let Ok(t) = c.ticket(id) else { continue };
         if !crate::common::active(&t)
             || t["claim"]["device"] != c.device()
-            || t["claim"].b("manual")
+            || t["claim"].b("manual") && t["state"] == "working"
         {
             let _ = unmark(c, id);
             continue;

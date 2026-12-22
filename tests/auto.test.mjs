@@ -159,6 +159,24 @@ test('A job whose process died frees its place without a word from anyone', asyn
   }
 });
 
+test('A review that dies frees the ticket a person has worked on', async (t) => {
+  const f = start(t, 'wait');
+  f.cli('init', '--project', 'demo', '--sensitive', '*.cjs');
+  const { id } = f.draft();
+  const { worktree } = f.cli('go', id, '--manual');
+  writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42\n');
+  assert.equal(f.cli('finish', id, 'The answer is 42').state, 'review');
+  const review = spawn(bin, ['review', id], { cwd: f.cwd, env: f.env, stdio: 'ignore' });
+  const job = join(f.dir, 'profiles', 'local', 'jobs', id, 'running.json');
+  await until(() => existsSync(job), 'the review');
+  review.kill('SIGKILL');
+  await once(review, 'exit');
+  f.service();
+  await until(() => f.get(id).state === 'paused', 'the ticket freed');
+  const { point } = f.get(id);
+  assert.deepEqual([point.kind, point.step], ['machine', 'review']);
+});
+
 test('Without quota the service holds its starts, then takes the ticket up where it was', async (t) => {
   for (const [mode, cuts] of [
     ['report-quota', 1],

@@ -381,6 +381,7 @@ if (mode === 'hang-mute' && role === 'worker' && !existsSync(join(folder, 'mute'
   row({ type: 'user', message: { role: 'user', content: opening } });
   await wait(60000);
 }
+if (mode === 'wait' && role === 'review') await wait(120000);
 // The first review is cut by an error of the service. The next one ends.
 if (mode === 'cut-review' && role === 'review' && !existsSync(join(folder, 'cut'))) {
   writeFileSync(join(folder, 'cut'), '');
