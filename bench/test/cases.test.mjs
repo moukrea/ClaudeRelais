@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -197,6 +197,32 @@ test('Previewing any plan on either side writes nothing and invokes no model', (
   const early = ['--pause', '65', '--pause-at', 'chain/01-loan-rules'];
   assert.throws(() => run('plain', 'chain', ...early), /no pause before chain\/01/);
   assert.equal(fs.existsSync(out), false);
+});
+
+test('A pass says which Relais it measured, and does so before the first session', (t) => {
+  const root = folder(t);
+  const bin = join(root, 'bin');
+  fs.mkdirSync(bin);
+  for (const name of ['git', 'which'])
+    fs.symlinkSync(execFileSync('which', [name], { encoding: 'utf8' }).trim(), join(bin, name));
+  // They only give their version: Relais then refuses to set up its store, and nothing is opened.
+  const versions = { claude: '2.1.355 (Claude Code)', 'claude-relais': 'claude-relais 0.18.3' };
+  for (const [name, text] of Object.entries(versions)) {
+    const script = `#!/bin/sh\n[ "$1" = --version ] && echo '${text}'\n`;
+    fs.writeFileSync(join(bin, name), script, { mode: 0o755 });
+  }
+  const args = ['--side', 'relais', '--case', 'chain', '--out', join(root, 'pass')];
+  const { status, stderr } = spawnSync(
+    process.execPath,
+    ['bench/run.mjs', ...args, '--budget', '1', '--real'],
+    { encoding: 'utf8', env: { HOME: root, TMPDIR: root, PATH: bin } },
+  );
+  assert.equal(status, 1);
+  assert.match(stderr, /Stopped: claude-relais init/);
+  const state = JSON.parse(fs.readFileSync(join(root, 'pass', 'chain', 'pass.json'), 'utf8'));
+  assert.equal(state.version, '0.18.3');
+  assert.equal(state.setup.claude, versions.claude);
+  assert.match(state.setup.relais, /^[0-9a-f]{64}$/);
 });
 
 test('Private pass data stays out of the parent repository and a new pass cannot reuse a store', (t) => {

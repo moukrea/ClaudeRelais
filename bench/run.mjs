@@ -150,8 +150,10 @@ for (const [name] of plan(values.case)) {
   const fresh = !fs.existsSync(file);
   const list = selected.get(name);
   if (!list && fresh) continue;
+  // The digest in the setup holds the pass to its binary. The version is there for the reader.
+  const named = fresh && bin && { version: version(bin).split(' ').at(-1) };
   const state = fresh
-    ? { setup, session: randomUUID(), incidents: [], steps: [] }
+    ? { setup, ...named, session: randomUUID(), incidents: [], steps: [] }
     : JSON.parse(fs.readFileSync(file, 'utf8'));
   if (JSON.stringify(state.setup) !== JSON.stringify(setup))
     throw new Error(
