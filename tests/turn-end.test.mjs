@@ -448,7 +448,7 @@ test('The words of a full review integrate the commit as the message arrives', a
 });
 
 test('An edit in the folder of the person is sent to a ticket once, and passes when it insists', async () => {
-  const { say, send, touch, start, end, edit, read, cwd } = await setup('astray');
+  const { say, send, move, touch, start, end, edit, read, cwd } = await setup('astray');
   const file = join(cwd, 'answer.cjs');
   assert.equal(touch(file), undefined);
   say('Fix the value in answer.cjs.');
@@ -470,16 +470,25 @@ test('An edit in the folder of the person is sent to a ticket once, and passes w
   say('Is that value normal?');
   assert.match(touch(file), /asked a question: answer it/);
 
+  // They were already working on that file, and on another one.
+  const before = readFileSync(file, 'utf8');
+  writeFileSync(file, 'module.exports = 41\n');
+  writeFileSync(join(cwd, 'mode.txt'), 'theirs');
   say('Change it in my folder, without committing.');
   assert.equal(touch(file), undefined);
   // What follows builds on that change, which no ticket would start from.
-  const before = readFileSync(file, 'utf8');
   writeFileSync(file, 'module.exports = 43\n');
   assert.doesNotMatch(await send('Now rename the value.'), /For a new ticket here/);
   assert.equal(touch(file), undefined);
+  // A branch of the conversation finds that change too.
+  move('fork');
+  assert.doesNotMatch(await send('Now rename it again.'), /For a new ticket here/);
+  // Undone, it holds nothing back, whatever they change themselves since.
   writeFileSync(file, before);
   assert.match(await send('Now rename the value.'), /For a new ticket here/);
   assert.match(touch(file), /goes in a ticket/);
+  writeFileSync(join(cwd, 'theirs.txt'), 'Later');
+  assert.match(await send('Rename the value again.'), /For a new ticket here/);
 
   // Settings, ignored files, other folders and subagents are none of its business.
   writeFileSync(join(cwd, '.git', 'info', 'exclude'), 'local.env\n');
@@ -495,6 +504,24 @@ test('An edit in the folder of the person is sent to a ticket once, and passes w
   cli(plain, 'init', '--project', 'astray-plain');
   say('Write the notes.');
   assert.equal(touch(join(plain, 'notes.md')), undefined);
+});
+
+test('In a conversation on several projects, a change without a commit is remembered too', async () => {
+  const names = ['spread-a', 'spread-b'];
+  const root = join(home, 'spread');
+  for (const name of names) {
+    repo(join(root, name));
+    cli(join(root, name), 'init', '--project', name, ...checks);
+  }
+  const projects = (await client.me()).projects.filter((p) => names.includes(p.id));
+  const { say, send, touch, folder } = conversation(projects, root, true, undefined, { atEnd: true });
+  saveScope(folder, 'Tests', projects, client.profile.device);
+  const [file, other] = names.map((name) => join(root, name, 'answer.cjs'));
+  assert.match(String(say('Fix the value in spread-a but don’t commit.')), /open no ticket/);
+  writeFileSync(file, 'module.exports = 42\n');
+  assert.doesNotMatch(await send('Now rename the value.'), /For a new ticket here/);
+  assert.equal(touch(file), undefined);
+  assert.match(touch(other), /goes in a ticket/);
 });
 
 test('The message after an approval without a reply is heard like any other', async () => {

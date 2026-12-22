@@ -252,6 +252,8 @@ fn moved(data: &V, seat: &Path) -> Result<()> {
             let file = |session: &str| folder.join(format!("{}.{name}.json", key_for(session)));
             let _ = fs::rename(file(&before), file(id));
         }
+        // The files changed without a commit are there for both.
+        let _ = fs::copy(aside(folder, &before), aside(folder, id));
     }
     if matches!(data.s("source"), "clear" | "fork") {
         alerts::carry(folder, &before, id)?
@@ -488,11 +490,6 @@ fn linked(state: &crate::config::State, path: &Path) -> Result<Option<(String, P
         .filter(|(_, root)| path.starts_with(root))
         .max_by_key(|(_, root)| root.as_os_str().len()))
 }
-/// What Git sees changed in a folder, one line each.
-fn altered(root: &Path) -> Result<Vec<String>> {
-    let seen = crate::git::git(root, &["status", "--porcelain=v1", "--untracked-files=all"])?;
-    Ok(seen.lines().map(|line| line.trim().to_owned()).collect())
-}
 /// Whether a ticket can hold work on this project. Without Git or without a
 /// check, it would be refused as it starts.
 fn ticketed(state: &crate::config::State, id: &str, root: &Path) -> Result<bool> {
@@ -507,16 +504,57 @@ fn aside(folder: &Path, session: &str) -> PathBuf {
     folder.join(format!("{}.apart.json", key_for(session)))
 }
 /// Asked for no commit, the change is in the person's folder and nowhere else:
-/// a ticket would start without it. This holds until it is committed or undone.
-fn apart(folder: &Path, session: &str, root: &Path) -> Result<bool> {
-    let was = read_json(aside(folder, session), V::Null)?;
-    if was["root"] != json!(root) {
-        return Ok(false);
+/// a ticket would start without it. This keeps the files such a message has
+/// changed in each project, until they are committed or undone. `live` names
+/// the projects the message that arrives now may change.
+fn set_aside(folder: &Path, session: &str, live: &[PathBuf]) -> Result<()> {
+    let file = aside(folder, session);
+    let before = read_json(&file, json!([]))?;
+    if before.list().is_empty() && live.is_empty() {
+        return Ok(());
     }
-    let held = altered(root)?
+    let mut places = vec![];
+    for place in before.list() {
+        let Ok(now) = git::touched(Path::new(place.s("root"))) else {
+            continue;
+        };
+        // What was already changed there before that message is their own.
+        let (known, seen) = (place["files"].strings(), &place["seen"]);
+        let files = now
+            .iter()
+            .filter(|(_, file, at)| {
+                known.contains(&file.as_str())
+                    || seen.is_object() && seen[file.as_str()] != json!(at)
+            })
+            .map(|(_, file, _)| file)
+            .collect::<Vec<_>>();
+        if !files.is_empty() {
+            places.push(json!({"root":place["root"],"files":files}))
+        }
+    }
+    for root in live {
+        let Ok(now) = git::touched(root) else {
+            continue;
+        };
+        let mut seen = json!({});
+        for (_, file, at) in now {
+            seen[file.as_str()] = json!(at)
+        }
+        match places.iter_mut().find(|p| p["root"] == json!(root)) {
+            Some(place) => place["seen"] = seen,
+            None => places.push(json!({"root":root,"files":[],"seen":seen})),
+        }
+    }
+    write_json(file, &json!(places))
+}
+/// Whether such a change is still there: in this project, or in any of them
+/// when the conversation works on several.
+fn apart(folder: &Path, session: &str, root: Option<&Path>) -> Result<bool> {
+    let places = read_json(aside(folder, session), json!([]))?;
+    Ok(places
+        .list()
         .iter()
-        .any(|line| !was["seen"].list().contains(&json!(line)));
-    Ok(held)
+        .any(|p| !p["files"].list().is_empty() && root.is_none_or(|root| p["root"] == json!(root))))
 }
 /// Work on a project belongs to a ticket, with its checks and an approval. A
 /// model that goes straight to the person's folder hears it once per message.
@@ -558,7 +596,7 @@ fn astray(
         return Ok(None);
     }
     let session = data.s("session_id");
-    if apart(folder, session, &root)? || !ticketed(state, &id, &root)? {
+    if apart(folder, session, Some(&root))? || !ticketed(state, &id, &root)? {
         return Ok(None);
     }
     let told = folder.join(format!("{}.astray.json", key_for(session)));
@@ -697,6 +735,20 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
             }
         }
         let project = linked(&state, &cwd)?;
+        let root = project.as_ref().map(|(_, root)| root.as_path());
+        let shown = matches!(pending.as_str(), "delivery" | "human-review");
+        let live = hints && record.b("live") && !shown && !crate::chat::busy(&path, session);
+        if hints {
+            let places = match (live, root) {
+                (false, _) => vec![],
+                (_, Some(root)) => vec![root.to_owned()],
+                _ => crate::chat::places(&state, &path, &cwd)?
+                    .into_iter()
+                    .map(|(_, root)| root)
+                    .collect(),
+            };
+            set_aside(&path, session, &places)?
+        }
         let new_work = hints
             && extra.is_empty()
             && !opened
@@ -706,27 +758,16 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
             && (pending.is_empty() || !record.b("canCorrect"))
             && !record.has("addressed")
             && record["refs"].list().is_empty()
-            && !project.as_ref().is_some_and(|(id, root)| {
-                apart(&path, session, root).unwrap_or(false)
-                    || !ticketed(&state, id, root).unwrap_or(true)
-            });
+            && !apart(&path, session, root).unwrap_or(false)
+            && !project
+                .as_ref()
+                .is_some_and(|(id, root)| !ticketed(&state, id, root).unwrap_or(true));
         lines.extend(crate::chat::spoke(&path, session, unread, &record));
         lines.extend(alerts::digest_for_prompt(&state, &path, session, new_work));
         if record.b("next") {
             lines.push("Relais · This message approves the delivery and asks for more. Call respond first, then draft the rest.".into())
         }
-        if hints
-            && record.b("live")
-            && (pending.is_empty() || !record.b("canCorrect"))
-            && !crate::chat::busy(&path, session)
-        {
-            if let Some((_, root)) = &project {
-                if !apart(&path, session, root).unwrap_or(false) {
-                    if let Ok(seen) = altered(root) {
-                        write_json(aside(&path, session), &json!({"root":root,"seen":seen}))?
-                    }
-                }
-            }
+        if live {
             lines.push(
                 "Relais · They want no commit: open no ticket, edit the project folder itself."
                     .into(),

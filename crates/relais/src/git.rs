@@ -163,10 +163,9 @@ pub(crate) fn carried(cwd: &Path, commit: &str, branch: &str) -> Result<bool> {
     let tree = try_git(cwd, &["log", "-1", "--format=%T", branch])?;
     Ok(!again.is_empty() && again == tree)
 }
-/// What a worktree holds at this moment, without reading its files. Any later
-/// write gives another answer, even one that puts the same text back.
-pub(crate) fn mark(cwd: &Path) -> Result<String> {
-    let mut seen = at(cwd, "HEAD")?;
+/// What Git sees changed in a folder: the line it prints, the file, and what
+/// tells one write from the next without reading it.
+pub(crate) fn touched(cwd: &Path) -> Result<Vec<(String, String, String)>> {
     let args = [
         "status",
         "--porcelain=v1",
@@ -174,13 +173,23 @@ pub(crate) fn mark(cwd: &Path) -> Result<String> {
         "--no-renames",
         "--untracked-files=all",
     ];
+    let mut all = vec![];
     for entry in git(cwd, &args)?.split('\0').filter(|s| !s.is_empty()) {
         let file = entry.get(3..).unwrap_or_default();
         let at = cwd.join(file).symlink_metadata().ok().and_then(|info| {
             let age = info.modified().ok()?.duration_since(std::time::UNIX_EPOCH);
             Some((info.len(), age.ok()?))
         });
-        seen.push_str(&format!("\n{entry} {at:?}"))
+        all.push((entry.to_owned(), file.to_owned(), format!("{at:?}")))
+    }
+    Ok(all)
+}
+/// What a worktree holds at this moment, without reading its files. Any later
+/// write gives another answer, even one that puts the same text back.
+pub(crate) fn mark(cwd: &Path) -> Result<String> {
+    let mut seen = at(cwd, "HEAD")?;
+    for (entry, _, at) in touched(cwd)? {
+        seen.push_str(&format!("\n{entry} {at}"))
     }
     Ok(digest(seen))
 }

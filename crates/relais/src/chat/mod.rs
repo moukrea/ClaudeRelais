@@ -23,7 +23,7 @@ use crate::{
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) use finish::{asks, busy, settled, spoke, unfinished, unread};
-pub(crate) use heard::{delivered, heard, over, waits, woken};
+pub(crate) use heard::{beside_shown, delivered, heard, over, places, waits, woken};
 
 const ACTIONS: &[&str] = &[
     "stop", "recover", "release", "retire", "reopen", "recheck", "review", "land", "sync",

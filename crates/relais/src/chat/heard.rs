@@ -80,9 +80,30 @@ pub(crate) fn waits(folder: &Path, session: &str, turn: &V) -> Result<String> {
         "Relais · Show it with the ticket tool, {id}: read with Git, it cannot be approved next."
     ))
 }
-/// Where the delivered work is, for a question about the code: the folder the
-/// conversation reads does not hold it. Nothing before a first delivery.
-pub(crate) fn delivered(state: &crate::config::State, folder: &Path, cwd: &Path) -> Result<String> {
+/// A message that may ask for another job while a delivery waits for an answer:
+/// the model hears of both at once, so `draft` has no reason to ask again.
+pub(crate) fn beside_shown(folder: &Path, session: &str, turn: &V) -> Result<Option<String>> {
+    let file = beside(folder, session, "decision");
+    let p = read_json(&file, V::Null)?;
+    if p["kind"] != "delivery"
+        || p.s("id").is_empty()
+        || p["turn"] != turn["previous"]
+        || turn.has("decision")
+        || !turn.b("changes")
+    {
+        return Ok(None);
+    }
+    let told = json!({"warned":{"turn":turn["nonce"],"at":0}});
+    write_json(file, &p.clone().with(told))?;
+    Ok(Some(p.s("id").to_owned()))
+}
+/// The projects a conversation works on: the one its folder belongs to, or
+/// those bound to it.
+pub(crate) fn places(
+    state: &crate::config::State,
+    folder: &Path,
+    cwd: &Path,
+) -> Result<Vec<(String, PathBuf)>> {
     let ids = match state.project_at(cwd)? {
         Some(id) => vec![id],
         None => {
@@ -91,9 +112,15 @@ pub(crate) fn delivered(state: &crate::config::State, folder: &Path, cwd: &Path)
             ids.map(str::to_owned).collect()
         }
     };
+    let path = |id: String| state.project_path(&id).ok().map(|path| (id, path));
+    Ok(ids.into_iter().filter_map(path).collect())
+}
+/// Where the delivered work is, for a question about the code: the folder the
+/// conversation reads does not hold it. Nothing before a first delivery.
+pub(crate) fn delivered(state: &crate::config::State, folder: &Path, cwd: &Path) -> Result<String> {
     let mut branches = vec![];
-    for id in ids {
-        let (Ok(path), Ok(branch)) = (state.project_path(&id), git::integration(&id)) else {
+    for (id, path) in places(state, folder, cwd)? {
+        let Ok(branch) = git::integration(&id) else {
             continue;
         };
         let sha = git::rev(&path, &branch).unwrap_or_default();
