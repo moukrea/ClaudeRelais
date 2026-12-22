@@ -53,6 +53,15 @@ pub(super) fn offers(said: &str) -> bool {
     asks(said)
         || re!(r"(?i)\b(?:I (?:can|could|would|suggest|recommend|propose|plan to)|I['’]d|let me know|say so|tell me|want me to|would you like|shall I|should I|options? \d|je (?:peux|pourrais|propose|sugg[èe]re|recommande|conseille)|dis[- ]le|dis[- ]moi|veux-tu|souhaites-tu|tu veux que|on (?:peut|pourrait)|il faudrait)\b").is_match(&text)
 }
+/// Whether a reply leaves something for after the approval, past the
+/// integration itself, which Relais does.
+pub(super) fn leaves(said: &str) -> bool {
+    let text = re!(r"(?s)```.*?(?:```|$)|`[^`\n]*`").replace_all(said, "x");
+    text.split(['.', '!', '?', '\n', ';']).any(|s| {
+        re!(r"(?i)\b(?:after|once|when|as soon as|until|on|upon) (?:you(?:['’]ve| have)? |your |the |it(?:['’]s| is) )?(?:approv|validat|accept|go[- ]ahead)|\b(?:apr[èe]s|une fois|d[èe]s|quand|lorsque) (?:que |qu['’])?(?:tu |ton |ta |vous |votre |c['’]est |la |l['’])?(?:auras |aurez |as |avez )?(?:approuv|approb|valid|accord|accept|feu vert)").is_match(s)
+            && (intent::past_commit(s) || !re!(r"(?i)integrat|int[èe]gr|commit|merge|fusionn|land").is_match(s))
+    })
+}
 /// Where the delivered work is, for a question about the code: the folder the
 /// conversation reads does not hold it. Nothing before a first delivery.
 pub(crate) fn delivered(state: &crate::config::State, folder: &Path, cwd: &Path) -> Result<String> {
@@ -100,6 +109,25 @@ impl Conversation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_reply_can_leave_something_for_after_the_approval() {
+        for said in [
+            "Nothing is pushed yet. The push comes after your approval.",
+            "Once you approve, I’ll import the old data.",
+            "Le push viendra après ton accord.",
+            "Dès que tu valides, je relance l’import.",
+        ] {
+            assert!(leaves(said), "{said}")
+        }
+        for said in [
+            "Once you approve, Relais integrates it.",
+            "Relais commits it after your approval.",
+            "Members are charged once the loan ends.",
+            "Une fois validé, Relais l’intègre.",
+        ] {
+            assert!(!leaves(said), "{said}")
+        }
+    }
     #[test]
     fn a_reply_that_proposes_or_asks_can_be_accepted() {
         for said in [

@@ -2,7 +2,7 @@
 //! Code tells its Stop hook that the turn is over: Relais then runs the
 //! checks, commits and shows the change itself. The model is asked again only
 //! when something is left for it to do.
-use super::heard::{ended, offers};
+use super::heard::{ended, leaves, offers};
 use super::work::handed_back;
 use super::*;
 use crate::{ipc, process::Cancel};
@@ -304,12 +304,13 @@ impl Conversation {
             let path = ended(&self.folder, &self.session);
             let before = read_json(&path, V::Null)?;
             // A short turn that keeps the cache alive takes nothing back.
-            let offers = offers(stop.s("last_assistant_message"))
-                || stop.b("asks")
-                || before["turn"] == turn["nonce"] && before.b("offers");
+            let same = before["turn"] == turn["nonce"];
+            let said = stop.s("last_assistant_message");
+            let offers = offers(said) || stop.b("asks") || same && before.b("offers");
+            let leaves = leaves(said) || same && before.b("leaves");
             write_json(
                 path,
-                &json!({"turn":turn["nonce"],"at":now(),"offers":offers}),
+                &json!({"turn":turn["nonce"],"at":now(),"offers":offers,"leaves":leaves}),
             )?
         }
         done

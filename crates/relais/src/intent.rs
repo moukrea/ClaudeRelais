@@ -122,6 +122,11 @@ fn delivers(text: &str) -> bool {
         re!(r"^(?:(?:commit(?:e|er|es|ez|te|ter|tes|tez)?|push|ship|deliver|merge|integrate|land|(?:livre|integre|pousse|fusionne)[rz]?)(?:-(?:le|la|les))?(?: (?:it|this|that|them|everything|all|(?:the|this|your|my) (?:\w+ )?(?:changes?|work|ticket|fix)|ca|cela|tout|les? changements?|le ticket|(?:le|ton) travail))?|(?:make|do|create|fais|faire|cree)(?:-moi)? (?:an?|the|un|le) commit)(?: (?:now|please|for me|as is|maintenant|stp|svp|tel quel|(?:to|into|on|in|dans|sur|vers) (?:main|master|origin|production|(?:the|la) (?:\w+ )?branche?)))*$|^commit(?:e|er)?(?: (?:it|this|that|them|everything|ca|tout))? (?:with|as|avec|sous)\b").is_match(&clause[polite(&clause)..])
     })
 }
+/// Speaks of something past the commit: a push, a pull request, a release. Then
+/// an approval may leave work to do, and what is left is for the model to read.
+pub(crate) fn past_commit(text: &str) -> bool {
+    re!(r"\b(?:push\w*|pousse[rz]?|deploy\w*|deploi\w*|publish\w*|publi(?:e|er|es|ez)|releases?|pull requests?|merge requests?|[pm]rs?|(?:merge|fusionne[rz]?)\b[^.!?;]{0,40}\b(?:to|into|in|on|dans|sur|vers|avec) (?:main|master|prod\w*))\b").is_match(&fold(text))
+}
 /// The sentences of a folded message, each with whether it asks something.
 fn sentences(text: &str) -> Vec<(&str, bool)> {
     let mut all = vec![];
@@ -604,6 +609,7 @@ pub(crate) fn flags(text: &str) -> V {
         "canStart":start,"resume":start&&resume,"stop":stop,"openTerminal":terminal,"openQuestions":questions,
         "addressed":addressed_reply(text),"accessHash":access,"delegate":dispatch_order(text),
         "go":goes(&norm).then_some(true),"changes":changes,"fixes":fixes.then_some(true),"asks":answers.then_some(true),"live":live.then_some(true),"delivers":delivers.then_some(true),
+        "beyond":past_commit(&request).then_some(true),
         "assent":accord,"more":more,"hash":key_for(text)
     }).compact()
 }

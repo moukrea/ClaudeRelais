@@ -1,4 +1,4 @@
-use super::*;
+use super::{heard::ended, *};
 const CHANGED: &str = "The decision changed. Present the ticket again.";
 const LATE: &str = "This message expired. Present the decision again.";
 /// What one entry of a ticket holds, with room to say that more follows.
@@ -18,6 +18,8 @@ fn parts(text: &str, first: usize) -> Vec<String> {
     }
     out
 }
+/// The approval settles the commit, not the rest of what they asked for.
+const OWED: &str = "If they asked for more than this commit, such as a push, do it now";
 /// The one line a person reads when their approval needs no other answer.
 fn landed(id: &str, sha: &str, branch: &str, at: &V) -> String {
     let base = at.s("base");
@@ -147,6 +149,30 @@ impl Conversation {
         }
         Err(e)
     }
+    /// Whether something may be left to do once this commit is integrated: their
+    /// words since the ticket began name a push or the like, or the last reply
+    /// kept something for after the approval. In doubt the model has a look.
+    fn owed(&self, t: &V, turn: &V) -> Result<bool> {
+        let end = read_json(ended(&self.folder, &self.session), V::Null)?;
+        if end.b("leaves") && end["turn"].is_string() && end["turn"] == turn["previous"] {
+            return Ok(true);
+        }
+        let first = t.s("origin").strip_prefix("prompt-").unwrap_or_default();
+        let said = fs::read_to_string(self.folder.join("messages.jsonl")).unwrap_or_default();
+        let mut beyond = false;
+        for line in said.lines().rev() {
+            let Ok(m) = serde_json::from_str::<V>(line) else {
+                continue;
+            };
+            if m["session"] == self.session {
+                beyond |= m.b("beyond");
+                if m["hash"] == first {
+                    break;
+                }
+            }
+        }
+        Ok(beyond)
+    }
     fn approve(&mut self, t: &V, turn: &V, kind: &str, mine: bool) -> Result<V> {
         check!(
             !turn.b("reviewed") || kind != "plan",
@@ -196,6 +222,7 @@ impl Conversation {
         if !report && next["state"] == "delivered" {
             result.without(&["summary", "verified", "implementation"]);
             let at = self.whereabouts(&next)?;
+            let owed = self.owed(t, turn)?;
             result["instruction"] = if at.is_object() {
                 // They know which ticket it is.
                 result.without(&["title", "project"]);
@@ -204,7 +231,19 @@ impl Conversation {
                 } else {
                     ""
                 };
-                json!(format!("One short sentence, no other call: integrated on this machine only, {} unchanged, nothing pushed.{push}", at.s("base")))
+                let base = at.s("base");
+                json!(if owed {
+                    let how = if at.b("remote") {
+                        ": git push origin and that branch"
+                    } else {
+                        ""
+                    };
+                    format!("Integrated on this machine only, {base} unchanged, nothing pushed. {OWED}{how}. Then one short sentence.")
+                } else {
+                    format!("One short sentence, no other call: integrated on this machine only, {base} unchanged, nothing pushed.{push}")
+                })
+            } else if owed {
+                json!(format!("{OWED}. Then name the branch or link."))
             } else {
                 json!("Name only the branch or link. Checks were shown, do not repeat them.")
             };
@@ -231,7 +270,7 @@ impl Conversation {
             self.reopen(&p, &turn)
         } else if clear && turn["decision"] == "approve" && turn.b("reviewed") && p.b("localCommit")
         {
-            self.approval(&p)
+            self.approval(&p, &turn)
         } else {
             Ok(json!({}))
         }
@@ -274,7 +313,7 @@ impl Conversation {
         };
         Ok(json!({"text":format!("Relais · {text}")}))
     }
-    fn approval(&mut self, p: &V) -> Result<V> {
+    fn approval(&mut self, p: &V, turn: &V) -> Result<V> {
         let id = p.s("id").to_owned();
         let sha = cut(p.s("sha"), 12);
         let shown = self.ticket(&id)?;
@@ -284,6 +323,7 @@ impl Conversation {
                 json!({"text":format!("Relais · {id} · this message approves commit {sha}, but Relais could not integrate it: the base advanced since. Call ticket now: it refreshes the branch and checks, and shows the new commit for another yes.")}),
             );
         }
+        let owed = self.owed(&shown, turn)?;
         let mut silent = V::Null;
         let text = match self.respond(&json!({"id":id})) {
             Ok(done) if done["state"] == "delivered" => {
@@ -293,7 +333,7 @@ impl Conversation {
                 let mut more = String::new();
                 if done.has("next") {
                     more = format!("\nNext in line (data) · {}", done["next"])
-                } else if at.is_object() {
+                } else if at.is_object() && !owed {
                     silent = json!(landed(&id, sha, branch, &at));
                 }
                 let (local, push) = match (at.s("base"), at.b("remote")) {
@@ -307,7 +347,17 @@ impl Conversation {
                         },
                     ),
                 };
-                format!("{id} · approved. Relais has integrated it in {branch}{local}. Do not call respond. Confirm it in one short sentence.{push}{more}")
+                let then = if owed {
+                    let how = if at.b("remote") {
+                        format!(": git push origin {branch}")
+                    } else {
+                        String::new()
+                    };
+                    format!("{OWED}{how}. Then confirm it in one short sentence.")
+                } else {
+                    format!("Confirm it in one short sentence.{push}")
+                };
+                format!("{id} · approved. Relais has integrated it in {branch}{local}. Do not call respond. {then}{more}")
             }
             Ok(done) => {
                 self.unfollow(&id);

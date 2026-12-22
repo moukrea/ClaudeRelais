@@ -345,6 +345,47 @@ test('A delivery overtaken by another one is refreshed as it is shown, and appro
     assert.equal(git(cwd, 'show', `${branch}:${file}`), text);
 });
 
+test('An approval settles the commit, and leaves to the model what they asked for past it', async () => {
+  const chat = await setup('pushed');
+  const { api, say, send, end, request, edit, cwd, branch } = chat;
+  const origin = join(home, 'pushed.git');
+  git(home, 'init', '-q', '--bare', origin);
+  git(cwd, 'remote', 'add', 'origin', origin);
+  saveScope(chat.folder, 'Tests', chat.projects, client.profile.device);
+  const show = async (text, reply) => {
+    say(text);
+    const job = await api.draft({ ...request, title: text });
+    edit(job, `module.exports = 42 // ${text}\n`);
+    assert.match((await end(reply)).systemMessage, /Reply “yes”/);
+    await delay(1600);
+    return job;
+  };
+  const owed = `If they asked for more than this commit, such as a push, do it now: git push origin ${branch}.`;
+
+  await show('Fix the value in answer.cjs. Commit and push.', 'It returns 42.');
+  const told = await send('I reviewed and approve.');
+  assert.ok(told.includes(`nothing pushed. Do not call respond. ${owed}`), told);
+  await end('Pushed.');
+
+  // The same words, whatever the approval.
+  const { id } = await show('Fix it again and open a pull request.', 'It returns 42.');
+  say('yes');
+  const done = await api.respond({ id });
+  assert.match(done.instruction, /more than this commit.*git push origin and that branch/);
+  await end('It is pushed.');
+
+  // What the last reply kept for later is owed too.
+  await show('Fix the value once more.', 'It returns 42. I’ll rerun the import after your approval.');
+  assert.ok((await send('I reviewed and approve.')).includes(owed));
+  await end('The import is done.');
+
+  // An earlier push is settled: this approval has nothing else to do.
+  await show('Fix the value a last time.', 'It returns 42.');
+  const silent = JSON.parse(await send('I reviewed and approve.'));
+  assert.equal(silent.continue, false);
+  assert.ok(silent.stopReason.endsWith(`To push it: git push origin ${branch}`), silent.stopReason);
+});
+
 test('A refresh that cannot pass says so once, and a yes hands over what is left to fix', async () => {
   const late = "module.exports = require('fs').existsSync(__dirname + '/b.txt') ? 0 : 42\n";
   const broken = await pair('refresh-red', ['answer.cjs', late], ['b.txt', 'B\n']);
