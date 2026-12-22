@@ -61,19 +61,21 @@ pub(crate) fn validate_recipe(r: &V, t: &V) -> Result<()> {
     Ok(())
 }
 /// What the person chose in the conversation that asked for the work, as
-/// Claude Code hands it to its own subagents. Written once: an agent resumed
-/// hours later keeps its model, and with it its cache.
-pub(crate) fn remember(c: &State, t: &V, session: &str) -> Result<()> {
+/// Claude Code hands it to its own subagents. An agent whose cache is still
+/// warm keeps the model that holds it.
+pub(crate) fn remember(c: &State, tickets: &[V], session: &str) -> Result<()> {
     let Some(choice) = usage::transcript(session).and_then(|f| usage::choice(&f)) else {
         return Ok(());
     };
-    for id in [t.s("id"), t.s("bundle")] {
-        if id.is_empty() {
+    for t in tickets {
+        let (last, r) = (git::read(c, t.s("id"))?, c.recipe(t.s("project"))?);
+        if session::can_resume(last.i("lastRequest"), Some(100_000), r.s("agentTTL")) {
             continue;
         }
-        let file = jobs::dir(c, id)?.join("choice.json");
-        if !file.exists() {
-            write_json(&file, &choice)?
+        for id in [t.s("id"), t.s("bundle")] {
+            if !id.is_empty() {
+                write_json(jobs::dir(c, id)?.join("choice.json"), &choice)?
+            }
         }
     }
     Ok(())
@@ -106,7 +108,9 @@ pub(crate) fn tuned(r: &V, t: &V, role: &str) -> V {
         }
     }
     if role == "review" {
-        let rank = |v: &V| EFFORTS.iter().position(|e| *v == json!(e));
+        // Named nowhere, it is the one of Claude Code: a ticket may only ask
+        // the review for more than its usual level.
+        let rank = |v: &V| EFFORTS.iter().position(|e| *v == json!(e)).unwrap_or(2);
         if rank(&out["effort"]) < rank(&r["effort"]) {
             out["effort"] = r["effort"].clone()
         }

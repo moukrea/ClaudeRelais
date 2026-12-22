@@ -290,6 +290,8 @@ impl Conversation {
             && (turn["nonce"] == current["turn"] || turn["previous"] == current["turn"]))
     }
     fn remember(&mut self, t: &V, turn: &V, edit: V) -> Result<()> {
+        // The service may start it later, without this conversation.
+        let _ = crate::agent::remember(&self.c, std::slice::from_ref(t), &self.session);
         self.drafts.insert(
             t.s("id").to_owned(),
             json!({"nonce":turn["nonce"],"rev":t["rev"],"edit":edit}),

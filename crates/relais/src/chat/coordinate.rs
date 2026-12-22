@@ -80,6 +80,8 @@ impl Conversation {
                 if !continuation::remember_plan(&self.c, tickets, &settings)? {
                     return Ok(plan.with(json!({"notice":"Project settings or branches changed. Drafts saved. No work started."})));
                 }
+                // The next steps start on their own, without this conversation.
+                let _ = crate::agent::remember(&self.c, tickets, &self.session);
                 plan["result"] = self.start(first, turn, json!({}), None)?;
                 Ok(plan)
             }

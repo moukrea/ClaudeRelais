@@ -234,13 +234,14 @@ fn pair(r: &V, role: &str) -> Result<Vec<String>> {
     if !open(r, role) {
         // These sessions read no settings file.
         let own = read_json(usage::claude_root()?.join("settings.json"), V::Null)?;
-        let named = |k: &str| !envvar(k).is_empty() || !own["env"].s(k).is_empty();
-        if model.is_empty() && !named("ANTHROPIC_MODEL") {
-            model = own.s("model").into()
-        }
-        if effort.is_empty() && !named("CLAUDE_CODE_EFFORT_LEVEL") {
-            effort = own.s("effortLevel").into()
-        }
+        let usual = |v: &mut String, var: &str, key: &str| {
+            if v.is_empty() && envvar(var).is_empty() {
+                let set = [own["env"].s(var), own.s(key)];
+                *v = set.into_iter().find(|s| !s.is_empty()).unwrap_or("").into()
+            }
+        };
+        usual(&mut model, "ANTHROPIC_MODEL", "model");
+        usual(&mut effort, "CLAUDE_CODE_EFFORT_LEVEL", "effortLevel");
     }
     Ok([("--model", model), ("--effort", effort)]
         .into_iter()

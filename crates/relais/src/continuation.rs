@@ -39,6 +39,12 @@ fn settled(r: &V) -> V {
             copy.without(&[k])
         }
     }
+    // Unset, they used to be recorded as these.
+    for (k, before) in [("model", "opus"), ("effort", "high")] {
+        if copy.s(k).is_empty() {
+            copy[k] = json!(before)
+        }
+    }
     copy
 }
 pub(crate) fn held(c: &Client, t: &V) -> Result<bool> {

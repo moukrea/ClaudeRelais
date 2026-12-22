@@ -135,7 +135,7 @@ impl Conversation {
         };
         let id = t.s("id");
         // Without it, agents run as Claude Code does by default.
-        let _ = crate::agent::remember(&self.c, &t, &self.session);
+        let _ = crate::agent::remember(&self.c, std::slice::from_ref(&t), &self.session);
         if t["route"] == "here" {
             self.drafts.remove(id);
             return self.here(&t, turn);
