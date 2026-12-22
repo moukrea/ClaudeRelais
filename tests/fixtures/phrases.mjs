@@ -52,6 +52,16 @@ export const starts = [
   'Tests are red after the merge, repair them.',
   'Open a ticket to fix the header.',
   'Ouvre un ticket pour corriger l’en-tête.',
+  // A question, then an order: on how to answer, on the work, or both.
+  'Explain how the cart computes the total, then fix it.',
+  'Explain the bug and fix it.',
+  'Explique le calcul du total, puis corrige-le.',
+  'Explain the total. Keep it short. Then fix the header.',
+  'What does this changelog mean?\n- Fix the header\n\nAdd dark mode.',
+  'Can you do this?\n- Fix the header\n- Add dark mode',
+  'Why does the build fail? Format the total.',
+  'No wait, put it in the report instead.',
+  'Yes. Add a button to save the draft for later.',
   // Requests about the product, not orders to Relais.
   'Show the member’s name in the loans list',
   'Show the ticket count in the header',
@@ -76,6 +86,8 @@ export const starts = [
   '> ne lance rien\n\nCorrige ce que dit ce message.',
   '/src/cart.js rounds down, fix it.',
   '/home/someone/shop/cart.js:12 arrondit mal, corrige.',
+  'Fix the header. This file is generated, do not edit it by hand.',
+  'Corrige l’en-tête. Ce fichier est généré, ne le modifie pas à la main.',
   'src/cart.js: round up',
   'TypeError: total is not a function\n    at cart (/src/cart.js:12:3)',
 ];
@@ -141,6 +153,42 @@ export const refuses = [
   'oui si ça marche',
   'yes, wait',
   'Oui, mais plus tard',
+  // Put off, turned down, or left to the person.
+  'No, keep it as is.',
+  'Non, garde-le tel quel.',
+  'No. Keep the old name.',
+  'Non, garde l’ancien nom.',
+  'No, leave it alone.',
+  'Non, laisse tomber',
+  'No, drop it.',
+  'Non, annule',
+  'No, do it later.',
+  'No. Do it later.',
+  'Non, fais-le plus tard.',
+  'Yes, do it tomorrow',
+  'Oui, corrige-le demain.',
+  'Yes. Do it later, please.',
+  'Yes, keep it as is',
+  'Ok, let me think about it.',
+  'Ok, I’ll do it myself.',
+  'Ok je vais le faire moi-même',
+  'Oui, je m’en occupe',
+  // On the answer, not on the work.
+  'Explain how the cart computes the total. Keep it short.',
+  'Explique le calcul du total. Fais court.',
+  'Where is the total computed? Show the function.',
+  'Où est calculé le total ? Montre la fonction.',
+  'Explain the cart. Start with the total. Include an example.',
+  'What does this changelog mean?\n- Fix the header\n- Add dark mode',
+  'Explain how to clone it, then build it.',
+  // A state, not an order.
+  'Looks good, build passes now.',
+  'Thanks, format looks right now.',
+  'Pourquoi le build échoue ? Code 500 à chaque fois.',
+  // Their own refusal, beside a word on generated code.
+  'Relis le code généré par Codex, ne modifie pas.',
+  'Review the code you generated. Do not modify.',
+  'Look at the generated client, don’t edit.',
   // Orders to Relais.
   'Stop',
   'Stop it',
@@ -181,10 +229,21 @@ export const delivery = {
     'I approve. Then rename the helper.',
     'Je valide, puis renomme la fonction.',
     'ok, also bump the version',
+    'Yes, and also refuse blank names',
     'Yes! Also, can you add a footer?',
     'Oui ! Tu peux aussi ajouter un pied de page ?',
   ],
   correct: [
+    'Yes, and also rename the helper in the same commit.',
+    'Oui, et corrige aussi la typo dans ce commit.',
+    'Oui, et corrige aussi la typo dans le même commit.',
+    'Yes. Also add a footer. The title is wrong.',
+    'Yes, and also fix the typo here.',
+    'No, put it in the report instead: neverBorrowed, a list of tool ids. Drop the command.',
+    'Non, mets-le plutôt dans le rapport : neverBorrowed, une liste d’identifiants. Retire la commande.',
+    'No wait, put it in the report instead.',
+    'No, leave the header alone, fix the footer.',
+    'Non, garde l’ancien nom.',
     'yes but change the title',
     'Yes, but change the title.',
     'oui mais change le titre',
@@ -221,6 +280,15 @@ export const delivery = {
     'Change le titre',
   ],
   none: [
+    'No, keep it as is.',
+    'Non, garde-le tel quel.',
+    'No, do it later.',
+    'Non, fais-le plus tard.',
+    'Yes, but tomorrow',
+    'No, change it later',
+    'Looks good, build passes now.',
+    'Ok, I’ll do it myself.',
+    'Ok, let me think about it.',
     'yes, go ahead',
     'yes, do it',
     'ok do that',
@@ -255,6 +323,50 @@ export const delivery = {
     '> yes',
   ],
 };
+// What answers the question of an agent, and what only follows it.
+export const answers = [
+  'yes',
+  'Yes, go ahead',
+  'Oui, la deuxième option',
+  'Yes, the second one',
+  'ok, option B',
+  'Ok, I’ll take the first one.',
+  '2',
+  'Yes, name it total',
+  'Round up.',
+];
+export const musings = [
+  'Ok, let me think about it.',
+  'Ok, I need more time',
+  'Ok je vais y réfléchir',
+  'Ok, I see',
+  'Thanks!',
+];
+// An order to commit lifts an earlier "don't commit". A word of the product
+// does not.
+export const commits = [
+  'Fine, commit it.',
+  'Commit',
+  'ok commit now',
+  'You can commit it now.',
+  'Commit and push the fix.',
+  'Push it to main.',
+  'Commit this with a short message.',
+  'Now deliver it',
+  'Tu peux commiter maintenant.',
+  'C’est bon, fais le commit.',
+  'Livre-le.',
+  'Fusionne.',
+];
+export const products = [
+  'Now merge the two columns',
+  'Align the shipping address',
+  'Ajoute l’adresse de livraison',
+  'Ajoute un livre.',
+  'Show the hash of the last commit.',
+  'Push the footer down',
+  'Fusionne les deux colonnes',
+];
 // Their files stay uncommitted: no ticket, which always ends with a commit.
 export const uncommitted = [
   'Fix the header but don’t commit.',
@@ -265,6 +377,9 @@ export const uncommitted = [
   'Corrige l’en-tête sans commit.',
   'Corrige l’en-tête, ne commite rien.',
   'Corrige l’en-tête mais ne fais pas de commit.',
+  'Fix the header. Don’t commit until I’ve looked at it.',
+  'Corrige l’en-tête, ne commit pas avant que je relise.',
+  'Corrige l’en-tête. Pas de commit pour l’instant.',
 ];
 export const committed = [
   'Fix the header, don’t commit to main.',
@@ -272,6 +387,13 @@ export const committed = [
   'Do not commit the .env file. Fix the header.',
   'Corrige l’en-tête et commit.',
   'Add a "do not commit" warning to the hook.',
+  // The subject of the work, or a rule each ticket already keeps.
+  'Fix the crash on a repository without commits.',
+  'Corrige le plantage sur un dépôt sans commit.',
+  'Corrige l’en-tête, ne fais pas de commit sur main.',
+  'Corrige l’en-tête. Pas de commit sur main.',
+  'Fix the header. Never commit without running the tests.',
+  'Fix the header. Don’t commit unless the tests pass.',
 ];
 // Nothing to change: no word on how to open a ticket.
 export const asks = [
@@ -290,6 +412,11 @@ export const asks = [
   'Can you explain the cart?',
   'Where is the total computed?',
   'Thanks! Is the discount applied before tax?',
+  'Explain how the cart computes the total. Keep it short.',
+  'Explique le calcul du total. Fais court.',
+  'Where is the total computed? Show the function.',
+  'Que veut dire ce journal ?\n\n1. Corrige l’en-tête\n2. Ajoute un mode sombre',
+  'Is this what changed?\n- Fix the header\n- Add dark mode',
 ];
 export const wants = [
   'Can you check why the total is wrong and fix it?',
@@ -299,6 +426,7 @@ export const wants = [
   'Can you add a dark mode?',
   'Peux-tu corriger le total ?',
   'Review my diff, then fix what is wrong.',
+  'Explain how the cart computes the total, then fix it.',
   'The total is wrong when the cart is empty.',
   'Fix the header.',
 ];

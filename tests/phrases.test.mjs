@@ -51,6 +51,15 @@ test('Only an approval accepted by itself approves, and only what adds to it fol
   for (const kind of ['plan', 'start', 'question', 'human-review', 'share'])
     weigh(said.delivery.next, { pending: kind }, (v) => !v.decision && !v.next);
 });
+test('A question put to the person takes an answer, not a word said in passing', () => {
+  const pending = { pending: 'question' };
+  weigh(said.answers, pending, (v) => v.canAnswer);
+  weigh(said.musings, pending, (v) => !v.canAnswer);
+});
+test('Only an order about the work itself asks for its delivery', () => {
+  weigh(said.commits, {}, (v) => v.delivers);
+  weigh(said.products, {}, (v) => !v.delivers);
+});
 test('Asked for no commit, Relais opens no ticket', () => {
   weigh(said.uncommitted, offered, (v) => v.live && !v.canStart);
   weigh(said.committed, {}, (v) => !v.live && v.canStart);

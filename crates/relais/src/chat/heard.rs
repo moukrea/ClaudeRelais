@@ -35,6 +35,8 @@ pub(crate) fn woken(folder: &Path, session: &str, nonce: &V) -> Result<()> {
 /// Whether a reply proposes something a plain yes can accept.
 pub(super) fn offers(said: &str) -> bool {
     let text = re!(r"(?s)```.*?(?:```|$)|`[^`\n]*`").replace_all(said, "x");
+    // Polite endings and findings propose nothing.
+    let text = re!(r"(?i)\b(?:let me know|tell me|say so|dis[- ](?:le|moi)|fais[- ]moi signe) (?:if|si) (?:you(?:['’]d| would)? (?:need|have|like|want|run|hit|see|notice) (?:any|some|more|further|other|help|questions?|into)\w*|anything|something|there|besoin|(?:autre|quelque) chose|tu (?:as|vois|veux) (?:besoin|d['’]autres?|autre|des questions?|une question|quelque chose))|\bas far as I (?:can|could)\b|\bI (?:can|could) (?:see|confirm|tell|reproduce|only|not)\b|\b(?:je peux|on peut) (?:confirmer|voir|dire|constater|reproduire)\b").replace_all(&text, "x");
     asks(said)
         || re!(r"(?i)\b(?:I (?:can|could|would|suggest|recommend|propose|plan to)|I['’]d|let me know|say so|tell me|want me to|would you like|shall I|should I|options? \d|je (?:peux|pourrais|propose|sugg[èe]re|recommande|conseille)|dis[- ]le|dis[- ]moi|veux-tu|souhaites-tu|tu veux que|on (?:peut|pourrait)|il faudrait)\b").is_match(&text)
 }
@@ -93,6 +95,7 @@ mod tests {
             "I'd round up instead. Say so and I do it.",
             "Je peux corriger l’arrondi.",
             "Je propose deux options.\n\nDis-moi laquelle.",
+            "Let me know if you want me to fix it.",
         ] {
             assert!(offers(said), "{said}")
         }
@@ -102,6 +105,10 @@ mod tests {
             "The total is 42.",
             "Le total vaut 42.",
             "`I can`",
+            "R-0123456789 is open. Let me know if you need anything else.",
+            "As far as I can tell, the total is right.",
+            "I can confirm the total is right.",
+            "C’est fait. Dis-moi si tu as besoin d’autre chose.",
         ] {
             assert!(!offers(said), "{said}")
         }
