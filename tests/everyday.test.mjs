@@ -431,7 +431,27 @@ test('An approval settles the commit, and leaves to the model what they asked fo
   assert.ok((await send('I reviewed and approve.')).includes(owed));
   await end('Pushed.');
 
-  // An earlier push is settled: this approval has nothing else to do.
+  // The same after two exchanges.
+  say('How would you name the value? Once it is named, push it.');
+  await end('Which name do you prefer, total or answer?');
+  say('total');
+  await end('Then I name it total. Shall I do it?');
+  await show('oui', 'It returns 42.');
+  assert.ok((await send('I reviewed and approve.')).includes(owed));
+  await end('Pushed.');
+
+  // A commit kept for one more message keeps what the reply left for after it.
+  const after = 'Once you approve this commit, I’ll restart the server.';
+  await show('Fix the value for the server.', `It returns 42. ${after}`);
+  assert.match(await send('LGTM!'), /nothing is integrated/);
+  await end('Reply yes to approve it.');
+  assert.ok((await send('I reviewed and approve.')).includes(owed));
+  await end('Restarted.');
+
+  // An earlier push is settled, even one asked for just before: this approval
+  // has nothing else to do.
+  say('Push it.');
+  await end('It is pushed.');
   await show('Fix the value a last time.', 'It returns 42.');
   const silent = JSON.parse(await send('I reviewed and approve.'));
   assert.equal(silent.continue, false);

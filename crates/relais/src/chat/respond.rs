@@ -174,11 +174,10 @@ impl Conversation {
             // just before. The same words said since are not where it began.
             let began = first.is_some_and(|hash| m["hash"] == hash)
                 && (!t.has("created") || m.i("at") <= t.i("created"));
-            if before.is_string() && !m.b("agreed") {
-                return Ok(false);
-            }
             if before.is_string() || began {
-                if !m["previous"].is_string() {
+                // An answer goes on with the message before it. Words that
+                // answer nothing owe nothing to what came earlier.
+                if !(m.b("offered") || m.b("agreed")) || !m["previous"].is_string() {
                     return Ok(false);
                 }
                 before = m["previous"].clone()

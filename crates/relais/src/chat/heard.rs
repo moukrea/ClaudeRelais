@@ -25,6 +25,9 @@ pub(crate) fn heard(folder: &Path, session: &str, turn: &mut V) -> Result<String
     };
     let approves = decision_fresh(&p) && settles(&p, &turn.clone().with(yes));
     intent::place(turn, &kind, approves, offered);
+    if offered {
+        turn["offered"] = json!(true)
+    }
     Ok(kind)
 }
 /// Claude Code opened a turn by itself: the reply to the person is over, even
@@ -58,8 +61,11 @@ pub(super) fn offers(said: &str) -> bool {
 pub(super) fn leaves(said: &str) -> bool {
     let text = re!(r"(?s)```.*?(?:```|$)|`[^`\n]*`").replace_all(said, "x");
     text.split(['.', '!', '?', '\n', ';']).any(|s| {
-        re!(r"(?i)\b(?:after|once|when|as soon as|until|on|upon) (?:you(?:['’]ve| have)? |your |the |it(?:['’]s| is) )?(?:approv|validat|accept|go[- ]ahead)|\b(?:apr[èe]s|une fois|d[èe]s|quand|lorsque) (?:que |qu['’])?(?:tu |ton |ta |vous |votre |c['’]est |la |l['’])?(?:auras |aurez |as |avez )?(?:approuv|approb|valid|accord|accept|feu vert)").is_match(s)
-            && (intent::past_commit(s) || !re!(r"(?i)integrat|int[èe]gr|commit|merge|fusionn|land").is_match(s))
+        // "Once you approve this commit" names it, and says nothing of what follows.
+        intent::tied(s).is_some_and(|rest| {
+            intent::past_commit(&rest)
+                || !re!(r"(?i)integrat|int[èe]gr|commit|merge|fusionn|land").is_match(&rest)
+        })
     })
 }
 /// "Show me the delivery" is for `ticket`: a change read with Git cannot be
@@ -128,11 +134,13 @@ mod tests {
             "Once you approve, I’ll import the old data.",
             "Le push viendra après ton accord.",
             "Dès que tu valides, je relance l’import.",
+            "Once you approve this commit, I’ll restart the server.",
         ] {
             assert!(leaves(said), "{said}")
         }
         for said in [
             "Once you approve, Relais integrates it.",
+            "Once you approve this commit, Relais integrates it.",
             "Relais commits it after your approval.",
             "Members are charged once the loan ends.",
             "Une fois validé, Relais l’intègre.",
