@@ -534,8 +534,10 @@ fn configure(
                 process::quote(&current_exe()?.to_string_lossy()),
                 if keep { " keep" } else { "" }
             );
+            // A request sent meanwhile moves its end. It leaves by itself when
+            // the person speaks or closes the window.
             let mut stop = vec![
-                json!({"hooks":[{"type":"command","command":attend,"asyncRewake":true,"timeout":window + 60}]}),
+                json!({"hooks":[{"type":"command","command":attend,"asyncRewake":true,"timeout":window * 4 + 60}]}),
             ];
             stop.extend_from_slice(settings["hooks"]["Stop"].list());
             settings["hooks"]["Stop"] = V::Array(stop);

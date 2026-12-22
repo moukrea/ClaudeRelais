@@ -47,11 +47,11 @@ test('A conversation only keeps the cache it actually has', { timeout: 30000 }, 
   );
   const hour = await stop();
   assert.equal(hour.asyncRewake, true);
-  assert.equal(hour.timeout, 3240);
+  assert.equal(hour.timeout, 12780);
   assert.match(hour.command, / __attend 3180 keep$/);
   const short = await stop({ CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' });
   assert.match(short.command, / __attend 225$/);
-  assert.equal(short.timeout, 285);
+  assert.equal(short.timeout, 960);
   assert.deepEqual(await stop({ FORCE_PROMPT_CACHING_5M: '1' }), short);
   assert.equal(await stop({ DISABLE_PROMPT_CACHING: '1' }), undefined);
   cli('tune', '--ttl', '5m');
