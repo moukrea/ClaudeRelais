@@ -130,6 +130,8 @@ function conversation(projects, cwd, delegate = true, scope, views) {
     const { value } = await tools.open();
     return String(hook('prompt', { prompt }, '', cwd, [value.args.at(-1)]));
   };
+  // What the conversation finds again once it has been compacted.
+  const compact = () => String(hook('compact', { source: 'compact' }));
   // The conversation schedules a prompt for itself.
   const plan = (prompt) => hook('scheduled', { tool_name: 'CronCreate', tool_input: { prompt } });
   // Claude Code has finished its reply. What its Stop hook prints, if anything.
@@ -160,7 +162,7 @@ function conversation(projects, cwd, delegate = true, scope, views) {
       close?.();
     }
   };
-  return { api, say, send, plan, age, end, folder, session };
+  return { api, say, send, plan, compact, age, end, folder, session };
 }
 const draft = (project) => ({
   project,

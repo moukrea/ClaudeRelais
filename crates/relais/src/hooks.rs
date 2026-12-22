@@ -359,6 +359,57 @@ fn unsettled(
     write_json(&file, &json!({"turn":turn,"turns":turns + 1}))?;
     Ok(true)
 }
+/// The tickets this conversation is doing itself, and where. A summary may
+/// leave them out, and an edit in the main checkout belongs to no delivery.
+fn doing(state: &crate::config::State, folder: &Path, session: &str) -> String {
+    let side = |name: &str| {
+        let file = folder.join(format!("{}.{name}.json", key_for(session)));
+        read_json(file, V::Null).unwrap_or_default()
+    };
+    let rows = side("here");
+    let mut ids = rows
+        .list()
+        .iter()
+        .filter(|row| !row.has("told"))
+        .map(|row| row.s("id").to_owned())
+        .collect::<Vec<_>>();
+    // Only a delivery made at the end of a reply keeps such a list.
+    let followed = ids.len();
+    let last = side("focus").s("id").to_owned();
+    if !last.is_empty() && !ids.contains(&last) {
+        ids.push(last)
+    }
+    if ids.is_empty() {
+        return String::new();
+    }
+    let c = crate::client::Client::connect(state.clone(), None).ok();
+    let mut text = String::new();
+    for (n, id) in ids.iter().enumerate() {
+        let t = c.as_ref().and_then(|c| {
+            let found = c.bounded(&format!("/api/tickets/{id}"), None, 1600).ok()?;
+            Some(found["ticket"].clone())
+        });
+        let current = match &t {
+            Some(t) => {
+                t["route"] == "here"
+                    && t["state"] == "working"
+                    && c.as_ref()
+                        .is_some_and(|c| t["claim"]["device"] == c.device())
+            }
+            None => n < followed,
+        };
+        let work = git::read(state, id).unwrap_or_default();
+        if current && !work.s("path").is_empty() {
+            let title = t.as_ref().map_or("", |t| t.s("title"));
+            text.push_str(&format!(
+                "You are doing {id} {}\nEdit only in {} via absolute paths.\n",
+                one_line(title, 120),
+                work.s("path")
+            ))
+        }
+    }
+    text
+}
 fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
     use crate::{alerts, config::State, intent, short, topics};
     let topic = envvar("RELAIS_TOPIC");
@@ -380,7 +431,8 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
             .nth(1199)
             .map_or(text, |(i, _)| &text[i..]);
         println!(
-            "Relais topic · {topic}\n{}\n{tail}",
+            "Relais topic · {topic}\n{}{}\n{tail}",
+            doing(&state, &path, session),
             excerpt(note.s("text"), 3200)
         );
         return Ok(());

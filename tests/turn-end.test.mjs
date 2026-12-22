@@ -103,6 +103,29 @@ test('A finished reply delivers the change, and the next yes integrates that com
   assert.doesNotMatch(String(say('Thanks.')), /was shown to the person/);
 });
 
+test('A compacted conversation is told which ticket it is doing, and where', async () => {
+  const { end, start, compact, edit } = await setup('compacted');
+  assert.doesNotMatch(compact(), /You are doing/);
+  const job = await start();
+  const told = compact();
+  assert.ok(
+    told.includes(`You are doing ${job.id} Fix the answer\nEdit only in ${job.worktree} `),
+    told,
+  );
+  assert.ok(told.length < 500, told);
+  // Shown to the person, it is no longer being done.
+  edit(job, 42);
+  await end('The answer is now 42.');
+  assert.doesNotMatch(compact(), /You are doing/);
+  // Without the delivery at the end of a reply, the conversation finishes the ticket itself.
+  const other = await setup('compacted-by-hand', { views: { atEnd: false } });
+  const kept = await other.start();
+  assert.ok(other.compact().includes(kept.worktree));
+  other.say('Stop it.');
+  await other.api.manage({ id: kept.id, action: 'stop' });
+  assert.doesNotMatch(other.compact(), /You are doing/);
+});
+
 test('A question holds the delivery until the person speaks, whoever wakes the model', async () => {
   const { say, end, start, state, edit } = await setup('held');
   const job = await start();
