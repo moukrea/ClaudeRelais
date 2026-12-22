@@ -216,6 +216,16 @@ test('A session that hangs is taken up again once, and one that works is not cut
   assert.equal(seen().opening, 'Go on with this ticket from where you stopped.');
 });
 
+test('A session that hangs before it sends anything starts again under another id', (t) => {
+  const { cli, draft, env } = recorded(t, 'hang-mute');
+  env.RELAIS_TEST_QUIET_MS = '2500';
+  const ticket = draft('--start');
+  assert.equal(ticket.state, 'delivered');
+  const [first, next] = cli('runs', ticket.id);
+  assert.deepEqual([first.usage.requests, next.resume, next.ok], [0, false, true]);
+  assert.notEqual(first.session, next.session);
+});
+
 // A suite of two files. Run whole it may say more than its files say alone.
 const files = (f, whole) => {
   writeFileSync(

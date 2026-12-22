@@ -299,6 +299,11 @@ impl Runner<'_> {
             Err(e) if status(&e) == 408 && role == "worker" && !self.opts.b("revived") => {
                 drop(run);
                 self.opts["revived"] = json!(true);
+                // One that sent nothing leaves nothing to resume, and Claude
+                // Code refuses a new session under an id already used.
+                if self.w["session"] != self.t["session"] {
+                    self.set("session", json!({"session":uid()}))?
+                }
                 return self.call(role, None);
             }
             other => other?,

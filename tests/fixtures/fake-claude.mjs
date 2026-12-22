@@ -103,6 +103,8 @@ const folder = join(
 );
 mkdirSync(folder, { recursive: true });
 const transcript = join(folder, session + '.jsonl');
+// Claude Code opens no new session under an id already used.
+if (args.includes('--session-id') && existsSync(transcript)) process.exit(1);
 const previous = existsSync(transcript)
   ? readFileSync(transcript, 'utf8').trim().split('\n').length * 0.02
   : 0;
@@ -372,6 +374,12 @@ if (mode === 'hang' && role === 'worker') {
     await pulse('Status', { usd: previous + 0.02, prompt });
     await wait(again ? 400 : 60000);
   }
+}
+// The first session hangs before it sends anything.
+if (mode === 'hang-mute' && role === 'worker' && !existsSync(join(folder, 'mute'))) {
+  writeFileSync(join(folder, 'mute'), '');
+  row({ type: 'user', message: { role: 'user', content: opening } });
+  await wait(60000);
 }
 // The first review is cut by an error of the service. The next one ends.
 if (mode === 'cut-review' && role === 'review' && !existsSync(join(folder, 'cut'))) {
