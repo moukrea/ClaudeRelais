@@ -418,7 +418,7 @@ pub(crate) fn consult(c: &Client, t: &V, question: &str, budget: f64) -> Result<
     let w = git::checked(c, t)?;
     let r = c.recipe(t.s("project"))?;
     let question = validate(question, 1000, 1)?;
-    let original = session::resume_here(&w, &r);
+    let original = session::resumes(&w, &r, true);
     let text=json!({"title":t["title"],"criteria":t["criteria"],"plan":t["plan"],"summary":t["evidence"]["summary"],"answer":t["lastAnswer"]}).compact();
     let lock = jobs::Lock::take(c, t)?;
     let mut run = Run::new(

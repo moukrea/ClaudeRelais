@@ -151,12 +151,18 @@ pub(crate) fn can_resume(last: i64, size: Option<i64>, ttl: &str, small: i64) ->
 /// changes already there. With none, it would have everything to find again,
 /// and a larger context is still the cheaper one.
 pub(crate) fn resume_here(w: &V, r: &V) -> bool {
+    let tree = git::tree(w);
+    let changed = git::dirty(tree).unwrap_or(true)
+        || git::at(tree, "HEAD").map_or(true, |h| h != w.s("base"));
+    resumes(w, r, changed)
+}
+/// The same for one question, which finds little again: `changed` holds the
+/// context to what its small budget can write a second time.
+pub(crate) fn resumes(w: &V, r: &V, changed: bool) -> bool {
     let Some(file) = usage::transcript(w.s("session")) else {
         return false;
     };
-    let (tree, ttl) = (git::tree(w), r.s("agentTTL"));
-    let changed = git::dirty(tree).unwrap_or(true)
-        || git::at(tree, "HEAD").map_or(true, |h| h != w.s("base"));
+    let ttl = r.s("agentTTL");
     let small = match (changed, ttl == "1h") {
         (true, false) => 100_000,
         (true, true) => 80_000,
