@@ -149,15 +149,16 @@ A request in progress can exceed the remaining budget. [Review the controls](htt
 
 ## What eight tickets cost
 
-On the same tool library project, **eight tickets cost $1.16 less with Relais 0.15.1** on average. Both sides completed all eight tickets without corrections in both trials.
+On the same tool library project, **eight tickets cost $2.50 less with Relais 0.18.3** in the latest trial. Both sides completed all eight tickets without corrections in every trial.
 
-| Eight tickets | Claude Code alone | With Relais |   Savings |
-| ------------- | ----------------: | ----------: | --------: |
-| **Average**   |         **$9.52** |   **$8.36** | **12.2%** |
-| Run 1         |             $9.99 |       $7.88 |     21.2% |
-| Run 2         |             $9.05 |       $8.84 |      2.3% |
+| Eight tickets        | Claude Code alone | With Relais |   Savings |
+| -------------------- | ----------------: | ----------: | --------: |
+| **Relais 0.18.3**    |        **$10.28** |   **$7.78** | **24.3%** |
+| Relais 0.18.1        |             $8.93 |       $8.32 |      6.8% |
+| Relais 0.15.1, run 2 |             $9.05 |       $8.84 |      2.3% |
+| Relais 0.15.1, run 1 |             $9.99 |       $7.88 |     21.2% |
 
-Six of the eight tickets cost less on average. The printable rules cost **2.6% more** and the account statement **0.2% more**. Amounts are API equivalents at session close, including chat approvals. These two trials used Opus 5.5 at high effort. They did not measure the form or automatic chat turns.
+Cost varies a lot from one run to the next, even without Relais. **Across these four trials the saving is 14.2%.** With 0.18.3, each of the eight tickets cost less. Amounts are API equivalents at session close, including chat approvals. These trials used Opus 5.5 at high effort. They did not measure the form or automatic chat turns.
 
 [See all eight tickets](https://moukrea.github.io/ClaudeRelais/en/#measured-cost) · [Method and archives](docs/benchmarks/README.md) · [Browse the scenarios](bench/README.md)
 

@@ -7,17 +7,29 @@ test('The guide prices all eight steps and only the seven gaps inside each sessi
   const dollars = (key) => rows.map((r) => +r[key].toFixed(7));
   assert.deepEqual(
     dollars('measured'),
-    [7.9504552, 13.2077416, 9.037933, 9.137753, 9.993413, 7.8799016, 9.054741, 8.8424518],
+    [
+      7.9504552, 13.2077416, 9.037933, 9.137753, 9.993413, 7.8799016, 9.054741, 8.8424518, 8.5316666,
+      7.6481398, 9.853194, 7.7790224,
+    ],
   );
   assert.deepEqual(
     dollars('closed'),
-    [7.9506446, 13.2077416, 9.0381224, 9.3518554, 9.9936024, 7.8799016, 9.0549304, 8.8424518],
+    [
+      7.9506446, 13.2077416, 9.0381224, 9.3518554, 9.9936024, 7.8799016, 9.0549304, 8.8424518, 8.9284946,
+      8.320921, 10.2787766, 7.7790224,
+    ],
   );
   assert.deepEqual(
     dollars('paused'),
-    [17.0456374, 17.8613698, 19.2029476, 18.9139376, 20.3336, 16.7531192, 19.2773352, 18.3031888],
+    [
+      17.0456374, 17.8613698, 19.2029476, 18.9139376, 20.3336, 16.7531192, 19.2773352, 18.3031888,
+      18.2024108, 17.2070242, 20.274267, 17.031749,
+    ],
   );
-  assert.deepEqual(dollars('approvals'), [0, 1.8428426, 0, 0.7777872, 0, 0.6374018, 0, 0.6889332]);
+  assert.deepEqual(
+    dollars('approvals'),
+    [0, 1.8428426, 0, 0.7777872, 0, 0.6374018, 0, 0.6889332, 0, 0.363704, 0, 0.3508872],
+  );
   assert.deepEqual(
     rows.map((r) => [r.requests, r.agents, r.messages]),
     [
@@ -29,6 +41,10 @@ test('The guide prices all eight steps and only the seven gaps inside each sessi
       [112, 0, 16],
       [97, 0, 8],
       [121, 0, 16],
+      [76, 0, 8],
+      [88, 0, 16],
+      [110, 0, 8],
+      [91, 0, 16],
     ],
   );
   for (const run of chainData.runs) assert.deepEqual([run.passed, run.corrections], [8, 0]);
@@ -50,7 +66,7 @@ test('The chart rejects an unpaired step or a total inconsistent with the record
 });
 
 test('The repeated comparison separates the readers and keeps the actual run order', () => {
-  const cases = chainData.runs.slice(4);
+  const cases = chainData.runs.slice(4, 8);
   assert.deepEqual(
     cases.map((run) => run.order),
     [1, 2, 4, 3],
@@ -80,8 +96,27 @@ test('The repeated comparison separates the readers and keeps the actual run ord
   assert.throws(() => chainTotals(approvals), /approvals/);
 });
 
+test('The two latest pairs count one request per approval and no hidden suggestion since 0.18.2', () => {
+  const [, a, control, b] = chainData.runs.slice(8);
+  assert.deepEqual([a.version, b.version], ['0.18.1', '0.18.3']);
+  for (const run of [a, b]) assert.ok(run.steps.every((step) => step.approvalRequests === 1));
+  const unseen = (run) => run.closingUsd - run.steps.reduce((n, step) => n + step.usd, 0);
+  assert.deepEqual(
+    [a, control, b].map((run) => Math.abs(unseen(run)).toFixed(4)),
+    ['0.6728', '0.4256', '0.0000'],
+  );
+  const { controls, average, version } = latestChain(chainData);
+  assert.equal(version, '0.18.3');
+  assert.equal((average.total.change * 100).toFixed(1), '-24.3');
+  assert.deepEqual(
+    [controls.count, controls.lowest, controls.highest, +controls.average.toFixed(7)],
+    [6, 7.9506446, 10.2787766, 9.2074285],
+  );
+});
+
 test('The latest result pairs each run with its own control and keeps costly tickets visible', () => {
   const input = structuredClone(chainData);
+  input.runs.length = 8;
   const { average, version, trials, approvals } = latestChain(input);
   assert.equal(version, '0.15.1');
   assert.equal(trials.length, 2);

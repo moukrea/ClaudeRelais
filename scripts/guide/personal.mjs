@@ -82,8 +82,8 @@ export function personal(k, page) {
       l('Et les économies ?', 'What about savings?'),
       p(
         l(
-          `Sur huit tickets liés, deux passages par côté ont coûté en moyenne ${costs.plain} avec Claude Code seul et ${costs.relais} avec Relais ${costs.version} à la clôture. Le coût dépend du travail et des pauses.`,
-          `Across two runs per side, eight related tickets averaged ${costs.plain} with Claude Code alone and ${costs.relais} with Relais ${costs.version} at session close. Cost depends on the work and the gaps between tickets.`,
+          `Lors du dernier essai, huit tickets liés ont coûté ${costs.plain} avec Claude Code seul et ${costs.relais} avec Relais ${costs.version} à la clôture. Le coût dépend du travail et des pauses.`,
+          `In the latest trial, eight related tickets cost ${costs.plain} with Claude Code alone and ${costs.relais} with Relais ${costs.version} at session close. Cost depends on the work and the gaps between tickets.`,
         ),
       ),
       link('#savings', l('Mesurer sur mes projets', 'Measure my own projects'), 'chart'),
@@ -943,29 +943,35 @@ export function personal(k, page) {
     l('Comparer les coûts', 'Compare costs'),
     l('Relais coûte-t-il moins cher ?', 'Does Relais cost less?'),
     l(
-      'On a demandé à Claude Code de réaliser les mêmes huit tickets avec et sans Relais. Les deux ont tout réussi du premier coup lors des deux essais.',
-      'We gave Claude Code the same eight tickets with and without Relais. Both completed every ticket on the first attempt in both trials.',
+      'On a demandé à Claude Code de réaliser les mêmes huit tickets avec et sans Relais. Les deux ont tout réussi du premier coup.',
+      'We gave Claude Code the same eight tickets with and without Relais. Both completed every ticket on the first attempt.',
     ),
     `<span id="measured-cost" data-guide-anchor></span>`,
     chainChart(k),
+    p(
+      l(
+        `C’est un seul essai avec cette version. Nos six passages sans Relais vont de ${costs.controls.lowest} à ${costs.controls.highest}, soit ${costs.controls.average} en moyenne. Par rapport à cette moyenne, Relais ${costs.version} coûte **${costs.controls.saving} de moins**.`,
+        `This is a single run with this version. Our six runs without Relais range from ${costs.controls.lowest} to ${costs.controls.highest} and average ${costs.controls.average}. Against that average, Relais ${costs.version} costs **${costs.controls.saving} less**.`,
+      ),
+    ),
     details(
       l('Comment lire les résultats ?', 'How to read the results'),
       p(
         l(
-          'Chaque essai commence avec la même application de prêt d’outils. Les huit tickets se suivent dans une conversation. Claude Code seul commence le premier essai, Relais le second. Les deux utilisent Opus 5.5 avec un effort élevé.',
-          'Each run starts with the same tool library app. One conversation handles eight successive tickets. Claude Code alone went first in the first trial and Relais in the second. Both used Opus 5.5 at high effort.',
+          'Les deux côtés partent de la même application de prêt d’outils et tournent en même temps. Les huit tickets se suivent dans une conversation. Les deux utilisent Opus 5.5 avec un effort élevé.',
+          'Both sides start with the same tool library app and run at the same time. One conversation handles eight successive tickets. Both use Opus 5.5 at high effort.',
         ),
       ),
       p(
         l(
-          `Les montants indiquent le coût en dollars au tarif de l’API à la fermeture de la conversation. Les 16 accords dans le chat sont compris dans les deux parcours avec Relais (${costs.approvals} au total). On exclut le lecteur indépendant qui vérifie le résultat des deux côtés.`,
-          `The amounts are API equivalents in US dollars at session close. Both Relais runs include chat approvals (${costs.approvals} for all 16). We exclude the independent reader who checks both sides.`,
+          `Les montants indiquent le coût en dollars au tarif de l’API à la fermeture de la conversation. Avec Relais, les huit accords dans le chat sont compris (${costs.approvals} au total). Avec Claude Code seul, le total comprend les réponses suggérées en gris, que Relais désactive. On exclut le lecteur indépendant qui vérifie le résultat des deux côtés.`,
+          `The amounts are API equivalents in US dollars at session close. The Relais run includes its eight chat approvals (${costs.approvals} in all). The run with Claude Code alone includes the replies suggested in grey, which Relais turns off. We exclude the independent reader who checks both sides.`,
         ),
       ),
       p(
         l(
-          'On calcule chaque écart sur les prix avant arrondi. On compare les coûts moyens de chaque ticket. Un ticket profite du travail des précédents et peut coûter plus cher dans un essai que dans l’autre.',
-          'Each difference uses unrounded prices. We compare the average cost of each ticket. Tickets build on earlier work and can cost more in one run than in the other.',
+          'On calcule chaque écart sur les prix avant arrondi. Un ticket profite du travail des précédents et son coût change d’un essai à l’autre. Les montants par ticket excluent les réponses suggérées.',
+          'Each difference uses unrounded prices. Tickets build on earlier work and their cost changes from one run to the next. The amounts per ticket exclude suggested replies.',
         ),
       ),
       docs('benchmarks/README.md', l('Méthode, compteurs et archives', 'Method, counters and archives')),

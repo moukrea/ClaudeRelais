@@ -114,29 +114,18 @@ test('Savings distinguish whole conversations from implementation-only compariso
     const chart = current.locator('[data-chain]:visible');
     const prices = (...values) => values.map((v) => (fr ? v.replace('.', ',') + ' $' : '$' + v));
     const total = chart.locator('.chain-row b');
-    const higher = chart.locator('.chain-step:has(.higher) dt');
     await expect(chart).toHaveAttribute('data-chain', '0');
     await expect(current).not.toContainText(/0\.13\.0|0\.14\.0|Paire|Pair |Pauses/);
-    await expect(chart.locator('h2')).toContainText('0.15.1');
-    await expect(total).toHaveText(prices('9.52', '8.36'));
-    await expect(chart.locator('.chain-total strong')).toHaveText(fr ? '12,2 % de moins' : '12.2% less');
+    await expect(chart.locator('h2')).toContainText('0.18.3');
+    await expect(total).toHaveText(prices('10.28', '7.78'));
+    await expect(chart.locator('.chain-total strong')).toHaveText(fr ? '24,3 % de moins' : '24.3% less');
     await expect(chart.locator('.chain-step')).toHaveCount(8);
-    await expect(chart.locator('.chain-step .lower')).toHaveCount(6);
-    await expect(higher).toHaveText(
-      fr ? ['Fiche à imprimer', 'Relevé de compte'] : ['Printable rules', 'Account statement'],
-    );
-    await expect(chart.locator('.chain-step .higher')).toHaveText(
-      fr ? ['2,6 % de plus', '0,2 % de plus'] : ['2.6% more', '0.2% more'],
-    );
-    await expect(chart.locator('.chain-step').nth(6).locator('.chain-figures')).toContainText(
-      fr ? '0,819' : '0.819',
-    );
-    await current.getByRole('button', { name: fr ? 'Essai 1' : 'Run 1' }).click();
-    await expect(total).toHaveText(prices('9.99', '7.88'));
-    await expect(higher).toHaveCount(0);
-    await current.getByRole('button', { name: fr ? 'Essai 2' : 'Run 2' }).click();
-    await expect(total).toHaveText(prices('9.05', '8.84'));
-    await expect(higher).toHaveCount(3);
+    await expect(chart.locator('.chain-step .lower')).toHaveCount(8);
+    // One run has no average to switch to. The other controls stay in sight.
+    await expect(current.getByRole('button')).toHaveCount(0);
+    const spread = page.locator('#savings .chain-cost + p');
+    for (const price of prices('7.95', '10.28', '9.21')) await expect(spread).toContainText(price);
+    await expect(spread.locator('b, strong')).toHaveText(fr ? '15,5 % de moins' : '15.5% less');
     await expect(page.locator('#savings .chart:visible')).toHaveCount(0);
     await page.goto(host.url + lang + '/#archive-cost');
     const graph = page.locator('#savings .chart:visible');
@@ -319,7 +308,7 @@ test('The full guide remains available with scripts disabled', async ({ browser 
   await expect(page.locator('#questions [data-walk=question] .walk-steps > li:visible')).toHaveCount(4);
   await expect(page.locator('#demo [data-walk=plan] .walk-steps > li:visible')).toHaveCount(5);
   await expect(page.locator('#demo [data-walk=here] .walk-steps > li:visible')).toHaveCount(7);
-  await expect(page.locator('#savings .chain-chart:visible')).toHaveCount(3);
+  await expect(page.locator('#savings .chain-chart:visible')).toHaveCount(1);
   await expect(page.locator('.walk-nav:visible')).toHaveCount(0);
   await expect(page.locator('#checkout .w-compare .w-card:visible')).toHaveCount(2);
   await expect(page.locator('#savings .measures')).toContainText('35,5');

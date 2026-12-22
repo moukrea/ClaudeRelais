@@ -36,9 +36,9 @@ Ce modèle compare des découpages d’un travail qu’on sait déjà découper.
 
 ## 3. Ce que montrent les essais
 
-**Huit tickets liés.** Les [deux derniers essais](benchmarks/README.fr.md) partent du même projet de prêt d’outils. Chaque parcours réussit les huit étapes sans correction. Les huit tickets coûtent en moyenne **9,52 $ avec Claude Code seul et 8,36 $ avec Relais 0.15.1**, soit une économie de 12,2 %. La fiche à imprimer et le relevé de compte coûtent plus cher en moyenne. Deux essais ne suffisent pas à généraliser.
+**Huit tickets liés.** Les [quatre dernières paires d’essais](benchmarks/README.fr.md) partent du même projet de prêt d’outils. Chaque parcours réussit les huit étapes sans correction. Lors de la dernière, les huit tickets coûtent **10,28 $ avec Claude Code seul et 7,78 $ avec Relais 0.18.3**. Sur les quatre paires, l’économie est de 14,2 % et varie de 2,3 % à 24,3 %. Un seul projet ne suffit pas à généraliser.
 
-**Accord local.** Les deux passages de Relais totalisent 16 messages d’approbation et 32 requêtes sur ces échanges, soit 1,33 $ déjà inclus dans les coûts mesurés. Depuis la 0.15.0, un formulaire peut recueillir un accord explicite sur un commit local à faible risque. Pour une modification de plusieurs lignes faite ici, la revue complète s’ouvre dans le navigateur du poste. Sans navigateur ou formulaire, la conversation reprend la revue. L’effet sur le coût reste à mesurer.
+**Accord local.** Depuis la 0.18.1, un accord dans le chat déclenche une seule requête. Les huit accords du dernier parcours coûtent 0,35 $, déjà inclus dans le total. Depuis la 0.15.0, un formulaire peut recueillir un accord explicite sur un commit local à faible risque. Pour une modification de plusieurs lignes faite ici, la revue complète s’ouvre dans le navigateur du poste. Sans navigateur ou formulaire, la conversation reprend la revue. L’effet sur le coût reste à mesurer.
 
 **Mesures archivées de la version 0.1.** Elles précèdent les sessions interactives de la version Rust. Il faut les refaire pour chiffrer le gain actuel.
 

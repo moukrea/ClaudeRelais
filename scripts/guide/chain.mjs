@@ -126,8 +126,16 @@ export function latestChain(data) {
       steps: group[0][0].steps.map(({ id }, i) => ({ id, ...cost((run) => run.steps[i].usd) })),
     };
   };
+  // One control can be unusually cheap or costly: keep all of them in sight.
+  const controls = runs.filter((run) => run.side === 'plain').map((run) => run.closingUsd);
   return {
     version,
+    controls: {
+      count: controls.length,
+      lowest: Math.min(...controls),
+      highest: Math.max(...controls),
+      average: controls.reduce((n, usd) => n + usd, 0) / controls.length,
+    },
     average: compare(pairs),
     trials: pairs.map((pair) => compare([pair])),
     approvals: pairs.reduce(
@@ -139,11 +147,19 @@ export function latestChain(data) {
 
 export function chainComparison(kit) {
   const money = prices(kit);
-  const { average, version, approvals } = latestChain(chainData);
+  const { average, version, approvals, controls, trials } = latestChain(chainData);
+  if (trials.length !== 1) throw Error('Review the guide: its texts describe a single run');
+  const percent = new Intl.NumberFormat(kit.lang, { style: 'percent', maximumFractionDigits: 1 });
   return {
     plain: money(average.total.plain),
     relais: money(average.total.relais),
     version,
+    controls: {
+      lowest: money(controls.lowest),
+      highest: money(controls.highest),
+      average: money(controls.average),
+      saving: percent.format(1 - average.total.relais / controls.average),
+    },
     approvals: money(approvals),
   };
 }
@@ -211,6 +227,8 @@ export function chainChart(kit) {
     </section>`,
     ];
   };
+  // An average of one run would only repeat it.
+  if (trials.length === 1) return `<div class="chain-cost">${compare(average, 0)[1]}</div>`;
   return choices(
     l('Coût des huit tickets', 'Cost of eight tickets'),
     [average, ...trials].map(compare),

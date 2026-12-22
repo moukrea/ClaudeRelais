@@ -165,24 +165,36 @@ test('The published counters reproduce the measured, closing and paused totals f
   const nums = (k) => result.totals.map((t) => +t[k].toFixed(7));
   assert.deepEqual(
     nums('usd'),
-    [7.9504552, 13.2077416, 9.037933, 9.137753, 9.993413, 7.8799016, 9.054741, 8.8424518],
+    [
+      7.9504552, 13.2077416, 9.037933, 9.137753, 9.993413, 7.8799016, 9.054741, 8.8424518, 8.5316666,
+      7.6481398, 9.853194, 7.7790224,
+    ],
   );
   assert.deepEqual(
     nums('closedUsd'),
-    [7.9506446, 13.2077416, 9.0381224, 9.3518554, 9.9936024, 7.8799016, 9.0549304, 8.8424518],
+    [
+      7.9506446, 13.2077416, 9.0381224, 9.3518554, 9.9936024, 7.8799016, 9.0549304, 8.8424518, 8.9284946,
+      8.320921, 10.2787766, 7.7790224,
+    ],
   );
   assert.deepEqual(
     nums('pausedUsd'),
-    [17.0456374, 17.8613698, 19.2029476, 18.9139376, 20.3336, 16.7531192, 19.2773352, 18.3031888],
+    [
+      17.0456374, 17.8613698, 19.2029476, 18.9139376, 20.3336, 16.7531192, 19.2773352, 18.3031888,
+      18.2024108, 17.2070242, 20.274267, 17.031749,
+    ],
   );
-  assert.deepEqual(nums('requests'), [91, 242, 97, 121, 104, 112, 97, 121]);
-  assert.deepEqual(nums('approvalUsd'), [0, 1.8428426, 0, 0.7777872, 0, 0.6374018, 0, 0.6889332]);
+  assert.deepEqual(nums('requests'), [91, 242, 97, 121, 104, 112, 97, 121, 76, 88, 110, 91]);
+  assert.deepEqual(
+    nums('approvalUsd'),
+    [0, 1.8428426, 0, 0.7777872, 0, 0.6374018, 0, 0.6889332, 0, 0.363704, 0, 0.3508872],
+  );
   assert.match(result.warnings.join(' '), /one binary/);
-  const repeated = compare(passes.slice(4));
+  const repeated = compare(passes.slice(4, 8));
   assert.deepEqual(
     repeated.warnings,
     passes
-      .slice(4)
+      .slice(4, 8)
       .filter((p) => p.incidents.length)
       .map((p) => p.name + ': ' + p.incidents.length + ' incident(s), read pass.json'),
   );

@@ -4,30 +4,68 @@
 
 ## Huit tickets dans le même projet
 
-Sur deux passages par côté, huit tickets ont coûté en moyenne **9,52 $ avec Claude Code seul et 8,36 $ avec Relais 0.15.1** à la clôture des sessions. L’écart moyen est de −1,16 $ par parcours (−12,2 %). Les quatre nouveaux parcours réussissent chacun les huit étapes sans correction. Deux passages par côté sur un même projet ne permettent pas de prédire le coût sur d’autres tâches.
+Lors du dernier essai, huit tickets ont coûté **10,28 $ avec Claude Code seul et 7,78 $ avec Relais 0.18.3** à la clôture des sessions (−24,3 %). C’est un seul passage par côté, et ce témoin est le plus cher des six que nous avons mesurés (7,95 à 10,28 $, 9,21 $ en moyenne). Par rapport à cette moyenne, l’écart est de **−15,5 %**.
 
-### Coût moyen par ticket
+Relais coûte moins cher dans chacune des quatre dernières paires. Au total, elles coûtent 38,26 $ avec Claude Code seul et 32,82 $ avec Relais (−14,2 %). Les huit parcours réussissent chacun les huit étapes sans correction. Un seul projet ne permet pas de prédire le coût sur d’autres tâches.
 
-Les essais 1 et 2 du guide correspondent aux paires 3 et 4 des journaux. Les colonnes donnent le coût des requêtes à chaque étape, accords inclus. Le pourcentage compare les deux moyennes avant arrondi.
+| Paire et version  | Claude Code seul (USD) | Relais (USD) | Coût avec Relais |
+| ----------------- | ---------------------: | -----------: | ---------------: |
+| 6 · Relais 0.18.3 |                  10,28 |         7,78 |  24,3 % de moins |
+| 5 · Relais 0.18.1 |                   8,93 |         8,32 |   6,8 % de moins |
+| 4 · Relais 0.15.1 |                   9,05 |         8,84 |   2,3 % de moins |
+| 3 · Relais 0.15.1 |                   9,99 |         7,88 |  21,2 % de moins |
 
-| Ticket              | Claude Code seul (USD) | Relais (USD) | Coût avec Relais |
-| ------------------- | ---------------------: | -----------: | ---------------: |
-| Règles de prêt      |                  1,218 |        1,165 |   4,4 % de moins |
-| Pénalités de retard |                  1,170 |        1,049 |  10,4 % de moins |
-| Réservations        |                  1,355 |        1,149 |  15,2 % de moins |
-| Renouvellements     |                  0,974 |        0,791 |  18,7 % de moins |
-| Fiche à imprimer    |                  0,568 |        0,583 |    2,6 % de plus |
-| Suspensions         |                  1,963 |        1,562 |  20,4 % de moins |
-| Relevé de compte    |                  0,819 |        0,820 |    0,2 % de plus |
-| Conditions de prêt  |                  1,458 |        1,241 |  14,8 % de moins |
+### Coût par ticket, paires 5 et 6
 
-La fiche et le relevé coûtent un peu plus cher en moyenne. Les suspensions coûtent moins cher en moyenne, mais plus cher au second essai. Les montants par ticket excluent les frais de fermeture de la conversation.
+Les colonnes donnent le coût des requêtes à chaque étape, accords inclus. Le guide montre la paire 6. Les pourcentages utilisent les montants avant arrondi.
 
-[Explorer les comparaisons](https://moukrea.github.io/ClaudeRelais/fr/#measured-cost) · [Compteurs par étape](chain.json) · [Protocole et commandes](../../bench/README.md)
+| Ticket              | Claude Code, paire 5 | Relais 0.18.1 |   Écart | Claude Code, paire 6 | Relais 0.18.3 |   Écart |
+| ------------------- | -------------------: | ------------: | ------: | -------------------: | ------------: | ------: |
+| Règles de prêt      |                1,244 |         1,169 |  −6,1 % |                1,227 |         1,204 |  −1,9 % |
+| Pénalités de retard |                0,970 |         0,929 |  −4,3 % |                1,122 |         0,953 | −15,0 % |
+| Réservations        |                1,845 |         1,017 | −44,9 % |                1,222 |         1,086 | −11,1 % |
+| Renouvellements     |                0,734 |         0,858 | +16,8 % |                0,944 |         0,749 | −20,7 % |
+| Fiche à imprimer    |                0,529 |         0,443 | −16,3 % |                0,645 |         0,507 | −21,3 % |
+| Suspensions         |                1,328 |         1,375 |  +3,5 % |                1,810 |         1,382 | −23,6 % |
+| Relevé de compte    |                0,674 |         0,749 | +11,1 % |                0,877 |         0,722 | −17,6 % |
+| Conditions de prêt  |                1,207 |         1,109 |  −8,1 % |                2,006 |         1,175 | −41,4 % |
+
+Avec la 0.18.1, trois tickets sur huit coûtent encore plus cher. Avec la 0.18.3, les huit coûtent moins cher. Ces montants excluent les réponses suggérées, comptées à la clôture.
+
+[Explorer la comparaison](https://moukrea.github.io/ClaudeRelais/fr/#measured-cost) · [Compteurs par étape](chain.json) · [Protocole et commandes](../../bench/README.md)
 
 Chaque paire part du même projet synthétique de prêt d’outils. Les demandes portent sur les règles de prêt, les pénalités de retard, les réservations, les renouvellements, une fiche à imprimer, les suspensions, un relevé et les conditions du prêt. Chaque étape doit préserver les acquis des précédentes. Les deux côtés utilisent Claude Code 2.1.353 avec Opus 5.5 et un effort élevé. Chaque témoin garde une conversation ouverte.
 
+### D’où vient l’écart en 0.18 ?
+
+Coût de Relais moins celui de Claude Code seul, en dollars. Une valeur négative indique une économie.
+
+| Poste              | Paire 5 · 0.18.1 | Paire 6 · 0.18.3 |
+| ------------------ | ---------------: | ---------------: |
+| Entrées sans cache |          +0,0001 |          −0,0002 |
+| Écritures en cache |          −0,9585 |          −0,1908 |
+| Lectures du cache  |          +0,4040 |          −1,2631 |
+| Sorties            |          −0,3291 |          −0,6201 |
+| Écart à la clôture |          +0,2760 |          −0,4256 |
+| Total à la clôture |          −0,6076 |          −2,4998 |
+
+- **Accords.** Depuis la 0.18.1, Relais intègre le commit dès que l’accord arrive. Chaque accord déclenche une requête au lieu de deux. Les huit accords coûtent 0,36 $ dans la paire 5 et 0,35 $ dans la paire 6, contre 0,64 $ et 0,69 $ avec la 0.15.1.
+- **Réponses suggérées.** Claude Code relit parfois toute la conversation pour suggérer en gris le message suivant. Ces requêtes n’apparaissent que dans les comptes de clôture : 0,40 $ et 0,43 $ pour les témoins, 0,67 $ avec la 0.18.1. Relais les désactive depuis la 0.18.2. Sans elles, l’écart serait de −10,4 % pour la paire 5 et de −21,1 % pour la paire 6.
+- **Premières lectures.** Depuis la 0.18.3, le modèle ouvre le ticket et lit les fichiers dans la même requête. Il l’a fait pour les huit tickets. Le parcours compte 91 requêtes, contre 110 pour le témoin.
+
+Un passage par version ne permet pas d’attribuer l’écart à chacun de ces changements.
+
+**Déroulement.** Les deux côtés tournent en même temps sur le même poste. Relais part en premier dans la paire 5, Claude Code seul dans la paire 6. La dépense de 36,55 $ comprend 35,31 $ pour les quatre parcours à la clôture et 1,24 $ pour les lecteurs indépendants. Trois tentatives abandonnées ajoutent 4,83 $ et sont exclues des comparaisons :
+
+- un témoin arrêté par le pilote, qui avait pris une réponse suggérée pour un dialogue (1,20 $) ;
+- un parcours avec la 0.18.2, arrêté parce que cette version perdait le cache partagé et lisait le mauvais dossier (2,53 $). La 0.18.3 corrige ces deux défauts ;
+- son témoin, coupé par le réseau (1,10 $).
+
+Chaque côté a ensuite repris depuis le début.
+
 ### Les deux passages par côté en 0.15.1
+
+En moyenne, les huit tickets ont coûté 9,52 $ avec Claude Code seul et 8,36 $ avec Relais 0.15.1 (−12,2 %).
 
 Nous avons inversé l’ordre des sessions dans la paire 4 pour que chaque côté commence une fois. Le tableau suit l’ordre réel des passages. La dépense totale de 36,67 $ en équivalent API comprend 35,77 $ pour les deux côtés à la clôture et 0,90 $ pour les lectures indépendantes.
 
@@ -67,7 +105,7 @@ Relais coûte moins cher sur 13 des 16 étapes comparées et plus cher sur les t
 
 **Mesuré** compte une fois chaque requête distincte de toutes les sessions participantes pendant les huit étapes terminées. Le [fichier JSON](chain.json) contient les compteurs et les tarifs retenus par million de tokens. Multiplie chacune des valeurs `input`, `cache5`, `cache60`, `cacheRead` et `output` par son tarif, additionne et divise par un million. Les coûts d’approbation sont déjà compris dans les totaux. Ces équivalents API ne prédisent pas la consommation de ton abonnement.
 
-**À la clôture** reprend les totaux écrits par Claude Code à la fermeture des sessions concernées. Ils incluent déjà les requêtes mesurées ainsi que les compactages. Pour les paires 3 et 4, `order` donne l’ordre des passages et `spentUsd` additionne la clôture et le lecteur (`readerUsd`). Les moyennes et les écarts sont calculés avant arrondi.
+**À la clôture** reprend les totaux écrits par Claude Code à la fermeture des sessions concernées. Ils incluent déjà les requêtes mesurées ainsi que les compactages. À partir de la paire 5, ils comprennent aussi les réponses suggérées. À partir de la paire 3, `order` donne l’ordre des passages et `spentUsd` additionne la clôture et le lecteur (`readerUsd`). Les moyennes et les écarts sont calculés avant arrondi.
 
 **Avec pauses** simule sept interruptions de plus d’une heure. Ajoute au total mesuré le contexte de la conversation (`leadLast`) à la fin de chacune des étapes 1 à 7, multiplié par l’écart entre une écriture en cache pour une heure et une lecture (8,00 $ − 0,20 $ par million de tokens). Cette estimation garde le travail identique et exclut les compactages. Aucune attente réelle n’a servi à la mesurer. Un premier calcul donnait 21,27 $ pour le second témoin en ajoutant 265 274 tokens d’une ancienne session avant la première étape. Après retrait de ces 2,07 $, il reste 19,20 $.
 
@@ -87,12 +125,17 @@ Relais coûte moins cher sur 13 des 16 étapes comparées et plus cher sur les t
 | 3 · Relais 0.15.1 |      112 |              16 |          7,88 |                7,88 |                          16,75 |
 | 4 · Claude Code   |       97 |               8 |          9,05 |                9,05 |                          19,28 |
 | 4 · Relais 0.15.1 |      121 |              16 |          8,84 |                8,84 |                          18,30 |
+| 5 · Claude Code   |       76 |               8 |          8,53 |                8,93 |                          18,20 |
+| 5 · Relais 0.18.1 |       88 |              16 |          7,65 |                8,32 |                          17,21 |
+| 6 · Claude Code   |      110 |               8 |          9,85 |               10,28 |                          20,27 |
+| 6 · Relais 0.18.3 |       91 |              16 |          7,78 |                7,78 |                          17,03 |
 
 ### Ce qui change entre les essais
 
 - **Paire 1, Relais 0.13.0.** Un agent commence chaque ticket. Ces agents font 159 requêtes (9,99 $). La conversation en ajoute 83 (3,22 $). Le total de 242 requêtes couvre les deux rôles.
 - **Paire 2, Relais 0.14.0.** La conversation d’origine modifie les copies de travail des tickets. Elle effectue les 121 requêtes. Les huit échanges d’approbation représentent 19 requêtes et 0,78 $ sur les 9,14 $ mesurés avant la clôture. Un compactage explique l’essentiel de l’écart de 0,2141 $ à la fermeture.
 - **Paires 3 et 4, Relais 0.15.1.** Relais coûte 21,2 % de moins sur la paire 3 et 2,3 % de moins sur la paire 4. Les deux passages de Relais totalisent 16 messages d’approbation et 32 requêtes sur ces échanges, soit 1,33 $ déjà inclus dans les coûts mesurés. Le pilote fixe `RELAIS_REVIEW=chat`. La fenêtre de conversation a augmenté depuis la 0.14.0, mais ces parcours ne permettent pas d’isoler son effet. Ils ne mesurent pas non plus le coût du formulaire interactif.
+- **Paires 5 et 6, Relais 0.18.1 et 0.18.3.** Relais coûte 6,8 % de moins sur la paire 5 et 24,3 % de moins sur la paire 6. Les accords passent toujours par le chat, avec une requête chacun.
 
 ## Essais antérieurs
 
