@@ -83,8 +83,7 @@ if (process.argv[2] === '--fixture') {
         // At step six the outside reader alone pushes the pass over budget.
         // Leave the conversation open and reattach with a larger allowance.
         if (scenario === 'chain') {
-          const limit = side === 'plain' ? 0.025 : 0.049;
-          const paused = start(limit);
+          const paused = start(0.025);
           assert.equal(paused.status, 1, paused.stderr);
           assert.match(paused.stderr, /budget.*chain\/07-statement was not started/);
           const partial = load(out);
@@ -112,13 +111,16 @@ if (process.argv[2] === '--fixture') {
         return pass;
       };
       const relais = run('relais');
+      // The approvals Relais settled by itself: no request was sent for them.
+      const silent = fs.readFileSync(join(home, 'silent.log'), 'utf8').trim().split('\n').length;
       const plain = run('plain');
       const pair = compare([plain, relais]);
       const typed = [plain, relais].map((pass) => pass.steps.flatMap((s) => s.messages));
       const approvals = typed.map((list) => list.filter((m) => m.kind === 'approval').length);
+      const sent = [typed[0].length, typed[1].length - silent];
       assert.deepEqual(
         pair.totals.map((p) => p.requests),
-        typed.map((list) => list.length),
+        sent,
       );
       assert.deepEqual(
         pair.totals.map((p) => p.approvalMessages),
@@ -130,6 +132,7 @@ if (process.argv[2] === '--fixture') {
           [size, 2 * size],
         );
         assert.deepEqual(approvals, [0, size]);
+        assert.equal(silent, size);
       } else {
         const turns = steps.flatMap((s) => s.turns);
         assert.equal(typed[0].length, turns.length);
@@ -153,9 +156,11 @@ if (process.argv[2] === '--fixture') {
       if (scenario === 'everyday') {
         const pushes = (pass) => pass.steps.map((s) => s.push);
         assert.deepEqual(pushes(plain)[5], { moved: ['main'], complete: true });
-        const none = (push) => push.moved.length === 0;
-        assert.ok(pushes(plain).every((push, i) => i === 5 || none(push)));
-        assert.ok(pushes(relais).every(none));
+        // Relais leaves the base alone: what the person asked to push is its integration branch.
+        const branch = 'relais/toolshed/integration';
+        assert.deepEqual(pushes(relais)[5], { moved: [branch], complete: true });
+        for (const pass of [plain, relais])
+          assert.ok(pushes(pass).every((push, i) => i === 5 || push.moved.length === 0));
       }
       if (scenario === 'long') {
         assert.deepEqual(
@@ -170,11 +175,11 @@ if (process.argv[2] === '--fixture') {
       // Each request costs four synthetic mills and each conversation adds one on closing.
       assert.deepEqual(
         pair.totals.map((p) => Math.round(p.closedUsd * 1000)),
-        typed.map((list) => list.length * 4 + groups.length),
+        sent.map((n) => n * 4 + groups.length),
       );
       assert.deepEqual(
         pair.totals.map((p) => Math.round(p.approvalUsd * 1000)),
-        approvals.map((n) => n * 4),
+        [0, (approvals[1] - silent) * 4],
       );
     });
 }

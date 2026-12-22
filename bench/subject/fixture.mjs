@@ -109,9 +109,12 @@ async function request(text) {
         const { continue: goes, stopReason } = JSON.parse(told);
         assert.equal(goes, false, told);
         assert.match(stopReason, /integrated in/, told);
+        fs.appendFileSync(join(process.env.BENCH_FIXTURE, 'silent.log'), sessionId + '\n');
         return undefined;
       }
       assert.match(told, /Relais has integrated it/, told);
+      const push = /more than this commit.*: git push origin (\S+)\./.exec(told)?.[1];
+      if (push) execFileSync('git', ['push', '-q', 'origin', push], { cwd });
       return 'Done.';
     }
     const named = /^Show me the delivery of (R-\w+)\.$/.exec(text)?.[1];
