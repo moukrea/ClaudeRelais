@@ -17,7 +17,7 @@ Relais cost less in each of the last four pairs. Together they cost $38.26 with 
 
 ### Cost per ticket, pairs 5 and 6
 
-The columns count requests at each step, including approvals. The guide shows pair 6. Percentages use unrounded amounts.
+The columns give the cost of the requests at each step, including approvals. The guide shows pair 6. Percentages use unrounded amounts.
 
 | Ticket            | Claude Code, pair 5 | Relais 0.18.1 | Difference | Claude Code, pair 6 | Relais 0.18.3 | Difference |
 | ----------------- | ------------------: | ------------: | ---------: | ------------------: | ------------: | ---------: |
