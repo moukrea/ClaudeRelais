@@ -559,7 +559,8 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
     record.without(&["snapshot", "said"]);
     append(path.join("messages.jsonl"), &record)?;
     if envvar("RELAIS_DIRECT") != "1" {
-        let new_work = envvar("RELAIS_TICKET_HINTS") == "1"
+        let hints = envvar("RELAIS_TICKET_HINTS") == "1";
+        let new_work = hints
             && extra.is_empty()
             && record.b("canStart")
             && (pending.is_empty() || !record.b("canCorrect"))
@@ -576,7 +577,7 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
                 }
             }
         }
-        if let Ok(text) = crate::chat::spoke(&path, session, unread) {
+        if let Ok(text) = crate::chat::spoke(&path, session, unread, &record) {
             if !text.is_empty() {
                 println!("{text}")
             }
@@ -588,6 +589,11 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
         }
         if record.b("next") {
             println!("Relais · This message approves the delivery and asks for more. Call respond first, then draft the rest.")
+        }
+        if hints && record.b("live") && !crate::chat::busy(&path, session) {
+            println!(
+                "Relais · They want no commit: open no ticket, edit the project folder itself."
+            )
         }
         if new_work && rpc.is_some() {
             let tree = crate::git::alias(&state, record.s("nonce"));

@@ -361,6 +361,11 @@ impl Conversation {
         // The person authorised this work when it started: finishing it is
         // what the conversation was asked to do.
         if action == "finish" {
+            check!(
+                !turn.b("live"),
+                409,
+                "They want no commit. Leave the changes in the worktree."
+            );
             return self.finish(&t, &turn, detail, ask);
         }
         self.check(&turn)?;

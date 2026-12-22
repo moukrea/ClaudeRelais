@@ -51,6 +51,14 @@ fn put(folder: &Path, session: &str, id: &str, row: Option<V>) -> Result<()> {
 pub(crate) fn unfinished(folder: &Path, session: &str, id: &str) -> bool {
     rows(folder, session).is_ok_and(|all| all.iter().any(|r| r["id"] == id && !r.has("told")))
 }
+/// Whether this conversation has a ticket of its own under way.
+pub(crate) fn busy(folder: &Path, session: &str) -> bool {
+    rows(folder, session).is_ok_and(|all| all.iter().any(|r| !r.has("told")))
+}
+/// They asked for no commit, and have not asked for one since.
+fn kept(row: &V, turn: &V) -> bool {
+    turn.b("live") || row.b("keep") && (turn.b("asks") || !turn.b("delivers"))
+}
 /// Whether the end of this turn has been dealt with. Until then a delivery may
 /// be on its way, and no other decision goes before it.
 pub(crate) fn settled(folder: &Path, session: &str, turn: &str) -> bool {
@@ -79,7 +87,7 @@ pub(crate) fn unread(folder: &Path, session: &str) -> bool {
 }
 /// The person speaks: what they were shown without the model, for the model,
 /// and what still waits in a worktree.
-pub(crate) fn spoke(folder: &Path, session: &str, unread: bool) -> Result<String> {
+pub(crate) fn spoke(folder: &Path, session: &str, unread: bool, turn: &V) -> Result<String> {
     if envvar("RELAIS_AT_END") == "0" {
         return Ok(String::new());
     }
@@ -98,7 +106,11 @@ pub(crate) fn spoke(folder: &Path, session: &str, unread: bool) -> Result<String
         let Ok(mark) = git::mark(Path::new(row.s("worktree"))) else {
             continue;
         };
-        if row["refused"] == mark {
+        if kept(&row, turn) {
+            if turn.b("live") || row["mark"] != mark {
+                lines.push(format!("Relais · {id} stays in its worktree without a commit, as the person asked. Call manage finish only once they want one."))
+            }
+        } else if row["refused"] == mark {
             lines.push(format!("Relais · {id} failed its checks and nothing changed since. Fix it, or call manage finish if the person says the cause is gone."))
         } else if row["mark"] != mark && !row["waits"].list().is_empty() {
             lines.push(format!("Relais · {id} holds changes that wait for background work. Relais delivers them once it has ended. Call manage finish if they do not depend on it."))
@@ -350,6 +362,10 @@ impl Conversation {
             let same = mark.as_ref().is_ok_and(|mark| row["mark"] == *mark);
             let mark = mark.unwrap_or_default();
             let held = &row["held"];
+            let keep = kept(&row, turn);
+            if keep != row.b("keep") {
+                self.update(&id, json!({"keep":keep}))?
+            }
             let state = self.ticket(&id);
             let ours = state.as_ref().is_ok_and(|t| self.ours(t));
             // A turn that Relais or Claude Code opens by itself is no answer
@@ -386,6 +402,19 @@ impl Conversation {
                     continue;
                 }
             };
+            if keep {
+                if held["mark"] != mark {
+                    self.hold(&id, turn, &mark)?;
+                    notes.push(format!(
+                        "{id} · {}",
+                        l(
+                            "kept without a commit, as you asked. Say “commit” to have it checked and delivered",
+                            "gardé sans commit, comme demandé. Dis « commit » pour le contrôler et le livrer"
+                        )
+                    ));
+                }
+                continue;
+            }
             let running = stop["background_tasks"]
                 .list()
                 .iter()

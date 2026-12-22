@@ -216,6 +216,11 @@ impl Conversation {
     fn check_start(&self, b: &V, turn: &V) -> Result<()> {
         if b.b("start") {
             check!(
+                !turn.b("live"),
+                403,
+                "They want no commit: open no ticket, edit the project folder itself."
+            );
+            check!(
                 self.delegate && turn.b("canStart"),
                 403,
                 "This message does not authorise a run."

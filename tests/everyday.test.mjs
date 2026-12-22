@@ -167,3 +167,24 @@ test('The right to start lasts as long as the reply, and an approval no longer t
   blind.wait(16);
   await assert.rejects(blind.api.draft(blind.request), /expired/);
 });
+
+test('Asked for no commit, the change stays where it is until the person wants one', async () => {
+  const { api, say, end, request, state, edit } = await setup('no-commit');
+  assert.match(say('Fix the value but don’t commit.'), /open no ticket/);
+  await assert.rejects(api.draft(request), /no commit/);
+  say('Fix the value.');
+  const job = await api.draft(request);
+  edit(job, 'module.exports = 42\n');
+  const told = say('Ne commit pas pour l’instant.');
+  assert.ok(told.includes(job.id) && /without a commit/.test(told), told);
+  assert.doesNotMatch(told, /open no ticket/);
+  await assert.rejects(api.manage({ id: job.id, action: 'finish', text: 'Fixed' }), /no commit/);
+  assert.match((await end('It returns 42.')).systemMessage, /without a commit/);
+  assert.equal(await end('Waiting'), undefined);
+  say('Why 42?');
+  assert.equal(await end('Because the check wants it.'), undefined);
+  assert.equal(await state(job.id), 'working');
+  say('Fine, commit it.');
+  assert.match((await end('Here it is.')).systemMessage, /Reply “yes”/);
+  assert.equal(await state(job.id), 'approval');
+});
