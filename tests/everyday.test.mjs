@@ -450,4 +450,20 @@ test('A refresh that cannot pass says so once, and a yes hands over what is left
   say('yes');
   assert.equal((await api.respond({ id: a.id })).state, 'delivered');
   assert.equal(git(cwd, 'show', `${branch}:note.txt`), 'one\ntwo');
+
+  // Settled with what the ticket already had, no file changes. The merge does.
+  const own = await pair('refresh-own', ['note.txt', 'one\n'], ['note.txt', 'two\n']);
+  [a, b] = own.jobs;
+  own.say('yes');
+  await own.api.respond({ id: b.id });
+  own.say('Show me the first change.');
+  await own.api.ticket({ id: a.id });
+  own.say('Vas-y.');
+  const mine = await own.api.respond({ id: a.id });
+  writeFileSync(join(mine.worktree, 'note.txt'), 'one\n');
+  assert.match((await own.end('Only the first line stays.')).systemMessage, /Reply “yes”/);
+  await delay(1600);
+  own.say('yes');
+  assert.equal((await own.api.respond({ id: a.id })).state, 'delivered');
+  assert.equal(git(own.cwd, 'show', `${own.branch}:note.txt`), 'one');
 });

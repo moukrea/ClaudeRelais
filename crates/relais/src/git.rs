@@ -679,7 +679,9 @@ pub(crate) fn stage(cwd: &Path) -> Result<Vec<String>> {
 pub(crate) fn snapshot(c: &State, w: &V, message: &str) -> Result<String> {
     verify(c, w)?;
     let path = tree(w);
-    if !stage(path)?.is_empty() {
+    // A conflict settled with what the ticket already had changes no file: the
+    // merge itself still has to be recorded.
+    if !stage(path)?.is_empty() || !rev(path, "MERGE_HEAD")?.is_empty() {
         let note = format!("{} · {message}", w.s("id"));
         let mut args: Vec<&str> = identity(path);
         args.extend(["commit", "-m", &note]);
