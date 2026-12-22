@@ -448,6 +448,9 @@ fn faulty(s: &str) -> bool {
 pub(crate) fn place(turn: &mut V, pending: &str, approves: bool, offered: bool) {
     let (assent, more) = (turn["assent"].take(), turn["more"].take());
     turn.without(&["assent", "more"]);
+    if pending != "delivery" || more.is_object() {
+        turn.without(&["fixes"])
+    }
     let order = assent.b("order");
     let fixes = order && !assent.b("mere") || assent.b("remark");
     match pending {
@@ -570,13 +573,24 @@ pub(crate) fn flags(text: &str) -> V {
             || re!(r"^(?:est-ce|c'est quoi|qu'est-ce|qui|quand|combien|y a-t-il|is|are|does|do|did|was|were|has|have|which|who|when|can|should|could|would) ").is_match(first));
     let changes =
         !merely(&request) && (correct || own || later || parts.iter().any(|p| faulty(p.0)));
+    // A yes or a no that says what to change can only speak of the delivery on
+    // the table. Anything less clear is left to the model.
+    let fixes = (yes || no || accord.b("order"))
+        && open_to
+        && decision.is_null()
+        && changes
+        && !parts.iter().any(|(s, asks)| {
+            *asks || put_off(s) || enough(s) || their_turn(s) || stops(s) || opens(s)
+        })
+        && !re!(r"^(?:\w+[, ]+)?(?:start|launch|run|open|lance|demarre|relance|ouvre)\b")
+            .is_match(first);
     let delivers = !live && delivers(&request);
     json!({"decision":decision,"confirmFolder":folder,"confirmProfile":profile,"reviewed":reviewed,
         "canCorrect":correct,"approvalFor":target,"refs":refs,"keepTests":free_of_tests(&norm)!=norm,
         "canAnswer":!folder&&!profile&&(!blocked||decision=="approve"&&!reviewed),
         "canStart":start,"resume":start&&resume,"stop":stop,"openTerminal":terminal,"openQuestions":questions,
         "addressed":addressed_reply(text),"accessHash":access,"delegate":dispatch_order(text),
-        "changes":changes,"asks":answers.then_some(true),"live":live.then_some(true),"delivers":delivers.then_some(true),
+        "changes":changes,"fixes":fixes.then_some(true),"asks":answers.then_some(true),"live":live.then_some(true),"delivers":delivers.then_some(true),
         "assent":accord,"more":more,"hash":key_for(text)
     }).compact()
 }

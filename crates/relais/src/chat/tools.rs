@@ -147,7 +147,7 @@ impl Conversation {
             self.follow_window();
             match name {
                 crate::mcp::TURN_END => return self.turn_end(b, ask),
-                crate::mcp::APPROVAL => return self.approval(b),
+                crate::mcp::AT_ONCE => return self.at_once(b),
                 _ => {}
             }
             self.call(name, b, Some(ask))

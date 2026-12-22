@@ -187,24 +187,67 @@ impl Conversation {
         }
         Ok(result)
     }
-    /// "I reviewed and approve" can only mean the one local commit on the
-    /// table. It is integrated as the message arrives, by the same rules as
-    /// `respond`, and the model has one sentence left to write. A plain yes
-    /// may answer something else: it stays with the model.
-    pub(super) fn approval(&mut self, b: &V) -> Result<V> {
+    /// What the prompt hook settles as the message arrives, by the same rules as
+    /// `respond` and without a request to the model. "I reviewed and approve"
+    /// can only mean the one local commit on the table. A plain yes may answer
+    /// something else: it stays with the model, like any doubt.
+    pub(super) fn at_once(&mut self, b: &V) -> Result<V> {
         let turn = self.latest()?;
         let p = read_json(&self.announced, V::Null)?;
         let clear = b["session_id"] == self.session
-            && turn["decision"] == "approve"
-            && turn.b("reviewed")
             && p["kind"] == "delivery"
-            && p.b("localCommit")
             && p["turn"] == turn["previous"]
+            && !p.s("id").is_empty()
             && self.readable(&p, &turn)
             && self.tools()?.iter().any(|t| t["name"] == "respond");
-        if !clear || p.s("id").is_empty() {
+        if clear && turn.b("fixes") {
+            self.reopen(&p, &turn)
+        } else if clear && turn["decision"] == "approve" && turn.b("reviewed") && p.b("localCommit")
+        {
+            self.approval(&p)
+        } else {
+            Ok(json!({}))
+        }
+    }
+    /// A clear correction of a change this conversation did itself: the ticket
+    /// is open again before the model reads it.
+    fn reopen(&mut self, p: &V, turn: &V) -> Result<V> {
+        let id = p.s("id");
+        let t = self.ticket(id)?;
+        if t["route"] != "here" || t["claim"]["device"] != self.c.device() {
             return Ok(json!({}));
         }
+        let text = match self.respond(&json!({"id":id})) {
+            Ok(done) => {
+                self.update(id, json!({"reopened":turn["nonce"]}))?;
+                let mut text = format!(
+                    "This message corrects {id}, open again in {}. Do all it asks there, even beyond the criteria: no respond, draft or edit.",
+                    done.s("worktree")
+                );
+                if t.b("keepTests") || turn.b("keepTests") {
+                    text.push_str(" Leave all test files unchanged.")
+                }
+                let w = git::read(&self.c, id)?;
+                if w.has("conflicts") {
+                    text = format!("{text} {}", git::unsettled(&w))
+                }
+                text
+            }
+            Err(e) => {
+                let now = self.ticket(id)?;
+                if now["rev"] == t["rev"] {
+                    // Nothing happened: the model takes it from there.
+                    self.release(turn, &t);
+                    return Ok(json!({}));
+                }
+                self.unfollow(id);
+                let why = one_line(&local_error(&e.to_string()), 800);
+                format!("{id} · this message is recorded as its correction, but the ticket could not be opened again: {why}. Do not call respond. Tell the person what is in the way.")
+            }
+        };
+        Ok(json!({"text":format!("Relais · {text}")}))
+    }
+    fn approval(&mut self, p: &V) -> Result<V> {
         let id = p.s("id").to_owned();
         let sha = cut(p.s("sha"), 12);
         let shown = self.ticket(&id)?;
@@ -409,7 +452,7 @@ impl Conversation {
             return Ok(info(&next).with(json!({"resumeOn":t["claim"]["label"]})));
         }
         if delivery {
-            self.start(&next, &turn, json!({}), None)
+            self.start(&next, &turn, json!({"correction":true}), None)
         } else {
             self.resume_reply(&next, &turn)
         }

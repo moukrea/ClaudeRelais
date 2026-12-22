@@ -534,14 +534,18 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
     {
         return crate::chat::woken(&path, session, &seen["nonce"]);
     }
+    // As the message arrives: reading its words takes time too.
+    let (at, unread) = (now(), crate::chat::unread(&path, session));
     let mut record = intent::flags(text)
-        .with(json!({"at":now(),"session":session,"nonce":uid(),"previous":seen["nonce"]}))
+        .with(json!({"at":at,"session":session,"nonce":uid(),"previous":seen["nonce"]}))
         .compact();
-    let unread = crate::chat::unread(&path, session);
     if unread {
         record.without(&["decision", "reviewed", "approvalFor", "more"]);
     }
     let pending = crate::chat::heard(&path, session, &mut record).unwrap_or_default();
+    if unread {
+        record.without(&["fixes"])
+    }
     if envvar("RELAIS_JOURNAL") == "1" {
         record["text"] = json!(text)
     }
@@ -567,52 +571,49 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
     append(path.join("messages.jsonl"), &record)?;
     if envvar("RELAIS_DIRECT") != "1" {
         let hints = envvar("RELAIS_TICKET_HINTS") == "1";
+        let mut lines = vec![];
+        let mut opened = false;
+        if let (Some(rpc), true) = (
+            rpc,
+            record.b("fixes") || record.b("reviewed") && intent::full_review(text),
+        ) {
+            // This hook has 30 seconds. Past its share, the model finds the
+            // result on the ticket.
+            let request = json!({"jsonrpc":"2.0","id":uid(),"method":crate::mcp::AT_ONCE,"params":{"session_id":session}});
+            if let Ok(reply) = crate::ipc::exchange(rpc, &request, 20) {
+                lines.push(reply["result"].s("text").to_owned());
+                opened = record.b("fixes") && !lines[0].is_empty()
+            }
+        }
         let new_work = hints
             && extra.is_empty()
+            && !opened
             && record.b("canStart")
             && !record.b("asks")
             && (pending.is_empty() || !record.b("canCorrect"))
             && !record.has("addressed")
             && record["refs"].list().is_empty();
-        if let (Some(rpc), true) = (rpc, record.b("reviewed") && intent::full_review(text)) {
-            // This hook has 30 seconds. Past its share, the model finds the
-            // result on the ticket.
-            let request = json!({"jsonrpc":"2.0","id":uid(),"method":crate::mcp::APPROVAL,"params":{"session_id":session}});
-            if let Ok(reply) = crate::ipc::exchange(rpc, &request, 20) {
-                let text = reply["result"].s("text");
-                if !text.is_empty() {
-                    println!("{text}")
-                }
-            }
-        }
-        if let Ok(text) = crate::chat::spoke(&path, session, unread, &record) {
-            if !text.is_empty() {
-                println!("{text}")
-            }
-        }
-        if let Ok(text) = alerts::digest_for_prompt(&state, &path, session, new_work) {
-            if !text.is_empty() {
-                println!("{text}")
-            }
-        }
+        lines.extend(crate::chat::spoke(&path, session, unread, &record));
+        lines.extend(alerts::digest_for_prompt(&state, &path, session, new_work));
         if record.b("next") {
-            println!("Relais · This message approves the delivery and asks for more. Call respond first, then draft the rest.")
+            lines.push("Relais · This message approves the delivery and asks for more. Call respond first, then draft the rest.".into())
         }
         if hints && record.b("live") && !crate::chat::busy(&path, session) {
-            println!(
+            lines.push(
                 "Relais · They want no commit: open no ticket, edit the project folder itself."
+                    .into(),
             )
         }
         if hints && record.b("asks") && pending.is_empty() {
-            if let Ok(text) = crate::chat::delivered(&state, &path, &cwd) {
-                if !text.is_empty() {
-                    println!("{text}")
-                }
-            }
+            lines.extend(crate::chat::delivered(&state, &path, &cwd))
         }
         if new_work && rpc.is_some() {
             let tree = crate::git::alias(&state, record.s("nonce"));
-            println!("Relais · For a new ticket here, send draft and your first reads in one message. Start those reads with cd {}: draft makes it the worktree of the ticket. The project folder may lack delivered work.", tree.display())
+            lines.push(format!("Relais · For a new ticket here, send draft and your first reads in one message. Start those reads with cd {}: draft makes it the worktree of the ticket. The project folder may lack delivered work.", tree.display()))
+        }
+        lines.retain(|line| !line.is_empty());
+        for line in lines {
+            println!("{line}")
         }
     }
     if !extra.is_empty() {

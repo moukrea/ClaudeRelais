@@ -219,6 +219,33 @@ export const refuses = [
 // With a commit on the table: approve it, approve it then start the rest,
 // correct it, or none of these.
 export const delivery = {
+  // Relais reopens the ticket itself: the message can mean nothing else.
+  reopen: [
+    'yes, and refuse blank names too, for members and tools. Trim the spaces around them.',
+    'No, put it in the report instead: neverBorrowed, a list of tool ids. Drop the command.',
+    'Non, mets-le plutôt dans le rapport : jamaisEmprunté, une liste d’identifiants. Retire la commande.',
+    'Yes, but name the constant.',
+    'Oui mais renomme la constante.',
+    'No, keep the old name and add a test.',
+  ],
+  // The model reads these first.
+  unsure: [
+    'yes',
+    'No.',
+    'Non merci',
+    'I reviewed and approve.',
+    'Yes, go ahead',
+    'Yes, and also refuse blank names',
+    'Yes, but later.',
+    'Yes, but why is it slow?',
+    'No, I’ll do it myself.',
+    'No, leave it as is.',
+    'Yes, start the header.',
+    'Hmm, not sure about the names.',
+    'Ok, let me think about it.',
+    'Non, attends.',
+    'Fix the header.',
+  ],
   approve: ['yes', 'Oui', 'ok', 'D’accord.', 'Je valide.', 'Yes, I approve the commit.'],
   next: [
     'Yes, and also add a dark mode.',

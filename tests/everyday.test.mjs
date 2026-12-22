@@ -247,6 +247,59 @@ test('A model named for a ticket done here is said to apply to agents only', asy
   cli(cwd, 'stop', job.id);
 });
 
+test('A clear correction is reopened as the message arrives, without a call to respond', async () => {
+  const { api, send, end, state, edit, deliver, branch, cwd } = await setup('reopened');
+  const { id, worktree } = await deliver();
+  for (const [n, words] of [
+    'yes, and refuse blank names too, for members and tools. Trim the spaces around them.',
+    'No, put it in the report instead: neverBorrowed, a list of tool ids. Drop the command.',
+  ].entries()) {
+    const told = (await send(words)).trim();
+    assert.match(told, new RegExp(`corrects ${id}, open again in `));
+    assert.match(told, /no respond, draft or edit/);
+    assert.ok(told.includes(worktree));
+    // Shorter than the line it replaces, and the call to respond is gone.
+    assert.ok(told.replace(worktree, '').length <= 165, told);
+    assert.equal(await state(id), 'working');
+    const { ticket, events } = await client.get(id);
+    assert.equal(ticket.lastAnswer, words);
+    assert.ok(events.some((e) => e.detail === words));
+    edit({ worktree }, `module.exports = 42 // ${n}\n`);
+    assert.match((await end('Done.')).systemMessage, /Reply “yes”/);
+    // Sent before the change could be read, the same words reopen nothing.
+    if (!n) {
+      assert.match(await send(words), /before its change could be read/);
+      assert.equal(await state(id), 'approval');
+      await api.ticket({ id });
+      await end('Here it is.');
+    }
+    await delay(1600);
+  }
+  // Neither clearly a yes nor clearly a correction: the model reads it first.
+  for (const words of ['Yes, but why is it slow?', 'Yes, go ahead', 'No, leave it as is.']) {
+    assert.match(await send(words), /Pass their answer or correction|^$/, words);
+    assert.equal(await state(id), 'approval', words);
+    await api.ticket({ id });
+    await end('Here it is.');
+    await delay(1600);
+  }
+  assert.equal(git(cwd, 'branch', '--list', branch), '');
+});
+
+test('A correction that goes through respond needs that one call', async () => {
+  const { api, say, state, deliver } = await setup('one-call');
+  const { id, worktree } = await deliver();
+  const words = 'No, put it in the report instead: neverBorrowed, a list of tool ids. Drop the command.';
+  assert.match(say(words), /Pass their answer or correction to respond/);
+  const open = await api.respond({ id });
+  assert.equal(open.state, 'working');
+  assert.equal(open.worktree, worktree);
+  assert.match(open.instruction, /belongs to this ticket, even beyond its criteria/);
+  assert.ok(open.instruction.length <= 440, String(open.instruction.length));
+  assert.equal((await client.get(id)).ticket.lastAnswer, words);
+  assert.equal(await state(id), 'working');
+});
+
 test('A delivery overtaken by another one is refreshed as it is shown, and approved by nobody', async () => {
   const { api, say, jobs, cwd, branch } = await pair('refreshed', ['a.txt', 'A\n'], ['b.txt', 'B\n']);
   const [a, b] = jobs;

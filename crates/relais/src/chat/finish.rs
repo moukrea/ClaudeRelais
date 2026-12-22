@@ -95,6 +95,10 @@ pub(crate) fn spoke(folder: &Path, session: &str, unread: bool, turn: &V) -> Res
     let mut lines = vec![];
     for row in rows(folder, session)? {
         let id = row.s("id");
+        // This very message reopened it, which was said as it arrived.
+        if row["reopened"] == turn["nonce"] && turn["nonce"].is_string() {
+            continue;
+        }
         if row.has("told") {
             lines.push(if unread && row.b("shown") {
                 format!("Relais · {id} passed its checks, but this message was sent before its change could be read: it approves nothing. Answer it, then call ticket to show the change.")
@@ -260,7 +264,7 @@ impl Conversation {
     pub(super) fn unfollow(&self, id: &str) {
         let _ = put(&self.folder, &self.session, id, None);
     }
-    fn update(&self, id: &str, fields: V) -> Result<()> {
+    pub(super) fn update(&self, id: &str, fields: V) -> Result<()> {
         change(&self.folder, &self.session, id, |row| {
             row.map(|row| row.with(fields))
         })

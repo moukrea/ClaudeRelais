@@ -51,6 +51,13 @@ test('Only an approval accepted by itself approves, and only what adds to it fol
   for (const kind of ['plan', 'start', 'question', 'human-review', 'share'])
     weigh(said.delivery.next, { pending: kind }, (v) => !v.decision && !v.next);
 });
+test('Only a clear correction of the delivery on the table is taken up without the model', () => {
+  const pending = { ...offered, pending: 'delivery' };
+  weigh(said.delivery.reopen, pending, (v) => v.fixes && corrects(v) && !v.next);
+  weigh(said.delivery.unsure, pending, (v) => !v.fixes);
+  for (const kind of ['', 'plan', 'start', 'question', 'human-review'])
+    weigh(said.delivery.reopen, { pending: kind }, (v) => !v.fixes);
+});
 test('A question put to the person takes an answer, not a word said in passing', () => {
   const pending = { pending: 'question' };
   weigh(said.answers, pending, (v) => v.canAnswer);

@@ -193,7 +193,7 @@ pub(crate) const CALL_LIMIT: u64 = 5 * 3600 * 1000;
 /// not a tool, and only this user can reach the socket.
 pub(crate) const TURN_END: &str = "relais/turn-end";
 /// Private to the hook of the person's messages, like the one above.
-pub(crate) const APPROVAL: &str = "relais/approval";
+pub(crate) const AT_ONCE: &str = "relais/at-once";
 type Handler = Box<dyn FnMut(&str, &V, &mut Form) -> Result<V> + Send>;
 struct Service {
     tools: Vec<V>,
@@ -208,7 +208,7 @@ impl Service {
         self.calls.running.fetch_add(1, Ordering::AcqRel);
         let result = (|| -> Result<V> {
             check!(
-                matches!(name, TURN_END | APPROVAL) || self.tools.iter().any(|t| t["name"] == name),
+                matches!(name, TURN_END | AT_ONCE) || self.tools.iter().any(|t| t["name"] == name),
                 403,
                 "Tool outside this role"
             );
@@ -227,7 +227,7 @@ impl Service {
                 }
                 // Behind a long call, their message goes to the model as usual.
                 check!(
-                    name != APPROVAL || start.elapsed() < Duration::from_secs(2),
+                    name != AT_ONCE || start.elapsed() < Duration::from_secs(2),
                     409
                 );
                 std::thread::sleep(Duration::from_millis(50));
@@ -272,7 +272,7 @@ impl Service {
                 };
                 json!({"content":[{"type":"text","text":excerpt(&text,6000)}],"isError":error})
             }
-            APPROVAL => self.run(APPROVAL, p, &msg["id"], form).unwrap_or(json!({})),
+            AT_ONCE => self.run(AT_ONCE, p, &msg["id"], form).unwrap_or(json!({})),
             TURN_END => {
                 form.allowed = self.front.output.lock().unwrap().is_some();
                 form.front = Some(self.front.clone());

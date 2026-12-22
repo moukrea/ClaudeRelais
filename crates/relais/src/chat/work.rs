@@ -1,4 +1,6 @@
 use super::*;
+/// The whole message is the correction: no other call has to carry a part.
+pub(super) const ALL: &str = "All this message asks belongs to this ticket, even beyond its criteria: do not call respond, draft or edit for it.";
 /// Whoever does the work here can still settle this.
 pub(super) fn handed_back(e: &anyhow::Error) -> bool {
     let why = e.to_string();
@@ -145,7 +147,7 @@ impl Conversation {
         let _ = crate::agent::remember(&self.c, std::slice::from_ref(&t), &self.session);
         if t["route"] == "here" {
             self.drafts.remove(id);
-            return self.here(&t, turn);
+            return self.here(&t, turn, options.b("correction"));
         }
         let draft = self.drafts.remove(id).unwrap_or_default();
         let edit = if draft["nonce"] == turn["nonce"] && draft["rev"] == t["rev"] {
@@ -181,7 +183,7 @@ impl Conversation {
     /// its cache instead of being read again by a new session. Relais claims
     /// the ticket and prepares its worktree; the checks, the commit and the
     /// delivery come when the conversation says the work is finished.
-    fn here(&mut self, t: &V, turn: &V) -> Result<V> {
+    fn here(&mut self, t: &V, turn: &V, correction: bool) -> Result<V> {
         let recipe = self.c.recipe(t.s("project"))?;
         check!(
             !t.has("bundle")
@@ -208,13 +210,30 @@ impl Conversation {
             .filter(|cmd| reportable(cmd))
             .collect::<Vec<_>>();
         checks.dedup();
-        let end = if self.concludes(t.s("project"), &recipe)? {
-            self.follow(t.s("id"), &w)?;
-            "When done, end your reply with a brief summary of the change. Relais then runs the checks, commits and shows the person diff, checks and commit. Do not announce or repeat them. A question in your last paragraph holds all this until its answer: ask only what you need. Call manage finish yourself only when Relais says so."
+        let ends = self.concludes(t.s("project"), &recipe)?;
+        if ends {
+            self.follow(t.s("id"), &w)?
+        }
+        let mut how = if correction && ends {
+            // This conversation knows how such a ticket goes.
+            let tests = if t.b("keepTests") {
+                "Leave all test files unchanged. "
+            } else {
+                ""
+            };
+            format!("{ALL} {tests}Work in this worktree and end your reply with a brief summary, as before.")
+        } else if correction {
+            format!(
+                "{ALL} Work in this worktree, then call manage finish (id, brief text). {tests}"
+            )
         } else {
-            "Call manage finish (id, brief text) for checks and commit."
+            let end = if ends {
+                "When done, end your reply with a brief summary of the change. Relais then runs the checks, commits and shows the person diff, checks and commit. Do not announce or repeat them. A question in your last paragraph holds all this until its answer: ask only what you need. Call manage finish yourself only when Relais says so."
+            } else {
+                "Call manage finish (id, brief text) for checks and commit."
+            };
+            format!("Edit only in this worktree via absolute paths. Reuse reads at this base. {tests} Await extra tests. {end}")
         };
-        let mut how = format!("Edit only in this worktree via absolute paths. Reuse reads at this base. {tests} Await extra tests. {end}");
         if w.has("conflicts") {
             how = format!("{} {how}", git::unsettled(&w))
         }
