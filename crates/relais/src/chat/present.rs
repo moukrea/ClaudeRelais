@@ -1,4 +1,7 @@
-use super::{respond::OWED, *};
+use super::{
+    respond::{pushing, OWED},
+    *,
+};
 use crate::{commands::output, process};
 
 fn width() -> usize {
@@ -68,7 +71,7 @@ impl Conversation {
         // This very request may ask for a push too.
         let text = if next["state"] == "delivered" && self.owed(t, turn)? {
             let push = if self.whereabouts(t)?.b("remote") {
-                format!(": git push origin {}", next.s("delivery"))
+                pushing(next.s("delivery"))
             } else {
                 String::new()
             };

@@ -23,6 +23,11 @@ fn parts(text: &str, first: usize) -> Vec<String> {
 }
 /// The approval settles the commit, not the rest of what they asked for.
 pub(super) const OWED: &str = "If they asked for more than this commit, such as a push, do it now";
+/// The push they may have asked for. Checked once more after it, it would cost
+/// another request for nothing.
+pub(super) fn pushing(branch: &str) -> String {
+    format!(": git push origin {branch}, that command alone, as its output is the proof")
+}
 /// Where an integrated commit stops. Nothing when it went further.
 pub(super) fn here_only(branch: &str, at: &V) -> String {
     let base = at.s("base");
@@ -282,9 +287,9 @@ impl Conversation {
                 let base = at.s("base");
                 json!(if owed {
                     let how = if at.b("remote") {
-                        ": git push origin and that branch"
+                        pushing("and that branch")
                     } else {
-                        ""
+                        String::new()
                     };
                     format!("Integrated on this machine only, {base} unchanged, nothing pushed. {OWED}{how}. {then}")
                 } else if turn.b("next") {
@@ -429,7 +434,7 @@ impl Conversation {
                 };
                 let then = if owed {
                     let how = if at.b("remote") {
-                        format!(": git push origin {branch}")
+                        pushing(branch)
                     } else {
                         String::new()
                     };

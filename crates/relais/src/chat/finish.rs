@@ -3,7 +3,7 @@
 //! checks, commits and shows the change itself. The model is asked again only
 //! when something is left for it to do.
 use super::heard::{ended, leaves, offers, promise};
-use super::respond::{here_only, OWED};
+use super::respond::{here_only, pushing, OWED};
 use super::work::handed_back;
 use super::*;
 use crate::{ipc, process::Cancel};
@@ -789,7 +789,7 @@ impl Conversation {
             self.unfollow(id);
             let place = self.whereabouts(done)?;
             let push = if place.b("remote") {
-                format!(": git push origin {}", data.s("delivery"))
+                pushing(data.s("delivery"))
             } else {
                 String::new()
             };

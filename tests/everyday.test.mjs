@@ -462,7 +462,7 @@ test('An approval settles the commit, and leaves to the model what they asked fo
     await delay(1600);
     return job;
   };
-  const owed = `If they asked for more than this commit, such as a push, do it now: git push origin ${branch}.`;
+  const owed = `If they asked for more than this commit, such as a push, do it now: git push origin ${branch}, that command alone`;
 
   await show('Fix the value in answer.cjs. Commit and push.', 'It returns 42.');
   const told = await send('I reviewed and approve.');

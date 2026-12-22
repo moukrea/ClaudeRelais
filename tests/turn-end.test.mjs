@@ -475,7 +475,7 @@ test('A push asked for is still to do once that form is approved', async () => {
     );
     return done;
   };
-  const push = `more than this commit, such as a push, do it now: git push origin ${branch}.`;
+  const push = `more than this commit, such as a push, do it now: git push origin ${branch}, that command alone`;
   const asked = await change('Fix the value in answer.cjs, then push it.', 42, 'It returns 42.');
   assert.equal(asked.decision, 'block');
   assert.ok(asked.reason.includes(push), asked.reason);
