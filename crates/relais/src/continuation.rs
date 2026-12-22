@@ -39,6 +39,12 @@ fn settled(r: &V) -> V {
             copy.without(&[k])
         }
     }
+    // The usual limit of a reply was lower.
+    for k in ["leadOutput", "workerOutput"] {
+        if copy[k] == usual[k] {
+            copy[k] = json!(20000)
+        }
+    }
     // Unset, they used to be recorded as these.
     for (k, before) in [("model", "opus"), ("effort", "high")] {
         if copy.s(k).is_empty() {
@@ -342,4 +348,20 @@ pub(crate) fn interrupted(c: &Client, t: &V) -> Result<bool> {
         && own["session"] == t["claim"]["session"]
         && own.i("sent") <= 3
         && own.i("again") == jobs::permits(c, t.s("id"), "again")? as i64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_grant_outlives_an_update_of_the_defaults() {
+        let now = crate::config::defaults();
+        let before =
+            json!({"model":"opus","effort":"high","leadOutput":20000,"workerOutput":20000});
+        let before = now.clone().with(before);
+        assert_eq!(signature(&settled(&now)), signature(&settled(&before)));
+        let chosen = now.clone().with(json!({"workerOutput":8000}));
+        assert_ne!(signature(&settled(&now)), signature(&settled(&chosen)));
+    }
 }
