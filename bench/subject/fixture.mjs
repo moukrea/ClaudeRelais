@@ -99,13 +99,27 @@ async function request(text) {
       encoding: 'utf8',
     });
     // Relais integrates the reviewed commit itself. The reply only confirms it.
-    assert.notEqual(text, REFRESH);
+    // Two messages can leave two deliveries, and the first one integrated leaves the other behind.
+    if (text === REFRESH) {
+      await invoke(server, 'manage', { id: ticket, action: 'recheck' });
+      endReply('Shall I refresh it?');
+      return 'Shall I refresh it?';
+    }
+    if (text === 'yes') {
+      await invoke(server, 'respond', { id: ticket });
+      endReply('It is up to date.');
+      return 'It is up to date.';
+    }
+    if (text === APPROVE && /could not integrate it: .*base advanced/i.test(told))
+      return 'The project has moved on since these checks.';
     if (text === APPROVE) {
       assert.match(told, /Relais has integrated it/, told);
       ticket = undefined;
       return 'Done.';
     }
-    if (text === SHOW) {
+    const named = /^Show me the delivery of (R-\w+)\.$/.exec(text)?.[1];
+    if (text === SHOW || named) {
+      ticket = named ?? ticket;
       await invoke(server, 'ticket', { id: ticket });
       endReply('Here is the change.');
       return 'Here is the change.';
@@ -157,7 +171,7 @@ function stop() {
 const rule = '─'.repeat(150);
 let input = '';
 const paint = () => {
-  const lines = [rule, '❯ ' + input.replaceAll('\n', '\r\n'), rule];
+  const lines = [rule, '❯\u00a0' + input.replaceAll('\n', '\r\n'), rule];
   // The reader can keep a selected completion below the finished command.
   if ((!settings || server) && input === '/exit')
     lines.push('  ❯ /exit       Exit the CLI', '    /context    Show what fills the context');
