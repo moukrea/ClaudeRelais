@@ -18,7 +18,12 @@ pub(crate) fn heard(folder: &Path, session: &str, turn: &mut V) -> Result<String
     let end = read_json(ended(folder, session), V::Null)?;
     let offered = before(&end) && end.b("offers");
     let kind = if shown { p.s("kind") } else { "" }.to_owned();
-    let approves = decision_fresh(&p) && settles(&p, &turn.clone().with(turn["more"].clone()));
+    let yes = if turn.b("go") {
+        json!({"decision":"approve"})
+    } else {
+        turn["more"].clone()
+    };
+    let approves = decision_fresh(&p) && settles(&p, &turn.clone().with(yes));
     intent::place(turn, &kind, approves, offered);
     Ok(kind)
 }

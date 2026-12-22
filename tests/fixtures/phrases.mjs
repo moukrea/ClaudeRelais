@@ -362,6 +362,37 @@ export const answers = [
   'Yes, name it total',
   'Round up.',
 ];
+// Short orders that confirm the start or the action just proposed.
+export const goes = [
+  'Do it.',
+  'do it',
+  'go',
+  'Go ahead.',
+  'please do',
+  'Please do it',
+  'start it',
+  'Yes, start it.',
+  'Ok, do it now',
+  'Vas-y',
+  'Vas-y !',
+  'fais-le',
+  'Lance',
+  'lance-le',
+  'C’est bon, lance.',
+  'Oui, lance-le stp',
+];
+// These say more, or something else.
+export const others = [
+  'Do it later.',
+  'Don’t do it.',
+  'Do it if the tests pass.',
+  'Go to the header.',
+  'Start the other one.',
+  'Lance les tests.',
+  'Fais-le plus tard.',
+  'Vas-y mollo.',
+  'Do it?',
+];
 export const musings = [
   'Ok, let me think about it.',
   'Ok, I need more time',

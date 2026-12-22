@@ -590,6 +590,7 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
             && extra.is_empty()
             && !opened
             && record.b("canStart")
+            && (!record.has("decision") || record.b("next"))
             && !record.b("asks")
             && (pending.is_empty() || !record.b("canCorrect"))
             && !record.has("addressed")

@@ -401,6 +401,13 @@ fn merely(text: &str) -> bool {
         |(?:fais|implemente|lance|integre|fusionne|pousse|publie|livre|envoie|garde|laisse|accepte|termine|finis|applique
           |prends|valide)(?:-(?:le|la|les))?(?:\ (?:ca|cela|comme\ ca|tel\ quel))?)(?:[,.!;\ ]+|$))+$").is_match(&past_thanks(text))
 }
+/// A short order that only says to go on with what was just proposed.
+fn goes(text: &str) -> bool {
+    re!(r"(?x)^(?:(?:oui|yes|yeah|yep|ok|okay|sure|d'accord|c'est\ (?:bon|ok|parfait)|sounds\ good|please|stp|svp|alors|then|et|and|so)[,.!;\ ]+)*
+        (?:do\ (?:it|that|so)|please\ do|go(?:\ (?:ahead|on|for\ it))?|proceed|(?:start|launch|run)(?:\ (?:it|that|them|now))?
+        |vas-y|allez-y|go|fais(?:-le|\ (?:ca|le))|lances?(?:-(?:le|la|les)|\ (?:ca|tout))?|demarre(?:-(?:le|la|les))?|c'est\ parti)
+        (?:[,\ ]+(?:now|please|then|thanks|stp|svp|alors|maintenant|merci|tout\ de\ suite))*[.!\ ]*$").is_match(&past_thanks(text))
+}
 /// A yes, a no or thanks: what it sets off depends on what it answers, which
 /// `place` knows.
 fn assent(parts: &[(&str, bool)], own: bool, text: &str, turn: &V) -> V {
@@ -446,8 +453,14 @@ fn faulty(s: &str) -> bool {
 /// answers and whether the last reply proposed something. A yes only settles
 /// the decision on the table: without one, it accepts the proposal.
 pub(crate) fn place(turn: &mut V, pending: &str, approves: bool, offered: bool) {
-    let (assent, more) = (turn["assent"].take(), turn["more"].take());
-    turn.without(&["assent", "more"]);
+    let (assent, more, go) = (turn["assent"].take(), turn["more"].take(), turn.b("go"));
+    turn.without(&["assent", "more", "go"]);
+    // "Do it" says yes to the start or the action just proposed. A commit keeps
+    // its own words, and a question its own answers.
+    if go && approves && !matches!(pending, "" | "delivery" | "human-review" | "question") {
+        turn["decision"] = json!("approve");
+        return;
+    }
     if pending != "delivery" || more.is_object() {
         turn.without(&["fixes"])
     }
@@ -590,7 +603,7 @@ pub(crate) fn flags(text: &str) -> V {
         "canAnswer":!folder&&!profile&&(!blocked||decision=="approve"&&!reviewed),
         "canStart":start,"resume":start&&resume,"stop":stop,"openTerminal":terminal,"openQuestions":questions,
         "addressed":addressed_reply(text),"accessHash":access,"delegate":dispatch_order(text),
-        "changes":changes,"fixes":fixes.then_some(true),"asks":answers.then_some(true),"live":live.then_some(true),"delivers":delivers.then_some(true),
+        "go":goes(&norm).then_some(true),"changes":changes,"fixes":fixes.then_some(true),"asks":answers.then_some(true),"live":live.then_some(true),"delivers":delivers.then_some(true),
         "assent":accord,"more":more,"hash":key_for(text)
     }).compact()
 }

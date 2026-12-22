@@ -356,7 +356,7 @@ test('A refresh that cannot pass says so once, and a yes hands over what is left
   assert.match(red.failed, /Failed check/);
   assert.match(red.notice, /Nothing is approved or integrated/);
   assert.equal(await broken.state(a.id), 'paused');
-  broken.say('yes');
+  broken.say('Do it.');
   assert.equal((await broken.api.respond({ id: a.id })).state, 'working');
   broken.edit(a, 'module.exports = 42 // fixed\n');
   assert.match((await broken.end('Fixed.')).systemMessage, /Reply “yes”/);
@@ -375,7 +375,7 @@ test('A refresh that cannot pass says so once, and a yes hands over what is left
   assert.match(stuck.failed, /conflicts with this work in note\.txt/);
   assert.equal(await state(a.id), 'paused');
   assert.equal(git(cwd, 'rev-parse', branch), landed);
-  say('oui');
+  say('Vas-y.');
   const open = await api.respond({ id: a.id });
   assert.equal(open.state, 'working');
   assert.match(open.instruction, /settle the conflicts in note\.txt/);

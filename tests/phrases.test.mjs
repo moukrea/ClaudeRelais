@@ -58,6 +58,16 @@ test('Only a clear correction of the delivery on the table is taken up without t
   for (const kind of ['', 'plan', 'start', 'question', 'human-review'])
     weigh(said.delivery.reopen, { pending: kind }, (v) => !v.fixes);
 });
+test('A short order confirms the start or the action just proposed, and no commit', () => {
+  for (const pending of ['start', 'batch', 'plan', 'recheck'])
+    weigh(said.goes, { pending }, (v) => v.decision === 'approve' && !v.go);
+  // "Go ahead" alone approved a commit before, and still does.
+  const orders = said.goes.filter((text) => !/^go ahead/i.test(text));
+  for (const pending of ['', 'delivery', 'human-review', 'question'])
+    weigh(orders, { pending }, (v) => !v.decision && !v.go);
+  weigh(said.goes, offered, (v) => v.canStart);
+  weigh(said.others, { pending: 'start' }, (v) => !v.decision);
+});
 test('A question put to the person takes an answer, not a word said in passing', () => {
   const pending = { pending: 'question' };
   weigh(said.answers, pending, (v) => v.canAnswer);
