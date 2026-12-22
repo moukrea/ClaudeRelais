@@ -230,7 +230,8 @@ fn asking(s: &str) -> bool {
 }
 /// Thanks or a remark on the work: it asks for nothing by itself.
 fn courteous(s: &str) -> bool {
-    re!(r"^(?:j'ai (?:tout )?(?:relu|verifie|examine|inspecte)|i(?:'ve| have)? (?:reviewed|checked|inspected)|merci|thanks?|thank you|looks good|ca marche)\b").is_match(s)
+    !re!(r"^ca marche (?:toujours |encore )?(?:pas|plus|mal|que|sauf)\b").is_match(s)
+        && re!(r"^(?:j'ai (?:tout )?(?:relu|verifie|examine|inspecte)|i(?:'ve| have)? (?:reviewed|checked|inspected)|merci|thanks?|thank you|looks good|ca marche)\b").is_match(s)
 }
 /// A command that reads, runs or tells, and leaves the files as they are.
 fn reads(s: &str) -> bool {
@@ -276,7 +277,7 @@ fn opens(s: &str) -> bool {
 }
 /// How far the words that only make a request polite go.
 fn polite(s: &str) -> usize {
-    re!(r"^(?:(?:can|could|would|will) you|you (?:can|could|should|must|may)|i(?:'d| would) like you to|i (?:want|need) you to|let's|make sure to|don't forget to|remember to|go ahead and|peux-tu|tu peux|pourrais-tu|tu pourrais|tu dois|je veux que tu|j'aimerais que tu|il (?:faut|faudrait)(?: que tu)?|faut|on va|merci (?:de|d')|pense a|n'oublie pas (?:de|d'))(?: (?:also|now|please|just|then|instead|aussi|maintenant|juste|ensuite|plutot|stp))* ?").find(s).map_or(0, |m| m.end())
+    re!(r"^(?:(?:can|could|would|will) (?:you|u)|you (?:can|could|should|must|may)|i(?:'d| would) like you to|i (?:want|need) you to|let's|make sure to|don't forget to|remember to|go ahead and|(?:est-ce que )?tu (?:peux|pourrais)|(?:peux|pourrais)[- ]tu|tu veux bien|tu dois|je veux que tu|j'aimerais que tu|il (?:faut|faudrait)(?: que tu)?|faut|on va|merci (?:de|d')|pense a|n'oublie pas (?:de|d'))(?: (?:also|now|please|just|then|instead|aussi|maintenant|juste|ensuite|plutot|stp))*(?: (?:me|le|la|les|y|en)\b| (?:l|m)')? ?").find(s).map_or(0, |m| m.end())
 }
 /// Whether a clause orders a change or a start. A question only does so when
 /// it is a request put politely.
@@ -299,13 +300,17 @@ fn order(clause: &str, asks: bool) -> bool {
         |exclude|improve|optimi[sz]e|speed|return|throw|raise|store|save|cache|log|expose|export|import|introduce
         |ensure|prevent|avoid|treat|mark|tag|stop|pause|cover|validate|escape|sanitize|encode|parse|debounce
         |throttle|retry|wrap|name|call|define|declare|comment|mention|open|start|launch|get\ rid|try\ again|work\ on|pick\ up
+        |shorten|lengthen|lower|raise|flip|tweak|tidy|polish|rework|rephrase|reword|shrink|enlarge|widen|darken|lighten
+        |duplicate|copy|debug|refresh|reorder|unify|start\ over|do\ over
         |(?:run|resume|do)\ (?:it|this|that|them|both|all|the\ same|option)|(?:the\ )?same\ (?:for|in|with|thing))
         |(?:corrige|repare|regle|ajoute|insere|retire|enleve|supprime|efface|change|modifie|remplace|renomme
         |deplace|cree|genere|regenere|implemente|code|refactorise|nettoie|simplifie|utilise|passe|migre|installe
         |configure|branche|connecte|active|desactive|autorise|refuse|rejette|accepte|gere|garde|conserve|restaure
         |applique|ajuste|adapte|aligne|centre|augmente|limite|separe|decoupe|fusionne|regroupe|cache|masque
         |affiche|montre|trie|filtre|documente|termine|complete|ameliore|optimise|retourne|enregistre|stocke
-        |exporte|importe|nomme|appelle|declare|commente|precise|indique|empeche|evite|bloque|traite|marque|lance|relance|demarre|arrete)[rsz]?
+        |exporte|importe|nomme|appelle|declare|commente|precise|indique|empeche|evite|bloque|traite|marque|lance|relance|demarre|arrete
+        |vire|rajoute|bouge|decale|inverse|bascule|copie|colle|coupe|allege|allonge|rallonge|arrange|reorganise|reformule
+        |uniformise|debogue|refacto|degage|verrouille|etoffe|epure|recommence|recupere|raccourci)[rsz]?|maj
         |mets?|mettre|remets?|remettre|fais|faire|refais|refaire|ecris|ecrire|reecris|construis|construire
         |convertis|convertir|interdis|etends|etendre|reduis|reduire|arrondis|arrondir|extrais|extraire|traduis
         |traduire|finis|finir|inclus|inclure|exclus|exclure|renvoie|renvoyer|rends|rendre|reprends
@@ -313,12 +318,16 @@ fn order(clause: &str, asks: bool) -> bool {
         |(?:la\ )?meme\ chose
         )\b").is_match(body);
     let told = re!(
-        r"^(?:keep (?:me|up|in mind|going)|show me|montre[- ]moi|make sense|(?:make|write|create|fais|ecris)(?:[- ]moi)? (?:an?|une?|the|le|la) (?:plan|list|summary|liste|resume|point|synthese|revue)|(?:re)?lancer? (?:les?|la) (?:tests?|suite|controles?|specs?))\b"
+        r"^(?:keep (?:me|up|in mind|going)|(?:fais|faire|do) (?:comme (?:tu|vous)|au mieux|what(?:ever)? |as you )|use your (?:own )?judge?ment|show me|montre[- ]moi|make sense|(?:make|write|create|fais|ecris)(?:[- ]moi)? (?:an?|une?|the|le|la) (?:plan|list|summary|liste|resume|point|synthese|revue)|(?:re)?lancer? (?:les?|la) (?:tests?|suite|controles?|specs?))\b"
     );
     // "Format is wrong" and "code 500" tell, "format the total" orders.
     let tells = re!(
-        r"^\S+ (?:is|are|was|were|has|had|does|doesn't|isn't|aren't|should|must|will|of|passes|fails|looks?|works?|worked|seems?|succeeds|succeeded|breaks|broke|crashes|crashed|takes|took|(?:passed|failed)(?:$| (?:again|now|on|at|with|for|because|since|too|this|every|each)\b)|est|sont|n'est|ne|doit|passe|passent|echoue|echouent|marche|marchent|fonctionne|semble|plante|prend)\b|^(?:code|build|log|format) #?\d"
+        r"^(?:correct|clean|complete|set|separate|open|build|format|code|name|exact)(?:$| (?:ok|now|enough|as is)\b)|^(?:changes?|edits?|comments?|fixes|updates?)(?:$| (?:needed|required|necessary|approved|ok|okay|fine|good|looks?|are|from|at|here|please)\b)|^\S+ (?:pas|rien|jamais)\b|^\S+ (?:is|are|was|were|has|had|does|doesn't|isn't|aren't|should|must|will|of|passes|fails|looks?|works?|worked|seems?|succeeds|succeeded|breaks|broke|crashes|crashed|takes|took|(?:passed|failed)(?:$| (?:again|now|on|at|with|for|because|since|too|this|every|each)\b)|est|sont|n'est|ne|doit|passe|passent|echoue|echouent|marche|marchent|fonctionne|semble|plante|prend)\b|^(?:code|build|log|format) #?\d"
     );
+    // "Let's do the profile page" asks for work, "do the tests pass" does not.
+    let action = action
+        || polite > 0
+            && re!(r"^(?:do|tackle|attaque[rz]?) (?:the|an?|les?|la|l') ?\w").is_match(body);
     action && !told.is_match(body) && !tells.is_match(body) && !stops(body) && !opens(body)
 }
 /// What a sentence after a question asks of the answer, not of the work.
@@ -405,7 +414,44 @@ fn fold(text: &str) -> String {
         .collect::<String>()
         .to_lowercase()
         .replace('’', "'");
-    re!(r"\s+").replace_all(&folded, " ").into_owned()
+    typed(re!(r"\s+").replace_all(&folded, " ").into_owned())
+}
+/// "Dont", "jai", "cest": the apostrophes people leave out when they type fast.
+fn typed(mut text: String) -> String {
+    for (rule, whole) in [
+        // French has a "dont" of its own.
+        (
+            re!(
+                r"\bdont (run|start|launch|implement|execute|publish|change|edit|fix|touch|modify|do|commit|push|merge|code|write|make|add|remove|delete|keep|create|build|open|deploy|ship|stop|need|want|know|think|like|work|worry|forget)\b"
+            ),
+            "don't $1",
+        ),
+        (
+            re!(r"\b(does|did|is|are|was|were|has|have|should|would|could|ca|wo)nt\b"),
+            "${1}n't",
+        ),
+        (re!(r"\bj ?(ai|aimerais|approuve)\b"), "j'$1"),
+        (
+            re!(r"\bj ?(valide|vais|veux|voudrais|teste|regarde|relis|confirme|prefere)\b"),
+            "je $1",
+        ),
+        (re!(r"\bc ?(est|etait)\b"), "c'$1"),
+        (re!(r"\bd ?(accord|abord)\b"), "d'$1"),
+        (re!(r"\bs ?il (te|vous) plait\b"), "s'il $1 plait"),
+        (re!(r"\bi(ve|m)\b"), "i'$1"),
+        (
+            re!(
+                r"\bill (do|take|commit|check|review|test|try|look|wait|let|be|go|handle|see|read|think|merge|push|approve)\b"
+            ),
+            "i'll $1",
+        ),
+        (re!(r"\bthats\b"), "that's"),
+    ] {
+        if rule.is_match(&text) {
+            text = rule.replace_all(&text, whole).into_owned()
+        }
+    }
+    text
 }
 /// The very words Relais asks for after a full review. "I checked and
 /// approve" may answer something else the reply asked to check.
@@ -547,10 +593,21 @@ fn faulty(s: &str) -> bool {
     if re!(r"\b(?:no need|nothing (?:is |else )?(?:wrong|missing|broken|needs?)|(?:ne |n')manque rien|rien ne manque|pas besoin|trop (?:bien|cool|fort)|not too bad)\b").is_match(s) {
         return false;
     }
-    re!(r"\b(?:must|needs?|has to|have to|wrong|missing|broken|incorrect|instead|i'd rather|(?:i want|i meant|i'd like) (?:the|an?|it|you|to|more|less)|il faut|il faudrait|faux|fausse|manque|plutot|a la place|prefere?|je (?:veux|voudrais) (?:les?|la|une?|que|plus|moins))\b").is_match(s)
+    re!(r"\b(?:must|needs?|has to|have to|wrong|missing|broken|incorrect|instead|i'd rather|(?:i want|i meant|i'd like) (?:the|an?|it|you|to|more|less)|il faut|il faudrait|faux|fausse|manque|manquante?s?|plutot|a la place|prefere?|je (?:veux|voudrais) (?:les?|la|une?|que|plus|moins))\b").is_match(s)
         // "That should do" finds no fault.
         || re!(r"\b(?:should|too|doit|doivent|devrait|devraient|trop) \w").is_match(s)
             && !re!(r"\b(?:should|devrait|devraient|doit) (?:do|work|be (?:fine|good|ok|okay|enough)|aller|marcher|suffire|convenir|etre (?:bon|bien))\b").is_match(s)
+        || fails(s)
+}
+/// "Show me the other one": not the change that was shown last.
+fn another(s: &str) -> bool {
+    re!(r"\b(?:others?|another|first|second|third|previous|next|earlier|autres?|premiere?|deuxieme|seconde?|troisieme|precedente?|suivante?|d'avant)\b").is_match(s)
+}
+/// "It still crashes", "ça marche pas": the plainest complaints.
+fn fails(s: &str) -> bool {
+    re!(r"\b(?:marche(?:nt)?|fonctionne(?:nt)?|compile|(?:tests?|suite|build|ci|ca|tout|ils?|elles?) passe(?:nt)?) (?:toujours |encore |du tout |meme )?(?:pas|plus)\b|\b(?:doesn't|does not|didn't|did not|don't|won't|isn't|is not|aren't|not) (?:even |quite )?(?:work(?:ing)?|load(?:ing)?|open(?:ing)?|show(?:ing)?|compile|match|fit|appear|respond|right|what i|aligned)\b|\b(?:c'est|est|sont) (?:toujours |encore )?pas (?:ca|bon|bonne|aligne\w*|correct\w*|normal\w*|ce que|le bon|la bonne)\b|\b(?:still|toujours|encore) (?:the same|la meme|le meme)\b|\b(?:you|t'as|tu as) (?:forgot|missed|oublie\w*)\b").is_match(s)
+        || re!(r"\b(?:crash(?:es|ed|ing)?|fail(?:s|ed|ing)?|plante(?:nt)?|bugue(?:nt)?)\b").is_match(s)
+            && !re!(r"\b(?:no longer|never|not|doesn't|does not|don't|didn't|without|ne|n'|sans) (?:\w+ )?(?:crash|fail|plante|bugue)|\b(?:plante|bugue)(?:nt)? (?:plus|pas)\b").is_match(s)
 }
 /// What `flags` leaves open, once it is known which decision the message
 /// answers and whether the last reply proposed something. A yes only settles
@@ -619,7 +676,11 @@ pub(crate) fn flags(text: &str) -> V {
     // whole. An order not to start wins over all of them.
     let parts = sentences(&request);
     let (first, asks) = parts.first().copied().unwrap_or_default();
-    let no = re!(r"^non?(?:[, ]|$)").is_match(first);
+    // "No margin between the cards" refuses nothing.
+    let no = re!(r"^non?(?:[, ]|$)").is_match(first)
+        && !(re!(r"^no [a-z]").is_match(first)
+            && !order(&first[3..], false)
+            && !re!(r"^no (?:(?:more |other |further )?(?:changes?|edits?|comments?|remarks?)|thanks?|thank|need|wait|stop|please|sorry|actually|it|that|this|these|those|the|an?|i|i'\w+|you|we|he|she|they|there|not|never|don't|do|does|is|are|was|just|only|but|and|then|so|because|let|let's|keep|leave|more|longer|problem|worries|way|idea|one|in|on|at|for|with|to|my|your|its|what|why|how|when|if|still|rather|instead|go|ok|yes|no|nothing|anything|everything)\b").is_match(first));
     let orders = |s: &str, asks: bool| {
         // "No, keep the old name" corrects a delivery, and starts no work.
         let s = if no {
@@ -629,7 +690,9 @@ pub(crate) fn flags(text: &str) -> V {
         };
         orders(&s, asks) && !put_off(&s) && !enough(&s)
     };
-    let own = orders(first, asks);
+    // "Oui réglé", "ok supprimé" tell what is done: only the accent says so.
+    let done = re!(r"(?i)^(?:(?:oui|ok|okay|yes|non|merci|parfait|super|bon|c['’]est|tout est)[ ,.!]+)+[\p{L}-]+(?:é|ée|és|ées)[ .!]*$").is_match(text);
+    let own = !done && orders(first, asks);
     // After a question, "keep it short" speaks of the answer.
     let told = asking(first) || reads(first) || asks && polite(first) == 0;
     let later = parts
