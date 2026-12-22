@@ -92,6 +92,7 @@ if (process.env.FAKE_CLAUDE_RECORD)
       opening,
       agents: process.env.RELAIS_AGENTS ?? null,
       source: process.env.RELAIS_SOURCE ?? null,
+      context: process.env.RELAIS_CONTEXT ?? null,
       rules: process.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS ?? null,
     }),
   );

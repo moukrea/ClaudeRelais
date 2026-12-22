@@ -13,7 +13,7 @@ import {
 } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { fixture, until } from './fixtures/native.mjs';
+import { bin, fixture, until } from './fixtures/native.mjs';
 
 const recorded = (t, ...args) => {
   const f = fixture(t, ...args);
@@ -290,6 +290,22 @@ test('An answered question resumes the session with the answer and the new notes
     opening,
     'Choice forty-two\n\nAdded to the ticket while you were stopped:\nUse the constant of the config file',
   );
+});
+
+test('A resumed session that compacts finds its ticket again, then what it was told last', (t) => {
+  const { cli, draft, seen, cwd, env } = recorded(t, 'ask');
+  const recall = (role) =>
+    execFileSync(bin, ['__hook', 'work-compact'], {
+      cwd,
+      env: { ...env, RELAIS_CONTEXT: seen(role).context },
+      input: '{}',
+      encoding: 'utf8',
+    });
+  const { id } = draft('--start');
+  assert.match(recall(), /Expected result\n\nReturn 42/);
+  assert.equal(cli('answer', id, '1', '--start').state, 'delivered');
+  assert.ok(seen().args.includes('--resume'));
+  assert.match(recall(), /Expected result\n\nReturn 42[^]+Choice forty-two/);
 });
 
 test('A delivery leaves its closing message to the next ticket on the same subject', (t) => {

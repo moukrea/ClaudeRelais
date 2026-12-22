@@ -185,6 +185,23 @@ fn guard(data: &V) -> Result<()> {
     }
     Ok(())
 }
+/// What an agent finds again after a compaction. A resumed session was only
+/// handed what it had not seen: the ticket it started from lies beside it.
+fn recall(handed: &Path) {
+    let read = |path: &Path, room: usize| {
+        fs::read_to_string(path).map(|text| excerpt(&text, room).to_owned())
+    };
+    let ticket = handed.with_file_name("dossier.txt");
+    let resumed = handed.file_name().is_some_and(|name| name == "next.txt");
+    if let (true, Ok(text)) = (resumed, read(&ticket, 3500)) {
+        println!("Ticket state to retrieve after compaction\n{text}");
+        if let Ok(last) = read(handed, 1500) {
+            println!("\nTold last in this session\n{last}")
+        }
+    } else if let Ok(text) = read(handed, 3500) {
+        println!("Ticket state to retrieve after compaction\n{text}")
+    }
+}
 /// `rpc` leads to the conversation, when it can act on a message by itself.
 pub(crate) fn hook(kind: &str, rpc: Option<&Path>) -> Result<()> {
     let data: V = serde_json::from_str(&stdin(16 * 1024 * 1024)?)?;
@@ -192,9 +209,7 @@ pub(crate) fn hook(kind: &str, rpc: Option<&Path>) -> Result<()> {
         "guard"=>guard(&data)?,
         "precompact"=>println!("Keep acceptance criteria, decisions, assumptions, pointers, tickets, tests and next steps. Avoid long excerpts."),
         "work-compact"=>{
-            if let Some(path)=env::var_os("RELAIS_CONTEXT"){
-                if let Ok(text)=fs::read_to_string(path){println!("Ticket state to retrieve after compaction\n{}",excerpt(&text,3500))}
-            }
+            if let Some(path)=env::var_os("RELAIS_CONTEXT"){recall(Path::new(&path))}
         }
         "prompt"|"compact"|"scheduled"=>topic_hook(kind,&data,rpc)?,
         _=>{}
