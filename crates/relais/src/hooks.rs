@@ -212,9 +212,57 @@ pub(crate) fn hook(kind: &str, rpc: Option<&Path>) -> Result<()> {
             if let Some(path)=env::var_os("RELAIS_CONTEXT"){recall(Path::new(&path))}
         }
         "prompt"|"compact"|"scheduled"=>topic_hook(kind,&data,rpc)?,
+        "session"=>moved(&data,rpc.context("Missing session")?)?,
         _=>{}
     }
     Ok(())
+}
+/// /clear, /resume and /branch open another session in the same window. The
+/// tools and the next start learn it here, or they would go on reading the
+/// messages of the one that was left. A copy sent to the background starts a
+/// session too, but the one before it has not ended: the window keeps it.
+fn moved(data: &V, seat: &Path) -> Result<()> {
+    use crate::{config::State, jobs, topics};
+    let launched = seat.file_stem().and_then(|n| n.to_str()).unwrap_or("");
+    let folder = seat.parent().context("Missing session")?;
+    let id = uuid(data.s("session_id"))?;
+    let mut place = read_json(seat, json!({"current":launched,"all":[]}))?;
+    let here = place["current"] == id;
+    if data["hook_event_name"] == "SessionEnd" {
+        if here {
+            place["left"] = json!(true);
+            write_json(seat, &place)?
+        }
+        return Ok(());
+    }
+    if here && place.b("left") {
+        place.without(&["left"]);
+        return write_json(seat, &place);
+    }
+    if here || data["source"] == "fork" && !place.b("left") {
+        return Ok(());
+    }
+    let before = place.s("current").to_owned();
+    let mut all = place["all"].list().to_vec();
+    all.push(json!({"session":id,"at":now(),"source":data["source"]}));
+    write_json(seat, &json!({"current":id,"all":all}))?;
+    // A branch goes on with the work that was under way.
+    if data["source"] == "fork" {
+        for name in ["here", "focus"] {
+            let file = |session: &str| folder.join(format!("{}.{name}.json", key_for(session)));
+            let _ = fs::rename(file(&before), file(id));
+        }
+    }
+    // It is as open as the one it replaces.
+    let lock = |session: &str| folder.join(format!("{session}.lock"));
+    if let Ok(pid) = fs::read_to_string(lock(launched)) {
+        let owner = fs::read_to_string(lock(id)).unwrap_or_default();
+        if !jobs::alive(&json!({"pid":owner.trim().parse::<i64>().unwrap_or(0)})) {
+            atomic(lock(id), pid)?
+        }
+    }
+    let cwd = env::var_os("RELAIS_CWD").map_or(env::current_dir()?, PathBuf::from);
+    topics::turn_to(&State::here()?, &cwd, &envvar("RELAIS_TOPIC"), id)
 }
 /// The shell can override the recipe, and Claude Code can supply additional
 /// settings to a hook. Never schedule a paid turn past the shorter window.
@@ -289,7 +337,9 @@ pub(crate) fn attend(window: u64, keep: bool) -> Result<()> {
     if session.is_empty() || message["session"] != session || turn.is_empty() {
         return Ok(());
     }
-    let line = folder.join(format!("{session}.status"));
+    // Named after the session the window was launched with.
+    let line = env::var_os("RELAIS_STATUS")
+        .map_or_else(|| folder.join(format!("{session}.status")), PathBuf::from);
     let decision = folder.join(format!("{}.decision.json", key_for(session)));
     let shown = line.exists();
     let current_turn = || -> Result<bool> {

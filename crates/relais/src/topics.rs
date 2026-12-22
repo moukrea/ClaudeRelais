@@ -10,6 +10,26 @@ pub(crate) fn dir(c: &State, cwd: &Path, topic: &str) -> Result<PathBuf> {
 pub(crate) fn prompt(folder: &Path, session: &str) -> PathBuf {
     folder.join(format!("{}.prompt.json", key_for(session)))
 }
+/// Which session the window of a conversation is in, kept beside the one it
+/// was launched with: /clear, /resume and /branch open another one there.
+pub(crate) fn seat(folder: &Path, launched: &str) -> PathBuf {
+    folder.join(format!("{launched}.session"))
+}
+/// The topic goes on in this session, now and at the next start.
+pub(crate) fn turn_to(c: &State, cwd: &Path, topic: &str, session: &str) -> Result<()> {
+    let folder = dir(c, cwd, topic)?;
+    let log = folder.join(format!("{session}.json"));
+    let state =
+        read_json(&log, json!({}))?.with(json!({"topic":topic,"session":session,"started":now()}));
+    write_json(
+        c.root
+            .join("topics")
+            .join(format!("{}.json", key_for(&cwd.to_string_lossy()))),
+        &json!({"topic":topic,"session":session}),
+    )?;
+    write_json(folder.join("lead.json"), &state)?;
+    write_json(log, &state)
+}
 pub(crate) fn note(folder: &Path) -> Result<V> {
     read_json(folder.join("note.json"), json!({"text":"","at":0}))
 }

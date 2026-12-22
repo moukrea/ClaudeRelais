@@ -108,6 +108,8 @@ pub(crate) struct Conversation {
     topic: String,
     folder: PathBuf,
     session: String,
+    /// Where the hooks tell which session the window has moved to.
+    seat: PathBuf,
     scope: V,
     pub(crate) delegate: bool,
     /// Claude Code reports the end of each reply through the Stop hook.
@@ -140,6 +142,7 @@ impl Conversation {
             topic: topic.into(),
             folder: folder.into(),
             session: session.into(),
+            seat: topics::seat(folder, session),
             scope,
             delegate,
             at_end: false,
@@ -153,6 +156,25 @@ impl Conversation {
             context: folder.join(format!("{prefix}.focus.json")),
             drafts: BTreeMap::new(),
             workers: BTreeMap::new(),
+        }
+    }
+    /// Another session took the window over. What was shown or proposed in the
+    /// one that was left cannot be approved from there.
+    fn follow_window(&mut self) {
+        let place = read_json(&self.seat, V::Null).unwrap_or_default();
+        let id = place.s("current");
+        if id.is_empty() || id == self.session {
+            return;
+        }
+        self.session = id.into();
+        self.announced = self.folder.join(format!("{}.decision.json", key_for(id)));
+        self.context = self.folder.join(format!("{}.focus.json", key_for(id)));
+        self.pending_profile = V::Null;
+        self.pending_link = V::Null;
+        self.pending_coord = V::Null;
+        self.pending_access = V::Null;
+        if let Some(live) = &mut self.views.live {
+            live["session"] = json!(id)
         }
     }
     fn latest(&self) -> Result<V> {

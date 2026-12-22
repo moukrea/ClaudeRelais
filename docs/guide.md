@@ -157,6 +157,8 @@ Only the last command starts Claude. Use `claude-relais topics search --stdin < 
 
 Resumes are offered under 100,000 tokens or while a warm cache seems likely. Cache availability depends on the provider. For a large cold transcript choose `--fresh` with a note or `--resume-explicit` for full context. `-c --dry-run` shows `hasNote` and `needsChoice`. A missing transcript stops the resume. `--name search --from-session UUID` selects a specific previous conversation with its full cost. A note or session ID does not move transcripts between devices.
 
+`/clear`, `/resume` and `/branch` open another session in the same window. Relais follows you there: its tools read what you write in that session, and `claude-relais -c` takes that one up next time. A change shown before the switch has to be shown again before you approve it.
+
 ## 3. Link a project and define its checks
 
 For guided setup, run `claude-relais` in the checkout or its parent. Ask “Set up the shop and api projects in Studio with a $2 budget per ticket.” You can specify different checks for each project. Review every proposed folder, branch, profile and command. On a shared store, an administrator can create missing projects. Reply **Confirm this folder** within five minutes and ask Relais to verify the baseline. You can start work in the same conversation.

@@ -155,6 +155,8 @@ Les quatre premières commandes sont locales. La dernière démarre une conversa
 
 La reprise est proposée si le contexte est inférieur à 100 000 tokens ou si la dernière requête laisse présumer un cache chaud. Sinon, choisir entre `--fresh` avec la note et `--resume-explicit` pour le transcript entier. Le cache réel dépend du fournisseur. `-c --dry-run` affiche `hasNote` et `needsChoice`. Si le transcript demandé manque, la reprise s’arrête. Si le contexte est froid et sans note, la confirmation interactive propose de conserver la conversation complète. Pour récupérer une ancienne conversation de la liste de ce même sujet, remplacer `UUID` par son identifiant complet dans `claude-relais --name interface --from-session UUID`. Cette sélection explicite assume le coût d’une reprise à froid. Une note et un identifiant ne transportent pas le transcript entre postes.
 
+`/clear`, `/resume` et `/branch` ouvrent une autre session dans la même fenêtre. Relais t’y suit : ses outils lisent ce que tu y écris, et `claude-relais -c` reprend celle-là la fois suivante. Une modification présentée avant le changement doit l’être à nouveau avant que tu la valides.
+
 ## 3. Déclarer le projet et sa preuve
 
 Pour une première configuration guidée, lance `claude-relais` dans le dépôt ou son dossier parent. Demande « Configure boutique et api dans Studio avec 2 $ par ticket ». Tu peux préciser des contrôles différents par projet. Vérifie les chemins, les branches, le profil et les commandes. Dans un espace partagé, un administrateur peut créer les projets manquants. Réponds **Je confirme ce dossier** dans les cinq minutes, puis demande à Relais de vérifier la base. Tu peux commencer à travailler dans la même conversation.

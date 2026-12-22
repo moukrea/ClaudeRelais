@@ -744,6 +744,34 @@ test('What the conversation schedules for itself is not a message from the perso
   assert.equal((await api.respond({ id: result.id })).state, 'delivered');
 });
 
+test('A window that is cleared or branched keeps its tools on what the person writes there', async () => {
+  const cwd = join(home, 'moved');
+  repo(cwd);
+  cli(cwd, 'init', ...checks);
+  const { projects } = await resolveScope(client, cwd);
+  const { say, move, api, folder, session } = conversation(projects, cwd);
+  const seat = () => JSON.parse(readFileSync(join(folder, session + '.session'), 'utf8')).current;
+  say('Fix the answer.');
+  const cleared = move('clear');
+  assert.equal(seat(), cleared);
+  // What was asked before /clear starts nothing after it.
+  const ask = { ...draft('moved'), route: 'delegated' };
+  await assert.rejects(api.draft(ask), /No message available/);
+  say('Fix the answer.');
+  const { id, point } = await api.draft(ask);
+  assert.equal(point.kind, 'delivery');
+  move('fork', true);
+  assert.equal(seat(), cleared);
+  // Nor does a yes in a branch approve what only the other session has shown.
+  const branch = move('fork');
+  assert.equal(seat(), branch);
+  say('yes');
+  await assert.rejects(api.respond({ id }), /Present one decision/);
+  await api.ticket({ id });
+  say('yes');
+  assert.equal((await api.respond({ id })).state, 'delivered');
+});
+
 test(
   'A decision that arrives while the person is away opens one turn to present it',
   { timeout: 90000 },

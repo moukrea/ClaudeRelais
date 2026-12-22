@@ -89,9 +89,10 @@ const checks = [
   ...(sandbox ? [] : ['--trusted', '--accept']),
 ];
 function conversation(projects, cwd, delegate = true, scope, views) {
-  const session = randomUUID(),
+  const launched = randomUUID(),
     topic = 'Tests',
     folder = topicDir(topic, cwd);
+  let session = launched;
   const tools = leadTools(
     client,
     projects,
@@ -132,6 +133,17 @@ function conversation(projects, cwd, delegate = true, scope, views) {
   };
   // What the conversation finds again once it has been compacted.
   const compact = () => String(hook('compact', { source: 'compact' }));
+  // /clear, /resume or /branch opens another session in the same window. A copy
+  // sent to the background starts one too, and the window keeps its own.
+  const move = (source, background = false) => {
+    const seat = [join(folder, launched + '.session')];
+    const reason = source === 'clear' ? 'clear' : 'resume';
+    if (!background) hook('session', { hook_event_name: 'SessionEnd', reason }, '', cwd, seat);
+    const session_id = randomUUID();
+    hook('session', { session_id, hook_event_name: 'SessionStart', source }, '', cwd, seat);
+    if (!background) session = session_id;
+    return session_id;
+  };
   // The conversation schedules a prompt for itself.
   const plan = (prompt) => hook('scheduled', { tool_name: 'CronCreate', tool_input: { prompt } });
   // Claude Code has finished its reply. What its Stop hook prints, if anything.
@@ -162,7 +174,7 @@ function conversation(projects, cwd, delegate = true, scope, views) {
       close?.();
     }
   };
-  return { api, say, send, plan, compact, age, end, folder, session };
+  return { api, say, send, plan, compact, move, age, end, folder, session };
 }
 const draft = (project) => ({
   project,

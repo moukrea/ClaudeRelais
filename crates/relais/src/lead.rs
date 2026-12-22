@@ -9,6 +9,7 @@ use crate::{
     mcp::{Mcp, CALL_LIMIT},
     process, scope, session, topics, usage, views,
 };
+use std::collections::BTreeSet;
 
 fn chosen<'a>(args: &'a [String], keys: &[&str]) -> Option<&'a str> {
     let index = args
@@ -178,6 +179,7 @@ fn should_resume(previous: &V, has_note: bool) -> Result<bool> {
     Ok(!has_note || yes)
 }
 
+#[derive(Clone)]
 struct Topic {
     cwd: PathBuf,
     folder: PathBuf,
@@ -288,7 +290,39 @@ impl Topic {
         }
         Ok(())
     }
-    fn record(&self, mut live: V, ok: bool, prior: &V) -> Result<()> {
+    /// Every session the window went through, each with its own usage.
+    fn record_all(&self, live: V, ok: bool, prior: &V) -> Result<()> {
+        let seat = topics::seat(&self.folder, &self.session);
+        let place = read_json(&seat, V::Null)?;
+        let mut seen = BTreeSet::from([self.session.clone()]);
+        let mut others = place["all"].list().to_vec();
+        others.retain(|v| seen.insert(v.s("session").to_owned()));
+        let end = |n: usize| others.get(n).map_or_else(now, |v| v.i("at"));
+        let mut done = self.record(live.clone(), ok, prior, end(0));
+        for (n, other) in others.iter().enumerate() {
+            let session = other.s("session").to_owned();
+            let last = read_json(self.folder.join(format!("{session}.json")), V::Null)?;
+            let part = Self {
+                resume: other["source"] != "clear",
+                last,
+                session,
+                ..self.clone()
+            };
+            let file = self.folder.join(format!("{}.lock", part.session));
+            if fs::read_to_string(&file).is_ok_and(|pid| pid == std::process::id().to_string()) {
+                ipc::forget(&file)
+            }
+            if usage::transcript(&part.session).is_some() {
+                let live = live
+                    .clone()
+                    .with(json!({"session":part.session,"at":other["at"]}));
+                done = done.and(part.record(live, true, prior, end(n + 1)))
+            }
+        }
+        ipc::forget(&seat);
+        done
+    }
+    fn record(&self, mut live: V, ok: bool, prior: &V, end: i64) -> Result<()> {
         let file = usage::transcript(&self.session);
         if !ok && file.is_none() {
             self.rollback(prior)?
@@ -306,7 +340,7 @@ impl Topic {
         } else {
             empty_usage()
         };
-        usage["seconds"] = json!((now() - at) as f64 / 1000.);
+        usage["seconds"] = json!((end - at) as f64 / 1000.);
         let log = self.folder.join("usage.jsonl");
         append(
             &log,
@@ -449,11 +483,17 @@ fn configure(
     context: &str,
     line: &Path,
 ) -> Result<()> {
+    // The tools read there which session the window is in.
+    let mut moved = session::hook("session", false)?;
+    let seat = line.with_extension("session");
+    let seat = process::quote(&seat.to_string_lossy());
+    moved["command"] = json!(format!("{} {seat}", moved.s("command")));
     let mut settings = json!({"hooks":{
         "UserPromptSubmit":[{"hooks":[session::hook("prompt",false)?]}],
         "PreToolUse":[{"matcher":"CronCreate|ScheduleWakeup","hooks":[session::hook("scheduled",true)?]}],
         "PreCompact":[{"hooks":[session::hook("precompact",false)?]}],
-        "SessionStart":[{"matcher":"compact","hooks":[session::hook("compact",false)?]}]
+        "SessionStart":[{"matcher":"compact","hooks":[session::hook("compact",false)?]},{"matcher":"clear|resume|fork","hooks":[moved]}],
+        "SessionEnd":[{"matcher":"clear|resume","hooks":[moved]}]
     }});
     if o.interactive() && !o.direct && envvar("RELAIS_STATUS_LINE") != "off" {
         let status = alerts::status_line(line)?;
@@ -579,6 +619,8 @@ pub(crate) fn lead(args: Vec<String>) -> Result<()> {
         return Ok(());
     }
     let lock = t.lock(&c)?;
+    // Left by a window that was killed.
+    ipc::forget(&topics::seat(&t.folder, &t.session));
     if can_launch {
         let _ = crate::jobs::sweep(&c);
     }
@@ -624,7 +666,7 @@ pub(crate) fn lead(args: Vec<String>) -> Result<()> {
     vars["RELAIS_TICKET_HINTS"] = json!(if can_launch && !o.full { "1" } else { "0" });
     vars.merge(json!({"RELAIS_TOPIC":t.topic,"RELAIS_CWD":t.cwd,"RELAIS_PROFILE":c.name,"RELAIS_HOME":c.home,
         "RELAIS_JOURNAL":if o.journal{"1"}else{"0"},"RELAIS_DIRECT":if o.direct{"1"}else{"0"},
-        "RELAIS_AT_END":if o.interactive()&&o.delegate{"1"}else{"0"},"RELAIS_FROM":from}));
+        "RELAIS_AT_END":if o.interactive()&&o.delegate{"1"}else{"0"},"RELAIS_FROM":from,"RELAIS_STATUS":line}));
     if delegate && !o.full && dedicated {
         vars["RELAIS_PREVIEW"] = json!(s["project"].as_str().unwrap_or("@folder"))
     }
@@ -701,7 +743,7 @@ pub(crate) fn lead(args: Vec<String>) -> Result<()> {
             ));
         }
     };
-    if t.record(live, status.success(), &prior).is_err() {
+    if t.record_all(live, status.success(), &prior).is_err() {
         eprintln!(
             "{}{}",
             tr("Relais · incomplete local usage. Inspect the transcript with usage --session "),

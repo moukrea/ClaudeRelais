@@ -30,6 +30,34 @@ if (!process.env.RELAIS_TTY) {
     ? JSON.parse(readFileSync(val('--settings'), 'utf8'))
     : {};
   const stops = (settings.hooks?.Stop ?? []).flatMap((group) => group.hooks);
+  // The person goes on in other sessions of the same window: each opens as the
+  // one before it closes, and answers once.
+  const moves = [val(args.includes('--resume') ? '--resume' : '--session-id')];
+  if (existsSync('moves.txt')) {
+    const folder = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'synthetic');
+    mkdirSync(folder, { recursive: true });
+    const fire = (event, word) => {
+      const input = { session_id: moves.at(-1), hook_event_name: event, source: word, reason: word };
+      for (const group of settings.hooks[event] ?? [])
+        if (new RegExp('^(?:' + (group.matcher ?? '.*') + ')$').test(word))
+          for (const { command } of group.hooks)
+            execFileSync('/bin/sh', ['-c', command], { input: JSON.stringify(input) });
+    };
+    const speak = () => {
+      const usage = { input_tokens: 100, output_tokens: 6, cache_read_input_tokens: 400 };
+      const message = { model: 'synthetic-local', usage, content: [] };
+      const timestamp = new Date().toISOString();
+      const row = { type: 'assistant', requestId: randomUUID(), timestamp, message };
+      appendFileSync(join(folder, moves.at(-1) + '.jsonl'), JSON.stringify(row) + '\n');
+    };
+    speak();
+    for (const source of readFileSync('moves.txt', 'utf8').trim().split(' ')) {
+      fire('SessionEnd', source === 'clear' ? 'clear' : 'resume');
+      moves.push(randomUUID());
+      fire('SessionStart', source);
+      speak();
+    }
+  }
   console.log(
     JSON.stringify({
       args: args.filter((v) => !v.startsWith('{')),
@@ -37,6 +65,7 @@ if (!process.env.RELAIS_TTY) {
         ? readFileSync(val('--append-system-prompt-file'), 'utf8')
         : '',
       ttl: process.env.CLAUDE_CODE_PROMPT_CACHE_TTL,
+      moves,
       stop: stops.find((h) => h.asyncRewake),
       end: stops.find((h) => !h.asyncRewake),
       window: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW,

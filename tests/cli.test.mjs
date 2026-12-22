@@ -4,6 +4,7 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import {
   symlinkSync,
   readFileSync,
+  readdirSync,
   mkdtempSync,
   writeFileSync,
   rmSync,
@@ -998,6 +999,28 @@ test('Local topics · notes, history and selected resumes stay separate', (t) =>
   });
   assert.equal(JSON.parse(text.stdout).note, 'Updated decision');
   assert.notEqual(run('topics', topic, '--save', 'ligne\n'.repeat(61)).status, 0);
+});
+test('A window that is cleared or branched is taken up in its last session', (t) => {
+  const { run, cli, cwd, dir } = fixture(t);
+  writeFileSync(join(cwd, 'moves.txt'), 'clear fork');
+  const { moves } = JSON.parse(run('--name', 'Desk').stdout);
+  assert.equal(new Set(moves).size, 3);
+  const { latest, sessions } = cli('topics', 'Desk');
+  assert.equal(latest, moves[2]);
+  assert.deepEqual(sessions.map((s) => s.session).sort(), [...moves].sort());
+  // Each session is paid for once, under its own name.
+  const topics = join(dir, 'profiles', 'local', 'topics');
+  const files = readdirSync(topics, { recursive: true });
+  const usage = files.find((f) => f.endsWith('usage.jsonl'));
+  const rows = readFileSync(join(topics, usage), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.deepEqual(
+    rows.map((r) => [r.session, r.usage.requests]),
+    moves.map((id) => [id, 1]),
+  );
+  assert.ok(!files.some((f) => /\.(?:lock|session)$/.test(f)));
+  rmSync(join(cwd, 'moves.txt'));
+  const { args } = JSON.parse(run('--name', 'Desk', '-c').stdout);
+  assert.equal(args[args.indexOf('--resume') + 1], moves[2]);
 });
 for (const kind of ['binary', 'pages'])
   test('A full review is bound to the SHA when the diff cannot fit · ' + kind, (t) => {
