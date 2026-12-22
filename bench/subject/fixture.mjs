@@ -57,8 +57,11 @@ function apply({ step, turn }, project) {
 
 // A person at work says things Relais does not take for a request. Its refusal is the reply then,
 // and the runner has to insist.
-async function start(asked, text) {
+async function start(asked, text, told) {
   const { step } = asked;
+  // Relais has reopened what the message clearly corrects: a second ticket would start without it.
+  const again = /corrects (R-\w+), open again in ([^\s,]+?)[.,] /.exec(told);
+  if (again) return { id: again[1], worktree: again[2], state: 'working' };
   // "No, put it there instead" is about the delivery on the table.
   if (ticket && /^No,/.test(text)) return invoke(server, 'respond', { id: ticket, text });
   return invoke(server, 'draft', {
@@ -91,10 +94,11 @@ async function request(text) {
     fs.writeFileSync('answer.md', 'YES\nReference document.\n');
     return 'Done.';
   }
+  let told = '';
   if (server) {
     assert.equal(process.env.RELAIS_REVIEW, 'chat');
     const [hook] = settings.hooks.UserPromptSubmit[0].hooks;
-    const told = execFileSync('sh', ['-c', hook.command], {
+    told = execFileSync('sh', ['-c', hook.command], {
       input: JSON.stringify({ session_id: sessionId, prompt: text }),
       encoding: 'utf8',
     });
@@ -145,7 +149,7 @@ async function request(text) {
   }
   let job;
   try {
-    job = await start(asked, text);
+    job = await start(asked, text, told);
   } catch (error) {
     if (old || text === FALLBACK) throw error;
     left = asked;
