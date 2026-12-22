@@ -264,7 +264,7 @@ Quand la conversation termine sa réponse, Relais lance les contrôles du projet
 
 Une question dans le dernier paragraphe d’une réponse attend la tienne avant tout contrôle et tout commit. Si la modification a laissé un travail en arrière-plan, la conversation décide une fois s’il faut l’attendre. La touche Échap arrête les contrôles et le travail reprend dans la même copie. Des changements pas encore livrés le sont à la fin d’une réponse suivante. Une modification longue affiche le lien de sa revue complète à la place du diff. Un message envoyé avant l’affichage du changement n’approuve rien. Dis « ne commit pas » et aucun ticket ne s’ouvre : la modification se fait dans le dossier du projet. Dit pendant un ticket, le changement reste dans sa copie jusqu’à ce que tu demandes le commit. Quand les contrôles d’un projet valent accord, l’étape reste explicite : la conversation appelle `manage finish`, car terminer revient alors à intégrer.
 
-Pour une tâche indépendante que tu veux laisser tourner, demande un travail en arrière-plan. Relais peut lancer une autre session dans sa propre copie de travail. Un autre modèle, un effort différent, une investigation indépendante ou plusieurs étapes peuvent aussi justifier cette séparation.
+Pour une tâche indépendante que tu veux laisser tourner, demande un travail en arrière-plan. Relais peut lancer une autre session dans sa propre copie de travail. Un autre modèle, une investigation indépendante ou plusieurs étapes peuvent aussi justifier cette séparation. Pour l’effort seul, utilise `/effort` dans la conversation.
 
 ### Petite modification indépendante
 

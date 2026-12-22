@@ -426,12 +426,12 @@ fn context(c: &Client, t: &Topic, s: &V, can_launch: bool, setup: bool) -> Resul
         if can_launch || setup {
             parts.push(concat!(
                 "Handle questions, diagnostics and live guided edits here. Questions, quotes and plans alone never authorize work. ",
-                "Check active duplicates unless already checked by Relais, then draft(start=true). Prefer here with proof command. Edit in its worktree. Leave project checks to Relais as the draft result says. ",
-                "Use express with exact before and after for clean source supplied by Relais. Delegate background or parallel work, large unrelated reads and requested model or effort changes. Avoid duplicate reads. ",
-                "Reserve proof tests and risk high for requested frozen tests and reviews. Split only independent deliveries. Use bundle for ordered steps, dispatch for existing tickets or confirmed groups. ",
+                "Check active duplicates unless already checked by Relais, then draft(start=true). Prefer here with proof command. Edit in its worktree, leave project checks to Relais. ",
+                "Use express with exact before and after for clean source supplied by Relais. Delegate background or parallel work, large unrelated reads and a requested model. For effort alone stay here and mention /effort. Avoid duplicate reads. ",
+                "Reserve proof tests and risk high for requested frozen tests and reviews. Group a message's small changes in one ticket. Use bundle for ordered steps, dispatch for existing tickets or confirmed groups. ",
                 "For a pending foreground job call ticket(wait=true) once, then yield. Questions appear automatically and replies resume authorized work. Never poll, message other sessions or keep a model awake. ",
                 "Use manage for lifecycle actions. For second opinions preview consult, show the limit, await confirmation, call respond and redisplay the ticket. ",
-                "Show one decision with exact change, checks, commit and target as applicable. Offer openReview for long diffs. Follow approval instructions. Call respond directly on the next explicit answer. Report delivery once. Local integration leaves main unchanged."
+                "Show one decision with exact change, checks, commit and target. Offer openReview for long diffs. Follow approval instructions. Call respond on the next explicit answer. Report delivery once. Local integration leaves main unchanged."
             ).into())
         } else if !projects.is_empty() {
             parts.push("Dispatch disabled. Only prepare requested drafts if authorised.".into())

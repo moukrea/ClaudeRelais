@@ -264,7 +264,7 @@ When the conversation ends its reply, Relais runs the configured checks on that 
 
 A question in the last paragraph of a reply waits for your answer before anything is checked or committed. When the change left background work running, the conversation decides once whether to wait for it. Interrupt with Escape to stop the checks and go on with the same worktree. Changes that are not delivered yet are delivered at the end of a later reply. A long change shows a link to its full review instead of the diff. A message you send before the change appears approves nothing. Say “don’t commit” and no ticket opens: the change is made in the project folder. Said during a ticket, it keeps the change in its worktree until you ask for the commit. Projects whose checks approve on their own keep an explicit step: the conversation calls `manage finish`, because finishing also integrates.
 
-For an independent task you want to leave running, ask for background work. Relais can start a separate session in its own worktree. A different model or effort, an independent investigation or a series of steps can also justify a separate session.
+For an independent task you want to leave running, ask for background work. Relais can start a separate session in its own worktree. A different model, an independent investigation or a series of steps can also justify a separate session. For effort alone, use `/effort` in the conversation.
 
 ### A small independent fix
 
