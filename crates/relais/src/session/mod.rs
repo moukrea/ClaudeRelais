@@ -437,7 +437,11 @@ impl Run {
             }
             if let Some(file) = self.context.as_ref().filter(|_| self.role == "review") {
                 let change = file.with_file_name("change.diff");
-                known.push(format!("Read(/{})", change.display()))
+                known.push(format!("Read(/{})", change.display()));
+                // It is read in parts of that size. A lower limit in the
+                // person's own settings would cut them again.
+                settings["bashOutputMaxChars"] =
+                    json!(self.r.i("workerOutput").clamp(4000, 128_000))
             }
             if !known.is_empty() {
                 settings["permissions"] = json!({"allow":known})
