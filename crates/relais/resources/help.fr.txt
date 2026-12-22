@@ -96,6 +96,7 @@ Sans personne (désactivé par défaut)
   claude-relais admin update-project id --parallel 3   Tickets que le projet exécute à la fois, de 1 à 8
   claude-relais admin update-project id --questions 10   Questions qu’un ticket peut poser, de 1 à 100
   claude-relais admin update-project id --approval checks   Les contrôles et la relecture valident, person par défaut
+  claude-relais admin update-project id --summary 'Prêt d’outils'   Ce que lit le modèle, sinon son fichier de paquet ou son README
   claude-relais admin pause | pause --off   Rien ne démarre ni ne reprend ; les réponses restent enregistrées
   claude-relais profile use nom | profiles | whoami | projects
   claude-relais profile pin [nom] | profile unpin   Retenir un profil pour cette racine liée

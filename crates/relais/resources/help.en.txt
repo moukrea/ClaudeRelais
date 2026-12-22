@@ -96,6 +96,7 @@ Team and usage
   claude-relais admin update-project id --parallel 3   Tickets the project runs at once, 1 to 8
   claude-relais admin update-project id --questions 10   Questions a ticket may ask, 1 to 100
   claude-relais admin update-project id --approval checks   Checks and review approve, person by default
+  claude-relais admin update-project id --summary 'Tool library'   What the model is told, else its package file or README
   claude-relais admin pause | pause --off   Nothing starts or resumes; answers are still recorded
   claude-relais profile use name | profiles | whoami | projects
   claude-relais profile pin [name] | profile unpin   Remember a profile at this linked root
