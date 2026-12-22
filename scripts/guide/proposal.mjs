@@ -141,7 +141,7 @@ export function proposal(lang) {
       l('Fenêtres et sorties', 'Windows and output'),
       l(
         'Modèle et effort de Claude Code, fenêtre de 400 000 tokens en conversation et 250 000 en implémentation. Bash à 30 000 caractères. Relever le plafond si une sortie trop courte provoque des relectures.',
-        'Model and effort from Claude Code, 400k tokens for chat and 250k for implementation. Bash output limits of 8k and 20k characters. Raise them if short outputs trigger rereads.',
+        'Model and effort from Claude Code, 400k tokens for chat and 250k for implementation. Bash output limit of 30k characters. Raise it if short outputs trigger rereads.',
       ),
     ],
     [
@@ -189,15 +189,15 @@ export function proposal(lang) {
     [
       l('Revue selon le risque', 'Risk-based review'),
       l(
-        'Plan préalable pour un risque élevé, puis relecteur indépendant. Une extension imprévue du périmètre ou le retrait de lignes de tests déclenchent une revue. Un diff incomplet ou binaire exige un avis humain.',
-        'Approve high-risk plans first and review independently. Scope changes or removed test lines require review. Incomplete or binary diffs need a human reviewer.',
+        'Relecteur indépendant pour un ticket à risque élevé, un chemin sensible ou plus de 400 lignes de code modifiées par un agent. Le parcours guidé demande d’abord un accord sur le plan. Il relit aussi une extension du périmètre ou un retrait de lignes de tests, et confie un diff incomplet ou binaire à une personne.',
+        'Independent review for high-risk tickets, sensitive paths and more than 400 changed lines of code by an agent. The guided path asks you to approve the plan first. It also reviews scope changes or removed test lines, and leaves incomplete or binary diffs to a person.',
       ),
     ],
     [
       l('Intégration et forge', 'Integration and forge'),
       l(
-        'La branche d’intégration avance sur la base validée. Si elle a changé, refaire les contrôles. Sur une forge, la fusion reste humaine. La branche principale reste intacte.',
-        'The integration branch advances from the verified base. Repeat checks if it moved. A person merges on the forge. The main branch stays untouched.',
+        'La branche d’intégration avance sur la base validée. Si elle a changé, refaire les contrôles. Par défaut, la branche principale reste intacte et une personne fusionne sur la forge.',
+        'The integration branch advances from the verified base. Repeat checks if it moved. By default the main branch stays untouched and a person merges on the forge.',
       ),
     ],
     [
@@ -360,7 +360,7 @@ ${p(l('Le premier banc, avec un implémenteur express encore équipé d’outils
 <section id="contract"><div class="eyebrow">03 / ${l('Suivre la livraison', 'Follow delivery')}</div>
 <h2>${l('Un dossier court, une preuve vérifiable', 'Short context, verifiable evidence')}</h2><div class="cards">
 ${card(l('Sur le poste', 'On the device'), l('Le contexte utile', 'Relevant context'), l('Un sujet garde une note courte. Le ticket porte les critères, les chemins et les décisions. Les recettes locales définissent les commandes de test. Chaque ticket travaille dans un worktree séparé.', 'A topic has a short note. The ticket records criteria, paths and decisions. Local recipes define test commands. Each ticket runs in a separate worktree.'))}
-${card(l('Sur la branche', 'On the branch'), l('La preuve avant l’accord', 'Evidence before approval'), l('Le lanceur vérifie le commit, les commandes, la base et la portée réellement touchée. Un changement sensible appelle un relecteur distinct. Une hypothèse, du visuel ou un contrôle incomplet imposent une validation humaine.', 'The launcher checks the commit, commands, base and actual changes. Sensitive changes need a separate reviewer. Assumptions, visual work or incomplete checks require human inspection.'))}
+${card(l('Sur la branche', 'On the branch'), l('La preuve avant l’accord', 'Evidence before approval'), l('Le lanceur vérifie le commit, les commandes, la base et la portée réellement touchée. Un changement sensible appelle un relecteur distinct. Par défaut, une hypothèse, du visuel ou un contrôle incomplet imposent une validation humaine.', 'The launcher checks the commit, commands, base and actual changes. Sensitive changes need a separate reviewer. By default, assumptions, visual work or incomplete checks require human inspection.'))}
 ${card(l('Dans le magasin', 'In the store'), l('Les faits partagés', 'Shared records'), l('SQLite en local ou Worker Cloudflare avec D1 et Durable Object en équipe. Une prise lie compte et poste. Le navigateur authentifié consulte l’historique, les preuves et les coûts. La CLI gère les droits par projet.', 'Use SQLite locally or a Cloudflare Worker with D1 and a Durable Object as a team. Claims bind an account and device. An authenticated browser shows history, evidence and costs. The CLI manages project roles.'))}
 </div><div class="tip">${p(l('**Limite de confiance.** Le service reçoit les preuves déclarées par les postes. Pour une branche protégée, imposer la CI et la revue de la forge. Le clone et les commandes restent locaux. Chaque poste possède son propre accès révocable.', '**Trust boundary.** Devices report their own evidence. Require CI and forge review on protected branches. Clones and commands remain local. Every device has its own revocable credential.'))}</div>
 </section>
