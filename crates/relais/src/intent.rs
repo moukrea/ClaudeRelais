@@ -79,17 +79,26 @@ fn permission(text: &str) -> (V, V, bool) {
     };
     (decision, target, reviewed)
 }
-pub(crate) fn flags(text: &str) -> V {
-    let text = text.trim();
+fn fold(text: &str) -> String {
     let folded = text
+        .trim()
         .nfd()
         .filter(|c| !is_combining_mark(*c))
         .collect::<String>()
         .to_lowercase()
         .replace('’', "'");
-    let norm = re!(r"\s+").replace_all(&folded, " ");
+    re!(r"\s+").replace_all(&folded, " ").into_owned()
+}
+/// The very words Relais asks for after a full review. "I checked and
+/// approve" may answer something else the reply asked to check.
+pub(crate) fn full_review(text: &str) -> bool {
+    re!(r"^(?:j'ai (?:tout )?relu(?: (?:le diff|les fichiers|les changements|la modification))?,? (?:et )?je valide|i(?:'ve| have)? reviewed(?: (?:the )?(?:diff|files|changes|everything|it))?,? (?:and )?(?:i )?approve)[.! ]*$").is_match(&fold(text))
+}
+pub(crate) fn flags(text: &str) -> V {
+    let text = text.trim();
+    let norm = fold(text);
     let (decision, target, reviewed) = permission(&norm);
-    let mut request = norm.to_string();
+    let mut request = norm.clone();
     for rule in [
         re!(
             r"\b(?:sans (?:modifier|changer|toucher)|ne (?:modifie|change|touche) pas|ne pas (?:modifier|changer|toucher)) (?:aux |a |les |des |mes )*(?:fichiers? de )?(?:tests?|specs?)\b"
@@ -151,6 +160,27 @@ pub(crate) fn flags(text: &str) -> V {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_the_words_of_a_full_review_integrate_at_once() {
+        for text in [
+            "J’ai relu et je valide",
+            "j'ai tout relu, je valide.",
+            "I reviewed and approve.",
+            "I have reviewed the diff and I approve!",
+        ] {
+            assert!(full_review(text), "{text}");
+            assert_eq!(flags(text)["reviewed"], true, "{text}");
+        }
+        for text in [
+            "yes",
+            "J’ai vérifié, je confirme",
+            "I checked and approve",
+            "I reviewed and approve, then rename the file",
+            "Write “I reviewed and approve” in the guide",
+        ] {
+            assert!(!full_review(text), "{text}")
+        }
+    }
     #[test]
     fn orders() {
         for msg in [

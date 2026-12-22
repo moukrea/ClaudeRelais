@@ -192,6 +192,8 @@ pub(crate) const CALL_LIMIT: u64 = 5 * 3600 * 1000;
 /// Private to the Stop hook of the conversation. Claude never sees it: it is
 /// not a tool, and only this user can reach the socket.
 pub(crate) const TURN_END: &str = "relais/turn-end";
+/// Private to the hook of the person's messages, like the one above.
+pub(crate) const APPROVAL: &str = "relais/approval";
 type Handler = Box<dyn FnMut(&str, &V, &mut Form) -> Result<V> + Send>;
 struct Service {
     tools: Vec<V>,
@@ -206,11 +208,12 @@ impl Service {
         self.calls.running.fetch_add(1, Ordering::AcqRel);
         let result = (|| -> Result<V> {
             check!(
-                name == TURN_END || self.tools.iter().any(|t| t["name"] == name),
+                matches!(name, TURN_END | APPROVAL) || self.tools.iter().any(|t| t["name"] == name),
                 403,
                 "Tool outside this role"
             );
             check!(args.is_object());
+            let start = Instant::now();
             let mut caller = loop {
                 match self.call.try_lock() {
                     Ok(caller) => break caller,
@@ -222,6 +225,11 @@ impl Service {
                         "The person is answering a review. Call this again after it."
                     ),
                 }
+                // Behind a long call, their message goes to the model as usual.
+                check!(
+                    name != APPROVAL || start.elapsed() < Duration::from_secs(2),
+                    409
+                );
                 std::thread::sleep(Duration::from_millis(50));
             };
             form.request = id.clone();
@@ -264,6 +272,7 @@ impl Service {
                 };
                 json!({"content":[{"type":"text","text":excerpt(&text,6000)}],"isError":error})
             }
+            APPROVAL => self.run(APPROVAL, p, &msg["id"], form).unwrap_or(json!({})),
             TURN_END => {
                 form.allowed = self.front.output.lock().unwrap().is_some();
                 form.front = Some(self.front.clone());

@@ -104,8 +104,8 @@ function conversation(projects, cwd, delegate = true, scope, views) {
     views,
   );
   const api = Object.fromEntries(tools.map((t) => [t.name, t.run]));
-  const hook = (kind, input, preview = '', from = cwd) =>
-    execFileSync(bin, ['__hook', kind], {
+  const hook = (kind, input, preview = '', from = cwd, rpc = []) =>
+    execFileSync(bin, ['__hook', kind, ...rpc], {
       cwd,
       input: JSON.stringify({ session_id: session, ...input }),
       env: {
@@ -125,6 +125,11 @@ function conversation(projects, cwd, delegate = true, scope, views) {
     writeFileSync(file, JSON.stringify({ ...shown, at: shown.at - minutes * 60000 }));
   };
   const say = (prompt, preview, from) => hook('prompt', { prompt }, preview, from);
+  // The same message in a session whose hook reaches the conversation.
+  const send = async (prompt) => {
+    const { value } = await tools.open();
+    return String(hook('prompt', { prompt }, '', cwd, [value.args.at(-1)]));
+  };
   // The conversation schedules a prompt for itself.
   const plan = (prompt) => hook('scheduled', { tool_name: 'CronCreate', tool_input: { prompt } });
   // Claude Code has finished its reply. What its Stop hook prints, if anything.
@@ -155,7 +160,7 @@ function conversation(projects, cwd, delegate = true, scope, views) {
       close?.();
     }
   };
-  return { api, say, plan, age, end, folder, session };
+  return { api, say, send, plan, age, end, folder, session };
 }
 const draft = (project) => ({
   project,

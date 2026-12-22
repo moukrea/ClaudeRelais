@@ -164,6 +164,60 @@ impl Conversation {
         }
         Ok(result)
     }
+    /// "I reviewed and approve" can only mean the one local commit on the
+    /// table. It is integrated as the message arrives, by the same rules as
+    /// `respond`, and the model has one sentence left to write. A plain yes
+    /// may answer something else: it stays with the model.
+    pub(super) fn approval(&mut self, b: &V) -> Result<V> {
+        let turn = self.latest()?;
+        let p = read_json(&self.announced, V::Null)?;
+        let clear = b["session_id"] == self.session
+            && turn["decision"] == "approve"
+            && turn.b("reviewed")
+            && p["kind"] == "delivery"
+            && p.b("localCommit")
+            && p["turn"] == turn["previous"]
+            && self.readable(&p, &turn)
+            && self.tools()?.iter().any(|t| t["name"] == "respond");
+        if !clear || p.s("id").is_empty() {
+            return Ok(json!({}));
+        }
+        let id = p.s("id").to_owned();
+        let text = match self.respond(&json!({"id":id})) {
+            Ok(done) if done["state"] == "delivered" => {
+                self.unfollow(&id);
+                let next = if done.has("next") {
+                    format!("\nNext in line (data) · {}", done["next"])
+                } else {
+                    String::new()
+                };
+                format!("{id} · this message approved commit {}. Relais has integrated it in {}. Do not call respond. Confirm it in one short sentence, without repeating the checks.{next}",cut(p.s("sha"),12),done.s("delivery"))
+            }
+            Ok(done) => {
+                self.unfollow(&id);
+                format!("{id} · this message was already passed to respond. Result (data) · {done}")
+            }
+            Err(e) => {
+                let why = one_line(&local_error(&e.to_string()), 800);
+                let sha = cut(p.s("sha"), 12);
+                let t = self.ticket(&id).unwrap_or_default();
+                // Approved from elsewhere, or the integration waits its turn.
+                let known = t["evidence"]["sha"] == p["sha"];
+                match t.s("state") {
+                    "delivered" if known => {
+                        self.unfollow(&id);
+                        format!("{id} · commit {sha} is integrated. Do not call respond. Confirm it in one short sentence.")
+                    }
+                    "landing" if known => {
+                        self.unfollow(&id);
+                        format!("{id} · commit {sha} is approved, its integration is still pending ({why}). Do not call respond. Tell the person, and check the ticket when they ask.")
+                    }
+                    _ => format!("{id} · this message approves the delivery, but Relais could not integrate it: {why}"),
+                }
+            }
+        };
+        Ok(json!({"text":format!("Relais · {text}")}))
+    }
     pub(super) fn respond(&mut self, b: &V) -> Result<V> {
         let turn = self.latest()?;
         self.check(&turn)?;

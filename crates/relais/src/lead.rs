@@ -475,14 +475,15 @@ fn configure(
     }
     let at_end = o.interactive() && o.delegate;
     if let (Some(rpc), true) = (rpc, at_end) {
+        let path = rpc.config["args"][1]
+            .as_str()
+            .context("Missing connection")?;
+        let path = process::quote(path);
+        let prompt = &mut settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"];
+        *prompt = json!(format!("{} {path}", prompt.text()));
         let command = format!(
-            "{} __turn-end {}",
+            "{} __turn-end {path}",
             process::quote(&current_exe()?.to_string_lossy()),
-            process::quote(
-                rpc.config["args"][1]
-                    .as_str()
-                    .context("Missing connection")?
-            )
         );
         let status = l("Relais · checks and commit", "Relais · contrôles et commit");
         settings["hooks"]["Stop"] = json!([{"hooks":[{"type":"command","command":command,"timeout":CALL_LIMIT/1000,"statusMessage":status}]}]);

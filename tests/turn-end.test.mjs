@@ -392,3 +392,88 @@ test('A reply that changed two tickets asks for each of them by name', async () 
   assert.equal(asked.decision, 'block');
   for (const job of jobs) assert.ok(asked.reason.includes(job.id), asked.reason);
 });
+
+test('The words of a full review integrate the commit as the message arrives', async () => {
+  const { api, send, end, start, state, edit, read, cwd, branch } = await setup('reviewed');
+  const job = await start();
+  edit(job, 42 + ' // checked'.repeat(700));
+  assert.match((await end('It returns 42.')).systemMessage, /“I reviewed and approve”/);
+  await read();
+  const told = await send('I reviewed and approve.');
+  assert.match(told, /integrated it in relais\/reviewed\/integration.*Do not call respond/);
+  assert.doesNotMatch(told, /was shown to the person/);
+  const ticket = await state(job.id);
+  assert.equal(ticket.state, 'delivered');
+  assert.equal(git(cwd, 'rev-parse', branch), ticket.evidence.sha);
+  await assert.rejects(api.respond({ id: job.id }));
+
+  // The same words later approve nothing: no delivery is on the table.
+  assert.equal((await send('I reviewed and approve.')).includes('integrated it'), false);
+});
+
+test('Any other approval stays with the model', async () => {
+  for (const [project, words, ended] of [
+    ['plain-yes', 'yes', true],
+    // It may answer something else the reply asked to check.
+    ['plain-checked', 'J’ai vérifié, je confirme.', true],
+    // Sent while the model still writes the change on the screen.
+    ['plain-midway', 'I reviewed and approve.', false],
+  ]) {
+    const { api, send, end, start, state, edit } = await setup(project);
+    const job = await start();
+    edit(job, 42);
+    assert.match((await end('It returns 42.')).systemMessage, /Reply “yes”/);
+    // Sent before anyone could read it, even a full approval does nothing.
+    assert.match(await send('I reviewed and approve.'), /before its change could be read/);
+    assert.equal((await state(job.id)).state, 'approval');
+    await api.ticket({ id: job.id });
+    if (ended) await end('Here is the change.');
+    assert.doesNotMatch(await send(words), /integrated/);
+    assert.equal((await state(job.id)).state, 'approval');
+    assert.equal((await api.respond({ id: job.id })).state, 'delivered');
+  }
+
+  const pushed = await setup('plain-push', { push: true });
+  const next = await pushed.start();
+  pushed.edit(next, 42);
+  await pushed.end('It returns 42.');
+  await pushed.read();
+  assert.doesNotMatch(await pushed.send('I reviewed and approve.'), /integrated it/);
+  assert.equal((await pushed.state(next.id)).state, 'approval');
+});
+
+test('An approval that cannot be applied says why at once', async () => {
+  const { send, end, start, state, edit, read, cwd, branch } = await setup('overtaken');
+  const job = await start();
+  edit(job, 42);
+  assert.match((await end('It returns 42.')).systemMessage, /Reply “yes”/);
+  writeFileSync(join(cwd, 'other.txt'), 'Later work\n');
+  git(cwd, 'add', '.');
+  git(
+    cwd,
+    '-c',
+    'user.name=Studio',
+    '-c',
+    'user.email=studio@example.invalid',
+    'commit',
+    '-qm',
+    'Later',
+  );
+  await read();
+  assert.match(await send('I reviewed and approve.'), /could not integrate it: .*base/i);
+  assert.equal((await state(job.id)).state, 'approval');
+  assert.equal(git(cwd, 'branch', '--list', branch), '');
+});
+
+test('A commit approved elsewhere is not called a failure', async () => {
+  const { send, end, start, state, edit, read } = await setup('elsewhere');
+  const job = await start();
+  edit(job, 42);
+  assert.match((await end('It returns 42.')).systemMessage, /Reply “yes”/);
+  const shown = await state(job.id);
+  await client.change(shown, 'approve', { sha: shown.evidence.sha });
+  await read();
+  const told = await send('I reviewed and approve.');
+  assert.match(told, /is approved, its integration is still pending/);
+  assert.doesNotMatch(told, /could not integrate/);
+});

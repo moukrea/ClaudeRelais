@@ -185,7 +185,8 @@ fn guard(data: &V) -> Result<()> {
     }
     Ok(())
 }
-pub(crate) fn hook(kind: &str) -> Result<()> {
+/// `rpc` leads to the conversation, when it can act on a message by itself.
+pub(crate) fn hook(kind: &str, rpc: Option<&Path>) -> Result<()> {
     let data: V = serde_json::from_str(&stdin(16 * 1024 * 1024)?)?;
     match kind{
         "guard"=>guard(&data)?,
@@ -195,7 +196,7 @@ pub(crate) fn hook(kind: &str) -> Result<()> {
                 if let Ok(text)=fs::read_to_string(path){println!("Ticket state to retrieve after compaction\n{}",excerpt(&text,3500))}
             }
         }
-        "prompt"|"compact"|"scheduled"=>topic_hook(kind,&data)?,
+        "prompt"|"compact"|"scheduled"=>topic_hook(kind,&data,rpc)?,
         _=>{}
     }
     Ok(())
@@ -343,7 +344,7 @@ fn unsettled(
     write_json(&file, &json!({"turn":turn,"turns":turns + 1}))?;
     Ok(true)
 }
-fn topic_hook(kind: &str, data: &V) -> Result<()> {
+fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
     use crate::{alerts, config::State, intent, short, topics};
     let topic = envvar("RELAIS_TOPIC");
     if topic.is_empty() {
@@ -422,6 +423,17 @@ fn topic_hook(kind: &str, data: &V) -> Result<()> {
             && !record.b("canCorrect")
             && !record.has("addressed")
             && record["refs"].list().is_empty();
+        if let (Some(rpc), true) = (rpc, record.b("reviewed") && intent::full_review(text)) {
+            // This hook has 30 seconds. Past its share, the model finds the
+            // result on the ticket.
+            let request = json!({"jsonrpc":"2.0","id":uid(),"method":crate::mcp::APPROVAL,"params":{"session_id":session}});
+            if let Ok(reply) = crate::ipc::exchange(rpc, &request, 20) {
+                let text = reply["result"].s("text");
+                if !text.is_empty() {
+                    println!("{text}")
+                }
+            }
+        }
         if let Ok(text) = crate::chat::spoke(&path, session, unread) {
             if !text.is_empty() {
                 println!("{text}")

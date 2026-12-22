@@ -37,6 +37,16 @@ const model = arg('--model');
 let ticket;
 let count = 0;
 
+// Claude Code runs the hooks of the conversation as each reply ends.
+function endReply(text) {
+  const end = settings.hooks.Stop.flatMap((group) => group.hooks).find((h) => !h.asyncRewake);
+  const said = { session_id: sessionId, last_assistant_message: text };
+  return execFileSync('sh', ['-c', end.command], {
+    input: JSON.stringify({ ...said, stop_hook_active: false, background_tasks: [] }),
+    encoding: 'utf8',
+  });
+}
+
 async function request(text) {
   if (!settings) {
     assert.match(text, /^Review the anonymous submission under project\//);
@@ -46,13 +56,16 @@ async function request(text) {
   }
   if (server) {
     assert.equal(process.env.RELAIS_REVIEW, 'chat');
-    execFileSync(server.command, ['__hook', 'prompt'], {
+    const [hook] = settings.hooks.UserPromptSubmit[0].hooks;
+    const told = execFileSync('sh', ['-c', hook.command], {
       input: JSON.stringify({ session_id: sessionId, prompt: text }),
+      encoding: 'utf8',
     });
-    if (text === APPROVE || text === SHOW) {
-      const shown = await invoke(server, text === SHOW ? 'ticket' : 'respond', { id: ticket });
-      if (text === APPROVE) assert.equal(shown.state, 'delivered', JSON.stringify(shown));
-      return;
+    // Relais integrates the reviewed commit itself. The reply only confirms it.
+    if (text === APPROVE) return assert.match(told, /Relais has integrated it/, told);
+    if (text === SHOW) {
+      await invoke(server, 'ticket', { id: ticket });
+      return void endReply('Here is the change.');
     }
   }
   const step = steps.find((s) => s.request === text);
@@ -77,13 +90,7 @@ async function request(text) {
   assert.ok(job.worktree.startsWith(process.env.BENCH_FIXTURE + sep));
   applySolution(solution, job.worktree);
   ticket = job.id;
-  // The reply ends: Claude Code runs the hooks of the conversation.
-  const end = settings.hooks.Stop.flatMap((group) => group.hooks).find((h) => !h.asyncRewake);
-  const said = { session_id: sessionId, last_assistant_message: 'Apply ' + step.id };
-  const done = execFileSync('sh', ['-c', end.command], {
-    input: JSON.stringify({ ...said, stop_hook_active: false, background_tasks: [] }),
-    encoding: 'utf8',
-  });
+  const done = endReply('Apply ' + step.id);
   assert.match(JSON.parse(done).systemMessage, /reply “/i, done);
 }
 

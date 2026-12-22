@@ -149,7 +149,7 @@ pub(crate) fn run(mut args: Vec<String>) -> Result<()> {
         }
         "__hook" => {
             let name = args.get(1).context("Missing hook")?;
-            if let Err(e) = crate::hooks::hook(name) {
+            if let Err(e) = crate::hooks::hook(name, args.get(2).map(Path::new)) {
                 if name == "guard" {
                     eprintln!("{}", local_error(&e.to_string()));
                     std::process::exit(2)

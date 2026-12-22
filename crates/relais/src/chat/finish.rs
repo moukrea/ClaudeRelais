@@ -268,10 +268,30 @@ impl Conversation {
     }
     /// What Claude Code does now that the turn is over: nothing, show the
     /// person a message, or hand the work back to the model.
+    fn ended(&self) -> PathBuf {
+        self.folder
+            .join(format!("{}.ended.json", key_for(&self.session)))
+    }
+    /// Whether the reply that shows this decision was over when the person
+    /// answered. Before that, they may not have read the change yet.
+    pub(super) fn readable(&self, p: &V, turn: &V) -> bool {
+        read_json(self.ended(), V::Null).is_ok_and(|end| {
+            end["turn"] == p["turn"] && end.i("at") >= p.i("at") && end.i("at") <= turn.i("at")
+        })
+    }
     pub(super) fn turn_end(&self, stop: &V, form: &mut Form) -> Result<V> {
         if stop["session_id"] != self.session {
             return Ok(V::Null);
         }
+        let turn = self.latest().unwrap_or_default();
+        let done = self.wrap_up(stop, form);
+        // Handed back to the model, the reply is not over.
+        if !done.as_ref().is_ok_and(|out| out["decision"] == "block") {
+            write_json(self.ended(), &json!({"turn":turn["nonce"],"at":now()}))?
+        }
+        done
+    }
+    fn wrap_up(&self, stop: &V, form: &mut Form) -> Result<V> {
         let (told, all) = rows(&self.folder, &self.session)?
             .into_iter()
             .partition::<Vec<_>, _>(|r| r.has("told"));

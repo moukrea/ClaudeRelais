@@ -43,6 +43,9 @@ assert.ok(!here || (!fromSpace && !firstRun));
 // The person answers while the checks still run, before they saw the change.
 const early = process.argv.includes('--early');
 assert.ok(!early || (here && !defer));
+// The words of a full review: Relais integrates as the message arrives.
+const reviewed = process.argv.includes('--reviewed');
+assert.ok(!reviewed || (here && defer));
 const watch = process.argv.find((arg) => arg.startsWith('--watch='))?.slice(8);
 if (watch !== undefined) {
   assert.ok(['1h', '5m', 'off'].includes(watch) && !firstRun && !defer && !jaunt);
@@ -128,6 +131,7 @@ const provider = createServer(async (req, res) => {
         description: 'Keep zero',
       };
     } else if (early && history.includes('approves nothing')) reply = 'EARLY_LEAD';
+    else if (reviewed && history.includes('Relais has integrated it')) reply = 'INTEGRATED_LEAD';
     else if (results.length === 2 && history.includes('Oui')) {
       name = actions.find((n) => n.endsWith('__respond'));
       payload = { id: task.match(/R-[0-9A-F]{10}/)[0] };
@@ -571,7 +575,7 @@ async function runConversation({ cli, env, native, git }) {
       answered = true;
       // A yes sent before anyone could read the change approves nothing.
       await delay(here ? 2000 : 370);
-      await send(fromSpace ? 'I approve' : 'Oui');
+      await send(fromSpace ? 'I approve' : reviewed ? 'J’ai relu et je valide' : 'Oui');
     }
     if (clean.includes('INTEGRATED_LEAD')) break;
     if (here && screen().replace(/\s+/g, '').includes('intégrédansrelais/shop/integration')) {
@@ -609,7 +613,7 @@ async function runConversation({ cli, env, native, git }) {
     assert.ok(presented, 'Expected the form as the reply ends');
     assert.equal(integrated, !defer);
     // Draft, edit and summary, as many as without Relais plus the draft.
-    assert.equal(hooks.length, defer ? 5 : 3);
+    assert.equal(hooks.length, reviewed ? 4 : defer ? 5 : 3);
     assert.match(readFileSync(join(tmp, 'stops'), 'utf8'), /HERE_SUMMARY/);
   } else if (!fromSpace) {
     assert.ok(presented, 'Expected compact review in the interactive client');
