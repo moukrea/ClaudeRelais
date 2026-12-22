@@ -90,6 +90,10 @@ export const starts = [
   'Corrige l’en-tête. Ce fichier est généré, ne le modifie pas à la main.',
   'src/cart.js: round up',
   'TypeError: total is not a function\n    at cart (/src/cart.js:12:3)',
+  // What the product must not do, in the list that goes with the order.
+  'Add a delete button:\n- Do not change anything until the user confirms\n- Show a toast',
+  'Ajoute l’import CSV :\n- Ne lance rien si le champ est vide\n- Affiche une erreur',
+  'Write the installer.\n- Never run without a config file\n- Print the version',
 ];
 export const agrees = [
   'yes, go ahead',
@@ -215,6 +219,8 @@ export const refuses = [
   '```\nfix the header\n```',
   '/compact',
   '/relais:relais fix the header',
+  // A list that speaks of the person still refuses.
+  'Prepare the cart rewrite:\n- Do not change anything until I confirm',
 ];
 // With a commit on the table: approve it, approve it then start the rest,
 // correct it, or none of these.
@@ -495,6 +501,7 @@ export const uncommitted = [
   'Fix the header. Don’t commit until I’ve looked at it.',
   'Corrige l’en-tête, ne commit pas avant que je relise.',
   'Corrige l’en-tête. Pas de commit pour l’instant.',
+  'Fix the header. I’ll commit it myself.',
 ];
 export const committed = [
   'Fix the header, don’t commit to main.',
@@ -509,6 +516,11 @@ export const committed = [
   'Corrige l’en-tête. Pas de commit sur main.',
   'Fix the header. Never commit without running the tests.',
   'Fix the header. Don’t commit unless the tests pass.',
+  'Warn when the user leaves without committing.',
+  'Ajoute un avertissement quand on quitte sans commit.',
+  'Le script passe sans commit, corrige-le.',
+  'Fix the header. I’ll commit the config myself.',
+  'Fix the bug where users leave without committing.',
 ];
 // Nothing to change: no word on how to open a ticket.
 export const asks = [

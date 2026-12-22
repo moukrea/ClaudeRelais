@@ -33,6 +33,10 @@ fn own_words(text: &str) -> String {
         }
         let line = re!(r#"`[^`]*`|"[^"]*"|“[^”]*”|«[^»]*»"#).replace_all(line, "x");
         let item = re!(r"^(?:[-*•+]|\d{1,3}[.)])\s+").replace(&line, "");
+        if item.len() < line.len() && !out.is_empty() && required(&fold(&item)) {
+            gap = true;
+            continue;
+        }
         // The list under a question is what it asks about.
         if asked && item.len() < line.len() {
             gap = true;
@@ -58,6 +62,17 @@ fn own_words(text: &str) -> String {
     let out = re!(r"((?:(?:^|[.;:!?] )code |\b(?:is |are |was |were |been |auto-?|automatically ))generated\b(?:[^.!?;]|\.\w){0,160}[.,;:!) -]*)(?:please )?(?:do not|don't) (?:edit|modify|change|touch)(?: it)?(\s*(?:[.,;:!?)]|$))").replace_all(&out, "$1$2");
     let out = re!(r"(\bgenere\w*\b(?:[^.!?;]|\.\w){0,160}[.,;:!) -]*)ne (?:pas )?(?:le |la |les )?(?:modifie|edite|change|touche)(?:r|z)?(?: pas)?(?: (?:ce fichier|a la main|manuellement|directement))+(\s*(?:[.,;:!?)]|$))").replace_all(&out, "$1$2");
     re!(r"((?:(?:^|[.;:!?] )code |\b(?:est |sont |ete |auto-?|automatiquement ))genere\w*\b(?:[^.!?;]|\.\w){0,160}[.,;:!) -]*)ne (?:pas )?(?:le |la |les )?(?:modifie|edite|change|touche)(?:r|z)?(?: pas)?(\s*(?:[.,;:!?)]|$))").replace_all(&out, "$1$2").into_owned()
+}
+/// "- Do not change anything until the user confirms", in the list that goes
+/// with an order, says how the product behaves. It refuses nothing, unless it
+/// speaks of the person who writes.
+fn required(item: &str) -> bool {
+    (refusal(item) || uncommitted(item))
+        && re!(
+            r" (?:until|before|without|unless|if|when|once|si|avant|sans|tant que|quand|lorsque) \S"
+        )
+        .is_match(item)
+        && !me(item)
 }
 /// Whether the person speaks of themselves.
 fn me(text: &str) -> bool {
@@ -100,13 +115,23 @@ fn uncommitted(text: &str) -> bool {
     let subject = re!(
         r"\b(?:repo(?:s|sitory|sitories)?|branch(?:es)?|projects?|folders?|clones?|checkouts?|days?|weeks?|users?|authors?|members?|ones?|depots?|branches?|projets?|dossiers?|jours?|semaines?|auteurs?|membres?) (?:without|sans)\b"
     );
+    // "Warn when they leave without committing" describes the product. It
+    // must bear on the order itself, or stand alone.
+    let bears = |clause: &str| {
+        let head = re!(r" ?\b(?:without|sans) .*$").replace(clause, "");
+        head.is_empty()
+            || (order(&head, false)
+                || goes(&head)
+                || re!(r"^(?:leave|laisse|i (?:want|need)|i'd like|je (?:veux|voudrais)|il (?:faut|faudrait))\b").is_match(&head))
+                && !re!(r"\b(?:when\w*|where|if|while|that|which|who|quand|si|ou|lorsqu\w*|qui|qu'\w+|que)\b").is_match(&head)
+    };
     clauses(text).any(|clause| {
         [
             re!(r"^(?:do not|don't) (?:make (?:a|any) )?commits?(?: (?:or|nor) push)?(?: (?:anything|it|this|that|them|these|(?:the|my|your|any) changes?|yet|now|for now|for me))*(?: (?:until|before|unless|without) (?:i|we|my|me|asking)\b.*)?$"),
             re!(r"^never (?:make (?:a|any) )?commits?(?: (?:or|nor) push)?(?: (?:anything|it|this|that|them|these|(?:the|my|your|any) changes?|for me))*$"),
             re!(r"^no commits?(?: (?:yet|for now|now))?$"),
             re!(r"^(?:leave|keep) (?:it |them |this |that |everything |(?:the|my|your) (?:changes?|files?|work) )?uncommitted\b"),
-            re!(r"^(?:i'll|i will) (?:do the )?commit\b"),
+            re!(r"^(?:i'll|i will) (?:do the )?commit(?: (?:it|this|that|them|everything|myself|later|(?:the|my) changes?|(?:when|once|after|if)\b.*))*$"),
             re!(r"^(?:surtout )?(?:ne |n')?commit(?:e|es|ez|te|tes|tez|ter|er)? (?:surtout )?(?:pas|rien)(?: (?:ca|encore|maintenant|tout de suite|pour l'instant|pour le moment))*(?: (?:avant|tant|sans)(?: que)? (?:je|j|on|mon|ma|me|m)\b.*)?$"),
             re!(r"^(?:surtout )?ne (?:pas|rien) commit\w*(?: (?:encore|maintenant|pour l'instant|pour le moment))?$"),
             re!(r"^(?:surtout )?(?:(?:ne |n')?(?:fais|cree)\w* (?:pas|aucun)|pas) (?:de |d')?commits?(?: (?:encore|maintenant|tout de suite|pour l'instant|pour le moment))*$"),
@@ -116,6 +141,7 @@ fn uncommitted(text: &str) -> bool {
         .any(|rule| rule.is_match(clause))
             || re!(r"\b(?:without (?:a |any )?commit(?:s|ting)?(?: (?:anything|it|this|that|them|(?:the|my|any) changes?))?|sans (?:faire de |aucun |rien |le |les )?commit\w*)$").is_match(clause)
                 && !subject.is_match(clause)
+                && bears(clause)
     })
 }
 /// An order to commit or deliver the work itself. "Merge the two columns" and
@@ -402,7 +428,7 @@ fn approved_and_more(text: &str) -> V {
 /// "Do it later" puts the work off. "Save it for later" speaks of the product.
 fn put_off(s: &str) -> bool {
     re!(r"\b(?:later(?: on)?|tomorrow|tonight|another time|next (?:time|week|month)|not (?:now|yet|today)|some day|in a (?:bit|while|minute|moment)|plus tard|demain|ce soir|une autre fois|la prochaine fois|la semaine prochaine|pas (?:maintenant|encore|aujourd'hui)|tout a l'heure)(?:,? (?:please|thanks|maybe|perhaps|though|then|instead|stp|svp|merci|peut-etre|plutot|alors))*(?:$|[,;:(])").is_match(s)
-        && !re!(r"(?:^| )(?:for|to|until|till|from|as|the|a|pour|de|jusqu'a|en|le|la|un) (?:later|tomorrow|tonight|plus tard|demain|ce soir)\b").is_match(s)
+        && !re!(r"(?:^| )(?:for|to|until|till|from|as|the|a|pour|de|jusqu'a|en|le|la|un) (?:later|tomorrow|tonight|plus tard|demain|ce soir)\b|\bcommit\w* pas (?:encore|maintenant|aujourd'hui)\b").is_match(s)
         || re!(r"(?:^|[,;:] ?|\b(?:but|and|then|or|mais|et|puis|ou|yes|no|ok|oui|non) )(?:please |maybe |peut-etre )?(?:wait|hold (?:on|off)|attends|attendez)(?:$| (?:for|until|till|a|before|please|my|the|que|un|une|avant|jusqu'a|demain|mon|ma|le|la|les|encore|stp|svp)\b)").is_match(s)
 }
 /// "Keep it as is", "drop it": nothing more is wanted.
