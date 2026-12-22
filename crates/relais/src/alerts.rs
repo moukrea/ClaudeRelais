@@ -352,6 +352,18 @@ pub(crate) fn awaited(state: &State, folder: &Path, session: &str) -> Result<Opt
     });
     Ok(pending.then_some(shown))
 }
+/// Nothing runs, waits for the person or may start alone among what this
+/// conversation follows: no news can come before their next message.
+pub(crate) fn quiet(state: &State, folder: &Path, session: &str) -> Result<bool> {
+    let Some((c, rows)) = waiting(state, folder, session)? else {
+        return Ok(false);
+    };
+    let scope = read_json(folder.join("scope.json"), V::Null)?;
+    let alone = |id: &str| c.recipe(id).is_ok_and(|r| r.b("autoStart"));
+    Ok(rows.is_empty()
+        && !scope["projects"].strings().into_iter().any(alone)
+        && !in_flight(state, folder, session)?)
+}
 /// Whether a job really runs among what this conversation follows. A ticket
 /// that is only marked as being worked on may have nobody behind it.
 pub(crate) fn in_flight(state: &State, folder: &Path, session: &str) -> Result<bool> {

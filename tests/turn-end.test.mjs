@@ -15,6 +15,7 @@ import {
   home,
   repo,
   resolveScope,
+  saveScope,
 } from './fixtures/chat.mjs';
 
 // Decisions left open would keep the next test from starting work.
@@ -53,7 +54,9 @@ async function setup(project, { views = {}, options = [], push = false } = {}) {
     writeFileSync(join(job.worktree, 'answer.cjs'), `module.exports = ${value}\n`);
   // Nobody reads a change in less time than that.
   const read = () => delay(1600);
-  return { ...chat, cwd, branch, start, state, edit, read };
+  // What the conversation follows, as the lead writes it.
+  const follow = () => saveScope(chat.folder, 'Tests', scope.projects, client.profile.device);
+  return { ...chat, cwd, branch, start, state, edit, read, follow };
 }
 // The check of this project waits for a word from the test.
 function slow(cwd, project) {
@@ -417,21 +420,45 @@ test('A reply that changed two tickets asks for each of them by name', async () 
 });
 
 test('The words of a full review integrate the commit as the message arrives', async () => {
-  const { api, send, end, start, state, edit, read, cwd, branch } = await setup('reviewed');
+  const { api, send, end, start, state, edit, read, follow, cwd, branch } = await setup('reviewed');
+  follow();
   const job = await start();
   edit(job, 42 + ' // checked'.repeat(700));
   assert.match((await end('It returns 42.')).systemMessage, /“I reviewed and approve”/);
   await read();
-  const told = await send('I reviewed and approve.');
-  assert.match(told, /integrated it in relais\/reviewed\/integration.*Do not call respond/);
-  assert.doesNotMatch(told, /was shown to the person/);
+  // Nothing is left to say: the person reads one line, and no model is called.
+  const told = JSON.parse(await send('I reviewed and approve.'));
+  assert.equal(told.continue, false);
+  assert.match(
+    told.stopReason,
+    /approved · commit [0-9a-f]{12} integrated in relais\/reviewed\/integration, on this machine only: main unchanged, nothing pushed\.$/,
+  );
   const ticket = await state(job.id);
   assert.equal(ticket.state, 'delivered');
   assert.equal(git(cwd, 'rev-parse', branch), ticket.evidence.sha);
   await assert.rejects(api.respond({ id: job.id }));
 
   // The same words later approve nothing: no delivery is on the table.
-  assert.equal((await send('I reviewed and approve.')).includes('integrated it'), false);
+  assert.doesNotMatch(await send('I reviewed and approve.'), /integrated/);
+});
+
+test('The message after an approval without a reply is heard like any other', async () => {
+  const { api, say, send, end, start, edit, read, follow } = await setup('silent');
+  follow();
+  const job = await start();
+  edit(job, 42);
+  await end('It returns 42.');
+  await read();
+  assert.match(await send('J’ai relu et je valide.'), /^\{"continue":false/);
+  // A yes right after it approves nothing and starts nothing.
+  assert.equal(String(say('yes')), '');
+  await assert.rejects(api.respond({ id: job.id }));
+  const request = { ...draft('silent'), title: 'Another value', route: 'here' };
+  await assert.rejects(api.draft(request), /authorise/);
+  assert.equal(await end('Nothing waits for an answer.'), undefined);
+  assert.match(await send('Fix the value in answer.cjs.'), /For a new ticket here/);
+  edit(await api.draft(request), '42 // again');
+  assert.match((await end('Again.')).systemMessage, /Reply “yes”/);
 });
 
 test('Any other approval stays with the model', async () => {

@@ -16,6 +16,7 @@ import {
   promptFile,
   repo,
   resolveScope,
+  saveScope,
 } from './fixtures/chat.mjs';
 
 // Decisions left open would keep the next test from starting work.
@@ -56,7 +57,8 @@ async function setup(project, atEnd = true) {
     writeFileSync(file, JSON.stringify({ ...turn, at: turn.at - minutes * 60000 }));
   };
   const branch = `relais/${project}/integration`;
-  return { ...chat, cwd, say, request, state, edit, deliver, wait, branch };
+  const { projects } = scope;
+  return { ...chat, cwd, projects, say, request, state, edit, deliver, wait, branch };
 }
 function commit(cwd, file, text) {
   writeFileSync(join(cwd, file), text);
@@ -301,10 +303,18 @@ test('A correction that goes through respond needs that one call', async () => {
 });
 
 test('A delivery overtaken by another one is refreshed as it is shown, and approved by nobody', async () => {
-  const { api, say, jobs, cwd, branch } = await pair('refreshed', ['a.txt', 'A\n'], ['b.txt', 'B\n']);
+  const { api, say, send, folder, projects, jobs, cwd, branch } = await pair(
+    'refreshed',
+    ['a.txt', 'A\n'],
+    ['b.txt', 'B\n'],
+  );
   const [a, b] = jobs;
-  say('yes');
-  assert.equal((await api.respond({ id: b.id })).state, 'delivered');
+  saveScope(folder, 'Tests', projects, client.profile.device);
+  // Another delivery waits: this approval still reaches the model.
+  const told = await send('I reviewed and approve.');
+  assert.match(told, /integrated it in relais\/refreshed\/integration, on this machine only/);
+  assert.match(told, /main unchanged, nothing pushed\. Do not call respond/);
+  assert.ok(told.split('\n')[0].length <= 205, told);
   const before = (await client.get(a.id)).ticket;
   const landed = git(cwd, 'rev-parse', branch);
   say('Show me the first change.');
@@ -330,6 +340,7 @@ test('A delivery overtaken by another one is refreshed as it is shown, and appro
   say('yes');
   const done = await api.respond({ id: a.id });
   assert.equal(done.state, 'delivered');
+  assert.match(done.instruction, /main unchanged, nothing pushed\.$/);
   for (const [file, text] of ['A', 'B', 'C'].map((text) => [text.toLowerCase() + '.txt', text]))
     assert.equal(git(cwd, 'show', `${branch}:${file}`), text);
 });

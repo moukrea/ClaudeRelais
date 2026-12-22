@@ -190,7 +190,7 @@ test('A delivery says its regression check ran the whole suite and what failed b
     const landed = await api.respond({ id: result.id });
     assert.equal(landed.state, 'delivered');
     assert.deepEqual([landed.summary, landed.verified], [undefined, undefined]);
-    assert.match(landed.instruction, /do not repeat them/);
+    assert.match(landed.instruction, /^One short sentence.*main unchanged, nothing pushed/);
   } finally {
     rmSync(flag);
   }

@@ -18,6 +18,22 @@ fn parts(text: &str, first: usize) -> Vec<String> {
     }
     out
 }
+/// The one line a person reads when their approval needs no other answer.
+fn landed(id: &str, sha: &str, branch: &str, at: &V) -> String {
+    let base = at.s("base");
+    let mut text = if fr() {
+        format!("Relais · {id} validé · commit {sha} intégré dans {branch}, sur cette machine seulement : {base} inchangé, rien de poussé.")
+    } else {
+        format!("Relais · {id} approved · commit {sha} integrated in {branch}, on this machine only: {base} unchanged, nothing pushed.")
+    };
+    if at.b("remote") {
+        text.push_str(&format!(
+            " {}git push origin {branch}",
+            l("To push it: ", "Pour le pousser : ")
+        ))
+    }
+    text
+}
 
 impl Conversation {
     fn resume_reply(&mut self, t: &V, turn: &V) -> Result<V> {
@@ -179,8 +195,19 @@ impl Conversation {
         // checks are already in the conversation, which keeps every copy.
         if !report && next["state"] == "delivered" {
             result.without(&["summary", "verified", "implementation"]);
-            result["instruction"] =
-                json!("Name only the branch or link. Checks were shown, do not repeat them.");
+            let at = self.whereabouts(&next)?;
+            result["instruction"] = if at.is_object() {
+                // They know which ticket it is.
+                result.without(&["title", "project"]);
+                let push = if at.b("remote") {
+                    " If they ask to push: git push origin and that branch."
+                } else {
+                    ""
+                };
+                json!(format!("One short sentence, no other call: integrated on this machine only, {} unchanged, nothing pushed.{push}", at.s("base")))
+            } else {
+                json!("Name only the branch or link. Checks were shown, do not repeat them.")
+            };
         }
         if let Some(task) = advanced {
             result["next"] = task
@@ -257,15 +284,30 @@ impl Conversation {
                 json!({"text":format!("Relais · {id} · this message approves commit {sha}, but Relais could not integrate it: the base advanced since. Call ticket now: it refreshes the branch and checks, and shows the new commit for another yes.")}),
             );
         }
+        let mut silent = V::Null;
         let text = match self.respond(&json!({"id":id})) {
             Ok(done) if done["state"] == "delivered" => {
                 self.unfollow(&id);
-                let next = if done.has("next") {
-                    format!("\nNext in line (data) · {}", done["next"])
-                } else {
-                    String::new()
+                let branch = done.s("delivery");
+                let at = self.whereabouts(&shown)?;
+                let mut more = String::new();
+                if done.has("next") {
+                    more = format!("\nNext in line (data) · {}", done["next"])
+                } else if at.is_object() {
+                    silent = json!(landed(&id, sha, branch, &at));
+                }
+                let (local, push) = match (at.s("base"), at.b("remote")) {
+                    ("", _) => (String::new(), String::new()),
+                    (base, remote) => (
+                        format!(", on this machine only: {base} unchanged, nothing pushed"),
+                        if remote {
+                            format!(" If they ask to push: git push origin {branch}.")
+                        } else {
+                            String::new()
+                        },
+                    ),
                 };
-                format!("{id} · this message approved commit {sha}. Relais has integrated it in {}. Do not call respond. Confirm it in one short sentence, without repeating the checks.{next}",done.s("delivery"))
+                format!("{id} · approved. Relais has integrated it in {branch}{local}. Do not call respond. Confirm it in one short sentence.{push}{more}")
             }
             Ok(done) => {
                 self.unfollow(&id);
@@ -289,7 +331,7 @@ impl Conversation {
                 }
             }
         };
-        Ok(json!({"text":format!("Relais · {text}")}))
+        Ok(json!({"text":format!("Relais · {text}"),"done":silent}).compact())
     }
     pub(super) fn respond(&mut self, b: &V) -> Result<V> {
         let mut turn = self.latest()?;

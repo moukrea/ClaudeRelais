@@ -43,7 +43,8 @@ assert.ok(!here || (!fromSpace && !firstRun));
 // The person answers while the checks still run, before they saw the change.
 const early = process.argv.includes('--early');
 assert.ok(!early || (here && !defer));
-// The words of a full review: Relais integrates as the message arrives.
+// The words of a full review: Relais integrates as the message arrives, and
+// stops the turn there. The person reads one line, and no model is called.
 const reviewed = process.argv.includes('--reviewed');
 assert.ok(!reviewed || (here && defer));
 const watch = process.argv.find((arg) => arg.startsWith('--watch='))?.slice(8);
@@ -139,7 +140,6 @@ const provider = createServer(async (req, res) => {
         description: 'Keep zero',
       };
     } else if (early && history.includes('approves nothing')) reply = 'EARLY_LEAD';
-    else if (reviewed && history.includes('Relais has integrated it')) reply = 'INTEGRATED_LEAD';
     else if (results.length === 2 && history.includes('Oui')) {
       name = actions.find((n) => n.endsWith('__respond'));
       payload = { id: task.match(/R-[0-9A-F]{10}/)[0] };
@@ -632,9 +632,9 @@ async function runConversation({ cli, env, native, git }) {
     console.log('Approved in chat', watch, 'refreshes', refreshes, 'none after approval');
   } else if (here) {
     assert.ok(presented, 'Expected the form as the reply ends');
-    assert.equal(integrated, !defer);
+    assert.equal(integrated, !defer || reviewed);
     // Draft, edit and summary, as many as without Relais plus the draft.
-    assert.equal(hooks.length, reviewed ? 4 : defer ? 5 : 3);
+    assert.equal(hooks.length, defer && !reviewed ? 5 : 3);
     assert.match(readFileSync(join(tmp, 'stops'), 'utf8'), /HERE_SUMMARY/);
   } else if (!fromSpace) {
     assert.ok(presented, 'Expected compact review in the interactive client');

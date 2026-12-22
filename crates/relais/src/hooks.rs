@@ -572,7 +572,7 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
     if envvar("RELAIS_DIRECT") != "1" {
         let hints = envvar("RELAIS_TICKET_HINTS") == "1";
         let mut lines = vec![];
-        let mut opened = false;
+        let (mut opened, mut done) = (false, String::new());
         if let (Some(rpc), true) = (
             rpc,
             record.b("fixes") || record.b("reviewed") && intent::full_review(text),
@@ -582,6 +582,7 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
             let request = json!({"jsonrpc":"2.0","id":uid(),"method":crate::mcp::AT_ONCE,"params":{"session_id":session}});
             if let Ok(reply) = crate::ipc::exchange(rpc, &request, 20) {
                 lines.push(reply["result"].s("text").to_owned());
+                done = reply["result"].s("done").to_owned();
                 opened = record.b("fixes") && !lines[0].is_empty()
             }
         }
@@ -612,6 +613,19 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
             lines.push(format!("Relais · For a new ticket here, send draft and your first reads in one message. Start those reads with cd {}: draft makes it the worktree of the ticket. The project folder may lack delivered work.", tree.display()))
         }
         lines.retain(|line| !line.is_empty());
+        // An approval with nothing else to say needs no reply. Stopped here, the
+        // turn calls no model, and the person reads this one line. No Stop hook
+        // follows: nothing may be left for the end of a reply to do.
+        if !done.is_empty()
+            && lines.len() == 1
+            && extra.is_empty()
+            && !crate::chat::busy(&path, session)
+            && alerts::quiet(&state, &path, session).unwrap_or(false)
+        {
+            crate::chat::over(&path, session, &record["nonce"])?;
+            println!("{}", json!({"continue":false,"stopReason":done}));
+            return Ok(());
+        }
         for line in lines {
             println!("{line}")
         }

@@ -114,6 +114,21 @@ impl Conversation {
             json!({"notice":"The base had advanced: merged, checked again, new commit. No earlier yes counts for it."}),
         ))
     }
+    /// What there is to say once a commit is integrated, so that nobody looks
+    /// it up.
+    pub(super) fn whereabouts(&self, t: &V) -> Result<V> {
+        let r = self.c.recipe(t.s("project"))?;
+        if r["delivery"] != "integration" || r["merge"] != "person" || intermediate(t) {
+            return Ok(V::Null);
+        }
+        let dir = self.c.project_path(t.s("project"))?;
+        let w = git::read(&self.c, t.s("id"))?;
+        let remote = !git::try_git(&dir, &["remote", "get-url", "origin"])?.is_empty();
+        Ok(
+            json!({"base":w.s("baseRef").trim_start_matches("refs/heads/"),"remote":remote.then_some(true)})
+                .compact(),
+        )
+    }
     pub(super) fn present(&self, t: &V, turn: &V, open: bool, ask: Option<&mut Form>) -> Result<V> {
         self.focus(t, turn)?;
         alerts::shown(&self.c, &self.folder, t, &self.session);

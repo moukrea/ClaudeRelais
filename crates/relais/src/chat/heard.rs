@@ -32,6 +32,14 @@ pub(crate) fn woken(folder: &Path, session: &str, nonce: &V) -> Result<()> {
     }
     write_json(path, &end.with(json!({"woken":nonce})))
 }
+/// Relais answered in place of the model: no Stop hook tells that this turn
+/// is over. It leaves what a reply that proposes nothing would have left.
+pub(crate) fn over(folder: &Path, session: &str, nonce: &V) -> Result<()> {
+    write_json(
+        ended(folder, session),
+        &json!({"turn":nonce,"at":now(),"offers":false}),
+    )
+}
 /// Whether a reply proposes something a plain yes can accept.
 pub(super) fn offers(said: &str) -> bool {
     let text = re!(r"(?s)```.*?(?:```|$)|`[^`\n]*`").replace_all(said, "x");
