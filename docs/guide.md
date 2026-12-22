@@ -155,7 +155,7 @@ claude-relais --name search --fresh
 
 Only the last command starts Claude. Use `claude-relais topics search --stdin < note.txt` to avoid recording the text in shell history. Each profile, project or workspace root and topic has its own note. Each save replaces the previous note. Keep it within 3,800 characters and 60 lines. Record decisions, files, ticket IDs and remaining work. Omit secrets.
 
-Resumes are offered under 100,000 tokens or while a warm cache seems likely. Cache availability depends on the provider. For a large cold transcript choose `--fresh` with a note or `--resume-explicit` for full context. `-c --dry-run` shows `hasNote` and `needsChoice`. A missing transcript stops the resume. `--name search --from-session UUID` selects a specific previous conversation with its full cost. A note or session ID does not move transcripts between devices.
+Resumes are offered under 100,000 tokens or while a warm cache seems likely. Cache availability depends on the provider. For a large cold transcript choose `--fresh` with a note or `--resume-explicit` for full context. `-c --dry-run` shows `hasNote` and `needsChoice`. A missing transcript stops the resume. With a cold context and no note, the prompt offers to keep the whole conversation. `--name search --from-session UUID` selects a specific previous conversation with its full cost. A note or session ID does not move transcripts between devices.
 
 `/clear`, `/resume` and `/branch` open another session in the same window. Relais follows you there: its tools read what you write in that session, and `claude-relais -c` takes that one up next time. A change shown before the switch has to be shown again before you approve it.
 
