@@ -39,6 +39,10 @@ fn settled(r: &V) -> V {
             copy.without(&[k])
         }
     }
+    // Its default before it depended on who wrote the change.
+    if copy["reviewLines"] == 400 {
+        copy.without(&["reviewLines"])
+    }
     // The usual limit of a reply was lower.
     for k in ["leadOutput", "workerOutput"] {
         if copy[k] == usual[k] {
@@ -57,6 +61,25 @@ fn settled(r: &V) -> V {
         }
     }
     copy
+}
+/// What a grant may hold for this recipe: as this release records it, then as
+/// earlier ones did. The usual output and window of the conversation were
+/// lower. They change nothing for the job, which an answer still resumes.
+fn recorded(r: &V) -> Vec<V> {
+    let usual = crate::config::defaults();
+    let now = settled(r);
+    let mut all = vec![now.clone()];
+    for (output, window) in [(8000, 400_000), (8000, 300_000)] {
+        let mut before = now.clone();
+        if r["leadOutput"] == usual["leadOutput"] {
+            before["leadOutput"] = json!(output)
+        }
+        if r["leadWindow"].is_null() {
+            before["leadWindow"] = json!(window)
+        }
+        all.push(before)
+    }
+    all
 }
 pub(crate) fn held(c: &Client, t: &V) -> Result<bool> {
     let p = read(c, t.s("id"))?;
@@ -98,7 +121,7 @@ pub(crate) fn reply_budget(c: &State, t: &V) -> Result<Option<f64>> {
         return Ok(None);
     }
     let r = c.recipe(t.s("project"))?;
-    if p["recipe"] != signature(&settled(&r)) {
+    if !recorded(&r).iter().any(|r| p["recipe"] == signature(r)) {
         return Ok(None);
     }
     let w = git::checked(c, t)?;
@@ -201,13 +224,19 @@ fn next(c: &State, id: &str) -> Result<PathBuf> {
     Ok(jobs::dir(c, id)?.join("next.json"))
 }
 pub(crate) fn fingerprint(c: &State, project: &str, r: &V) -> Result<String> {
+    Ok(fingerprints(c, project, r)?.swap_remove(0))
+}
+fn fingerprints(c: &State, project: &str, r: &V) -> Result<Vec<String>> {
     let base = git::current_base(c, project, r, &V::Null)?;
     let origin = git::try_git(
         git::source(&base),
         &["remote", "get-url", "--push", "origin"],
     )?;
     let ordered=json!({"repo":base["repo"],"baseRef":base["baseRef"],"main":base["main"],"target":base["target"],"targetSha":base["targetSha"],"start":base["start"],"stageHead":base["stageHead"],"initial":base["initial"]}).compact();
-    Ok(signature(&json!([settled(r), ordered, origin])))
+    Ok(recorded(r)
+        .iter()
+        .map(|r| signature(&json!([r, ordered, origin])))
+        .collect())
 }
 pub(crate) fn remember_plan(c: &Client, tickets: &[V], expected: &[String]) -> Result<bool> {
     if tickets.len() != expected.len() {
@@ -270,7 +299,8 @@ fn step(c: &Client, id: &str, portal: Option<&str>) -> Result<Option<V>> {
     {
         return Ok(None);
     }
-    if p["fingerprint"] != fingerprint(c, t.s("project"), &c.recipe(t.s("project"))?)? {
+    let known = fingerprints(c, t.s("project"), &c.recipe(t.s("project"))?)?;
+    if !known.iter().any(|hash| p["fingerprint"] == *hash) {
         return Ok(None);
     }
     let options = json!({"budget":p["budget"],"portal":portal}).compact();
@@ -362,11 +392,30 @@ mod tests {
     #[test]
     fn a_grant_outlives_an_update_of_the_defaults() {
         let now = crate::config::defaults();
-        let before = json!({"model":"opus","effort":"high","leadOutput":20000,"workerOutput":20000,
-            "leadWindow":400000,"workerWindow":250000});
-        let before = now.clone().with(before);
-        assert_eq!(signature(&settled(&now)), signature(&settled(&before)));
-        let chosen = now.clone().with(json!({"workerOutput":8000}));
-        assert_ne!(signature(&settled(&now)), signature(&settled(&chosen)));
+        let holds = |grant: &V, now: &V| {
+            let grant = signature(&settled(grant));
+            recorded(now).iter().any(|r| signature(r) == grant)
+        };
+        // The defaults of 0.17.3 to 0.18.4, of 0.15.0 to 0.17.2, then older ones.
+        let recent = json!({"model":"opus","effort":"high","reviewLines":400,"leadOutput":20000,
+            "workerOutput":20000,"leadWindow":400000,"workerWindow":250000});
+        let recent = now.clone().with(recent);
+        let older = recent.clone().with(json!({"leadOutput":8000}));
+        let oldest = older.clone().with(json!({"leadWindow":300000}));
+        let typed = now.clone().with(json!({"reviewLines":400}));
+        for grant in [&recent, &older, &oldest] {
+            assert!(holds(grant, &now) && holds(grant, &typed), "{grant}");
+        }
+        for chosen in [
+            json!({"workerOutput":8000}),
+            json!({"leadOutput":15000}),
+            json!({"reviewLines":100}),
+        ] {
+            let chosen = now.clone().with(chosen);
+            assert!(
+                !holds(&recent, &chosen) && !holds(&chosen, &now),
+                "{chosen}"
+            );
+        }
     }
 }
