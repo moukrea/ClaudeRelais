@@ -1317,6 +1317,42 @@ test('A brand new workspace can be configured and used in the same conversation'
     assert.equal((await api.respond({ id: done.id })).state, 'delivered');
   }
 });
+test('The preview of a project mounts its dependencies and names a program its checks would miss', async (t) => {
+  if (!sandbox) return t.skip('Bubblewrap unavailable');
+  const cwd = join(home, 'Mounted');
+  repo(cwd);
+  const who = ['-c', 'user.name=Studio', '-c', 'user.email=studio@example.invalid'];
+  for (const [name, text] of [
+    ['.gitignore', 'node_modules/\n'],
+    ['package.json', JSON.stringify({ scripts: { test: 'mini' } })],
+    ['package-lock.json', '{}\n'],
+  ])
+    writeFileSync(join(cwd, name), text);
+  git(cwd, 'add', '.');
+  git(cwd, ...who, 'commit', '-qm', 'Manifests');
+  mkdirSync(join(cwd, 'node_modules', 'mini'), { recursive: true });
+  writeFileSync(join(cwd, 'node_modules', 'mini', 'index.js'), '');
+  // As a version manager does, in a folder of the person.
+  writeFileSync(join(home, '.bin', 'probe'), '#!/bin/sh\n', { mode: 0o700 });
+  const scope = await resolveScope(client, cwd);
+  const { say, api } = conversation(scope.projects, cwd, true, scope);
+  const preview = (item) => api.link({ action: 'preview', projects: [{ project: 'mounted', ...item }] });
+  // A project that installs its own dependencies gets none mounted.
+  cli(cwd, 'init', '--project', 'mounted', '--prepare', 'npm ci');
+  say('Set up this project. Run probe for the checks.');
+  const own = await preview({ check: 'probe --all', regression: 'probe --all' });
+  assert.deepEqual(own.projects[0].dependencies, []);
+  assert.equal(own.warnings.length, 1);
+  assert.match(own.warnings[0], /^probe is installed where the sandbox does not look/);
+  cli(cwd, 'init', '--project', 'mounted', '--prepare', '');
+  say('Suggest the checks.');
+  const { projects, warnings } = await preview({});
+  assert.deepEqual([projects[0].check, projects[0].dependencies], ['npm test', ['node_modules']]);
+  assert.equal(warnings, undefined);
+  say('Confirm this folder');
+  await api.link({ action: 'confirm' });
+  assert.deepEqual(cli(cwd, 'doctor').dependencies, ['node_modules']);
+});
 test('Linking from a project subdirectory binds its root and rejects a different branch after preview', async () => {
   const root = join(home, 'FirstShop'),
     cwd = join(root, 'src');

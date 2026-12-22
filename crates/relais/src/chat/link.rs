@@ -1,7 +1,7 @@
 //! Folder proposals are re-evaluated just before applying them. Checkout
 //! identity, tip, local checks and the target account are part of the preview.
 use super::*;
-use crate::{commands::init, config, scope};
+use crate::{commands::init, config, gates, process, scope};
 
 fn name(path: &Path) -> &str {
     path.file_name()
@@ -159,6 +159,8 @@ impl Conversation {
         let (mut paths, mut ids) = (BTreeSet::new(), BTreeSet::new());
         let links = self.c.links()?;
         let me = self.c.me()?;
+        // Said once, however many projects use the same program.
+        let (sandbox, mut warnings) = (process::sandbox(), BTreeSet::new());
         let mut options = Vec::new();
         let mut projects = Vec::new();
         for item in items.list() {
@@ -219,6 +221,17 @@ impl Conversation {
             );
             let check = command(item, &local, "check")?.or_else(|| suggestion(&path));
             let regression = command(item, &local, "regression")?;
+            let mut deps = local["deps"].clone();
+            if sandbox {
+                // Without them, the checks miss their tools there. A prepare
+                // command installs its own.
+                if deps.list().is_empty() && local.s("prepare").is_empty() {
+                    deps = json!(gates::mountable(&path))
+                }
+                let commands = [check, regression].into_iter().flatten();
+                warnings.extend(commands.filter_map(gates::hidden))
+            }
+            let mounted = deps.strings().join(",");
             let budget = number(item.get("budget").unwrap_or(&local["budget"]), 0.01, 1000.)?;
             let branch = if local.s("base").is_empty() {
                 git::git(&path, &["branch", "--show-current"])?
@@ -243,6 +256,7 @@ impl Conversation {
                 ("space", space),
                 ("check", check),
                 ("regression", regression),
+                ("deps", (!mounted.is_empty()).then_some(mounted.as_str())),
                 ("base", Some(branch.as_str())),
                 ("budget", Some(&cost)),
             ] {
@@ -253,11 +267,11 @@ impl Conversation {
             init::init(&self.c, &o, true)?;
             options.push(o);
             projects.push(json!({"folder":child,"project":id,"create":found.is_none(),"branch":branch,"sha":sha,"check":check,"regression":regression,
-                "prepare":local["prepare"].as_str().filter(|s|!s.is_empty()),"dependencies":local["deps"],"budget":budget,"delivery":local["delivery"],
+                "prepare":local["prepare"].as_str().filter(|s|!s.is_empty()),"dependencies":deps,"budget":budget,"delivery":local["delivery"],
                 "spaces":found.map(|p|p["spaces"].clone()).unwrap_or_else(||json!([space.unwrap_or("Main")]))}).compact())
         }
         let preview=json!({"root":root,"profile":self.c.name,"server":if self.c.local(){"SQLite"}else{self.c.url()},
-            "account":me["actor"]["account"],"space":space,"bindWorkspace":!single,"projects":projects,"sandbox":"linux","approval":"required"}).compact();
+            "account":me["actor"]["account"],"space":space,"bindWorkspace":!single,"projects":projects,"warnings":(!warnings.is_empty()).then_some(warnings),"sandbox":"linux","approval":"required"}).compact();
         check!(
             units(&preview.to_string()) < 4800,
             400,
@@ -288,7 +302,7 @@ impl Conversation {
             );
             self.pending_link =
                 json!({"request":b,"at":now(),"turn":turn["nonce"],"snapshot":preview});
-            return Ok(preview.with(json!({"reply":"Show the folder, profile, projects, branches, checks and limits. Identify any shared project creation. Ask for “Confirm this folder” or “Je confirme ce dossier”. Wait for the next message and call link with only action=confirm. No commands run at setup."})));
+            return Ok(preview.with(json!({"reply":"Show the folder, profile, projects, branches, checks, mounted dependencies, limits and warnings. Identify any shared project creation. Ask for “Confirm this folder” or “Je confirme ce dossier”. Wait for the next message and call link with only action=confirm. No commands run at setup."})));
         }
         check!(
             action == "confirm"

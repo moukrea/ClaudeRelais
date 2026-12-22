@@ -14,7 +14,7 @@ The command opens an interactive Claude Code session. Relais adds tickets, check
 
 > Set up this project as shop. Suggest the checks to run and limit each ticket to $2.
 
-Review the folder, branch, checks and budget before confirming. For several repositories, start in the [parent folder](#link-multiple-repositories). For a shared project, sign in to your [team store](cloudflare.md) first.
+Review the folder, branch, checks and budget before confirming. When `node_modules` or `vendor` is installed there with its lock file, the checks can use it, and the preview says so. It also warns when the program of a check is out of their reach. For several repositories, start in the [parent folder](#link-multiple-repositories). For a shared project, sign in to your [team store](cloudflare.md) first.
 
 Relais recognises the project or workspace from the current folder on each launch. Ask “Open the dashboard.” Choose your workspace under **Projects**. **Inbox** groups decisions by topic. **Usage** compares execution paths and resumptions.
 

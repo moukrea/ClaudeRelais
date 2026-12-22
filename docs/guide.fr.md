@@ -14,7 +14,7 @@ Cette commande ouvre une session interactive de Claude Code. Relais y ajoute les
 
 > Configure ce projet comme boutique. Propose les contrôles à exécuter et limite chaque ticket à 2 $.
 
-Vérifie le dossier, la branche, les tests et le plafond avant de confirmer. Pour plusieurs dépôts, ouvre le [dossier parent](#lier-plusieurs-dépôts). Pour un projet partagé, connecte-toi d’abord au [magasin de ton équipe](cloudflare.fr.md).
+Vérifie le dossier, la branche, les tests et le plafond avant de confirmer. Quand `node_modules` ou `vendor` y est installé avec son fichier de verrouillage, les contrôles peuvent s’en servir, et l’aperçu le dit. Il prévient aussi quand le programme d’un contrôle est hors de leur portée. Pour plusieurs dépôts, ouvre le [dossier parent](#lier-plusieurs-dépôts). Pour un projet partagé, connecte-toi d’abord au [magasin de ton équipe](cloudflare.fr.md).
 
 À chaque ouverture, Relais retrouve le projet ou l’espace depuis le dossier courant. Tu peux demander « Ouvre le tableau de bord ». Dans **Projets**, choisis ton espace. **À traiter** regroupe les décisions par sujet. **Consommation** permet de comparer les parcours et les reprises.
 
