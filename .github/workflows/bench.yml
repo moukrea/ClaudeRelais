@@ -62,7 +62,7 @@ jobs:
         env:
           CASES: ${{ inputs.cases || 'chain|scoped|everyday|orchestration' }}
         run: |
-          command -v tmux || (sudo apt-get update && sudo apt-get install -y tmux)
+          command -v tmux || scripts/packages.sh tmux
           node --test --test-name-pattern="$CASES" bench/subject/driver.mjs
       - name: Replay the long cases
         run: node --test bench/subject/replay.mjs
