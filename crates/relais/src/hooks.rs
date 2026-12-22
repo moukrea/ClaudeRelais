@@ -322,7 +322,7 @@ pub(crate) fn attend(window: u64, keep: bool) -> Result<()> {
         }
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            if keep && unsettled(&state, &folder, session, turn, &current_turn)? {
+            if keep && unsettled(&state, &folder, session, turn, limit, &current_turn)? {
                 eprintln!("{KEEP}");
                 std::process::exit(2)
             }
@@ -332,14 +332,17 @@ pub(crate) fn attend(window: u64, keep: bool) -> Result<()> {
     }
 }
 const KEEP: &str = "Relais: work this conversation follows is not settled yet. Answer with the single word Waiting.";
-/// Work in flight or a decision on the table is worth one short turn before
-/// the cache expires: a read of the conversation, against writing all of it
-/// again when the person answers. Four at most after each of their messages.
+/// One short turn before the cache expires reads the conversation, at a
+/// twentieth of the price of its input, against twice that price to write all
+/// of it again. A job that runs is worth four after each message of the person.
+/// A decision they were shown is worth one: it carries the conversation past
+/// the time an answer is accepted, and later turns would bet on their return.
 fn unsettled(
     state: &crate::config::State,
     folder: &Path,
     session: &str,
     turn: &str,
+    life: u64,
     current_turn: &dyn Fn() -> Result<bool>,
 ) -> Result<bool> {
     use crate::alerts;
@@ -350,13 +353,28 @@ fn unsettled(
     } else {
         0
     };
-    if turns >= 4
-        || !(alerts::in_flight(state, folder, session)? || alerts::awaited(state, folder, session)?)
-        || !current_turn()?
-    {
+    if turns >= 4 {
         return Ok(false);
     }
-    write_json(&file, &json!({"turn":turn,"turns":turns + 1}))?;
+    let mut kept = prior["kept"].clone();
+    if !alerts::in_flight(state, folder, session)? {
+        let Some(shown) = alerts::awaited(state, folder, session)? else {
+            return Ok(false);
+        };
+        let accepted = if shown.b("localCommit") { 60 } else { 15 } * 60_000;
+        let this = json!([shown["id"], shown["rev"], shown["at"]]);
+        if kept == this || now() - shown.i("at") >= accepted + life as i64 * 1000 {
+            return Ok(false);
+        }
+        kept = this
+    }
+    if !current_turn()? {
+        return Ok(false);
+    }
+    write_json(
+        &file,
+        &json!({"turn":turn,"turns":turns + 1,"kept":kept}).compact(),
+    )?;
     Ok(true)
 }
 /// The tickets this conversation is doing itself, and where. A summary may

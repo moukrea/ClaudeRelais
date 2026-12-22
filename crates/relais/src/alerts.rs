@@ -328,12 +328,23 @@ pub(crate) fn due(
         .first()
         .map(told))
 }
-/// Whether one of them is on the table, heard of or not.
-pub(crate) fn awaited(state: &State, folder: &Path, session: &str) -> Result<bool> {
-    Ok(waiting(state, folder, session)?.is_some_and(|(_, rows)| !rows.is_empty()))
+/// The decision this conversation has put to the person, while it still waits
+/// for them. An open request, a stopped ticket or an old question does not.
+pub(crate) fn awaited(state: &State, folder: &Path, session: &str) -> Result<Option<V>> {
+    const ASKED: &[&str] = &["question", "plan", "delivery", "human-review", "return"];
+    let shown = folder.join(format!("{}.decision.json", key_for(session)));
+    let shown = read_json(shown, V::Null)?;
+    if shown.s("id").is_empty() || !ASKED.contains(&shown.s("kind")) {
+        return Ok(None);
+    }
+    let pending = waiting(state, folder, session)?.is_some_and(|(_, rows)| {
+        rows.iter()
+            .any(|s| s["id"] == shown["id"] && ASKED.contains(&s.s("kind")))
+    });
+    Ok(pending.then_some(shown))
 }
-/// Whether work is still on its way among what this conversation follows:
-/// a ticket being worked on, reviewed or delivered, whoever started it.
+/// Whether a job really runs among what this conversation follows. A ticket
+/// that is only marked as being worked on may have nobody behind it.
 pub(crate) fn in_flight(state: &State, folder: &Path, session: &str) -> Result<bool> {
     let scope = read_json(folder.join("scope.json"), V::Null)?;
     if scope["projects"].list().is_empty() {
@@ -347,10 +358,21 @@ pub(crate) fn in_flight(state: &State, folder: &Path, session: &str) -> Result<b
     subjects.extend(strings(&read_json(follows(folder, session), json!([]))?));
     let page =
         c.list(json!({"project":scope["projects"],"state":"working,review,landing","limit":60}))?;
-    Ok(page["tickets"]
-        .list()
-        .iter()
-        .any(|t| subjects.contains(&topic_key(t.s("topic")))))
+    for t in page["tickets"].list() {
+        if !subjects.contains(&topic_key(t.s("topic"))) {
+            continue;
+        }
+        // Another device says it is alive with its heartbeat.
+        let alive = if t["claim"]["device"] == c.device() {
+            crate::jobs::taken(&c, t.s("id"))?
+        } else {
+            t["claim"].b("watched") && !t.b("stale")
+        };
+        if alive {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 pub(crate) fn digest_for_prompt(
     state: &State,

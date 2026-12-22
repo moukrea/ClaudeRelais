@@ -26,6 +26,7 @@ import {
   leadTools,
   call,
   saveScope,
+  root,
 } from './fixtures/chat.mjs';
 import { until } from './fixtures/native.mjs';
 
@@ -782,15 +783,18 @@ test(
     const proposal = readFileSync(decision, 'utf8');
     // One decision at a time: nothing wakes while this one awaits its answer.
     assert.equal(attend(1).status, 0);
-    // Meanwhile a short turn keeps the conversation cached, four times at most.
-    for (let n = 0; n < 4; n++) {
-      const kept = attend(1, 'keep');
-      assert.equal(kept.status, 2, kept.stderr);
-      assert.match(kept.stderr, /single word Waiting/);
-    }
+    // Meanwhile a short turn keeps the conversation cached, once: later, an
+    // answer is no longer accepted without showing the decision again.
+    const kept = attend(1, 'keep');
+    assert.equal(kept.status, 2, kept.stderr);
+    assert.match(kept.stderr, /single word Waiting/);
     assert.equal(attend(1, 'keep').status, 0);
     // Keeping context cannot refresh the person's approval window.
     assert.equal(readFileSync(decision, 'utf8'), proposal);
+    // Another message does not buy the same decision another turn.
+    say('What does it change?');
+    assert.equal(attend(1, 'keep').status, 0);
+    await api.ticket({ id });
     // The person's next message leaves any earlier wait without a word.
     const waiting = spawn(bin, ['__attend', '30', 'keep'], {
       cwd,
@@ -823,6 +827,10 @@ test(
     cli(cwd, 'go', made.id, '--manual');
     say('And this one?');
     await api.ticket({ id });
+    // Marked as being worked on, with nobody behind it.
+    assert.equal(attend(1, 'keep').status, 0);
+    const job = join(root(), 'jobs', made.id, 'running.json');
+    writeFileSync(job, JSON.stringify({ pid: process.pid }));
     // Settings applied inside the terminal may shorten the configured window.
     for (const [key, value] of [
       ['FORCE_PROMPT_CACHING_5M', '1'],
@@ -850,9 +858,13 @@ test(
     say('Keep me posted.');
     // A replacement prompt can start watching immediately, even before the
     // previous watcher notices that the person spoke again.
-    const busy = attend(1, 'keep');
-    assert.equal(busy.status, 2, busy.stderr);
-    assert.match(busy.stderr, /single word Waiting/);
+    for (let n = 0; n < 4; n++) {
+      const busy = attend(1, 'keep');
+      assert.equal(busy.status, 2, busy.stderr);
+      assert.match(busy.stderr, /single word Waiting/);
+    }
+    // Four times at most after each message.
+    assert.equal(attend(1, 'keep').status, 0);
     assert.equal(await closed, 0);
     // A session without a message from the person cannot spend on their behalf.
     const noMessage = spawnSync(bin, ['__attend', '0', 'keep'], {

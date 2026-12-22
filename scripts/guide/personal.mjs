@@ -1031,8 +1031,8 @@ export function personal(k, page) {
       ),
       p(
         l(
-          'Avec un chat ouvert, Claude peut te présenter une décision pendant ton absence. Avec un cache d’une heure et un travail encore en cours ou en attente de ta réponse, le chat peut ensuite se relancer jusqu’à quatre fois pour garder le contexte en cache. Ces tours consomment du quota et ne donnent aucun accord.',
-          'With chat open, Claude can present a decision while you are away. With a one-hour cache and work still running or awaiting a reply, chat can take up to four more turns to keep the context cached. These turns use quota and never approve anything.',
+          'Avec un chat ouvert, Claude peut te présenter une décision pendant ton absence. Avec un cache d’une heure, le chat peut ensuite se relancer pour garder le contexte en cache : jusqu’à quatre fois si un travail tourne, une fois pour une décision présentée. Ces tours consomment du quota et ne donnent aucun accord.',
+          'With chat open, Claude can present a decision while you are away. With a one-hour cache, chat can take more turns to keep the context cached: up to four while a job runs, one for a decision it has shown you. These turns use quota and never approve anything.',
         ),
       ),
       p(

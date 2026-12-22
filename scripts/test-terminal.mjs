@@ -585,9 +585,9 @@ async function runConversation({ cli, env, native, git }) {
       if (watch) {
         const original = records('.decision.json');
         assert.equal(original.length, 1);
-        if (watch === '1h') await until(() => refreshes === 4, 'Four refreshes', 300);
+        if (watch === '1h') await until(() => refreshes === 1, 'One refresh', 300);
         await delay(10000);
-        assert.equal(refreshes, watch === '1h' ? 4 : 0);
+        assert.equal(refreshes, watch === '1h' ? 1 : 0);
         assert.equal(hooks.length, refreshes + 2);
         assert.deepEqual(records('.decision.json'), original);
         assert.equal(records('messages.jsonl').length, 1);
@@ -627,7 +627,7 @@ async function runConversation({ cli, env, native, git }) {
   assert.equal(results.tickets[0].state, 'delivered', JSON.stringify(results.tickets[0].point));
   if (watch) {
     await delay(10000);
-    assert.equal(hooks.length, 4 + (watch === '1h' ? 4 : 0));
+    assert.equal(hooks.length, 4 + (watch === '1h' ? 1 : 0));
     assert.equal(records('messages.jsonl').length, 2);
     console.log('Approved in chat', watch, 'refreshes', refreshes, 'none after approval');
   } else if (here) {
