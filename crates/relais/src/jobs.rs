@@ -103,6 +103,15 @@ pub(crate) fn taken(c: &State, id: &str) -> Result<bool> {
         Ok(active(&path)?.is_object() || starting(db, &path.to_string_lossy())?)
     })
 }
+/// How many launches of a kind a ticket has had: each leaves its permit.
+pub(crate) fn permits(c: &State, id: &str, kind: &str) -> Result<usize> {
+    let kind = format!("{kind}-");
+    let named = |p: &PathBuf| {
+        p.file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with(&kind))
+    };
+    Ok(files(dir(c, id)?)?.iter().filter(|p| named(p)).count())
+}
 pub(crate) fn can_launch(c: &State, id: &str) -> Result<bool> {
     let path = marker(c, id)?;
     let most = limit(c)?;

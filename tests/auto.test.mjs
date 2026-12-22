@@ -195,6 +195,21 @@ test('Without quota the service holds its starts, then takes the ticket up where
   }
 });
 
+test('A ticket taken up again that then fails for another reason waits for a person', async (t) => {
+  const f = start(t, 'report-gone');
+  f.rule();
+  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '50');
+  const { id } = f.draft('--proof', 'report');
+  f.cli('launch', id);
+  const run = f.service();
+  const incidents = () => f.said(id).filter((s) => s.startsWith('incident')).length;
+  await until(() => incidents() === 2, 'the outage, then the failure', 40000);
+  // Launched again for nothing, it would have failed again by then.
+  await pause(4000);
+  assert.deepEqual([incidents(), f.get(id).state], [2, 'paused']);
+  assert.equal(run.log().match(/Resumed R-/g).length, 1);
+});
+
 test('The service stops at the budget of the day and says so once', async (t) => {
   const f = start(t);
   f.rule();

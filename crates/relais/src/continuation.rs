@@ -316,14 +316,19 @@ pub(crate) fn outcome(c: &State, t: &V, run: &V) -> Result<()> {
         &json!({"tries":tries,"until":until.max(prior.i("until"))}),
     )?;
     let sent = read_json(&own, V::Null)?.i("sent") + i64::from(sent);
-    write_json(&own, &json!({"session":t["claim"]["session"],"sent":sent}))
+    let again = jobs::permits(c, t.s("id"), "again")?;
+    write_json(
+        &own,
+        &json!({"session":t["claim"]["session"],"sent":sent,"again":again}),
+    )
 }
 /// Until when the service starts no session.
 pub(crate) fn hold(c: &State) -> Result<i64> {
     Ok(read_json(outage(c), V::Null)?.i("until"))
 }
-/// Whether an outage is all that stopped this ticket. One whose sessions are
-/// cut each time they get somewhere is left to the person.
+/// Whether an outage is all that stopped this ticket. It is taken up again
+/// once for each: a launch that then fails for another reason is left to the
+/// person, like sessions cut each time they get somewhere.
 pub(crate) fn interrupted(c: &Client, t: &V) -> Result<bool> {
     if t["point"]["kind"] != "machine"
         || t["claim"]["device"] != c.device()
@@ -333,5 +338,8 @@ pub(crate) fn interrupted(c: &Client, t: &V) -> Result<bool> {
         return Ok(false);
     }
     let own = read_json(cut_short(c, t.s("id"))?, V::Null)?;
-    Ok(own.is_object() && own["session"] == t["claim"]["session"] && own.i("sent") <= 3)
+    Ok(own.is_object()
+        && own["session"] == t["claim"]["session"]
+        && own.i("sent") <= 3
+        && own.i("again") == jobs::permits(c, t.s("id"), "again")? as i64)
 }

@@ -93,10 +93,7 @@ impl Service {
     }
     /// This service has started the ticket once: a person had asked for it.
     fn granted(&self, id: &str) -> Result<bool> {
-        Ok(files(jobs::dir(&self.c, id)?)?.iter().any(|p| {
-            p.file_name()
-                .is_some_and(|n| n.to_string_lossy().starts_with("start-"))
-        }))
+        Ok(jobs::permits(&self.c, id, "start")? > 0)
     }
     fn start(&mut self, project: &str, r: &V, account: &str) -> Result<()> {
         let (today, since, midnight) = day();

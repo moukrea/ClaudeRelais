@@ -382,12 +382,14 @@ if (mode === 'cut-review' && role === 'review' && !existsSync(join(folder, 'cut'
   await wait(20000);
 }
 // The quota runs out while the first session works. Or nothing answers the
-// first two, which have sent nothing.
+// first two, which have sent nothing. Or the session taken up again closes.
 const outages = join(folder, 'outages');
 const failures = existsSync(outages) ? readFileSync(outages, 'utf8').length : 0;
-if (role === 'worker' && failures < ({ 'report-quota': 1, 'report-down': 2 }[mode] ?? 0)) {
+const cuts = { 'report-quota': 1, 'report-gone': 1, 'report-down': 2 }[mode] ?? 0;
+if (role === 'worker' && mode === 'report-gone' && failures) process.exit(1);
+if (role === 'worker' && failures < cuts) {
   appendFileSync(outages, 'x');
-  if (mode === 'report-quota') {
+  if (mode !== 'report-down') {
     spoke();
     const resets_at = Math.ceil(Date.now() / 1000) + 4;
     const limits = {
@@ -396,7 +398,7 @@ if (role === 'worker' && failures < ({ 'report-quota': 1, 'report-down': 2 }[mod
     };
     await pulse('Status', { usd: previous + 0.02, prompt, limits });
   }
-  await pulse('StopFailure', { error: mode === 'report-quota' ? 'rate_limit' : 'server_error' });
+  await pulse('StopFailure', { error: mode === 'report-down' ? 'server_error' : 'rate_limit' });
   await wait(20000);
 }
 // A background task ends during the turn. Claude Code announces its notice as
