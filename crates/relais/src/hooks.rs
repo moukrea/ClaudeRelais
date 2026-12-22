@@ -374,7 +374,7 @@ pub(crate) fn attend(window: u64, keep: bool) -> Result<()> {
             && !left_behind()?)
     };
     // By the clock on the wall: the cache ages while the computer sleeps.
-    let end = now() + window as i64 * 1000;
+    let mut end = now() + window as i64 * 1000;
     // The status line changes with the news. A slow look covers what it hides.
     let pace = Duration::from_secs((window / 8).clamp(1, 300));
     let (mut painted, mut looked) = (None, None::<Instant>);
@@ -401,9 +401,15 @@ pub(crate) fn attend(window: u64, keep: bool) -> Result<()> {
         }
         let left = end - now();
         if left <= 0 {
+            let asked = crate::usage::asked(Path::new(data.s("transcript_path")));
+            // Something else spoke meanwhile, and read the conversation again.
+            let later = asked.unwrap_or_default() + window as i64 * 1000;
+            if later > now() {
+                end = later;
+                continue;
+            }
             // No refresh of a cache that is already gone: it would write it all.
-            let cached = crate::usage::asked(Path::new(data.s("transcript_path")))
-                .is_none_or(|at| now() - at < 56 * 60_000);
+            let cached = asked.is_none_or(|at| now() - at < 56 * 60_000);
             if keep && cached && unsettled(&state, &folder, session, turn, limit, &current_turn)? {
                 write_json(&watch, &json!({"by":mine,"kept":true}))?;
                 eprintln!("{KEEP}");

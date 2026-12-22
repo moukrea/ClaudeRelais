@@ -997,6 +997,11 @@ test('A conversation is kept cached only while that still serves it', { timeout:
   say('Where does it stand?');
   asked(53);
   assert.equal(await watch(1), 2);
+  // A request sent since the watch began gives the cache its whole life again.
+  asked(-0.05);
+  const from = Date.now();
+  assert.equal(await watch(1), 2);
+  assert.ok(Date.now() - from > 3000);
   // That turn met a usage limit: hours later there is nothing to go on with.
   say('<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>');
   assert.equal(JSON.parse(say(reset)).decision, 'block');
