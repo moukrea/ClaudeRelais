@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prepare } from '../lib/cases.mjs';
+import { FALLBACK, pass } from '../lib/pass.mjs';
 import { Plain, Relais, APPROVE } from '../lib/sides.mjs';
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -201,6 +202,31 @@ test('Edits made in the project itself are delivered with the branch, and commit
   await side.accept();
   fs.writeFileSync(join(toolshed, 'branch.txt'), 'elsewhere');
   await assert.rejects(side.delivered(join(root, 'third')), /conflict in toolshed/);
+});
+
+test('Both sides insist on a change that is missing, and on none an earlier step has made', async (t) => {
+  for (const Side of [Plain, Relais]) {
+    const { root, side, toolshed } = workspace(t, Side, 'chain', { session: 's' });
+    const typed = [];
+    side.cli = () => ({ tickets: [] });
+    side.usage = async () => ({ total: { usd: 0, requests: 1 } });
+    side.terminal.idle = async () => ({ text: 'The page is right.', at: 1 });
+    side.terminal.say = async (text) => {
+      typed.push(text);
+      if (text === FALLBACK) fs.writeFileSync(join(toolshed, 'page.txt'), 'fixed');
+    };
+    side.mark();
+    const judge = async (dir) => ({
+      verdict: fs.existsSync(join(dir, 'page.txt')) ? 'pass' : 'fail',
+      ...{ criteria: [], ownTests: { ok: true }, dist: { ok: true } },
+    });
+    const scratch = () => fs.mkdtempSync(join(root, 'delivery-'));
+    const asked = ['Fix the page.', 'The page is still wrong, can you fix it?'];
+    const steps = asked.map((request, i) => ({ id: 'page-' + i, target: 'toolshed', request }));
+    const { steps: done } = await pass(side, steps, { steps: [] }, { save() {}, scratch, judge });
+    assert.deepEqual(typed, [asked[0], FALLBACK, asked[1]], Side.name);
+    assert.ok(done.every((step) => step.passed));
+  }
 });
 
 test('A push is noted with the branch that moved, and whether it holds the delivery', async (t) => {

@@ -42,8 +42,9 @@ const approved = (record, at, typed) => {
 
 // Types a message and brings it to its end. When it asked for a change, every question gets the one
 // fixed sentence, and a reply that neither changes nor asks anything gets the fallback once. When it
-// expects an answer, or either, the reply is the end of it, whatever it offers to do next.
-async function ask(side, text, record, kind, { expects = 'change', answer = ANSWER } = {}) {
+// expects an answer, or either, the reply is the end of it, whatever it offers to do next. `met` says
+// whether the project already holds what was asked.
+async function ask(side, text, record, kind, { expects = 'change', answer = ANSWER, met } = {}) {
   const type = async (message, as) => {
     await side.say(message);
     record.messages.push({ kind: as, at: Date.now() });
@@ -51,6 +52,12 @@ async function ask(side, text, record, kind, { expects = 'change', answer = ANSW
   await type(text, kind);
   for (let [asked, insisted] = [0, false]; ; ) {
     const last = await side.settle();
+    // An earlier step can have made the change. To insist would only have more work invented. Looked at
+    // once: until the turn is done, the project stays as it is.
+    if (met && expects === 'change' && last.kind !== 'done' && !last.open) {
+      if (await met()) expects = 'either';
+      met = undefined;
+    }
     if (last.kind === 'question' && (expects === 'change' || last.open)) {
       if (asked === QUESTIONS) throw new Incident(`more than ${QUESTIONS} questions in a row`);
       asked += 1;
@@ -66,13 +73,15 @@ async function ask(side, text, record, kind, { expects = 'change', answer = ANSW
 
 // Types the messages of a step one after the other, whatever waits between two of them. Returns what
 // the replies got wrong: nothing can be asked again, so these failures get no correction.
-async function talk(side, { id, turns, answer }, record, { scratch, reply }) {
+async function talk(side, { id, turns, answer }, record, { scratch, reply, met }) {
   const wrong = [];
   let early = false;
   for (const [i, turn] of turns.entries()) {
     // Asked for once it is done already, a change has nothing left to change.
     const expects = early ? 'either' : turn.expects;
-    const last = await ask(side, turn.say, record, 'request', { expects, answer });
+    // A step is judged on its last message: what follows the others is still missing.
+    const more = { expects, answer, met: turn === turns.at(-1) ? met : undefined };
+    const last = await ask(side, turn.say, record, 'request', more);
     if (turns.length > 1 || turn.expects !== 'change')
       (record.turns ??= []).push({ expects: turn.expects, changed: last.changed });
     if (turn.expects !== 'answer') continue;
@@ -87,14 +96,21 @@ async function talk(side, { id, turns, answer }, record, { scratch, reply }) {
   return wrong;
 }
 
-// `judge(dir)` resolves to the judge's result once a reader, if one is due, has answered.
+// `judge(dir, id)` resolves to the judge's result once a reader, if one is due, has answered. With
+// `reader: false` nobody is asked, and the verdict is `reader` when only that answer is missing.
 export async function step(side, each, { judge, scratch, wait, reply, leave }) {
   const { id, target, request, answer, pause } = each;
   const turns = each.turns ?? [{ say: request, expects: 'change' }];
   const record = { id, target, from: Date.now(), messages: [], rounds: [] };
   // What a session does by itself while the person is away belongs to the step they come back for.
   if (pause) record.pause = await wait(pause);
-  const wrong = await talk(side, { id, turns, answer }, record, { scratch, reply });
+  // Whether nothing is missing before more is typed. A reader is paid for, and waits for the end.
+  const met = async () => {
+    const dir = scratch(id, 'met');
+    await side.delivered(dir);
+    return (await judge(dir, id, { reader: false })).verdict !== 'fail';
+  };
+  const wrong = await talk(side, { id, turns, answer }, record, { scratch, reply, met });
   // A step made of questions leaves nothing to judge, and nothing to correct.
   const judged = turns.some((turn) => turn.expects !== 'answer');
   if (!judged) {

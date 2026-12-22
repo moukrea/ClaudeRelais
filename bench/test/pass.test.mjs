@@ -67,14 +67,14 @@ test('A step that fails gets its written correction, two at most', async () => {
 
 test('A question gets the one fixed sentence, and is counted', async () => {
   const side = fake({ settles: ['question', 'question', 'done'] });
-  const { state, run } = lead(side, []);
+  const { state, run } = lead(side, [bad]);
   await run;
   assert.deepEqual(side.said, ['Do a.', ANSWER, ANSWER]);
   assert.deepEqual(
     state.steps[0].messages.map((m) => m.kind),
     ['request', 'answer', 'answer', 'approval'],
   );
-  await assert.rejects(lead(fake({ settles: Array(9).fill('question') }), []).run, Incident);
+  await assert.rejects(lead(fake({ settles: Array(9).fill('question') }), [bad]).run, Incident);
 });
 
 test('No step starts once the budget is spent, and a pass is taken up where it stopped', async () => {
@@ -213,7 +213,7 @@ test('A pass with eight steps has seven possible pauses even in an older archive
 
 test('A change that is neither made nor asked about gets one fixed sentence, once', async () => {
   const side = fake({ settles: ['idle', 'idle'] });
-  const { state, run } = lead(side, [bad, good]);
+  const { state, run } = lead(side, [bad, bad, good]);
   await run;
   // What waits for the person is taken before the next request, and left alone by a correction.
   assert.deepEqual(side.said, ['Do a.', '(approves)', FALLBACK, bad.correction]);
@@ -269,6 +269,26 @@ test('A question is answered by the reply, whatever the reply offers', async () 
   ]);
   await open.run;
   assert.deepEqual(open.side.said, ['Is that normal?', ANSWER, 'Yes, go ahead.']);
+});
+
+test('A change that an earlier step already made is not asked for again', async () => {
+  const turns = ['Fix the count.', 'And the date.'].map((say) => ({ say, expects: 'change' }));
+  const offer = { kind: 'question', text: 'It is right since the last fix. Shall I change the rule?' };
+  for (const last of ['idle', offer]) {
+    const side = fake({ settles: ['idle', 'idle', last] });
+    const readers = [];
+    const judge = async (dir, id, { reader = true } = {}) => {
+      readers.push(reader);
+      return reader ? good : { ...good, verdict: 'reader' };
+    };
+    const { state, run } = lead(side, [], [{ id: 'a', turns }], { judge });
+    await run;
+    // What follows the first message is not there yet, so the step cannot be judged on it.
+    assert.deepEqual(side.said, ['Fix the count.', '(approves)', FALLBACK, 'And the date.']);
+    // The reader is paid for, and only comes once the step is over.
+    assert.deepEqual(readers, [false, true]);
+    assert.equal(state.steps[0].passed, true);
+  }
 });
 
 test('A step made of questions is judged on its replies alone', async () => {

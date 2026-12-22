@@ -232,8 +232,8 @@ for (const { name, root, file, state, fresh, todo } of planned) {
     spending: () => expenses(root, state),
     save,
     scratch: (id, round) => fs.mkdtempSync(path.join(scratch, `${path.basename(id)}-${round}-`)),
-    judge: async (dir, id) => {
-      const rule = readerRule(todo.find((s) => s.id === id));
+    judge: async (dir, id, { reader: asked = true } = {}) => {
+      const rule = asked && readerRule(todo.find((s) => s.id === id));
       const reader = rule ? await read(dir, rule, `${path.basename(id)}-${Date.now()}`) : undefined;
       return judge(dir, id, { reader, scenario: values.case });
     },
