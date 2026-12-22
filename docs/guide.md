@@ -507,7 +507,7 @@ claude-relais check ID
 claude-relais finish ID "Fix verified"
 ```
 
-A report ticket ends with its text, after its plan: `finish ID "Summary" --report "Text"` or `--file report.md`. `show ID` then prints the report to approve. Without a plan, or with a text over 12,000 characters, `finish` refuses and leaves the ticket as it is. An agent's report that is too long is cut, and its last line says so. `ask ID "Which layout?" --choice "Two columns" --choice "One column" --image before.png` puts a question to a person, with up to six `--image` and one `--sound`.
+A report ticket ends with its text, after its plan on the guided path: `finish ID "Summary" --report "Text"` or `--file report.md`. `show ID` then prints the report to approve. With a text over 12,000 characters, or without that plan, `finish` refuses and leaves the ticket as it is. An agent's report that is too long is cut, and its last line says so. `ask ID "Which layout?" --choice "Two columns" --choice "One column" --image before.png` puts a question to a person, with up to six `--image` and one `--sound`.
 
 A script can do the same through the store: see the [HTTP API](api.md).
 

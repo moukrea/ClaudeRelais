@@ -424,7 +424,7 @@ Une question laisse une prise nominative et libère le projet. Un ticket peut po
 
 ### Relecture d’un changement volumineux
 
-`review ID` lance le relecteur Claude en lecture seule sur le poste détenteur. Son dossier inclut le début du diff. Si nécessaire, un outil local fournit la suite par blocs de 5 500 caractères au plus. Une réponse favorable n’est acceptée qu’après transmission du dernier bloc. Cela vérifie la couverture du transport. La pertinence de l’avis reste à apprécier. Un fichier binaire ou un diff qui dépasse le nombre de tours possible impose une revue humaine sans démarrer le modèle. Un avis incomplet laisse aussi le ticket « En revue » dans `inbox`.
+`review ID` lance le relecteur Claude en lecture seule sur le poste détenteur. Il reçoit la demande, le message de fin de l’auteur et le changement, dans son premier message si tout y tient, sinon dans un fichier. Sur le parcours guidé, il lit le changement par blocs de 5 500 caractères au plus, et une réponse favorable n’est acceptée qu’après transmission du dernier. Cela vérifie la couverture du transport. La pertinence de l’avis reste à apprécier. Un fichier binaire ou un diff qui dépasse le nombre de tours possible y impose une revue humaine sans démarrer le modèle. Un avis incomplet laisse le ticket « En revue » dans `inbox`.
 
 Après revue complète du diff, des fichiers et des contrôles, choisir une seule des commandes suivantes sur le poste du travail. L’avis est inscrit dans l’historique. Faire vérifier le risque par une autre personne quand le dépôt l’exige.
 
@@ -499,7 +499,7 @@ Un projet qui ne fusionne que par son propre script ajoute `--merge-command 'too
 
 ```bash
 claude-relais go ID --manual
-claude-relais plan ID "Reproduire le défaut puis le corriger"
+claude-relais plan ID "Reproduire le défaut puis le corriger"   # parcours guidé seulement
 # Écrire le test dans le worktree indiqué par go.
 claude-relais red ID
 # Modifier le code dans ce même worktree.
@@ -507,7 +507,7 @@ claude-relais check ID
 claude-relais finish ID "Correction et vérifications effectuées"
 ```
 
-Un ticket rapport se termine par son texte, après son plan : `finish ID "Résumé" --report "Texte"` ou `--file rapport.md`. `show ID` affiche ensuite le rapport à approuver. Sans plan, ou avec un texte de plus de 12 000 caractères, `finish` refuse et laisse le ticket tel quel. Le rapport trop long d’un agent est coupé, et sa dernière ligne le dit. `ask ID "Quelle mise en page ?" --choice "Deux colonnes" --choice "Une colonne" --image avant.png` pose une question à une personne, avec jusqu’à six `--image` et un `--sound`.
+Un ticket rapport se termine par son texte, après son plan sur le parcours guidé : `finish ID "Résumé" --report "Texte"` ou `--file rapport.md`. `show ID` affiche ensuite le rapport à approuver. Avec un texte de plus de 12 000 caractères, ou sans ce plan, `finish` refuse et laisse le ticket tel quel. Le rapport trop long d’un agent est coupé, et sa dernière ligne le dit. `ask ID "Quelle mise en page ?" --choice "Deux colonnes" --choice "Une colonne" --image avant.png` pose une question à une personne, avec jusqu’à six `--image` et un `--sound`.
 
 Un script peut faire la même chose par le magasin : voir l’[API HTTP](api.fr.md).
 
