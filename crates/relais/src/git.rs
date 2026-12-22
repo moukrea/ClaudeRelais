@@ -163,6 +163,18 @@ pub(crate) fn carried(cwd: &Path, commit: &str, branch: &str) -> Result<bool> {
     let tree = try_git(cwd, &["log", "-1", "--format=%T", branch])?;
     Ok(!again.is_empty() && again == tree)
 }
+/// Whether a merge, a rebase or the like waits for its conflicts in a folder.
+pub(crate) fn midway(cwd: &Path) -> Result<bool> {
+    let dir = PathBuf::from(git(cwd, &["rev-parse", "--absolute-git-dir"])?);
+    let marks = [
+        "MERGE_HEAD",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+        "rebase-merge",
+        "rebase-apply",
+    ];
+    Ok(marks.iter().any(|name| dir.join(name).exists()))
+}
 /// What a folder holds and a worktree that starts at `head` does not: how many
 /// commits, on which branch, and the files changed since.
 pub(crate) fn missing(cwd: &Path, head: &str) -> Result<(String, String, Vec<String>)> {

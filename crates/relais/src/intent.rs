@@ -1023,8 +1023,9 @@ pub(crate) fn flags(text: &str) -> V {
         .iter()
         .skip(1)
         .any(|(s, asks)| !(told && shapes(s)) && orders(s, *asks));
+    let slash = re!(r"^/[\w:-]+(?:\s|$)").is_match(text);
     let refused = refusal(&request)
-        || re!(r"^/[\w:-]+(?:\s|$)").is_match(text)
+        || slash
         || said.is_empty() && !text.lines().any(|line| printed(line.trim()));
     let yes = re!(r"^(?:oui|yes|ok|d'accord|i approve|je valide|j'approuve|je confirme|approve|confirmed|confirm for|i confirm for|supprime le compte|delete account|remove account)\b").find(first)
         .is_some_and(|head| put_off(first) || enough(first) || !re!(r"^[, ]+(?:lance|start|reprends|run|corrige|fix|do it|fais-le)\b").is_match(&first[head.end()..]));

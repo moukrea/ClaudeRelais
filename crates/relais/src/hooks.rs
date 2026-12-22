@@ -530,13 +530,15 @@ fn linked(state: &crate::config::State, path: &Path) -> Result<Option<(String, P
         .max_by_key(|(_, root)| root.as_os_str().len()))
 }
 /// Whether a ticket can hold work on this project. Without Git or without a
-/// check, it would be refused as it starts.
+/// check, it would be refused as it starts. The conflicts of a merge under way
+/// are in the folder of the person, and nowhere else.
 fn ticketed(state: &crate::config::State, id: &str, root: &Path) -> Result<bool> {
     let recipe = state.recipe(id)?;
     Ok(
         (!recipe.s("check").is_empty() || !recipe.s("regression").is_empty())
             && crate::git::repo(root)?
-                .is_some_and(|top| root.canonicalize().is_ok_and(|r| r == top)),
+                .is_some_and(|top| root.canonicalize().is_ok_and(|r| r == top))
+            && !git::midway(root)?,
     )
 }
 fn aside(folder: &Path, session: &str) -> PathBuf {
@@ -636,6 +638,10 @@ fn astray(
     }
     let session = data.s("session_id");
     if apart(folder, session, Some(&root))? || !ticketed(state, &id, &root)? {
+        return Ok(None);
+    }
+    // Their own command may edit files. No ticket can start from it.
+    if seen.b("slash") && doing(state, folder, session).is_empty() {
         return Ok(None);
     }
     let told = folder.join(format!("{}.astray.json", key_for(session)));

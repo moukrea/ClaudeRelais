@@ -2,7 +2,7 @@
 // ticket the conversation was doing, without another request to the model.
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
@@ -617,6 +617,17 @@ test('An edit in the folder of the person is sent to a ticket once, and passes w
   for (const other of [join(cwd, '.claude', 'settings.json'), join(cwd, 'local.env'), join(home, 'x')])
     assert.equal(touch(other), undefined, other);
   assert.equal(touch(file, { agent_id: 'a1' }), undefined);
+  assert.match(touch(file), /goes in a ticket/);
+
+  // No ticket can start from a command of theirs that edits files.
+  say('/tidy answer.cjs');
+  assert.equal(touch(file), undefined);
+  // The conflicts of a merge are in their folder, and nowhere else.
+  const merging = join(cwd, '.git', 'MERGE_HEAD');
+  writeFileSync(merging, git(cwd, 'rev-parse', 'HEAD') + '\n');
+  assert.doesNotMatch(await send('Resolve the conflicts in answer.cjs.'), /For a new ticket here/);
+  assert.equal(touch(file), undefined);
+  rmSync(merging);
   assert.match(touch(file), /goes in a ticket/);
 
   // Nor is a folder where no ticket could run.
