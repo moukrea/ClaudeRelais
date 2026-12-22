@@ -587,6 +587,7 @@
   "The worktree directory must be empty or absent to mount ": "Le répertoire du worktree doit être absent ou vide pour monter ",
   "Install dependencies in an ignored directory without symlinks · ": "Installer les dépendances dans un dossier ignoré et sans lien symbolique · ",
   "A lock file is required for ": "Un fichier de verrouillage est requis pour ",
+  "Remove it: the checks use the one of the project.": "Le retirer : les contrôles utilisent celui du projet.",
   "Dependencies do not match the check · verify ": "Dépendances incompatibles avec la preuve · vérifier ",
   "The checks use the packages of the project folder: install the same ones there, or stop mounting them with claude-relais init --no-deps.": "Les contrôles utilisent les paquets du dossier du projet : y installer les mêmes, ou ne plus les monter avec claude-relais init --no-deps.",
   "Check command missing from project settings": "Commande de preuve absente de la recette",

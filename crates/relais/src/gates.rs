@@ -69,6 +69,24 @@ fn alike(file: &str, a: &[u8], b: &[u8]) -> bool {
     };
     a == b || asked(a).is_some_and(|v| asked(b) == Some(v))
 }
+/// Nothing may be where the checks mount a folder of dependencies: the mount
+/// would hide it. Whoever put it there can still remove it.
+pub(crate) fn free(w: &V, r: &V) -> Result<()> {
+    for name in r["deps"].strings() {
+        let to = tree(w).join(name);
+        check!(
+            !to.is_symlink() && (!to.exists() || (to.is_dir() && files(&to)?.is_empty())),
+            409,
+            format!(
+                "{} · {}{name}. {}",
+                tr("Failed check"),
+                tr("The worktree directory must be empty or absent to mount "),
+                tr("Remove it: the checks use the one of the project.")
+            )
+        );
+    }
+    Ok(())
+}
 pub(crate) fn dependencies(w: &V, r: &V) -> Result<Vec<String>> {
     let mut args = Vec::new();
     for name in r["deps"].strings() {
@@ -78,15 +96,6 @@ pub(crate) fn dependencies(w: &V, r: &V) -> Result<Vec<String>> {
             "Dependency mount denied"
         );
         let from = source(w).join(name);
-        let to = tree(w).join(name);
-        check!(
-            !to.is_symlink() && (!to.exists() || (to.is_dir() && files(&to)?.is_empty())),
-            409,
-            format!(
-                "{}{name}",
-                tr("The worktree directory must be empty or absent to mount ")
-            )
-        );
         let sub = format!("{name}/");
         check!(
             from.is_dir()
@@ -257,6 +266,7 @@ fn confined(c: &State, w: &V, r: &V, peers: Option<&Path>) -> Result<Command> {
             .arg(dir)
             .args(["/relais", "--setenv", "RELAIS_PROJECTS", "/relais"]);
     }
+    free(w, r)?;
     cmd.args(dependencies(w, r)?).arg("/bin/sh");
     Ok(cmd)
 }
@@ -1011,6 +1021,7 @@ pub(crate) fn check_work(
         "Eight failed checks. Intervention required."
     );
     frozen(w)?;
+    free(w, r)?;
     let commit = snapshot(c, w, "Work to verify")?;
     if w.has("handed") {
         w["handed"]["sha"] = json!(commit)

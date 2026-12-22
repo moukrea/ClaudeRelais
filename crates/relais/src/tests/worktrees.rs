@@ -223,18 +223,19 @@ test "$(cat vendor/test.txt)" = test
     Ok(())
 }
 #[test]
-fn mounted_dependencies_only_ask_for_the_same_packages() -> Result<()> {
+fn mounted_dependencies_only_ask_for_the_same_packages_and_a_free_place() -> Result<()> {
     let Fixture {
         c,
         root,
         mut w,
         mut r,
+        t,
         stop,
         _tmp,
-        ..
     } = fixture()?;
     // Judged before any command runs: no sandbox is needed here.
     r.merge(json!({"sandbox":"linux","deps":["node_modules"]}));
+    let t = t.with(json!({"proof":"regression"}));
     let path = tree(&w).to_owned();
     let write = |dir: &Path, version: &str, mini: &str| -> Result<()> {
         let own = json!({"version":version,"dependencies":{"mini":mini}});
@@ -260,6 +261,21 @@ fn mounted_dependencies_only_ask_for_the_same_packages() -> Result<()> {
     assert!(said.contains("verify package.json. ") && said.contains("init --no-deps"));
     // Work that asks for them can be taken up again, to finish or undo it.
     setup(&c, &mut w, &r, &stop)?;
+    // What is in the way goes back to whoever put it there, before any commit.
+    let own = path.join("node_modules");
+    private_dir(&own)?;
+    fs::write(own.join("tool.js"), "")?;
+    let mut refused = || {
+        let said = check_work(&c, &mut w, &t, &r, true, &stop).unwrap_err();
+        assert!(said.to_string().starts_with("Failed check · "), "{said}");
+        setup(&c, &mut w, &r, &stop)
+    };
+    refused()?;
+    fs::remove_dir_all(&own)?;
+    std::os::unix::fs::symlink(root.join("node_modules"), &own)?;
+    refused()?;
+    fs::remove_file(&own)?;
+    assert_eq!(at(&path, "HEAD")?, base);
     // Here the project folder is the one that asks for others.
     git(&path, &["restore", "."])?;
     setup(&c, &mut w, &r, &stop)?;

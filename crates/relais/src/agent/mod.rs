@@ -621,7 +621,12 @@ impl<'a> Runner<'a> {
                     s.followup = format!(
                         "Quoted test output. Fix this failure without weakening the checks. If it does not come from your change, leave everything as it is, say so and stop: a person will look.\n{e}"
                     );
-                    s.refused = Some(git::content(tree(&s.w))?);
+                    // No commit holds a folder in the way of the checks: once
+                    // removed, the same content is worth another run.
+                    s.refused = gates::free(&s.w, &s.r)
+                        .is_ok()
+                        .then(|| git::content(tree(&s.w)))
+                        .transpose()?;
                     continue;
                 }
                 s.verify_or_land()?;
