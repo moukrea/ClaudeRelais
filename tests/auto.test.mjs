@@ -89,6 +89,23 @@ test('A sensitive delivery is approved by its review, and only a favourable one'
   assert.deepEqual(f.roles(ticket.id), ['worker', 'review']);
 });
 
+test('A project without reviews still has a sensitive change read, unless a person approves it', (t) => {
+  const f = start(t);
+  f.cli('init', '--project', 'demo', '--sensitive', '*.cjs', '--review', 'never');
+  const shown = f.draft('--start');
+  assert.deepEqual([shown.state, f.roles(shown.id)], ['approval', ['worker']]);
+  f.cli('retire', shown.id);
+  // With automatic landing, it is read and waits all the same.
+  f.cli('init', '--project', 'demo', '--auto-land');
+  const held = f.draft('--topic', 'Again', '--start');
+  assert.deepEqual([held.state, f.roles(held.id)], ['approval', ['worker', 'review']]);
+  f.cli('retire', held.id);
+  f.rule();
+  const ruled = f.draft('--topic', 'Once more', '--start');
+  assert.deepEqual([ruled.state, ruled.evidence.approval], ['delivered', 'auto:review']);
+  assert.deepEqual(f.roles(ruled.id), ['worker', 'review']);
+});
+
 test('What only a person can judge still waits for them', (t) => {
   const f = start(t);
   f.rule();

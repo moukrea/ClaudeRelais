@@ -16,7 +16,9 @@ fn due(c: &Client, t: &V, w: &V, r: &V, files: &[String]) -> Result<bool> {
     };
     Ok(match (r.s("review"), limit) {
         ("always", _) => true,
-        ("never", _) => false,
+        // Without a review, the person sees it before they approve. Where
+        // nobody has to, a sensitive change still needs one reader.
+        ("never", _) => git::sensitive(r, files) && init::unattended(c, t.s("project"), r)?,
         _ if git::sensitive(r, files) => true,
         (_, None) => false,
         (_, Some(limit)) => {
