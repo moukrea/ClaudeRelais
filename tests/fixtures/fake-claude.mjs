@@ -391,8 +391,8 @@ if (role === 'worker' && failures < ({ 'report-quota': 1, 'report-down': 2 }[mod
     spoke();
     const resets_at = Math.ceil(Date.now() / 1000) + 4;
     const limits = {
-      five_hour: { used_percentage: 100, resets_at },
-      seven_day: { used_percentage: 97, resets_at: resets_at + 90000 },
+      five_hour: { used_percentage: 97, resets_at },
+      seven_day: { used_percentage: 98, resets_at: resets_at + 90000 },
     };
     await pulse('Status', { usd: previous + 0.02, prompt, limits });
   }

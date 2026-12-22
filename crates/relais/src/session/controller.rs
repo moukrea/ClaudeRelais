@@ -51,14 +51,18 @@ fn turns() -> &'static str {
 fn quota() -> &'static str {
     tr("Claude quota exhausted. Resume once it resets. ")
 }
-/// When the window that is used up opens again, as the status line tells it.
+/// When a session has quota again, as the status line tells it: once every
+/// window at its limit has opened. Its figures may be one request late. With
+/// none at its limit, the first to open of those nearly there is worth a try.
 fn reset(limits: &V) -> Option<i64> {
-    ["five_hour", "seven_day", "spend_limit"]
+    let windows: Vec<(f64, i64)> = ["five_hour", "seven_day", "spend_limit"]
         .iter()
         .map(|k| &limits[*k])
-        .filter(|w| w.n("used_percentage") >= 95. && w.n("resets_at") > 0.)
-        .max_by(|a, b| a.n("used_percentage").total_cmp(&b.n("used_percentage")))
-        .map(|w| (w.n("resets_at") * 1000.) as i64)
+        .filter(|w| w.n("resets_at") > 0.)
+        .map(|w| (w.n("used_percentage"), (w.n("resets_at") * 1000.) as i64))
+        .collect();
+    let opens = |used: f64| windows.iter().filter(move |w| w.0 >= used).map(|w| w.1);
+    opens(100.).max().or_else(|| opens(95.).min())
 }
 /// A turn that only says it waits takes nothing back from the message before it.
 fn idle(answer: &str) -> bool {
@@ -655,4 +659,29 @@ pub(super) fn execute(run: &Run, mut start: V) -> Result<V> {
         bail!("{}", outcome.s("error"))
     }
     Ok(outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_wait_ends_when_the_windows_used_up_have_opened() {
+        let limits = |five: i64, week: i64| {
+            json!({
+                "five_hour":{"used_percentage":five,"resets_at":10},
+                "seven_day":{"used_percentage":week,"resets_at":900}
+            })
+        };
+        for (five, week, opens) in [
+            (100, 40, Some(10_000)),
+            (100, 99, Some(10_000)),
+            (40, 100, Some(900_000)),
+            (100, 100, Some(900_000)),
+            (96, 98, Some(10_000)),
+            (40, 97, Some(900_000)),
+            (40, 60, None),
+        ] {
+            assert_eq!(reset(&limits(five, week)), opens, "{five} {week}")
+        }
+    }
 }
