@@ -58,7 +58,7 @@ pub(crate) fn busy(folder: &Path, session: &str) -> bool {
 }
 /// They asked for no commit, and have not asked for one since.
 fn kept(row: &V, turn: &V) -> bool {
-    turn.b("live") || row.b("keep") && (turn.b("asks") || !turn.b("delivers"))
+    turn.b("live") || row.b("keep") && !turn.b("delivers")
 }
 /// Whether the end of this turn has been dealt with. Until then a delivery may
 /// be on its way, and no other decision goes before it.

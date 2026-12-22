@@ -671,7 +671,11 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
         if record.b("next") {
             lines.push("Relais · This message approves the delivery and asks for more. Call respond first, then draft the rest.".into())
         }
-        if hints && record.b("live") && !crate::chat::busy(&path, session) {
+        if hints
+            && record.b("live")
+            && (pending.is_empty() || !record.b("canCorrect"))
+            && !crate::chat::busy(&path, session)
+        {
             lines.push(
                 "Relais · They want no commit: open no ticket, edit the project folder itself."
                     .into(),

@@ -557,7 +557,10 @@ pub(crate) fn place(turn: &mut V, pending: &str, approves: bool, offered: bool) 
             turn.merge(more);
             turn.merge(json!({"canStart":true,"next":true}))
         }
-        "delivery" | "human-review" if fixes || more.is_object() => {
+        // "Don't commit yet, rename it first" corrects what is on the table.
+        "delivery" | "human-review"
+            if fixes || more.is_object() || turn.b("live") && turn.b("changes") =>
+        {
             turn.merge(json!({"canCorrect":true,"changes":true}))
         }
         "question" if order || ["mere", "picks"].iter().any(|k| assent.b(k)) => {
@@ -684,7 +687,11 @@ pub(crate) fn flags(text: &str) -> V {
         })
         && !re!(r"^(?:\w+[, ]+)?(?:start|launch|run|open|lance|demarre|relance|ouvre)\b")
             .is_match(first);
-    let delivers = !live && delivers(&request);
+    // "What if I stop, commit and push?" orders nothing.
+    let delivers = !live
+        && delivers(&request)
+        && !asking(first)
+        && !parts.iter().any(|(s, asks)| *asks && polite(s) == 0);
     json!({"decision":decision,"confirmFolder":folder,"confirmProfile":profile,"reviewed":reviewed,
         "canCorrect":correct,"approvalFor":target,"refs":refs,"keepTests":free_of_tests(&norm)!=norm,
         "canAnswer":!folder&&!profile&&(!blocked||decision=="approve"&&!reviewed),

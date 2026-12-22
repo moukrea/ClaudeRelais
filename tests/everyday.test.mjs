@@ -219,9 +219,18 @@ test('Asked for no commit, the change stays where it is until the person wants o
   say('Why 42?');
   assert.equal(await end('Because the check wants it.'), undefined);
   assert.equal(await state(job.id), 'working');
-  say('Fine, commit it.');
+  // The very word the note above asks for.
+  say('Commit');
   assert.match((await end('Here it is.')).systemMessage, /Reply “yes”/);
   assert.equal(await state(job.id), 'approval');
+
+  // Said of a commit already shown, it holds that one and corrects it.
+  await delay(1600);
+  assert.doesNotMatch(say('Don’t commit yet, name the constant first.'), /open no ticket/);
+  assert.equal((await api.respond({ id: job.id })).state, 'working');
+  edit(job, 'const total = 42;\nmodule.exports = total;\n');
+  assert.match((await end('It is named.')).systemMessage, /without a commit/);
+  assert.equal(await state(job.id), 'working');
 });
 
 test('A question is told where the delivered work is, and never how to open a ticket', async () => {

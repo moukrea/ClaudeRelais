@@ -301,6 +301,9 @@ export const delivery = {
     'No wait, put it in the report instead.',
     'No, leave the header alone, fix the footer.',
     'Non, garde l’ancien nom.',
+    // The hold on the commit is theirs, the rest is a correction.
+    'Don’t commit yet, rename total to sum first.',
+    'Ne commit pas encore, renomme total en somme.',
     'yes but change the title',
     'Yes, but change the title.',
     'oui mais change le titre',
@@ -463,6 +466,7 @@ export const commits = [
   'C’est bon, fais le commit.',
   'Livre-le.',
   'Fusionne.',
+  'Can you commit it?',
 ];
 export const products = [
   'Now merge the two columns',
@@ -471,6 +475,8 @@ export const products = [
   'Ajoute un livre.',
   'Show the hash of the last commit.',
   'Push the footer down',
+  // They only ask about it.
+  'What happens if I stop, commit and push?',
   'Fusionne les deux colonnes',
 ];
 // Orders to stop reach Relais, whatever they call the work.
