@@ -599,12 +599,16 @@ export class Relais extends Workspace {
       }
     }
     const conversation = encoded(this.project);
-    return spent(this.root, from, to, (r) => {
+    const found = spent(this.root, from, to, (r) => {
       if (!r.file.split(path.sep).includes(conversation)) return roles.get(r.session) ?? 'agent';
       if (r.side) return 'subagent';
       return this.approvals.some((interval) => r.at >= interval.from && r.at < interval.to)
         ? 'approval'
         : 'conversation';
     });
+    // An approval that Relais settles by itself sends no request. It is known to cost nothing.
+    if (this.approvals.some((interval) => interval.from >= from && interval.from < to))
+      found.lines.approval ??= total([]);
+    return found;
   }
 }

@@ -118,6 +118,10 @@ test('Approval requests are separate, still counted once and still carried into 
   const next = await side.usage(at + 6, at + 10);
   assert.equal(next.paused, (5 * (8 - 0.2)) / 1e6);
   assert.equal(next.lines.approval, undefined);
+  // Settled without a request: a measured zero, not a missing counter.
+  side.approvals.push({ from: at + 8, to: at + 9 });
+  const { requests, usd } = (await side.usage(at + 6, at + 10)).lines.approval;
+  assert.deepEqual([requests, usd], [0, 0]);
 });
 
 test('A new conversation carries no context from an older pass in the same folder', async (t) => {
