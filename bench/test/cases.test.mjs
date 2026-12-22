@@ -152,7 +152,7 @@ test('Previewing any plan on either side writes nothing and invokes no model', (
   const title = (...args) => run('plain', ...args).split('\n')[0];
   assert.match(title('chain'), /· chain · claude-opus-5-5 at high · in/);
   assert.match(title('everyday'), /· native at native · no plugins · in/);
-  assert.match(title('long'), /· no plugins · window of 100000 tokens · in/);
+  assert.match(title('long'), /· no plugins · window of 160000 tokens · in/);
   const mixed = ['--model', 'claude-haiku-5-5', '--effort', 'low', '--extensions', 'none'];
   assert.match(title('chain', ...mixed), /· claude-haiku-5-5 at low · no plugins · in/);
   const away = run('plain', 'long', '--pause', '65');

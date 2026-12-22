@@ -37,14 +37,14 @@ Both sides get the same settings, recorded in `setup` in each `pass.json`. A pas
 | --------------------- | ----------------------------------------------------------------- | ------------------------------- | -------------------------- |
 | `--model`, `--effort` | An identifier or a level, or `native`                             | `claude-opus-5-5`, `high`       | `native`                   |
 | `--extensions`        | `own` leaves Claude Code alone its plugins, `none` takes them off | `own`                           | `none`                     |
-| `--window <tokens>`   | From 100000 to 1000000                                            | Left to each side               | 100000 in `long`           |
+| `--window <tokens>`   | From 100000 to 1000000                                            | Left to each side               | 160000 in `long`           |
 | `--approval`          | `reviewed`, or `screen` to type what the delivery asks for        | `reviewed`                      | `reviewed`                 |
 | `--config <folder>`   | A private Claude Code configuration, signed in beforehand         | The account's own               | The account's own          |
 | `--pause <minutes>`   | Really waits before the steps named by `--pause-at`               | None                            | None, two places in `long` |
 
 - **Model and effort.** A given choice is typed on the launch command of both sides, as a person would, and also written in the Relais recipe. Any mismatch is allowed: `--case chain --model claude-haiku-5-5 --effort low` for hard work, `--case everyday --model claude-opus-5-6 --effort xhigh` for small work. With `native`, neither side gets a flag. Claude Code then reads its own settings, whose model and effort are copied in `setup`. Relais 0.18 and older still pass the model and effort of their recipe to the conversation. The report lists the models and efforts that really answered, by role, so this difference shows.
 - **Extensions.** Relais starts its conversation without the person's plugins and MCP servers. `none` starts Claude Code alone the same way. Their instructions otherwise weigh on one side only.
-- **Window.** The same size applies to the conversation on both sides, and to the agents of Relais. Relais accepts no less than 100000 tokens.
+- **Window.** The same size applies to the conversation on both sides, and to the agents of Relais. Relais accepts no less than 100000 tokens, and Claude Code alone does not finish `long` with so few.
 - **Pauses.** `--pause 65` lets the one-hour cache expire for real. The wait and what the sessions do meanwhile count in the step that follows. With `--pause-pending`, the person leaves before approving the previous delivery. Relais then sends requests of its own to keep the cache alive.
 
 ## Running a billed pass

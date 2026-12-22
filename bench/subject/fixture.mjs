@@ -40,7 +40,7 @@ const said = steps.flatMap((step) =>
 );
 // Nobody chooses a model for the new cases: Relais can still name one, the runner does not.
 if (settings && !server) assert.equal(args.includes('--model'), old);
-if (settings && scenario === 'long') assert.equal(process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, '100000');
+if (settings && scenario === 'long') assert.equal(process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, '160000');
 // A recipe can name a family. The transcript always says which model answered.
 const model = arg('--model')?.startsWith('claude-') ? arg('--model') : 'claude-opus-5-6';
 const references = join(process.env.BENCH_FIXTURE, 'references');

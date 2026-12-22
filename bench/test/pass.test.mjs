@@ -137,6 +137,16 @@ test('A turn has ended when the model stopped by itself and nothing came after',
   assert.equal(at(row('assistant', { stop_reason: 'tool_use', content: [] })).ended, false);
   // A sub-agent that is still talking is not the session, and a torn line is not a turn.
   assert.equal(at(end, row('user', { content: 'x' }, { isSidechain: true }), '{"type":"us').ended, true);
+  // A hook that answered the message by itself: the turn is over without a request.
+  const typed = row('user', { content: 'I reviewed and approve.' });
+  const stopped = {
+    subtype: 'informational',
+    promptSubmitEnding: { ending: { kind: 'stopped_by_hook' } },
+  };
+  const settled = at(end, typed, row('system', undefined, stopped));
+  assert.deepEqual([settled.ended, settled.said], [true, 'I reviewed and approve.']);
+  const refused = { ...stopped, promptSubmitEnding: { ending: { kind: 'blocked_by_hook' } } };
+  assert.equal(at(end, typed, row('system', undefined, refused)).ended, false);
 });
 
 test('A report compares only what every pass did, and says what weakens it', () => {

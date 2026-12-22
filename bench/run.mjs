@@ -52,8 +52,9 @@ const old = published.includes(values.case);
 const model = values.model ?? (old ? 'claude-opus-5-5' : 'native');
 const effort = values.effort ?? (old ? 'high' : 'native');
 const extensions = values.extensions ?? (old ? 'own' : 'none');
-// Small enough for the long conversation to be summarised several times. Relais takes no less.
-const window = Number(values.window ?? (values.case === 'long' ? 100000 : 0));
+// Small enough for the long conversation to be summarised several times. With 100000, what Claude
+// Code loads before the first message left so little room that it gave up after three summaries.
+const window = Number(values.window ?? (values.case === 'long' ? 160000 : 0));
 const pause = Number(values.pause ?? 0) * 60000;
 const pauseAt = values['pause-at'] ?? ['chain/01-loan-rules', 'stock/01-transfers'];
 const one = (list, value) => list.includes(value);

@@ -86,6 +86,11 @@ export function turn(file) {
     } catch {
       continue;
     }
+    // A hook answered the message by itself: the turn is over and no request was sent.
+    if (row.type === 'system' && row.promptSubmitEnding?.ending?.kind === 'stopped_by_hook') {
+      last = { ...last, ended: true, at: Date.parse(row.timestamp) };
+      continue;
+    }
     if (
       row.isSidechain ||
       row.isMeta ||
