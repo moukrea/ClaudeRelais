@@ -452,6 +452,6 @@ impl Conversation {
             ],
         );
         Ok(out.with(json!({"holder":t["claim"]["label"],"peers":e["peers"],"followups":details["followups"],"summary":e["summary"],
-            "sha":e["sha"],"checks":e["gates"],"commands":e["commands"],"fromChat":e["inline"],"notes":notes})).compact())
+            "sha":e["sha"],"checks":e["gates"],"commands":e["commands"],"fromChat":e["inline"],"notes":notes})).with(self.yours(t)?).compact())
     }
 }

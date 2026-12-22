@@ -132,7 +132,7 @@ test('A compacted conversation is told which ticket it is doing, and where', asy
 test('A question holds the delivery until the person speaks, whoever wakes the model', async () => {
   const { say, end, start, state, edit } = await setup('held');
   const job = await start();
-  assert.equal(await end('I read the file. The fix is simple.'), undefined);
+  assert.equal(await end('I read the file. Should zero stay allowed?'), undefined);
   edit(job, 42);
   const asked = await end('It returns 42 now. Should zero stay allowed? (yes/no)');
   assert.match(asked.systemMessage, /follow your answer/);
@@ -149,6 +149,44 @@ test('A question holds the delivery until the person speaks, whoever wakes the m
   const ticket = await state(job.id);
   assert.equal(ticket.state, 'approval');
   assert.equal(ticket.evidence.summary, 'Zero would fail. Keep it?');
+});
+
+test('A model that waits for its own ticket is told that nobody else does it', async () => {
+  const { api, say, end, start, state, edit } = await setup('idle');
+  const job = await start();
+  // A small model takes "working" for an agent at work.
+  const waits = await api.ticket({ id: job.id, wait: true });
+  assert.deepEqual([waits.state, waits.worktree], ['working', job.worktree]);
+  assert.match(waits.instruction, /does this ticket itself[\s\S]*end your reply/);
+  assert.equal((await api.ticket({ id: job.id })).worktree, job.worktree);
+  const asked = await end('The ticket is running. I will show you its result.');
+  assert.equal(asked.decision, 'block');
+  for (const fact of [job.id, job.worktree, 'does this ticket itself'])
+    assert.ok(asked.reason.includes(fact), asked.reason);
+  // Once for each message of the person.
+  assert.equal(await end('I am waiting for it.', { active: true }), undefined);
+  assert.equal(await end('Waiting'), undefined);
+  const told = String(say('Fix the value in answer.cjs, it must return 42.'));
+  assert.ok(told.includes(`${job.id} is still to do`) && told.includes(job.worktree), told);
+  await assert.rejects(api.respond({ id: job.id }), /Nothing of R-\w+ is delivered yet/);
+  assert.equal((await end('It is still running.')).decision, 'block');
+  edit(job, 42);
+  assert.match((await end('It returns 42.', { active: true })).systemMessage, /Reply “yes”/);
+  assert.equal((await state(job.id)).state, 'approval');
+});
+
+test('A ticket left as it was for a reason is not sent back', async () => {
+  const { say, end, start } = await setup('idle-for-a-reason');
+  const tasks = [{ id: 'agent', status: 'running' }];
+  await start();
+  // Its own subagents work in copies, and it takes their changes afterwards.
+  assert.equal(await end('Two agents are at work.', { tasks }), undefined);
+  assert.doesNotMatch(String(say('Fix the value in answer.cjs too.')), /still to do/);
+  assert.equal(await end('Which value do you want?'), undefined);
+  assert.equal(await end('Waiting'), undefined);
+  // They ask about something else: no order to go on with the work.
+  say('Which files are there?');
+  assert.equal(await end('Only answer.cjs.'), undefined);
 });
 
 test('Work the person interrupted is delivered at the end of a later reply', async () => {

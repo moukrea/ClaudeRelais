@@ -60,6 +60,8 @@ impl Conversation {
             && t["state"] != "delivered"
         {
             data.merge(json!({"pending":true,"notice":"Still running. Return control to the user. Relais will notify them. Do not poll, send messages to other sessions or start another job."}));
+        } else {
+            data.merge(self.yours(&t)?)
         }
         Ok(data)
     }
@@ -233,11 +235,11 @@ impl Conversation {
             )
         } else {
             let end = if ends {
-                "When done, end your reply with a brief summary, plus “After approval: …” if they asked for more than this commit. Relais then runs the checks, commits and shows diff, checks and commit: do not announce or repeat them. A question in your last paragraph holds all this until its answer: ask only what you need. Call manage finish yourself only when Relais says so."
+                "When done, end your reply with a brief summary, plus “After approval: …” if they asked for more than this commit. Relais then runs the checks, commits and shows all of it: do not announce or repeat it. A question in your last paragraph holds all this until its answer: ask only what you need. Call manage finish only when Relais says so."
             } else {
                 "Call manage finish (id, brief text) for checks and commit."
             };
-            format!("Edit only in this worktree{also} via absolute paths. Reuse reads at this base. {tests} Await extra tests. {end}")
+            format!("You do it, not an agent. Edit only in this worktree{also} via absolute paths. Reuse reads at this base. {tests} Await extra tests. {end}")
         };
         if w.has("conflicts") {
             how = format!("{} {how}", git::unsettled(&w))

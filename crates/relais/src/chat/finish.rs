@@ -8,6 +8,11 @@ use super::work::handed_back;
 use super::*;
 use crate::{ipc, process::Cancel};
 
+/// A model can take the ticket it opened for the job of an agent, and wait for
+/// a result that nobody is making.
+pub(super) const YOURS: &str =
+    "This conversation does this ticket itself: Relais started no agent for it.";
+
 /// The tickets a conversation is doing itself, kept beside it so that a
 /// resumed session finishes them too.
 fn file(folder: &Path, session: &str) -> PathBuf {
@@ -47,6 +52,10 @@ fn change(
 /// Replaces what is known of one ticket, or forgets it.
 fn put(folder: &Path, session: &str, id: &str, row: Option<V>) -> Result<()> {
     change(folder, session, id, |_| row)
+}
+/// What still ran in the background when the last reply ended.
+fn background(folder: &Path, session: &str) -> PathBuf {
+    folder.join(format!("{}.tasks.json", key_for(session)))
 }
 /// Whether this conversation still has to finish that ticket, and will tell
 /// the person about it itself.
@@ -122,6 +131,19 @@ pub(crate) fn spoke(folder: &Path, session: &str, unread: bool, turn: &V) -> Res
             lines.push(format!("Relais · {id} holds changes that wait for background work. Relais delivers them once it has ended. Call manage finish if they do not depend on it."))
         } else if row["mark"] != mark {
             lines.push(format!("Relais · {id} holds changes not delivered yet. Relais delivers them when your reply ends, unless its last paragraph asks a question. Ask one if the work is not complete."))
+        } else if turn.b("canStart") || turn.b("canCorrect") {
+            // Its own subagents may be at work, each in a copy.
+            let left = read_json(background(folder, session), json!([]))?;
+            if left
+                .list()
+                .iter()
+                .all(|task| row["tasks"].list().contains(task))
+            {
+                lines.push(format!(
+                    "Relais · {id} is still to do. {YOURS} Its worktree is unchanged: {}",
+                    row.s("worktree")
+                ))
+            }
         }
     }
     Ok(lines.join("\n"))
@@ -240,10 +262,23 @@ impl Conversation {
     pub(super) fn doing(&self, t: &V) -> Result<bool> {
         Ok(self.ours(t) && jobs::running(&self.c, t.s("id"))?.is_null())
     }
-    /// What still ran in the background when the last reply ended.
+    /// Where that ticket stands, for a model that asks although it is the one
+    /// doing it.
+    pub(super) fn yours(&self, t: &V) -> Result<V> {
+        if !self.doing(t)? {
+            return Ok(V::Null);
+        }
+        let id = t.s("id");
+        let how = if unfinished(&self.folder, &self.session, id) {
+            format!("{YOURS} Make the change in this worktree now, then end your reply.")
+        } else {
+            // Without such a list, another conversation may hold it.
+            "A conversation on this device does this ticket, not an agent. If it is this one, make the change in this worktree, then call manage finish.".into()
+        };
+        Ok(json!({"worktree":git::read(&self.c, id)?["path"],"instruction":how}))
+    }
     fn tasks(&self) -> PathBuf {
-        self.folder
-            .join(format!("{}.tasks.json", key_for(&self.session)))
+        background(&self.folder, &self.session)
     }
     /// The mark of the worktree as it is handed over. Until the delivery, any
     /// other content is work left to deliver, whichever turn wrote it. A ticket
@@ -370,7 +405,7 @@ impl Conversation {
         // The model was already asked once for this reply.
         let asked = stop.b("stop_hook_active");
         let said = stop.s("last_assistant_message").trim();
-        let (mut ready, mut notes) = (vec![], vec![]);
+        let (mut ready, mut notes, mut idle) = (vec![], vec![], vec![]);
         for row in all {
             let id = row.s("id").to_owned();
             let mark = git::mark(Path::new(row.s("worktree")));
@@ -390,7 +425,17 @@ impl Conversation {
                 || held["mark"] == mark
                     && (held["turn"] == turn["nonce"] || row["refused"] == mark)
                 || row["asked"] == turn["nonce"];
+            let running = stop["background_tasks"]
+                .list()
+                .iter()
+                .filter(|task| !row["tasks"].list().contains(task))
+                .collect::<Vec<_>>();
             if quiet && (ours || state.is_err()) {
+                if same && ours && stop.b("asks") {
+                    self.update(&id, json!({"posed":turn["nonce"]}))?
+                } else if same && ours && !keep && running.is_empty() {
+                    idle.push(row)
+                }
                 continue;
             }
             let t = match state {
@@ -431,11 +476,6 @@ impl Conversation {
                 }
                 continue;
             }
-            let running = stop["background_tasks"]
-                .list()
-                .iter()
-                .filter(|task| !row["tasks"].list().contains(task))
-                .collect::<Vec<_>>();
             let recipe = self.c.recipe(t.s("project"))?;
             let why = if let Err(e) = git::checked(&self.c, &t) {
                 let error = one_line(&local_error(&e.to_string()), 800);
@@ -521,6 +561,22 @@ impl Conversation {
                 calls.push(format!("This reply leaves several tickets to deliver: {ids}. Call manage finish for each, then conclude."))
             }
             ready.clear()
+        }
+        // They gave an order, a ticket was opened for it, and the reply ends
+        // with nothing done and nothing asked.
+        if !asked && turn.b("canStart") && calls.is_empty() && notes.is_empty() && ready.is_empty()
+        {
+            for row in idle {
+                let id = row.s("id");
+                if row["posed"] == turn["nonce"]
+                    || row["reminded"] == turn["nonce"]
+                    || !jobs::running(&self.c, id)?.is_null()
+                {
+                    continue;
+                }
+                self.update(id, json!({"reminded":turn["nonce"]}))?;
+                calls.push(format!("{id} is still to do. {YOURS} Its worktree is unchanged: {}\nMake the change there now. If it needs none or something is missing, tell the person.", row.s("worktree")))
+            }
         }
         let mut out = match (calls.is_empty(), ready.first()) {
             (false, _) => again(&calls.join("\n\n")),

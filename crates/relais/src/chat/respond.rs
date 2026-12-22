@@ -508,8 +508,15 @@ impl Conversation {
             let kept = p.b("kept") && p["turn"] == turn["nonce"];
             (kept || p["turn"] == turn["previous"]) && decision_fresh(&p)
         };
+        let id = ticket_id(b.s("id"))?;
+        let shown = !p.s("id").is_empty() && p["id"] == id && shown;
         check!(
-            !p.s("id").is_empty() && p["id"] == ticket_id(b.s("id"))? && shown,
+            shown || !super::finish::unfinished(&self.folder, &self.session, &id),
+            409,
+            format!("Nothing of {id} is delivered yet. {} Make the correction in its worktree now, then end your reply.",super::finish::YOURS)
+        );
+        check!(
+            shown,
             409,
             "Present one decision with ticket, then wait for the next user message. To pass on a correction the person just described, show the delivery with ticket, then call respond again now."
         );
