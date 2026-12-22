@@ -436,7 +436,12 @@ test('The words of a full review integrate the commit as the message arrives', a
   const ticket = await state(job.id);
   assert.equal(ticket.state, 'delivered');
   assert.equal(git(cwd, 'rev-parse', branch), ticket.evidence.sha);
-  await assert.rejects(api.respond({ id: job.id }));
+  // A model that never heard it, the hook being too slow, gets the same answer.
+  const heard = await api.respond({ id: job.id });
+  assert.equal(heard.state, 'delivered');
+  assert.match(heard.instruction, /main unchanged, nothing pushed\.$/);
+  assert.equal((await state(job.id)).rev, ticket.rev);
+  assert.equal(git(cwd, 'rev-parse', branch), ticket.evidence.sha);
 
   // The same words later approve nothing: no delivery is on the table.
   assert.doesNotMatch(await send('I reviewed and approve.'), /integrated/);

@@ -294,7 +294,7 @@ pub(crate) fn hook(kind: &str, block: bool) -> Result<V> {
     // Past its time Claude Code drops a hook and goes on without it. The one
     // that records the person's message gets longer: on a disk that stalls,
     // a wait is better than an approval Relais never heard.
-    let timeout = if kind == "prompt" { 30 } else { 8 };
+    let timeout = if kind == "prompt" { 60 } else { 8 };
     Ok(json!({"type":"command","command":command,"timeout":timeout,"onFailure":block.then_some("block")}).compact())
 }
 
@@ -561,7 +561,7 @@ mod tests {
     use super::*;
     #[test]
     fn the_hook_that_hears_the_person_has_time() -> Result<()> {
-        assert_eq!(hook("prompt", false)?["timeout"], 30);
+        assert_eq!(hook("prompt", false)?["timeout"], 60);
         assert_eq!(hook("precompact", false)?["timeout"], 8);
         Ok(())
     }

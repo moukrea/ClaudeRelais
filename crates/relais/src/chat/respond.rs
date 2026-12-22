@@ -215,13 +215,17 @@ impl Conversation {
                 .change(t, "approve", json!({"sha":t["evidence"]["sha"]}))?;
             self.land(&approved)?
         };
-        let advanced = continuation::advance(&self.c, &next)?;
-        let mut result = self.present(&next, turn, false, None)?;
+        self.settled(t, &next, turn)
+    }
+    /// What the model reads once an approval has been carried out.
+    fn settled(&mut self, t: &V, next: &V, turn: &V) -> Result<V> {
+        let advanced = continuation::advance(&self.c, next)?;
+        let mut result = self.present(next, turn, false, None)?;
         // The approval answered a delivery shown just before: its summary and
         // checks are already in the conversation, which keeps every copy.
-        if !report && next["state"] == "delivered" {
+        if t["proof"] != "report" && next["state"] == "delivered" {
             result.without(&["summary", "verified", "implementation"]);
-            let at = self.whereabouts(&next)?;
+            let at = self.whereabouts(next)?;
             let owed = self.owed(t, turn)?;
             result["instruction"] = if at.is_object() {
                 // They know which ticket it is.
@@ -388,6 +392,15 @@ impl Conversation {
         // The rest of the message keeps its own right to start.
         if turn.b("next") {
             turn["yes"] = json!(true)
+        }
+        // The prompt hook took this approval and had no time to say so, on a
+        // disk that stalls: the same approval gets its answer here.
+        if turn["decision"] == "approve" && turn.b("reviewed") && self.started(&turn, b) {
+            let t = self.ticket(b.s("id"))?;
+            if matches!(t.s("state"), "landing" | "delivered") {
+                let next = self.land(&t)?;
+                return self.settled(&t, &next, &turn);
+            }
         }
         self.check(&turn)?;
         let soon = fresh(turn.i("at"));
