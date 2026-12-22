@@ -193,8 +193,10 @@ pub(crate) fn mark(cwd: &Path) -> Result<String> {
     }
     Ok(digest(seen))
 }
+/// Whether something is left to commit. A merge settled with what the branch
+/// already had changes no file, and still has to be recorded.
 pub(crate) fn dirty(cwd: &Path) -> Result<bool> {
-    Ok(!git(
+    let changed = !git(
         cwd,
         &[
             "status",
@@ -203,7 +205,8 @@ pub(crate) fn dirty(cwd: &Path) -> Result<bool> {
             "--ignore-submodules=none",
         ],
     )?
-    .is_empty())
+    .is_empty();
+    Ok(changed || !rev(cwd, "MERGE_HEAD")?.is_empty())
 }
 pub(crate) fn secret_file(file: &str) -> bool {
     let lower = file.to_ascii_lowercase();

@@ -223,6 +223,21 @@ test "$(cat vendor/test.txt)" = test
     Ok(())
 }
 #[test]
+fn a_merge_that_changes_no_file_is_still_to_record() -> Result<()> {
+    let Fixture { c, w, _tmp, .. } = fixture()?;
+    let path = tree(&w);
+    snapshot(&c, &w, "Tests")?;
+    let held = git(path, &["write-tree"])?;
+    let args = ["commit-tree", held.trim(), "-p", "HEAD", "-m", "Elsewhere"];
+    let other = git(path, &args)?.trim().to_owned();
+    git(path, &["merge", "--no-ff", "--no-commit", &other])?;
+    assert!(git(path, &["status", "--porcelain"])?.trim().is_empty());
+    assert!(dirty(path)?);
+    let done = snapshot(&c, &w, "Merge")?;
+    assert!(!dirty(path)? && ancestor(path, &other, &done)?);
+    Ok(())
+}
+#[test]
 fn only_parent_conventions_in_handoffs_including_literal_paths() -> Result<()> {
     let Fixture {
         c,
