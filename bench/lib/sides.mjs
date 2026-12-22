@@ -507,7 +507,17 @@ export class Relais extends Workspace {
     const asked = [...screen.matchAll(/reply “(yes|I reviewed and approve)”/gi)].at(-1);
     return asked?.[1] ?? (this.decision(ticket)?.manual ? APPROVE : 'yes');
   }
+  // Nobody reads a delivery at once, and Relais takes no answer that fast.
+  async read() {
+    const shown = this.notes('.decision.json').map((p) => p.at ?? 0);
+    await delay(Math.min(2000, Math.max(0, ...shown) + 2000 - Date.now()));
+  }
+  async say(text) {
+    await this.read();
+    return super.say(text);
+  }
   async approvalTurn(message) {
+    await this.read();
     await this.terminal.say(message);
     const from = this.terminal.sent;
     await this.terminal.idle();
@@ -537,7 +547,12 @@ export class Relais extends Workspace {
       if (!this.presented(ticket)) {
         await this.approvalTurn(among > 1 ? SHOW.replace('.', ` of ${id}.`) : SHOW);
         typed += 1;
-        if (!this.presented(ticket)) continue;
+        if (!this.presented(ticket)) {
+          // Left behind by another one, it was checked again and is a new commit.
+          ticket = await this.rested(id);
+          if (ticket.state === 'approval') continue;
+          throw new Incident(`${id} waits for no approval: ${ticket.state}`);
+        }
       }
       this.proposal(ticket);
       await this.approvalTurn(this.words(ticket));
