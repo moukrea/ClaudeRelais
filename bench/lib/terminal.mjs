@@ -122,7 +122,7 @@ export function turn(file) {
 
 export class Terminal {
   constructor({ name, cwd, env, sockets, since = 0, quiet = 25000, limit = 3 * 3600e3 }) {
-    Object.assign(this, { name, cwd, quiet, limit, since, sent: 0 });
+    Object.assign(this, { name, cwd, quiet, limit, since, sent: 0, rows: 50 });
     this.env = { ...env, TMUX_TMPDIR: sockets };
   }
   tmux(...args) {
@@ -136,7 +136,7 @@ export class Terminal {
     const line = ['exec', quote(command), ...args.map(quote)].join(' ');
     execFileSync(
       'tmux',
-      ['new-session', '-d', '-s', this.name, '-x', '180', '-y', '50', '-c', this.cwd, line],
+      ['new-session', '-d', '-s', this.name, '-x', '180', '-y', String(this.rows), '-c', this.cwd, line],
       { cwd: this.cwd, env: this.env },
     );
   }
@@ -216,9 +216,19 @@ export class Terminal {
       if (bare(this.screen()).includes(end)) return;
     throw this.incident('what is typed does not show in the session');
   }
+  // A message taller than the window pushes the prompt out of it, and with it the only sign that the
+  // session takes the next key. The window grows then, and only then.
+  fit(text) {
+    const lines = text.split('\n').map((line) => Math.ceil((line.length + 1) / 170));
+    const rows = lines.reduce((sum, n) => sum + n, 25);
+    if (rows <= this.rows) return;
+    this.rows = rows;
+    this.tmux('resize-window', '-t', `=${this.name}:`, '-y', String(rows));
+  }
   // Types one message. The lines of a message are typed with a line feed between them, not pasted:
   // Claude Code marks pasted text as coming from somewhere else.
   async say(text) {
+    this.fit(text.trim());
     await this.ready();
     this.sent = Date.now();
     for (const [i, line] of text.trim().split('\n').entries()) {

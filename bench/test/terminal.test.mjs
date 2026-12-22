@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { cases, plan } from '../lib/cases.mjs';
 import { Terminal, cleanEnv, literal, turn, waiting } from '../lib/terminal.mjs';
 
 const tmux = spawnSync('tmux', ['-V']).status === 0;
@@ -26,6 +27,24 @@ test(
     assert.match(term.screen(), /already renewed twice; then\\; done/);
   },
 );
+
+test('The window grows for the one message that does not fit in it', { skip: !tmux }, (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bench-terminal-test-'));
+  const term = new Terminal({ name: 'tall', cwd: dir, env: cleanEnv(), sockets: dir });
+  t.after(() => {
+    term.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  term.start('cat');
+  const rows = () =>
+    Number(term.tmux('display-message', '-p', '-t', '=tall:', '#{window_height}').stdout);
+  const steps = (name) => plan(name).flatMap(([, list]) => list);
+  for (const step of cases.filter((name) => name !== 'orchestration').flatMap(steps))
+    term.fit(step.request);
+  assert.equal(rows(), 50);
+  term.fit(steps('orchestration')[0].request);
+  assert.ok(rows() > 70, String(rows()));
+});
 
 const rule = '─'.repeat(60);
 
