@@ -585,8 +585,10 @@ test('A commit approved elsewhere is not called a failure', async () => {
 
 test('The first reads can leave with the draft, in a folder that stays with its ticket', async () => {
   const { api, send, edit, end, read } = await setup('together');
-  const named = async (words) => (await send(words)).match(/with cd (\S+): draft/)?.[1];
+  let told;
+  const named = async (words) => (told = await send(words)).match(/with cd (\S+) \(its worktree/)?.[1];
   const first = await named('Fix the value in answer.cjs.');
+  assert.doesNotMatch(told, /Delivered work is on/);
   assert.equal(existsSync(first), false);
   const job = await api.draft({ ...draft('together'), route: 'here' });
   assert.equal(realpathSync(first), job.worktree);
@@ -597,6 +599,7 @@ test('The first reads can leave with the draft, in a folder that stays with its 
   assert.equal(await named('I reviewed and approve.'), undefined);
 
   const second = await named('Fix the value in answer.cjs again.');
+  assert.match(told, /Delivered work is on relais\/together\/integration, not in the project folder/);
   assert.notEqual(second, first);
   const next = await api.draft({ ...draft('together'), route: 'here' });
   assert.equal(realpathSync(second), next.worktree);

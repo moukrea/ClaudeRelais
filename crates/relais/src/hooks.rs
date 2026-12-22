@@ -733,12 +733,13 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
         if hints && record.b("shows") {
             lines.extend(crate::chat::waits(&path, session, &record))
         }
-        if hints && record.b("asks") && pending.is_empty() {
+        let ticket = new_work && rpc.is_some();
+        if hints && pending.is_empty() && record.b("asks") || ticket {
             lines.extend(crate::chat::delivered(&state, &path, &cwd))
         }
-        if new_work && rpc.is_some() {
+        if ticket {
             let tree = crate::git::alias(&state, record.s("nonce"));
-            lines.push(format!("Relais · For a new ticket here, send draft and your first reads in one message. Start those reads with cd {}: draft makes it the worktree of the ticket. The project folder may lack delivered work.", tree.display()))
+            lines.push(format!("Relais · For a new ticket here, send draft and your first reads in one message. Start those reads with cd {} (its worktree, which draft creates).", tree.display()))
         }
         lines.retain(|line| !line.is_empty());
         // An approval with nothing else to say needs no reply. Stopped here, the
