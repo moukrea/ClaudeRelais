@@ -411,17 +411,25 @@ if (mode === 'notice' && role === 'worker') {
 // opens the next turn, which carries the answer.
 let turn = prompt;
 let spent = 0.02;
-if (mode === 'background' && role === 'worker') {
-  spoke();
-  await pulse('Stop', { answer: 'The tests are running. I report when they end.', prompt, tasks: 1 });
-  await pulse('Status', { usd: previous + spent, prompt });
-  await wait(1800);
-  turn = randomUUID();
-  spent += 0.02;
-  queue('enqueue');
-  queue('dequeue');
-  await pulse('UserPromptSubmit', { prompt: turn });
-}
+if (mode.startsWith('background') && role === 'worker')
+  for (const [i, ms] of (mode === 'background' ? [1800] : [3200, 3200]).entries()) {
+    // Told of the first result, the session works, then waits for another.
+    if (i) {
+      const toolId = randomUUID();
+      spoke([{ type: 'tool_use', id: toolId, name: 'Read', input: {} }]);
+      await pulse('PreToolUse', { toolId });
+    }
+    spoke();
+    const said = i ? 'Waiting.' : 'The tests are running. I report when they end.';
+    await pulse('Stop', { answer: said, prompt: turn, tasks: 1 });
+    await pulse('Status', { usd: previous + spent, prompt: turn });
+    await wait(ms);
+    turn = randomUUID();
+    spent += 0.02;
+    queue('enqueue');
+    queue('dequeue');
+    await pulse('UserPromptSubmit', { prompt: turn });
+  }
 // A server left running holds the end of the session. Relais wakes it now and
 // then to keep its cache, and it has nothing to add.
 if (mode.startsWith('server') && role === 'worker') {

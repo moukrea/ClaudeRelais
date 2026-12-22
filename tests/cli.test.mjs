@@ -126,6 +126,14 @@ test('A session that waits for its background tests is heard once they end', (t)
     [['worker', false, 2]],
   );
 });
+test('A session that worked after a wait has the whole time for the next one', (t) => {
+  const { cli, draft, env } = fixture(t, 'background-twice');
+  // Eight times this for each wait: enough for one, not for both.
+  env.RELAIS_TEST_WARM_MS = '600';
+  const ticket = draft('--start');
+  assert.deepEqual([ticket.state, ticket.evidence.summary], ['delivered', 'Calculation fixed']);
+  assert.equal(cli('runs', ticket.id).length, 1);
+});
 test('A server left running ends neither in a lost answer nor in endless turns', (t) => {
   for (const mode of ['server', 'server-chatty', 'server-ask']) {
     const { cli, draft, env } = fixture(t, mode);

@@ -92,7 +92,8 @@ struct Controller<'a> {
     /// The end of the wait for a next turn.
     hold: Option<Instant>,
     /// The end of the wait for background work. The turns opened meanwhile to
-    /// keep the cache do not extend it.
+    /// keep the cache do not extend it. Once the session works, the next wait
+    /// has its own.
     patience: Option<Instant>,
     /// A hook of the session that waits to be told to wake it, and when.
     sleeper: Option<(Socket, Instant)>,
@@ -185,9 +186,9 @@ impl Controller<'_> {
             self.hold = None
         } else if !said && self.tasks > 0 {
             self.settle = None;
-            let plain = self.run.plain;
+            let kept = self.run.plain || self.run.keeps_warm();
             let end = *self.patience.get_or_insert_with(|| {
-                after(if plain {
+                after(if kept {
                     WAITS as u64 * super::warm()
                 } else {
                     BACKGROUND
@@ -306,7 +307,8 @@ impl Controller<'_> {
             "PreToolUse" => {
                 // A background subagent may still work once the turn is over.
                 if own {
-                    self.resumed()
+                    self.resumed();
+                    self.patience = None
                 }
                 self.clear()
             }
