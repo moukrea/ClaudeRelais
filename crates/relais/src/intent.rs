@@ -91,15 +91,26 @@ fn refusal(text: &str) -> bool {
     // "Read-only" speaks of the whole message at one of its ends, of a field elsewhere.
     re!(r"^(?:(?:stay|reste) )?(?:en )?(?:read[- ]only|lecture seule) ?[.,;:]|(?:^|[.,;:(] ?)(?:(?:stay|reste) )?(?:en )?(?:read[- ]only|lecture seule)[.!) ]*$").is_match(text)
         || clauses(text).any(|clause| {
+            // People leave out the comma: "non fais rien", "wait don't start".
+            let bare = re!(r"^(?:(?:oui|non?|yes|ok|okay|bon|attends|attendez|wait|hey|merci|thanks|stop)\b[ -]*)+").replace(clause, "");
+            let clause = bare.as_ref();
+            // "Fix the tests, don't change the code" still orders something, and
+            // "ne lance rien d'autre" only limits it.
+            if re!(r"\b(?:rien (?:\w+ )?(?:d'autre|de plus)|aucun\w* (?:autre|tests?))\b").is_match(clause)
+                || re!(r" (?:le|the) code$").is_match(clause) && clauses(text).any(|c| order(c, false))
+            {
+                return false;
+            }
             [
                 re!(r"^(?:surtout )?(?:ne |n')?(?:lance|confie|delegue|execute|demarre|implemente|code|reprends|relance|publie)\w* (?:surtout |absolument )?(?:rien|aucun|pas(?: (?:ca|cela|(?:le |ce |de )?ticket|la tache|l'agent|d'agent|le travail))?(?: (?:encore|maintenant|pour l'instant|pour le moment|avant|tant|sans)\b|$))"),
                 re!(r"^(?:surtout )?(?:ne |n')?(?:modifie|fais|change|touche|corrige)\w* (?:surtout |absolument )?(?:a )?(?:rien|pas|aucun fichier)(?: (?:ca|cela|le code|(?:les? |aux? |de )?fichiers?|le depot|de correction))?(?: (?:encore|maintenant|pour l'instant|pour le moment|avant|tant|sans)\b|$)"),
                 re!(r"^(?:surtout |merci de )?ne (?:pas|rien) (?:lancer|modifier|deleguer|executer|faire|changer|demarrer|implementer|coder)(?: (?:encore|maintenant|pour l'instant|pour le moment|avant|tant|sans)\b|$)"),
-                re!(r"\bsans (?:rien (?:lancer|executer|modifier|deleguer|changer|demarrer|implementer|coder|faire)|(?:le |la |les )?(?:lancer|executer|demarrer|deleguer|implementer|coder|(?:modifier|changer|toucher) (?:le|au) code)(?: (?:encore|maintenant|avant|tant|pour l'instant|pour le moment)\b|$))"),
+                re!(r"\bsans (?:rien (?:lancer|executer|modifier|deleguer|changer|demarrer|implementer|coder|faire)(?: (?:encore|maintenant|avant|tant|pour l'instant|pour le moment|du tout)\b|$)|(?:le |la |les )?(?:lancer|executer|demarrer|deleguer|implementer|coder|(?:modifier|changer|toucher) (?:le|au) code)(?: (?:encore|maintenant|avant|tant|pour l'instant|pour le moment)\b|$))"),
                 re!(r"^(?:brouillon seulement|pas (?:de |d')?(?:lancement|implementation|correction)|pas encore(?: de (?:lancement|correction))?|pas maintenant)(?: (?:pour l'instant|pour le moment)\b|$)"),
                 re!(r"^(?:(?:fais|prepare|ecris|redige|propose|donne|cree)(?:-moi)? )?(?:seulement|juste) un (?:plan|brouillon|ticket)\b"),
                 re!(r"^(?:do not|don't|never) (?:run|start|launch|delegate|implement|execute|resume|publish)(?: (?:anything|it|this|that|them|these|those|any(?: \w+)?|the (?:jobs?|tasks?|tickets?|agents?|work)))?(?: (?:yet|now|for now|until|before|without)\b|$)"),
                 re!(r"^(?:do not|don't|never) (?:change|edit|fix|touch|modify|do)(?: or \w+)*(?: (?:anything|any files?|the (?:code|files)))?(?: (?:yet|now|for now|until|before|without)\b|$)"),
+                re!(r"^(?:do not|don't) (?:code|write (?:any |the )?code|make (?:any |the )?(?:changes?|edits?)|build(?: anything)?)(?: (?:yet|now|for now|until|before|without)\b|$)"),
                 re!(r"^(?:draft only|not yet|not now)(?: for now\b|$)"),
                 re!(r"^(?:just|only) (?:explain|plan|draft)\b"),
                 re!(r"\bwithout (?:starting|running|making changes|changing anything)(?: (?:yet|now)\b|$)"),
@@ -266,12 +277,16 @@ fn relais_work(rest: &str, stop: bool) -> bool {
         || stop && (halted.is_match(&rest) || doing.is_match(&rest))
 }
 fn stops(s: &str) -> bool {
-    re!(r"^(?:(?:please|stp|tu peux|can you|peux-tu|ok)\s+)?(?:stop|pause|suspends?|arrete|arreter|interromps|mets?(?:-le)? en pause|halt|interrupt)\b")
+    let head = re!(r"^(?:(?:please|stp|tu peux|can you|peux-tu|ok|okay|non?|bon|attends|wait|hey|actually|en fait|finalement|merci|thanks|enough|c'est bon)[ ,]+)*").find(s).map_or(0, |m| m.end());
+    let s = &s[head..];
+    re!(r"^(?:stop|pause|suspends?|arrete|arreter|interromps|mets?(?:-le| (?:ca|tout|le (?:ticket|travail)|la tache|les tickets))? en pause|halt|interrupt)\b")
         .find(s)
-        .is_some_and(|m| relais_work(&s[m.end()..], true))
+        // "Stop you are on the wrong file" goes on with a sentence of its own.
+        .is_some_and(|m| relais_work(&s[m.end()..], true) || re!(r"^ (?:(?:tout|ca|it|all) )?(?:c'est|ca|tu|t'as|je|j'ai|you|you're|this is|that's|it's|i|i'm|wrong|mauvais)\b").is_match(&s[m.end()..]))
+        || re!(r"^(?:cancel|kill|annule[rz]?|stoppe[rz]?) (?:(?:le|la|les|ce|cette|mon|the|this|that|all|every|tous|current|running) )+(?:tickets?|jobs?|runs?|agents?|workers?|travail|tache)$").is_match(s)
 }
 fn opens(s: &str) -> bool {
-    re!(r"^(?:(?:peux-tu|tu peux|stp|can you|could you|please) )?(?:ouvre|rouvre|montre(?:[- ]moi)?|affiche|reviens sur|donne[- ]moi acces(?: aux?)?|open|reopen|show(?: me)?|go to|attach to)\b")
+    re!(r"^(?:(?:peux-tu|tu peux|stp|can you|could you|please) )?(?:ouvre|rouvre|(?:re-?)?montre(?:[- ]moi)?|(?:re-?)?affiche|fais(?:[- ]moi)? voir|(?:je peux|on peut|puis-je|can i|could i|may i|let me) (?:re)?(?:voir|see)|reviens sur|donne[- ]moi acces(?: aux?)?|open|reopen|show(?: me)?|go to|attach to)\b")
         .find(s)
         .is_some_and(|m| relais_work(&s[m.end()..], false))
 }
@@ -706,8 +721,10 @@ pub(crate) fn flags(text: &str) -> V {
         .is_some_and(|head| put_off(first) || enough(first) || !re!(r"^[, ]+(?:lance|start|reprends|run|corrige|fix|do it|fais-le)\b").is_match(&first[head.end()..]));
     let closed = re!(r"^(?:stop|annule|annuler|cancel|pause|confie\s*:|express\s*:|delegue\s*:)$")
         .is_match(first);
+    let waits = parts.len() == 1
+        && re!(r"^(?:wait|hold on|attends|attendez)(?: (?:for me|a (?:sec|second|minute|moment|bit)|un peu|une? (?:minute|seconde|instant)|(?:que je|until i|before you|avant de?) .*))?$").is_match(first);
     let aside = asking(first) || courteous(first) || stops(first) || opens(first);
-    let blocked = refused || !later && (yes || no || closed || aside && !own);
+    let blocked = refused || !later && (yes || no || closed || waits || aside && !own);
     let live = !refused && uncommitted(&request);
     let start = !blocked
         && !live

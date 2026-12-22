@@ -245,6 +245,24 @@ export const refuses = [
   '/relais:relais fix the header',
   // A list that speaks of the person still refuses.
   'Prepare the cart rewrite:\n- Do not change anything until I confirm',
+  // Typed fast, without the comma or the apostrophe.
+  'non fais rien',
+  'non fais pas ça',
+  'ok change rien',
+  'non lance rien',
+  'attends lance rien',
+  'wait don’t start',
+  'dont start yet',
+  'wait dont start',
+  'Don’t write any code yet',
+  'don’t code yet',
+  'Don’t make any changes',
+  'Explique le total, ne modifie pas le code',
+  'yes but I’m not sure',
+  'Attends',
+  'Wait for me',
+  'attends que je relise',
+  'No changes needed',
 ];
 // With a commit on the table: approve it, approve it then start the rest,
 // correct it, or none of these.
@@ -473,6 +491,9 @@ export const musings = [
   'Ok je vais y réfléchir',
   'Ok, I see',
   'Thanks!',
+  'Attends',
+  'Arrête tout.',
+  'Montre-moi le diff',
 ];
 // An order to commit lifts an earlier "don't commit". A word of the product
 // does not.
@@ -517,6 +538,14 @@ export const stops = [
   'Arrête de modifier le code.',
   'Stop pour ce soir.',
   'Mets en pause les deux tickets.',
+  'Arrête tu pars dans le mauvais sens',
+  'stop c’est pas le bon fichier',
+  'Non arrête',
+  'stop this is wrong',
+  'Mets ça en pause',
+  'Attends, stop',
+  'Cancel the ticket',
+  'Annule le ticket',
 ];
 // Their files stay uncommitted: no ticket, which always ends with a commit.
 export const uncommitted = [
