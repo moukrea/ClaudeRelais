@@ -466,6 +466,9 @@ fn assent(parts: &[(&str, bool)], own: bool, text: &str, turn: &V) -> V {
 }
 /// Whether a sentence says that something is not as it should be.
 fn faulty(s: &str) -> bool {
+    if re!(r"\b(?:no need|nothing (?:is |else )?(?:wrong|missing|broken|needs?)|(?:ne |n')manque rien|rien ne manque|pas besoin|trop (?:bien|cool|fort)|not too bad)\b").is_match(s) {
+        return false;
+    }
     re!(r"\b(?:must|needs?|has to|have to|wrong|missing|broken|incorrect|instead|i'd rather|(?:i want|i meant|i'd like) (?:the|an?|it|you|to|more|less)|il faut|il faudrait|faux|fausse|manque|plutot|a la place|prefere?|je (?:veux|voudrais) (?:les?|la|une?|que|plus|moins))\b").is_match(s)
         // "That should do" finds no fault.
         || re!(r"\b(?:should|too|doit|doivent|devrait|devraient|trop) \w").is_match(s)
@@ -608,12 +611,15 @@ pub(crate) fn flags(text: &str) -> V {
             || re!(r"^(?:est-ce|c'est quoi|qu'est-ce|qui|quand|combien|y a-t-il|is|are|does|do|did|was|were|has|have|which|who|when|can|should|could|would) ").is_match(first));
     let changes =
         !merely(&request) && (correct || own || later || parts.iter().any(|p| faulty(p.0)));
-    // A yes or a no that says what to change can only speak of the delivery on
-    // the table. Anything less clear is left to the model.
+    // A yes or a no that orders a change can only speak of the delivery on the
+    // table. A remark, or anything less clear, is left to the model.
     let fixes = (yes || no || accord.b("order"))
         && open_to
         && decision.is_null()
-        && changes
+        && (correct || own || later)
+        && refs.is_empty()
+        && !me(&request)
+        && !fate(&request)
         && !parts.iter().any(|(s, asks)| {
             *asks || put_off(s) || enough(s) || their_turn(s) || stops(s) || opens(s)
         })
