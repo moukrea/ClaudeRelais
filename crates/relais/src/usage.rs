@@ -51,6 +51,23 @@ fn latest(text: &str, summed: bool) -> Option<V> {
                 && row["message"]["model"] != "<synthetic>"
         })
 }
+/// Whether the person cut the last turn of a session short. They may have when
+/// nothing tells.
+pub(crate) fn interrupted(path: &Path) -> bool {
+    let text = recent(path).unwrap_or_default();
+    let last = text
+        .lines()
+        .rev()
+        .filter(|line| line.contains("\"user\"") || line.contains("\"assistant\""))
+        .filter_map(|line| serde_json::from_str::<V>(line).ok())
+        .filter(|row| matches!(row.s("type"), "user" | "assistant") && !row.b("isSidechain"))
+        // The message that comes now may already be the last one.
+        .take(2)
+        .map(|row| row["message"]["content"].to_string())
+        .collect::<Vec<_>>();
+    let cut = |said: &String| said.contains("[Request interrupted by user");
+    last.is_empty() || last.iter().any(cut)
+}
 /// How much of its context a session would write again: the peak also counts
 /// what a summary has since replaced.
 pub(crate) fn size(path: &Path) -> Option<i64> {

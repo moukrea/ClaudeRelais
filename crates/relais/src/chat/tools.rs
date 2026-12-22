@@ -229,7 +229,7 @@ impl Conversation {
                 "They want no commit: open no ticket, edit the project folder itself."
             );
             check!(
-                self.delegate && turn.b("canStart"),
+                self.delegate && starts(turn),
                 403,
                 "This message does not authorise a run."
             );
@@ -249,7 +249,6 @@ impl Conversation {
             || p["turn"] != turn["previous"]
             || p["warned"]["turn"] == turn["nonce"] && now() - p["warned"].i("at") > 1000
             || turn.has("decision")
-            || !turn.b("changes")
         {
             return Ok(());
         }
@@ -299,7 +298,7 @@ impl Conversation {
             .ok()
             .filter(|id| {
                 b.b("start")
-                    && turn.b("canStart")
+                    && starts(&turn)
                     && self.ticket(id).is_ok_and(|t| t["title"] != b["title"])
             })
             .unwrap_or_default();

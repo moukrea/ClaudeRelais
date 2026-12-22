@@ -187,6 +187,44 @@ test('A ticket left as it was for a reason is not sent back', async () => {
   // They ask about something else: no order to go on with the work.
   say('Which files are there?');
   assert.equal(await end('Only answer.cjs.'), undefined);
+test('A ticket nobody began costs no request when another change is approved', async () => {
+  const { api, say, send, end, start, state, edit, read, follow } = await setup('beside-idle');
+  follow();
+  const idle = await start();
+  assert.equal(await end('Which value do you want?'), undefined);
+  say('Set the value to 42 in answer.cjs meanwhile.');
+  const job = await api.draft({ ...draft('beside-idle'), title: 'Set it to 42', route: 'here' });
+  edit(job, 42);
+  assert.match((await end('It returns 42.')).systemMessage, /Reply “yes”/);
+  await read();
+  assert.equal(JSON.parse(await send('I reviewed and approve.')).continue, false);
+  assert.equal((await state(job.id)).state, 'delivered');
+  assert.equal((await state(idle.id)).state, 'working');
+});
+
+test('A commit they refused is not shown again as long as nothing changed', async () => {
+  const { api, say, end, start, state, edit, read } = await setup('refused');
+  const job = await start();
+  edit(job, 42);
+  assert.match((await end('It returns 42.')).systemMessage, /Reply “yes”/);
+  await read();
+  say('No, use 43 instead.');
+  assert.equal((await api.respond({ id: job.id })).worktree, job.worktree);
+  // A yes to this offer must not be a yes to the commit.
+  const why = '43 breaks the check, so I left the value. Tell me if you want me to change both.';
+  assert.equal(await end(why), undefined);
+  assert.equal((await state(job.id)).state, 'working');
+  assert.match(String(say('Change both.')), /waits for its correction/);
+  const asked = await end('It is as it was.');
+  assert.equal(asked.decision, 'block');
+  assert.match(asked.reason, /waits for its correction[\s\S]*call manage finish to show it again/);
+  assert.doesNotMatch(asked.reason, /retire/);
+  // They keep it after all.
+  say('Keep 42 then.');
+  await api.manage({ id: job.id, action: 'finish', text: 'It returns 42.' });
+  assert.equal((await state(job.id)).state, 'approval');
+});
+
 });
 
 test('Work the person interrupted is delivered at the end of a later reply', async () => {
@@ -599,6 +637,7 @@ test('An edit in the folder of the person is sent to a ticket once, and passes w
   assert.equal(touch(file), undefined);
   // What follows builds on that change, which no ticket would start from.
   writeFileSync(file, 'module.exports = 43\n');
+  await end('It returns 43.');
   assert.doesNotMatch(await send('Now rename the value.'), /For a new ticket here/);
   assert.equal(touch(file), undefined);
   // A branch of the conversation finds that change too.
@@ -677,11 +716,13 @@ test('In a conversation on several projects, a change without a commit is rememb
     cli(join(root, name), 'init', '--project', name, ...checks);
   }
   const projects = (await client.me()).projects.filter((p) => names.includes(p.id));
-  const { say, send, touch, folder } = conversation(projects, root, true, undefined, { atEnd: true });
+  const views = { atEnd: true };
+  const { say, send, end, touch, folder } = conversation(projects, root, true, undefined, views);
   saveScope(folder, 'Tests', projects, client.profile.device);
   const [file, other] = names.map((name) => join(root, name, 'answer.cjs'));
   assert.match(String(say('Fix the value in spread-a but don’t commit.')), /open no ticket/);
   writeFileSync(file, 'module.exports = 42\n');
+  await end('It returns 42.');
   assert.doesNotMatch(await send('Now rename the value.'), /For a new ticket here/);
   assert.equal(touch(file), undefined);
   assert.match(touch(other), /goes in a ticket/);

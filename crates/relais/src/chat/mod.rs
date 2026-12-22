@@ -22,8 +22,12 @@ use crate::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(crate) use finish::{asks, busy, settled, spoke, unfinished, unread};
-pub(crate) use heard::{beside_shown, delivered, heard, over, places, waits, woken};
+pub(crate) use finish::{asks, busy, holding, settled, spoke, unfinished, unread};
+use heard::starts;
+pub(crate) use heard::{
+    beside_shown, delivered, heard, over, places, underway, unspent, waits, woken,
+};
+pub(crate) use tools::drafted;
 
 const ACTIONS: &[&str] = &[
     "stop", "recover", "release", "retire", "reopen", "recheck", "review", "land", "sync",
@@ -193,15 +197,7 @@ impl Conversation {
     /// One start for each message. A yes that comes with another request also
     /// settles its decision, once.
     fn grant(&self, turn: &V) -> PathBuf {
-        self.folder.join(format!(
-            "grant-{}",
-            key_for(&format!(
-                "{}:{}{}",
-                self.session,
-                turn.s("nonce"),
-                if turn.b("yes") { ":yes" } else { "" }
-            ))
-        ))
+        heard::grant(&self.folder, &self.session, turn)
     }
     fn check(&self, turn: &V) -> Result<()> {
         check!(

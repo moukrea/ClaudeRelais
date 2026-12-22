@@ -50,6 +50,34 @@ pub(crate) fn heard(folder: &Path, session: &str, turn: &mut V) -> Result<String
     }
     Ok(kind)
 }
+/// Whether the reply to a message was still being written at that moment. Only
+/// the end that Claude Code reports tells.
+fn unended(folder: &Path, session: &str, turn: &V) -> bool {
+    read_json(ended(folder, session), V::Null)
+        .is_ok_and(|end| end["turn"] != turn["nonce"] && end["woken"] != turn["nonce"])
+}
+/// The same, when another message comes. An hour later, the conversation was
+/// rather closed before that end.
+pub(crate) fn underway(folder: &Path, session: &str, turn: &V) -> bool {
+    turn["nonce"].is_string()
+        && now() - turn.i("at") < 60 * 60_000
+        && unended(folder, session, turn)
+}
+/// The job a message started, if any.
+pub(super) fn grant(folder: &Path, session: &str, turn: &V) -> PathBuf {
+    let yes = if turn.b("yes") { ":yes" } else { "" };
+    let key = key_for(&format!("{session}:{}{yes}", turn.s("nonce")));
+    folder.join(format!("grant-{key}"))
+}
+/// Whether a message asked for work that nothing has started yet.
+pub(crate) fn unspent(folder: &Path, session: &str, turn: &V) -> bool {
+    starts(turn) && !grant(folder, session, turn).exists()
+}
+/// A message starts a job by its own words, or by those of the one before when
+/// it came while the model was still looking into it.
+pub(super) fn starts(turn: &V) -> bool {
+    turn.b("canStart") || turn.b("standing")
+}
 /// Claude Code opened a turn by itself: the reply to the person is over, even
 /// when they cut it short.
 pub(crate) fn woken(folder: &Path, session: &str, nonce: &V) -> Result<()> {
@@ -171,7 +199,6 @@ pub(crate) fn beside_shown(folder: &Path, session: &str, turn: &V) -> Result<Opt
         || p.s("id").is_empty()
         || p["turn"] != turn["previous"]
         || turn.has("decision")
-        || !turn.b("changes")
     {
         return Ok(None);
     }
@@ -219,12 +246,9 @@ pub(crate) fn delivered(state: &crate::config::State, folder: &Path, cwd: &Path)
     ))
 }
 impl Conversation {
-    /// Whether the reply to this message is still being written. Only the end
-    /// that Claude Code reports tells.
+    /// Whether the reply to this message is still being written.
     pub(super) fn running(&self, turn: &V) -> bool {
-        self.at_end
-            && read_json(ended(&self.folder, &self.session), V::Null)
-                .is_ok_and(|end| end["turn"] != turn["nonce"] && end["woken"] != turn["nonce"])
+        self.at_end && unended(&self.folder, &self.session, turn)
     }
     /// What dates from this message, or just before it, stands until the end
     /// of the reply. After that, fifteen minutes.

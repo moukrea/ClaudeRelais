@@ -360,7 +360,7 @@ impl Conversation {
             && t["state"] == "open"
             && (here || t.s("origin").starts_with("finding-") || t.has("bundle"));
         check!(
-            turn.b("canStart") && (!current || mine),
+            starts(&turn) && (!current || mine),
             403,
             "This message does not authorise this work or its draft changed."
         );

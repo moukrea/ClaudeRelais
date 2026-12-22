@@ -974,6 +974,24 @@ pub(crate) fn place(turn: &mut V, pending: &str, approves: bool, offered: bool) 
         _ => {}
     }
 }
+/// A message typed while the model still works on the one before adds to it.
+/// What that one forbids holds until this one speaks of it. What it ordered can
+/// still begin, when `order` tells that nothing has and nobody cut it short.
+pub(crate) fn carry(turn: &mut V, before: &V, text: &str, order: bool) {
+    let said = own_words(text);
+    if before.b("keepTests") && !re!(r"\b(?:tests?|specs?)\b").is_match(&said) {
+        turn["keepTests"] = json!(true)
+    }
+    if before.b("live")
+        && !turn.b("live")
+        && !re!(r"\b(?:commit|push|pousse|livre|deliver|ticket|worktree)").is_match(&said)
+    {
+        turn["live"] = json!(true);
+        turn.without(&["canStart"])
+    } else if order && !turn.b("canStart") && !turn.b("live") && !turn.b("halts") {
+        turn["standing"] = json!(true)
+    }
+}
 pub(crate) fn flags(text: &str) -> V {
     let text = text.trim();
     let norm = fold(text);
@@ -1136,7 +1154,8 @@ pub(crate) fn flags(text: &str) -> V {
         "canStart":start,"resume":start&&resume,"stop":stop,"openTerminal":terminal,"openQuestions":questions,
         "addressed":addressed_reply(text),"accessHash":access,"delegate":dispatch_order(text),
         "go":goes(&norm).then_some(true),"changes":changes,"fixes":fixes.then_some(true),"asks":answers.then_some(true),"live":live.then_some(true),"delivers":delivers.then_some(true),
-        "beyond":onward(&after).then_some(true),
+        "beyond":onward(&after).then_some(true),"slash":slash.then_some(true),
+        "halts":(refused||no||closed||waits||stop||dropped).then_some(true),
         "shows":shows.then_some(true),"another":(shows&&another(&norm)).then_some(true),"ordered":ordered.then_some(true),"dropped":dropped.then_some(true),"welcome":welcome.then_some(true),
         "assent":accord,"more":more,"hash":key_for(text)
     }).compact()
@@ -1185,6 +1204,35 @@ mod tests {
         ] {
             assert!(dispatch_order(msg))
         }
+    }
+    #[test]
+    fn a_second_message_adds_to_the_first() {
+        let order = "Find out why the total is wrong, then fix it without touching the tests.";
+        let held = "Fix the total but don't commit.";
+        let read = |before: &str, text: &str, order: bool| {
+            let mut turn = flags(text);
+            carry(&mut turn, &flags(before), text, order);
+            turn
+        };
+        let next = read(order, "Why only with a discount?", true);
+        assert!(next.b("standing") && next.b("keepTests") && !next.b("canStart"));
+        for text in [
+            "No, leave it.",
+            "Stop.",
+            "Wait",
+            "Don't change anything.",
+            "/clear",
+        ] {
+            assert!(!read(order, text, true).b("standing"), "{text}")
+        }
+        // Cut short, only what it forbids is left of it.
+        let next = read(order, "Why only with a discount?", false);
+        assert!(!next.b("standing") && next.b("keepTests"));
+        assert!(!read(order, "You may change the tests too.", true).b("keepTests"));
+        let next = read(held, "It is in cart.js.", true);
+        assert!(next.b("live") && !next.b("canStart") && !next.b("standing"));
+        let next = read(held, "Fine, commit it.", true);
+        assert!(!next.b("live"));
     }
     #[test]
     fn a_constraint_is_no_refusal() {

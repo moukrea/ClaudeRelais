@@ -127,9 +127,9 @@ function conversation(projects, cwd, delegate = true, scope, views) {
   };
   const say = (prompt, preview, from) => hook('prompt', { prompt }, preview, from);
   // The same message in a session whose hook reaches the conversation.
-  const send = async (prompt) => {
+  const send = async (prompt, more = {}) => {
     const { value } = await tools.open();
-    return String(hook('prompt', { prompt }, '', cwd, [value.args.at(-1)]));
+    return String(hook('prompt', { prompt, ...more }, '', cwd, [value.args.at(-1)]));
   };
   // What the conversation finds again once it has been compacted.
   const compact = () => String(hook('compact', { source: 'compact' }));

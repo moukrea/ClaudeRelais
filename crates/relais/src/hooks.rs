@@ -651,7 +651,7 @@ fn astray(
         return Ok(None);
     }
     write_json(&told, &json!({"turn":seen["nonce"],"at":now()}))?;
-    if seen.b("asks") {
+    if seen.b("asks") && !seen.b("standing") {
         return Ok(Some("Relais · They asked a question: answer it and offer the change, without editing. Only if they did ask for this edit in their own folder, make it again and it will pass.".into()));
     }
     let mut place = doing(state, folder, session);
@@ -758,6 +758,13 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
     let pending = crate::chat::heard(&path, session, &mut record).unwrap_or_default();
     if unread {
         record.without(&["fixes", "nearly"])
+    }
+    // Typed while the model still works on the message before, this one adds to
+    // it. Cut short instead, only what that one forbids stands.
+    if rpc.is_some() && crate::chat::underway(&path, session, &seen) {
+        let order = crate::chat::unspent(&path, session, &seen)
+            && !crate::usage::interrupted(Path::new(data.s("transcript_path")));
+        intent::carry(&mut record, &seen, text, order)
     }
     if envvar("RELAIS_JOURNAL") == "1" {
         record["text"] = json!(text)
