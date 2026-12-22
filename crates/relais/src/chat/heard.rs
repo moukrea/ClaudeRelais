@@ -63,8 +63,18 @@ pub(super) fn leaves(said: &str) -> bool {
     text.split(['.', '!', '?', '\n', ';']).any(|s| {
         // "Once you approve this commit" names it, and says nothing of what follows.
         intent::tied(s).is_some_and(|rest| {
-            intent::past_commit(&rest)
-                || !re!(r"(?i)integrat|int[èe]gr|commit|merge|fusionn|land").is_match(&rest)
+            let ours = |part: &str| {
+                re!(r"(?i)integrat|int[èe]gr|commit|merge|fusionn|land").is_match(part)
+            };
+            // "After approval: nothing."
+            !re!(r"(?i)^[\s,:–—*-]*(?:(?:nothing|none|rien|aucune?|n/a)\b.*)?$").is_match(&rest)
+                && (intent::past_commit(&rest)
+                    || !ours(&rest)
+                    // "Relais integrates it, and I restart the server."
+                    || re!(r"(?i)[,:()]|\b(?:and|then|et|puis)\b").split(&rest).any(|part| {
+                        !ours(part)
+                            && re!(r"(?i)\b(?:I|we|je|on)\b|\bj['’]").is_match(part)
+                    }))
         })
     })
 }
@@ -168,6 +178,12 @@ mod tests {
             "Le push viendra après ton accord.",
             "Dès que tu valides, je relance l’import.",
             "Once you approve this commit, I’ll restart the server.",
+            "Once you approve, Relais integrates it and I restart the server.",
+            "Une fois validé, Relais l’intègre et je lance `bin/reload`.",
+            "Once you approve, Relais integrates it and I go ahead with the release.",
+            // What the instruction of a ticket asks for.
+            "The header is fixed.\n\nAfter approval: push to origin.",
+            "L’en-tête est corrigé.\n\n**Après accord :** vider le cache.",
         ] {
             assert!(leaves(said), "{said}")
         }
@@ -177,6 +193,8 @@ mod tests {
             "Relais commits it after your approval.",
             "Members are charged once the loan ends.",
             "Une fois validé, Relais l’intègre.",
+            "The header is fixed.\n\nAfter approval: nothing.",
+            "L’en-tête est corrigé. Après accord : rien de plus.",
         ] {
             assert!(!leaves(said), "{said}")
         }

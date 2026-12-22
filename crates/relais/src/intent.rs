@@ -25,18 +25,32 @@ fn own_words(text: &str) -> String {
     typed_words(text, |_| "x")
 }
 /// The word that stands for a piece of code where a command may be left for
-/// after the change: a step of the ticket, another command, or only a name.
+/// after the change: a step of the ticket, one that sends the work somewhere,
+/// any other command, or only a name. Nobody types the last three.
 fn stand_in(code: &str) -> &'static str {
+    let printed = code.starts_with('`');
     let code = code.trim_matches(|c: char| "`\"“”«» $".contains(c));
-    if !re!(r"^(?:\.{0,2}/|(?:bin|scripts?|tools?)/|(?:sudo|git|gh|glab|npm|npx|pnpm|yarn|bun|node|deno|docker|podman|kubectl|helm|systemctl|ssh|scp|rsync|curl|make|cargo|go|pip|python3?|uv|poetry|terraform|ansible[\w-]*|vercel|netlify|wrangler|firebase|heroku|fly|aws|gcloud|az) )").is_match(code) {
-        "y"
-    } else if re!(r"(?i)\b(?:tests?|check|lint\w*|build|fmt|format|typecheck|tsc|compile)\b").is_match(code)
-        && !re!(r"(?i)\b(?:push|publish|deploy\w*|release|restart|reload|up)\b").is_match(code)
+    // One command alone, that checks or builds in the folder it runs in.
+    if re!(r"(?i)^(?:(?:npm|pnpm|yarn|bun|deno|npx|node|uv|poetry|bundle exec|just|task|make|cargo|go|mvn|gradle|\./gradlew|dotnet|mix|flutter|swift|composer|python3?|php artisan|sh|bash)(?: run)? )?-{0,2}(?:m )?(?:[\w.-]*/)*(?:tests?|check|lint\w*|build|fmt|format|typecheck|tsc|compile|pytest|rspec|phpunit|phpstan|jest|vitest|eslint|stylelint|prettier|rubocop|ruff|mypy|clippy|shellcheck|vet)[:\w.-]*(?: [^&|;]*)?$").is_match(code)
+        && !re!(r"(?i)\b(?:push|publish|deploy\w*|release|restart|reload|up|install|start|on|server)\b|s3://|\w@\w|\w:/").is_match(code)
     {
         "the build"
+    } else if printed && (past_commit(code) || re!(r"--prod\b").is_match(code)) {
+        "xpushx"
+    } else if re!(r"^(?:\.{1,2}/|[~/]\S*(?:bin/|\.sh\b)|(?:bin|scripts?|tools?)/|(?:sudo|git|gh|glab|npm|npx|pnpm|yarn|bun|node|deno|docker|podman|kubectl|helm|systemctl|ssh|scp|rsync|curl|make|cargo|go|pip|python3?|uv|poetry|terraform|ansible[\w-]*|vercel|netlify|wrangler|firebase|heroku|fly|aws|gcloud|az) )").is_match(code)
+        || printed && re!(r"^(?:[A-Z_][A-Z\d_]*=\S* )*[a-z][\w./+-]* \S").is_match(code)
+    {
+        "xcommandx"
     } else {
-        "x"
+        "xnamex"
     }
+}
+/// The same text, where the branch or the tag a request names is not code.
+fn unquoted(text: &str) -> std::borrow::Cow<'_, str> {
+    re!(
+        r"(?i)\b((?:merge|fusionne[rz]?|push|pousse[rz]?|rebase|tag)\b[^.!?;`\n]{0,40})`([\w./-]+)`"
+    )
+    .replace_all(text, "$1$2")
 }
 fn typed_words(text: &str, code: fn(&str) -> &'static str) -> String {
     let text = re!(r"(?s)```.*?```").replace_all(text, "\n");
@@ -196,11 +210,14 @@ fn delivers(text: &str) -> bool {
 /// Speaks of something past the commit: a push, a pull request, a release. Then
 /// an approval may leave work to do, and what is left is for the model to read.
 pub(crate) fn past_commit(text: &str) -> bool {
-    // "The push notifications", "the publish button" speak of the product, and
-    // "for the next release" tells when.
-    let text = re!(r"\b(?:for|in|into|with|of|pour|dans|avec|de) (?:the |this |our |your |la |cette |notre )?(?:next |same |coming |upcoming |current |prochaine |meme )?release\b|\b(?:the|this|our|la|cette|notre) (?:next |coming |upcoming |prochaine )?release (?:needs?|has|is|will|must|should|contains?|doit|sera|est|contient|a besoin)\b").replace_all(&fold(text), " ").into_owned();
-    let text = re!(r"\bpush(?:es|ed)? (?:notifications?|buttons?|messages?|the \w+ (?:down|up|left|right))\b|\bnotifications? push\b|\b(?:bouton|button|date|page|notes?|etat|status|state|statut) (?:de |of |to |la |the )*(?:push|publi\w*|release|deploy\w*|deploi\w*)\b|\b(?:release|publish(?:ing)?|deploy(?:ment)?) (?:dates?|buttons?|pages?|notes?|status|states?|forms?)\b").replace_all(&text, " ").into_owned();
-    re!(r"\b(?:push\w*|pousse[rz]?|(?:re-?)?(?:deploy\w*|deploi\w*|publish\w*|publi(?:e|er|es|ez))|releases?|pull requests?|merge requests?|[pm]rs?|(?:merge|fusionne[rz]?)\b[^.!?;]{0,40}\b(?:to|into|in|on|dans|sur|vers|avec) (?:main|master|prod\w*))\b").is_match(&text)
+    // "For the next release" tells when, and "the next release needs" why.
+    ships(&re!(r"\b(?:for|pour) (?:the |this |our |your |la |cette |notre )?(?:next |same |coming |upcoming |current |prochaine |meme )?release\b|\b(?:the|this|our|la|cette|notre) (?:next |coming |upcoming |prochaine )?release (?:needs?|contains?|contient|a besoin)\b").replace_all(&fold(text), " "))
+}
+/// The same whatever is said of a release.
+fn ships(text: &str) -> bool {
+    // "The push notifications", "the publish button" speak of the product.
+    let text = re!(r"\bpush(?:es|ed)? (?:notifications?|buttons?|messages?|the \w+ (?:down|up|left|right))\b|\bnotifications? push\b|\b(?:bouton|button|date|page|notes?|etat|status|state|statut) (?:de |of |to |la |the )*(?:push|publi\w*|release|deploy\w*|deploi\w*)\b|\b(?:release|publish(?:ing)?|deploy(?:ment)?) (?:dates?|buttons?|pages?|notes?|status|states?|forms?)\b").replace_all(text, " ").into_owned();
+    re!(r"\b(?:push\w*|pousse[rz]?|(?:re-?)?(?:deploy\w*|deploi\w*|publish\w*|publi(?:e|er|es|ez))|releases?|pull requests?|merge requests?|[pm]rs?|(?:merge|fusionne[rz]?)\b[^.!?;]{0,40}\b(?:to|into|in|on|dans|sur|vers|avec) (?:(?:the |la )?(?:[\w./-]+ )?branche?|main|master|trunk|develop\w*|staging|prod\w*))\b").is_match(&text)
 }
 /// Whether a request goes on after the change itself. An approval that nobody
 /// answers would lose the rest, so any doubt counts.
@@ -221,15 +238,23 @@ fn onward(text: &str) -> bool {
                 clauses(&rest).any(|c| order(c, false) || reads(c) || outlasts(c))
             })
         })
-        || re!(r"\b(?:then|afterwards?|after that|finally|once \w+(?:'s| is| are)? \w+|puis|ensuite|enfin|apres ca|une fois \w+)\b[, ]*").split(text).skip(1).any(|rest| {
-            clauses(rest).find(|clause| !clause.is_empty()).is_some_and(outlasts)
+        || re!(r"\b(?:then|afterwards?|after that|finally|once \w+(?:'s| is| are)? \w+|puis|ensuite|enfin|apres ca|une fois \w+|(?:once|when|as soon as|after|quand|des que|lorsque|une fois)(?: que)? (?:(?:it|that|this|everything|all|c|tout|(?:the|le|la) (?:change|fix|work|commit|ticket|branch|changement|correctif|branche))(?:'s|'est| is| has been| est| sera)? )?(?:merged?|mergee?|integrated|landed|committed|done|in|ready|finished|integree?|fusionnee?|finie?|faite?|prete?|bon|termine))\b[, ]*").split(text).skip(1).any(|rest| {
+            clauses(rest).find(|clause| !clause.is_empty()).is_some_and(|clause| outlasts(clause) || ships(clause))
         })
-        // "And tell the team" as well, unless the product does it. Two names
-        // printed as code are a list.
+        // "Clear the cache afterwards", or a push after a comma.
+        || clauses(text).any(|clause| {
+            re!(r"^(?:(?:run|do|execute[rz]?|lance[rz]?|fais) )?xpushx(?:$| (?:when|once|after\w*|on|to|for|quand|apres|ensuite|sur|vers|pour)\b)").is_match(clause)
+                || re!(r"^(.+?) (?:afterwards?|after that|ensuite|apres(?: ca)?)$").captures(clause).is_some_and(|m| outlasts(&m[1]))
+        })
+        // "And tell the team" as well, unless the product does it.
         || re!(r"\b(?:and|et)\b").split(text).skip(1).any(|rest| {
             let rest = rest.split(['.', '!', '?', ';']).next().unwrap_or("");
-            clauses(rest).next().is_some_and(|clause| clause != "y" && outlasts(clause))
-                && !re!(r"\b(?:users?|members?|clients?|customers?|players?|visitors?|buttons?|pages?|timers?|when|if|on|utilisateurs?|membres?|joueurs?|visiteurs?|boutons?|quand|si|au clic)\b").is_match(rest)
+            clauses(rest).next().is_some_and(|clause| {
+                outlasts(clause)
+                    && !re!(r"\b(?:users?|members?|clients?|customers?|players?|visitors?|buttons?|pages?|timers?|on (?:click|save|submit|load|error|change|focus|blur|close|open|scroll|hover|start|exit|\w+ing)|utilisateurs?|membres?|joueurs?|visiteurs?|boutons?|au clic)\b").is_match(clause)
+                    && (!re!(r"\b(?:when|if|quand|si)\b").is_match(clause)
+                        || re!(r"\b(?:when|if|quand|si) (?:(?:it|that|this|all|everything|c|tout)(?:'s|'est| is| est)? )?(?:in|merged?|mergee?|done|ready|approved|integrated|integree?|bon|ok|finie?|prete?|validee?)\b").is_match(clause))
+            })
         })
 }
 /// What a sentence says beside "once approved" or "après ma validation". Nothing
@@ -249,7 +274,11 @@ fn outlasts(clause: &str) -> bool {
     let own = re!(
         r"^(?:tell (?:me|us)|dis[- ](?:moi|nous)|(?:re)?(?:run|launch|start|lance[rz]?) (?:(?:the|all|every|its|your|les?|la|tous|toute|tes) )*(?:[\w-]+ ){0,2}(?:tests?|checks?|lint\w*|builds?|suite|specs?|controles?|verifications?))\b"
     );
-    !own.is_match(body)
+    // A test or a build on their server is not one of its steps.
+    let away = re!(
+        r"\b(?:on|in|to|sur|dans|en|vers) (?:(?:the|my|our|your|a|le|la|les|mon|ma|notre|un|une) )?(?:[\w-]+ )?(?:servers?|serveurs?|machines?|prod|production|staging|preprod|vps)\b"
+    );
+    (!own.is_match(body) || away.is_match(body))
         && re!(r"(?x)^(?:
         (?:re)?(?:start|launch|run|install)|reload|reboot|clear|flush|purge[rz]?|vide[rz]?|ask|demande[rz]?|tell|inform|warn|ping|message|e?mail|post|announce
         |comment\ (?:on|under|in)|remind|schedule|watch|monitor|upload|sync|continue|carry\ on|keep\ going|move\ on
@@ -265,13 +294,13 @@ fn outlasts(clause: &str) -> bool {
         |(?:delete|remove|drop|supprime[rz]?|efface[rz]?)\b.{0,30}\b(?:branch(?:es)?|branches?|worktrees?|tags?)
         |(?:update|mets?\ a\ jour)\b.{0,30}\b(?:issue|ticket|board|server|serveur|machines?|app|appli)
         # Only a command, printed as code.
-        |(?:(?:run|execute[rz]?|do|fais)\ )?[xy]$
+        |(?:(?:run|execute[rz]?|do|fais)\ )?x(?:command|push)x$
         )(?:\b|$)").is_match(body)
 }
 /// What becomes of the delivery, or of other work. It changes nothing in what
 /// is on the table.
 fn fate(text: &str) -> bool {
-    past_commit(text)
+    ships(&fold(text))
         || re!(r"\b(?:merg\w*|fusionn\w*|integrat\w*|integr(?:e|er|es|ez)|land|ship|commit\w*|deliver\w*|livr(?:e|er|es|ez|aisons?)|accept\w* (?:it|this|that|the|le|la|les|cette|ce)|move on|carry on|pass(?:e|er|es|ez) (?:a|au|aux)|prod|production|live|en ligne|(?:other|another|next|autres?|prochaine?|suivante?) (?:one|tickets?|jobs?|tasks?|taches?)|(?:ticket|tache|livraison) (?:suivante?|d'avant)|after (?:that|this|it)|once \w+|apres ca|une fois \w+)\b").is_match(text)
 }
 /// An order that gives up the work on the table as a whole: its ticket, its
@@ -602,7 +631,7 @@ fn approved_and_more(text: &str) -> V {
         let unsettled = me(rest)
             || fate(&after)
             || clauses(rest).any(drops)
-            || re!(r"\b(?:no|not|pas|sans|without|jamais|aucun\w*|still|yet|encore|after|later|apres|plus tard|demain|tomorrow|approv\w*|approuv\w*|valid(?:e|es|er|erai|ons|ez)|review\w*|reli(?:s|re|rai|sons)|relu|relecture|read|reading|look|looking|see|regard\w*|verra|together|ensemble|squash\w*)\b").is_match(&after)
+            || re!(r"\b(?:no|not|pas|sans|without|jamais|aucun\w*|still|yet|encore|after|later|apres|plus tard|demain|tomorrow|approv\w*|approuv\w*|valid(?:e|es|er|erai|ons|ez)|review\w*|reli(?:s|re|rai|sons)|relu|relecture|read|reading|look|looking|see|regard\w*|verra|together|ensemble|squash\w*|(?:show|present|ask|tell)(?: \w+){0,2} again|come back|remontre\w*|redemande\w*|represente\w*)\b").is_match(&after)
             // "And it's perfect": good once this is done too.
             || re!(r"\b(?:c'est|ce sera|ce serait|ca|cela|on est|tout est|le reste|the rest|sinon|otherwise|presque|almost|good to go|all (?:good|set)|go ahead|vas-y|allez-y|y aller)\b|(?:^|[.,;:!] ?|\b(?:and|et|then|puis|alors|so|donc|ensuite) )(?:good|fine|ok|okay|ready|done|perfect|great|bon|bons|parfait|pret)(?:$| ?[.,;!]| (?:to|for|by|with|pour|comme)\b)").is_match(rest);
         // It takes back, finishes or speaks of what was just done.
@@ -612,7 +641,7 @@ fn approved_and_more(text: &str) -> V {
             || touches
             || refusal(rest)
             || more.iter().any(|p| faulty(p.0))
-            || re!(r"\b(?:same|meme|include[ds]?|inclus?|here|there|ici|dedans)\b|\b(?:the|this|ce|cet|cette|le|la) (?:commit|diff|change|changement|livraison|delivery)\b").is_match(rest)
+            || re!(r"\b(?:same|meme|include[ds]?|inclus?|here|there|ici|dedans)\b|\b(?:the|this|ce|cet|cette|le|la) (?:commit|diff|change|changement|livraison|delivery)\b|\b(?:(?:in|into|to|with|on|dans|avec|a|sur) (?:the|this|your|ce|cette|le|la|ton)|au|du) (?:same |current |meme )?(?:ticket|task|job|branch|tache|branche)\b").is_match(rest)
             || re!(r"\b(?:but|except|unless|wait|hold|instead|rather|however|(?:and|but|et) first|before|until|once|only if|provided|don't|do not|never|make sure|ensure|check|verify|mais|sauf|attends|attendez|plutot|cependant|toutefois|d'abord|avant|jusqu'a|tant que|une fois|a condition|ne|assure-toi|verifie)\b|\bn'|\bfirst(?: ?[.,;!]|$)|\b(?:it|its|this|that|these|them|those)\b|-(?:le|la|les)\b|\b(?:and|et|then|puis|now|maintenant|also|aussi) (?:merge|integrate|commit|push|publish|deploy|land|integre|fusionne|pousse|publie|deploie)\b").is_match(&after);
         found = if added && !bound && orders(next, *asks) {
             json!({"decision":decision,"approvalFor":target,"reviewed":reviewed}).compact()
@@ -818,7 +847,7 @@ pub(crate) fn flags(text: &str) -> V {
     let said = own_words(text);
     let (decision, target, reviewed) = permission(&norm);
     let request = free_of_tests(&said);
-    let after = free_of_tests(&typed_words(text, stand_in));
+    let after = free_of_tests(&typed_words(&unquoted(text), stand_in));
     let mut refs = vec![];
     for m in re!(r"(?i)\bR-[0-9A-F]{10}\b").find_iter(text) {
         let id = m.as_str().to_ascii_uppercase();

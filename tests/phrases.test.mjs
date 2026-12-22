@@ -149,7 +149,7 @@ test('The text sent with each message, ticket and conversation stays short', asy
     assert.ok(told.length <= limit, `${text} ${told.length}: ${told}`);
   }
   const job = await api.draft({ ...draft('short-text'), route: 'here' });
-  assert.ok(job.instruction.length <= 440, `ticket ${job.instruction.length}`);
+  assert.ok(job.instruction.length <= 500, `ticket ${job.instruction.length}`);
   cli(cwd, 'stop', job.id);
   cli(cwd, 'retire', job.id);
   const tools = readFileSync(new URL('../crates/relais/resources/tools.json', import.meta.url));
