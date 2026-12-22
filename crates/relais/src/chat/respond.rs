@@ -1,5 +1,22 @@
 use super::*;
 const CHANGED: &str = "The decision changed. Present the ticket again.";
+/// What one entry of a ticket holds, with room to say that more follows.
+const ENTRY: usize = 11800;
+/// Every part of a long message, whole: the first one for the ticket to act
+/// on, the others for its notes.
+fn parts(text: &str, first: usize) -> Vec<String> {
+    let mut left = text.trim();
+    let mut out = vec![];
+    while !left.is_empty() {
+        let part = excerpt(left, if out.is_empty() { first } else { ENTRY });
+        left = left[part.len()..].trim_start();
+        out.push(part.trim_end().to_owned())
+    }
+    if out.len() > 1 {
+        out[0].push_str("\n[This message goes on in the notes of the ticket. Read them whole in thread.txt, beside the file that holds this request.]")
+    }
+    out
+}
 
 impl Conversation {
     fn resume_reply(&mut self, t: &V, turn: &V) -> Result<V> {
@@ -244,7 +261,7 @@ impl Conversation {
         check!(
             !p.s("id").is_empty() && p["id"] == ticket_id(b.s("id"))? && shown,
             409,
-            "Present one decision with ticket, then wait for the next user message. To pass on a correction the person just described, show the delivery with ticket, then use respond again now with the same words."
+            "Present one decision with ticket, then wait for the next user message. To pass on a correction the person just described, show the delivery with ticket, then call respond again now."
         );
         let t = self.ticket(b.s("id"))?;
         check!(
@@ -282,9 +299,17 @@ impl Conversation {
             409,
             CHANGED
         );
+        // The hook kept the person's own words: a copy costs output, and one
+        // changed character would be refused.
+        let (given, said) = (b.s("text").trim(), turn.s("said").trim());
+        let copied = key_for(given) == turn["hash"];
         if kind == "request" {
-            let decline = key_for(b.s("text")) == turn["hash"]
-                && re!(r"(?i)^(?:no|non|refuse|decline)\s*[!.]?$").is_match(b.s("text"));
+            let decline = (copied || given.is_empty())
+                && re!(r"(?i)^(?:no|non|refuse|decline)\s*[!.]?$").is_match(if copied {
+                    given
+                } else {
+                    said
+                });
             check!(
                 approved && !turn.b("reviewed") || decline,
                 409,
@@ -309,12 +334,18 @@ impl Conversation {
             409,
             "Approval not recognised. Do not start. Present the decision again if requested."
         );
-        let text = field(&b["text"], 12000, 1)?;
         check!(
-            key_for(text) == turn["hash"],
+            copied || !said.is_empty() && !re!("^[1-4]$").is_match(given),
             403,
             "Pass the latest reply verbatim, without paraphrasing it."
         );
+        // An unclear yes or a thank you is no correction of the work.
+        check!(
+            copied || kind == "question" || turn.b("changes"),
+            409,
+            "Approval not recognised. Ask for a clear answer. If the message is a correction, pass it in text."
+        );
+        let text = if copied { given } else { said };
         check!(
             !re!(r"(?i)^(?:non|no|stop|annule|annuler|cancel|pause)\s*[!.]?$").is_match(text),
             409,
@@ -328,7 +359,18 @@ impl Conversation {
         } else {
             text
         };
+        let parts = parts(answer, if review { 1300 } else { ENTRY });
+        check!(
+            (1..=8).contains(&parts.len()),
+            400,
+            "This message is too long for a ticket. Ask for a file in the project."
+        );
         self.spend(&turn, &t)?;
+        let mut t = t;
+        for part in &parts[1..] {
+            t = self.c.change(&t, "note", json!({"text":part}))?
+        }
+        let answer = &parts[0];
         if review {
             return Ok(compact(&Runner::new(&self.c, &t, json!({}))?.deliver(
                 Some(json!({"ok":false,"sha":t["evidence"]["sha"],"text":answer})),

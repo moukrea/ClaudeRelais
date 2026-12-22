@@ -27,8 +27,8 @@ fn instruction(kind: &str, pending: &V) -> String {
         "delivery"=>"Show the diff, checks, SHA and target. “yes” or “oui” integrates this local commit.",
         "human-review"=>"Require a human review of all files. “I reviewed and approve” or “J’ai relu et je valide” records only the manual review. Delivery approval is separate.",
         "plan"=>"Show the sensitive plan. “yes” or “oui” approves this plan.",
-        "question" if pending.b("attached")=>"Present the options and name each attached file so the person can open it before deciding. Forward the verbatim reply or option number.",
-        _=>"Present the options and forward the verbatim reply or option number.",
+        "question" if pending.b("attached")=>"Present the options and name each attached file so the person can open it before deciding. Pass on their reply with respond.",
+        _=>"Present the options and pass on their reply with respond.",
     };
     let after = match (pending.b("merges"), pending.b("deploys")) {
         (true, true) => " Warn that it then merges the request once its checks pass, and deploys.",

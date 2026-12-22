@@ -545,7 +545,7 @@
     "required": []
   },
   "respond": {
-    "description": "Answer one shown decision or an explicitly addressed option with one exact subject match. Send verbatim text except for explicit approval. Corrections send only the latest user message. Never suggest a one-word shortcut.",
+    "description": "Answer one shown decision or an explicitly addressed option with one exact subject match. Omit text: Relais passes on the latest message word for word. Never suggest a one-word shortcut.",
     "properties": {
       "id": {
         "type": "string"

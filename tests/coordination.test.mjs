@@ -302,7 +302,7 @@ test('A request creates a blocker and a manager decision, never a cross-project 
   say('Show the request');
   await api.ticket({ id: target });
   say('non');
-  assert.equal((await api.respond({ id: target, text: 'non' })).state, 'retired');
+  assert.equal((await api.respond({ id: target })).state, 'retired');
   assert.equal((await feed(client)).rows.find((s) => s.id === id).kind, 'blocked');
   assert.equal((await client.get(id)).ticket.usage.requests, 0);
 });

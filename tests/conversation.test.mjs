@@ -632,8 +632,10 @@ test('A publication still needs a recent proposal, including when integration pu
 });
 
 test('A correction reaches the agent in full, however late it comes. An approval does not', async () => {
-  const words = 'Corrige aussi la note : elle doit contenir 42.';
+  const short = 'Corrige aussi la note : elle doit contenir 42.';
+  const long = `${short}\n${'Une contrainte de plus. '.repeat(800)}\nFin de la consigne.`;
   for (const late of [true, false]) {
+    const words = late ? long : short;
     const name = late ? 'late' : 'unshown';
     const cwd = join(home, name);
     repo(cwd, 'series');
@@ -658,16 +660,20 @@ test('A correction reaches the agent in full, however late it comes. An approval
     else say('Merci');
     say(words);
     if (!late) {
-      await assert.rejects(api.respond({ id, text: words }), /the same words/);
+      await assert.rejects(api.respond({ id }), /call respond again now/);
       await api.ticket({ id });
     }
-    await assert.rejects(api.respond({ id, text: 'Corriger.' }), /verbatim/);
-    assert.equal((await api.respond({ id, text: words })).point.kind, 'delivery');
-    const { events } = await client.get(id);
-    assert.ok(
-      events.some((e) => e.detail.includes(words)),
-      JSON.stringify(events.map((e) => e.detail)),
-    );
+    // The words are the person's: the model neither copies nor rewrites them.
+    const text = late ? undefined : 'Corriger.';
+    assert.equal((await api.respond({ id, text })).point.kind, 'delivery');
+    const job = join(root(), 'jobs', id);
+    const told = readFileSync(join(job, 'next.txt'), 'utf8');
+    assert.ok(told.startsWith(words.slice(0, 11000).trim()), told.slice(0, 400));
+    assert.equal(/goes on in the notes/.test(told), late);
+    const thread = readFileSync(join(job, 'thread.txt'), 'utf8');
+    assert.ok(!thread.includes('Corriger.'));
+    assert.ok(thread.includes(late ? 'Fin de la consigne.' : words));
+    if (late) assert.ok(thread.match(/contrainte de plus/g).length >= 798);
     assert.equal(git(cwd, 'branch', '--list', `relais/${name}/integration`), '');
   }
 });

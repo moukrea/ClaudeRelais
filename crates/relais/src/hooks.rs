@@ -549,8 +549,14 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
             extra = context;
         }
     }
+    // Kept here until the next message, and nowhere else: `respond` hands a
+    // correction over without the model writing it again.
+    if !pending.is_empty() || record.b("canStart") || record.b("canCorrect") {
+        let plain = |c: &char| !c.is_control() || matches!(c, '\n' | '\r' | '\t');
+        record["said"] = json!(text.chars().filter(plain).collect::<String>())
+    }
     write_json(&last, &record)?;
-    record.without(&["snapshot"]);
+    record.without(&["snapshot", "said"]);
     append(path.join("messages.jsonl"), &record)?;
     if envvar("RELAIS_DIRECT") != "1" {
         let new_work = envvar("RELAIS_TICKET_HINTS") == "1"

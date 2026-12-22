@@ -1,4 +1,5 @@
-// Ordinary messages, end to end: a yes to a proposal, and a yes with more to do.
+// Ordinary messages, end to end: a yes to a proposal, a yes with more to do and
+// a correction nobody copies.
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
@@ -47,7 +48,8 @@ async function setup(project) {
     await delay(1600);
     return job;
   };
-  return { ...chat, cwd, say, request, state, edit, deliver };
+  const branch = `relais/${project}/integration`;
+  return { ...chat, cwd, say, request, state, edit, deliver, branch };
 }
 
 test('A yes starts what the last reply proposed. Said to anything else, it starts nothing', async () => {
@@ -80,7 +82,7 @@ test('A yes starts what the last reply proposed. Said to anything else, it start
 });
 
 test('A yes with another request settles the delivery, then starts the rest', async () => {
-  const { api, say, request, deliver, cwd } = await setup('and-more');
+  const { api, say, age, request, state, deliver, branch, cwd } = await setup('and-more');
   const { id } = await deliver();
   assert.match(say('Yes, and also add a note.'), /Call respond first/);
   assert.equal((await api.respond({ id })).state, 'delivered');
@@ -89,4 +91,40 @@ test('A yes with another request settles the delivery, then starts the rest', as
   assert.equal(git(next.worktree, 'show', 'HEAD:answer.cjs'), 'module.exports = 42');
   await assert.rejects(api.draft({ ...request, title: 'Another note' }), /already/);
   cli(cwd, 'stop', next.id);
+
+  // Shown too long ago, the commit is not approved: the words correct it.
+  const later = await deliver('module.exports = 42 // later\n');
+  const before = git(cwd, 'rev-parse', branch);
+  age(61);
+  assert.doesNotMatch(say('Yes, and also add a note.'), /approves the delivery/);
+  assert.equal((await api.respond({ id: later.id })).state, 'working');
+  assert.equal(git(cwd, 'rev-parse', branch), before);
+});
+
+test('A yes or a no with a reserve is a correction, passed on without a copy', async () => {
+  const { api, say, end, state, edit, deliver, branch, cwd } = await setup('reserve');
+  const { id, worktree } = await deliver();
+  for (const [n, words] of [
+    'Yes, but name the constant.',
+    'Yes. Before you merge, also name the constant.',
+    'No, put it in the report instead.',
+    'Non, mets-le plutôt dans le rapport.',
+  ].entries()) {
+    say(words);
+    assert.equal((await api.respond({ id })).state, 'working', words);
+    const { ticket, events } = await client.get(id);
+    assert.equal(ticket.lastAnswer, words);
+    assert.ok(events.some((e) => e.detail === words));
+    edit({ worktree }, `module.exports = 42 // ${n}\n`);
+    assert.match((await end('Done.')).systemMessage, /Reply “yes”/);
+    await delay(1600);
+  }
+  // Neither an approval nor a correction: nothing leaves, nothing is redone.
+  for (const words of ['ship it', 'Perfect, thank you!', 'Vas-y']) {
+    say(words);
+    await assert.rejects(api.respond({ id }), /not recognised/, words);
+    await api.ticket({ id });
+  }
+  assert.equal(await state(id), 'approval');
+  assert.equal(git(cwd, 'branch', '--list', branch), '');
 });
