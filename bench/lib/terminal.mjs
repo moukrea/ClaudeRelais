@@ -250,8 +250,9 @@ export class Terminal {
     await delay(700);
     this.type('Enter');
     // Once submitted, a delayed transcript is never a reason to press Enter
-    // again. The exact message must appear before the pass can count it.
-    for (const end = Date.now() + 40000; Date.now() < end; await delay(250)) {
+    // again. The exact message must appear before the pass can count it, and it
+    // waits for the prompt hook, which may take a minute to integrate a commit.
+    for (const end = Date.now() + 90000; Date.now() < end; await delay(250)) {
       if (waiting(this.screen()) === 'dialog')
         throw this.incident('the session is waiting for a person');
       const last = turn(this.transcript());
