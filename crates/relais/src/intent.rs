@@ -157,6 +157,29 @@ fn delivers(text: &str) -> bool {
 pub(crate) fn past_commit(text: &str) -> bool {
     re!(r"\b(?:push\w*|pousse[rz]?|deploy\w*|deploi\w*|publish\w*|publi(?:e|er|es|ez)|releases?|pull requests?|merge requests?|[pm]rs?|(?:merge|fusionne[rz]?)\b[^.!?;]{0,40}\b(?:to|into|in|on|dans|sur|vers|avec) (?:main|master|prod\w*))\b").is_match(&fold(text))
 }
+/// Whether a request goes on after the change itself. An approval that nobody
+/// answers would lose the rest, so any doubt counts.
+fn onward(text: &str) -> bool {
+    past_commit(text)
+        || [
+            re!(r"\b(?:ship|sen[dt]|envoie[rsz]?|envoyer)(?:-(?:le|la|les))?(?: (?:it|this|that|them|everything|ca|cela|tout)\b|$|[.,;!])|\b(?:envoie[rsz]?|envoyer)-(?:le|la|les)\b"),
+            re!(r"\b(?:put|get|take|bring|make|go|goes|mets?|met(?:s|tre|tez)|passe[rsz]?|envoie[rsz]?)\b[^.!?;]{0,40}\b(?:prod|production|live|online|staging|preprod|en ligne)\b"),
+            re!(r"\b(?:to|on|sur|vers) (?:origin|upstream|github|gitlab)\b"),
+            re!(r"\b(?:restart|redemarre[rz]?|relance[rz]?|migrate|notify|previens|tag (?:it|the|v?\d))\b"),
+            re!(r"\b(?:close|ferme[rz]?|resolve) (?:the |l'|le |la )?(?:issue|ticket|task|tache|#)"),
+        ]
+        .iter()
+        .any(|rule| rule.is_match(text))
+        || re!(r"\b(?:then|afterwards?|after that|finally|once \w+(?:'s| is| are)? \w+|puis|ensuite|enfin|apres ca|une fois \w+)\b[, ]*").split(text).skip(1).any(|rest| {
+            let next = clauses(rest).find(|clause| !clause.is_empty());
+            next.is_some_and(|clause| {
+                !order(clause, false)
+                    && !courteous(clause)
+                    // The checks of the ticket itself.
+                    && !re!(r"^(?:check|verify|test|review|verifie[rz]?|teste[rz]?|controle[rz]?|relis)\b").is_match(clause)
+            })
+        })
+}
 /// What becomes of the delivery, or of other work. It changes nothing in what
 /// is on the table.
 fn fate(text: &str) -> bool {
@@ -662,7 +685,7 @@ pub(crate) fn flags(text: &str) -> V {
         "canStart":start,"resume":start&&resume,"stop":stop,"openTerminal":terminal,"openQuestions":questions,
         "addressed":addressed_reply(text),"accessHash":access,"delegate":dispatch_order(text),
         "go":goes(&norm).then_some(true),"changes":changes,"fixes":fixes.then_some(true),"asks":answers.then_some(true),"live":live.then_some(true),"delivers":delivers.then_some(true),
-        "beyond":past_commit(&request).then_some(true),
+        "beyond":onward(&request).then_some(true),
         "assent":accord,"more":more,"hash":key_for(text)
     }).compact()
 }

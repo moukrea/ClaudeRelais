@@ -64,6 +64,10 @@ test('A yes that waits for something approves nothing', () => {
 test('An order to stop is heard, whatever it calls the work', () => {
   weigh(said.stops, offered, (v) => v.stop && !v.canStart);
 });
+test('What a request asks past its change is remembered, its own steps are not', () => {
+  weigh(said.onward, {}, (v) => v.beyond);
+  weigh(said.whole, {}, (v) => !v.beyond);
+});
 test('A short order confirms the start or the action just proposed, and no commit', () => {
   for (const pending of ['start', 'batch', 'plan', 'recheck'])
     weigh(said.goes, { pending }, (v) => v.decision === 'approve' && !v.go);

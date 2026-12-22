@@ -379,6 +379,13 @@ test('An approval settles the commit, and leaves to the model what they asked fo
   assert.ok((await send('I reviewed and approve.')).includes(owed));
   await end('The import is done.');
 
+  // Asked before the yes that opened the ticket, and that yes was said again.
+  say('How would you round the value? Once it is fixed, push it.');
+  await end('To the nearest unit. Shall I do it?');
+  await show('yes', 'It returns 42.');
+  assert.ok((await send('I reviewed and approve.')).includes(owed));
+  await end('Pushed.');
+
   // An earlier push is settled: this approval has nothing else to do.
   await show('Fix the value a last time.', 'It returns 42.');
   const silent = JSON.parse(await send('I reviewed and approve.'));

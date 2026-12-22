@@ -522,6 +522,30 @@ export const committed = [
   'Fix the header. I’ll commit the config myself.',
   'Fix the bug where users leave without committing.',
 ];
+// What is left to do once the change is approved: the model has to be told.
+export const onward = [
+  'Fix the header and push it.',
+  'Corrige l’en-tête puis mets-le en prod.',
+  'Corrige l’en-tête et envoie-le sur GitHub.',
+  'Fix the header, then ship it.',
+  'Fix the header and send it to origin.',
+  'Corrige l’en-tête, ensuite relance le serveur.',
+  'Fix the header and tag v1.3.',
+  'Corrige l’en-tête et ferme l’issue 12.',
+  'Fix the header and open a pull request.',
+  'Fix the header. Once it is in, tell the team.',
+];
+export const whole = [
+  'Fix the header.',
+  'Corrige l’en-tête et ajoute un test.',
+  'Rename the helper, then add a test.',
+  'Rename the helper, then check the imports.',
+  'Fix the crash in production.',
+  'Add an online indicator.',
+  'Is the discount applied before tax?',
+  'The overdue count in the report is wrong, can you fix it?',
+  'yes, and refuse blank names too, for members and tools. Trim the spaces around them.',
+];
 // Nothing to change: no word on how to open a ticket.
 export const asks = [
   'Is the discount applied before tax?',

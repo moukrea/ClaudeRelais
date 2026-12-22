@@ -157,21 +157,35 @@ impl Conversation {
         if end.b("leaves") && end["turn"].is_string() && end["turn"] == turn["previous"] {
             return Ok(true);
         }
-        let first = t.s("origin").strip_prefix("prompt-").unwrap_or_default();
+        let first = t.s("origin").strip_prefix("prompt-");
         let said = fs::read_to_string(self.folder.join("messages.jsonl")).unwrap_or_default();
-        let mut beyond = false;
+        let mut before = V::Null;
         for line in said.lines().rev() {
             let Ok(m) = serde_json::from_str::<V>(line) else {
                 continue;
             };
-            if m["session"] == self.session {
-                beyond |= m.b("beyond");
-                if m["hash"] == first {
-                    break;
+            if m["session"] != self.session || before.is_string() && m["nonce"] != before {
+                continue;
+            }
+            if m.b("beyond") {
+                return Ok(true);
+            }
+            // The first words of the ticket may be a yes to what was asked for
+            // just before. The same words said since are not where it began.
+            let began = first.is_some_and(|hash| m["hash"] == hash)
+                && (!t.has("created") || m.i("at") <= t.i("created"));
+            if before.is_string() && !m.b("agreed") {
+                return Ok(false);
+            }
+            if before.is_string() || began {
+                if !m["previous"].is_string() {
+                    return Ok(false);
                 }
+                before = m["previous"].clone()
             }
         }
-        Ok(beyond)
+        // A conversation that was branched since holds only a part of it.
+        Ok(first.is_some() && before.is_null())
     }
     fn approve(&mut self, t: &V, turn: &V, kind: &str, mine: bool) -> Result<V> {
         check!(
