@@ -131,9 +131,12 @@ test('A change too long for the first message is read from a file', (t) => {
   // The change alone fits. With a long request, both do not.
   const ticket = draft('--start', '--design', 'Keep the rounding. '.repeat(100));
   assert.equal(ticket.state, 'approval');
-  const { opening } = seen('review');
+  const { opening, args } = seen('review');
   const [, file, lines] = /The change is in (.+?change\.diff) \((\d+) lines\)/.exec(opening);
   assert.match(readFileSync(file, 'utf8'), /\+module\.exports = 42/);
+  // It lies outside the folder of the session, which would ask before reading it.
+  const { permissions } = JSON.parse(args[args.indexOf('--settings') + 1]);
+  assert.ok(permissions.allow.includes(`Read(/${file})`), permissions.allow.join());
   // One read is enough: every line, in parts that a command prints whole.
   assert.ok(opening.includes(`sed -n 1,${lines}p.`), opening);
 });

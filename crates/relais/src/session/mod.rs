@@ -435,6 +435,10 @@ impl Run {
                 let joined = file.with_file_name("files");
                 known.push(format!("Read(/{}/**)", joined.display()))
             }
+            if let Some(file) = self.context.as_ref().filter(|_| self.role == "review") {
+                let change = file.with_file_name("change.diff");
+                known.push(format!("Read(/{})", change.display()))
+            }
             if !known.is_empty() {
                 settings["permissions"] = json!({"allow":known})
             }
