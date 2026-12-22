@@ -40,7 +40,7 @@ RELAIS_UI_BROWSER=webkit npm run test:ui
 | `npm run check`         | Formatting, tests, Clippy, guide consistency, local Cloudflare and Chromium                  |
 | `npm run test:terminal` | Installed Claude Code, a loopback provider, real terminals and isolated settings             |
 
-The terminal suite uses a temporary home and synthetic Git repositories. Five interactive runs check startup inside a project, a workspace, first use, idle alerts, deferral, approval and the actual integration commit. The agent checks cover terminal input, native permission prompts, resumption and the request limit. The final fixture run uses a local test double.
+The terminal suite uses a temporary home and synthetic Git repositories. Nine interactive runs check startup inside a project, a workspace, first use, a ticket done in the conversation, idle alerts, deferral, approval and the actual integration commit. The agent checks cover terminal input, native permission prompts, resumption and the request limit. The final fixture run uses a local test double.
 
 Run these checks after building to exercise automatic turns with the installed client. A loopback provider returns scripted responses and the clock runs in seconds. The first three cases check the pending decision, its single refresh and the end of refreshes after delivery. The last two introduce a question while the terminal is idle and verify that it remains unanswered. These checks do not measure costs.
 

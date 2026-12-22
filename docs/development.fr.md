@@ -35,9 +35,9 @@ RELAIS_UI_BROWSER=webkit npm run test:ui
 | `npm run check`         | Format, tests, Clippy, cohérence du guide, Cloudflare local et Chromium                    |
 | `npm run test:terminal` | Claude Code installé, fournisseur sur la boucle locale, vrais terminaux et réglages isolés |
 
-La suite de tests du terminal utilise un dossier personnel temporaire et des dépôts Git synthétiques. Cinq parcours interactifs couvrent le lancement dans un projet, un espace, la première utilisation, la réception d’une alerte au repos, le report, la validation et le commit d’intégration. Côté agent, on vérifie la saisie au clavier, les demandes de permission, la reprise et la limite de requêtes. Le dernier essai utilise un double de test local.
+La suite de tests du terminal utilise un dossier personnel temporaire et des dépôts Git synthétiques. Neuf parcours interactifs couvrent le lancement dans un projet, un espace, la première utilisation, un ticket fait dans la conversation, la réception d’une alerte au repos, le report, la validation et le commit d’intégration. Côté agent, on vérifie la saisie au clavier, les demandes de permission, la reprise et la limite de requêtes. Le dernier essai utilise un double de test local.
 
-Pour contrôler les relances avec le client installé, lance ces essais après la compilation. Le fournisseur local donne des réponses prédéfinies. Le délai est ramené à quelques secondes. Les trois premiers essais vérifient l’attente avant accord, le plafond de quatre relances et l’arrêt après livraison. Les deux derniers introduisent une question pendant une pause et vérifient qu’elle reste sans réponse. Ces essais ne mesurent aucun prix.
+Pour contrôler les relances avec le client installé, lance ces essais après la compilation. Le fournisseur local donne des réponses prédéfinies. Le délai est ramené à quelques secondes. Les trois premiers essais vérifient l’attente avant accord, la relance unique et l’arrêt après livraison. Les deux derniers introduisent une question pendant une pause et vérifient qu’elle reste sans réponse. Ces essais ne mesurent aucun prix.
 
 ```sh
 node scripts/test-terminal.mjs --watch=1h
@@ -97,7 +97,7 @@ target/debug/claude-relais demo --lang fr --open
 
 La CLI ouvre une nouvelle démo sur un port local libre. Fermer avec Ctrl+C. Si le navigateur reste fermé, utiliser l’URL et le code à usage unique du terminal. `--lang fr` choisit le contenu des tickets. **Réglages** change séparément la langue de l’interface.
 
-Maintenir les listes de fichiers autorisés du tableau dans `crates/relais/src/web.rs` et `src/core/api.ts`. La fenêtre Questions utilise une origine locale distincte, une clé à usage unique et un canal dédié. Le tableau doit rester en lecture seule. Le service SQLite natif et le Worker doivent passer le même contrat dans `tests/contract.mjs`.
+Maintenir les listes de fichiers autorisés du tableau dans `crates/relais/src/web.rs` et `src/core/api.ts`. La fenêtre Questions utilise une origine locale distincte, une clé à usage unique et un canal dédié. Ne jamais exposer son canal d’écriture au tableau. Le service SQLite natif et le Worker doivent passer le même contrat dans `tests/contract.mjs`.
 
 ## Prévisualiser le guide
 
