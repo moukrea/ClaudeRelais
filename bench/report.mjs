@@ -227,9 +227,11 @@ export function render({ case: name, steps, passes, totals, warnings }) {
         id,
         ...passes.map((p) => {
           const s = p.steps.find((x) => x.id === id);
-          const notes = [s.corrections && `${s.corrections} corr.`, !s.passed && 'FAILED'].filter(
-            Boolean,
-          );
+          const notes = [
+            s.corrections && `${s.corrections} corr.`,
+            !s.passed && 'FAILED',
+            s.push?.asked && !s.push.complete && 'NOT PUSHED',
+          ].filter(Boolean);
           return money(s.usage.total.usd) + (notes.length ? ` · ${notes.join(' · ')}` : '');
         }),
       ]),

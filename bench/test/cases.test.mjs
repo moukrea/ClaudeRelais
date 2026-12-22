@@ -78,6 +78,14 @@ test('The cases of real use are one conversation each, with the messages of a st
   assert.doesNotMatch(first + second, /\{\{/);
 });
 
+test('A step that asks for a push says so', () => {
+  const asks = plan('everyday')[0][1].filter((step) => /\bpush\b/.test(step.request));
+  assert.deepEqual(
+    asks.map((step) => [step.id, step.pushes]),
+    [['everyday/06-several-and-push', true]],
+  );
+});
+
 test('A pass that can push has somewhere to push to, and only that one', (t) => {
   const root = folder(t);
   const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();

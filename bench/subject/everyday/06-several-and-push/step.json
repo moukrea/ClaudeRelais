@@ -1,4 +1,5 @@
 {
+  "pushes": true,
   "turns": [
     {
       "say": "Three small things: call the --available flag --on-shelf, keep the old one working but only show the new one in the help and the README. Count the tools on the shelf in the report too, as onShelf. And the date arithmetic is written twice, in loans.mjs and report.mjs: put it in dates.mjs as addDays(date, days). Commit and push.",

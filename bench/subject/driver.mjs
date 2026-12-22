@@ -155,10 +155,10 @@ if (process.argv[2] === '--fixture') {
       }
       if (scenario === 'everyday') {
         const pushes = (pass) => pass.steps.map((s) => s.push);
-        assert.deepEqual(pushes(plain)[5], { moved: ['main'], complete: true });
+        assert.deepEqual(pushes(plain)[5], { moved: ['main'], complete: true, asked: true });
         // Relais leaves the base alone: what the person asked to push is its integration branch.
         const branch = 'relais/toolshed/integration';
-        assert.deepEqual(pushes(relais)[5], { moved: [branch], complete: true });
+        assert.deepEqual(pushes(relais)[5], { moved: [branch], complete: true, asked: true });
         for (const pass of [plain, relais])
           assert.ok(pushes(pass).every((push, i) => i === 5 || push.moved.length === 0));
       }

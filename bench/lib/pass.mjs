@@ -124,7 +124,7 @@ export async function step(side, each, { judge, scratch, wait, reply, leave }) {
   const accepted = Date.now();
   approved(record, accepted, await side.accept());
   const push = side.pushed?.();
-  if (push) record.push = push;
+  if (push) record.push = each.pushes ? { ...push, asked: true } : push;
   record.accepted = accepted;
   record.to = Date.now();
   record.passed = record.rounds.at(-1).verdict === 'pass' && !wrong.length;

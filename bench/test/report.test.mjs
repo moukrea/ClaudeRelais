@@ -263,7 +263,7 @@ test('A pass of real use shows what it did by itself, and an older one looks as 
         models: { agent: { 'claude-haiku-5-5 · low': 4 } },
       },
     ),
-    rich(third, { push: { moved: [], complete: false } }),
+    rich(third, { push: { moved: [], complete: false, asked: true } }),
   ];
   const setup = { case: 'everyday', side: 'relais', model: 'native', effort: 'native', claude: '1' };
   const pass = { name: 'r', setup, steps, incidents: [], unseen: 0 };
@@ -274,6 +274,7 @@ test('A pass of real use shows what it did by itself, and an older one looks as 
   assert.match(text, /Asked twice[^|]*\| \*\*1\*\*/);
   assert.match(text, /another outcome[^|]*\| \*\*1\*\*/);
   assert.match(text, /with a push\*\* \| \*\*02-rules-and-names\*\*/);
+  assert.equal(text.match(/NOT PUSHED/g).length, 1);
   assert.match(text, /really waited for\*\* \| \*\*65\*\*/);
   assert.match(text, /\| agent · claude-haiku-5-5 · low \| 4 \|/);
 

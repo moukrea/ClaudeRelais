@@ -88,6 +88,7 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 // changes that answer it: `does` names other steps, `edits` a file of this one. Without it, or
 // without a `say`, the message is request.md, where {{chain/01-loan-rules}} stands for the request
 // of that step. `answer` is what this person says to a question, when it is not the usual sentence.
+// `pushes` says that they asked for a push.
 export function script(step) {
   const request = () =>
     fs
@@ -96,9 +97,9 @@ export function script(step) {
       .replace(/\{\{(.+?)\}\}/g, (_, id) => script(stepOf(id)).turns[0].say);
   const file = path.join(step.root, 'step.json');
   if (!fs.existsSync(file)) return { turns: [{ say: request(), expects: 'change', does: [step.id] }] };
-  const { turns, answer } = readJson(file);
+  const { turns, answer, pushes } = readJson(file);
   const whole = (turn) => ({ expects: 'change', ...turn, say: turn.say ?? request() });
-  return { turns: turns.map(whole), answer };
+  return { turns: turns.map(whole), answer, pushes };
 }
 
 // The steps whose hidden tests a step has to satisfy: those it takes its work from, and its own.

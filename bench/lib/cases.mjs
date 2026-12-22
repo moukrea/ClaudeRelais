@@ -34,10 +34,11 @@ export function plan(scenario, only = []) {
     .filter((step) => !only.length || only.includes(step.id))
     .map((step) => {
       if (!published.includes(scenario)) {
-        const { turns, answer } = script(step);
+        const { turns, answer, pushes } = script(step);
         const request = turns.map((turn) => turn.say).join('\n\n');
         const reply = answer ?? (scenario === 'everyday' ? SHRUG : undefined);
-        return { id: step.id, target: 'toolshed', request, turns, answer: reply, root: step.root };
+        const base = { id: step.id, target: 'toolshed', request, turns, answer: reply, root: step.root };
+        return pushes ? { ...base, pushes } : base;
       }
       const target = scenario === 'multi' && step.kind === 'stock' ? 'depot' : 'toolshed';
       const prefix =
