@@ -36,10 +36,22 @@ test('A plain yes starts what the last reply proposed, and nothing else', () => 
   weigh(said.agrees, offered, (v) => v.canStart && v.agreed);
   for (const pending of ['delivery', 'plan', 'start', 'human-review'])
     weigh(said.agrees, { ...offered, pending }, (v) => !v.canStart && !v.agreed && !v.canCorrect);
-  // A commit wants its own words. Any other yes is told which ones.
-  weigh(said.agrees, { pending: 'delivery' }, (v) => v.decision === 'approve' || v.nearly);
-  weigh(said.refuses, { pending: 'delivery' }, (v) => !v.nearly);
+  // A commit wants its own words. Any other yes is told which ones, unless it
+  // picks an option: that is about something else.
+  const clear = said.agrees.filter((text) => !/option|^\d$/.test(text));
+  weigh(clear, { pending: 'delivery' }, (v) => v.decision === 'approve' || v.nearly);
   weigh(said.agrees, {}, (v) => !v.nearly);
+  // Agreed with something kept out of it, the work starts all the same.
+  weigh(said.within, offered, (v) => v.canStart);
+  weigh(said.within, { ...offered, pending: 'delivery' }, (v) => !v.decision && !v.nearly);
+});
+test('A yes that does not approve keeps the commit on the table, anything less does not', () => {
+  const pending = { ...offered, pending: 'delivery' };
+  weigh(said.kept, pending, (v) => v.nearly && !v.decision && !v.fixes);
+  weigh(said.kept, pending, (v) => !v.canStart && !v.canCorrect && !v.changes);
+  weigh(said.left, pending, (v) => !v.nearly);
+  const refused = said.refuses.filter((text) => !said.kept.includes(text));
+  weigh(refused, pending, (v) => !v.nearly);
 });
 test('A refusal, a question or an order to Relais starts nothing, even after a proposal', () => {
   weigh(said.refuses, offered, (v) => !v.canStart);
@@ -64,6 +76,14 @@ test('Only a clear correction of the delivery on the table is taken up without t
 });
 test('A yes that waits for something approves nothing', () => {
   weigh(said.holds, { ...offered, pending: 'delivery' }, (v) => !v.decision && !v.next);
+});
+test('Only the tests they want left alone are kept as they are', () => {
+  weigh(said.spares, {}, (v) => v.keepTests && v.canStart);
+  weigh(said.tests, {}, (v) => !v.keepTests && v.canStart);
+});
+test('Asking to see the change again is heard in plain words', () => {
+  const pending = { ...offered, pending: 'delivery' };
+  weigh(said.shows, pending, (v) => v.shows && !v.canStart && !v.canCorrect);
 });
 test('An order to stop is heard, whatever it calls the work', () => {
   weigh(said.stops, offered, (v) => v.stop && !v.canStart);

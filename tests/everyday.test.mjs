@@ -319,7 +319,7 @@ test('A clear correction is reopened as the message arrives, without a call to r
     await delay(1600);
   }
   // Neither clearly a yes nor clearly a correction: the model reads it first.
-  for (const words of ['Yes, but why is it slow?', 'Yes, go ahead', 'No, leave it as is.']) {
+  for (const words of ['Yes, but why is it slow?', 'No, leave it as is.']) {
     assert.match(await send(words), /Pass their answer or correction|^$/, words);
     assert.equal(await state(id), 'approval', words);
     await api.ticket({ id });
