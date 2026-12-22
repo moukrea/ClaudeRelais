@@ -877,16 +877,17 @@ test('Parent conversation receives one update for the right topic on the next pr
   assert.match(first, /Delivered/);
   assert.equal(prompt('catalogue'), '');
 });
-test('Command output stays whole in the conversation up to the same length as in a session', (t) => {
+// A longer one goes to a file, and costs a request more to read there.
+test('Command output stays whole up to the same length as in Claude Code alone', (t) => {
   const { cli, run, env } = fixture(t);
   const cap = () => JSON.parse(run('--dry-run').stdout).cap;
   delete env.BASH_MAX_OUTPUT_LENGTH;
-  assert.equal(cap(), '20000');
-  assert.equal(cli('tune').workerOutput, 20000);
+  assert.equal(cap(), '30000');
+  assert.equal(cli('tune').workerOutput, 30000);
   cli('tune', '--lead-output', '8000');
   assert.equal(cap(), '8000');
-  env.BASH_MAX_OUTPUT_LENGTH = '30000';
-  assert.equal(cap(), '30000');
+  env.BASH_MAX_OUTPUT_LENGTH = '50000';
+  assert.equal(cap(), '50000');
 });
 test('A conversation pays for guessed replies only when the person asked for them', (t) => {
   const { run, env } = fixture(t);

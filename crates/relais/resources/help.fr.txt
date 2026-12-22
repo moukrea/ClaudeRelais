@@ -24,7 +24,7 @@ Conversation
   claude-relais topics [sujet] [--save texte | --stdin]
   claude-relais --name sujet [--fresh | --resume-explicit | --from-session UUID]
   claude-relais --dry-run                Voir les réglages sans lancer Claude
-  claude-relais tune [--ttl 1h] [--subagent-ttl 5m] [--lead-output 20000]
+  claude-relais tune [--ttl 1h] [--subagent-ttl 5m] [--lead-output 30000]
   claude-relais tune [--agents open|full|sealed] [--plugins liste|*] [--mcp fichier]
   Les agents sont des sessions Claude Code ordinaires dans le worktree du ticket.
   --agents sealed revient aux seuls outils de lecture et d’édition.

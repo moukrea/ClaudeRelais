@@ -529,7 +529,7 @@ claude-relais usage --relais --days 7
 claude-relais stats --space Product --days 30
 claude-relais triage --project catalog
 claude-relais tune
-claude-relais tune --ttl 1h --subagent-ttl 5m --lead-output 20000
+claude-relais tune --ttl 1h --subagent-ttl 5m --lead-output 30000
 claude-relais store backup ./relais-local.sqlite --profile local
 ```
 

@@ -140,7 +140,7 @@ export function proposal(lang) {
     [
       l('Fenêtres et sorties', 'Windows and output'),
       l(
-        'Modèle et effort de Claude Code, fenêtre de 400 000 tokens en conversation et 250 000 en implémentation. Bash à 20 000 caractères. Relever le plafond si une sortie trop courte provoque des relectures.',
+        'Modèle et effort de Claude Code, fenêtre de 400 000 tokens en conversation et 250 000 en implémentation. Bash à 30 000 caractères. Relever le plafond si une sortie trop courte provoque des relectures.',
         'Model and effort from Claude Code, 400k tokens for chat and 250k for implementation. Bash output limits of 8k and 20k characters. Raise them if short outputs trigger rereads.',
       ),
     ],
