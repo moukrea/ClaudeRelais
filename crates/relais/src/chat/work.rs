@@ -185,6 +185,8 @@ impl Conversation {
         let t = Runner::new(&self.c, t, json!({"manual":true}))?.run()?;
         let w = git::checked(&self.c, &t)?;
         self.focus(&t, turn)?;
+        // Without it the first reads fail, and are made again below.
+        let _ = git::name(&self.c, turn.s("nonce"), &w);
         let tests = if t.b("keepTests") {
             "Leave all test files unchanged."
         } else {

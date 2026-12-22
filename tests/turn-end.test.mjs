@@ -2,7 +2,7 @@
 // ticket the conversation was doing, without another request to the model.
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
@@ -476,4 +476,26 @@ test('A commit approved elsewhere is not called a failure', async () => {
   const told = await send('I reviewed and approve.');
   assert.match(told, /is approved, its integration is still pending/);
   assert.doesNotMatch(told, /could not integrate/);
+});
+
+test('The first reads can leave with the draft, in a folder that stays with its ticket', async () => {
+  const { api, available, send, edit, end, read } = await setup('together');
+  const loaded = available.filter((t) => t._meta?.['anthropic/alwaysLoad']).map((t) => t.name);
+  assert.deepEqual(loaded, ['draft']);
+  const named = async (words) => (await send(words)).match(/(\S+) is its worktree/)?.[1];
+  const first = await named('Fix the value in answer.cjs.');
+  assert.equal(existsSync(first), false);
+  const job = await api.draft({ ...draft('together'), route: 'here' });
+  assert.equal(realpathSync(first), job.worktree);
+  assert.match(readFileSync(join(first, 'answer.cjs'), 'utf8'), /40/);
+  edit(job, 42);
+  await end('It returns 42.');
+  await read();
+  assert.equal(await named('I reviewed and approve.'), undefined);
+
+  const second = await named('Fix the value in answer.cjs again.');
+  assert.notEqual(second, first);
+  const next = await api.draft({ ...draft('together'), route: 'here' });
+  assert.equal(realpathSync(second), next.worktree);
+  assert.equal(realpathSync(first), job.worktree);
 });

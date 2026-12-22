@@ -98,6 +98,7 @@ const provider = createServer(async (req, res) => {
   if (chat) hooks.push(actions);
   let name,
     payload,
+    read,
     reply =
       owner === 'patch'
         ? JSON.stringify({
@@ -117,7 +118,14 @@ const provider = createServer(async (req, res) => {
     }
   } else if (chat && here) {
     const task = results.length && JSON.stringify(results[0].content);
+    // The read that leaves with the draft comes back with it.
+    const told = history.match(/(\S+) is its worktree/)?.[1];
+    if (reviewed && results.length)
+      assert.match(JSON.stringify(results.splice(1, 1)[0].content), /value \|\| null/);
     if (!results.length && history.includes('price.cjs')) {
+      // With one file named, Relais already sends it with the message.
+      assert.equal(!!told, reviewed);
+      if (told) read = { command: `cat '${told}/price.cjs'`, description: 'Read the price' };
       name = actions.find((n) => n.endsWith('__draft'));
       payload = {
         ...{ project: 'shop', scope: ['price.cjs'], title: 'RELAIS_HERE_PRICE' },
@@ -209,18 +217,20 @@ const provider = createServer(async (req, res) => {
     usage: { input_tokens: 100, output_tokens: 1 },
   };
   const end = { stop_reason: name ? 'tool_use' : 'end_turn', stop_sequence: null };
-  const block = name
-    ? { type: 'tool_use', id: 'toolu_' + randomUUID().replaceAll('-', ''), name, input: {} }
-    : { type: 'text', text: '' };
-  const delta = name
-    ? { type: 'input_json_delta', partial_json: JSON.stringify(payload) }
-    : { type: 'text_delta', text: reply };
+  const use = (tool, input) => ({
+    type: 'tool_use',
+    id: 'toolu_' + randomUUID().replaceAll('-', ''),
+    name: tool,
+    input,
+  });
+  const blocks = name ? [use(name, payload)] : [{ type: 'text', text: reply }];
+  if (read) blocks.push(use('Bash', read));
   if (!input.stream) {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(
       JSON.stringify({
         ...start,
-        content: [name ? { ...block, input: payload } : { type: 'text', text: reply }],
+        content: blocks,
         ...end,
       }),
     );
@@ -230,9 +240,20 @@ const provider = createServer(async (req, res) => {
   const event = (type, v) =>
     res.write('event: ' + type + '\ndata: ' + JSON.stringify({ type, ...v }) + '\n\n');
   event('message_start', { message: start });
-  event('content_block_start', { index: 0, content_block: block });
-  event('content_block_delta', { index: 0, delta });
-  event('content_block_stop', { index: 0 });
+  for (const [index, block] of blocks.entries()) {
+    const text = block.type === 'text';
+    event('content_block_start', {
+      index,
+      content_block: text ? { type: 'text', text: '' } : { ...block, input: {} },
+    });
+    event('content_block_delta', {
+      index,
+      delta: text
+        ? { type: 'text_delta', text: block.text }
+        : { type: 'input_json_delta', partial_json: JSON.stringify(block.input) },
+    });
+    event('content_block_stop', { index });
+  }
   event('message_delta', { delta: end, usage: { input_tokens: 100, output_tokens: 13 } });
   event('message_stop', {});
   res.end();
@@ -528,7 +549,7 @@ async function runConversation({ cli, env, native, git }) {
         await delay(400);
       }
       sent = true;
-      await send(taskMessage);
+      await send(taskMessage + (reviewed ? ' Compare avec orders.cjs.' : ''));
     } else if (early && sent && !answered && clean.includes('HERE_SUMMARY')) {
       answered = true;
       await delay(1000);

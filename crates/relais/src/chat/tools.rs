@@ -126,7 +126,13 @@ impl Conversation {
                     desc = "Save a draft without starting it."
                 }
             }
-            tools.push(mcp::tool(name, desc, props, &t["required"].strings()))
+            let mut tool = mcp::tool(name, desc, props, &t["required"].strings());
+            if name == "draft" && self.delegate {
+                // Most work starts with it. Claude Code looks the others up
+                // when needed, which takes a request of its own.
+                tool["_meta"] = json!({"anthropic/alwaysLoad":true})
+            }
+            tools.push(tool)
         }
         Ok(tools)
     }

@@ -286,6 +286,26 @@ pub(crate) fn checked(c: &State, t: &V) -> Result<V> {
     verify(c, &w)?;
     Ok(w)
 }
+/// Another name for the worktree of the ticket this message starts, known
+/// before the ticket is: the first reads can leave together with the draft.
+/// It belongs to one ticket for good, so no later edit can land in another.
+pub(crate) fn alias(c: &State, nonce: &str) -> PathBuf {
+    let name = format!(".{}", cut(&key_for(nonce), 8));
+    c.root.join("trees").join(name)
+}
+pub(crate) fn name(c: &State, nonce: &str, w: &V) -> Result<()> {
+    let link = alias(c, nonce);
+    for old in fs::read_dir(c.root.join("trees"))?.flatten() {
+        let old = old.path();
+        if old.is_symlink() && !old.exists() {
+            fs::remove_file(old)?
+        }
+    }
+    if !link.is_symlink() {
+        std::os::unix::fs::symlink(tree(w), link)?
+    }
+    Ok(())
+}
 fn verify(c: &State, w: &V) -> Result<()> {
     let path = c
         .root

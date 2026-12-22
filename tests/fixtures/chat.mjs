@@ -51,7 +51,7 @@ function leadTools(c, projects, topic, folder, delegate, session, _launch, scope
       return result;
     },
   }));
-  return Object.assign(tools, { open });
+  return Object.assign(tools, { open, available });
 }
 const cmd = (cwd, ...args) => spawnSync(bin, args, { cwd, encoding: 'utf8', timeout: 15000 });
 function run(cwd, ...args) {
@@ -160,7 +160,7 @@ function conversation(projects, cwd, delegate = true, scope, views) {
       close?.();
     }
   };
-  return { api, say, send, plan, age, end, folder, session };
+  return { api, say, send, plan, age, end, folder, session, available: tools.available };
 }
 const draft = (project) => ({
   project,
