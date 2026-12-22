@@ -1,30 +1,30 @@
 use super::*;
 /// The changed lines above which the work of an agent is read by another one.
 const LONG: i64 = 400;
-/// Whether a delivery is read by someone else before it lands. The launcher
-/// decides from the change itself, without asking a model. The person follows
-/// what their conversation writes and approves it: its length alone calls
-/// nobody, unless they set a limit or let the checks approve. Such a reading
-/// costs as much as a small ticket, and Claude Code alone has none.
-fn due(c: &Client, t: &V, w: &V, r: &V, files: &[String]) -> Result<bool> {
+/// Whether a change is too long to go without a second reading. The person
+/// follows what their conversation writes and approves it: its length alone
+/// calls nobody, unless they set a limit or let the checks approve. Such a
+/// reading costs as much as a small ticket, and Claude Code alone has none.
+fn long(c: &Client, t: &V, w: &V, r: &V, files: &[String]) -> Result<bool> {
     let limit = if !r["reviewLines"].is_null() {
-        Some(r.i("reviewLines"))
+        r.i("reviewLines")
     } else if t["route"] != "here" || init::unattended(c, t.s("project"), r)? {
-        Some(LONG)
+        LONG
     } else {
-        None
+        return Ok(false);
     };
-    Ok(match (r.s("review"), limit) {
-        ("always", _) => true,
+    let base = w["combinedBase"].as_str().unwrap_or(w.s("base"));
+    Ok(handover::weight(tree(w), base, files, r)? > limit)
+}
+/// Whether a delivery is read by someone else before it lands. The launcher
+/// decides from the change itself, without asking a model.
+fn due(c: &Client, t: &V, w: &V, r: &V, files: &[String]) -> Result<bool> {
+    Ok(match r.s("review") {
+        "always" => true,
         // Without a review, the person sees it before they approve. Where
         // nobody has to, a sensitive change still needs one reader.
-        ("never", _) => git::sensitive(r, files) && init::unattended(c, t.s("project"), r)?,
-        _ if git::sensitive(r, files) => true,
-        (_, None) => false,
-        (_, Some(limit)) => {
-            let base = w["combinedBase"].as_str().unwrap_or(w.s("base"));
-            handover::weight(tree(w), base, files, r)? > limit
-        }
+        "never" => git::sensitive(r, files) && init::unattended(c, t.s("project"), r)?,
+        _ => git::sensitive(r, files) || long(c, t, w, r, files)?,
     })
 }
 impl Runner<'_> {
@@ -147,12 +147,18 @@ impl Runner<'_> {
                 && (removed
                     || git::sensitive(r, &files)
                     || individual.iter().any(|f| !in_scope(f, &t["scope"])));
+        // Nobody asked for the review of this ticket: only its change calls one.
+        let raised = t["risk"] != "high" || t.b("byScope");
         self.set("submit",green.with(json!({
             "inline":inline,"commands":commands,"base":w["combinedBase"].as_str().unwrap_or(w.s("base")),"summary":summary,"assumptions":assumptions,"findings":findings,
             "files":files,"complete":!force&&init::automatic(r),"high":high,"plain":plain.then_some(true),
             "red":w["red"]["sha"]
         }).compact()))?;
         self.w.without(&["handed", "conflicts"]);
+        if raised {
+            self.w["raised"] = self.t["rev"].clone();
+            self.w.without(&["reviewed"])
+        }
         git::save(self.c, &self.w)
     }
     /// The result of a ticket that asks for a text. The folder must be as the
@@ -183,10 +189,52 @@ impl Runner<'_> {
         let result = self.call("review", None);
         git::assert_clean(self.c, &self.w, &commit)?;
         match result{
-            Ok(data)=>self.set("review",json!({"sha":commit,"ok":data.b("ok"),"text":fitted(&data["text"],1600)?})),
+            Ok(data)=>{
+                let (ok, text) = (data.b("ok"), fitted(&data["text"], 1600)?);
+                let part = git::sensitive_part(tree(&self.w), self.t["evidence"].s("base"), &self.r)?;
+                self.set("review", json!({"sha":commit,"ok":ok,"text":text}))?;
+                self.w.without(&["reviewed"]);
+                if ok {
+                    self.w["reviewed"] = json!({"sha":commit,"part":part,"text":text})
+                }
+                git::save(self.c, &self.w)
+            }
             Err(e) if status(&e)==422=>self.set("pending-review",json!({"sha":commit,"text":format!("{}{}{commit}.",local_error(&e.to_string()),tr(" Full manual review required for "))})),
             Err(e)=>Err(e)
         }
+    }
+    /// The sensitive files called for the review this change had here. After a
+    /// correction or a new base that leaves them as they were, it still holds:
+    /// its text says which commit it read.
+    fn still_reviewed(&mut self) -> Result<bool> {
+        let (t, w, r) = (&self.t, &self.w, &self.r);
+        let (e, before) = (&t["evidence"], &w["reviewed"]);
+        if t["route"] != "here"
+            || !e.b("plain")
+            || r["review"] == "always"
+            || !w.has("raised")
+            || before.s("part").is_empty()
+            || before["part"] != git::sensitive_part(tree(w), e.s("base"), r)?
+            || long(self.c, t, w, r, &strings(&e["files"]))?
+        {
+            return Ok(false);
+        }
+        // Edited since, the ticket may ask for a review, or for something else.
+        let entries = self.c.get(t.s("id"))?;
+        let edit = |v: &V| v["action"] == "edit" && v.i("rev") > w.i("raised");
+        if entries["events"].list().iter().any(edit) {
+            return Ok(false);
+        }
+        let text = format!(
+            "{}{}{}{}",
+            tr("Given on commit "),
+            cut(before.s("sha"), 12),
+            tr(", whose sensitive files are the same · "),
+            before.s("text")
+        );
+        let text = fitted(&json!(text), 1600)?;
+        self.set("review", json!({"sha":e["sha"],"ok":true,"text":text}))?;
+        Ok(true)
     }
     fn land(&mut self) -> Result<()> {
         let (w, t, r) = (&self.w, &self.t, &self.r);
@@ -279,7 +327,7 @@ impl Runner<'_> {
         Ok(json!({"state":if info.b("closed"){"closed"}else{"open"},"pipeline":info["pipeline"],"link":info["url"]}).compact())
     }
     pub(super) fn verify_or_land(&mut self) -> Result<()> {
-        if self.t["state"] == "review" && !self.opts.b("manual") {
+        if self.t["state"] == "review" && !self.still_reviewed()? && !self.opts.b("manual") {
             self.review()?
         }
         if self.t["state"] == "landing" {

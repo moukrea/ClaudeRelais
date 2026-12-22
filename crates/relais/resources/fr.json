@@ -741,6 +741,8 @@
   "Only the claiming device can deliver": "Seul le poste détenteur peut livrer",
   "Review the entire verified commit.": "Relecture attendue sur le commit complet vérifié.",
   "Manual review · ": "Relecture humaine · ",
+  "Given on commit ": "Donnée sur le commit ",
+  ", whose sensitive files are the same · ": ", dont les fichiers sensibles sont les mêmes · ",
   "Manual review required. Use review ID --manual --commit SHA --summary text.": "Relecture humaine requise. Utiliser review ID --manual --commit SHA --summary texte.",
   "Awaiting delivery approval": "Attendre la validation de la livraison",
   "Intervention required. ": "Intervention nécessaire. ",

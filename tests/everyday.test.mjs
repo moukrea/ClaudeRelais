@@ -88,6 +88,34 @@ async function pair(project, ...files) {
   }
   return { ...chat, jobs };
 }
+// A change done here that a second agent reads, because it adds a manifest.
+async function reviewed(project, risk) {
+  const chat = await setup(project);
+  const { api, say, end, cwd } = chat;
+  say('Fix the value in answer.cjs.');
+  const job = await api.draft({ ...chat.request, risk });
+  const { id } = job;
+  const manifest = (text) => writeFileSync(join(job.worktree, 'package.json'), text);
+  const sum = (name) => chat.edit(job, `const ${name} = 42;\nmodule.exports = ${name};\n`);
+  // What waits for the person, with the reviews paid for so far.
+  const shown = async () => {
+    const { ticket } = await client.get(id);
+    assert.equal(ticket.state, 'approval');
+    return [ticket.evidence, cli(cwd, 'runs', id).filter((run) => run.role === 'review').length];
+  };
+  const correct = async (words, change) => {
+    await delay(1600);
+    say(words);
+    assert.equal((await api.respond({ id })).state, 'working');
+    change();
+    await end('Done.');
+    return shown();
+  };
+  manifest('{"private":true}\n');
+  sum('answer');
+  await end('It returns 42.');
+  return { ...chat, id, manifest, sum, shown, correct };
+}
 
 test('A yes starts what the last reply proposed. Said to anything else, it starts nothing', async () => {
   const { api, say, end, request, state, deliver } = await setup('agreed');
@@ -238,6 +266,32 @@ test('A yes or a no with a reserve is a correction, passed on without a copy', a
   }
   assert.equal(await state(id), 'approval');
   assert.equal(git(cwd, 'branch', '--list', branch), '');
+});
+
+test('A correction that leaves the sensitive files as they were keeps the review they had', async () => {
+  const { api, say, end, sum, correct, shown, manifest, id, cwd } = await reviewed('kept-review');
+  const [{ sha, review }, first] = await shown();
+  assert.deepEqual([review, first], ['No defects found', 1]);
+  const kept = `Given on commit ${sha.slice(0, 12)}, whose sensitive files are the same · ${review}`;
+  const [after, second] = await correct('Yes, but name the constant.', () => sum('total'));
+  assert.notEqual(after.sha, sha);
+  assert.deepEqual([after.review, second], [kept, 1]);
+  // A base that moved asks for no other one either.
+  commit(cwd, 'later.txt', 'Later\n');
+  say('Show me the delivery.');
+  assert.match((await api.ticket({ id })).notice, /merged, checked again, new commit/);
+  const [refreshed, third] = await shown();
+  assert.deepEqual([refreshed.review, third], [kept, 1]);
+  await end('Here it is.');
+
+  const name = () => manifest('{"private":true,"name":"answer"}\n');
+  const [last, fourth] = await correct('Yes, but name the package.', name);
+  assert.deepEqual([last.review, fourth], [review, 2]);
+
+  // The person asked for this one: whatever they correct is read again.
+  const asked = await reviewed('asked-review', 'high');
+  const [again, both] = await asked.correct('Yes, but name the constant.', () => asked.sum('total'));
+  assert.deepEqual([again.review, both], [review, 2]);
 });
 
 test('The right to start lasts as long as the reply, and an approval no longer than before', async () => {

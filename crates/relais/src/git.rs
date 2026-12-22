@@ -259,10 +259,32 @@ pub(crate) fn changes(cwd: &Path, base: &str) -> Result<Vec<String>> {
         ],
     )?))
 }
+fn exposed(r: &V, file: &str) -> bool {
+    high_risk(file) || in_scope(file, &r["sensitive"])
+}
 pub(crate) fn sensitive(r: &V, files: &[String]) -> bool {
-    files
-        .iter()
-        .any(|f| high_risk(f) || in_scope(f, &r["sensitive"]))
+    files.iter().any(|f| exposed(r, f))
+}
+/// What a change does to the sensitive files: their names, modes and content
+/// on both sides. Empty when it touches none.
+pub(crate) fn sensitive_part(cwd: &Path, base: &str, r: &V) -> Result<String> {
+    let mut files = changes(cwd, base)?;
+    files.retain(|f| exposed(r, f));
+    if files.is_empty() {
+        return Ok(String::new());
+    }
+    let mut args = vec![
+        "diff",
+        "--no-renames",
+        "--raw",
+        "--no-abbrev",
+        "-z",
+        base,
+        "HEAD",
+        "--",
+    ];
+    args.extend(files.iter().map(String::as_str));
+    Ok(digest(git(cwd, &args)?))
 }
 pub(crate) fn is_test(path: &str, r: &V) -> bool {
     in_scope(path, &r["tests"])
