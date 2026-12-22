@@ -69,6 +69,7 @@ if (!process.env.RELAIS_TTY) {
       stop: stops.find((h) => h.asyncRewake),
       end: stops.find((h) => !h.asyncRewake),
       window: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW,
+      worktree: settings.worktree,
       cap: process.env.BASH_MAX_OUTPUT_LENGTH,
       code: process.env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE,
     }),

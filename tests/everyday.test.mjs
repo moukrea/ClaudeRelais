@@ -96,7 +96,14 @@ test('A yes with another request settles the delivery, then starts the rest', as
   await assert.rejects(api.respond({ id }));
   const next = await api.draft({ ...request, title: 'Add a note' });
   assert.equal(git(next.worktree, 'show', 'HEAD:answer.cjs'), 'module.exports = 42');
-  await assert.rejects(api.draft({ ...request, title: 'Another note' }), /already/);
+  // What the message asks beyond its first job is kept, and starts nothing.
+  const kept = await api.draft({ ...request, title: 'Another note' });
+  assert.match(
+    kept,
+    new RegExp(`Another note.* · Saved, not started: this message already started ${next.id}`),
+  );
+  assert.equal(await state(kept.split(' ')[0]), 'open');
+  await assert.rejects(api.dispatch({ id: kept.split(' ')[0] }), /already/);
   cli(cwd, 'stop', next.id);
 
   // Shown too long ago, the commit is not approved: the words correct it.

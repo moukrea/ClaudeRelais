@@ -299,7 +299,7 @@
       "route": {
         "type": "string",
         "enum": ["here", "express", "delegated"],
-        "description": "Prefer here with command for one foreground change. Edit in its worktree. Its result says how the configured checks run. Use express for exact fixes, delegated for separate work."
+        "description": "Prefer here with command for one foreground change, parallel subagents included. Edit in its worktree. Its result says how the configured checks run. Use express for exact fixes, delegated for separate work."
       },
       "depends": {
         "type": "array",

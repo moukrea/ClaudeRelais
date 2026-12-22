@@ -50,7 +50,7 @@ claude-relais
 
 The orchestrator can answer, save a draft or create and run a ticket. It interprets your request. The launcher also rejects common instructions to avoid starting work. Use `--no-delegate` to disable dispatch through conversation tools. No prefix or `--delegate` flag is required.
 
-A message can start one job or confirm a group while its reply runs, or within 15 minutes. A plain “yes, go ahead” starts what the previous reply proposed. Its draft must be new, unchanged and created from that message in the same session. Say “Start it” after seeing a draft, or refer to its subject. For example, “Find the price fix and resume it.” Relais looks up the number. For independent projects, it can propose two or three parallel jobs with their combined budget for confirmation. The project budget covers its ticket work. The conversation costs extra.
+A message can start one job or confirm a group while its reply runs, or within 15 minutes. A plain “yes, go ahead” starts what the previous reply proposed. Its draft must be new, unchanged and created from that message in the same session. Any other job in the message is saved as a draft for you to start next. Say “Start it” after seeing a draft, or refer to its subject. For example, “Find the price fix and resume it.” Relais looks up the number. For independent projects, it can propose two or three parallel jobs with their combined budget for confirmation. The project budget covers its ticket work. The conversation costs extra.
 
 Ask Relais directly about work, usage or the dashboard. For example, “Save a handoff note for the cart” followed in a new conversation by “Pick up the cart from the note and tickets.” To ask a previous implementer a question, Relais proposes a separate consultation with its own budget.
 
@@ -265,6 +265,8 @@ When the conversation ends its reply, Relais runs the configured checks on that 
 A question in the last paragraph of a reply waits for your answer before anything is checked or committed. When the change left background work running, the conversation decides once whether to wait for it. Interrupt with Escape to stop the checks and go on with the same worktree. Changes that are not delivered yet are delivered at the end of a later reply. A long change shows a link to its full review instead of the diff. A message you send before the change appears approves nothing. Say “don’t commit” and no ticket opens: the change is made in the project folder. Said during a ticket, it keeps the change in its worktree until you ask for the commit. Projects whose checks approve on their own keep an explicit step: the conversation calls `manage finish`, because finishing also integrates.
 
 For an independent task you want to leave running, ask for background work. Relais can start a separate session in its own worktree. A different model, an independent investigation or a series of steps can also justify a separate session. For effort alone, use `/effort` in the conversation.
+
+For several pieces of one job to be done in parallel, just ask. The conversation opens one ticket and hands the pieces to Claude Code’s own subagents. Their copies start from the ticket worktree, so they include what Relais has already delivered. The result is one change, one set of checks and one approval.
 
 ### A small independent fix
 

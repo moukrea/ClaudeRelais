@@ -255,7 +255,16 @@ impl Conversation {
             },
             true,
         )?;
-        self.check_start(b, &turn)?;
+        // A message starts one job. What else it asks for is kept, so that the
+        // model has nothing to write again.
+        let first = fs::read_to_string(self.grant(&turn))
+            .ok()
+            .filter(|id| b.b("start") && turn.b("canStart") && id.starts_with("R-"))
+            .unwrap_or_default();
+        let start = b.b("start") && first.is_empty();
+        if start {
+            self.check_start(b, &turn)?
+        }
         self.check_deps(b)?;
         let mut data = select(b, FIELDS);
         if snapped && hint["project"] == project {
@@ -270,19 +279,21 @@ impl Conversation {
         if t["topic"] != self.topic {
             alerts::follow(&self.folder, t.s("topic"), true, &self.session)?;
         }
-        let edit = if b.b("start") {
+        let edit = if start {
             short::inline(&self.c, &t, &turn, b)?
         } else {
             V::Null
         };
         self.remember(&t, &turn, edit)?;
-        if b.b("start") {
+        if start {
             return self.dispatch(&json!({"id":t["id"],"background":b.b("background")}), form);
         }
-        Ok(json!(format!(
-            "{} · Saved. Wait for the user to request a start in chat.",
-            summary(&t)
-        )))
+        let why = if first.is_empty() {
+            "Saved. Wait for the user to request a start in chat.".to_owned()
+        } else {
+            format!("Saved, not started: this message already started {first}. Say so, and start it when they ask.")
+        };
+        Ok(json!(format!("{} · {why}", summary(&t))))
     }
     fn edit(&self, b: &V) -> Result<V> {
         let t = self.ticket(b.s("id"))?;

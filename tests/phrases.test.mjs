@@ -66,8 +66,11 @@ test('The text sent with each message, ticket and conversation stays short', asy
   const cwd = join(home, 'short-text');
   repo(cwd);
   cli(cwd, 'init', ...checks);
-  const context = run(cwd).context.split('\nBound projects')[0];
-  assert.ok(context.length <= 1960, `context ${context.length}`);
+  const lead = run(cwd);
+  const context = lead.context.split('\nBound projects')[0];
+  assert.ok(context.length <= 2200, `context ${context.length}`);
+  // Isolated subagents start from the worktree of the ticket.
+  assert.deepEqual(lead.worktree, { baseRef: 'head' });
   const scope = await resolveScope(client, cwd);
   const views = { atEnd: true };
   const { api, send, folder } = conversation(scope.projects, cwd, true, scope, views);

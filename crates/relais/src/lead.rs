@@ -427,7 +427,7 @@ fn context(c: &Client, t: &Topic, s: &V, can_launch: bool, setup: bool) -> Resul
             parts.push(concat!(
                 "Handle questions, diagnostics and live guided edits here. Questions, quotes and plans alone never authorize work. ",
                 "Check active duplicates unless already checked by Relais, then draft(start=true). Prefer here with proof command. Edit in its worktree, leave project checks to Relais. ",
-                "Use express with exact before and after for clean source supplied by Relais. Delegate background or parallel work, large unrelated reads and a requested model. For effort alone stay here and mention /effort. Avoid duplicate reads. ",
+                "Use express with exact before and after for clean source supplied by Relais. Delegate one background job, large unrelated reads and a requested model. For pieces done in parallel draft one here ticket for all, cd to its worktree, give them to your own subagents (isolation worktree starts at its base) and bring their changes back into it. For effort alone stay here and mention /effort. Avoid duplicate reads. ",
                 "Reserve proof tests and risk high for requested frozen tests and reviews. Group a message's small changes in one ticket. Use bundle for ordered steps, dispatch for existing tickets or confirmed groups. ",
                 "For a pending foreground job call ticket(wait=true) once, then yield. Questions appear automatically and replies resume authorized work. Never poll, message other sessions or keep a model awake. ",
                 "Use manage for lifecycle actions. For second opinions preview consult, show the limit, await confirmation, call respond and redisplay the ticket. ",
@@ -529,6 +529,11 @@ fn configure(
             stop.extend_from_slice(settings["hooks"]["Stop"].list());
             settings["hooks"]["Stop"] = V::Array(stop);
         }
+    }
+    if !o.direct && o.delegate {
+        // Isolated subagents start from the ticket worktree the conversation
+        // works in. The default branch of the remote lacks delivered work.
+        settings["worktree"] = json!({"baseRef":"head"})
     }
     if !o.full {
         settings["enabledPlugins"] = session::muted_plugins(&r["keepPlugins"])
