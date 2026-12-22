@@ -275,6 +275,9 @@ export const delivery = {
     'Yes, but name the constant.',
     'Oui mais renomme la constante.',
     'No, keep the old name and add a test.',
+    'Oui, par contre change la couleur',
+    'yes, however change the color',
+    'oui et mets le en bleu',
   ],
   // The model reads these first.
   unsure: [
@@ -352,6 +355,16 @@ export const delivery = {
     'No, cancel this',
     'Non, annule le commit',
     'Oui, supprime-le',
+    // A yes that is only polite, or says where the commit goes.
+    'yes let’s do it',
+    'oui tu peux le faire',
+    'oui fais le',
+    'ok garde le comme ça',
+    'yes keep this version',
+    'Oui, mets-le sur main',
+    'yes, put it on main',
+    'yes, tag it',
+    'oui, installe-le',
   ],
   approve: [
     'yes',
@@ -363,6 +376,11 @@ export const delivery = {
     'Jai relu et je valide',
     'ive reviewed and approve',
     'daccord',
+    'oui 👍',
+    'ok :)',
+    'J’ai relu et je valide, merci',
+    'oui, j’ai relu et je valide',
+    'I’ve reviewed and approved',
   ],
   next: [
     'Yes, and also add a dark mode.',
@@ -447,6 +465,23 @@ export const delivery = {
     'Yes merge it and add a test',
     'ok super, mais corrige le titre',
     'no change the title',
+    // It speaks of what was just shown, hyphen or not.
+    'Ok et ajoute un test pour ce cas',
+    'Ok and add a test for this case',
+    'oui et mets le en bleu',
+    'Oui, et mets-lui un fond bleu',
+    'Oui, corrige aussi cette ligne',
+    'Oui, et ajoute y aussi un test',
+    'oui et renomme la aussi',
+    'Ok, ajoute aussi un test là',
+    'Ok et change aussi son titre',
+    'Oui, par contre change la couleur',
+    'Ok par contre renomme la fonction',
+    'Oui, par contre ajoute aussi un test',
+    'Oui, en revanche le titre est faux',
+    'yes, however change the color',
+    'yes, only change the color',
+    'Non, par contre change la couleur',
   ],
   none: [
     'No, keep it as is.',
@@ -528,6 +563,17 @@ export const kept = [
   'No changes needed',
   'no changes, looks good',
   'Rien à changer',
+  'yes let’s do it',
+  'oui tu peux le faire',
+  'oui fais le',
+  'ok on y va',
+  'Oui, mets-le sur main',
+  'yes, put it on main',
+  'yes, tag it',
+  'ok c bon',
+  'oui c’est super',
+  'yes works for me',
+  'lgtm 👍',
 ];
 export const left = [
   'Thanks!',
@@ -547,6 +593,9 @@ export const left = [
   'Ok, let me think about it.',
   'Yes, it still works',
   'Fix the header',
+  'oui 🤔',
+  'ok par contre pourquoi ce titre ?',
+  'yes works for me but why?',
 ];
 // A yes to what was proposed, that keeps something out of it.
 export const within = [
@@ -597,6 +646,12 @@ export const holds = [
   'Yes, also add a test, then go ahead',
   'Ok, also add a test, the rest is good',
   'Oui, ajoute aussi un test et jvalide',
+  'Ok, ajoute aussi un test et on y va',
+  'Ok, also add a test and let’s go',
+  'ok ajoute aussi un test et vas y',
+  'Ok, also add a test and you’re good',
+  'Ok, also add a test and go',
+  'Ok, ajoute aussi un test et roule',
   // It takes back, finishes or speaks of what was just done.
   'Yes and remove the console.log you left',
   'ok then revert',
@@ -844,6 +899,28 @@ export const onward = [
   'Corrige l’en-tête. Dès que c’est validé, vide le cache.',
   'Fix the header. After my approval, clear the cache.',
   'Corrige l’en-tête. Après validation, demande à Marc.',
+  // After a comma, a plus or a new line, as people type them.
+  'Fix the header, clear the cache, tell Marc',
+  'fix the header + clear the cache',
+  'corrige le header\nvide le cache',
+  '1/ corrige le header\n2/ vide le cache',
+  '1- corrige le header\n2- vide le cache',
+  'Corrige l’en-tête, puis mets-le sur main',
+  'Fix the header, then put it on main',
+  'fix the header, commit to main',
+  'Corrige l’en-tête puis envoie un mail à Marc',
+  'Fix the header, then send Marc an email',
+  'Fix the header and let Marc know',
+  'corrige l’en-tête puis réponds sur l’issue',
+  'corrige l’en-tête puis tague la version 1.2',
+  'corrige l’en-tête puis clos l’issue',
+  'corrige l’en-tête puis balance en prod',
+  'Fix the header. Don’t push before I approve.',
+  'Tell me when it is done, then push.',
+  // The list under a question, and a block of commands.
+  'On fait ça ?\n- corrige l’en-tête\n- pousse sur origin',
+  'Is this doable today?\n- fix the header\n- open a PR',
+  'fix the header, and once it is merged:\n```sh\nnpm run deploy\n```',
 ];
 export const whole = [
   'Fix the header.',
@@ -893,6 +970,19 @@ export const whole = [
   'Here is what the next release needs: fix the header.',
   'Fix the header, for the next release.',
   'Corrige l’en-tête pour la prochaine release.',
+  // They keep the push for themselves, or only want to hear of the end.
+  'Corrige l’en-tête, ne pousse pas',
+  'fix the header, don’t push',
+  'fix the header, no PR',
+  'corrige l’en-tête sans pousser',
+  'Fix the header without deploying.',
+  'Corrige l’en-tête et préviens-moi quand c’est fini',
+  'fix the header and ping me when it’s done',
+  'Fix the header and let me know.',
+  // Several changes, and what a program printed.
+  'Fix the header, rename the helper, add a test',
+  'When a loan is saved, reload the page, clear the field',
+  'Fix this:\n```\nnpm ERR! missing script: build\nadded 12 packages in 3s\n```',
 ];
 // Nothing to change: no word on how to open a ticket.
 export const asks = [
