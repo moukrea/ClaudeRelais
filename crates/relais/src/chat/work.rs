@@ -209,6 +209,7 @@ impl Conversation {
         };
         Ok(info(&t).with(json!({"worktree":w["path"],"base":w["base"],
             "automaticChecks":(!checks.is_empty()).then_some(checks),
+            "model":t.has("model").then_some("Applies to a separate agent only. /model changes this conversation."),
             "instruction":format!(
             "Edit only in this worktree via absolute paths. Reuse reads at this base. {tests} Await extra tests. {end}"
         )}).compact()))

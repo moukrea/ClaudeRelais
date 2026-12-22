@@ -205,3 +205,11 @@ test('A question is told where the delivered work is, and never how to open a ti
   git(cwd, 'merge', '-q', '--ff-only', branch);
   assert.equal(say(question), '');
 });
+
+test('A model named for a ticket done here is said to apply to agents only', async () => {
+  const { api, say, request, cwd } = await setup('named-model');
+  say('Fix the value with opus at max effort.');
+  const job = await api.draft({ ...request, model: 'opus', effort: 'max' });
+  assert.match(job.model, /separate agent only[^]*\/model/);
+  cli(cwd, 'stop', job.id);
+});

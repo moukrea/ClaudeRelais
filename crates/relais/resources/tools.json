@@ -365,8 +365,8 @@
       },
       "effort": {
         "type": "string",
-        "enum": ["low", "medium", "high", "xhigh"],
-        "description": "Honor explicit requests. Otherwise omit for project defaults or choose low for a precise small edit, medium for clear scope, high for design, xhigh for a hard diagnosis or critical choice."
+        "enum": ["low", "medium", "high", "xhigh", "max"],
+        "description": "Honor explicit requests. Otherwise omit for project defaults or choose low for a precise small edit, medium for clear scope, high for design, xhigh for a hard diagnosis or critical choice. max only if the person names it."
       },
       "model": {
         "type": "string",
@@ -451,7 +451,7 @@
       },
       "effort": {
         "type": "string",
-        "enum": ["low", "medium", "high", "xhigh"]
+        "enum": ["low", "medium", "high", "xhigh", "max"]
       },
       "model": {
         "type": "string"
@@ -506,7 +506,7 @@
             },
             "effort": {
               "type": "string",
-              "enum": ["low", "medium", "high", "xhigh"],
+              "enum": ["low", "medium", "high", "xhigh", "max"],
               "description": "As for draft, step by step."
             },
             "model": {
