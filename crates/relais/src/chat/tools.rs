@@ -126,13 +126,10 @@ impl Conversation {
                     desc = "Save a draft without starting it."
                 }
             }
-            let mut tool = mcp::tool(name, desc, props, &t["required"].strings());
-            if name == "draft" && self.delegate {
-                // Most work starts with it. Claude Code looks the others up
-                // when needed, which takes a request of its own.
-                tool["_meta"] = json!({"anthropic/alwaysLoad":true})
-            }
-            tools.push(tool)
+            // All of them are looked up when needed. One tool loaded from the
+            // start would change what comes first in every request, and the
+            // cache shared with the other sessions of Claude Code is lost.
+            tools.push(mcp::tool(name, desc, props, &t["required"].strings()))
         }
         Ok(tools)
     }

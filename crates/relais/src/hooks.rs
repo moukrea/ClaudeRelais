@@ -446,7 +446,7 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
         }
         if new_work && rpc.is_some() {
             let tree = crate::git::alias(&state, record.s("nonce"));
-            println!("Relais · For a new ticket here, send draft and your first reads in one message: once draft returns, {} is its worktree.", tree.display())
+            println!("Relais · For a new ticket here, send draft and your first reads in one message. Start those reads with cd {}: draft makes it the worktree of the ticket. The project folder may lack delivered work.", tree.display())
         }
     }
     if !extra.is_empty() {

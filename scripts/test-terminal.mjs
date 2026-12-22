@@ -119,7 +119,7 @@ const provider = createServer(async (req, res) => {
   } else if (chat && here) {
     const task = results.length && JSON.stringify(results[0].content);
     // The read that leaves with the draft comes back with it.
-    const told = history.match(/(\S+) is its worktree/)?.[1];
+    const told = history.match(/with cd (\S+): draft/)?.[1];
     if (reviewed && results.length)
       assert.match(JSON.stringify(results.splice(1, 1)[0].content), /value \|\| null/);
     if (!results.length && history.includes('price.cjs')) {

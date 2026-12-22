@@ -479,10 +479,8 @@ test('A commit approved elsewhere is not called a failure', async () => {
 });
 
 test('The first reads can leave with the draft, in a folder that stays with its ticket', async () => {
-  const { api, available, send, edit, end, read } = await setup('together');
-  const loaded = available.filter((t) => t._meta?.['anthropic/alwaysLoad']).map((t) => t.name);
-  assert.deepEqual(loaded, ['draft']);
-  const named = async (words) => (await send(words)).match(/(\S+) is its worktree/)?.[1];
+  const { api, send, edit, end, read } = await setup('together');
+  const named = async (words) => (await send(words)).match(/with cd (\S+): draft/)?.[1];
   const first = await named('Fix the value in answer.cjs.');
   assert.equal(existsSync(first), false);
   const job = await api.draft({ ...draft('together'), route: 'here' });
