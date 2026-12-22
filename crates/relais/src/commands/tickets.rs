@@ -247,7 +247,7 @@ pub(super) fn bundle(c: &Client, o: &Opts) -> Result<V> {
         let done = Runner::new(
             c,
             next,
-            json!({"budget":limit-others,"retry":o.has("retry")}),
+            json!({"budget":limit-others,"whole":limit,"retry":o.has("retry")}),
         )?
         .run()?;
         page = c.list(json!({"bundle":id}))?;

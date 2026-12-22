@@ -506,7 +506,8 @@ impl<'a> Runner<'a> {
             &self.t,
             &self.w,
             &self.r,
-            self.opts["budget"].as_f64(),
+            // The answer takes the whole bundle up again, not this step alone.
+            self.opts["whole"].as_f64().or(self.opts["budget"].as_f64()),
         )?;
         let _ = crate::desk::retain(self.c, &self.t);
         Ok(())
