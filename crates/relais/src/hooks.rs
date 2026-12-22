@@ -515,6 +515,8 @@ fn astray(
     if rel.starts_with(".claude")
         || crate::process::succeeds(
             git::command(root)
+                // This command takes paths, and refuses to be told so.
+                .env_remove("GIT_LITERAL_PATHSPECS")
                 .args(["check-ignore", "-q", "--"])
                 .arg(rel),
         )
