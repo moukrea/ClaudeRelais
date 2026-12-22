@@ -230,7 +230,7 @@ claude-relais init --project catalog \
   --check 'node --test {tests}' --regression 'node --test'
 ```
 
-**A long command of the agent.** A cache of five minutes would expire during it, and the whole conversation would be written again. After 3 min 45, the command goes on in the background. While it runs, a one-word turn every 3 min 45 keeps the cache, eight times at most. The ticket shows how many of these turns it needed. None happens while a ticket waits for a person.
+**A long command of the agent.** A cache of five minutes would expire during it, and the whole conversation would be written again. After 3 min 45, the command goes on in the background. While it runs, a one-word turn every 3 min 45 keeps the cache, eight times at most. A server left running does not hold the result back: after half an hour, Relais takes the last message as the answer. The ticket shows how many of these turns it needed. None happens while a ticket waits for a person.
 
 A failure in the suite is then checked on its own files: played twice alone, then once on the base. The whole suite never runs on the base when the runner names the file of each failure.
 

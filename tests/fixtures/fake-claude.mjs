@@ -199,7 +199,7 @@ if (mode.startsWith('overnight-') && role === 'worker') {
   }
 } else if (role === 'worker' && !existsSync('src/format.cjs')) {
   if (
-    (mode === 'ask' && !input.includes('Choice forty-two')) ||
+    (['ask', 'server-ask'].includes(mode) && !input.includes('Choice forty-two')) ||
     (mode === 'dependent' && !input.includes('Calculation fixed'))
   )
     result = {
@@ -362,6 +362,23 @@ if (mode === 'background' && role === 'worker') {
   queue('enqueue');
   queue('dequeue');
   await pulse('UserPromptSubmit', { prompt: turn });
+}
+// A server left running holds the end of the session. Relais wakes it now and
+// then to keep its cache, and it has nothing to add.
+if (mode.startsWith('server') && role === 'worker') {
+  const over = async (answer) => {
+    spoke();
+    await pulse('Stop', { answer, prompt: turn, tasks: 1 });
+    await pulse('Status', { usd: previous + spent, prompt: turn });
+  };
+  await over(answer);
+  while ((await pulse('Wake')).wake) {
+    turn = randomUUID();
+    spent += 0.02;
+    await pulse('UserPromptSubmit', { prompt: turn });
+    await over(mode === 'server-chatty' ? 'The server still runs.' : 'Waiting.');
+  }
+  await wait(20000);
 }
 // Claude Code writes the total of a session when it closes.
 if (mode === 'cost-late')

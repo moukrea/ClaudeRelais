@@ -26,9 +26,10 @@ const COST: u64 = 4_000;
 /// The host asks Claude Code to end, then kills it after three seconds.
 const CLOSE: u64 = 8_000;
 const BACKGROUND: u64 = 600_000;
-/// Longer for a session that cannot be asked again for its result: a whole
-/// suite may be what it waits for.
-const BACKGROUND_PLAIN: u64 = 1_800_000;
+/// Turns opened in one session only to keep its cache while a command runs.
+/// Together they cover half an hour, the time given to a session that cannot be
+/// asked again for its result: a whole suite may be what it waits for.
+const WAITS: usize = 8;
 /// Said when one request is left to a role that reads and answers.
 const LAST_REQUEST: &str = "This session has one request left, so no more tools. Answer now with the JSON object your instructions ask for, from what you have already read. Say in it what you could not check.";
 fn interrupted() -> &'static str {
@@ -45,6 +46,10 @@ fn turns() -> &'static str {
 }
 fn quota() -> &'static str {
     tr("Claude quota exhausted. Resume once it resets. ")
+}
+/// A turn that only says it waits takes nothing back from the message before it.
+fn idle(answer: &str) -> bool {
+    re!(r"(?i)^\W*(?:waiting|en attente)\W*$").is_match(answer)
 }
 fn after(ms: u64) -> Instant {
     Instant::now() + Duration::from_millis(ms)
@@ -65,12 +70,17 @@ struct Controller<'a> {
     tasks: usize,
     prompt: String,
     answer: String,
+    /// The last message that says more than that the session waits.
+    said: String,
     failure: String,
     opening: Option<Instant>,
     onboarding: Option<Instant>,
     settle: Option<Instant>,
     /// The end of the wait for a next turn.
     hold: Option<Instant>,
+    /// The end of the wait for background work. The turns opened meanwhile to
+    /// keep the cache do not extend it.
+    patience: Option<Instant>,
     /// A hook of the session that waits to be told to wake it, and when.
     sleeper: Option<(Socket, Instant)>,
     /// Turns opened only for that.
@@ -108,7 +118,11 @@ impl Controller<'_> {
     /// writing the whole conversation again.
     fn wake(&mut self, due: bool) {
         if let Some((mut socket, _)) = self.sleeper.take() {
-            let waits = due && self.ended.is_some() && self.tasks > 0 && self.settle.is_none();
+            let waits = due
+                && self.waits < WAITS
+                && self.ended.is_some()
+                && self.tasks > 0
+                && self.settle.is_none();
             if ipc::send(&mut socket, &json!({"wake":waits})).is_ok() && waits {
                 self.waits += 1
             }
@@ -125,7 +139,8 @@ impl Controller<'_> {
         }
         let said = !self.answer.trim().is_empty()
             && if self.run.plain {
-                self.tasks == 0
+                // Only a question has a form that tells it from a pause.
+                self.tasks == 0 || crate::handover::heard(&self.answer).has("question")
             } else {
                 self.run.role == "consult" || super::parse_answer(&self.answer).is_ok()
             };
@@ -138,13 +153,15 @@ impl Controller<'_> {
             self.hold = None
         } else if !said && self.tasks > 0 {
             self.settle = None;
-            self.hold.get_or_insert_with(|| {
-                after(if self.run.plain {
-                    BACKGROUND_PLAIN
+            let plain = self.run.plain;
+            let end = *self.patience.get_or_insert_with(|| {
+                after(if plain {
+                    WAITS as u64 * super::warm()
                 } else {
                     BACKGROUND
                 })
             });
+            self.hold.get_or_insert(end);
         } else if self.hold.is_none() && self.settle.is_none() {
             // The TUI emits its final price asynchronously. An earlier
             // tool's receipt cannot settle a later request.
@@ -308,6 +325,10 @@ impl Controller<'_> {
                 self.ended = Some(self.meter.started());
                 self.tasks = data.i("tasks").max(0) as usize;
                 self.answer = if answer.len() > 4000000 { "" } else { answer }.into();
+                if !idle(&self.answer) {
+                    self.said = self.answer.clone();
+                    self.patience = None
+                }
                 // Prompts are not counted against Stops: a message slipped into
                 // a turn is announced as a prompt and never gets its own.
                 self.conclude();
@@ -467,7 +488,12 @@ impl Controller<'_> {
         let limited = self.failure == quota() && self.meter.requests() == 0;
         // A cost that stays unknown is marked, and the work goes on.
         let partial = !limited && !exact;
-        json!({"response":self.answer,"session":self.session,"usage":usage,"waits":(self.waits>0).then_some(self.waits),"error":(!self.failure.is_empty()).then_some(&self.failure),"partial":partial.then_some(true)}).compact()
+        let answer = if idle(&self.answer) && !self.said.is_empty() {
+            &self.said
+        } else {
+            &self.answer
+        };
+        json!({"response":answer,"session":self.session,"usage":usage,"waits":(self.waits>0).then_some(self.waits),"error":(!self.failure.is_empty()).then_some(&self.failure),"partial":partial.then_some(true)}).compact()
     }
 }
 pub(super) fn execute(run: &Run, mut start: V) -> Result<V> {
@@ -515,11 +541,13 @@ pub(super) fn execute(run: &Run, mut start: V) -> Result<V> {
         tasks: 0,
         prompt: String::new(),
         answer: String::new(),
+        said: String::new(),
         failure: String::new(),
         opening: Some(after(205000)),
         onboarding: None,
         settle: None,
         hold: None,
+        patience: None,
         sleeper: None,
         waits: 0,
         deadline: after(

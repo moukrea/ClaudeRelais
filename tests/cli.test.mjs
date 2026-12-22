@@ -125,6 +125,22 @@ test('A session that waits for its background tests is heard once they end', (t)
     [['worker', false, 2]],
   );
 });
+test('A server left running ends neither in a lost answer nor in endless turns', (t) => {
+  for (const mode of ['server', 'server-chatty', 'server-ask']) {
+    const { cli, draft, env } = fixture(t, mode);
+    env.RELAIS_TEST_WARM_MS = '150';
+    const ticket = draft('--start');
+    const [{ usage, waits = 0 }] = cli('runs', ticket.id);
+    assert.ok(waits <= 8 && usage.requests <= waits + 1, mode + ' ' + waits);
+    if (mode === 'server') {
+      // The closing message stands, whatever a later turn says of the wait.
+      assert.deepEqual([ticket.state, ticket.evidence.summary], ['delivered', 'Calculation fixed']);
+      assert.ok(waits > 0);
+    } else if (mode === 'server-chatty') assert.equal(ticket.state, 'delivered');
+    // A question needs no end of the server to reach the person.
+    else assert.deepEqual([ticket.state, ticket.point.text, waits], ['waiting', 'Which value?', 0]);
+  }
+});
 test('A reviewer about to reach its limit gives its verdict with what it has read', (t) => {
   const { cli, draft } = fixture(t, 'long-review');
   const { id } = draft('--high');
