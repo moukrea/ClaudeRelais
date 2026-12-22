@@ -110,7 +110,7 @@ pub(super) fn leaves(said: &str) -> bool {
     let text = re!(r"(?s)```.*?(?:```|$)|`[^`\n]*`").replace_all(said, "x");
     // A list after a colon goes on with its sentence.
     let list = re!(r":\W*\n\s*(?:[-*•+–]|\d{1,2}[.)])\s+");
-    let item = re!(r"\n\s*(?:[-*•+–]|\d{1,2}[.)])\s+");
+    let item = re!(r"[.;,]?\s*\n\s*(?:[-*•+–]|\d{1,2}[.)])\s+");
     let text = item
         .replace_all(&list.replace_all(&text, ": "), ", ")
         .into_owned();
@@ -128,6 +128,8 @@ pub(super) fn leaves(said: &str) -> bool {
     let asked = |part: &str| {
         re!(r"(?i)^(?:or|ou)\b|^(?:just )?(?:tell me|let me know|say so|reply|answer|dis[- ](?:le|moi)|r[ée]ponds)\b")
             .is_match(part)
+            // "Reply to Marc", "say so in the channel" are for someone else.
+            && !re!(r"(?i)^(?:reply|answer|r[ée]ponds) (?:to|à|au|aux) |\b(?:issue|ticket|thread|channel|canal|comment\w*|review|customer|client|reporter|team|[ée]quipe)\b|^dis[- ]le (?:à|au|aux) ").is_match(part)
     };
     let left = |part: &str| {
         let part = part.trim_matches(|c: char| !c.is_alphanumeric());
@@ -170,7 +172,7 @@ pub(super) fn leaves(said: &str) -> bool {
             || re!(r"(?i)\b(?:I|we|je|on)\b|\bj['’]").is_match(next)
                 && re!(r"(?i)\b(?:then|next|afterwards?|ensuite|puis|apr[èe]s)\b").is_match(next)
                 && parts(next).iter().any(|part| left(part))
-    })
+    }) || re!(r"(?i)\b(?:push|release|deploy\w*|pull request|PR|tag|publication)\b[^.!?\n;]{0,20}\b(?:wait(?:s|ing)?|attend(?:ra)?|follows?)\b[^.!?\n;]{0,12}\b(?:your|ton|votre)\b").is_match(&text)
 }
 /// "Show me the delivery" is for `ticket`: a change read with Git cannot be
 /// approved in the next message.
@@ -289,6 +291,19 @@ mod tests {
             "The header is fixed, and I’ll push it once you approve.",
             "I’ll restart the server after your approval, nothing else.",
             "Des que tu valides, je préviens Marc.",
+            // Other ways to name their approval.
+            "Fixed. After your OK I’ll push.",
+            "Corrigé. Après ton ok, je pousse.",
+            "Fixed. Once you say yes, I’ll push it to origin.",
+            "Corrigé. Si tu valides, je pousse.",
+            "Fixed. Approve it and I’ll restart the server.",
+            "Corrigé. Valide-le et je pousse.",
+            "Fixed. The push waits for your approval.",
+            "Corrigé. Le push attend ton accord.",
+            // Sentences in a list, and an answer to someone else.
+            "Fixed.\n\nAfter approval:\n1. Relais integrates it.\n2. I push to origin.",
+            "Fixed.\n\nAfter approval: reply to Marc.",
+            "Corrigé.\n\nAprès approbation : réponds à Marc sur l’issue.",
         ] {
             assert!(leaves(said), "{said}")
         }
@@ -318,6 +333,10 @@ mod tests {
             "Je l’intègre après ton accord, sans rien pousser.",
             "La purge des approbations supprime maintenant les demandes de plus de 7 jours.",
             "Nothing is integrated until you approve.",
+            "Approve it and Relais integrates it.",
+            "Après ton ok, Relais l’intègre.",
+            "Once you say yes, it is integrated.",
+            "Once you have read it, reply “yes”.",
         ] {
             assert!(!leaves(said), "{said}")
         }

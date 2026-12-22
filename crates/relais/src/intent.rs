@@ -31,7 +31,10 @@ fn stand_in(code: &str) -> &'static str {
     let printed = code.starts_with('`');
     let code = code.trim_matches(|c: char| "`\"“”«» $".contains(c));
     // One command alone, that checks or builds in the folder it runs in.
-    if re!(r"(?i)^(?:(?:npm|pnpm|yarn|bun|deno|npx|node|uv|poetry|bundle exec|just|task|make|cargo|go|mvn|gradle|\./gradlew|dotnet|mix|flutter|swift|composer|python3?|php artisan|sh|bash)(?: run)? )?-{0,2}(?:m )?(?:[\w.-]*/)*(?:tests?|check|lint\w*|build|fmt|format|typecheck|tsc|compile|pytest|rspec|phpunit|phpstan|jest|vitest|eslint|stylelint|prettier|rubocop|ruff|mypy|clippy|shellcheck|vet)[:\w.-]*(?: [^&|;]*)?$").is_match(code)
+    if re!(r"<[a-z][\w .|-]*>").is_match(code) {
+        // "`pay <member> <amount>`" tells how it is typed.
+        "xnamex"
+    } else if re!(r"(?i)^(?:(?:npm|pnpm|yarn|bun|deno|npx|node|uv|poetry|bundle exec|just|task|make|cargo|go|mvn|gradle|\./gradlew|dotnet|mix|flutter|swift|composer|python3?|php artisan|sh|bash)(?: run)? )?-{0,2}(?:m )?(?:[\w.-]*/)*(?:tests?|check|lint\w*|build|fmt|format|typecheck|tsc|compile|pytest|rspec|phpunit|phpstan|jest|vitest|eslint|stylelint|prettier|rubocop|ruff|mypy|clippy|shellcheck|vet)[:\w.-]*(?: [^&|;]*)?$").is_match(code)
         && !re!(r"(?i)\b(?:push|publish|deploy\w*|release|restart|reload|up|install|start|on|server)\b|s3://|\w@\w|\w:/").is_match(code)
     {
         "the build"
@@ -267,7 +270,7 @@ pub(crate) fn past_commit(text: &str) -> bool {
 fn ships(text: &str) -> bool {
     // "The push notifications", "the publish button" speak of the product.
     let text = re!(r"\bpush(?:es|ed)? (?:notifications?|buttons?|messages?|the \w+ (?:down|up|left|right))\b|\bnotifications? push\b|\b(?:bouton|button|date|page|notes?|etat|status|state|statut) (?:de |of |to |la |the )*(?:push|publi\w*|release|deploy\w*|deploi\w*)\b|\b(?:release|publish(?:ing)?|deploy(?:ment)?) (?:dates?|buttons?|pages?|notes?|status|states?|forms?)\b").replace_all(text, " ").into_owned();
-    re!(r"\b(?:push\w*|pousse[rz]?|(?:re-?)?(?:deploy\w*|deploi\w*|publish\w*|publi(?:e|er|es|ez))|releases?|pull requests?|merge requests?|[pm]rs?|(?:merge|fusionne[rz]?)\b[^.!?;]{0,40}\b(?:to|into|in|on|dans|sur|vers|avec) (?:(?:the |la )?(?:[\w./-]+ )?branche?|main|master|trunk|develop\w*|staging|prod\w*)|(?:put|get|bring|land|commit\w*|integrate|integre[rz]?|mets?|mettre|mettez|passe[rsz]?)\b[^.!?;]{0,40}\b(?:to|into|in|on|onto|dans|sur|vers) (?:main|master|trunk))\b").is_match(&text)
+    re!(r"\b(?:push\w*|pousse[rz]?|(?:tu|vous) pousse\w+|mises? en (?:prod\w*|ligne)|roll(?:ed|ing)? (?:(?:it|this|that|them|everything) )?out|(?:re-?)?(?:deploy\w*|deploi\w*|publish\w*|publi(?:e|er|es|ez))|releases?|pull requests?|merge requests?|[pm]rs?|(?:merge|fusionne[rz]?)\b[^.!?;]{0,40}\b(?:to|into|in|on|dans|sur|vers|avec) (?:(?:the |la )?(?:[\w./-]+ )?branche?|main|master|trunk|develop\w*|staging|prod\w*)|(?:put|get|bring|land|commit\w*|integrate|integre[rz]?|mets?|mettre|mettez|passe[rsz]?)\b[^.!?;]{0,40}\b(?:to|into|in|on|onto|dans|sur|vers) (?:main|master|trunk))\b").is_match(&text)
 }
 /// A push, a release or anything else they refuse. "Don't push before I
 /// approve" still tells what follows.
@@ -275,12 +278,22 @@ fn declined(clause: &str) -> bool {
     let body = clause[polite(clause)..].trim_start();
     re!(r"^(?:(?:surtout|please|just) )*(?:(?:do not|don't|never|not|no|without|sans|aucune?|jamais) |pas (?:de |d')|(?:ne |n')?[\w'-]+ (?:surtout )?(?:pas|rien|jamais)\b)").is_match(body)
         && !re!(r"\b(?:until|before|unless|avant|tant que|jusqu'a|(?:without|sans) (?:my|asking|mon|me))\b").is_match(body)
+        // "Don't hesitate to push", "no need to wait", "no PR just push" and
+        // "you haven't pushed anything" ask for it.
+        && !re!(r"\b(?:hesit\w+|wait|m'attends?|attendre|(?:pr|pull request) (?:just |directly |directement |direct )?(?:push|pousse)\w*)\b|^(?:\w+ )?(?:(?:n'|t')?(?:as|avez|a|ont)|have|has|haven't|hasn't|didn't) (?:toujours |encore |still )?(?:not |pas |rien |jamais )").is_match(body)
+}
+/// "Done, proceed": the work can begin, or go on.
+fn goes_on(clause: &str) -> bool {
+    re!(r"^(?:start|launch|run|lance[rz]?|continue[rz]?|proceed|resume|carry on|keep going|go on|move on|poursuis|enchaine[rz]?|reprends?)(?:[- ](?:it|that|this|le|la|les|ca))?$")
+        .is_match(clause[polite(clause)..].trim_start())
 }
 /// Whether a request goes on after the change itself. An approval that nobody
 /// answers would lose the rest, so any doubt counts.
 fn onward(text: &str) -> bool {
     // "Tell me when it's done": they read the reply anyway.
     let text = re!(r"\b(?:let (?:me|us) know|(?:tell|notify|ping|warn|inform|message|text|e?mail|remind) (?:me|us)|(?:dis|previens|avertis|informe|rappelle|ecris|envoie|fais)[- ](?:moi|nous)(?: signe| savoir)?)\b").replace_all(text, "x");
+    // "Add a command: `tool unused`", "it fails with: `tool report`".
+    let text = re!(r"\b((?:add|create|implement|write|support|ajoute[rz]?|cree[rz]?|implemente[rz]?|ecris)(?: (?:an?|the|this|new|one|more|second|une?|la|le|cette|nouvelle|nouveau|small|little|cli))* (?:commands?|commandes?|sub-?commands?|sous-commandes?|scripts?|options?|flags?)|(?:shows?|shown|seen|visible|fails?|failing|crash\w*|breaks?|happens?|reproduc\w*|reproduis\w*|echoue\w*|plante\w*)(?: (?:up|it|this|le|la))? (?:with|by|avec|en lancant)|(?:to|pour|steps to|how to) (?:reproduce|reproduire|repro)) ?: ?xcommandx\b").replace_all(&text, "$1");
     let mut text = re!(r"\b(?:without|sans) (?:(?:any|an?|the|faire|de|la|le|une?) )*(?:push\w*|pousse[rz]?|(?:re-?)?(?:deploy\w*|deploi\w*|publish\w*|publi\w*)|releas\w*|(?:pull|merge) requests?|[pm]rs?)\b").replace_all(&text, " ").into_owned();
     let refused = clauses(&text)
         .filter(|clause| declined(clause))
@@ -290,9 +303,12 @@ fn onward(text: &str) -> bool {
         text = text.replacen(&clause, " ", 1)
     }
     let text = text.as_str();
+    let short = text.split(' ').count() < 12
+        && !clauses(text).any(|clause| order(clause, false) && !goes_on(clause));
     // An order to follow, and not what the product does by itself.
     let order_of_theirs = |clause: &str| {
         outlasts(clause)
+            && !(short && goes_on(clause))
             && !clause.ends_with("xblockx")
             && !re!(r"\b(?:users?|members?|clients?|customers?|players?|visitors?|buttons?|pages?|timers?|on (?:click|save|submit|load|error|change|focus|blur|close|open|scroll|hover|start|exit|\w+ing)|utilisateurs?|membres?|joueurs?|visiteurs?|boutons?|au clic)\b").is_match(clause)
             && (!re!(r"\b(?:when|if|quand|si)\b").is_match(clause)
@@ -338,7 +354,7 @@ fn onward(text: &str) -> bool {
 /// to the approval.
 pub(crate) fn approved() -> &'static regex::Regex {
     re!(
-        r"(?i)\b(?:(?:after|once|when|as soon as|until|on|upon) (?:(?:you|i)(?:['’]ve| have)? |your |my |the |it(?:['’]s| is) )?(?:approv|validat|accept|go[- ]ahead)|(?:(?:apr[èe]s|une fois|dès|quand|lorsque) (?:que |qu['’])?|des (?:que |qu['’]))(?:tu |ton |ta |vous |votre |je |mon |ma |c['’]est |la |l['’])?(?:j['’])?(?:auras |aurez |aurai |as |ai |avez )?(?:approuv|approb|valid|accord|accept|feu vert))\w*(?: (?:it|this|that|the|le|la|ce|cette|l['’])? ?(?:commits?|changes?|tickets?|delivery|modification|changement|livraison))?"
+        r"(?i)\b(?:(?:after|once|when|as soon as|until|on|upon) (?:(?:you|i)(?:['’]ve| have)? |your |my |the |it(?:['’]s| is) )?(?:approv|validat|accept|go[- ]ahead)|(?:(?:apr[èe]s|une fois|dès|quand|lorsque) (?:que |qu['’])?|des (?:que |qu['’]))(?:tu |ton |ta |vous |votre |je |mon |ma |c['’]est |la |l['’])?(?:j['’])?(?:auras |aurez |aurai |as |ai |avez )?(?:approuv|approb|valid|accord|accept|feu vert)|(?:after|once|when|as soon as|on|upon|with|pending) (?:your|my) (?:ok|yes|go|approv|green light)|(?:apr[èe]s|d[èe]s|avec|sur) (?:ton|votre|mon) (?:ok|oui|go)\b|(?:after|once|when|as soon as|if) (?:you|i) (?:say (?:yes|so|ok)|agree|confirm|approv)|(?:quand|une fois|si|d[èe]s) (?:que |qu['’])?(?:tu|je|vous) (?:me |te )?(?:dis|dites|valid|approuv|confirm)|(?:approve|validate|valide|approuve)(?:[- ](?:it|this|that|le|la))? (?:and|et)\b)\w*(?: (?:it|this|that|the|le|la|ce|cette|l['’])? ?(?:commits?|changes?|tickets?|delivery|modification|changement|livraison))?"
     )
 }
 /// What a sentence says beside that. Nothing when it ties nothing to it.
@@ -367,7 +383,7 @@ fn outlasts(clause: &str) -> bool {
     (!own.is_match(body) || away.is_match(body))
         && re!(r"(?x)^(?:
         (?:re)?(?:start|launch|run|install)|reload|reboot|clear|flush|purge[rz]?|vide[rz]?|ask|demande[rz]?|tell|inform|warn|ping|message|e?mail|post|announce
-        |comment\ (?:on|under|in)|remind|schedule|watch|monitor|upload|sync|continue|carry\ on|keep\ going|move\ on
+        |comment\ (?:on|under|in)|(?:reply|respond|answer)\ to|repond(?:s|re|ez)\ (?:a|au|aux|sur|dans)|remind|schedule|watch|monitor|upload|sync|continue|carry\ on|keep\ going|move\ on
         |go\ (?:on|back|to)|resume|proceed|switch\ to|do\ the\ (?:next|other)
         |(?:the\ )?next\ (?:one|ticket|task|job|issue|item|step|phase)
         |(?:re)?(?:demarre|lance|installe)[rz]?|recharge[rz]?|installation|dis|avertis|informe[rz]?|poste[rz]?

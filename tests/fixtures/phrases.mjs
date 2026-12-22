@@ -849,6 +849,24 @@ export const committed = [
 ];
 // What is left to do once the change is approved: the model has to be told.
 export const onward = [
+  // What looks like a refusal can ask for it.
+  'Corrige l’en-tête et n’hésite pas à pousser',
+  // A command to run there, whatever the request adds.
+  'Fix the header. On the server: `systemctl restart shop`',
+  'Add a line to the changelog and run the command: `bin/notify all`',
+  'Add a script, then run it: `node scripts/import.mjs`',
+  'N’hésite pas à publier au fil de l’eau, que je voie les changements',
+  'Fix the header and don’t hesitate to deploy it',
+  'Fix the header, don’t wait for me to push',
+  'Corrige l’en-tête et ne m’attends pas pour pousser',
+  'Fix the header, no PR just push',
+  'Corrige l’en-tête. T’as rien poussé encore !',
+  'Corrige l’en-tête et tu pousses',
+  'Corrige l’en-tête, tu pousseras après',
+  'Corrige l’en-tête et fais la mise en prod',
+  'Fix the header and roll it out',
+  'Fix the header and reply to Marc on the issue',
+  'Fix the header, then proceed',
   'Fix the header and push it.',
   'Corrige l’en-tête puis mets-le en prod.',
   'Corrige l’en-tête et envoie-le sur GitHub.',
@@ -947,6 +965,19 @@ export const onward = [
   'fix the header, and once it is merged:\n```sh\nnpm run deploy\n```',
 ];
 export const whole = [
+  // Only a go-ahead.
+  'Done, proceed',
+  'C’est fait, continue',
+  'Yes, start it',
+  'Oui, lance-le',
+  // How a command is typed.
+  'Add payments. In the command line: `pay <memberId> <amountCents>`.',
+  'Add a member list. From the terminal: `shed members list <query>`',
+  'Add a new command: `tool unused --json`.',
+  'Ajoute une commande : `outil inutilisé --json`',
+  // How to see the fault.
+  'Fix the count. The bug shows with: `node src/cli.mjs report --json`. It is wrong.',
+  'Corrige le total. Pour reproduire : `node src/cli.mjs report`.',
   'Fix the header.',
   'Corrige l’en-tête et ajoute un test.',
   'Rename the helper, then add a test.',
