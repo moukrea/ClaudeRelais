@@ -398,8 +398,9 @@ impl State {
             ("leadOutput", 1000, 150000),
             ("workerOutput", 1000, 150000),
         ] {
-            // Left out, it depends on who wrote the change.
-            if k != "reviewLines" || !r[k].is_null() {
+            // Left out, Relais decides: by who wrote the change, or by the model.
+            let open = matches!(k, "reviewLines" | "leadWindow" | "workerWindow");
+            if !open || !r[k].is_null() {
                 integer(&r[k], min, max)?;
             }
         }
@@ -410,7 +411,7 @@ pub(crate) fn defaults() -> V {
     json!({"base":"","model":"","effort":"","check":"","regression":"","prepare":"","deps":[],"sensitive":[],
         "tests":["test","tests","__tests__","spec"],"timeoutSeconds":600,"maxTurns":300,"budget":12,"dossierChars":56000,
         "sessionTTL":"1h","agentTTL":"5m","subagentTTL":"5m","flow":"plain","review":"auto","reviewLines":null,"reviewTurns":15,"generated":[],"delivery":"integration","expressPatch":true,"autoLand":false,"sandbox":"linux",
-        "codeMode":false,"leadWindow":400000,"workerWindow":250000,"leadOutput":30000,"workerOutput":30000,"mcpConfig":"","keepPlugins":[],"keepTools":[],
+        "codeMode":false,"leadWindow":null,"workerWindow":null,"leadOutput":30000,"workerOutput":30000,"mcpConfig":"","keepPlugins":[],"keepTools":[],
         "agents":"open","commitSubject":"","branchName":"","maxDecisions":5,"maxRuns":3,"reviewModel":"","reviewEffort":"","instructions":""})
     .with(json!({"merge":"person","mergeCommand":"","deploy":"","autoStart":false,"dayBudget":0}))
 }

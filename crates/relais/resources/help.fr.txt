@@ -34,6 +34,7 @@ Conversation
   claude-relais tune [--review auto|always|never] [--review-lines 400] [--review-turns 15]
   auto fait relire un changement sensible ou au-delà de ce nombre de lignes de code.
   Sans --review-lines, 400 pour le travail d’un agent, et là où les contrôles valident seuls.
+  Chacun de ces nombres accepte default, qui rend le choix à Relais.
   claude-relais tune [--commit-subject modèle] [--branch-name modèle]
   claude-relais tune [--model nom] [--effort high] [--review-model nom] [--review-effort low]
   claude-relais tune [--instructions fichier]   Consignes remises à chaque agent, 24 000 caractères

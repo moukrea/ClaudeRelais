@@ -36,26 +36,46 @@ fn window_key(lead: bool) -> &'static str {
         "workerWindow"
     }
 }
+const HAIKU: &str = "claude-haiku-5-5";
 /// The settings that say where Claude Code sums a session up, model by model,
 /// when the recipe leaves it to Relais. A shorter window the person chose in
 /// Claude Code stays. Haiku 5.5 charges five times as much for a request past
 /// 100,000 tokens: a few of those cost more than a summary.
 pub(crate) fn windows(r: &V, lead: bool) -> Result<V> {
-    let key = window_key(lead);
-    if r[key] != config::defaults()[key] {
+    if !r[window_key(lead)].is_null() {
         return Ok(V::Null);
     }
-    let most = r.i(key);
+    let usual = if lead { 400_000 } else { 250_000 };
+    let most = |model: &str| if model == HAIKU { 130_000 } else { usual };
     let own = read_json(usage::claude_root()?.join("settings.json"), V::Null)?;
-    let chosen = |v: &V| v["autoCompactWindow"].as_i64().map(|n| n.min(most));
-    let every = chosen(&own).unwrap_or(most);
-    let mut each = json!({"claude-haiku-5-5":{"autoCompactWindow":every.min(130_000)}});
+    // Claude Code ignores a window below 100,000.
+    let chosen = |v: &V| v["autoCompactWindow"].as_i64().filter(|n| *n >= 100_000);
+    let every = chosen(&own).unwrap_or(usual).min(usual);
+    let mut each = json!({HAIKU:{"autoCompactWindow":every.min(most(HAIKU))}});
     for (model, v) in own["modelSettings"].as_object().into_iter().flatten() {
-        if let Some(n) = chosen(v) {
-            each[model] = json!({"autoCompactWindow":n})
+        // "auto" leaves this model to Claude Code, whatever the others have.
+        let auto = v["autoCompactWindow"] == "auto";
+        if let Some(n) = chosen(v).or(auto.then_some(usual)) {
+            each[model] = json!({"autoCompactWindow":n.min(most(model))})
         }
     }
     Ok(json!({"autoCompactWindow":every,"modelSettings":each}))
+}
+/// The one that applies to a model, by its name or by its alias, which stands
+/// for its last version.
+pub(crate) fn window(set: &V, model: &str) -> i64 {
+    let model = model.trim_end_matches("[1m]");
+    let family = format!("claude-{model}-");
+    let (mut last, mut found) = ("", set);
+    for (name, v) in set["modelSettings"].as_object().into_iter().flatten() {
+        if name == model {
+            return v.i("autoCompactWindow");
+        }
+        if name.starts_with(&family) && name.as_str() > last {
+            (last, found) = (name, v)
+        }
+    }
+    found.i("autoCompactWindow")
 }
 pub(crate) fn environment(r: &V, role: &str) -> Result<V> {
     let lead = role == "lead";
@@ -93,7 +113,7 @@ pub(crate) fn environment(r: &V, role: &str) -> Result<V> {
     if !lead {
         vars.without(&[WINDOW])
     }
-    if r[key] != config::defaults()[key] && vars.s(WINDOW).is_empty() {
+    if !r[key].is_null() && vars.s(WINDOW).is_empty() {
         vars[WINDOW] = json!(r.i(key).to_string())
     }
     if !lead {

@@ -964,7 +964,35 @@ test('A longer conversation window leaves agent limits and explicit overrides in
     300000,
     { 'claude-haiku-5-5': of(130000), 'claude-opus-5-6': of(250000), sonnet: of(400000) },
   ]);
-  assert.equal(cli('tune').workerWindow, 250000);
+  // Haiku keeps its limit, "auto" is not the window of the others, and Claude
+  // Code ignores a window below 100,000.
+  const mixed = {
+    'claude-haiku-5-5': of(1000000),
+    'claude-opus-5-6': of('auto'),
+    'claude-sonnet-5-6': of(50000),
+  };
+  writeFileSync(
+    join(env.CLAUDE_CONFIG_DIR, 'settings.json'),
+    JSON.stringify({ autoCompactWindow: 150000, model: 'haiku', modelSettings: mixed }),
+  );
+  assert.deepEqual(start().windows, [
+    150000,
+    { 'claude-haiku-5-5': of(130000), 'claude-opus-5-6': of(400000) },
+  ]);
+  // The preview tells the one of the model it names, then those of the others.
+  assert.equal(window(), '130000');
+  const other = JSON.parse(run('--dry-run', '--model', 'opus').stdout);
+  assert.deepEqual(
+    [other.window, other.windows],
+    ['400000', { 'claude-haiku-5-5': 130000, 'claude-opus-5-6': 400000 }],
+  );
+  // Typed, the usual number is a choice too, until it is left to Relais again.
+  cli('tune', '--lead-window', '400000');
+  assert.deepEqual([start().window, start().windows], ['400000', [null, null]]);
+  assert.equal(cli('tune', '--lead-window', 'default').leadWindow, null);
+  assert.equal(window(), '130000');
+  assert.equal(cli('tune', '--review-lines', '100').reviewLines, 100);
+  assert.equal(cli('tune', '--review-lines', 'default').reviewLines, null);
   cli('tune', '--lead-window', '320000');
   assert.equal(window(), '320000');
   cli('init', '--project', 'demo', '--lead-window', '280000');

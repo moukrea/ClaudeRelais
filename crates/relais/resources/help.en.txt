@@ -35,6 +35,7 @@ Conversation
   claude-relais tune [--review auto|always|never] [--review-lines 400] [--review-turns 15]
   auto has a change reviewed when it is sensitive or above that many lines of code.
   Without --review-lines, 400 for the work of an agent, and where the checks approve alone.
+  Any of these numbers accepts default, which leaves the choice to Relais again.
   claude-relais tune [--commit-subject template] [--branch-name template]
   claude-relais tune [--model name] [--effort high] [--review-model name] [--review-effort low]
   claude-relais tune [--instructions file]   Rules handed to every agent, 24,000 characters

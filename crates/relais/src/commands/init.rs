@@ -82,7 +82,11 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
         ("worker-output", "workerOutput"),
     ] {
         if o.has(flag) {
-            changes[k] = json!(o.int(flag, 0, 0, i64::MAX)?)
+            changes[k] = match o.s(flag) {
+                // Leaves it to Relais again.
+                "" | "default" => crate::config::defaults()[k].clone(),
+                _ => json!(o.int(flag, 0, 0, i64::MAX)?),
+            }
         }
     }
     if o.has("budget") {

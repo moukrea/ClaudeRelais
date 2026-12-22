@@ -627,13 +627,22 @@ pub(crate) fn lead(args: Vec<String>) -> Result<()> {
     if o.dry {
         args.extend(o.args.clone());
         let mut window = vars[session::WINDOW].clone();
+        let mut windows = V::Null;
         if window.text().is_empty() {
-            window = json!(session::windows(&r, true)?["autoCompactWindow"].to_string())
+            let set = session::windows(&r, true)?;
+            let own = read_json(usage::claude_root()?.join("settings.json"), V::Null)?;
+            let model = chosen(&args, &["--model"]).unwrap_or(own.s("model"));
+            window = json!(session::window(&set, model).to_string());
+            // Another model can be chosen once the session is open.
+            windows = json!({});
+            for (model, v) in set["modelSettings"].as_object().into_iter().flatten() {
+                windows[model] = v["autoCompactWindow"].clone()
+            }
         }
         println!("{}",json!({"kind":if o.direct{"direct"}else{s.s("kind")},"root":t.cwd,"profile":c.name,"project":s["project"],"space":s["space"],"hint":s["hint"],
             "topic":t.topic,"resume":t.resume,"needsChoice":t.choice,"hasNote":!t.note.is_empty(),"model":chosen(&args,&["--model"]),"effort":chosen(&args,&["--effort"]),
             "dedicated":dedicated,"projects":projects.iter().map(|p|p.s("id")).collect::<Vec<_>>(),
-            "ttl":vars["CLAUDE_CODE_PROMPT_CACHE_TTL"],"subagentTTL":vars["CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL"],"window":window,
+            "ttl":vars["CLAUDE_CODE_PROMPT_CACHE_TTL"],"subagentTTL":vars["CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL"],"window":window,"windows":windows,
             "cap":vars["BASH_MAX_OUTPUT_LENGTH"],"codeMode":vars["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"],"suggestions":vars[GUESS],
             "full":o.full,"direct":o.direct,"delegate":can_launch}).compact());
         return Ok(());
