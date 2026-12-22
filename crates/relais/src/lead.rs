@@ -579,6 +579,9 @@ pub(crate) fn lead(args: Vec<String>) -> Result<()> {
         return Ok(());
     }
     let lock = t.lock(&c)?;
+    if can_launch {
+        let _ = crate::jobs::sweep(&c);
+    }
     let live=json!({"at":now(),"session":t.session,"project":s["project"].as_str().or(project.as_deref()),
         "workspace":(!s.has("project")&&project.is_none()&&s.has("space")).then(||key_for(&t.cwd.to_string_lossy())),
         "workspaceName":s["space"],"role":if o.direct{"direct"}else if o.full{"full"}else{"lead"}}).compact();

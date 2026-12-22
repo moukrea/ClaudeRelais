@@ -405,7 +405,7 @@ claude-relais diff ID
 | Validation du résultat        | Lire les preuves et `diff ID` sur le poste du travail, puis `approve ID --commit SHA` avec le hash complet                                                                  |
 | Accord reçu                   | `land ID` sur le poste détenteur                                                                                                                                            |
 | Arrêt volontaire              | `stop ID` puis `go ID` après examen. `edit ID --criteria "…"` invalide la préparation devenue obsolète                                                                      |
-| Crash du processus            | `recover ID` sur le poste détenteur pour conserver les modifications non vérifiées et signaler l’incident. Relire, puis `go ID`                                             |
+| Crash du processus            | Le poste détenteur le voit au prochain lancement et libère la place, ou tout de suite avec `recover ID`. Les modifications sont conservées. Relire, puis `go ID`            |
 | Base avancée pendant l’accord | Après l’arrêt, `recheck ID` pour mettre la base à jour et rejouer les contrôles sans modèle. Un conflit exige une résolution locale. Une nouvelle revue peut rester à faire |
 | Prise à rendre                | Une fois arrêté, `release ID`. Transférer les changements Git séparément. Ne pas s’approprier une prise qui pourrait encore être active                                     |
 | Demande abandonnée            | `retire ID --reason "…"`. `reopen ID` la rouvre sans démarrer de travail                                                                                                    |

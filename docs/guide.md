@@ -405,7 +405,7 @@ claude-relais diff ID
 | Delivery waiting  | Inspect evidence and `diff ID` on the working device, then `approve ID --commit SHA`                                                      |
 | Approved          | `land ID` on the device holding the claim                                                                                                 |
 | Pause             | `stop ID`, inspect, then `go ID`. `edit ID --criteria "…"` invalidates outdated work                                                      |
-| Process crashed   | `recover ID` on the holding device preserves unverified edits and records the incident. Inspect, then `go ID`                             |
+| Process crashed   | The holding device notices at the next start and frees the place, or at once with `recover ID`. Edits are kept. Inspect, then `go ID`     |
 | Base moved        | After stopping, `recheck ID` updates the base and repeats checks without inference. Resolve conflicts locally. A new review may be needed |
 | Hand off          | Once stopped, `release ID`. Transfer Git changes separately. Check that the previous process has stopped                                  |
 | Cancelled         | `retire ID --reason "…"`. `reopen ID` restores it without starting work                                                                   |

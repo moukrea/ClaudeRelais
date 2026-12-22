@@ -1,7 +1,7 @@
 //! Machine-wide admission and cancellation. A stale PID never authorizes a
 //! signal. Jobs survive the foreground terminal, preserving an explicit
 //! handoff to the user's Questions companion.
-use crate::{common::*, config::State, ipc, process::Cancel};
+use crate::{agent, client::Client, common::*, config::State, ipc, process::Cancel};
 use rusqlite::{params, Connection, TransactionBehavior};
 use std::os::{
     fd::{AsRawFd, BorrowedFd},
@@ -145,6 +145,36 @@ fn free(c: &State, path: &Path, manual: bool) -> Result<()> {
 }
 pub(crate) fn unmark(c: &State, id: &str) -> Result<()> {
     free(c, &marker(c, id)?, true)
+}
+/// Jobs that died without a word: a reboot, a crash, a kill. Their tickets
+/// would hold a place until someone noticed. This device only speaks for what
+/// it has claimed itself, and work done by hand has no process to look for.
+pub(crate) fn sweep(c: &Client) -> Result<Vec<String>> {
+    let mut found = vec![];
+    for folder in files(c.root.join("jobs"))? {
+        let path = folder.join("running.json");
+        let id = folder.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if !path.exists() || ticket_id(id).is_err() || taken(c, id)? {
+            continue;
+        }
+        let Ok(t) = c.ticket(id) else { continue };
+        if !crate::common::active(&t)
+            || t["claim"]["device"] != c.device()
+            || t["claim"].b("manual")
+        {
+            let _ = unmark(c, id);
+            continue;
+        }
+        // Its worktree may be gone too: the ticket is freed all the same.
+        let freed = agent::recover(c, &t).or_else(|_| {
+            let text = tr("Process stopped. Inspect the worktree and use go.");
+            c.change(&t, "incident", json!({"text":text}))
+        });
+        if freed.is_ok() {
+            found.push(id.to_owned())
+        }
+    }
+    Ok(found)
 }
 pub(crate) struct Lock {
     state: State,

@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { join, resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { bin, fixture, until } from './fixtures/native.mjs';
+import { waitForEdit } from './fixtures/worktree.mjs';
 
 const start = (t, mode = 'normal') => {
   // Stopped before the folder it writes in is removed.
@@ -134,6 +135,28 @@ test('The service starts what was asked for, when its turn and its time come', a
   assert.equal(run.log().match(/Started R-/g).length, 4);
   // One at a time for a profile.
   assert.match(f.run('service', 'run').stderr, /already runs/);
+});
+
+test('A job whose process died frees its place without a word from anyone', async (t) => {
+  const ways = {
+    service: (f) => f.service(),
+    conversation: (f) => f.run('--name', 'Back'),
+    // The next one needs the only place of the project.
+    launch: (f) => assert.equal(f.draft('--topic', 'Next', '--start').state, 'approval'),
+  };
+  for (const [name, back] of Object.entries(ways)) {
+    const f = start(t, 'wait');
+    const { id } = f.draft();
+    const { pid } = f.cli('go', id, '--background');
+    await waitForEdit(f.git, id);
+    process.kill(pid, 'SIGKILL');
+    writeFileSync(join(f.cwd, 'mode.txt'), 'normal');
+    f.git('-c', 'user.name=T', '-c', 'user.email=t@localhost', 'commit', '-qam', 'mode');
+    back(f);
+    await until(() => f.get(id).state === 'paused', 'the ticket freed by: ' + name);
+    assert.equal(f.get(id).point.kind, 'machine');
+    assert.equal(f.git('show', 'relais/demo/' + id + ':answer.cjs'), 'module.exports = 41');
+  }
 });
 
 test('The service stops at the budget of the day and says so once', async (t) => {

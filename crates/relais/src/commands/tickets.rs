@@ -454,6 +454,9 @@ pub(crate) fn consult(c: &Client, t: &V, question: &str, budget: f64) -> Result<
     )
 }
 pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
+    if cmd == "go" {
+        let _ = jobs::sweep(c);
+    }
     if cmd == "go" && o.args.is_empty() {
         let page=c.list(json!({"state":"open","ready":1,"project":init::identify(c,o)?,"assignee":c.me()?["actor"]["account"],"order":"priority","limit":1}))?;
         let next = page["tickets"].list().first().ok_or_else(|| {

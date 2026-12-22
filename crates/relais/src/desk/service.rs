@@ -180,6 +180,9 @@ impl Service {
     }
     fn pass(&mut self) -> Result<()> {
         self.next = None;
+        for id in jobs::sweep(&self.c)? {
+            log(&format!("{}{id}", tr("Interrupted, freed ")))
+        }
         let me = self.c.me()?;
         if me.b("paused") {
             self.say("", tr("Launches are paused.").into());

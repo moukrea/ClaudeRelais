@@ -434,6 +434,7 @@ impl<'a> Runner<'a> {
         }
         let manual = self.opts.b("manual");
         if !manual {
+            let _ = jobs::sweep(self.c);
             terminals::support()?;
             check!(
                 self.budget() >= 0.01,

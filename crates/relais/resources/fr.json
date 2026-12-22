@@ -795,6 +795,7 @@
   "The service already runs for this profile.": "Le service tourne déjà pour ce profil.",
   "Service ready · ": "Service prêt · ",
   "Started ": "Lancé ",
+  "Interrupted, freed ": "Interrompu, libéré ",
   "Resumed ": "Repris ",
   "Delivering ": "Livraison de ",
   "Merging ": "Fusion de ",
