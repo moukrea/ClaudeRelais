@@ -23,8 +23,8 @@ pub(crate) fn transcript(id: &str) -> Option<PathBuf> {
         .map(|d| d.join(format!("{id}.jsonl")))
         .find(|p| p.is_file() && !p.is_symlink())
 }
-/// The last request of a session. Those of its subagents do not count.
-fn latest(path: &Path) -> Option<V> {
+/// The end of a transcript, the last row first.
+fn recent(path: &Path) -> Option<String> {
     use std::io::{Seek, SeekFrom};
     let mut file = fs::File::open(path).ok()?;
     let size = file.metadata().ok()?.len();
@@ -32,14 +32,21 @@ fn latest(path: &Path) -> Option<V> {
         .ok()?;
     let mut text = vec![];
     file.read_to_end(&mut text).ok()?;
-    let text = String::from_utf8_lossy(&text);
+    Some(String::from_utf8_lossy(&text).into_owned())
+}
+/// The last request of a session, or the summary made since. Those of its
+/// subagents do not count.
+fn latest(text: &str, summed: bool) -> Option<V> {
     text.lines()
         .rev()
-        .filter(|line| line.contains("\"assistant\""))
+        .filter(|line| line.contains("\"assistant\"") || line.contains("\"compact_boundary\""))
         .filter_map(|line| serde_json::from_str::<V>(line).ok())
+        .filter(|row| !row.b("isSidechain"))
         .find(|row| {
+            if row["type"] == "system" {
+                return summed && row["subtype"] == "compact_boundary";
+            }
             row["type"] == "assistant"
-                && !row.b("isSidechain")
                 && row["message"].has("usage")
                 && row["message"]["model"] != "<synthetic>"
         })
@@ -47,13 +54,19 @@ fn latest(path: &Path) -> Option<V> {
 /// How much of its context a session would write again: the peak also counts
 /// what a summary has since replaced.
 pub(crate) fn size(path: &Path) -> Option<i64> {
-    let row = latest(path)?;
-    Some(tokens(&counts(&row["message"]["usage"]))).filter(|n| *n > 0)
+    let row = latest(&recent(path)?, true)?;
+    // Nothing was sent since the summary took the place of the rest.
+    let held = if row["type"] == "system" {
+        row["compactMetadata"].i("postTokens")
+    } else {
+        tokens(&counts(&row["message"]["usage"]))
+    };
+    Some(held).filter(|n| *n > 0)
 }
 /// The model and effort of the last request of a conversation, as the person
 /// asked for them.
 pub(crate) fn choice(path: &Path) -> Option<V> {
-    let row = latest(path)?;
+    let row = latest(&recent(path)?, false)?;
     let model = [row.s("requestedModel"), row["message"].s("model")]
         .into_iter()
         .find(|m| re!(r"^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$").is_match(m));

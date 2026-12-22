@@ -1,6 +1,14 @@
 import test from 'node:test';
 import { strict as assert } from 'node:assert';
-import { writeFileSync, mkdtempSync, readFileSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
+import {
+  appendFileSync,
+  writeFileSync,
+  mkdtempSync,
+  readFileSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -102,6 +110,13 @@ test('The profiler deduplicates, includes subcontexts and separates 5 min from 1
   assert.equal(stats.main.gapsOver1h, 1);
   assert.equal(stats.duplicates, 2);
   assert.equal(stats.ignored, 1);
+  assert.equal(call('size', { path: main }), 200);
+  // Nothing was sent since a summary took the place of the rest.
+  const compactMetadata = { trigger: 'manual', preTokens: 200, postTokens: 30 };
+  const summed = JSON.stringify({ type: 'system', subtype: 'compact_boundary', compactMetadata });
+  appendFileSync(main, `\n${summed}\n`);
+  assert.equal(call('size', { path: main }), 30);
+  appendFileSync(main, rec('e', 95) + '\n');
   assert.equal(call('size', { path: main }), 200);
   assert.equal(canResume(Date.now() - 86400000, 120000, '1h'), false);
   assert.equal(canResume(Date.now() - 86400000, 90000, '1h'), true);
