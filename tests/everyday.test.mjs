@@ -76,8 +76,10 @@ async function pair(project, ...files) {
     const title = `Change ${jobs.length + 1}`;
     const request = { ...chat.request, title, scope: [file] };
     // The same file twice looks like a correction of the first change.
-    if (jobs.length && files[0][0] === file)
+    if (jobs.length && files[0][0] === file) {
       await assert.rejects(chat.api.draft(request), /call respond with that id/);
+      await delay(1100);
+    }
     const job = await chat.api.draft(request);
     writeFileSync(join(job.worktree, file), text);
     assert.match((await chat.end('Added.')).systemMessage, /Reply “yes”/);
@@ -138,8 +140,39 @@ test('Words on a change just shown reopen its ticket rather than start a second 
   await end('Here it is.');
   say('The file must also export the unit.');
   const other = { ...request, title: 'Export the unit' };
-  await assert.rejects(api.draft(other), new RegExp(`${id}.*changes answer.cjs too`));
+  // Two that leave together have not read the first refusal.
+  const both = [other, { ...other, title: 'Export the name' }].map((b) => api.draft(b));
+  for (const { reason } of await Promise.allSettled(both))
+    assert.match(String(reason), new RegExp(`${id}.*changes answer.cjs too`));
   assert.equal((await api.respond({ id })).state, 'working');
+});
+
+test('A message that corrects the change and asks for another job loses neither of them', async () => {
+  const { api, send, end, request, state, edit, deliver, cwd } = await setup('beside');
+  const shown = await deliver();
+  const { id } = shown;
+  const words = 'Name the constant total. Then add a page for the report.';
+  const page = { ...request, title: 'Add the page', scope: ['page.txt'] };
+  // Both ways out come with the message: neither call is refused.
+  const told = await send(words);
+  assert.match(told, new RegExp(`corrects or completes ${id} goes to respond, with that id`));
+  assert.match(told, /For a separate job, which starts without that change, send draft/);
+  assert.equal((await api.respond({ id })).state, 'working');
+  const saved = await api.draft(page);
+  assert.match(saved, new RegExp(`Saved, not started: this message already started ${id}`));
+  edit(shown, 'const total = 42;\nmodule.exports = total;\n');
+  assert.match((await end('It is named.')).systemMessage, /Reply “yes”/);
+  await delay(1600);
+
+  // The other way round, the correction is kept on its ticket.
+  await send(words);
+  const job = await api.draft({ ...request, title: 'Add it now' });
+  assert.equal(job.state, 'working');
+  const kept = await api.respond({ id });
+  assert.match(kept.notice, new RegExp(`Saved, not started: this message already started ${job.id}`));
+  assert.equal(await state(id), 'paused');
+  assert.equal((await client.get(id)).ticket.lastAnswer, words);
+  cli(cwd, 'stop', job.id);
 });
 
 test('A yes with another request settles the delivery, then starts the rest', async () => {

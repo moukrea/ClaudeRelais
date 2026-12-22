@@ -240,13 +240,14 @@ impl Conversation {
     /// Words that follow a delivery and touch the same files most often correct
     /// it. A second ticket would start without that change, then conflict with
     /// it. Said once: a separate job goes through when it is asked for again.
+    /// Drafts that leave in one request have not read it yet.
     fn check_shown(&self, b: &V, project: &str, turn: &V) -> Result<()> {
         let p = read_json(&self.announced, V::Null)?;
         let id = p.s("id");
         if p["kind"] != "delivery"
             || id.is_empty()
             || p["turn"] != turn["previous"]
-            || p["warned"] == turn["nonce"]
+            || p["warned"]["turn"] == turn["nonce"] && now() - p["warned"].i("at") > 1000
             || turn.has("decision")
             || !turn.b("changes")
         {
@@ -261,7 +262,8 @@ impl Conversation {
         };
         write_json(
             &self.announced,
-            &p.clone().with(json!({"warned":turn["nonce"]})),
+            &p.clone()
+                .with(json!({"warned":{"turn":turn["nonce"],"at":now()}})),
         )?;
         Err(fault(409,format!("{id}, just shown to them, changes {file} too and waits for their answer. If this message corrects or completes it, call respond with that id: the same ticket opens again. If it asks for something separate, call draft again.")))
     }

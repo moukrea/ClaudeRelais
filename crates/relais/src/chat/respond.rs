@@ -453,7 +453,15 @@ impl Conversation {
                 return self.settled(&t, &next, &turn);
             }
         }
-        self.check(&turn)?;
+        // It has already started another job: a correction is still recorded.
+        let first = fs::read_to_string(self.grant(&turn))
+            .ok()
+            .filter(|id| ticket_id(id).is_ok() && id != b.s("id"))
+            .unwrap_or_default();
+        let aside = !first.is_empty() && !turn.has("decision") && turn.b("changes");
+        if !aside {
+            self.check(&turn)?
+        }
         let soon = fresh(turn.i("at"));
         if turn.has("addressed") {
             check!(soon, 409, LATE);
@@ -489,6 +497,11 @@ impl Conversation {
             CHANGED
         );
         let kind = p.s("kind");
+        check!(
+            !aside || correction && kind == "delivery",
+            409,
+            "This request already started a job. Inspect its ticket."
+        );
         let matching = !turn.has("approvalFor") || turn["approvalFor"] == kind;
         let report = t["proof"] == "report";
         let external = remote(&t, kind, &p["delivery"]);
@@ -588,7 +601,9 @@ impl Conversation {
             400,
             "This message is too long for a ticket. Ask for a file in the project."
         );
-        self.spend(&turn, &t)?;
+        if !aside {
+            self.spend(&turn, &t)?
+        }
         let mut t = t;
         for part in &parts[1..] {
             t = self.c.change(&t, "note", json!({"text":part}))?
@@ -613,6 +628,9 @@ impl Conversation {
         }
         if !mine {
             return Ok(info(&next).with(json!({"resumeOn":t["claim"]["label"]})));
+        }
+        if aside {
+            return Ok(info(&next).with(json!({"notice":format!("Saved, not started: this message already started {first}. Say so, and start it when they ask.")})));
         }
         if delivery {
             self.start(&next, &turn, json!({"correction":true}), None)

@@ -135,7 +135,7 @@ test('The text sent with each message, ticket and conversation stays short', asy
   const views = { atEnd: true };
   const { api, send, folder } = conversation(scope.projects, cwd, true, scope, views);
   saveScope(folder, 'Tests', scope.projects, client.profile.device);
-  const hint = async (text) => (await send(text)).replace(/cd \S+:/, 'cd PATH:').trim();
+  const hint = async (text) => (await send(text)).replace(/cd \S+ \(/, 'cd PATH (').trim();
   for (const [text, limit] of [
     ['Is the discount applied before tax?', 0],
     ['Run the tests.', 0],

@@ -786,7 +786,11 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
         }
         if ticket {
             let tree = crate::git::alias(&state, record.s("nonce"));
-            lines.push(format!("Relais · For a new ticket here, send draft and your first reads in one message. Start those reads with cd {} (its worktree, which draft creates).", tree.display()))
+            let what = match crate::chat::beside_shown(&path, session, &record)? {
+                Some(id) => format!("What corrects or completes {id} goes to respond, with that id. For a separate job, which starts without that change"),
+                None => "For a new ticket here".into(),
+            };
+            lines.push(format!("Relais · {what}, send draft and your first reads in one message. Start those reads with cd {} (its worktree, which draft creates).", tree.display()))
         }
         lines.retain(|line| !line.is_empty());
         // An approval with nothing else to say needs no reply. Stopped here, the
