@@ -36,6 +36,10 @@ test('A plain yes starts what the last reply proposed, and nothing else', () => 
   weigh(said.agrees, offered, (v) => v.canStart && v.agreed);
   for (const pending of ['delivery', 'plan', 'start', 'human-review'])
     weigh(said.agrees, { ...offered, pending }, (v) => !v.canStart && !v.agreed && !v.canCorrect);
+  // A commit wants its own words. Any other yes is told which ones.
+  weigh(said.agrees, { pending: 'delivery' }, (v) => v.decision === 'approve' || v.nearly);
+  weigh(said.refuses, { pending: 'delivery' }, (v) => !v.nearly);
+  weigh(said.agrees, {}, (v) => !v.nearly);
 });
 test('A refusal, a question or an order to Relais starts nothing, even after a proposal', () => {
   weigh(said.refuses, offered, (v) => !v.canStart);

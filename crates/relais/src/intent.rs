@@ -563,6 +563,10 @@ pub(crate) fn place(turn: &mut V, pending: &str, approves: bool, offered: bool) 
         {
             turn.merge(json!({"canCorrect":true,"changes":true}))
         }
+        // "Yes, go ahead" agrees, though not in the words that approve a commit.
+        "delivery" | "human-review" if assent.b("agree") && !turn.has("decision") => {
+            turn["nearly"] = json!(true)
+        }
         "question" if order || ["mere", "picks"].iter().any(|k| assent.b(k)) => {
             turn["canAnswer"] = json!(true)
         }

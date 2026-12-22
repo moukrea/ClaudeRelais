@@ -520,6 +520,22 @@ impl Conversation {
         if approved && (delivery || review || kind == "plan") {
             return self.approve(&t, &turn, kind, mine);
         }
+        // A yes, but not in the words this commit asks for: it stays on the table
+        // for their next message, and for no longer than before. A refusal takes
+        // it away, as the next yes may then answer something else.
+        let nearly = matching && (turn.b("nearly") || turn["decision"] == "approve");
+        if (delivery || review) && !report && nearly {
+            write_json(
+                &self.announced,
+                &p.clone().with(json!({"turn":turn["nonce"]})),
+            )?;
+            let words = match (external, p.b("manual")) {
+                (true, _) => "publish",
+                (_, true) => "I reviewed and approve",
+                _ => "yes",
+            };
+            return Err(fault(409,format!("Approval not recognised, nothing is integrated. Ask them to reply “{words}” to approve commit {}, without showing it again.",cut(p.s("sha"), 12))));
+        }
         check!(
             kind == "question" && turn.b("canAnswer")
                 || !turn.has("decision") && (turn.b("canStart") || turn.b("canCorrect")),

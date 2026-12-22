@@ -108,8 +108,34 @@ test('A yes starts what the last reply proposed. Said to anything else, it start
   const shown = await deliver();
   say('yes, go ahead');
   await assert.rejects(api.draft(request), /authorise/);
-  await assert.rejects(api.respond({ id: shown.id }), /not recognised/);
+  await assert.rejects(api.respond({ id: shown.id }), /not recognised.*reply “yes”/);
   assert.equal(await state(shown.id), 'approval');
+  // Asked again, they have the same commit in front of them.
+  await end('Reply yes to approve it.');
+  say('yes');
+  assert.equal((await api.respond({ id: shown.id })).state, 'delivered');
+
+  // After a no, the next yes can answer something else.
+  const refused = await deliver('module.exports = 42 // refused\n');
+  say('Non');
+  await assert.rejects(api.respond({ id: refused.id }));
+  await end('Shall I drop it?');
+  say('yes');
+  await assert.rejects(api.respond({ id: refused.id }), /Present one decision/);
+  assert.equal(await state(refused.id), 'approval');
+});
+
+test('Words on a change just shown reopen its ticket rather than start a second one', async () => {
+  const { api, say, end, request, deliver } = await setup('twin');
+  const { id } = await deliver();
+  // Read with Git, a delivery cannot be approved next: the model is told how.
+  assert.match(say('Show me the delivery.'), new RegExp(`with the ticket tool, ${id}`));
+  await api.ticket({ id });
+  await end('Here it is.');
+  say('The file must also export the unit.');
+  const other = { ...request, title: 'Export the unit' };
+  await assert.rejects(api.draft(other), new RegExp(`${id}.*changes answer.cjs too`));
+  assert.equal((await api.respond({ id })).state, 'working');
 });
 
 test('A yes with another request settles the delivery, then starts the rest', async () => {
