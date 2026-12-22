@@ -419,6 +419,21 @@ test('A reply that changed two tickets asks for each of them by name', async () 
   for (const job of jobs) assert.ok(asked.reason.includes(job.id), asked.reason);
 });
 
+test('A long change made here is read by a second agent only above a limit they set', async () => {
+  const code = Array.from({ length: 450 }, (_, n) => `const line${n} = ${n}\n`).join('');
+  for (const [project, options, review] of [
+    ['long-here', [], undefined],
+    ['long-read', ['--review-lines', '400'], 'No defects found'],
+  ]) {
+    const { end, start, state } = await setup(project, { options });
+    const job = await start();
+    writeFileSync(join(job.worktree, 'answer.cjs'), code + 'module.exports = 42\n');
+    await end('It returns 42.');
+    const done = await state(job.id);
+    assert.deepEqual([done.state, done.evidence.review], ['approval', review]);
+  }
+});
+
 test('The words of a full review integrate the commit as the message arrives', async () => {
   const { api, send, end, start, state, edit, read, follow, cwd, branch } = await setup('reviewed');
   follow();

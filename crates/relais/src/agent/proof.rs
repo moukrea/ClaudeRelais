@@ -1,18 +1,25 @@
 use super::*;
+/// The changed lines above which the work of an agent is read by another one.
+const LONG: i64 = 400;
 /// Whether a delivery is read by someone else before it lands. The launcher
-/// decides from the change itself, without asking a model.
-fn due(w: &V, r: &V, files: &[String]) -> Result<bool> {
-    Ok(match r.s("review") {
-        "always" => true,
-        "never" => false,
-        _ => {
-            git::sensitive(r, files)
-                || handover::weight(
-                    tree(w),
-                    w["combinedBase"].as_str().unwrap_or(w.s("base")),
-                    files,
-                    r,
-                )? > r.i("reviewLines")
+/// decides from the change itself, without asking a model. The person follows
+/// what their conversation writes and approves it: its length alone calls
+/// nobody, unless they set a limit. Such a reading costs as much as a small
+/// ticket, and Claude Code alone has none.
+fn due(t: &V, w: &V, r: &V, files: &[String]) -> Result<bool> {
+    let limit = if r["reviewLines"].is_null() {
+        (t["route"] != "here").then_some(LONG)
+    } else {
+        Some(r.i("reviewLines"))
+    };
+    Ok(match (r.s("review"), limit) {
+        ("always", _) => true,
+        ("never", _) => false,
+        _ if git::sensitive(r, files) => true,
+        (_, None) => false,
+        (_, Some(limit)) => {
+            let base = w["combinedBase"].as_str().unwrap_or(w.s("base"));
+            handover::weight(tree(w), base, files, r)? > limit
         }
     })
 }
@@ -132,7 +139,7 @@ impl Runner<'_> {
             .collect::<Vec<_>>();
         let plain = plain(t, r);
         let high = if plain {
-            due(w, r, &files)?
+            due(t, w, r, &files)?
         } else {
             removed
                 || git::sensitive(r, &files)

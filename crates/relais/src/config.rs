@@ -398,7 +398,10 @@ impl State {
             ("leadOutput", 1000, 150000),
             ("workerOutput", 1000, 150000),
         ] {
-            integer(&r[k], min, max)?;
+            // Left out, it depends on who wrote the change.
+            if k != "reviewLines" || !r[k].is_null() {
+                integer(&r[k], min, max)?;
+            }
         }
         Ok(r)
     }
@@ -406,7 +409,7 @@ impl State {
 pub(crate) fn defaults() -> V {
     json!({"base":"","model":"","effort":"","check":"","regression":"","prepare":"","deps":[],"sensitive":[],
         "tests":["test","tests","__tests__","spec"],"timeoutSeconds":600,"maxTurns":300,"budget":12,"dossierChars":56000,
-        "sessionTTL":"1h","agentTTL":"5m","subagentTTL":"5m","flow":"plain","review":"auto","reviewLines":400,"reviewTurns":15,"generated":[],"delivery":"integration","expressPatch":true,"autoLand":false,"sandbox":"linux",
+        "sessionTTL":"1h","agentTTL":"5m","subagentTTL":"5m","flow":"plain","review":"auto","reviewLines":null,"reviewTurns":15,"generated":[],"delivery":"integration","expressPatch":true,"autoLand":false,"sandbox":"linux",
         "codeMode":false,"leadWindow":400000,"workerWindow":250000,"leadOutput":30000,"workerOutput":30000,"mcpConfig":"","keepPlugins":[],"keepTools":[],
         "agents":"open","commitSubject":"","branchName":"","maxDecisions":5,"maxRuns":3,"reviewModel":"","reviewEffort":"","instructions":""})
     .with(json!({"merge":"person","mergeCommand":"","deploy":"","autoStart":false,"dayBudget":0}))

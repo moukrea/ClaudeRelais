@@ -34,6 +34,7 @@ Conversation
   plain hands the agent the ticket as you typed it. guided adds a plan and a check tool.
   claude-relais tune [--review auto|always|never] [--review-lines 400] [--review-turns 15]
   auto has a change reviewed when it is sensitive or above that many lines of code.
+  Without --review-lines, only the work of an agent has a limit: 400 lines.
   claude-relais tune [--commit-subject template] [--branch-name template]
   claude-relais tune [--model name] [--effort high] [--review-model name] [--review-effort low]
   claude-relais tune [--instructions file]   Rules handed to every agent, 24,000 characters
