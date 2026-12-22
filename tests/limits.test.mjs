@@ -38,6 +38,15 @@ test('Pending decisions pause new starts at the limit set for the project', asyn
   assert.equal(held.state, 'open');
   assert.match(held.reason, /Too many decisions wait for a reply/);
   assert.match(cmd(dir, 'go', held.id).stderr, /Too many decisions/);
+  // The limit holds agents back, not the work a conversation does itself.
+  say('Fix the value here.');
+  const own = await api.draft({ ...draft('busy'), title: 'Fix it here', route: 'here' });
+  assert.equal(own.state, 'working', JSON.stringify(own));
+  // Nor does that work keep the place of an agent, or need one for itself.
+  const other = conversation(scope.projects, dir, true, scope);
+  other.say('Fix the other value.');
+  const second = await other.api.draft({ ...draft('busy'), title: 'Fix the other', route: 'here' });
+  assert.equal(second.state, 'working', JSON.stringify(second));
   cli(dir, 'init', '--max-decisions', '6');
   cli(dir, 'go', held.id);
   assert.equal((await client.get(held.id)).ticket.point.kind, 'delivery');

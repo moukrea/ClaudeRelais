@@ -441,7 +441,8 @@ impl<'a> Runner<'a> {
                 "Budget exhausted. Check project settings before resuming."
             );
         }
-        if t["state"] == "open" {
+        // A person who works in the conversation answers there as they go.
+        if t["state"] == "open" && !manual {
             let points = self
                 .c
                 .list(json!({"inbox":1,"mine":self.c.me()?["actor"]["account"],"limit":1}))?;
@@ -470,7 +471,7 @@ impl<'a> Runner<'a> {
             uid()
         };
         let combined = joint(t);
-        self.set(if paused{"resume"}else{"claim"},json!({"session":id,"review":review.then_some(true),"landing":landing.then_some(true),"watch":!manual&&!self.c.local(),"managed":!manual&&envvar("RELAIS_MANAGED")=="1"}).compact())?;
+        self.set(if paused{"resume"}else{"claim"},json!({"session":id,"review":review.then_some(true),"landing":landing.then_some(true),"manual":(manual&&!self.opts.b("recheck")).then_some(true),"watch":!manual&&!self.c.local(),"managed":!manual&&envvar("RELAIS_MANAGED")=="1"}).compact())?;
         self.executing = true;
         if self.t["state"] == "landing" {
             self.w = old;

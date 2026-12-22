@@ -312,6 +312,9 @@ fn begin(t: &mut V, b: &V, a: &V, now: i64) -> Result<()> {
     if b.b("managed") {
         claim["managed"] = json!(true)
     }
+    if b.b("manual") {
+        claim["manual"] = json!(true)
+    }
     t.merge(json!({"state":"working","started":true,"attempts":t.i("attempts")+1,"claim":claim,"session":session}));
     if t.has("bundle") {
         t["stageDevice"] = a["device"].clone()

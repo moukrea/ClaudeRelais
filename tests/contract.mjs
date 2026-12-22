@@ -568,6 +568,21 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   wide[1] = await change(wide[1], 'note', { text: 'Still running' });
   assert.equal(wide[1].state, 'working');
   await take(wide[2], a, 409);
+  // What a person or their conversation does by hand takes no place, and needs none.
+  let hand = await create({ title: 'By hand', project: 'wide', origin: 'wide-hand' });
+  hand = await change(hand, 'claim', { session: randomUUID(), manual: true });
+  assert.deepEqual([hand.state, hand.claim.manual], ['working', true]);
+  await take(wide[2], a, 409);
+  await change(await change(wide[1], 'stop', {}), 'retire', {});
+  assert.equal((await request('tickets/' + wide[2].id, null, a)).data.ticket.busy, false);
+  wide[2] = await take(wide[2]);
+  // An agent that takes it over counts like any other.
+  hand = await change(hand, 'stop', {});
+  await change(hand, 'resume', { session: randomUUID() }, a, 409);
+  await change(await change(wide[2], 'stop', {}), 'retire', {});
+  hand = await change(hand, 'resume', { session: randomUUID() });
+  assert.equal(hand.claim.manual, undefined);
+  await change(await change(hand, 'stop', {}), 'retire', {});
   // A ticket may name the model and effort of its sessions, and drop them later.
   await create({ origin: 'tuned-0', model: '--help' }, a, 400);
   await create({ origin: 'tuned-0', effort: 'huge' }, a, 400);

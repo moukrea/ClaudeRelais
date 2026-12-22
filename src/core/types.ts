@@ -109,6 +109,8 @@ export type Claim = {
   since: number;
   watched?: boolean;
   managed?: boolean;
+  /** Done by a person or their conversation: it takes no place of an agent. */
+  manual?: boolean;
 };
 /** An image or a sound shown with a question. Its bytes are read apart. */
 export type Media = { n: number; type: string; name: string; size: number };

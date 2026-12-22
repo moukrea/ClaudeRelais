@@ -55,7 +55,9 @@ export const decisions = ['answer', 'approve', 'correct'];
 const stateExpr = "json_extract(data,'$.state')";
 const blockedExpr = `(SELECT count(*) ${outstanding})`;
 // A project is busy once its other active tickets fill the places it allows.
-const busyExpr = `((SELECT count(*) FROM tickets x WHERE x.project=t.project AND x.id!=t.id AND json_extract(x.data,'$.state') IN ('working','review','landing'))>=coalesce((SELECT parallel FROM capacity c WHERE c.project=t.project),1))`;
+// They are places for agents: a ticket a person or their conversation does by
+// hand takes none.
+const busyExpr = `((SELECT count(*) FROM tickets x WHERE x.project=t.project AND x.id!=t.id AND json_extract(x.data,'$.state') IN ('working','review','landing') AND coalesce(json_extract(x.data,'$.claim.manual'),0)=0)>=coalesce((SELECT parallel FROM capacity c WHERE c.project=t.project),1))`;
 const computed = `${blockedExpr} AS blocked, ${busyExpr} AS busy, (SELECT seen FROM activity a WHERE a.ticket=t.id AND a.device=json_extract(t.data,'$.claim.device') AND a.session=json_extract(t.data,'$.session')) AS pulse`;
 export async function heartbeat(db: Store, ps: Project[], a: Actor, id: string, session: unknown) {
   ensure(a.kind === 'device' && typeof session === 'string', 403);
@@ -542,7 +544,7 @@ export async function change(
           ensure(previous?.device === a.device, 403, 'Continue on the device that owns the bundle');
         }
       }
-      const admitted = entering && active(t);
+      const admitted = entering && active(t) && !t.claim?.manual;
       if (admitted) {
         const full = await one<{ busy: number }>(
           db,

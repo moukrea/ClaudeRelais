@@ -166,13 +166,15 @@ impl Service {
             .iter()
             .find(|p| p["id"] == project)
             .map_or(1, |p| p["parallel"].as_i64().unwrap_or(1));
-        let mut busy = 0;
-        for state in ["working", "review", "landing"] {
-            busy += self
-                .c
-                .list(json!({"project":project,"state":state,"limit":1}))?
-                .i("total")
-        }
+        let page = self
+            .c
+            .list(json!({"project":project,"state":"working,review,landing","limit":60}))?;
+        // What a person does by hand takes no place.
+        let busy = page["tickets"]
+            .list()
+            .iter()
+            .filter(|t| !t["claim"].b("manual"))
+            .count() as i64;
         // A run just launched has not claimed its ticket yet: one at a time.
         Ok(busy + 1 >= places)
     }
