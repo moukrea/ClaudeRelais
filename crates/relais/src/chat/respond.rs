@@ -282,6 +282,11 @@ impl Conversation {
                 json!("Name only the branch or link. Checks were shown, do not repeat them.")
             };
         }
+        // Nothing is left to show or to approve in what was on the table.
+        let p = read_json(&self.announced, V::Null)?;
+        if next["state"] == "delivered" && p["id"] == t["id"] {
+            write_json(&self.announced, &p.with(json!({"id":""})))?
+        }
         if let Some(task) = advanced {
             result["next"] = task
         }

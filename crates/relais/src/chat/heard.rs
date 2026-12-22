@@ -76,8 +76,14 @@ pub(crate) fn waits(folder: &Path, session: &str, turn: &V) -> Result<String> {
     if id.is_empty() || !turn["refs"][0].is_string() && p["kind"] != "delivery" {
         return Ok(String::new());
     }
+    // "The other delivery" is not the last one shown.
+    let named = if turn.b("another") && !turn["refs"][0].is_string() {
+        String::new()
+    } else {
+        format!(", {id}")
+    };
     Ok(format!(
-        "Relais · Show it with the ticket tool, {id}: read with Git, it cannot be approved next."
+        "Relais · Show it with the ticket tool{named}: read with Git, it cannot be approved next."
     ))
 }
 /// A message that may ask for another job while a delivery waits for an answer:

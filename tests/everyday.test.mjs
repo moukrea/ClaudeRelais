@@ -138,6 +138,10 @@ test('Words on a change just shown reopen its ticket rather than start a second 
   assert.match(say('Show me the delivery.'), new RegExp(`with the ticket tool, ${id}`));
   await api.ticket({ id });
   await end('Here it is.');
+  // The other one is not the last one shown.
+  assert.match(say('Show me the other delivery.'), /with the ticket tool: read/);
+  await api.ticket({ id });
+  await end('This is the only one.');
   say('The file must also export the unit.');
   const other = { ...request, title: 'Export the unit' };
   // Two that leave together have not read the first refusal.
@@ -513,6 +517,8 @@ test('An approval settles the commit, and leaves to the model what they asked fo
   const silent = JSON.parse(await send('I reviewed and approve.'));
   assert.equal(silent.continue, false);
   assert.ok(silent.stopReason.endsWith(`To push it: git push origin ${branch}`), silent.stopReason);
+  // Integrated, it is no longer the change to show with ticket.
+  assert.doesNotMatch(say('Show me the diff.'), /with the ticket tool/);
 });
 
 test('A refresh that cannot pass says so once, and a yes hands over what is left to fix', async () => {
