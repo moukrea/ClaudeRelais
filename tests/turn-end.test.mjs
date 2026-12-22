@@ -627,6 +627,28 @@ test('An edit in the folder of the person is sent to a ticket once, and passes w
   assert.equal(touch(join(plain, 'notes.md')), undefined);
 });
 
+test('What their folder holds and the worktree does not is told with the ticket', async () => {
+  const { api, start, cwd } = await setup('lacks');
+  const commit = (text) => {
+    writeFileSync(join(cwd, 'cart.cjs'), text);
+    git(cwd, 'add', 'cart.cjs');
+    const who = ['-c', 'user.name=Studio', '-c', 'user.email=studio@example.invalid'];
+    git(cwd, ...who, 'commit', '-qm', 'Cart');
+  };
+  const plain = await start();
+  assert.equal(plain.notice, undefined);
+  await api.manage({ id: plain.id, action: 'retire', text: 'Nothing to change.' });
+
+  git(cwd, 'switch', '-qc', 'feat/cart');
+  commit('module.exports = []\n');
+  commit('module.exports = [1]\n');
+  for (const name of ['a.txt', 'b.txt', 'c.txt', 'd.txt']) writeFileSync(join(cwd, name), 'Mine');
+  const { notice, worktree } = await start();
+  assert.match(notice, /on feat\/cart, with 2 commits this worktree does not have/);
+  assert.match(notice, /Not committed in their folder.*: a\.txt, b\.txt, c\.txt and 1 more\./);
+  assert.equal(existsSync(join(worktree, 'cart.cjs')), false);
+});
+
 test('A ticket is done in the conversation unless an agent is asked for', async () => {
   const { api, say, edit, end } = await setup('no-route');
   say('Fix the value in answer.cjs.');

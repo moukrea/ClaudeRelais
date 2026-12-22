@@ -163,6 +163,19 @@ pub(crate) fn carried(cwd: &Path, commit: &str, branch: &str) -> Result<bool> {
     let tree = try_git(cwd, &["log", "-1", "--format=%T", branch])?;
     Ok(!again.is_empty() && again == tree)
 }
+/// What a folder holds and a worktree that starts at `head` does not: how many
+/// commits, on which branch, and the files changed since.
+pub(crate) fn missing(cwd: &Path, head: &str) -> Result<(String, String, Vec<String>)> {
+    let (mut count, mut branch) = (String::new(), String::new());
+    if !carried(cwd, "HEAD", head)? {
+        count = git(cwd, &["rev-list", "--count", &format!("{head}..HEAD")])?;
+        branch = git(cwd, &["branch", "--show-current"])?
+    }
+    let files = touched(cwd)?.into_iter().map(|(_, file, _)| file);
+    // The settings of Claude Code go in no commit.
+    let files = files.filter(|file| !file.starts_with(".claude/")).collect();
+    Ok((count, branch, files))
+}
 /// What Git sees changed in a folder: the line it prints, the file, and what
 /// tells one write from the next without reading it.
 pub(crate) fn touched(cwd: &Path) -> Result<Vec<(String, String, String)>> {

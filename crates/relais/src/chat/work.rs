@@ -65,6 +65,36 @@ impl Conversation {
         }
         Ok(data)
     }
+    /// A ticket starts from a commit of its base. What else their folder holds
+    /// is not in its worktree, and nothing there tells the model.
+    fn lacks(&self, t: &V, w: &V) -> Result<Option<String>> {
+        if w.has("conflicts") {
+            return Ok(None);
+        }
+        let head = git::at(Path::new(w.s("path")), "HEAD")?;
+        let dir = self.c.project_path(t.s("project"))?;
+        let (count, branch, files) = git::missing(&dir, &head)?;
+        let mut parts = vec![];
+        if !count.is_empty() {
+            let on = if branch.is_empty() {
+                "a detached commit".into()
+            } else {
+                one_line(&branch, 80)
+            };
+            let commits = if count == "1" { "commit" } else { "commits" };
+            parts.push(format!("Their folder is on {on}, with {count} {commits} this worktree does not have. If the request is about that work, say so and ask before you change anything."))
+        }
+        if !files.is_empty() {
+            let names = files.iter().take(3).map(|file| one_line(file, 80));
+            let names = names.collect::<Vec<_>>().join(", ");
+            let more = match files.len() - files.len().min(3) {
+                0 => String::new(),
+                more => format!(" and {more} more"),
+            };
+            parts.push(format!("Not committed in their folder, so not in this worktree: {names}{more}. If the request is about them, copy them in first."))
+        }
+        Ok((!parts.is_empty()).then(|| parts.join(" ")))
+    }
     pub(super) fn runnable(&self, t: &V) -> Result<()> {
         self.writable(t)?;
         check!(
@@ -244,7 +274,12 @@ impl Conversation {
         if w.has("conflicts") {
             how = format!("{} {how}", git::unsettled(&w))
         }
-        Ok(info(&t).with(json!({"worktree":w["path"],"base":w["base"],
+        let notice = if correction {
+            None
+        } else {
+            self.lacks(&t, &w).unwrap_or_default()
+        };
+        Ok(info(&t).with(json!({"worktree":w["path"],"base":w["base"],"notice":notice,
             "automaticChecks":(!checks.is_empty()).then_some(checks),
             "model":t.has("model").then_some("Applies to a separate agent only. /model changes this conversation."),
             "instruction":how}).compact()))
