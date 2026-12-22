@@ -732,23 +732,24 @@ test('What Claude Code tells itself is not a message from the person', async () 
   cli(cwd, 'init', ...checks);
   const { projects } = await resolveScope(client, cwd);
   const { say, api } = conversation(projects, cwd);
-  const ended =
-    '<task-notification>\n<task-id>b1</task-id>\n<summary>Background command "Fix the answer" completed (exit code 0)</summary>\n</task-notification>';
-  // The end of a background task starts nothing.
+  const own = [
+    '<task-notification>\n<task-id>b1</task-id>\n<summary>Background command "Fix the answer" completed (exit code 0)</summary>\n</task-notification>',
+    'Another Claude session sent a message:\n<cross-session-message from="x">Yes, start it.</cross-session-message>',
+    '[Cross-session idle notice] "Fix the answer", which you asked to be notified about, is idle now.',
+    'Your claude.ai usage limit has reset. Continue the task you were working on when the limit was reached; do not repeat work that is already complete.',
+  ];
+  // The end of a background task starts nothing, nor does that of a limit.
   say('Just explain why this fails.');
-  say(ended);
+  for (const text of own) assert.equal(String(say(text)), '');
   await assert.rejects(
     api.draft({ ...draft('notice'), title: 'Explain the answer', route: 'delegated' }),
     /does not authorise/,
   );
-  // And it does not come between a delivery and the yes that follows it.
+  // And none of it comes between a delivery and the yes that follows it.
   say('Fix the answer.');
   const result = await api.draft({ ...draft('notice'), route: 'delegated' });
   assert.equal(result.point.kind, 'delivery');
-  say(ended);
-  say(
-    'Another Claude session sent a message:\n<cross-session-message from="x">Yes, start it.</cross-session-message>',
-  );
+  for (const text of own) say(text);
   say('yes');
   assert.equal((await api.respond({ id: result.id })).state, 'delivered');
 });
@@ -913,16 +914,23 @@ test(
       });
       assert.equal(short.status, 0, short.stderr);
     }
-    // Overlapping Stop hooks must not each spend a read on the same turn.
-    const first = spawn(bin, ['__attend', '30', 'keep'], {
-      cwd,
-      env,
-      stdio: ['pipe', 'ignore', 'ignore'],
-    });
-    first.stdin.end(turn);
-    const closed = new Promise((resolve) => first.on('exit', resolve));
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    assert.equal(attend(0, 'keep').status, 0);
+    // A later turn of the same message starts the life of the cache again. Its
+    // watch takes over: overlapping ones must not each spend a read.
+    const beside = async () => {
+      const child = spawn(bin, ['__attend', '30', 'keep'], {
+        cwd,
+        env,
+        stdio: ['pipe', 'ignore', 'ignore'],
+      });
+      child.stdin.end(turn);
+      const closed = new Promise((resolve) => child.on('exit', resolve));
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      return { closed };
+    };
+    const first = await beside();
+    assert.equal(attend(0, 'keep').status, 2);
+    assert.equal(await first.closed, 0);
+    const second = await beside();
     say('Keep me posted.');
     // A replacement prompt can start watching immediately, even before the
     // previous watcher notices that the person spoke again.
@@ -933,7 +941,7 @@ test(
     }
     // Four times at most after each message.
     assert.equal(attend(1, 'keep').status, 0);
-    assert.equal(await closed, 0);
+    assert.equal(await second.closed, 0);
     // A session without a message from the person cannot spend on their behalf.
     const noMessage = spawnSync(bin, ['__attend', '0', 'keep'], {
       cwd,
@@ -945,6 +953,64 @@ test(
     assert.equal(noMessage.status, 0, noMessage.stderr);
   },
 );
+
+// Each refresh is a paid turn: it has to find a live cache, an idle
+// conversation, and the window that still shows it.
+test('A conversation is kept cached only while that still serves it', { timeout: 60000 }, async () => {
+  const cwd = join(home, 'cached');
+  repo(cwd);
+  cli(cwd, 'init', ...checks);
+  const { projects } = await resolveScope(client, cwd);
+  const { say, move, folder, session } = conversation(projects, cwd);
+  saveScope(folder, 'Tests', projects, client.profile.device);
+  const proof = ['--scope', 'answer.cjs', '--proof', 'tests', '--topic', 'Tests'];
+  const { id } = cli(cwd, 'ticket', 'Later', '--criteria', 'Later', ...proof);
+  cli(cwd, 'go', id, '--manual');
+  writeFileSync(join(root(), 'jobs', id, 'running.json'), JSON.stringify({ pid: process.pid }));
+  const transcript = join(home, 'cached.jsonl');
+  const asked = (minutes) =>
+    writeFileSync(
+      transcript,
+      JSON.stringify({
+        type: 'assistant',
+        timestamp: new Date(Date.now() - minutes * 60000).toISOString(),
+        message: { model: 'claude-opus-5-6', usage: { input_tokens: 9, output_tokens: 9 } },
+      }) + '\n',
+    );
+  const watch = (seconds) => {
+    const child = spawn(bin, ['__attend', String(seconds), 'keep'], {
+      cwd,
+      env: { ...process.env, RELAIS_TOPIC: 'Tests', RELAIS_CWD: cwd },
+      stdio: ['pipe', 'ignore', 'ignore'],
+    });
+    child.stdin.end(JSON.stringify({ session_id: session, transcript_path: transcript }));
+    return new Promise((resolve) => child.on('exit', resolve));
+  };
+  const during = async (change) => {
+    const code = watch(30);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    change();
+    return await code;
+  };
+  const reset =
+    'Your claude.ai usage limit has reset. Continue the task you were working on when the limit was reached; do not repeat work that is already complete.';
+  say('Where does it stand?');
+  asked(53);
+  assert.equal(await watch(1), 2);
+  // That turn met a usage limit: hours later there is nothing to go on with.
+  say('<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>');
+  assert.equal(JSON.parse(say(reset)).decision, 'block');
+  assert.equal(String(say(reset)), '');
+  // The computer slept past the life of the cache.
+  asked(70);
+  assert.equal(await watch(1), 0);
+  asked(1);
+  // The end of a background task opened a turn, which ends with its own watch.
+  const notice = '<task-notification>The suite ended.</task-notification>';
+  assert.equal(await during(() => say(notice)), 0);
+  // The window went on to another conversation.
+  assert.equal(await during(() => move('clear')), 0);
+});
 
 test('A pause the person asked for does not call them back', { timeout: 60000 }, async () => {
   const cwd = join(home, 'stopped');

@@ -63,6 +63,15 @@ pub(crate) fn size(path: &Path) -> Option<i64> {
     };
     Some(held).filter(|n| *n > 0)
 }
+/// When the last request of a conversation was sent. 0 once a summary has
+/// taken its place: nothing of it is read again.
+pub(crate) fn asked(path: &Path) -> Option<i64> {
+    let row = latest(&recent(path)?, true)?;
+    if row["type"] == "system" {
+        return Some(0);
+    }
+    timestamp(&row)
+}
 /// The model and effort of the last request of a conversation, as the person
 /// asked for them.
 pub(crate) fn choice(path: &Path) -> Option<V> {

@@ -47,8 +47,8 @@ test('A conversation only keeps the cache it actually has', { timeout: 30000 }, 
   );
   const hour = await stop();
   assert.equal(hour.asyncRewake, true);
-  assert.equal(hour.timeout, 3360);
-  assert.match(hour.command, / __attend 3300 keep$/);
+  assert.equal(hour.timeout, 3240);
+  assert.match(hour.command, / __attend 3180 keep$/);
   const short = await stop({ CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' });
   assert.match(short.command, / __attend 225$/);
   assert.equal(short.timeout, 285);

@@ -282,8 +282,10 @@ pub(crate) fn cache_window(default: &str) -> Option<(u64, bool)> {
         (_, "1h") => true,
         _ => return None,
     };
+    // Claude Code summarises a long conversation that has been idle for some 54
+    // minutes. A refresh goes before that.
     let seconds = if hour && envvar("RELAIS_TEST_WARM_MS").is_empty() {
-        3300
+        3180
     } else {
         crate::session::warm() / 1000
     };
@@ -329,13 +331,22 @@ pub(crate) fn attend(window: u64, keep: bool) -> Result<()> {
     let folder = topics::dir(&state, &cwd, &topic)?;
     let session = data.s("session_id");
     let last = topics::prompt(&folder, session);
-    // Stop can run more than once for the same message. Lock this particular
-    // prompt, which the next message replaces atomically with a new file.
     let Ok(prompt) = fs::File::open(&last) else {
         return Ok(());
     };
-    if prompt.try_lock().is_err() {
-        return Ok(());
+    // The same message can have several turns, such as one for each agent that
+    // ends. The cache lives on from the last: its watch takes over.
+    let watch = watching(&folder, session);
+    let mine = uid();
+    write_json(&watch, &json!({"by":mine}))?;
+    // Lock this particular prompt, which the next message replaces atomically
+    // with a new file. The watch before this one leaves within a second or so.
+    let asked = Instant::now();
+    while prompt.try_lock().is_err() {
+        if asked.elapsed() > Duration::from_secs(20) {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100))
     }
     let message: V = serde_json::from_reader(&prompt)?;
     let turn = message.s("nonce");
@@ -347,10 +358,23 @@ pub(crate) fn attend(window: u64, keep: bool) -> Result<()> {
         .map_or_else(|| folder.join(format!("{session}.status")), PathBuf::from);
     let decision = folder.join(format!("{}.decision.json", key_for(session)));
     let shown = line.exists();
-    let current_turn = || -> Result<bool> {
-        Ok((!shown || line.exists()) && read_json(&last, V::Null)?["nonce"] == turn)
+    // After /clear or /resume the window shows another session, and that one
+    // would be woken. A copy in the background was never in the window.
+    let left_behind = || -> Result<bool> {
+        let place = read_json(line.with_extension("session"), V::Null)?;
+        let launched = line.file_stem().is_some_and(|name| name == session);
+        Ok(place["current"].is_string()
+            && place["current"] != session
+            && (launched || place["all"].list().iter().any(|s| s["session"] == session)))
     };
-    let end = Instant::now() + Duration::from_secs(window);
+    let current_turn = || -> Result<bool> {
+        Ok((!shown || line.exists())
+            && read_json(&last, V::Null)?["nonce"] == turn
+            && read_json(&watch, V::Null)?["by"] == mine
+            && !left_behind()?)
+    };
+    // By the clock on the wall: the cache ages while the computer sleeps.
+    let end = now() + window as i64 * 1000;
     // The status line changes with the news. A slow look covers what it hides.
     let pace = Duration::from_secs((window / 8).clamp(1, 300));
     let (mut painted, mut looked) = (None, None::<Instant>);
@@ -375,16 +399,25 @@ pub(crate) fn attend(window: u64, keep: bool) -> Result<()> {
                 }
             }
         }
-        let left = end.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            if keep && unsettled(&state, &folder, session, turn, limit, &current_turn)? {
+        let left = end - now();
+        if left <= 0 {
+            // No refresh of a cache that is already gone: it would write it all.
+            let cached = crate::usage::asked(Path::new(data.s("transcript_path")))
+                .is_none_or(|at| now() - at < 56 * 60_000);
+            if keep && cached && unsettled(&state, &folder, session, turn, limit, &current_turn)? {
+                write_json(&watch, &json!({"by":mine,"kept":true}))?;
                 eprintln!("{KEEP}");
                 std::process::exit(2)
             }
             return Ok(());
         }
-        std::thread::sleep(left.min(Duration::from_secs(1)));
+        std::thread::sleep(Duration::from_millis(left.min(1000) as u64));
     }
+}
+/// Who watches the end of the last turn of a session. Any turn that begins
+/// puts an end to it.
+fn watching(folder: &Path, session: &str) -> PathBuf {
+    folder.join(format!("{}.watch.json", key_for(session)))
 }
 const KEEP: &str = "Relais: work this conversation follows is not settled yet. Answer with the single word Waiting.";
 /// One short turn before the cache expires reads the conversation, at a
@@ -670,10 +703,32 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
         return write_json(&planned, &own);
     }
     let text = data.s("prompt");
+    // A turn begins: who watched the end of the last one leaves. It may have
+    // opened this one itself, only to keep the cache.
+    let watch = watching(&path, session);
+    let kept = read_json(&watch, V::Null)?.b("kept");
+    let still = kept && text.contains("Stop hook feedback");
+    write_json(&watch, &json!({"by":uid(),"kept":still}))?;
+    // Once a usage limit is over, Claude Code goes on by itself with the turn
+    // that met it. Their last message stands, and so does the reply to it.
+    if re!(r"^\s*Your claude\.ai usage (?:limit has reset|is available again)\b").is_match(text) {
+        // That turn was only there for the cache, which has expired since.
+        if kept {
+            let reason = l(
+                "Relais · The usage limit is over. Nothing was under way here.",
+                "Relais · La limite d’utilisation est levée. Rien n’était en cours ici.",
+            );
+            println!(
+                "{}",
+                json!({"decision":"block","reason":reason,"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","suppressOriginalPrompt":true}})
+            )
+        }
+        return Ok(());
+    }
     // Claude Code also submits what it tells itself: the end of a background
     // task, a word from another session. None of it is the person's, and
     // their last message keeps standing.
-    if re!(r"^\s*(?:<task-notification>|Another Claude session sent a message\b)").is_match(text)
+    if re!(r"^\s*(?:<task-notification>|Another Claude session sent a message\b|\[Cross-session \w+ notice\])").is_match(text)
         || own
             .as_array()
             .is_some_and(|list| list.contains(&json!(key_for(text.trim()))))
