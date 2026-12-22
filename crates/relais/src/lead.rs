@@ -230,7 +230,14 @@ impl Topic {
         }
         let choice = load
             && !o.explicit
-            && !session::can_resume(last.i("last"), last["peak"].as_i64(), r.s("sessionTTL"));
+            && !session::can_resume(
+                last.i("last"),
+                usage::transcript(last.s("session"))
+                    .and_then(|file| usage::size(&file))
+                    .or(last["peak"].as_i64()),
+                r.s("sessionTTL"),
+                100_000,
+            );
         let resume = load && (!choice || o.dry || should_resume(&last, !note.is_empty())?);
         let session = if resume {
             last.s("session").to_owned()

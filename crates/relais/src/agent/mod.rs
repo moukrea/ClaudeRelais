@@ -69,7 +69,7 @@ pub(crate) fn remember(c: &State, tickets: &[V], session: &str) -> Result<()> {
     };
     for t in tickets {
         let (last, r) = (git::read(c, t.s("id"))?, c.recipe(t.s("project"))?);
-        if session::can_resume(last.i("lastRequest"), Some(100_000), r.s("agentTTL")) {
+        if session::can_resume(last.i("lastRequest"), Some(1), r.s("agentTTL"), 0) {
             continue;
         }
         for id in [t.s("id"), t.s("bundle")] {

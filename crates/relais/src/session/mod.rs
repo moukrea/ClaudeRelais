@@ -9,6 +9,7 @@ pub(crate) mod terminals;
 use crate::{
     common::*,
     config::{self, State},
+    git,
     mcp::Mcp,
     process::{self, Cancel},
     usage,
@@ -138,15 +139,32 @@ const IDLE_SKILLS: &[&str] = &[
     "update-config",
     "workflow-authoring",
 ];
-pub(crate) fn can_resume(last: i64, peak: Option<i64>, ttl: &str) -> bool {
+/// Whether a session is worth taking up again: its cache still holds, or its
+/// context is small enough to be written a second time.
+pub(crate) fn can_resume(last: i64, size: Option<i64>, ttl: &str, small: i64) -> bool {
     last > 0
-        && peak.is_some_and(|p| {
-            (1..100000).contains(&p) || now() - last < if ttl == "1h" { 3300000 } else { 250000 }
+        && size.is_some_and(|n| {
+            (1..small).contains(&n) || now() - last < if ttl == "1h" { 3300000 } else { 250000 }
         })
 }
+/// The same for the last session of a worktree. A new one starts from the
+/// changes already there. With none, it would have everything to find again,
+/// and a larger context is still the cheaper one.
 pub(crate) fn resume_here(w: &V, r: &V) -> bool {
-    can_resume(w.i("lastRequest"), w["peak"].as_i64(), r.s("agentTTL"))
-        && usage::transcript(w.s("session")).is_some()
+    let Some(file) = usage::transcript(w.s("session")) else {
+        return false;
+    };
+    let (tree, ttl) = (git::tree(w), r.s("agentTTL"));
+    let changed = git::dirty(tree).unwrap_or(true)
+        || git::at(tree, "HEAD").map_or(true, |h| h != w.s("base"));
+    let small = match (changed, ttl == "1h") {
+        (true, false) => 100_000,
+        (true, true) => 80_000,
+        (false, false) => 150_000,
+        (false, true) => 125_000,
+    };
+    let size = usage::size(&file).or(w["peak"].as_i64());
+    can_resume(w.i("lastRequest"), size, ttl, small)
 }
 /// The last JSON object written in a message. A session often says a word
 /// before its answer, or adds one after: the answer is still there.

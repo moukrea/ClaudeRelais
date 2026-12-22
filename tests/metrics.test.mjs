@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { suite } from './fixtures/bridge.mjs';
 import { bin } from './fixtures/native.mjs';
 const { home, call, env } = suite('metrics');
-const canResume = (last, peak, ttl) => call('cache', { last, peak, ttl });
+const canResume = (last, size, ttl, small = 100000) => call('cache', { last, size, ttl, small });
 const profile = (path, since, audit) => call('profile', { path, since, audit });
 const report = (value) => {
   const path = join(home, 'measurements.json');
@@ -102,10 +102,12 @@ test('The profiler deduplicates, includes subcontexts and separates 5 min from 1
   assert.equal(stats.main.gapsOver1h, 1);
   assert.equal(stats.duplicates, 2);
   assert.equal(stats.ignored, 1);
+  assert.equal(call('size', { path: main }), 200);
   assert.equal(canResume(Date.now() - 86400000, 120000, '1h'), false);
   assert.equal(canResume(Date.now() - 86400000, 90000, '1h'), true);
   assert.equal(canResume(Date.now() - 600000, 150000, '1h'), true);
   assert.equal(canResume(Date.now() - 600000, 150000, '5m'), false);
+  assert.equal(canResume(Date.now() - 86400000, 140000, '5m', 150000), true);
 });
 test('File guards reject external paths, secrets, frozen tests and dangling symlinks', (t) => {
   const tmp = mkdtempSync(join(home, 'relais-guard-'));

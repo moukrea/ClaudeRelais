@@ -53,9 +53,15 @@ fn run(b: &V) -> Result<V> {
         "cache" => {
             return Ok(json!(crate::session::can_resume(
                 b.i("last"),
-                b["peak"].as_i64(),
-                b.s("ttl")
+                b["size"].as_i64(),
+                b.s("ttl"),
+                b.i("small")
             )))
+        }
+        "size" => {
+            let file = Path::new(b.s("path")).canonicalize()?;
+            ensure!(file.starts_with(&root));
+            return Ok(json!(crate::usage::size(&file)));
         }
         "breakdown" => {
             return crate::usage::breakdown(

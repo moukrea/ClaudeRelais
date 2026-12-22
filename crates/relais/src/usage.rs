@@ -23,9 +23,8 @@ pub(crate) fn transcript(id: &str) -> Option<PathBuf> {
         .map(|d| d.join(format!("{id}.jsonl")))
         .find(|p| p.is_file() && !p.is_symlink())
 }
-/// The model and effort of the last request of a conversation, as the person
-/// asked for them. Those of its subagents do not count.
-pub(crate) fn choice(path: &Path) -> Option<V> {
+/// The last request of a session. Those of its subagents do not count.
+fn latest(path: &Path) -> Option<V> {
     use std::io::{Seek, SeekFrom};
     let mut file = fs::File::open(path).ok()?;
     let size = file.metadata().ok()?.len();
@@ -34,8 +33,7 @@ pub(crate) fn choice(path: &Path) -> Option<V> {
     let mut text = vec![];
     file.read_to_end(&mut text).ok()?;
     let text = String::from_utf8_lossy(&text);
-    let row = text
-        .lines()
+    text.lines()
         .rev()
         .filter(|line| line.contains("\"assistant\""))
         .filter_map(|line| serde_json::from_str::<V>(line).ok())
@@ -44,7 +42,18 @@ pub(crate) fn choice(path: &Path) -> Option<V> {
                 && !row.b("isSidechain")
                 && row["message"].has("usage")
                 && row["message"]["model"] != "<synthetic>"
-        })?;
+        })
+}
+/// How much of its context a session would write again: the peak also counts
+/// what a summary has since replaced.
+pub(crate) fn size(path: &Path) -> Option<i64> {
+    let row = latest(path)?;
+    Some(tokens(&counts(&row["message"]["usage"]))).filter(|n| *n > 0)
+}
+/// The model and effort of the last request of a conversation, as the person
+/// asked for them.
+pub(crate) fn choice(path: &Path) -> Option<V> {
+    let row = latest(path)?;
     let model = [row.s("requestedModel"), row["message"].s("model")]
         .into_iter()
         .find(|m| re!(r"^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$").is_match(m));
