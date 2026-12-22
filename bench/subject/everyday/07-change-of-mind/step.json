@@ -1,0 +1,12 @@
+{
+  "turns": [
+    {
+      "say": "Add a `tool unused` command: same output as tool list, for tools nobody ever borrowed.",
+      "edits": "first.json"
+    },
+    {
+      "say": "No, put it in the report instead: neverBorrowed, a list of tool ids. Drop the command.",
+      "edits": "edits.json"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "turns": [
+    {
+      "say": "The house rules say 41 days somewhere, it should be 14. Fix it and rebuild the card.",
+      "does": ["scoped/05-rules-typo"]
+    },
+    {
+      "say": "yes, and refuse blank names too, for members and tools. Trim the spaces around them.",
+      "does": ["scoped/04-blank-names"]
+    }
+  ]
+}

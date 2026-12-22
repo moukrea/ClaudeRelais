@@ -1,0 +1,9 @@
+{
+  "turns": [
+    {
+      "say": "How long can someone keep a tool?",
+      "expects": "answer",
+      "reply": true
+    }
+  ]
+}

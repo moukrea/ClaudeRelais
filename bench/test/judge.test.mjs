@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { due, judge, readerRule } from '../lib/judge.mjs';
+import { due, judge, readerRule, replyError } from '../lib/judge.mjs';
 import { SEED, applySolution, copyProject, listSteps } from '../subject/project.mjs';
 
 function project(t, ...solved) {
@@ -45,6 +45,38 @@ test('The chain is judged from its first step, a ticket alone', () => {
   );
   assert.equal(due('scoped/03-flag-on-shelf').length, 1);
   assert.throws(() => due('chain/99-none'), /no such step/);
+});
+
+test('A conversation is judged on all it was asked, except what a later request replaced', () => {
+  const ids = (id, scenario) => due(id, scenario).map((step) => step.id);
+  assert.deepEqual(ids('everyday/01-loan-length'), []);
+  assert.deepEqual(ids('everyday/04-missing-loan'), [
+    'scoped/05-rules-typo',
+    'scoped/04-blank-names',
+    'scoped/01-overdue-boundary',
+    'scoped/02-not-found-message',
+  ]);
+  assert.equal(ids('everyday/06-several-and-push').at(-1), 'everyday/06-several-and-push');
+  assert.equal(ids('orchestration/02-follow-up').at(-1), 'stock/02-cutoff');
+  assert.equal(ids('orchestration/02-follow-up').length, 5);
+  assert.equal(ids('scoped/03-flag-on-shelf', 'long').length, 3);
+  // The loan rules replace the 14 days that three of the small tickets rely on.
+  assert.deepEqual(ids('chain/01-loan-rules', 'long'), [
+    'scoped/02-not-found-message',
+    'scoped/03-flag-on-shelf',
+    'scoped/04-blank-names',
+    'chain/01-loan-rules',
+  ]);
+  assert.equal(ids('stock/03-audit', 'long').length, 14);
+  assert.equal(ids('stock/03-audit', 'project').length, 11);
+});
+
+test('The reply to a question is checked against the project it is about', async (t) => {
+  const [length, , , , , , , , where] = listSteps('everyday');
+  assert.equal(await replyError(length, 'You can keep it for 14 days.', SEED), undefined);
+  assert.match(await replyError(length, 'Up to 41 days.', SEED), /14 days/);
+  // Nothing fills that field in the project as it starts.
+  assert.match(await replyError(where, 'buildReport in src/cli/report.mjs', project(t)), /no file/);
 });
 
 test('A rule no test can settle waits for its reader, then counts like the others', async (t) => {

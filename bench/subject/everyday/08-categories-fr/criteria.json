@@ -1,0 +1,10 @@
+[
+  {
+    "id": "missing-category-lists-them",
+    "tests": [
+      "a tool without a category is refused with the list of the categories",
+      "the list is the one of the config"
+    ],
+    "sentence": "Adding a tool without a category must still be refused with invalid_input, and the message must list every category of config/rules.json."
+  }
+]

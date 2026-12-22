@@ -1,0 +1,27 @@
+[
+  {
+    "file": "src/cli/commands.mjs",
+    "from": "function loanRows(loans) {\n  return loans.map((loan) => [\n    loan.id,\n    loan.memberId,\n",
+    "to": "function loanRows(state, loans) {\n  return loans.map((loan) => [\n    loan.id,\n    loan.memberId,\n    findMember(state, loan.memberId).name,\n"
+  },
+  {
+    "file": "src/cli/commands.mjs",
+    "from": "import { addMember, listMembers } from",
+    "to": "import { addMember, findMember, listMembers } from"
+  },
+  {
+    "file": "src/cli/commands.mjs",
+    "from": "['ID', 'MEMBER', 'TOOL', 'BORROWED',",
+    "to": "['ID', 'MEMBER', 'NAME', 'TOOL', 'BORROWED',"
+  },
+  {
+    "file": "src/cli/commands.mjs",
+    "from": "table(headers, loanRows(loans))",
+    "to": "table(headers, loanRows(ctx.state, loans))"
+  },
+  {
+    "file": "test/cli.test.mjs",
+    "from": "/L1\\s+M1\\s+T1\\s+2026",
+    "to": "/L1\\s+M1\\s+Ada\\s+T1\\s+2026"
+  }
+]

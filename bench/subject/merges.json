@@ -1,0 +1,39 @@
+{
+  "long": {
+    "chain/01-loan-rules": {
+      "take": [
+        "src/dates.mjs",
+        "test/dates.test.mjs",
+        "src/cli/report.mjs",
+        "src/domain/loans.mjs",
+        "test/domain.test.mjs"
+      ],
+      "edits": [
+        {
+          "file": "src/domain/loans.mjs",
+          "from": "loan.dueOn <= today;",
+          "to": "loan.dueOn < today;"
+        },
+        {
+          "file": "src/domain/loans.mjs",
+          "from": "notFound('Member', loanId)",
+          "to": "notFound('Loan', loanId)"
+        },
+        {
+          "file": "test/cli.test.mjs",
+          "from": "const dueToday = JSON.parse(cli(['report', '--json'], { ...at, now: '2026-03-16' }).out);",
+          "to": "const dueToday = JSON.parse(cli(['report', '--json'], { ...at, now: '2026-03-12' }).out);"
+        }
+      ]
+    },
+    "chain/08-loan-terms": {
+      "edits": [
+        {
+          "file": "README.md",
+          "from": "[--available]",
+          "to": "[--on-shelf]"
+        }
+      ]
+    }
+  }
+}

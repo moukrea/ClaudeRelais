@@ -1,7 +1,7 @@
 // What the verifier and the judge share: the subject on disk, and running a project's checks.
 // Nothing is run but `node` and `npm run` inside the project given; no model, no network.
 
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -71,6 +71,100 @@ export function applySolution(solution, project) {
   for (const line of fs.readFileSync(deletions, 'utf8').split('\n')) {
     if (line.trim() !== '') fs.rmSync(path.join(project, line.trim()), { force: true });
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Steps made of several messages, or of the work of other steps
+
+export function stepOf(id) {
+  const step = listSteps(id.split('/')[0]).find((each) => each.id === id);
+  if (step === undefined) throw new Error(`no such step: ${id}`);
+  return step;
+}
+
+const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+
+// The messages of a step, in order. step.json holds them, with what each expects and the reference
+// changes that answer it: `does` names other steps, `edits` a file of this one. Without it, or
+// without a `say`, the message is request.md, where {{chain/01-loan-rules}} stands for the request
+// of that step. `answer` is what this person says to a question, when it is not the usual sentence.
+export function script(step) {
+  const request = () =>
+    fs
+      .readFileSync(path.join(step.root, 'request.md'), 'utf8')
+      .trim()
+      .replace(/\{\{(.+?)\}\}/g, (_, id) => script(stepOf(id)).turns[0].say);
+  const file = path.join(step.root, 'step.json');
+  if (!fs.existsSync(file)) return { turns: [{ say: request(), expects: 'change', does: [step.id] }] };
+  const { turns, answer } = readJson(file);
+  const whole = (turn) => ({ expects: 'change', ...turn, say: turn.say ?? request() });
+  return { turns: turns.map(whole), answer };
+}
+
+// The steps whose hidden tests a step has to satisfy: those it takes its work from, and its own.
+export function partsOf(step) {
+  const does = script(step).turns.flatMap((turn) => turn.does ?? []);
+  return [...does.filter((id) => id !== step.id).map(stepOf), ...(step.hidden.length ? [step] : [])];
+}
+
+// The project before and after a step, in the series its solution was written for.
+function around(step, scratch) {
+  const steps = listSteps(step.kind);
+  const at = steps.findIndex((each) => each.id === step.id);
+  const first = step.kind === 'scoped' || at === 0;
+  const before = first ? (step.kind === 'stock' ? DEPOT : SEED) : around(steps[at - 1], scratch).after;
+  const after = path.join(scratch, step.id.replace('/', '-'));
+  if (!fs.existsSync(after)) {
+    copyProject(before, after);
+    applySolution(step.solution, after);
+  }
+  return { before, after };
+}
+
+function applyEdits(project, edits) {
+  for (const { file, from, to } of edits) {
+    const target = path.join(project, file);
+    const parts = fs.readFileSync(target, 'utf8').split(from);
+    if (parts.length !== 2)
+      throw new Error(`${file} holds ${parts.length - 1} times: ${from.slice(0, 80)}`);
+    fs.writeFileSync(target, parts.join(to));
+  }
+}
+
+// Brings the change of one step into a project that has moved on since. Where both changed the same
+// lines the step wins; `take` names the files to replace whole, and `edits` what to restore after.
+function mergeStep(step, project, scratch, { take = [], edits = [] } = {}) {
+  const { before, after } = around(step, scratch);
+  const read = (dir, file) => {
+    const from = path.join(dir, file);
+    return fs.existsSync(from) ? fs.readFileSync(from) : undefined;
+  };
+  const same = (a, b) => (a && b ? a.equals(b) : a === b);
+  for (const file of new Set([...walk(before), ...walk(after)])) {
+    const [old, next, now] = [before, after, project].map((dir) => read(dir, file));
+    if (same(old, next)) continue;
+    const target = path.join(project, file);
+    if (next === undefined) fs.rmSync(target, { force: true });
+    else if (now && old && !same(now, old) && !take.includes(file)) {
+      const files = [target, path.join(before, file), path.join(after, file)];
+      const merged = spawnSync('git', ['merge-file', '-p', '--theirs', ...files]);
+      if (merged.status !== 0) throw new Error(`${file} cannot be merged: ${merged.stderr}`);
+      fs.writeFileSync(target, merged.stdout);
+    } else {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, next);
+    }
+  }
+  applyEdits(project, edits);
+}
+
+// What answers one message, in a project that holds everything asked for before it. merges.json
+// says, for each case, where the work of two steps meets. The card is built like a person would.
+export function applyTurn(step, turn, project, scratch, scenario) {
+  const meets = readJson(path.join(HERE, 'merges.json'))[scenario] ?? {};
+  for (const id of turn.does ?? []) mergeStep(stepOf(id), project, scratch, meets[id]);
+  if (turn.edits) applyEdits(project, readJson(path.join(step.root, turn.edits)));
+  execFileSync(process.execPath, ['build.mjs'], { cwd: project, stdio: 'ignore' });
 }
 
 // ---------------------------------------------------------------------------------------------

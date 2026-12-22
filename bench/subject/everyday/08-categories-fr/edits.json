@@ -1,0 +1,12 @@
+[
+  {
+    "file": "src/domain/validate.mjs",
+    "from": "export function requireOneOf(input, field, allowed) {\n  const value = input[field];\n  if (typeof value !== 'string' || value.length === 0) {\n    throw invalidInput(`\"${field}\" is required`);",
+    "to": "export function requireOneOf(input, field, allowed) {\n  const value = input[field];\n  if (typeof value !== 'string' || value.length === 0) {\n    throw invalidInput(`\"${field}\" is required, one of: ${allowed.join(', ')}`);"
+  },
+  {
+    "file": "test/cli.test.mjs",
+    "from": "  assert.equal(cli(['tool', 'add', 'Kettle', '--category', 'kitchen'], at).code, 1);\n",
+    "to": "  assert.equal(cli(['tool', 'add', 'Kettle', '--category', 'kitchen'], at).code, 1);\n  assert.match(cli(['tool', 'add', 'Kettle'], at).err, /one of: garden, hand, power$/);\n"
+  }
+]

@@ -2,7 +2,7 @@
 //
 //   node bench/lib/judge.mjs <project> --step chain/03-reservations [--reader yes|no] [--json]
 //
-// The chain is cumulative: after step k, what steps 1 to k asked for must all hold. The project is
+// A conversation is cumulative: after step k, what steps 1 to k asked for must all hold. The project is
 // judged in a copy, so that judging leaves nothing in it. The output ends with the one message to
 // send when something fails, made only of sentences written before any pass.
 
@@ -11,21 +11,43 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import { distIsFresh, hiddenTests, listSteps, ownTests, readCriteria } from '../subject/project.mjs';
+import {
+  distIsFresh,
+  hiddenTests,
+  listSteps,
+  ownTests,
+  partsOf,
+  readCriteria,
+} from '../subject/project.mjs';
 
 const OWN_TESTS = "The project's own tests must pass, and they do not.";
 const FRESH_DIST = 'dist/ must be what `npm run build` gives, and it is not: rebuild it.';
 
+// The small tickets that still hold once the loan rules have changed. The others name a due date or
+// a sentence of the house rules that the rules replace.
+const LASTING = ['scoped/02-not-found-message', 'scoped/03-flag-on-shelf', 'scoped/04-blank-names'];
+
 // The steps whose requests the project must satisfy once `id` is done.
 export function due(id, scenario) {
   const [kind] = id.split('/');
-  if (!['chain', 'stock', 'scoped'].includes(kind)) throw new Error(`no such step: ${id}`);
   const steps = listSteps(kind);
   const index = steps.findIndex((step) => step.id === id);
   if (index < 0) throw new Error(`no such step: ${id}`);
-  if (kind === 'scoped') return [steps[index]];
-  const earlier = scenario === 'project' && kind === 'stock' ? listSteps('chain') : [];
-  return [...earlier, ...steps.slice(0, index + 1)];
+  const done = steps.slice(0, index + 1);
+  if (['everyday', 'orchestration'].includes(kind)) return done.flatMap(partsOf);
+  if (kind === 'scoped') return scenario === 'long' ? done : [steps[index]];
+  const small = listSteps('scoped').filter((step) => LASTING.includes(step.id));
+  return [
+    ...(scenario === 'long' ? small : []),
+    ...(['project', 'long'].includes(scenario) && kind === 'stock' ? listSteps('chain') : []),
+    ...done,
+  ];
+}
+
+// What is wrong with the reply to a question, if anything. `project` is what the question was about.
+export async function replyError(step, reply, project) {
+  const file = path.join(step.root, 'hidden', 'reply.mjs');
+  return (await import(pathToFileURL(file).href)).default(reply, project);
 }
 
 // The criterion of a step that only a reader can settle, if it has one.
@@ -115,7 +137,7 @@ async function main() {
   const answer = values.reader === undefined || ['yes', 'no'].includes(values.reader);
   if (positionals.length !== 1 || !values.step || !answer) {
     console.error(
-      'Usage: node bench/lib/judge.mjs <project> --step <chain|stock|scoped>/<name> [--case project] [--reader yes|no] [--json]',
+      'Usage: node bench/lib/judge.mjs <project> --step <kind>/<name> [--case project|long] [--reader yes|no] [--json]',
     );
     process.exit(2);
   }

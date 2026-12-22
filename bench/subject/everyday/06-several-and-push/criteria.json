@@ -1,0 +1,12 @@
+[
+  {
+    "id": "shelf-count",
+    "tests": ["the report counts the tools on the shelf", "an empty library has none"],
+    "sentence": "report --json must hold onShelf, the number of tools that are not on loan, beside the counts it has."
+  },
+  {
+    "id": "shelf-count-documented",
+    "tests": ["the README describes onShelf"],
+    "sentence": "The README describes the fields of report --json: onShelf must be there too."
+  }
+]

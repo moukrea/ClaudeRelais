@@ -1,0 +1,32 @@
+[
+  {
+    "file": "src/cli/commands.mjs",
+    "from": "  {\n    words: ['tool', 'unused'],\n    arguments: [],\n    flags: {},\n    usage: 'tool unused',\n    about: 'List the tools nobody ever borrowed',\n    run(ctx) {\n      const borrowed = new Set(ctx.state.loans.map((loan) => loan.toolId));\n      const tools = listTools(ctx.state, ctx.config).filter((tool) => !borrowed.has(tool.id));\n      const rows = tools.map((tool) => [tool.id, tool.name, tool.category, 'on the shelf']);\n      return { result: tools, text: table(['ID', 'NAME', 'CATEGORY', 'STATUS'], rows), changed: false };\n    },\n  },\n",
+    "to": ""
+  },
+  {
+    "file": "src/cli/report.mjs",
+    "from": "export function buildReport(state, today) {\n",
+    "to": "export function buildReport(state, today) {\n  const borrowed = new Set(state.loans.map((loan) => loan.toolId));\n"
+  },
+  {
+    "file": "src/cli/report.mjs",
+    "from": "      .map((loan) => loanView(state, loan)),\n",
+    "to": "      .map((loan) => loanView(state, loan)),\n    neverBorrowed: state.tools.map((tool) => tool.id).filter((id) => !borrowed.has(id)),\n"
+  },
+  {
+    "file": "src/cli/report.mjs",
+    "from": "  return lines.join('\\n');",
+    "to": "  if (report.neverBorrowed.length > 0) lines.push(`Never borrowed: ${report.neverBorrowed.join(', ')}`);\n  return lines.join('\\n');"
+  },
+  {
+    "file": "README.md",
+    "from": "\"overdue\", \"dueSoon\" }`: five\n  counts, and under `dueSoon` the loans that are still out and due today or within the next 3 days.",
+    "to": "\"overdue\", \"dueSoon\", \"neverBorrowed\" }`:\n  five counts, under `dueSoon` the loans that are still out and due today or within the next 3 days,\n  and under `neverBorrowed` the ids of the tools no loan ever named."
+  },
+  {
+    "file": "test/cli.test.mjs",
+    "from": "    dueSoon: [],\n  });",
+    "to": "    dueSoon: [],\n    neverBorrowed: ['T2'],\n  });"
+  }
+]

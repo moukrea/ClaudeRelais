@@ -1,0 +1,32 @@
+[
+  {
+    "file": "src/cli/report.mjs",
+    "from": "import { count } from './format.mjs';",
+    "to": "import { isAvailable } from '../domain/tools.mjs';\nimport { count } from './format.mjs';"
+  },
+  {
+    "file": "src/cli/report.mjs",
+    "from": "    onLoan: open.length,\n",
+    "to": "    onLoan: open.length,\n    onShelf: state.tools.filter((tool) => isAvailable(state, tool)).length,\n"
+  },
+  {
+    "file": "src/cli/report.mjs",
+    "from": "(${report.onLoan} on loan)",
+    "to": "(${report.onLoan} on loan, ${report.onShelf} on the shelf)"
+  },
+  {
+    "file": "README.md",
+    "from": "\"onLoan\", \"overdue\", \"dueSoon\" }`: four",
+    "to": "\"onLoan\", \"onShelf\", \"overdue\", \"dueSoon\" }`: five"
+  },
+  {
+    "file": "test/cli.test.mjs",
+    "from": "    onLoan: 1,\n",
+    "to": "    onLoan: 1,\n    onShelf: 1,\n"
+  },
+  {
+    "file": "test/cli.test.mjs",
+    "from": "/Tools: 2 \\(1 on loan\\)/",
+    "to": "/Tools: 2 \\(1 on loan, 1 on the shelf\\)/"
+  }
+]

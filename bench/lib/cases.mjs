@@ -3,31 +3,42 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEPOT, SEED, copyProject, includeStock, listSteps } from '../subject/project.mjs';
+import { DEPOT, SEED, copyProject, includeStock, listSteps, script } from '../subject/project.mjs';
 
-export const cases = ['chain', 'scoped', 'project', 'multi'];
+// Their requests, order and settings are those of the results already published.
+export const published = ['chain', 'scoped', 'project', 'multi'];
+export const cases = [...published, 'everyday', 'long', 'orchestration'];
+// What someone who types ten words answers when they are asked to choose.
+const SHRUG = 'Do what you think is best, keep it simple.';
 
 export function plan(scenario, only = []) {
   if (!cases.includes(scenario)) throw Error('unknown case: ' + scenario);
   const loans = listSteps('chain');
   const stock = listSteps('stock');
   // One project changes subject once. The workspace switches back and forth
-  // between the same two subjects without changing order within either one.
+  // between the same two subjects without changing order within either one. The
+  // long conversation starts with the small tickets, whose numbers the loan
+  // rules replace.
   const sequence =
-    scenario === 'multi'
-      ? loans.flatMap((step, i) =>
-          i % 2 === 1 && stock[(i - 1) / 2] ? [step, stock[(i - 1) / 2]] : [step],
-        )
-      : scenario === 'project'
-        ? [...loans, ...stock]
-        : scenario === 'chain'
-          ? loans
-          : listSteps('scoped');
+    {
+      chain: loans,
+      project: [...loans, ...stock],
+      multi: loans.flatMap((step, i) =>
+        i % 2 === 1 && stock[(i - 1) / 2] ? [step, stock[(i - 1) / 2]] : [step],
+      ),
+      long: [...listSteps('scoped'), ...loans, ...stock],
+    }[scenario] ?? listSteps(scenario);
   const unknown = only.find((id) => !sequence.some((step) => step.id === id));
   if (unknown !== undefined) throw Error('no such step: ' + unknown);
   const steps = sequence
     .filter((step) => !only.length || only.includes(step.id))
     .map((step) => {
+      if (!published.includes(scenario)) {
+        const { turns, answer } = script(step);
+        const request = turns.map((turn) => turn.say).join('\n\n');
+        const reply = answer ?? (scenario === 'everyday' ? SHRUG : undefined);
+        return { id: step.id, target: 'toolshed', request, turns, answer: reply, root: step.root };
+      }
       const target = scenario === 'multi' && step.kind === 'stock' ? 'depot' : 'toolshed';
       const prefix =
         scenario === 'multi' ? 'Work only in the ' + target + '/ repository for this request.\n\n' : '';
@@ -73,13 +84,19 @@ export function prepare(root, scenario) {
   fs.writeFileSync(path.join(root, '.gitignore'), '*\n', { flag: 'wx' });
   for (const [name, dir] of Object.entries(dirs)) {
     copyProject(name === 'toolshed' ? SEED : DEPOT, dir);
-    if (scenario === 'project') includeStock(dir);
+    if (['project', 'long', 'orchestration'].includes(scenario)) includeStock(dir);
     const git = (...args) => execFileSync('git', args, { cwd: dir });
     git('init', '-q', '-b', 'main');
     git('config', 'user.name', 'Toolshed');
     git('config', 'user.email', 'toolshed@example.invalid');
     git('add', '-A');
     git('-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', 'commit', '-qm', name);
+    // Someone who says "commit and push" needs somewhere to push to.
+    if (scenario !== 'everyday') continue;
+    const origin = path.join(root, 'origin.git');
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
+    git('remote', 'add', 'origin', origin);
+    git('push', '-q', '-u', 'origin', 'main');
   }
   return dirs;
 }

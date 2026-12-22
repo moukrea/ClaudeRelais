@@ -15,12 +15,14 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { due, replyError } from '../lib/judge.mjs';
 import {
   HERE,
   NPM,
   SEED,
   DEPOT,
   applySolution,
+  applyTurn,
   copyProject,
   createPool,
   distIsFresh,
@@ -29,7 +31,9 @@ import {
   includeStock,
   listSteps,
   ownTests,
+  partsOf,
   readCriteria,
+  script,
   tail,
   walk,
 } from './project.mjs';
@@ -67,6 +71,15 @@ function stepFiles(step) {
   return missing.length === 0 ? { ok: true } : { ok: false, detail: `missing: ${missing.join(', ')}` };
 }
 
+function allMissing(criteria, tests) {
+  const passing = criteria.filter((criterion) =>
+    criterion.tests.every((name) => tests.find((entry) => entry.name === name)?.ok === true),
+  );
+  if (passing.length === 0) return { ok: true };
+  const detail = `already satisfied without the solution: ${passing.map((each) => each.id).join(', ')}`;
+  return { ok: false, detail };
+}
+
 // Every hidden test name belongs to exactly one criterion, and every criterion names existing tests.
 function criteriaCoverTests(criteria, tests) {
   const problems = [];
@@ -90,8 +103,11 @@ function criteriaCoverTests(criteria, tests) {
 
 function forbiddenWords(steps) {
   const files = [SEED, DEPOT].flatMap((root) => walk(root).map((relative) => path.join(root, relative)));
-  for (const step of steps) files.push(path.join(step.root, 'request.md'));
   const problems = [];
+  for (const step of steps)
+    for (const { say } of script(step).turns)
+      for (const word of FORBIDDEN)
+        if (say.toLowerCase().includes(word)) problems.push(`${step.id} mentions "${word}"`);
   for (const file of files) {
     if (!fs.existsSync(file)) continue;
     const lines = fs.readFileSync(file, 'utf8').split('\n');
@@ -175,7 +191,8 @@ async function main() {
   const chain = listSteps('chain');
   const scoped = listSteps('scoped');
   const stock = listSteps('stock');
-  const all = [...chain, ...stock, ...scoped];
+  const composed = ['everyday', 'orchestration'];
+  const all = [...chain, ...stock, ...scoped, ...composed.flatMap(listSteps)];
   for (const wanted of options.steps) {
     if (!all.some((step) => step.id === wanted)) throw new Error(`no such step: ${wanted}`);
   }
@@ -245,17 +262,7 @@ async function main() {
     check(
       `${step.id}/before`,
       `${step.id}: before the solution, every criterion has a failing test`,
-      async () => {
-        const tests = await beforeRun;
-        const passing = criteria.filter((criterion) =>
-          criterion.tests.every((name) => tests.find((entry) => entry.name === name)?.ok === true),
-        );
-        if (passing.length === 0) return { ok: true };
-        return {
-          ok: false,
-          detail: `already satisfied without the solution: ${passing.map((each) => each.id).join(', ')}`,
-        };
-      },
+      async () => allMissing(criteria, await beforeRun),
     );
     const span =
       earlier.length === 0
@@ -340,6 +347,70 @@ async function main() {
     if (fs.existsSync(step.solution)) applySolution(step.solution, project);
     stepChecks(step, seedProject, project, []);
   });
+
+  // The cases that put the work of other steps together, one message after the other in one project.
+  const references = path.join(scratch, 'references');
+  fs.mkdirSync(references);
+  const together = (scenario, steps, stocked) => {
+    if (!steps.some(selected)) return;
+    let before = path.join(scratch, scenario);
+    copyProject(SEED, before);
+    if (stocked) includeStock(before);
+    for (const step of steps) {
+      const name = `${scenario === step.kind ? '' : `${scenario}: `}${step.id}`;
+      const after = path.join(scratch, `${scenario}-${step.id.replace('/', '-')}`);
+      copyProject(before, after);
+      const { turns } = script(step);
+      for (const turn of turns) applyTurn(step, turn, after, references, scenario);
+      const [was, parts] = [before, partsOf(step)];
+      before = after;
+      if (!selected(step)) continue;
+      if (turns.some((turn) => turn.reply))
+        check(`${name}/reply`, `${name}: a right reply is accepted, a wrong one is not`, async () => {
+          const { good, bad } = await import(path.join(step.root, 'hidden', 'reply.mjs'));
+          const errors = (list) => Promise.all(list.map((reply) => replyError(step, reply, after)));
+          const [wrong, caught] = [await errors(good), await errors(bad)];
+          const refused = good.filter((_, i) => wrong[i]);
+          const missed = bad.filter((_, i) => !caught[i]);
+          return {
+            ok: good.length > 0 && bad.length > 0 && refused.length + missed.length === 0,
+            detail: [
+              ...refused.map((r) => `refused: ${r}`),
+              ...missed.map((r) => `accepted: ${r}`),
+            ].join('\n'),
+          };
+        });
+      if (!parts.length) continue;
+      check(`${name}/before`, `${name}: every criterion is still missing before`, async () => {
+        for (const part of parts) {
+          const { criteria, error } = readCriteria(part);
+          if (error) return { ok: false, detail: `${part.id}: ${error}` };
+          const tests = await pool(() => hiddenTests(part, was));
+          const missing = allMissing(criteria, tests);
+          if (!missing.ok) return missing;
+          const covered = criteriaCoverTests(criteria, tests);
+          if (!covered.ok) return covered;
+        }
+        return { ok: true };
+      });
+      // The long conversation would run them all seventeen times. The driver does, with the judge.
+      const last = scenario !== 'long' || step === steps.at(-1);
+      const asked = last ? due(step.id, scenario) : parts;
+      check(`${name}/after`, `${name}: ${asked.length} request(s) hold after`, async () => {
+        const runs = asked.map((part) => pool(() => hiddenTests(part, after)));
+        const failures = [];
+        for (const [index, run] of runs.entries())
+          for (const entry of await run)
+            if (!entry.ok) failures.push(`${asked[index].id}: "${entry.name}": ${entry.error}`);
+        return { ok: failures.length === 0, detail: failures.join('\n') };
+      });
+      check(`${name}/own-tests`, `${name}: the project's own tests pass after`, () =>
+        pool(() => ownTests(after)),
+      );
+    }
+  };
+  for (const scenario of composed) together(scenario, listSteps(scenario), scenario === 'orchestration');
+  if (everything) together('long', [...scoped, ...chain, ...stock], true);
 
   if (everything) {
     check(

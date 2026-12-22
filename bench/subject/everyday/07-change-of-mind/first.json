@@ -1,0 +1,7 @@
+[
+  {
+    "file": "src/cli/commands.mjs",
+    "from": "  {\n    words: ['borrow'],\n",
+    "to": "  {\n    words: ['tool', 'unused'],\n    arguments: [],\n    flags: {},\n    usage: 'tool unused',\n    about: 'List the tools nobody ever borrowed',\n    run(ctx) {\n      const borrowed = new Set(ctx.state.loans.map((loan) => loan.toolId));\n      const tools = listTools(ctx.state, ctx.config).filter((tool) => !borrowed.has(tool.id));\n      const rows = tools.map((tool) => [tool.id, tool.name, tool.category, 'on the shelf']);\n      return { result: tools, text: table(['ID', 'NAME', 'CATEGORY', 'STATUS'], rows), changed: false };\n    },\n  },\n  {\n    words: ['borrow'],\n"
+  }
+]

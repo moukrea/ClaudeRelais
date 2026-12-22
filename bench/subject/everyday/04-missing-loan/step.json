@@ -1,0 +1,13 @@
+{
+  "turns": [
+    {
+      "say": "Someone returned a loan that doesn't exist and the message says Member L9 does not exist. Is that normal?",
+      "expects": "answer",
+      "reply": true
+    },
+    {
+      "say": "yes, go ahead",
+      "does": ["scoped/02-not-found-message"]
+    }
+  ]
+}

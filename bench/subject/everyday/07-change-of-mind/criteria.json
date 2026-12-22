@@ -1,0 +1,16 @@
+[
+  {
+    "id": "never-borrowed-and-no-command",
+    "tests": [
+      "the report lists the tools nobody ever borrowed, in order",
+      "a library without loans lists every tool",
+      "there is no tool unused command"
+    ],
+    "sentence": "report --json must hold neverBorrowed, the ids of the tools that no loan ever named, returned or not, in the order of the library, and there must be no tool unused command, neither in the command line and its help nor in the README."
+  },
+  {
+    "id": "never-borrowed-documented",
+    "tests": ["the README describes neverBorrowed"],
+    "sentence": "The README describes the fields of report --json: neverBorrowed must be there too."
+  }
+]

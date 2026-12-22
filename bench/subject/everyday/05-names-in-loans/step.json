@@ -1,0 +1,8 @@
+{
+  "turns": [
+    {
+      "say": "Thanks! Now show the member's name in the loans list, not just the id.",
+      "edits": "edits.json"
+    }
+  ]
+}

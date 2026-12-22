@@ -1,0 +1,10 @@
+[
+  {
+    "id": "names-beside-ids",
+    "tests": [
+      "the loans list shows the name of the member beside the id",
+      "the JSON of the loans list keeps every field"
+    ],
+    "sentence": "The table that loans prints must show, for each loan, the name of the member as well as the id, and loans --json must keep the fields it has."
+  }
+]

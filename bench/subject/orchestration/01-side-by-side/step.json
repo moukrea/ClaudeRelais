@@ -1,0 +1,12 @@
+{
+  "turns": [
+    {
+      "does": [
+        "chain/01-loan-rules",
+        "stock/01-transfers",
+        "scoped/03-flag-on-shelf",
+        "scoped/04-blank-names"
+      ]
+    }
+  ]
+}

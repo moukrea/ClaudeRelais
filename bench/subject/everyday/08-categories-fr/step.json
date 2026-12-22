@@ -1,0 +1,9 @@
+{
+  "answer": "Fais au plus simple.",
+  "turns": [
+    {
+      "say": "Quand on ajoute un outil sans catégorie, l'erreur devrait donner la liste des catégories possibles.",
+      "edits": "edits.json"
+    }
+  ]
+}
