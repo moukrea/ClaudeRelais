@@ -1,8 +1,23 @@
-// What a message may set off, phrase by phrase.
+// What a message may set off, phrase by phrase, and how much text each one
+// adds to the conversation.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import * as said from './fixtures/phrases.mjs';
-import { call } from './fixtures/chat.mjs';
+import {
+  call,
+  checks,
+  cli,
+  client,
+  conversation,
+  draft,
+  home,
+  repo,
+  resolveScope,
+  run,
+  saveScope,
+} from './fixtures/chat.mjs';
 
 // `after` says what the message answers: a kind of decision, or a proposal.
 function weigh(phrases, after = {}, expected) {
@@ -43,4 +58,38 @@ test('Asked for no commit, Relais opens no ticket', () => {
 test('A question or a command that changes no file is known as such', () => {
   weigh(said.asks, {}, (v) => v.asks);
   weigh(said.wants, {}, (v) => !v.asks && v.canStart);
+});
+
+// Every byte here is paid with each request of every conversation. Raise a
+// limit only for words worth their price.
+test('The text sent with each message, ticket and conversation stays short', async () => {
+  const cwd = join(home, 'short-text');
+  repo(cwd);
+  cli(cwd, 'init', ...checks);
+  const context = run(cwd).context.split('\nBound projects')[0];
+  assert.ok(context.length <= 1960, `context ${context.length}`);
+  const scope = await resolveScope(client, cwd);
+  const views = { atEnd: true };
+  const { api, send, folder } = conversation(scope.projects, cwd, true, scope, views);
+  saveScope(folder, 'Tests', scope.projects, client.profile.device);
+  const hint = async (text) => (await send(text)).replace(/cd \S+:/, 'cd PATH:').trim();
+  for (const [text, limit] of [
+    ['Is the discount applied before tax?', 0],
+    ['Run the tests.', 0],
+    ['Review my diff.', 0],
+    ['Thanks!', 0],
+    ['Yes', 0],
+    ['Fix the header but don’t commit.', 80],
+    ['Fix the value.', 250],
+  ]) {
+    const told = await hint(text);
+    assert.ok(told.length <= limit, `${text} ${told.length}: ${told}`);
+  }
+  const job = await api.draft({ ...draft('short-text'), route: 'here' });
+  assert.ok(job.instruction.length <= 440, `ticket ${job.instruction.length}`);
+  cli(cwd, 'stop', job.id);
+  cli(cwd, 'retire', job.id);
+  const tools = readFileSync(new URL('../crates/relais/resources/tools.json', import.meta.url));
+  const size = JSON.stringify(JSON.parse(tools)).length;
+  assert.ok(size <= 10250, `tools ${size}`);
 });
