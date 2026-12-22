@@ -116,7 +116,9 @@ test('A yes with another request settles the delivery, then starts the rest', as
   const { api, say, age, request, state, deliver, branch, cwd } = await setup('and-more');
   const { id } = await deliver();
   assert.match(say('Yes, and also add a note.'), /Call respond first/);
-  assert.equal((await api.respond({ id })).state, 'delivered');
+  const landed = await api.respond({ id });
+  assert.equal(landed.state, 'delivered');
+  assert.match(landed.instruction, /nothing pushed\. Now draft the rest of their message\.$/);
   await assert.rejects(api.respond({ id }));
   const next = await api.draft({ ...request, title: 'Add a note' });
   assert.equal(git(next.worktree, 'show', 'HEAD:answer.cjs'), 'module.exports = 42');

@@ -241,6 +241,13 @@ impl Conversation {
             result.without(&["summary", "verified", "implementation"]);
             let at = self.whereabouts(next)?;
             let owed = self.owed(t, turn)?;
+            let then = if turn.b("next") {
+                "Now draft the rest of their message."
+            } else if at.is_object() {
+                "Then one short sentence."
+            } else {
+                "Then name the branch or link."
+            };
             result["instruction"] = if at.is_object() {
                 // They know which ticket it is.
                 result.without(&["title", "project"]);
@@ -256,12 +263,18 @@ impl Conversation {
                     } else {
                         ""
                     };
-                    format!("Integrated on this machine only, {base} unchanged, nothing pushed. {OWED}{how}. Then one short sentence.")
+                    format!("Integrated on this machine only, {base} unchanged, nothing pushed. {OWED}{how}. {then}")
+                } else if turn.b("next") {
+                    format!(
+                        "Integrated on this machine only, {base} unchanged, nothing pushed. {then}"
+                    )
                 } else {
                     format!("One short sentence, no other call: integrated on this machine only, {base} unchanged, nothing pushed.{push}")
                 })
             } else if owed {
-                json!(format!("{OWED}. Then name the branch or link."))
+                json!(format!("{OWED}. {then}"))
+            } else if turn.b("next") {
+                json!(then)
             } else {
                 json!("Name only the branch or link. Checks were shown, do not repeat them.")
             };
