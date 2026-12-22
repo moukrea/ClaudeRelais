@@ -502,6 +502,7 @@ fn configure(
         "SessionStart":[{"matcher":"compact","hooks":[session::hook("compact",false)?]},{"matcher":"clear|resume|fork","hooks":[moved]}],
         "SessionEnd":[{"matcher":"clear|resume","hooks":[moved]}]
     }});
+    settings.merge(session::windows(r, true)?);
     if o.interactive() && !o.direct && envvar("RELAIS_STATUS_LINE") != "off" {
         let status = alerts::status_line(line)?;
         if status.is_object() {
@@ -625,10 +626,14 @@ pub(crate) fn lead(args: Vec<String>) -> Result<()> {
     }
     if o.dry {
         args.extend(o.args.clone());
+        let mut window = vars[session::WINDOW].clone();
+        if window.text().is_empty() {
+            window = json!(session::windows(&r, true)?["autoCompactWindow"].to_string())
+        }
         println!("{}",json!({"kind":if o.direct{"direct"}else{s.s("kind")},"root":t.cwd,"profile":c.name,"project":s["project"],"space":s["space"],"hint":s["hint"],
             "topic":t.topic,"resume":t.resume,"needsChoice":t.choice,"hasNote":!t.note.is_empty(),"model":chosen(&args,&["--model"]),"effort":chosen(&args,&["--effort"]),
             "dedicated":dedicated,"projects":projects.iter().map(|p|p.s("id")).collect::<Vec<_>>(),
-            "ttl":vars["CLAUDE_CODE_PROMPT_CACHE_TTL"],"subagentTTL":vars["CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL"],"window":vars["CLAUDE_CODE_AUTO_COMPACT_WINDOW"],
+            "ttl":vars["CLAUDE_CODE_PROMPT_CACHE_TTL"],"subagentTTL":vars["CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL"],"window":window,
             "cap":vars["BASH_MAX_OUTPUT_LENGTH"],"codeMode":vars["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"],"suggestions":vars[GUESS],
             "full":o.full,"direct":o.direct,"delegate":can_launch}).compact());
         return Ok(());

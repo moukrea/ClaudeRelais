@@ -947,13 +947,30 @@ test('An agent without a named model runs as Claude Code would for the person', 
 test('A longer conversation window leaves agent limits and explicit overrides intact', (t) => {
   const { cli, run, env } = fixture(t);
   const window = () => JSON.parse(run('--dry-run').stdout).window;
+  const start = () => JSON.parse(run('--fresh').stdout);
   delete env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
   assert.equal(window(), '400000');
+  // Past 100,000 tokens Haiku costs five times as much.
+  const of = (n) => ({ autoCompactWindow: n });
+  assert.deepEqual(start().windows, [400000, { 'claude-haiku-5-5': of(130000) }]);
+  assert.equal(start().window, undefined);
+  // The person's own windows stay, up to the usual one.
+  mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true });
+  const own = { 'claude-opus-5-6': { ...of(250000), effortLevel: 'high' }, sonnet: of(900000) };
+  const settings = { autoCompactWindow: 300000, modelSettings: own };
+  writeFileSync(join(env.CLAUDE_CONFIG_DIR, 'settings.json'), JSON.stringify(settings));
+  assert.equal(window(), '300000');
+  assert.deepEqual(start().windows, [
+    300000,
+    { 'claude-haiku-5-5': of(130000), 'claude-opus-5-6': of(250000), sonnet: of(400000) },
+  ]);
   assert.equal(cli('tune').workerWindow, 250000);
   cli('tune', '--lead-window', '320000');
   assert.equal(window(), '320000');
   cli('init', '--project', 'demo', '--lead-window', '280000');
   assert.equal(window(), '280000');
+  assert.equal(start().window, '280000');
+  assert.deepEqual(start().windows, [null, null]);
   env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = '190000';
   assert.equal(window(), '190000');
 });

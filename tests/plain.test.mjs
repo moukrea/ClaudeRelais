@@ -136,11 +136,14 @@ test('A change too long for the first message is read from a file', (t) => {
   assert.match(readFileSync(file, 'utf8'), /\+module\.exports = 42/);
   // It lies outside the folder of the session, which would ask before reading it.
   const settings = JSON.parse(args[args.indexOf('--settings') + 1]);
-  const { permissions, bashOutputMaxChars } = settings;
+  const { permissions, bashOutputMaxChars, autoCompactWindow, modelSettings } = settings;
   assert.ok(permissions.allow.includes(`Read(/${file})`), permissions.allow.join());
   // One read is enough: every line, in parts that a command prints whole.
   assert.ok(opening.includes(`sed -n 1,${lines}p.`), opening);
   assert.equal(bashOutputMaxChars, 30000);
+  // An agent sums up sooner than the conversation, and Haiku before its price rises.
+  assert.equal(autoCompactWindow, 250000);
+  assert.equal(modelSettings['claude-haiku-5-5'].autoCompactWindow, 130000);
 });
 
 test('A reviewer is told which generated files changed, without their content', (t) => {

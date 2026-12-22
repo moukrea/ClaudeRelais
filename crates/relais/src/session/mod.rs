@@ -28,6 +28,35 @@ pub(crate) fn portal_path() -> PathBuf {
 pub(crate) fn open(r: &V, role: &str) -> bool {
     !matches!(role, "lead" | "patch") && r["agents"] != "sealed"
 }
+pub(crate) const WINDOW: &str = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";
+fn window_key(lead: bool) -> &'static str {
+    if lead {
+        "leadWindow"
+    } else {
+        "workerWindow"
+    }
+}
+/// The settings that say where Claude Code sums a session up, model by model,
+/// when the recipe leaves it to Relais. A shorter window the person chose in
+/// Claude Code stays. Haiku 5.5 charges five times as much for a request past
+/// 100,000 tokens: a few of those cost more than a summary.
+pub(crate) fn windows(r: &V, lead: bool) -> Result<V> {
+    let key = window_key(lead);
+    if r[key] != config::defaults()[key] {
+        return Ok(V::Null);
+    }
+    let most = r.i(key);
+    let own = read_json(usage::claude_root()?.join("settings.json"), V::Null)?;
+    let chosen = |v: &V| v["autoCompactWindow"].as_i64().map(|n| n.min(most));
+    let every = chosen(&own).unwrap_or(most);
+    let mut each = json!({"claude-haiku-5-5":{"autoCompactWindow":every.min(130_000)}});
+    for (model, v) in own["modelSettings"].as_object().into_iter().flatten() {
+        if let Some(n) = chosen(v) {
+            each[model] = json!({"autoCompactWindow":n})
+        }
+    }
+    Ok(json!({"autoCompactWindow":every,"modelSettings":each}))
+}
 pub(crate) fn environment(r: &V, role: &str) -> Result<V> {
     let lead = role == "lead";
     let mut vars = json!({});
@@ -46,11 +75,6 @@ pub(crate) fn environment(r: &V, role: &str) -> Result<V> {
             r.s("subagentTTL").to_owned(),
         ),
         (
-            "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
-            r.i(if lead { "leadWindow" } else { "workerWindow" })
-                .to_string(),
-        ),
-        (
             "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE",
             if lead && r.b("codeMode") { "1" } else { "0" }.to_owned(),
         ),
@@ -63,6 +87,14 @@ pub(crate) fn environment(r: &V, role: &str) -> Result<V> {
         if !lead || vars.s(k).is_empty() {
             vars[k] = json!(v)
         }
+    }
+    // The variable wins over every setting, whatever the model.
+    let key = window_key(lead);
+    if !lead {
+        vars.without(&[WINDOW])
+    }
+    if r[key] != config::defaults()[key] && vars.s(WINDOW).is_empty() {
+        vars[WINDOW] = json!(r.i(key).to_string())
     }
     if !lead {
         vars.without(&["CLAUDE_CODE_PLUGIN_DIRS"]);
@@ -415,6 +447,9 @@ impl Run {
             "statusLine":{"type":"command","command":pulse},
             "autoContinueAtUsageLimit":false,"attribution":{"commit":"","pr":""},"enableAllProjectMcpServers":false
         });
+        if !self.baseline {
+            settings.merge(windows(&self.r, false)?)
+        }
         if open {
             if !full {
                 settings["enabledPlugins"] = muted_plugins(&self.r["keepPlugins"]);
@@ -548,7 +583,7 @@ impl Run {
             vars.without(&[
                 "CLAUDE_CODE_PROMPT_CACHE_TTL",
                 "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL",
-                "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+                WINDOW,
                 "BASH_MAX_OUTPUT_LENGTH",
             ])
         }
