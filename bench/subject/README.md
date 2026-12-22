@@ -198,7 +198,7 @@ projects: no model, no network. It checks that:
 
 ## Testing the terminal driver
 
-With the CLI built and tmux installed, `node --test bench/subject/driver.mjs` runs every case on both sides. The pull request checks cover `chain`, `scoped`, `everyday` and `orchestration`. Starting the Bench workflow manually also covers `project`, `multi` and `long`.
+With the CLI built and tmux installed, `node --test bench/subject/driver.mjs` runs every case on both sides. The pull request checks cover `chain`, `scoped`, `everyday` and `orchestration`. Starting the Bench workflow manually also covers `project`, `multi` and `long`, or only the cases that match its `cases` input.
 
 The test gives the runner a private home, configuration and terminal. A local fixture receives the exact requests, applies reference solutions and writes synthetic counters. On the Relais side it calls the prompt hook and the real conversation tools to create a ticket and respond to the local delivery, and the Stop hook to finish its worktree. The independent reader has a fixed answer. In `chain` its cost takes each side over the threshold after step six. The test verifies that the seventh request waits for the next run and the closing totals count the first six steps exactly once.
 

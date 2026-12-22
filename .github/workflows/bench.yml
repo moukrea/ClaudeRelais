@@ -8,6 +8,10 @@ on:
       - 'bench/**'
       - '.github/workflows/bench.yml'
   workflow_dispatch:
+    inputs:
+      cases:
+        description: Cases to drive through the terminal, as a pattern
+        default: '.*'
 
 permissions:
   contents: read
@@ -55,8 +59,10 @@ jobs:
           npm ci --include=dev --no-fund --no-audit
           cargo build --locked -p claude-relais
       - name: Exercise the terminal on both sides
+        env:
+          CASES: ${{ inputs.cases || 'chain|scoped|everyday|orchestration' }}
         run: |
           command -v tmux || (sudo apt-get update && sudo apt-get install -y tmux)
-          node --test --test-name-pattern='${{ github.event_name == 'workflow_dispatch' && '.*' || 'chain|scoped|everyday|orchestration' }}' bench/subject/driver.mjs
+          node --test --test-name-pattern="$CASES" bench/subject/driver.mjs
       - name: Replay the long cases
         run: node --test bench/subject/replay.mjs
