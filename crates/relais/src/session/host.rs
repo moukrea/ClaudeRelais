@@ -135,7 +135,10 @@ pub(crate) fn pulse() -> Result<()> {
             out["toolId"] = raw["tool_use_id"].clone();
             out["agent"] = raw["agent_id"].clone()
         }
-        "Status" => out["usd"] = raw["cost"]["total_cost_usd"].clone(),
+        "Status" => {
+            out["usd"] = raw["cost"]["total_cost_usd"].clone();
+            out["limits"] = raw["rate_limits"].clone()
+        }
         "Stop" => {
             out["answer"] = raw["last_assistant_message"].clone();
             out["tasks"] = json!(raw["background_tasks"].list().len())

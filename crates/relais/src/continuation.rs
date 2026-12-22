@@ -1,6 +1,6 @@
 //! A store event is never authority to run code. A single-use local grant
 //! binds it to the checked-out tree, device, recipe, session and old budget.
-use crate::{client::Client, common::*, config::State, git, jobs};
+use crate::{client::Client, common::*, config::State, git, ipc, jobs};
 
 fn path(c: &State, id: &str) -> Result<PathBuf> {
     Ok(jobs::dir(c, id)?.join("question.json"))
@@ -275,4 +275,57 @@ pub(crate) fn advance(c: &Client, t: &V) -> Result<Option<V>> {
     } else {
         Ok(None)
     }
+}
+fn outage(c: &State) -> PathBuf {
+    c.root.join("outage.json")
+}
+fn cut_short(c: &State, id: &str) -> Result<PathBuf> {
+    Ok(jobs::dir(c, id)?.join("outage.json"))
+}
+/// A session has ended. When Claude had no quota left or did not answer, the
+/// next ones would fail the same way: the service holds its starts, then takes
+/// this ticket up again. The first answer lifts the wait, whoever got it.
+pub(crate) fn outcome(c: &State, t: &V, run: &V) -> Result<()> {
+    let (all, own) = (outage(c), cut_short(c, t.s("id"))?);
+    let sent = run["usage"].i("requests") > 0;
+    if !run.has("outage") {
+        if sent {
+            ipc::forget(&all);
+            ipc::forget(&own)
+        }
+        return Ok(());
+    }
+    let (prior, at) = (read_json(&all, V::Null)?, now());
+    // Jobs that run side by side fail together, and count once.
+    let tries = prior.i("tries") + i64::from(prior.i("until") <= at);
+    let first: i64 = envvar("RELAIS_TEST_OUTAGE_MS").parse().unwrap_or(300_000);
+    let until = if run.i("outage") > at {
+        // The clock of this machine may be a little ahead.
+        run.i("outage") + 2000
+    } else {
+        at + (first << (tries - 1).clamp(0, 10)).min(3_600_000)
+    };
+    write_json(
+        &all,
+        &json!({"tries":tries,"until":until.max(prior.i("until"))}),
+    )?;
+    let sent = read_json(&own, V::Null)?.i("sent") + i64::from(sent);
+    write_json(&own, &json!({"session":t["claim"]["session"],"sent":sent}))
+}
+/// Until when the service starts no session.
+pub(crate) fn hold(c: &State) -> Result<i64> {
+    Ok(read_json(outage(c), V::Null)?.i("until"))
+}
+/// Whether an outage is all that stopped this ticket. One whose sessions are
+/// cut each time they get somewhere is left to the person.
+pub(crate) fn interrupted(c: &Client, t: &V) -> Result<bool> {
+    if t["point"]["kind"] != "machine"
+        || t["claim"]["device"] != c.device()
+        || t.b("busy")
+        || t.b("blocked")
+    {
+        return Ok(false);
+    }
+    let own = read_json(cut_short(c, t.s("id"))?, V::Null)?;
+    Ok(own.is_object() && own["session"] == t["claim"]["session"] && own.i("sent") <= 3)
 }

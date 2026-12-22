@@ -159,6 +159,42 @@ test('A job whose process died frees its place without a word from anyone', asyn
   }
 });
 
+test('Without quota the service holds its starts, then takes the ticket up where it was', async (t) => {
+  for (const [mode, cuts] of [
+    ['report-quota', 1],
+    ['report-down', 2],
+  ]) {
+    const f = start(t, mode);
+    // With a known reset, the first wait of five minutes is not used.
+    if (mode === 'report-down') f.env.RELAIS_TEST_OUTAGE_MS = '1500';
+    f.rule();
+    f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '50');
+    const ids = ['One', 'Two'].map((topic) => f.draft('--proof', 'report', '--topic', topic).id);
+    for (const id of ids) f.cli('launch', id);
+    const run = f.service();
+    await until(() => /Launches wait until \d{4}-/.test(run.log()), 'the hold of ' + mode);
+    const cut = await until(() => ids.find((id) => f.get(id).state === 'paused'), 'the pause');
+    const next = ids.find((id) => id !== cut);
+    assert.equal(f.get(cut).point.kind, 'machine');
+    // The next ticket is not started to fail in its turn.
+    assert.deepEqual([f.get(next).state, f.get(next).attempts], ['open', 0]);
+    const all = () => ids.every((id) => f.get(id).state === 'delivered');
+    await until(all, 'both tickets after ' + mode, 40000);
+    assert.equal(f.said(cut).filter((s) => s.startsWith('incident')).length, cuts);
+    assert.equal(f.said(next).filter((s) => s.startsWith('incident')).length, 0);
+    // What the session had read is not paid for again.
+    const runs = f.cli('runs', cut);
+    if (mode === 'report-quota') {
+      assert.deepEqual(
+        runs.map((r) => r.resume),
+        [false, true],
+      );
+      assert.equal(runs[0].session, runs[1].session);
+    } else assert.equal(f.get(cut).calls.partial, 0);
+    assert.ok(!existsSync(join(f.dir, 'profiles', 'local', 'outage.json')));
+  }
+});
+
 test('The service stops at the budget of the day and says so once', async (t) => {
   const f = start(t);
   f.rule();

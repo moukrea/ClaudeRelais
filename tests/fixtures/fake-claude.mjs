@@ -226,7 +226,7 @@ if (mode.startsWith('overnight-') && role === 'worker') {
     };
   } else if (mode.startsWith('report')) {
     // A ticket that asks for a text. One variant breaks the rule and edits a file.
-    assert.match(input, /written result, not a change/);
+    if (!args.includes('--resume')) assert.match(input, /written result, not a change/);
     if (mode === 'report-edit') writeFileSync(file, 'module.exports = 42\n');
     result = {
       plan: 'Read then compare',
@@ -350,6 +350,24 @@ if (mode === 'cut-review' && role === 'review' && !existsSync(join(folder, 'cut'
   spoke();
   await pulse('Status', { usd: previous + 0.02, prompt });
   await pulse('StopFailure', { error: 'server_error' });
+  await wait(20000);
+}
+// The quota runs out while the first session works. Or nothing answers the
+// first two, which have sent nothing.
+const outages = join(folder, 'outages');
+const failures = existsSync(outages) ? readFileSync(outages, 'utf8').length : 0;
+if (role === 'worker' && failures < ({ 'report-quota': 1, 'report-down': 2 }[mode] ?? 0)) {
+  appendFileSync(outages, 'x');
+  if (mode === 'report-quota') {
+    spoke();
+    const resets_at = Math.ceil(Date.now() / 1000) + 4;
+    const limits = {
+      five_hour: { used_percentage: 100, resets_at },
+      seven_day: { used_percentage: 97, resets_at: resets_at + 90000 },
+    };
+    await pulse('Status', { usd: previous + 0.02, prompt, limits });
+  }
+  await pulse('StopFailure', { error: mode === 'report-quota' ? 'rate_limit' : 'server_error' });
   await wait(20000);
 }
 // A background task ends during the turn. Claude Code announces its notice as

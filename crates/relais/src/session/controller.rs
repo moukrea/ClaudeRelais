@@ -51,6 +51,15 @@ fn turns() -> &'static str {
 fn quota() -> &'static str {
     tr("Claude quota exhausted. Resume once it resets. ")
 }
+/// When the window that is used up opens again, as the status line tells it.
+fn reset(limits: &V) -> Option<i64> {
+    ["five_hour", "seven_day", "spend_limit"]
+        .iter()
+        .map(|k| &limits[*k])
+        .filter(|w| w.n("used_percentage") >= 95. && w.n("resets_at") > 0.)
+        .max_by(|a, b| a.n("used_percentage").total_cmp(&b.n("used_percentage")))
+        .map(|w| (w.n("resets_at") * 1000.) as i64)
+}
 /// A turn that only says it waits takes nothing back from the message before it.
 fn idle(answer: &str) -> bool {
     re!(r"(?i)^\W*(?:waiting|en attente)\W*$").is_match(answer)
@@ -99,6 +108,10 @@ struct Controller<'a> {
     last: i64,
     /// It gave no sign, and no person had been asked for anything.
     hung: bool,
+    /// No quota left, or no answer from Claude: another session would fail too.
+    outage: bool,
+    /// When the quota comes back, if it is known.
+    reset: Option<i64>,
 }
 impl Controller<'_> {
     /// When a session that gives no sign is given up. The end of a turn and a
@@ -258,6 +271,9 @@ impl Controller<'_> {
         }
         match kind {
             "Status" => {
+                if data["limits"].is_object() {
+                    self.reset = reset(&data["limits"])
+                }
                 let known = self.meter.cost(&data["usd"], !data.s("prompt").is_empty());
                 if known
                     && !data.s("prompt").is_empty()
@@ -325,6 +341,11 @@ impl Controller<'_> {
                 _ => {}
             },
             "StopFailure" => {
+                // These say something of this request, not of the next ones.
+                self.outage = !matches!(
+                    data.s("error"),
+                    "invalid_request" | "model_not_found" | "max_output_tokens"
+                );
                 self.failure = if re!("rate_limit|quota|limit_reached").is_match(data.s("error")) {
                     quota()
                 } else {
@@ -527,7 +548,11 @@ impl Controller<'_> {
         usage["seconds"] = json!((now() - self.meter.since) as f64 / 1000.);
         let (usd, exact) = self.meter.bill();
         usage["usd"] = json!(usd);
-        let limited = self.failure == quota() && self.meter.requests() == 0;
+        let limited = self.outage && self.meter.requests() == 0;
+        let outage = self.outage.then(|| {
+            let reset = self.reset.filter(|_| self.failure == quota());
+            reset.unwrap_or(0)
+        });
         // A cost that stays unknown is marked, and the work goes on.
         let partial = !limited && !exact;
         let answer = if idle(&self.answer) && !self.said.is_empty() {
@@ -535,7 +560,7 @@ impl Controller<'_> {
         } else {
             &self.answer
         };
-        json!({"response":answer,"session":self.session,"usage":usage,"waits":(self.waits>0).then_some(self.waits),"error":(!self.failure.is_empty()).then_some(&self.failure),"last":self.last,"hung":self.hung.then_some(true),"partial":partial.then_some(true)}).compact()
+        json!({"response":answer,"session":self.session,"usage":usage,"waits":(self.waits>0).then_some(self.waits),"error":(!self.failure.is_empty()).then_some(&self.failure),"last":self.last,"hung":self.hung.then_some(true),"outage":outage,"partial":partial.then_some(true)}).compact()
     }
 }
 pub(super) fn execute(run: &Run, mut start: V) -> Result<V> {
@@ -602,6 +627,8 @@ pub(super) fn execute(run: &Run, mut start: V) -> Result<V> {
         sign: Instant::now(),
         last: now(),
         hung: false,
+        outage: false,
+        reset: None,
     };
     if !run.stop.stopped() {
         terminals::track(&run.state, &runner.terminal, folder)?;

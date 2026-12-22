@@ -451,6 +451,7 @@ impl Runner<'_> {
             self.w.merge(json!({"session":result["session"],"lastRequest":result["last"],"peak":result["usage"]["peak"]}));
             git::save(self.c, &self.w)?
         }
+        continuation::outcome(self.c, &self.t, &result)?;
         if result.b("hung") {
             return Err(fault(408, result.s("error")));
         }

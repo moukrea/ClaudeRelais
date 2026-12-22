@@ -69,19 +69,79 @@ impl Service {
         }
         Ok(sum)
     }
+    /// No quota left, or no answer from Claude: every start would fail, each
+    /// time with one more ticket for the person to look at.
+    fn held(&mut self) -> Result<bool> {
+        let until = continuation::hold(&self.c)?;
+        if until <= now() {
+            self.said.remove("hold");
+            return Ok(false);
+        }
+        self.wake(until);
+        let at = Local
+            .timestamp_millis_opt(until)
+            .earliest()
+            .map_or_else(String::new, |t| t.format("%Y-%m-%d %H:%M").to_string());
+        self.say(
+            "hold",
+            format!(
+                "{}{at}",
+                tr("No quota left or no answer from Claude. Launches wait until ")
+            ),
+        );
+        Ok(true)
+    }
+    /// This service has started the ticket once: a person had asked for it.
+    fn granted(&self, id: &str) -> Result<bool> {
+        Ok(files(jobs::dir(&self.c, id)?)?.iter().any(|p| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("start-"))
+        }))
+    }
     fn start(&mut self, project: &str, r: &V, account: &str) -> Result<()> {
         let (today, since, midnight) = day();
         let file = self.c.root.join("service.json");
-        let open = self
-            .c
-            .list(json!({"project":project,"state":"open","assignee":account,"order":"priority","limit":100}))?;
+        let rows = |state: &str| {
+            self.c.list(json!({"project":project,"state":state,"assignee":account,"order":"priority","limit":100}))
+        };
+        let (open, paused) = (rows("open")?, rows("paused")?);
         for t in open["tickets"].list() {
             if t.b("started") && t.i("notBefore") > now() {
                 self.wake(t.i("notBefore"))
             }
         }
-        for t in open["tickets"].list().iter().filter(|t| t.b("ready")) {
+        // What an outage has cut comes before anything new.
+        let mut due = vec![];
+        for t in paused["tickets"].list() {
+            if continuation::interrupted(&self.c, t)? && self.granted(t.s("id"))? {
+                due.push((t, "again"))
+            }
+        }
+        let ready = open["tickets"].list().iter().filter(|t| t.b("ready"));
+        due.extend(ready.map(|t| (t, "start")));
+        // A run just launched has not claimed its ticket yet, and takes a place.
+        for (t, _) in &due {
+            if jobs::taken(&self.c, t.s("id"))? && self.full(project)? {
+                return Ok(());
+            }
+        }
+        let asked = self
+            .c
+            .list(json!({"inbox":1,"mine":account,"limit":1}))?
+            .i("total");
+        for (t, kind) in due {
             let id = t.s("id");
+            // The launch would be refused, and its permit spent for nothing.
+            if kind == "start" && asked >= r.i("maxDecisions") {
+                self.say(
+                    project,
+                    format!(
+                        "{project}{}",
+                        tr(" · too many decisions wait for a reply. Tickets wait for them.")
+                    ),
+                );
+                return Ok(());
+            }
             let mut ledger = read_json(&file, json!({}))?;
             if ledger["day"] != today {
                 ledger = json!({"day":today})
@@ -104,7 +164,7 @@ impl Service {
             let grant = usual.min(left);
             // One start per revision of a ticket: a launch that fails at once
             // is not tried again until something changes on it.
-            let permit = jobs::dir(&self.c, id)?.join(format!("start-{}", t.i("rev")));
+            let permit = jobs::dir(&self.c, id)?.join(format!("{kind}-{}", t.i("rev")));
             if permit.exists() {
                 continue;
             }
@@ -116,7 +176,11 @@ impl Service {
                     self.said.remove(project);
                     log(&format!(
                         "{}{id} · {project} · {}",
-                        tr("Started "),
+                        tr(if kind == "again" {
+                            "Resumed "
+                        } else {
+                            "Started "
+                        }),
                         one_line(t.s("title"), 120)
                     ));
                     // The place it takes shows on the next event.
@@ -197,13 +261,19 @@ impl Service {
         }
         // Work a person has already allowed: an answer, then an approval given
         // while no session was open on this machine.
-        for task in continuation::resume(&self.c, &self.rows, None)? {
-            log(&format!("{}{}", tr("Resumed "), task.s("id")))
+        let held = self.held()?;
+        if !held {
+            for task in continuation::resume(&self.c, &self.rows, None)? {
+                log(&format!("{}{}", tr("Resumed "), task.s("id")))
+            }
         }
         for task in continuation::deliver(&self.c, |_| true, |_| None)? {
             log(&format!("{}{}", tr("Delivering "), task.s("id")))
         }
         self.merge()?;
+        if held {
+            return Ok(());
+        }
         for project in self.c.links()?.into_keys() {
             if !me["projects"]
                 .list()

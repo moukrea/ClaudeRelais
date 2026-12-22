@@ -410,7 +410,7 @@ claude-relais diff ID
 | Hand off          | Once stopped, `release ID`. Transfer Git changes separately. Check that the previous process has stopped                                  |
 | Cancelled         | `retire ID --reason "…"`. `reopen ID` restores it without starting work                                                                   |
 | Repeated failure  | Read `show ID` and local logs. Fix settings or criteria. `go ID --retry` resets the red check counter, keeping cumulative usage           |
-| Quota exhausted   | Check the ticket and run `go ID` after Claude reports that capacity is available                                                          |
+| Quota exhausted   | Run `go ID` once Claude reports that capacity is available. The service waits, then resumes what it had started itself                    |
 
 A question releases the project while keeping the named claim. A ticket may ask two questions, or the number set with `claude-relais admin update-project ID --questions 10`, up to 100. One more requests a rewrite. Two failed reviews stop automatic correction. Eight red checks require human intervention. With five decisions pending for your account, no other agent starts: clear the inbox, or raise the threshold with `--max-decisions` on a project or in `tune`. One agent ticket can execute, await review or deliver at a time per project. Neither limit applies to a ticket that a conversation, or you with `go ID --manual`, does by hand. A store administrator opens more places with `claude-relais admin update-project ID --parallel 3`, up to 8: each ticket keeps its own worktree, and a delivery that finds the base moved asks for a recheck. A state directory allows three simultaneous ticket runs across all profiles, or the number set with `claude-relais tune --max-runs`, up to 16. Dead processes release capacity without transferring their claim.
 
@@ -475,7 +475,7 @@ Four settings take the person out of one step each. All are off by default, and 
 
 A question, an assumption on the guided path and a `visual` proof still wait for you. The history says which rule approved, never your name.
 
-**Start.** The service works on tickets marked with `launch`, or created with `--start` for a later time. It follows priorities, dependencies, `--max-runs` and the places of the project. It wakes on an event and costs nothing while it waits. `--not-before 02:00` (or `+3h`, or `2026-12-31T02:00`) keeps a ticket for later. What is left of the day must cover a quarter of a usual ticket budget, or tickets wait for tomorrow.
+**Start.** The service works on tickets marked with `launch`, or created with `--start` for a later time. It follows priorities, dependencies, `--max-runs` and the places of the project. It wakes on an event and costs nothing while it waits. When the quota runs out or Claude stops answering, it starts nothing until the reset time, or tries again after 5 minutes, then up to an hour. It then resumes the interrupted ticket in its own session. Any session that gets an answer ends the wait. `--not-before 02:00` (or `+3h`, or `2026-12-31T02:00`) keeps a ticket for later. What is left of the day must cover a quarter of a usual ticket budget, or tickets wait for tomorrow.
 
 ```sh
 claude-relais service install   # a systemd user service, restarted with your session

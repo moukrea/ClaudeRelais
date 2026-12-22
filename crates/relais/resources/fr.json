@@ -801,6 +801,8 @@
   "Merging ": "Fusion de ",
   "Launches are paused.": "Les lancements sont en pause.",
   "Access revoked. Sign in again.": "Accès révoqué. Se reconnecter.",
+  "No quota left or no answer from Claude. Launches wait until ": "Plus de quota ou pas de réponse de Claude. Les lancements attendent jusqu’au ",
+  " · too many decisions wait for a reply. Tickets wait for them.": " · trop de décisions attendent une réponse. Les tickets les attendent.",
   " · the budget of the day is used up. Tickets wait for tomorrow.": " · le budget du jour est épuisé. Les tickets attendent demain.",
   "No project starts its tickets alone yet: claude-relais init --auto-start --day-budget 20": "Aucun projet ne lance encore ses tickets seul : claude-relais init --auto-start --day-budget 20",
   "To keep it running with no session open, and after a restart: ": "Pour qu’il tourne sans session ouverte et après un redémarrage : ",
