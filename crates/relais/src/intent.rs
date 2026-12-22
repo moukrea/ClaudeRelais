@@ -171,14 +171,35 @@ fn onward(text: &str) -> bool {
         .iter()
         .any(|rule| rule.is_match(text))
         || re!(r"\b(?:then|afterwards?|after that|finally|once \w+(?:'s| is| are)? \w+|puis|ensuite|enfin|apres ca|une fois \w+)\b[, ]*").split(text).skip(1).any(|rest| {
-            let next = clauses(rest).find(|clause| !clause.is_empty());
-            next.is_some_and(|clause| {
-                !order(clause, false)
-                    && !courteous(clause)
-                    // The checks of the ticket itself.
-                    && !re!(r"^(?:check|verify|test|review|verifie[rz]?|teste[rz]?|controle[rz]?|relis)\b").is_match(clause)
-            })
+            clauses(rest).find(|clause| !clause.is_empty()).is_some_and(outlasts)
         })
+}
+/// What follows a "then" and can only be done once the change is in: a restart,
+/// a word to someone, the next ticket. "Then the total is rounded" tells how
+/// the product behaves, and "then run the tests" belongs to the ticket.
+fn outlasts(clause: &str) -> bool {
+    let body = clause[polite(clause)..].trim_start();
+    let own = re!(
+        r"^(?:tell (?:me|us)|dis[- ](?:moi|nous)|(?:re)?(?:run|launch|start|lance[rz]?) (?:(?:the|all|every|its|your|les?|la|tous|toute|tes) )*(?:[\w-]+ ){0,2}(?:tests?|checks?|lint\w*|builds?|suite|specs?|controles?|verifications?))\b"
+    );
+    !own.is_match(body)
+        && re!(r"(?x)^(?:
+        (?:re)?(?:start|launch|run|install)|reload|reboot|tell|inform|warn|ping|message|e?mail|post|announce
+        |comment\ (?:on|under|in)|remind|schedule|watch|monitor|upload|sync|continue|carry\ on|keep\ going|move\ on
+        |go\ (?:on|back|to)|resume|proceed|switch\ to|do\ the\ (?:next|other)
+        |(?:the\ )?next\ (?:one|ticket|task|job|issue|item|step|phase)
+        |(?:re)?(?:demarre|lance|installe)[rz]?|recharge[rz]?|installation|dis|avertis|informe[rz]?|poste[rz]?
+        |commente[rz]?|annonce[rz]?|rappelle|planifie[rz]?|surveille[rz]?|televerse[rz]?|synchronise[rz]?
+        |continue[rz]|poursuis|enchaine[rz]?|reprends?|occupe-toi
+        |(?:passe|bascule|retourne)[rz]?\ (?:a|au|aux|sur|vers)
+        |attaque[rz]?\ (?:la|le|les|l')\ ?(?:suite|suivante?s?|prochaine?s?|autres?|tickets?|taches?)
+        |(?:la|le|les|au|aux)\ (?:suite|suivante?s?)
+        |(?:stop|arrete[rz]?|coupe[rz]?)\ (?:the|les?|la|l')
+        |(?:delete|remove|drop|supprime[rz]?|efface[rz]?)\b.{0,30}\b(?:branch(?:es)?|branches?|worktrees?|tags?)
+        |(?:update|mets?\ a\ jour)\b.{0,30}\b(?:issue|ticket|board|server|serveur|machines?|app|appli)
+        # Only a command, printed as code.
+        |(?:(?:run|execute[rz]?|do|fais)\ )?x$
+        )(?:\b|$)").is_match(body)
 }
 /// What becomes of the delivery, or of other work. It changes nothing in what
 /// is on the table.

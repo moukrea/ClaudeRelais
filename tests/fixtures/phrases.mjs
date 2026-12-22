@@ -541,6 +541,13 @@ export const onward = [
   'Corrige l’en-tête et ferme l’issue 12.',
   'Fix the header and open a pull request.',
   'Fix the header. Once it is in, tell the team.',
+  'Fix the header, then move on to the next ticket.',
+  'Corrige l’en-tête puis passe au suivant.',
+  'Corrige l’en-tête, puis le suivant.',
+  'Fix the header, then `bin/reload`.',
+  'Corrige l’en-tête puis installe-le sur le serveur.',
+  'Fix the header, then run it on the server.',
+  'Fix the header, then delete the old branch.',
 ];
 export const whole = [
   'Fix the header.',
@@ -552,6 +559,17 @@ export const whole = [
   'Is the discount applied before tax?',
   'The overdue count in the report is wrong, can you fix it?',
   'yes, and refuse blank names too, for members and tools. Trim the spaces around them.',
+  // How the product behaves, step by step.
+  'Add a queue. The first in line gets the tool, then they leave the queue.',
+  'Garden tools go out for 10 days, then the loan is late and the desk is told.',
+  'Un prêt dure 14 jours, puis le retard est compté.',
+  'Finally, the report must count them.',
+  'Une fois rendu, l’outil revient sur l’étagère.',
+  // Its own steps.
+  'Fix the header, then run all the tests.',
+  'Fix the header, then tell me what changed.',
+  'Corrige l’en-tête puis dis-moi ce que tu as changé.',
+  'Corrige l’en-tête puis relis le résultat.',
 ];
 // Nothing to change: no word on how to open a ticket.
 export const asks = [
