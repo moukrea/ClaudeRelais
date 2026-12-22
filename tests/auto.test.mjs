@@ -208,9 +208,33 @@ test('Without quota the service holds its starts, then takes the ticket up where
         [false, true],
       );
       assert.equal(runs[0].session, runs[1].session);
+      // Nor does it free in the budget of the day what is granted again.
+      const file = join(f.dir, 'profiles', 'local', 'service.json');
+      const grants = JSON.parse(readFileSync(file, 'utf8')).demo;
+      assert.ok(grants[cut] > grants[next], JSON.stringify(grants));
     } else assert.equal(f.get(cut).calls.partial, 0);
     assert.ok(!existsSync(join(f.dir, 'profiles', 'local', 'outage.json')));
   }
+});
+
+test('A bundle cut in its second step is taken up again by the service that started it', async (t) => {
+  const f = start(t, 'series-quota');
+  f.rule();
+  const check = 'node --check answer.cjs';
+  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '50', '--regression', check);
+  const file = join(f.tmp, 'bundle.json');
+  const tasks = [
+    { title: 'Calculation', criteria: 'Return 42', scope: ['answer.cjs'] },
+    { title: 'Note', criteria: 'Write 42', scope: ['notes.txt'] },
+  ];
+  writeFileSync(file, JSON.stringify({ topic: 'The answer', design: 'Together', tasks }));
+  const [first, last] = f.cli('bundle', file).tickets;
+  f.cli('launch', first.id);
+  const run = f.service();
+  await until(() => f.get(last.id).state === 'paused', 'the cut', 40000);
+  assert.equal(f.get(first.id).state, 'delivered');
+  await until(() => f.get(last.id).state === 'delivered', 'the second step', 40000);
+  assert.match(run.log(), new RegExp('Resumed ' + last.id));
 });
 
 test('A ticket taken up again that then fails for another reason waits for a person', async (t) => {

@@ -91,9 +91,23 @@ impl Service {
         );
         Ok(true)
     }
-    /// This service has started the ticket once: a person had asked for it.
-    fn granted(&self, id: &str) -> Result<bool> {
-        Ok(jobs::permits(&self.c, id, "start")? > 0)
+    /// The tickets one launch works through: a bundle runs its steps in turn.
+    fn steps(&self, t: &V) -> Result<Vec<V>> {
+        if !t.has("bundle") {
+            return Ok(vec![t.clone()]);
+        }
+        let page = self.c.list(json!({"bundle":t["bundle"]}))?;
+        Ok(page["tickets"].list().to_vec())
+    }
+    /// This service has started the ticket once: a person had asked for it. A
+    /// bundle leaves its permit on the step it was started from.
+    fn granted(&self, t: &V) -> Result<bool> {
+        for step in self.steps(t)? {
+            if jobs::permits(&self.c, step.s("id"), "start")? > 0 {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
     fn start(&mut self, project: &str, r: &V, account: &str) -> Result<()> {
         let (today, since, midnight) = day();
@@ -110,7 +124,7 @@ impl Service {
         // What an outage has cut comes before anything new.
         let mut due = vec![];
         for t in paused["tickets"].list() {
-            if continuation::interrupted(&self.c, t)? && self.granted(t.s("id"))? {
+            if continuation::interrupted(&self.c, t)? && self.granted(t)? {
                 due.push((t, "again"))
             }
         }
@@ -165,10 +179,18 @@ impl Service {
             if permit.exists() {
                 continue;
             }
-            let options = json!({"budget":t["usage"].n("usd")+grant,"bundle":t.has("bundle")});
+            // What the ticket, or the bundle, has cost so far counts in its limit.
+            let past = self
+                .steps(t)?
+                .iter()
+                .map(|s| s["usage"].n("usd"))
+                .sum::<f64>();
+            let options = json!({"budget":past+grant,"bundle":t.has("bundle")});
             match jobs::when_free(&self.c, t, &permit, &options) {
                 Ok(Some(_)) => {
-                    ledger[project][id] = json!(grant);
+                    // What it spent today before an outage comes on top.
+                    let before = usage::spent(&jobs::dir(&self.c, id)?, project, since)?;
+                    ledger[project][id] = json!(before + grant);
                     write_json(&file, &ledger)?;
                     self.said.remove(project);
                     log(&format!(

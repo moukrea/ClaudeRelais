@@ -278,7 +278,7 @@ if (mode.startsWith('overnight-') && role === 'worker') {
     writeFileSync(file, 'module.exports = 41\n');
     await new Promise((r) => setTimeout(r, 120000));
   } else {
-    const next = mode === 'series' && readFileSync(file, 'utf8').includes('42');
+    const next = mode.startsWith('series') && readFileSync(file, 'utf8').includes('42');
     if (mode === 'queue') writeFileSync(input.match(/note[1-3]\.txt/)[0], 'OK\n');
     writeFileSync(next ? 'notes.txt' : file, next ? '42\n' : 'module.exports = 42\n');
     if (mode === 'big')
@@ -304,7 +304,7 @@ if (mode.startsWith('overnight-') && role === 'worker') {
           ? 'This failure is not mine'
           : 'Calculation fixed',
       ...(mode === 'finding' ? { findings: ['The notification omits the deadline.'] } : {}),
-      assumptions: mode === 'assumption' || (mode === 'series' && !next) ? ['Integer'] : [],
+      assumptions: mode === 'assumption' || (mode.startsWith('series') && !next) ? ['Integer'] : [],
     };
   }
 }
@@ -395,7 +395,9 @@ if (mode === 'cut-review' && role === 'review' && !existsSync(join(folder, 'cut'
 // first two, which have sent nothing. Or the session taken up again closes.
 const outages = join(folder, 'outages');
 const failures = existsSync(outages) ? readFileSync(outages, 'utf8').length : 0;
-const cuts = { 'report-quota': 1, 'report-gone': 1, 'report-down': 2 }[mode] ?? 0;
+// In a bundle, the quota runs out during the second step.
+const second = mode === 'series-quota' && existsSync('notes.txt');
+const cuts = { 'report-quota': 1, 'report-gone': 1, 'report-down': 2 }[mode] ?? Number(second);
 if (role === 'worker' && mode === 'report-gone' && failures) process.exit(1);
 if (role === 'worker' && failures < cuts) {
   appendFileSync(outages, 'x');
