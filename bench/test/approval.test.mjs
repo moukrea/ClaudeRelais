@@ -164,21 +164,91 @@ test('A question counts wherever it stands in the last paragraph', () => {
 test('A closing question holds the checks of the ticket under way and gets its answer', async (t) => {
   const { ticket, side } = fixture(t);
   side.poll = 1;
+  side.state = () => ['same'];
+  side.before = ['same'];
   let text = 'Should zero stay allowed?';
   side.terminal.idle = async () => ({ text });
   let working = { ...ticket, state: 'working', route: 'here' };
   side.tickets = () => [working];
-  assert.deepEqual(await side.settle(), { kind: 'question' });
+  const asked = await side.settle();
+  assert.deepEqual([asked.kind, asked.open], ['question', true]);
   // A delegated ticket goes on whatever the conversation last said.
   for (const more of [{ route: 'delegated' }, { busy: true }, { state: 'review' }]) {
     working = { ...ticket, state: 'working', route: 'here', ...more };
     side.terminal.idle = async () => {
       side.terminal.idle = async () => {
         working = ticket;
+        side.state = () => ['same', ticket.evidence.sha];
         return { text };
       };
       return { text };
     };
-    assert.deepEqual(await side.settle(), { kind: 'done' });
+    assert.equal((await side.settle()).kind, 'done');
+    side.state = () => ['same'];
   }
+});
+
+test('A turn without a ticket is a question only when it asks something', async (t) => {
+  const { ticket, side } = fixture(t);
+  Object.assign(side, { poll: 1, patience: 20, before: ['same'], state: () => ['same'] });
+  let tickets = [];
+  side.tickets = () => tickets;
+  const after = async (text) => {
+    side.terminal.idle = async () => ({ text, at: 1 });
+    const { kind, changed, open } = await side.settle();
+    return [kind, changed, open];
+  };
+  assert.deepEqual(await after('A tool can be kept for 14 days.'), ['idle', false, undefined]);
+  assert.deepEqual(await after('Shall I start?'), ['question', false, undefined]);
+  // A draft nobody started, and work stopped on request, are not under way.
+  tickets = [
+    { ...ticket, state: 'open', evidence: undefined },
+    { ...ticket, state: 'paused', point: { kind: 'pause', text: 'Pause requested' } },
+  ];
+  assert.deepEqual(await after('Nothing was started.'), ['idle', false, undefined]);
+  // A ticket left in the hands of a conversation that has stopped does not hold the pass for hours.
+  tickets = [{ ...ticket, state: 'working', route: 'here' }];
+  assert.deepEqual(await after('I looked at it.'), ['idle', false, undefined]);
+  tickets = [{ ...ticket, state: 'waiting' }];
+  assert.deepEqual(await after('The agent asks which one.'), ['question', false, true]);
+  tickets = [{ ...ticket, state: 'paused', point: { kind: 'machine', text: 'No disk left' } }];
+  await assert.rejects(after('It failed.'), /paused: No disk left/);
+  // Edited in the project itself, without a ticket.
+  tickets = [];
+  side.state = () => ['other'];
+  assert.deepEqual(await after('Fixed.'), ['done', true, undefined]);
+});
+
+test('What the conversation left in the background is waited for', async (t) => {
+  const { root, side } = fixture(t);
+  Object.assign(side, { poll: 1, before: [], state: () => ['delivered'], tickets: () => [] });
+  const file = join(root, 'state', 'profiles', 'local', 'topics', 'sample', 'key.tasks.json');
+  writeFileSync(file, JSON.stringify([{ id: 'b1' }]));
+  let turns = 0;
+  side.terminal.idle = async () => {
+    turns += 1;
+    if (turns === 3) writeFileSync(file, '[]');
+    return { text: 'Started both.' };
+  };
+  assert.equal((await side.settle()).kind, 'done');
+  assert.equal(turns, 3);
+});
+
+test('An approval can be typed in the words the delivery asks for', (t) => {
+  const { ticket, side, show } = fixture(t);
+  side.terminal.screen = () => screen;
+  side.terminal.sent = 0;
+  let screen = 'Reply “yes” to integrate this commit, or say what to change.';
+  assert.equal(side.words(ticket), APPROVE);
+  side.approval = 'screen';
+  assert.equal(side.words(ticket), 'yes');
+  screen +=
+    '\n │ Read the full review, then reply “I reviewed\n │ and approve” to integrate this commit';
+  assert.equal(side.words(ticket), 'I reviewed and approve');
+  // Pushed out of the screen by a long delivery.
+  screen = '';
+  show(0.1);
+  assert.equal(side.words(ticket), 'yes');
+  show(0.1, { manual: true });
+  assert.equal(side.words(ticket), APPROVE);
 });

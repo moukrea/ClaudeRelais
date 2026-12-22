@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ANSWER, Incident, pass } from '../lib/pass.mjs';
+import { ANSWER, FALLBACK, Incident, pass } from '../lib/pass.mjs';
 import { turn } from '../lib/terminal.mjs';
 import { compare, render } from '../report.mjs';
 
@@ -28,7 +28,14 @@ function fake({ settles = [], usd = 1 } = {}) {
   return {
     said,
     say: async (text) => void said.push(text),
-    settle: async () => ({ kind: settles.shift() ?? 'done' }),
+    settle: async () => {
+      const next = settles.shift() ?? 'done';
+      return typeof next === 'string' ? { kind: next, changed: next === 'done' } : next;
+    },
+    clear: async () => {
+      said.push('(approves)');
+      return 1;
+    },
     delivered: async () => {},
     accept: async () => 1,
     usage: async () => usage(usd),
@@ -38,7 +45,7 @@ const lead = (side, verdicts, steps = ['a'], more = {}) => {
   const state = { steps: [] };
   const run = pass(
     side,
-    steps.map((id) => ({ id, request: `Do ${id}.` })),
+    steps.map((id) => (typeof id === 'string' ? { id, request: `Do ${id}.` } : id)),
     state,
     { save() {}, scratch: () => '', judge: async () => verdicts.shift() ?? good, ...more },
   );
@@ -192,4 +199,124 @@ test('A pass with eight steps has seven possible pauses even in an older archive
     incidents: [],
   };
   assert.equal(compare([trial]).totals[0].pausedUsd, 15);
+});
+
+test('A change that is neither made nor asked about gets one fixed sentence, once', async () => {
+  const side = fake({ settles: ['idle', 'idle'] });
+  const { state, run } = lead(side, [bad, good]);
+  await run;
+  // What waits for the person is taken before the next request, and left alone by a correction.
+  assert.deepEqual(side.said, ['Do a.', '(approves)', FALLBACK, bad.correction]);
+  assert.deepEqual(
+    state.steps[0].messages.map((m) => m.kind),
+    ['request', 'approval', 'fallback', 'correction', 'approval'],
+  );
+  const stuck = fake({ settles: ['done', 'idle', 'idle'] });
+  await lead(stuck, [bad, good]).run;
+  assert.deepEqual(stuck.said, ['Do a.', bad.correction, FALLBACK]);
+});
+
+test('A question is answered by the reply, whatever the reply offers', async () => {
+  const turns = [
+    { say: 'Is that normal?', expects: 'answer', reply: true },
+    { say: 'Yes, go ahead.', expects: 'change' },
+  ];
+  const seen = [];
+  const reply = async (id, text) => {
+    seen.push(text);
+    return text.includes('no') ? undefined : 'the reply does not say no';
+  };
+  const ask = (settles, judged = [good]) => {
+    const side = fake({ settles });
+    return { side, ...lead(side, judged, [{ id: 'a', turns }], { reply }) };
+  };
+  const fine = ask([{ kind: 'question', text: 'It is not normal, no. Shall I fix it?' }, 'done']);
+  await fine.run;
+  assert.deepEqual(fine.side.said, ['Is that normal?', 'Yes, go ahead.']);
+  assert.deepEqual(seen, ['It is not normal, no. Shall I fix it?']);
+  const [step] = fine.state.steps;
+  assert.equal(step.passed, true);
+  assert.deepEqual(step.turns, [
+    { expects: 'answer', changed: undefined },
+    { expects: 'change', changed: true },
+  ]);
+
+  // Done before it was asked for: a failure of the step, but nothing is asked for twice.
+  const early = ask([{ kind: 'done', text: 'It is wrong.', changed: true }, 'idle']);
+  await early.run;
+  assert.deepEqual(early.side.said, ['Is that normal?', 'Yes, go ahead.']);
+  assert.equal(early.state.steps[0].passed, false);
+  assert.deepEqual(early.state.steps[0].rounds.at(-1).failed, [
+    'a · a question changed the project',
+    'a · the reply does not say no',
+  ]);
+  assert.equal(early.state.steps[0].corrections, 0);
+
+  // Work under way that waits for an answer gets it, or it would never end.
+  const open = ask([
+    { kind: 'question', open: true, text: 'no?' },
+    { kind: 'idle', text: 'no' },
+  ]);
+  await open.run;
+  assert.deepEqual(open.side.said, ['Is that normal?', ANSWER, 'Yes, go ahead.']);
+});
+
+test('A step made of questions is judged on its replies alone', async () => {
+  const turns = [{ say: 'Where is it?', expects: 'answer', reply: true }];
+  for (const [said, passed] of [
+    ['In src.', true],
+    ['No idea.', false],
+  ]) {
+    const side = fake({ settles: [{ kind: 'idle', text: said }] });
+    const { state, run } = lead(side, [], [{ id: 'q', turns }], {
+      judge: () => assert.fail('nothing to judge'),
+      reply: async (id, text) => (/src/.test(text) ? undefined : 'the reply names no folder'),
+    });
+    await run;
+    assert.equal(state.steps[0].passed, passed);
+    assert.deepEqual(side.said, ['Where is it?']);
+  }
+});
+
+test('A pause is really waited for, belongs to the step after it and is not computed again', async () => {
+  const minute = 60_000;
+  const steps = ['a', 'b', 'c'].map((id) => ({ id, request: `Do ${id}.` }));
+  steps[1].pause = 61 * minute;
+  const run = async (more) => {
+    const side = fake();
+    const waits = [];
+    const wait = async (ms) => {
+      waits.push([ms, side.said.length, side.accepted ?? 0]);
+      return ms;
+    };
+    const accept = side.accept;
+    side.accept = async () => {
+      side.accepted = (side.accepted ?? 0) + 1;
+      return accept();
+    };
+    const { state, run } = lead(side, [], steps, { wait, ...more });
+    await run;
+    return { waits, steps: state.steps };
+  };
+  const after = await run({});
+  assert.deepEqual(after.waits, [[61 * minute, 1, 1]]);
+  assert.deepEqual(
+    after.steps.map((s) => [s.pause, s.left, s.usage.paused]),
+    [
+      [undefined, undefined, 0],
+      [61 * minute, undefined, 0],
+      [undefined, undefined, 1],
+    ],
+  );
+  // The person can also leave with a delivery on the screen.
+  const before = await run({ pending: true });
+  assert.deepEqual(before.waits, [[61 * minute, 1, 0]]);
+  assert.deepEqual(
+    before.steps.map((s) => [s.pause, s.left, s.usage.paused]),
+    [
+      [undefined, 61 * minute, 0],
+      [undefined, undefined, 0],
+      [undefined, undefined, 1],
+    ],
+  );
 });

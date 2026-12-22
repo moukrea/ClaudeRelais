@@ -2,18 +2,44 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { repositories } from './cases.mjs';
 import { Incident } from './pass.mjs';
 import { Terminal, cleanEnv, encoded, projects } from './terminal.mjs';
-import { account, between, cold, requests, total } from './usage.mjs';
+import { account, between, cold, events, requests, total } from './usage.mjs';
 
 export const SHOW = 'Show me the delivery.';
 export const APPROVE = 'I reviewed and approve.';
+// What a person types on the launch command. Nothing, for what Claude Code would choose by itself.
+export const choice = ({ model, effort }) => [
+  ...(model && model !== 'native' ? ['--model', model] : []),
+  ...(effort && effort !== 'native' ? ['--effort', effort] : []),
+];
+// The person's plugins, all turned off, as Relais does unless its recipe keeps some.
+function mutedPlugins() {
+  const file = path.join(path.dirname(projects()), 'settings.json');
+  const own = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  return Object.fromEntries(Object.keys(own.enabledPlugins ?? {}).map((name) => [name, false]));
+}
 // Older binaries have a single 15-minute window. Leave a minute for the reply.
 const freshFor = (p) => (p.localCommit === true ? 59 : 14) * 60000;
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+const contains = (cwd, sha, older) =>
+  spawnSync('git', ['merge-base', '--is-ancestor', older, sha], { cwd }).status === 0;
+// The tree of a checkout as it stands on disk, committed or not. The index is left alone.
+function snapshot(cwd) {
+  const index = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bench-index-')), 'index');
+  const env = { ...process.env, GIT_INDEX_FILE: index };
+  try {
+    execFileSync('git', ['read-tree', 'HEAD'], { cwd, env });
+    execFileSync('git', ['add', '-A'], { cwd, env, stdio: 'ignore' });
+    return execFileSync('git', ['write-tree'], { cwd, env, encoding: 'utf8' }).trim();
+  } finally {
+    fs.rmSync(path.dirname(index), { recursive: true, force: true });
+  }
+}
 
 // A question in the last paragraph, its options included, as Relais reads it.
 export function asks(said) {
@@ -62,16 +88,40 @@ export function expenses(root, state) {
 
 // What was spent in a window, in total and by line. `role` names the line of a request; `paused` is
 // what a pause of more than an hour before the window would have added. Computed, never measured.
+// `models` counts the requests of each line by the model and effort that answered, `compactions` the
+// summaries of each line, and `woken` the requests of the turns nobody typed for, by cause.
 function spent(root, from, to, role) {
-  const all = requests(transcriptsUnder(root));
+  const paths = transcriptsUnder(root);
+  const all = requests(paths);
+  const { compactions, woken } = events(paths);
   const window = between(all, from, to);
   const lead = (r) => !r.side && ['conversation', 'approval'].includes(role(r));
   const current = new Set(window.filter(lead).map((r) => r.session));
-  const lines = {};
-  for (const r of window) (lines[role(r)] ??= []).push(r);
+  const group = (list, key) => {
+    const groups = {};
+    for (const r of list) (groups[key(r)] ??= []).push(r);
+    return Object.entries(groups);
+  };
+  const lines = group(window, role);
+  const ran = (r) => `${r.model} · ${r.effort ?? '?'}`;
   return {
     total: total(window),
-    lines: Object.fromEntries(Object.entries(lines).map(([name, list]) => [name, total(list)])),
+    lines: Object.fromEntries(lines.map(([name, list]) => [name, total(list)])),
+    models: Object.fromEntries(
+      lines.map(([name, list]) => [
+        name,
+        Object.fromEntries(group(list, ran).map(([key, some]) => [key, some.length])),
+      ]),
+    ),
+    compactions: Object.fromEntries(
+      group(between(compactions, from, to), role).map(([name, list]) => [name, list.length]),
+    ),
+    woken: Object.fromEntries(
+      group(
+        window.filter((r) => woken.has(r.id)),
+        (r) => woken.get(r.id),
+      ).map(([cause, list]) => [cause, { requests: list.length, usd: total(list).usd }]),
+    ),
     paused: cold(
       all.filter((r) => current.has(r.session) && lead(r)),
       from,
@@ -82,18 +132,63 @@ function spent(root, from, to, role) {
 
 // The conversation stays at the same root. A delivery belongs to just one repository.
 class Workspace {
-  constructor({ root, scenario, model, effort }) {
-    Object.assign(this, { root, scenario, model, effort });
+  constructor({ root, scenario, model, effort, window, extensions }) {
+    Object.assign(this, { root, scenario, model, effort, window, extensions });
     this.project = path.join(root, 'project');
     this.repos = repositories(root, scenario);
     this.target = 'toolshed';
     this.checkout = this.repos.toolshed;
+    this.origin = path.join(root, 'origin.git');
+  }
+  // Read by Claude Code on one side, and by Relais for its conversation on the other.
+  windowEnv() {
+    return this.window ? { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(this.window) } : {};
   }
   select({ target }) {
     if (!Object.hasOwn(this.repos, target)) throw new Incident('Unknown project: ' + target);
     this.target = target;
     this.checkout = this.repos[target];
     this.siblings = this.others();
+    this.remote = this.refs();
+    this.reviewed = undefined;
+  }
+  refs() {
+    if (!fs.existsSync(this.origin)) return undefined;
+    const list = git(this.origin, 'for-each-ref', '--format=%(refname:short) %(objectname)');
+    return Object.fromEntries(list.split('\n').map((line) => line.split(' ')));
+  }
+  // What a message can change. A state seen before it was typed is not a change.
+  state() {
+    return [git(this.checkout, 'rev-parse', 'HEAD') + snapshot(this.checkout)];
+  }
+  changed() {
+    this.checkOthers();
+    return this.state().some((each) => !this.before.includes(each));
+  }
+  say(text) {
+    this.before = this.state();
+    return this.terminal.say(text);
+  }
+  outcome(text) {
+    const changed = this.changed();
+    // A reply that ends on a question and left the project as it was is waiting for its answer.
+    return { kind: changed ? 'done' : asks(text) ? 'question' : 'idle', text, changed };
+  }
+  // The branches of the remote that moved during the step, and whether one of them holds all of it.
+  pushed() {
+    const now = this.refs();
+    if (!now) return undefined;
+    const moved = Object.keys(now).filter((name) => now[name] !== this.remote?.[name]);
+    const whole = (name) => git(this.origin, 'rev-parse', `${name}^{tree}`) === this.accepted;
+    return { moved, complete: moved.some(whole) };
+  }
+  // The work is already in the project. It is committed if the session left it uncommitted, so that
+  // the next step starts from a clean state, as it does on the other side.
+  commit() {
+    if (!git(this.checkout, 'status', '--porcelain')) return;
+    git(this.checkout, 'add', '-A');
+    const quiet = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false'];
+    git(this.checkout, ...quiet, 'commit', '-qm', 'Accepted work');
   }
   others() {
     return Object.entries(this.repos)
@@ -121,16 +216,16 @@ class Workspace {
 
 // Claude Code alone: one session for the whole case, as a person would keep it.
 export class Plain extends Workspace {
-  constructor({ root, scenario, sockets, model, effort, session, ...timing }) {
-    super({ root, scenario, model, effort });
+  constructor({ sockets, session, ...options }) {
+    super(options);
     this.session = session;
-    this.stops = path.join(root, 'stops.jsonl');
+    this.stops = path.join(this.root, 'stops.jsonl');
     this.terminal = new Terminal({
       name: 'plain',
       cwd: this.project,
-      env: cleanEnv(),
+      env: cleanEnv(this.windowEnv()),
       sockets,
-      ...timing,
+      ...options,
     });
   }
   start() {
@@ -138,31 +233,37 @@ export class Plain extends Workspace {
     const settings = path.join(this.root, 'settings.json');
     const file = "'" + this.stops.replaceAll("'", "'\\''") + "'";
     const command = `cat >> ${file}; echo >> ${file}`;
+    const alone = this.extensions === 'none';
     fs.writeFileSync(
       settings,
-      JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command }] }] } }),
+      JSON.stringify({
+        hooks: { Stop: [{ hooks: [{ type: 'command', command }] }] },
+        ...(alone && { enabledPlugins: mutedPlugins() }),
+      }),
     );
     const known = fs.existsSync(path.join(projects(), encoded(this.project), `${this.session}.jsonl`));
     this.terminal.start(
       'claude',
-      ...[known ? '--resume' : '--session-id', this.session, '--model', this.model],
-      ...['--effort', this.effort, '--dangerously-skip-permissions', '--settings', settings],
+      ...[known ? '--resume' : '--session-id', this.session, ...choice(this)],
+      ...['--dangerously-skip-permissions', '--settings', settings],
+      ...(alone ? ['--strict-mcp-config'] : []),
     );
   }
   select(step) {
     super.select(step);
-    this.mark();
+    this.before = this.state();
   }
+  mark() {}
   say(text) {
     this.seen = this.records().length;
-    return this.terminal.say(text);
+    return super.say(text);
   }
   records() {
     if (!fs.existsSync(this.stops)) return [];
     return fs.readFileSync(this.stops, 'utf8').split('\n').filter(Boolean);
   }
   async settle() {
-    const last = await this.terminal.idle(() => {
+    const { text } = await this.terminal.idle(() => {
       const records = this.records();
       if (records.length <= this.seen) return true;
       try {
@@ -171,46 +272,21 @@ export class Plain extends Workspace {
         return true;
       }
     });
-    // A turn that ends on a question and left the project as it was is waiting for its answer.
-    const asks = /\?\s*$/.test(last.text.trim());
-    return { kind: asks && !this.changed() ? 'question' : 'done' };
-  }
-  changed() {
-    this.checkOthers();
-    const now = git(this.checkout, 'rev-parse', 'HEAD') + git(this.checkout, 'status', '--porcelain');
-    return now !== this.accepted;
-  }
-  mark() {
-    this.accepted =
-      git(this.checkout, 'rev-parse', 'HEAD') + git(this.checkout, 'status', '--porcelain');
+    return this.outcome(text);
   }
   async delivered(dir) {
     this.checkOthers();
     const skip = new Set(['.git', 'node_modules'].map((name) => path.join(this.checkout, name)));
     fs.cpSync(this.checkout, dir, { recursive: true, filter: (from) => !skip.has(from) });
   }
-  // The work is already in the project. It is committed if the session left it uncommitted, so that
-  // the next step starts from a clean state, as it does on the other side.
   async accept() {
     this.checkOthers();
-    if (git(this.checkout, 'status', '--porcelain')) {
-      git(this.checkout, 'add', '-A');
-      git(
-        this.checkout,
-        '-c',
-        'core.hooksPath=/dev/null',
-        '-c',
-        'commit.gpgsign=false',
-        'commit',
-        '-qm',
-        'Accepted work',
-      );
-    }
-    this.mark();
+    this.commit();
+    this.accepted = git(this.checkout, 'rev-parse', 'HEAD^{tree}');
     return 0;
   }
   async usage(from, to) {
-    return spent(this.root, from, to, () => 'conversation');
+    return spent(this.root, from, to, (r) => (r.side ? 'subagent' : 'conversation'));
   }
 }
 
@@ -218,11 +294,13 @@ const RUNNING = ['working', 'review', 'landing'];
 
 // claude-relais: one conversation, which hands the work to agents and presents what they deliver.
 export class Relais extends Workspace {
-  constructor({ root, scenario, sockets, bin, model, effort, ...timing }) {
-    super({ root, scenario, model, effort });
+  constructor({ sockets, bin, approval, ...options }) {
+    super(options);
     this.bin = bin;
-    this.home = path.join(root, 'state');
+    this.approval = approval;
+    this.home = path.join(this.root, 'state');
     this.env = cleanEnv({
+      ...this.windowEnv(),
       RELAIS_HOME: this.home,
       RELAIS_PROFILE: 'local',
       RELAIS_LANG: 'en',
@@ -239,10 +317,11 @@ export class Relais extends Workspace {
       cwd: this.project,
       env: this.env,
       sockets,
-      ...timing,
+      ...options,
     });
-    this.poll = timing.poll ?? 5000;
-    this.limit = timing.limit ?? 3 * 3600e3;
+    this.poll = options.poll ?? 5000;
+    this.limit = options.limit ?? 3 * 3600e3;
+    this.patience = options.patience ?? 180e3;
     this.approvals = [];
   }
   cli(...args) {
@@ -268,14 +347,15 @@ export class Relais extends Workspace {
         ? ['--space', 'Bench', '--discover', '--apply']
         : ['--project', 'toolshed'];
       const recipe = ['--check', 'npm test', '--regression', 'npm test'];
-      const tuned = ['--model', this.model, '--effort', this.effort];
-      if (workspace) this.cli('tune', ...tuned);
+      const window = String(this.window);
+      const tuned = [
+        ...choice(this),
+        ...(this.window ? ['--lead-window', window, '--worker-window', window] : []),
+      ];
+      if (workspace && tuned.length) this.cli('tune', ...tuned);
       this.cli('init', ...scope, ...recipe, ...tuned, '--trusted', '--accept');
     }
-    this.terminal.start(this.bin, resume ? '-c' : '--fresh');
-  }
-  say(text) {
-    return this.terminal.say(text);
+    this.terminal.start(this.bin, resume ? '-c' : '--fresh', ...choice(this));
   }
   all() {
     const page = this.cli('status', '--all', '--limit', '100');
@@ -295,7 +375,10 @@ export class Relais extends Workspace {
         .filter((t) => ['delivered', 'retired'].includes(t.state))
         .map((t) => t.id),
     );
-    this.reviewed = undefined;
+  }
+  state() {
+    const shas = this.tickets().map((t) => t.evidence?.sha);
+    return [...super.state(), this.integration(), ...shas.filter(Boolean)];
   }
   pending() {
     return this.tickets().filter((t) => t.state === 'approval');
@@ -316,32 +399,71 @@ export class Relais extends Workspace {
       throw new Incident(`Unexpected or changed delivery for ${ticket.id} in ${this.target}`);
     return current;
   }
+  // Nothing was delivered yet when there is no such branch: the project is what the checkout holds.
   integration() {
-    return git(this.checkout, 'rev-parse', 'refs/heads/relais/' + this.target + '/integration');
+    const ref = 'refs/heads/relais/' + this.target + '/integration';
+    const args = ['rev-parse', '--verify', '--quiet', ref];
+    const found = spawnSync('git', args, { cwd: this.checkout, encoding: 'utf8' });
+    return found.stdout.trim() || git(this.checkout, 'rev-parse', 'HEAD');
   }
-  // The conversation is free and no ticket of this step is being worked on.
+  // The delivery, with what the conversation edited or committed in the checkout itself: Relais
+  // brings both together at the next work, and a person asked for both.
+  whole(sha) {
+    const head = git(this.checkout, 'rev-parse', 'HEAD');
+    const tree = snapshot(this.checkout);
+    const clean = tree === git(this.checkout, 'rev-parse', 'HEAD^{tree}');
+    if (clean && contains(this.checkout, sha, head))
+      return git(this.checkout, 'rev-parse', sha + '^{tree}');
+    const own = clean ? head : git(this.checkout, 'commit-tree', tree, '-p', head, '-m', 'Checkout');
+    const args = ['merge-tree', '--write-tree', sha, own];
+    const merged = spawnSync('git', args, { cwd: this.checkout, encoding: 'utf8' });
+    if (merged.status !== 0)
+      throw new Incident(`The delivery and the edits of the checkout conflict in ${this.target}`);
+    return merged.stdout.split('\n')[0];
+  }
+  // What Relais wrote down about the conversation, by the end of the file name.
+  notes(suffix) {
+    const topics = path.join(this.home, 'profiles', 'local', 'topics');
+    if (!fs.existsSync(topics)) return [];
+    return fs
+      .readdirSync(topics, { recursive: true })
+      .filter((name) => name.endsWith(suffix))
+      .map((name) => JSON.parse(fs.readFileSync(path.join(topics, name), 'utf8')));
+  }
+  // The conversation is free, it left nothing in the background, and no ticket is being worked on.
   async settle() {
+    let still = {};
     for (const end = Date.now() + this.limit; Date.now() < end; await delay(this.poll)) {
       const last = await this.terminal.idle();
+      const text = last?.text ?? '';
+      // Its own sub-agents: their end opens another turn.
+      if (this.notes('.tasks.json').some((tasks) => tasks.length)) continue;
       const open = this.tickets().filter((t) => !['delivered', 'retired'].includes(t.state));
-      const stuck = open.find((t) => t.state === 'paused');
-      if (stuck) throw new Incident(`${stuck.id} is paused: ${stuck.point?.text ?? 'no reason given'}`);
-      if (open.some((t) => t.state === 'waiting')) return { kind: 'question' };
-      const running = open.filter((t) => RUNNING.includes(t.state) || t.busy);
+      // Work stopped on request, or held after a review, is left there. Anything else is a failure.
+      const stuck = open.find(
+        (t) => t.state === 'paused' && ![undefined, 'pause'].includes(t.point?.kind),
+      );
+      if (stuck) throw new Incident(`${stuck.id} is paused: ${stuck.point.text}`);
+      if (open.some((t) => t.state === 'waiting'))
+        return { ...this.outcome(text), kind: 'question', open: true };
+      const running = open.filter((t) => RUNNING.includes(t.state));
       // The conversation does this ticket itself, and a question at its end holds the checks.
       const held = running.every((t) => t.route === 'here' && t.state === 'working' && !t.busy);
-      if (running.length && held && asks(last?.text ?? '')) return { kind: 'question' };
-      if (running.length) continue;
+      if (running.length && held && asks(text))
+        return { ...this.outcome(text), kind: 'question', open: true };
+      if (running.length && !held) continue;
       // Work in several tickets: what waits behind an approval starts once it is given.
+      const queued = open.filter((t) => (t.state === 'open' ? t.started : t.resumeRequested));
       const pending = open.filter((t) => t.state === 'approval');
-      if (pending.length && open.length > pending.length) {
+      if (!running.length && queued.length && pending.length) {
         this.typed = (this.typed ?? 0) + (await this.approve(pending[0]));
         continue;
       }
-      if (open.some((t) => t.state === 'open' && t.started)) continue;
-      // No ticket at all, or one that was not started: the conversation asks something first.
-      const idle = this.tickets().length === 0 || open.some((t) => t.state === 'open');
-      return { kind: idle ? 'question' : 'done' };
+      if (!running.length && !queued.length) return this.outcome(text);
+      // Left in the hands of a conversation that has stopped, or behind work that never started.
+      const seen = JSON.stringify([last?.at, open.map((t) => [t.id, t.rev])]);
+      if (seen !== still.seen) still = { seen, at: Date.now() };
+      if (Date.now() - still.at >= this.patience) return this.outcome(text);
     }
     throw this.terminal.incident('the tickets never settled');
   }
@@ -352,34 +474,40 @@ export class Relais extends Workspace {
       this.typed = (this.typed ?? 0) + (await this.approve(t));
     const ticket = waiting.length === 1 ? this.proposal(waiting[0]) : undefined;
     const sha = ticket ? ticket.evidence.sha : this.integration();
-    this.reviewed = { ticket, sha };
+    const tree = this.whole(sha);
+    this.reviewed = { ticket, sha, tree };
     fs.mkdirSync(dir, { recursive: true });
-    const tar = execFileSync('git', ['archive', sha], { cwd: this.checkout, maxBuffer: 1 << 28 });
+    const tar = execFileSync('git', ['archive', tree], { cwd: this.checkout, maxBuffer: 1 << 28 });
     execFileSync('tar', ['-x', '-C', dir], { input: tar });
   }
+  decision(ticket) {
+    return this.notes('.decision.json').find(
+      (p) =>
+        p.id === ticket.id &&
+        p.rev === ticket.rev &&
+        p.sha === ticket.evidence.sha &&
+        p.kind === 'delivery' &&
+        p.delivery === 'integration' &&
+        !p.report &&
+        !p.remote &&
+        !p.push &&
+        p.at > Math.max(this.terminal.sent, Date.now() - freshFor(p)) &&
+        p.at <= Date.now(),
+    );
+  }
   presented(ticket) {
-    const topics = path.join(this.home, 'profiles', 'local', 'topics');
-    if (!fs.existsSync(topics)) return false;
-    return fs
-      .readdirSync(topics, { recursive: true })
-      .filter((name) => name.endsWith('.decision.json'))
-      .map((name) => JSON.parse(fs.readFileSync(path.join(topics, name), 'utf8')))
-      .some(
-        (p) =>
-          p.id === ticket.id &&
-          p.rev === ticket.rev &&
-          p.sha === ticket.evidence.sha &&
-          p.kind === 'delivery' &&
-          p.delivery === 'integration' &&
-          !p.report &&
-          !p.remote &&
-          !p.push &&
-          p.at > Math.max(this.terminal.sent, Date.now() - freshFor(p)) &&
-          p.at <= Date.now(),
-      );
+    return !!this.decision(ticket);
+  }
+  // The one sentence for every pass, or what this delivery asks for: on the screen, or in what
+  // Relais noted when a long delivery has pushed it out of sight.
+  words(ticket) {
+    if (this.approval !== 'screen') return APPROVE;
+    const screen = this.terminal.screen().replace(/[\s│|]+/g, ' ');
+    const asked = [...screen.matchAll(/reply “(yes|I reviewed and approve)”/gi)].at(-1);
+    return asked?.[1] ?? (this.decision(ticket)?.manual ? APPROVE : 'yes');
   }
   async approvalTurn(message) {
-    await this.say(message);
+    await this.terminal.say(message);
     const from = this.terminal.sent;
     await this.terminal.idle();
     this.approvals.push({ from, to: Date.now() });
@@ -394,7 +522,7 @@ export class Relais extends Workspace {
         if (!this.presented(ticket)) continue;
       }
       this.proposal(ticket);
-      await this.approvalTurn(APPROVE);
+      await this.approvalTurn(this.words(ticket));
       typed += 1;
       const current = this.cli('show', id).ticket;
       if (
@@ -408,17 +536,25 @@ export class Relais extends Workspace {
     }
     throw this.terminal.incident(`${id} could not be approved in the conversation`);
   }
+  // A request that follows a delivery nobody has answered yet: the person takes it first.
+  async clear() {
+    let typed = 0;
+    for (const ticket of this.pending()) typed += await this.approve(ticket);
+    return typed;
+  }
   async accept() {
     let typed = this.typed ?? 0;
     this.typed = 0;
     const pending = this.pending();
-    const { ticket, sha } = this.reviewed;
+    const { ticket, sha, tree } = this.reviewed;
     if (ticket ? pending.length !== 1 || pending[0].id !== ticket.id : pending.length)
       throw new Incident('The pending delivery changed during review');
     if (ticket) typed += await this.approve(ticket);
     this.checkOthers();
     if (this.integration() !== sha)
       throw new Incident('The integrated commit differs from the one judged');
+    this.commit();
+    this.accepted = tree;
     this.mark();
     return typed;
   }
@@ -436,6 +572,7 @@ export class Relais extends Workspace {
     const conversation = encoded(this.project);
     return spent(this.root, from, to, (r) => {
       if (!r.file.split(path.sep).includes(conversation)) return roles.get(r.session) ?? 'agent';
+      if (r.side) return 'subagent';
       return this.approvals.some((interval) => r.at >= interval.from && r.at < interval.to)
         ? 'approval'
         : 'conversation';
