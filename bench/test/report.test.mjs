@@ -235,3 +235,59 @@ test('A reused checkout cannot contribute a prior closing difference or stand in
   );
   assert.match(result.warnings.join(' '), /closing account does not match/);
 });
+
+test('A pass of real use shows what it did by itself, and an older one looks as it did', () => {
+  const [first, second, third] = plan('everyday')[0][1].map((s) => s.id);
+  const rich = (id, more, usage) => ({ ...step(id), ...more, usage: { ...step(id).usage, ...usage } });
+  const steps = [
+    rich(
+      first,
+      { turns: [{ expects: 'answer', changed: true }] },
+      {
+        compactions: { conversation: 1 },
+        woken: { keepalive: { requests: 2, usd: 0.25 } },
+        models: { conversation: { 'claude-opus-5-6 · high': 3 } },
+      },
+    ),
+    rich(
+      second,
+      {
+        messages: [{ kind: 'request' }, { kind: 'fallback' }],
+        turns: [{ expects: 'change', changed: true }],
+        push: { moved: ['main'], complete: true },
+        pause: 65 * 60000,
+      },
+      {
+        compactions: { conversation: 1, agent: 2 },
+        woken: { task: { requests: 1, usd: 0.5 }, keepalive: { requests: 1, usd: 0 } },
+        models: { agent: { 'claude-haiku-5-5 · low': 4 } },
+      },
+    ),
+    rich(third, { push: { moved: [], complete: false } }),
+  ];
+  const setup = { case: 'everyday', side: 'relais', model: 'native', effort: 'native', claude: '1' };
+  const pass = { name: 'r', setup, steps, incidents: [], unseen: 0 };
+  const alone = compare([pass]);
+  const text = render(alone);
+  assert.match(text, /\*\*Compactions\*\* \| \*\*4\*\*/);
+  assert.match(text, /nobody typed for\*\* \| \*\*4 · \$0\.75 · keepalive 3 · task 1\*\*/);
+  assert.match(text, /Asked twice[^|]*\| \*\*1\*\*/);
+  assert.match(text, /another outcome[^|]*\| \*\*1\*\*/);
+  assert.match(text, /with a push\*\* \| \*\*02-rules-and-names\*\*/);
+  assert.match(text, /really waited for\*\* \| \*\*65\*\*/);
+  assert.match(text, /\| agent · claude-haiku-5-5 · low \| 4 \|/);
+
+  const other = {
+    ...pass,
+    name: 'p',
+    setup: { ...setup, side: 'plain', extensions: 'none', window: 1e5 },
+  };
+  assert.match(compare([pass, other]).warnings.join('\n'), /by extensions\n.*by window/);
+  const older = { name: 'old', ...trial('chain', ['chain/01-loan-rules']), unseen: 0 };
+  const shown = render(compare([older]));
+  assert.doesNotMatch(
+    shown,
+    /Compactions\*\*|nobody typed|Asked twice|with a push|waited for|model and/,
+  );
+  assert.doesNotMatch(compare([older, { ...older, name: 'new' }]).warnings.join(), /differ/);
+});
