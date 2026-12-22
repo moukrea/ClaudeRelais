@@ -189,6 +189,14 @@ fn refusal(text: &str) -> bool {
             .any(|rule| rule.is_match(clause))
         })
 }
+/// "Edit it directly in my checkout", "fais-le dans mon dossier", "no ticket":
+/// the change belongs in their own files. "Add a discount in my checkout" and
+/// "a message for visitors without a ticket" speak of the product.
+fn in_place(clause: &str) -> bool {
+    re!(r"^(?:work|do (?:it|this|that|everything)|make (?:it|this|that|(?:the|your|all|these|those) (?:\w+ )?(?:changes?|edits?|fix(?:es)?))|(?:edit|change|modify|fix|update)(?: (?:it|this|that|them|everything|(?:the|these|those|my) (?:files?|code)))?|travaille|fais(?:-(?:le|la|les))?(?: (?:ca|tout|(?:la|les|tes|ces) (?:modif\w*|changements?|corrections?)))?|(?:modifie|corrige|edite|change)(?:-(?:le|la|les))?(?: (?:ca|tout|(?:le|les|mes) (?:fichiers?|code)))?) (?:directly |straight |right |directement )?(?:in|into|inside|dans) (?:my|mon) (?:own |local |project |current |propre )?(?:folder|working (?:tree|copy|directory|folder)|directory|clone|checkout|dossier|repertoire|arbre de travail)(?: (?:local|courant|actuel|du projet|de travail|directement|directly))?$").is_match(&clause[polite(clause)..])
+        || re!(r"^(?:(.+?) )?(?:directly|straight|directement) (?:in|into|inside|dans) (?:my|mon|mes) (?:own |local |project |current |propre )?(?:folder|files|working (?:tree|copy|directory|folder)|directory|clone|dossier|fichiers|repertoire|arbre de travail)(?: (?:local|courant|actuel|du projet|de travail))?$").captures(clause).is_some_and(|m| m.get(1).is_none_or(|head| order(head.as_str(), false)))
+        || re!(r"^(?:(?:do not|don't) (?:use|create|open|make)|no|without|(?:ne |n')?(?:utilise|cree|ouvre|fais) pas|pas|sans)(?: (?:an?|any|the|de|d'|un))? (?:relais |separate |new )?(?:tickets?|worktrees?)$").is_match(clause)
+}
 /// They want the change in their own files, without a commit. A ticket always
 /// ends with one. "Never commit without running the tests" or "on main" is a
 /// rule the ticket already keeps, "a repository without commits" its subject.
@@ -232,6 +240,7 @@ fn uncommitted(text: &str) -> bool {
         ]
         .iter()
         .any(|rule| rule.is_match(clause))
+            || in_place(clause)
             || re!(r"\b(?:without (?:a |any )?commit(?:s|ting)?(?: (?:anything|it|this|that|them|(?:the|my|any) changes?))?|sans (?:faire de |aucun |rien |le |les )?commit\w*)$").is_match(clause)
                 && !subject.is_match(clause)
                 && bears(clause)

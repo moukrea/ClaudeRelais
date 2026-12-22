@@ -659,7 +659,7 @@ fn astray(
         place = "Call mcp__relais__draft now, through ToolSearch if it is not loaded, then edit in the worktree it returns.".into()
     }
     Ok(Some(format!(
-        "Relais · Project work goes in a ticket: its own worktree, the project checks, then a commit they approve. {} Only if they asked to change this folder itself, make this edit again and it will pass.",
+        "Relais · Project work goes in a ticket: its own worktree, the project checks, then a commit they approve. {} A request to change the project is not one to change this folder: only if their message says so, make this edit again and it will pass.",
         place.trim().replace('\n', ". ")
     )))
 }
@@ -844,8 +844,7 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
         }
         if live {
             lines.push(
-                "Relais · They want no commit: open no ticket, edit the project folder itself."
-                    .into(),
+                "Relais · Open no ticket: edit the project folder itself, as they asked.".into(),
             )
         } else if hints && shown && record.b("live") && !record.b("changes") {
             lines.push(

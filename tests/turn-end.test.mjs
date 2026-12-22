@@ -732,6 +732,46 @@ test('An edit in the folder of the person is sent to a ticket once, and passes w
   assert.equal(touch(join(plain, 'notes.md')), undefined);
 });
 
+test('A message typed while the model works adds to the one before', async () => {
+  const transcript_path = join(home, 'adds.jsonl');
+  const order = 'Find out why the value is wrong, then fix it without touching the tests.';
+  const row = (type, text) => JSON.stringify({ type, message: { content: [{ type: 'text', text }] } });
+  const rows = [row('user', order), row('assistant', 'I read answer.cjs first.')];
+  const question = 'Why only on Mondays?';
+  const cut = [...rows, row('user', '[Request interrupted by user]')];
+  const ask = async (project, after, closing) => {
+    const chat = await setup(project);
+    await chat.send(order);
+    writeFileSync(transcript_path, after.join('\n') + '\n');
+    if (closing) await chat.end(closing);
+    const told = await chat.send(question, { transcript_path });
+    assert.doesNotMatch(told, /For a new ticket here/);
+    return { ...chat, request: { ...draft(project), route: 'here' } };
+  };
+  const { api, state, request } = await ask('adds', rows);
+  const job = await api.draft(request);
+  assert.equal((await state(job.id)).keepTests, true);
+  // Both messages together start one job.
+  assert.match(await api.draft({ ...request, title: 'Another value' }), /already started/);
+
+  // Cut short or answered, the order starts nothing any more.
+  for (const [project, after, closing] of [
+    ['adds-cut', cut],
+    // The question itself may already be written there.
+    ['adds-cut-asked', [...cut, row('user', question)]],
+    ['adds-answered', rows, 'The value was never updated.'],
+  ]) {
+    const late = await ask(project, after, closing);
+    await assert.rejects(late.api.draft(late.request), /authorise/);
+  }
+
+  // What they asked not to do stands until they speak of it.
+  const { send } = await setup('adds-held');
+  for (const text of ['Fix the value but don’t commit.', 'It is in answer.cjs.', 'Make it 42.'])
+    assert.match(await send(text), /Open no ticket/);
+  assert.doesNotMatch(await send('Fine, commit it.'), /Open no ticket/);
+});
+
 test('What their folder holds and the worktree does not is told with the ticket', async () => {
   const { api, start, cwd } = await setup('lacks');
   const commit = (text) => {
@@ -775,7 +815,7 @@ test('In a conversation on several projects, a change without a commit is rememb
   const { say, send, end, touch, folder } = conversation(projects, root, true, undefined, views);
   saveScope(folder, 'Tests', projects, client.profile.device);
   const [file, other] = names.map((name) => join(root, name, 'answer.cjs'));
-  assert.match(String(say('Fix the value in spread-a but don’t commit.')), /open no ticket/);
+  assert.match(String(say('Fix the value in spread-a but don’t commit.')), /Open no ticket/);
   writeFileSync(file, 'module.exports = 42\n');
   await end('It returns 42.');
   assert.doesNotMatch(await send('Now rename the value.'), /For a new ticket here/);

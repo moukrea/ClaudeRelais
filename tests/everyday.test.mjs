@@ -274,14 +274,14 @@ test('The right to start lasts as long as the reply, and an approval no longer t
 
 test('Asked for no commit, the change stays where it is until the person wants one', async () => {
   const { api, say, end, request, state, edit } = await setup('no-commit');
-  assert.match(say('Fix the value but don’t commit.'), /open no ticket/);
-  await assert.rejects(api.draft(request), /no commit/);
+  assert.match(say('Fix the value but don’t commit.'), /Open no ticket/);
+  await assert.rejects(api.draft(request), /Open no ticket/);
   say('Fix the value.');
   const job = await api.draft(request);
   edit(job, 'module.exports = 42\n');
   const told = say('Ne commit pas pour l’instant.');
   assert.ok(told.includes(job.id) && /without a commit/.test(told), told);
-  assert.doesNotMatch(told, /open no ticket/);
+  assert.doesNotMatch(told, /Open no ticket/);
   await assert.rejects(api.manage({ id: job.id, action: 'finish', text: 'Fixed' }), /no commit/);
   assert.match((await end('It returns 42.')).systemMessage, /without a commit/);
   assert.equal(await end('Waiting'), undefined);
@@ -298,12 +298,12 @@ test('Asked for no commit, the change stays where it is until the person wants o
   await delay(1600);
   const held = say('Don’t commit yet.');
   assert.match(held, /it waits as it is, nothing to call/);
-  assert.doesNotMatch(held, /open no ticket/);
+  assert.doesNotMatch(held, /Open no ticket/);
   await api.ticket({ id: job.id });
   await end('It waits for your yes.');
   // With an order, it corrects that commit.
   await delay(1600);
-  assert.doesNotMatch(say('Don’t commit yet, name the constant first.'), /open no ticket/);
+  assert.doesNotMatch(say('Don’t commit yet, name the constant first.'), /Open no ticket/);
   assert.equal((await api.respond({ id: job.id })).state, 'working');
   edit(job, 'const total = 42;\nmodule.exports = total;\n');
   assert.match((await end('It is named.')).systemMessage, /without a commit/);

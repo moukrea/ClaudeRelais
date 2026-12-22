@@ -231,7 +231,7 @@ impl Conversation {
             check!(
                 !turn.b("live"),
                 403,
-                "They want no commit: open no ticket, edit the project folder itself."
+                "Open no ticket: edit the project folder itself, as they asked."
             );
             check!(
                 self.delegate && starts(turn),

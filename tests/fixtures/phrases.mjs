@@ -800,6 +800,20 @@ export const uncommitted = [
   'fix the header don’t commit',
   'corrige l’en-tête commit pas',
   'Corrige l’en-tête pas de commit',
+  // Their own folder, and no ticket.
+  'Edit the files directly in my checkout: make the title blue.',
+  'Fix the header directly in my folder.',
+  'Make the title blue, directly in my working tree please.',
+  'Change it in my folder.',
+  'Make the changes in my checkout.',
+  'Work directly in my folder and rename the title.',
+  'Modifie directement dans mon dossier.',
+  'Corrige l’en-tête directement dans mon dossier.',
+  'Fais-le dans mon dossier',
+  'Fais les modifs dans mon répertoire de travail, renomme le titre',
+  'Fix the header, no ticket.',
+  'Corrige l’en-tête, pas de ticket.',
+  'Fix the header. Don’t use a worktree.',
 ];
 export const committed = [
   'Fix the header, don’t commit to main.',
@@ -822,6 +836,16 @@ export const committed = [
   'Add a button to save without committing',
   'Ajoute un mode sans commit',
   'Fix the crash when users don’t commit',
+  // Neither their folder nor a ticket of Relais.
+  'Add a discount field in my checkout.',
+  'Add a discount field directly in my checkout.',
+  'Fix the total in my checkout page.',
+  'Fix the sort order of the photos in my folder view.',
+  'Fix the bug in my folder component.',
+  'Ajoute un bouton dans mon dossier client.',
+  'Add a message for visitors without a ticket.',
+  'Show “No tickets” when the list is empty.',
+  'Fix it in my repo.',
 ];
 // What is left to do once the change is approved: the model has to be told.
 export const onward = [
