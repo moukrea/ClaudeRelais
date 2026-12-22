@@ -666,12 +666,17 @@ export const spares = [
   'Patch the file. Do not edit the tests.',
   'Fix it and run the tests, do not touch the tests',
   'Keep the tests unchanged and fix the total',
+  'Fix the total without touching the tests.',
+  'Fix the total. Do not change any test.',
+  'Corrige le total sans toucher à aucun test',
 ];
 export const tests = [
   'Ajoute un test pour le panier, ne touche pas aux tests existants',
   'Fix the total and add a test, don’t change the existing tests',
   'Corrige les tests sans modifier le code',
   'Write tests for the cart without changing the existing tests',
+  'Ne modifie aucun test de paiement, corrige le total',
+  'Fix the total without changing any test of the cart',
 ];
 export const shows = [
   'Montre la livraison',

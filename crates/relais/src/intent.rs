@@ -718,7 +718,11 @@ fn free_of_tests(text: &str) -> String {
             r"\b(?:sans (?:modifier|changer|toucher)|ne (?:modifie|change|touche) pas|ne pas (?:modifier|changer|toucher)) (?:aux |a |les |des |mes )*(?:fichiers? de )?(?:tests?|specs?)\b"
         ),
         re!(
-            r"\b(?:without (?:editing|changing|modifying)|(?:do not|don't) (?:change|edit|modify|touch)) (?:the |our |existing )*(?:tests?|specs?)\b"
+            r"\b(?:without (?:editing|changing|modifying|touching)|(?:do not|don't) (?:change|edit|modify|touch)) (?:the |our |existing )*(?:tests?|specs?)\b"
+        ),
+        // "Any payment test" or "any test of the cart" leaves the others free.
+        re!(
+            r"\b(?:(?:without (?:editing|changing|modifying|touching)|(?:do not|don't) (?:change|edit|modify|touch)) any (?:of the |existing )*|(?:sans (?:modifier|changer|toucher)|ne (?:modifie|change|touche)) (?:a )?aucun (?:des )?)(?:tests?|specs?)(?: files?| existants?)?( ?(?:[.,;:!]|$))"
         ),
         // "Keep the tests green" asks for new ones as the work needs them.
         re!(
@@ -726,10 +730,10 @@ fn free_of_tests(text: &str) -> String {
         ),
         re!(r"\b(?:tests?|specs?) (?:en lecture seule|inchanges?|read[- ]only|unchanged)\b"),
         re!(
-            r"\b(?:tests?|specs?)\b(?: existants?| unitaires?| actuels?| en place)?[, ]+(?:sans (?:les |y )(?:modifier|changer|toucher)|without (?:editing|changing|modifying) them)\b"
+            r"\b(?:tests?|specs?)\b(?: existants?| unitaires?| actuels?| en place)?[, ]+(?:sans (?:les |y )(?:modifier|changer|toucher)|without (?:editing|changing|modifying|touching) them)\b"
         ),
     ] {
-        request = rule.replace_all(&request, " ").into_owned()
+        request = rule.replace_all(&request, " ${1}").into_owned()
     }
     request
 }
