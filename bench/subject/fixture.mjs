@@ -9,7 +9,7 @@ import { join, sep } from 'node:path';
 import { invoke } from '../../tests/fixtures/rpc.mjs';
 import { plan, published } from '../lib/cases.mjs';
 import { FALLBACK } from '../lib/pass.mjs';
-import { APPROVE, REFRESH, SHOW } from '../lib/sides.mjs';
+import { APPROVE, SHOW } from '../lib/sides.mjs';
 import { encoded } from '../lib/terminal.mjs';
 import { applySolution, applyTurn, walk } from './project.mjs';
 
@@ -98,27 +98,24 @@ async function request(text) {
       input: JSON.stringify({ session_id: sessionId, prompt: text }),
       encoding: 'utf8',
     });
-    // Relais integrates the reviewed commit itself. The reply only confirms it.
     // Two messages can leave two deliveries, and the first one integrated leaves the other behind.
-    if (text === REFRESH) {
-      await invoke(server, 'manage', { id: ticket, action: 'recheck' });
-      endReply('Shall I refresh it?');
-      return 'Shall I refresh it?';
-    }
-    if (text === 'yes') {
-      await invoke(server, 'respond', { id: ticket });
-      endReply('It is up to date.');
-      return 'It is up to date.';
-    }
-    if (text === APPROVE && /could not integrate it: .*base advanced/i.test(told))
-      return 'The project has moved on since these checks.';
-    if (text === APPROVE) {
-      assert.match(told, /Relais has integrated it/, told);
+    // The new commit is then shown for another yes.
+    const behind = text === APPROVE && /could not integrate it: .*base advanced/i.test(told);
+    // Relais integrates the reviewed commit itself. With nothing left to say, it ends the turn there
+    // and no request is sent.
+    if (text === APPROVE && !behind) {
       ticket = undefined;
+      if (told.startsWith('{')) {
+        const { continue: goes, stopReason } = JSON.parse(told);
+        assert.equal(goes, false, told);
+        assert.match(stopReason, /integrated in/, told);
+        return undefined;
+      }
+      assert.match(told, /Relais has integrated it/, told);
       return 'Done.';
     }
     const named = /^Show me the delivery of (R-\w+)\.$/.exec(text)?.[1];
-    if (text === SHOW || named) {
+    if (text === SHOW || named || behind) {
       ticket = named ?? ticket;
       await invoke(server, 'ticket', { id: ticket });
       endReply('Here is the change.');
@@ -203,6 +200,13 @@ try {
         row({ type: 'user', isCompactSummary: true, message: { content: 'Summary.' } });
       }
       const reply = await request(input);
+      if (reply === undefined) {
+        const promptSubmitEnding = { ending: { kind: 'stopped_by_hook' } };
+        row({ type: 'system', subtype: 'informational', promptSubmitEnding });
+        input = '';
+        paint();
+        continue;
+      }
       count++;
       row({
         type: 'assistant',
