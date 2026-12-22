@@ -628,11 +628,14 @@ pub(crate) fn lead(args: Vec<String>) -> Result<()> {
     }
     if o.dry {
         args.extend(o.args.clone());
+        let own = read_json(usage::claude_root()?.join("settings.json"), V::Null)?;
         let mut window = vars[session::WINDOW].clone();
+        if window.text().is_empty() {
+            window = own["env"][session::WINDOW].clone()
+        }
         let mut windows = V::Null;
         if window.text().is_empty() {
             let set = session::windows(&r, true)?;
-            let own = read_json(usage::claude_root()?.join("settings.json"), V::Null)?;
             let model = chosen(&args, &["--model"]).unwrap_or(own.s("model"));
             window = json!(session::window(&set, model).to_string());
             // Another model can be chosen once the session is open.
