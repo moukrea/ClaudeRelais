@@ -137,6 +137,19 @@ test('What the person chose is left alone, and the window is the same on both si
   assert.ok(!usual.calls[0].includes('--strict-mcp-config'));
 });
 
+test('Without extensions, neither side gets the memory Claude Code keeps for the folder', (t) => {
+  const own = process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY;
+  delete process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY;
+  t.after(() => own !== undefined && (process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = own));
+  for (const Side of [Plain, Relais]) {
+    const read = (extensions) =>
+      workspace(t, Side, 'chain', { session: 's', extensions }).side.terminal.env
+        .CLAUDE_CODE_DISABLE_AUTO_MEMORY;
+    assert.equal(read('none'), '1');
+    assert.equal(read('own'), undefined);
+  }
+});
+
 test('Without extensions, Claude Code alone loses the plugins and servers Relais leaves out', (t) => {
   const old = process.env.CLAUDE_CONFIG_DIR;
   const config = fs.mkdtempSync(join(tmpdir(), 'bench-config-'));

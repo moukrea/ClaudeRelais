@@ -96,7 +96,7 @@ if (pause) {
 
 if (!values.real) {
   const more = [
-    ...(extensions === 'none' ? ['no plugins'] : []),
+    ...(extensions === 'none' ? ['no plugins, no memory'] : []),
     ...(window ? [`window of ${window} tokens`] : []),
     ...(values.approval === 'screen' ? ['approves as asked'] : []),
   ].map((each) => ` · ${each}`);
@@ -132,7 +132,7 @@ const setup = {
   // Written only when a pass departs from the published ones, which have none of these.
   ...((model === 'native' || effort === 'native') && { settings: chosen() }),
   ...(values.config && { config: 'private' }),
-  ...(extensions !== 'own' && { extensions }),
+  ...(extensions !== 'own' && { extensions, memory: 'off' }),
   ...(values.approval !== 'reviewed' && { approval: values.approval }),
   ...(window && { window }),
   ...(pause && {

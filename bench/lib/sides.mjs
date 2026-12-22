@@ -141,9 +141,14 @@ class Workspace {
     this.checkout = this.repos.toolshed;
     this.origin = path.join(root, 'origin.git');
   }
-  // Read by Claude Code on one side, and by Relais for its conversation on the other.
-  windowEnv() {
-    return this.window ? { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(this.window) } : {};
+  // Read by Claude Code on one side, and by Relais for its conversation on the other. Without
+  // extensions its own memory goes too: kept online for some folders and in files for others, it
+  // adds 13,000 or 1,000 tokens to every request, whatever the side.
+  sharedEnv() {
+    return {
+      ...(this.window && { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(this.window) }),
+      ...(this.extensions === 'none' && { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }),
+    };
   }
   select({ target }) {
     if (!Object.hasOwn(this.repos, target)) throw new Incident('Unknown project: ' + target);
@@ -224,7 +229,7 @@ export class Plain extends Workspace {
     this.terminal = new Terminal({
       name: 'plain',
       cwd: this.project,
-      env: cleanEnv(this.windowEnv()),
+      env: cleanEnv(this.sharedEnv()),
       sockets,
       ...options,
     });
@@ -301,7 +306,7 @@ export class Relais extends Workspace {
     this.approval = approval;
     this.home = path.join(this.root, 'state');
     this.env = cleanEnv({
-      ...this.windowEnv(),
+      ...this.sharedEnv(),
       RELAIS_HOME: this.home,
       RELAIS_PROFILE: 'local',
       RELAIS_LANG: 'en',

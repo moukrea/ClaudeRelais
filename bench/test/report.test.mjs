@@ -281,9 +281,9 @@ test('A pass of real use shows what it did by itself, and an older one looks as 
   const other = {
     ...pass,
     name: 'p',
-    setup: { ...setup, side: 'plain', extensions: 'none', window: 1e5 },
+    setup: { ...setup, side: 'plain', extensions: 'none', memory: 'off', window: 1e5 },
   };
-  assert.match(compare([pass, other]).warnings.join('\n'), /by extensions\n.*by window/);
+  assert.match(compare([pass, other]).warnings.join('\n'), /by extensions\n.*by memory\n.*by window/);
   const older = { name: 'old', ...trial('chain', ['chain/01-loan-rules']), unseen: 0 };
   const shown = render(compare([older]));
   assert.doesNotMatch(

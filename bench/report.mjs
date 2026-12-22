@@ -186,10 +186,10 @@ export function compare(passes) {
     else if (p.steps.length > common.length)
       warnings.push(`${p.name}: closing total omitted because it includes steps left out`);
   // What a pass does not say, it left as the published ones have it.
-  const usual = { extensions: 'own', approval: 'reviewed', config: 'own' };
+  const usual = { extensions: 'own', memory: 'own', approval: 'reviewed', config: 'own' };
   for (const key of [
     ...['model', 'effort', 'claude', 'settings'],
-    ...['config', 'extensions', 'approval', 'window', 'pause'],
+    ...['config', 'extensions', 'memory', 'approval', 'window', 'pause'],
   ])
     if (new Set(passes.map((p) => JSON.stringify(p.setup[key] ?? usual[key]))).size > 1)
       warnings.push(`the passes differ by ${key}`);
