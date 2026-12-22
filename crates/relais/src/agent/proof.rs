@@ -140,13 +140,11 @@ impl Runner<'_> {
             .filter(|cmd| reportable(cmd))
             .collect::<Vec<_>>();
         let plain = plain(t, r);
-        let high = if plain {
-            due(self.c, t, w, r, &files)?
-        } else {
-            removed
-                || git::sensitive(r, &files)
-                || individual.iter().any(|f| !in_scope(f, &t["scope"]))
-        };
+        let high = due(self.c, t, w, r, &files)?
+            || !plain
+                && (removed
+                    || git::sensitive(r, &files)
+                    || individual.iter().any(|f| !in_scope(f, &t["scope"])));
         self.set("submit",green.with(json!({
             "inline":inline,"commands":commands,"base":w["combinedBase"].as_str().unwrap_or(w.s("base")),"summary":summary,"assumptions":assumptions,"findings":findings,
             "files":files,"complete":!force&&init::automatic(r),"high":high,"plain":plain.then_some(true),

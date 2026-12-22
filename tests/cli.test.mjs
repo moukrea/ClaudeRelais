@@ -63,6 +63,22 @@ test('High risk requires a plan, independent review and approval of the delivere
     ['plan', 'worker', 'review'],
   );
 });
+test('The guided path has a change reviewed when the project asks for it too', (t) => {
+  for (const asked of [
+    ['--review', 'always'],
+    ['--review-lines', '100'],
+  ]) {
+    // 220 lines, all of them where the ticket says.
+    const { cli, draft } = fixture(t, 'big');
+    cli('init', '--project', 'demo', '--flow', 'guided', ...asked);
+    const ticket = draft('--start');
+    assert.deepEqual([ticket.state, ticket.evidence.review], ['approval', 'No defects found']);
+    assert.deepEqual(
+      cli('runs', ticket.id).map((r) => r.role),
+      ['worker', 'review'],
+    );
+  }
+});
 test('A question frees the project. Choosing by number resumes work.', (t) => {
   const { cli, draft } = fixture(t, 'ask');
   const { id } = draft();
