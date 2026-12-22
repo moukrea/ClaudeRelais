@@ -86,6 +86,11 @@ const FIELDS: &[&str] = &[
     "model",
     "effort",
 ];
+/// Left by the first ticket of a conversation, until a summary takes the place
+/// of its tools too.
+pub(crate) fn drafted(folder: &Path, session: &str) -> PathBuf {
+    folder.join(format!("{}.drafted", key_for(session)))
+}
 impl Conversation {
     pub fn tools(&self) -> Result<Vec<V>> {
         let setup = self.delegate && self.can_link()?;
@@ -330,6 +335,8 @@ impl Conversation {
         data.merge(json!({"project":project,"origin":format!("prompt-{}",turn.s("hash")),"topic":self.subject(b,&b["title"])?,"keepTests":turn.b("keepTests")}));
         keep_tests(&mut data, turn.b("keepTests"), &V::Null);
         let t = self.c.create(data)?;
+        // From here on, this conversation has the tool at hand.
+        let _ = fs::write(drafted(&self.folder, &self.session), "");
         if t["topic"] != self.topic {
             alerts::follow(&self.folder, t.s("topic"), true, &self.session)?;
         }

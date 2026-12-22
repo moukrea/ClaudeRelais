@@ -133,7 +133,7 @@ test('The text sent with each message, ticket and conversation stays short', asy
   assert.deepEqual(lead.worktree, { baseRef: 'head' });
   const scope = await resolveScope(client, cwd);
   const views = { atEnd: true };
-  const { api, send, folder } = conversation(scope.projects, cwd, true, scope, views);
+  const { api, send, end, folder } = conversation(scope.projects, cwd, true, scope, views);
   saveScope(folder, 'Tests', scope.projects, client.profile.device);
   const hint = async (text) => (await send(text)).replace(/cd \S+ \(/, 'cd PATH (').trim();
   for (const [text, limit] of [
@@ -143,15 +143,20 @@ test('The text sent with each message, ticket and conversation stays short', asy
     ['Thanks!', 0],
     ['Yes', 0],
     ['Fix the header but don’t commit.', 80],
-    ['Fix the value.', 250],
+    // The first ticket also says how to load its tool.
+    ['Fix the value.', 400],
   ]) {
     const told = await hint(text);
     assert.ok(told.length <= limit, `${text} ${told.length}: ${told}`);
+    await end('Done.');
   }
   const job = await api.draft({ ...draft('short-text'), route: 'here' });
   assert.ok(job.instruction.length <= 500, `ticket ${job.instruction.length}`);
   cli(cwd, 'stop', job.id);
   cli(cwd, 'retire', job.id);
+  await end('Done.');
+  const again = await hint('Fix the value again.');
+  assert.ok(again.includes('send draft') && again.length <= 270, `${again.length}: ${again}`);
   const tools = readFileSync(new URL('../crates/relais/resources/tools.json', import.meta.url));
   const size = JSON.stringify(JSON.parse(tools)).length;
   assert.ok(size <= 10250, `tools ${size}`);

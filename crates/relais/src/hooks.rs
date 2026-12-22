@@ -685,6 +685,7 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
         return Ok(());
     }
     if kind == "compact" {
+        crate::ipc::forget(&crate::chat::drafted(&path, session));
         let note = topics::note(&path)?;
         let text = seen.s("text");
         let tail = text
@@ -864,7 +865,13 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
                 Some(id) => format!("What corrects or completes {id} goes to respond, with that id. For a separate job, which starts without that change"),
                 None => "For a new ticket here".into(),
             };
-            lines.push(format!("Relais · {what}, send draft and your first reads in one message. Start those reads with cd {} (its worktree, which draft creates).", tree.display()))
+            // Loaded alone, the tool costs a request on the whole conversation.
+            let load = if crate::chat::drafted(&path, session).exists() {
+                ""
+            } else {
+                " If draft is not loaded, load only it (ToolSearch select:mcp__relais__draft), with reads of the project folder in the same message."
+            };
+            lines.push(format!("Relais · {what}, send draft in one message with your first reads, or with the change itself (by a shell command) if you know the code. Start them with cd {} (its worktree, which draft creates).{load}", tree.display()))
         }
         lines.retain(|line| !line.is_empty());
         // An approval with nothing else to say needs no reply. Stopped here, the
