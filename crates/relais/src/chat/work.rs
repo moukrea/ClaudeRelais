@@ -196,8 +196,13 @@ impl Conversation {
         let t = Runner::new(&self.c, t, json!({"manual":true}))?.run()?;
         let w = git::checked(&self.c, &t)?;
         self.focus(&t, turn)?;
-        // Without it the first reads fail, and are made again below.
-        let _ = git::name(&self.c, turn.s("nonce"), &w);
+        // Without it the first reads fail, and are made again below. Told that it
+        // is the same folder, the model has nothing to check.
+        let link = git::alias(&self.c, turn.s("nonce"));
+        let also = match (git::name(&self.c, turn.s("nonce"), &w), link.file_name()) {
+            (Ok(()), Some(name)) => format!(" (also named {})", name.to_string_lossy()),
+            _ => String::new(),
+        };
         let tests = if t.b("keepTests") {
             "Leave all test files unchanged."
         } else {
@@ -232,7 +237,7 @@ impl Conversation {
             } else {
                 "Call manage finish (id, brief text) for checks and commit."
             };
-            format!("Edit only in this worktree via absolute paths. Reuse reads at this base. {tests} Await extra tests. {end}")
+            format!("Edit only in this worktree{also} via absolute paths. Reuse reads at this base. {tests} Await extra tests. {end}")
         };
         if w.has("conflicts") {
             how = format!("{} {how}", git::unsettled(&w))

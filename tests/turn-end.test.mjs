@@ -3,7 +3,7 @@
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   checks,
@@ -619,6 +619,8 @@ test('The first reads can leave with the draft, in a folder that stays with its 
   assert.equal(existsSync(first), false);
   const job = await api.draft({ ...draft('together'), route: 'here' });
   assert.equal(realpathSync(first), job.worktree);
+  // Both names are said to be one folder, or the model checks it by itself.
+  assert.ok(job.instruction.includes(`this worktree (also named ${basename(first)})`));
   assert.match(readFileSync(join(first, 'answer.cjs'), 'utf8'), /40/);
   edit(job, 42);
   await end('It returns 42.');
