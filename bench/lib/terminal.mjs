@@ -126,8 +126,8 @@ export function turn(file) {
 }
 
 export class Terminal {
-  constructor({ name, cwd, env, sockets, since = 0, quiet = 25000, limit = 3 * 3600e3 }) {
-    Object.assign(this, { name, cwd, quiet, limit, since, sent: 0, rows: 50 });
+  constructor({ name, cwd, env, sockets, since = 0, quiet = 25000, limit = 3 * 3600e3, steady = 8000 }) {
+    Object.assign(this, { name, cwd, quiet, limit, since, sent: 0, rows: 50, asking: 0, steady });
     this.env = { ...env, TMUX_TMPDIR: sockets };
   }
   tmux(...args) {
@@ -152,7 +152,8 @@ export class Terminal {
       this.type('-l', '--', '/exit');
       await delay(700);
     }
-    this.#write(['Enter'], exitReady);
+    // A loaded machine takes its time to show what was typed.
+    this.#write(['Enter'], exitReady, Math.max(20, this.steady / 40));
     // Nothing else will be typed. While the client is exiting it can print
     // a resume hint below the old menu before tmux removes the pane.
     const end = Date.now() + patience;
@@ -174,9 +175,9 @@ export class Terminal {
   type(...keys) {
     this.#write(keys, (screen) => waiting(screen) === 'prompt');
   }
-  #write(keys, ready) {
+  #write(keys, ready, tries = 20) {
     // A screen caught halfway through a redraw shows no prompt either.
-    for (let left = 20; !ready(this.screen()); left--) {
+    for (let left = tries; !ready(this.screen()); left--) {
       if (!left) throw this.incident('no conversation prompt, leaving the session for a person');
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
     }
@@ -185,6 +186,13 @@ export class Terminal {
   }
   attach() {
     return `TMUX_TMPDIR=${this.env.TMUX_TMPDIR} tmux attach -t ${this.name}`;
+  }
+  // A dialog stays until somebody answers it. A tall message on its way from the
+  // prompt to the conversation can look like one for a moment.
+  asks() {
+    if (waiting(this.screen()) !== 'dialog') this.asking = 0;
+    else this.asking ||= Date.now();
+    return this.asking > 0 && Date.now() - this.asking >= this.steady;
   }
   incident(what) {
     const shown = this.screen()
@@ -253,8 +261,7 @@ export class Terminal {
     // again. The exact message must appear before the pass can count it, and it
     // waits for the prompt hook, which may take a minute to integrate a commit.
     for (const end = Date.now() + 90000; Date.now() < end; await delay(250)) {
-      if (waiting(this.screen()) === 'dialog')
-        throw this.incident('the session is waiting for a person');
+      if (this.asks()) throw this.incident('the session is waiting for a person');
       const last = turn(this.transcript());
       if ((last.typed ?? 0) < this.sent - 1000) continue;
       if (/<pasted_content\b/.test(last.said))
@@ -270,8 +277,7 @@ export class Terminal {
     const end = Date.now() + this.limit;
     for (; Date.now() < end; await delay(1000)) {
       if (!this.alive()) throw new Incident(`the session "${this.name}" has ended`);
-      if (waiting(this.screen()) === 'dialog')
-        throw this.incident('the session is waiting for a person');
+      if (this.asks()) throw this.incident('the session is waiting for a person');
       const file = this.transcript();
       const last = turn(file);
       if (!last.ended || last.at < this.sent - 1000) continue;

@@ -39,8 +39,8 @@ test('The window grows for the one message that does not fit in it', { skip: !tm
   const rows = () =>
     Number(term.tmux('display-message', '-p', '-t', '=tall:', '#{window_height}').stdout);
   const steps = (name) => plan(name).flatMap(([, list]) => list);
-  for (const step of cases.filter((name) => name !== 'orchestration').flatMap(steps))
-    term.fit(step.request);
+  const tall = ['orchestration', 'heavy'];
+  for (const step of cases.filter((name) => !tall.includes(name)).flatMap(steps)) term.fit(step.request);
   assert.equal(rows(), 50);
   term.fit(steps('orchestration')[0].request);
   assert.ok(rows() > 70, String(rows()));
@@ -76,7 +76,7 @@ test('A trust dialog is left to a person, though it marks its choice like a prom
 });
 
 test('A later dialog wins over the previous prompt, even on a retry or exit', async () => {
-  const term = new Terminal({ name: 'guard', cwd: '.', sockets: '.', limit: 100 });
+  const term = new Terminal({ name: 'guard', cwd: '.', sockets: '.', limit: 100, steady: 0 });
   const prompt = [rule, '❯ ', rule].join('\n');
   const dialog = [prompt, 'Do you want to proceed?', '❯ 1. Yes', '  2. No', 'Enter to confirm'].join(
     '\n',
@@ -101,6 +101,20 @@ test('A later dialog wins over the previous prompt, even on a retry or exit', as
   term.shows = async () => {};
   await assert.rejects(term.say('Do the next step.'), /person/);
   assert.deepEqual(writes, ['Do the next step.']);
+});
+
+test('What looks like a dialog for a moment stops nothing', async () => {
+  const term = new Terminal({ name: 'busy', cwd: '.', sockets: '.', steady: 60 });
+  const prompt = [rule, '❯ ', rule].join('\n');
+  let screen = '❯ The end of a tall message';
+  term.screen = () => screen;
+  assert.equal(term.asks(), false);
+  screen = prompt;
+  assert.equal(term.asks(), false);
+  screen = '❯ 1. Yes\nEnter to confirm';
+  assert.equal(term.asks(), false);
+  await delay(80);
+  assert.equal(term.asks(), true);
 });
 
 test('A request that failed for good stops the pass instead of waiting for hours', async () => {
@@ -247,7 +261,7 @@ test('A changed message stops the run and a delayed transcript never gets a seco
   const dir = mkdtempSync(join(tmpdir(), 'bench-typed-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const recorded of ['Correct;', 'Correct', undefined]) {
-    const term = new Terminal({ name: 'verify', cwd: dir, sockets: dir });
+    const term = new Terminal({ name: 'verify', cwd: dir, sockets: dir, steady: 0 });
     const file = join(dir, 'transcript.jsonl');
     const sent = [];
     term.alive = () => true;
