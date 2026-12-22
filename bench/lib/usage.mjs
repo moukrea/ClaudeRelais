@@ -5,10 +5,10 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import { PRICES, priceOf, usd } from './prices.mjs';
+import { PRICES, context, rateOf, usd } from './prices.mjs';
 
-// Every transcript under the given files and folders, sub-agents included:
-// what they asked the model was paid for like the rest.
+// Every transcript under the given files and folders, sub-agents and the agents
+// of a workflow included, however deep: they were paid for like the rest.
 export function transcripts(paths) {
   const found = [];
   const walk = (path) => {
@@ -22,8 +22,9 @@ export function transcripts(paths) {
 }
 
 // A transcript repeats a message while it streams: the last line seen for an
-// identifier carries its final count. A line cut short by a session still
-// writing is skipped, and counted.
+// identifier carries its final count. An agent forked from the conversation
+// starts from a copy of it, which was paid for once, by the conversation. A line
+// cut short by a session still writing is skipped, and counted.
 export function requests(paths) {
   const seen = new Map();
   let torn = 0;
@@ -42,13 +43,16 @@ export function requests(paths) {
       if (row.type !== 'assistant' || !u || !message.id || message.model === '<synthetic>') continue;
       const split = u.cache_creation;
       const before = seen.get(message.id);
+      const side = row.isSidechain === true;
+      if (side && before && !before.side) continue;
       seen.set(message.id, {
         id: message.id,
         at: before?.at ?? Date.parse(row.timestamp),
         session: row.sessionId,
         file,
         model: message.model,
-        side: row.isSidechain === true,
+        effort: row.effort,
+        side,
         input: u.input_tokens ?? 0,
         // Without the split, what was written is counted at the five-minute price.
         write5: split ? (split.ephemeral_5m_input_tokens ?? 0) : (u.cache_creation_input_tokens ?? 0),
@@ -62,7 +66,66 @@ export function requests(paths) {
   return Object.assign(list, { torn });
 }
 
-const context = (r) => r.input + r.write5 + r.write60 + r.read;
+// What a session is told without a person typing, and the words that show it.
+// Relais asks for one word to keep a cache alive, and opens a turn when a
+// decision comes in. Claude Code announces the end of a background task.
+const TOLD = [
+  ['keepalive', 'Answer with the single word Waiting'],
+  ['decision', 'Relais: this now waits for the user'],
+  ['task', '<task-notification>'],
+];
+const said = (content) =>
+  typeof content === 'string'
+    ? content
+    : (content ?? []).map((b) => (b.type === 'text' ? b.text : '')).join('');
+
+// What else happened in the sessions: the summaries of a conversation that had
+// filled its window, and the requests of the turns nobody typed a message for,
+// by message identifier, with what opened each turn.
+export function events(paths) {
+  const compactions = [];
+  const woken = new Map();
+  for (const file of transcripts(paths)) {
+    // `cause` is null until something opens the next turn, empty for a message.
+    let [over, cause, last] = [true, null, undefined];
+    for (const line of readFileSync(file, 'utf8').split('\n')) {
+      let row;
+      try {
+        row = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      const side = row.isSidechain === true;
+      if (row.type === 'system' && row.subtype === 'compact_boundary') {
+        const { trigger, preTokens } = row.compactMetadata ?? {};
+        const at = Date.parse(row.timestamp);
+        compactions.push({ at, session: row.sessionId, side, trigger, tokens: preTokens });
+      }
+      // A sub-agent answers its session: nobody types to it.
+      if (side || row.isCompactSummary) continue;
+      const { message } = row;
+      if (['user', 'attachment', 'queue-operation'].includes(row.type)) {
+        const told = TOLD.find(([, words]) => line.includes(words))?.[0];
+        const typed = row.type === 'user' && !row.isMeta && said(message?.content).trim();
+        // A Stop hook that sends the reply back goes on with the same turn.
+        const back = /Stop hook feedback|hook_blocking_error/.test(line);
+        if (told) cause ??= told;
+        else if (over && (typed || back)) cause = '';
+      }
+      if (row.type !== 'assistant' || !message?.usage || message.model === '<synthetic>') continue;
+      // One message takes several lines, all of the same request.
+      if (message.id !== last) {
+        if (over) cause ??= 'unknown';
+        over = false;
+        if (cause) woken.set(message.id, cause);
+        last = message.id;
+      }
+      if (!over && ['end_turn', 'stop_sequence'].includes(message.stop_reason))
+        [over, cause] = [true, null];
+    }
+  }
+  return { compactions, woken };
+}
 
 // Totals of a set of requests. `peak` is the largest context one request
 // carried; `first` and `last` are the contexts at both ends, in order of time.
@@ -130,7 +193,7 @@ export const between = (list, from, to) => list.filter((r) => r.at >= from && r.
 export function cold(list, at, prices = PRICES) {
   const before = list.filter((r) => r.at < at && !r.side).at(-1);
   if (!before) return 0;
-  const p = priceOf(before.model, prices);
+  const p = rateOf(before, prices);
   return (context(before) * (p.write60 - p.read)) / 1e6;
 }
 
