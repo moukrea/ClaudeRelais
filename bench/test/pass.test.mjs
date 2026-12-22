@@ -185,9 +185,13 @@ test('A report compares only what every pass did, and says what weakens it', () 
   assert.match(text, /\| a \| \$2\.00 · 1 corr\. \| \$3\.00 \|/);
   assert.match(text, /computed\*\* \| \*\*\$2\.00/);
   assert.match(result.warnings.join('\n'), /c1: not closed/);
-  assert.match(text, /Total with compactions\*\* \| \*\*\?\*\*/);
+  assert.match(text, /Total at close\*\* \| \*\*\?\*\*/);
   const closed = compare(result.passes.map((p) => ({ ...p, unseen: 0.5 })));
-  assert.match(render(closed), /Total with compactions\*\* \| \*\*\$2\.50\*\* \| \*\*\$3\.50\*\*/);
+  assert.match(
+    render(closed),
+    /suggested replies, compactions\*\* \| \*\*\$0\.50\*\* \| \*\*\$0\.50\*\*/,
+  );
+  assert.match(render(closed), /Total at close\*\* \| \*\*\$2\.50\*\* \| \*\*\$3\.50\*\*/);
   assert.throws(
     () => compare([{ ...result.passes[0], setup: { case: 'scoped' } }, result.passes[1]]),
     /same case/,

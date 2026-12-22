@@ -144,7 +144,8 @@ export function total(list, prices = PRICES) {
 }
 
 // What Claude Code itself counted. It writes that account in the transcript as a session closes, and
-// it holds what no transcript line shows: the request that summarises a conversation at a compaction.
+// it holds what no transcript line shows: the request that summarises a conversation at a compaction,
+// and those that suggest the next message in grey, which Relais turns off since 0.18.2.
 // `unseen` is the difference, and `open` the sessions that have written no account since their last
 // request: until they close, nobody can say what they are missing.
 export function account(paths, prices = PRICES, since = -Infinity) {
@@ -257,7 +258,7 @@ function main() {
       ` (1 h: ${sum.write60}) · read ${sum.read} · context ${sum.first} → ${sum.last}, peak ${sum.peak}` +
       (sum.torn ? ` · ${sum.torn} unreadable line(s) skipped` : '') +
       `\nWhole sessions, by Claude Code's own account: $${own.usd.toFixed(3)}, of which $${own.unseen.toFixed(3)}` +
-      ` in no transcript line (compactions)` +
+      ` in no transcript line (suggested replies, compactions)` +
       (own.open ? ` · ${own.open} session(s) still open, not in it` : ''),
   );
 }

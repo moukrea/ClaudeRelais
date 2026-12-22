@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { account, asHour, between, cold, events, requests, total } from '../lib/usage.mjs';
 import { priceOf, usd } from '../lib/prices.mjs';
 
@@ -132,6 +134,10 @@ test("What no transcript line shows is read from Claude Code's own account", () 
   const own = account([closed]);
   assert.ok(Math.abs(own.unseen - 1.5) < 1e-9 && Math.abs(own.usd - 2 * one - 1.5) < 1e-9);
   assert.equal(own.open, 0);
+  // Suggested replies are there as well, on the side that keeps them.
+  const reader = fileURLToPath(new URL('../lib/usage.mjs', import.meta.url));
+  const told = execFileSync(process.execPath, [reader, closed], { encoding: 'utf8' });
+  assert.match(told, /\$1\.500 in no transcript line \(suggested replies, compactions\)/);
   // Taken up again and not closed since: its earlier account says nothing of the rest.
   const open = transcript([
     line('m1', '2026-01-01T10:00:00Z', million),

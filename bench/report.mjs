@@ -9,12 +9,13 @@ import { pathToFileURL } from 'node:url';
 import { plan } from './lib/cases.mjs';
 
 const sum = (list, pick) => list.reduce((s, x) => s + pick(x), 0);
+const OPEN = 'not closed, so its suggested replies and compactions are missing from the total';
 
 function closing(file) {
   const { account, steps } = file;
-  if (!account || account.open) return 'not closed, so what its compactions cost is not known';
+  if (!account || account.open) return OPEN;
   // Archived folders may include the closing totals of previous passes or
-  // abandoned attempts. Their compaction costs cannot be assigned by step.
+  // abandoned attempts. Their closing difference cannot be assigned by step.
   const recorded = sum(steps, (s) => s.usage.total.usd);
   const difference = account.usd - account.unseen - recorded;
   if (!Number.isFinite(difference) || Math.abs(difference) > 1e-7)
@@ -181,8 +182,7 @@ export function compare(passes) {
         `${p.name}: ${p.steps.length - common.length} step(s) left out, not done by every pass`,
       );
   for (const p of passes)
-    if (p.unseen === undefined)
-      warnings.push(`${p.name}: ${p.issue ?? 'not closed, so what its compactions cost is not known'}`);
+    if (p.unseen === undefined) warnings.push(`${p.name}: ${p.issue ?? OPEN}`);
     else if (p.steps.length > common.length)
       warnings.push(`${p.name}: closing total omitted because it includes steps left out`);
   // What a pass does not say, it left as the published ones have it.
@@ -238,10 +238,10 @@ export function render({ case: name, steps, passes, totals, warnings }) {
     );
   const total = (label, cell) => out.push(row([`**${label}**`, ...totals.map((t) => `**${cell(t)}**`)]));
   total('Total, measured', (t) => money(t.usd));
-  total('Closing difference, including compactions', (t) =>
+  total('Closing difference: suggested replies, compactions', (t) =>
     t.unseen === undefined ? '?' : money(t.unseen),
   );
-  total('Total with compactions', (t) => (t.closedUsd === undefined ? '?' : money(t.closedUsd)));
+  total('Total at close', (t) => (t.closedUsd === undefined ? '?' : money(t.closedUsd)));
   if (name !== 'scoped') total('With pauses between steps, computed', (t) => money(t.pausedUsd));
   total('Steps passed', (t) => `${t.passed} of ${t.steps}`);
   total('Corrections', (t) => t.corrections);
