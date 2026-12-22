@@ -873,7 +873,7 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
         if !done.is_empty()
             && lines.len() == 1
             && extra.is_empty()
-            && !crate::chat::busy(&path, session)
+            && !crate::chat::holding(&path, session)
             && alerts::quiet(&state, &path, session).unwrap_or(false)
         {
             crate::chat::over(&path, session, &record["nonce"])?;

@@ -249,7 +249,7 @@ impl Conversation {
         checks.dedup();
         let ends = self.concludes(t.s("project"), &recipe)?;
         if ends {
-            self.follow(t.s("id"), &w)?
+            self.follow(&t, &w, turn, correction)?
         }
         let mut how = if correction && ends {
             // This conversation knows how such a ticket goes.
@@ -442,6 +442,12 @@ impl Conversation {
                 "They want no commit. Leave the changes in the worktree."
             );
             return self.finish(&t, &turn, detail, ask);
+        }
+        // It turned out to need no change.
+        if action == "retire" && self.blank(&t)? {
+            self.maintain(&t, "stop", "")?;
+            self.maintain(&self.ticket(t.s("id"))?, action, detail)?;
+            return Ok(info(&self.ticket(t.s("id"))?));
         }
         self.check(&turn)?;
         match action {

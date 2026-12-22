@@ -929,6 +929,9 @@ pub(crate) fn place(turn: &mut V, pending: &str, approves: bool, offered: bool) 
     let (assent, more, go) = (turn["assent"].take(), turn["more"].take(), turn.b("go"));
     let (ordered, dropped, welcome) = (turn.b("ordered"), turn.b("dropped"), turn.b("welcome"));
     turn.without(&["assent", "more", "go", "ordered", "dropped", "welcome"]);
+    if go {
+        turn["onwards"] = json!(true)
+    }
     // "Do it" says yes to the start or the action just proposed. A commit keeps
     // its own words, and a question its own answers.
     if go && approves && !matches!(pending, "" | "delivery" | "human-review" | "question") {

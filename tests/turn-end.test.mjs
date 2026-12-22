@@ -185,8 +185,36 @@ test('A ticket left as it was for a reason is not sent back', async () => {
   assert.equal(await end('Which value do you want?'), undefined);
   assert.equal(await end('Waiting'), undefined);
   // They ask about something else: no order to go on with the work.
-  say('Which files are there?');
-  assert.equal(await end('Only answer.cjs.'), undefined);
+  for (const aside of ['Which files are there?', 'Run the tests.']) {
+    assert.doesNotMatch(String(say(aside)), /still to do/);
+    assert.equal(await end('Only answer.cjs, and they pass.'), undefined);
+  }
+  // It waits for them without a question in its last paragraph.
+  for (const said of [
+    'Should zero stay allowed?\n\nI recommend yes: the cart relies on it.',
+    'I would rename the function first. I wait for your go-ahead before I edit anything.',
+  ]) {
+    assert.match(String(say('Fix the value in answer.cjs.')), /still to do/);
+    assert.equal(await end(said), undefined);
+  }
+});
+
+test('A ticket that needs no change is closed without another yes', async () => {
+  const { api, end, start, state, edit } = await setup('needless');
+  const job = await start();
+  const asked = await end('answer.cjs is right as it is.');
+  assert.match(asked.reason, /still to do[\s\S]*manage retire/);
+  const closed = await api.manage({ id: job.id, action: 'retire', text: 'Nothing to change.' });
+  assert.equal(closed.state, 'retired');
+  assert.equal(await end('It needed no change.', { active: true }), undefined);
+  // One that holds work is still theirs to give up.
+  const other = await start();
+  edit(other, 42);
+  const retire = { id: other.id, action: 'retire', text: 'Nothing to change.' };
+  await assert.rejects(api.manage(retire), /already started/);
+  assert.equal((await state(other.id)).state, 'working');
+});
+
 test('A ticket nobody began costs no request when another change is approved', async () => {
   const { api, say, send, end, start, state, edit, read, follow } = await setup('beside-idle');
   follow();

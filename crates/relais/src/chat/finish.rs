@@ -73,6 +73,16 @@ pub(super) fn unseen(folder: &Path, session: &str, id: &str) -> bool {
 pub(crate) fn busy(folder: &Path, session: &str) -> bool {
     rows(folder, session).is_ok_and(|all| all.iter().any(|r| !r.has("told")))
 }
+/// Whether the end of a reply may have something to deliver. A ticket that a
+/// reply left untouched, for an answer or because it needs nothing, has not.
+pub(crate) fn holding(folder: &Path, session: &str) -> bool {
+    rows(folder, session).is_ok_and(|all| all.iter().any(|r| !r.has("told") && r["left"].is_null()))
+}
+/// Whether a message tells the conversation to go on with a ticket it has not
+/// begun. A question, or "run the tests", does not.
+fn urges(turn: &V) -> bool {
+    !turn.b("asks") && ["changes", "agreed", "onwards"].iter().any(|k| turn.b(k))
+}
 /// They asked for no commit, and have not asked for one since.
 fn kept(row: &V, turn: &V) -> bool {
     turn.b("live") || row.b("keep") && !turn.b("delivers")
@@ -144,7 +154,7 @@ pub(crate) fn spoke(folder: &Path, session: &str, unread: bool, turn: &V) -> Res
             lines.push(format!("Relais · {id} holds changes that wait for background work. Relais delivers them once it has ended. Call manage finish if they do not depend on it."))
         } else if row["mark"] != mark {
             lines.push(format!("Relais · {id} holds changes not delivered yet. Relais delivers them when your reply ends, unless its last paragraph asks a question. Ask one if the work is not complete."))
-        } else if turn.b("canStart") || turn.b("canCorrect") {
+        } else if urges(turn) {
             // Its own subagents may be at work, each in a copy.
             let left = read_json(background(folder, session), json!([]))?;
             if left
@@ -152,10 +162,7 @@ pub(crate) fn spoke(folder: &Path, session: &str, unread: bool, turn: &V) -> Res
                 .iter()
                 .all(|task| row["tasks"].list().contains(task))
             {
-                lines.push(format!(
-                    "Relais · {id} is still to do. {YOURS} Its worktree is unchanged: {}",
-                    row.s("worktree")
-                ))
+                lines.push(format!("Relais · {}", untouched(&row)))
             }
         }
     }
@@ -176,6 +183,28 @@ pub(crate) fn asks(said: &str) -> bool {
         .rposition(|line| line.trim().is_empty())
         .map_or(0, |n| n + 1);
     re!(r"[?？](?:[^\w=&/.?#%+-]|$)").is_match(&lines[first..].join("\n"))
+}
+/// Whether a reply that wrote nothing waits for the person: it asks anywhere,
+/// offers, or puts a plan to them. One that waits for a job does not, even when
+/// it promises a delivery to approve.
+fn defers(said: &str) -> bool {
+    let text = re!(r"(?s)```.*?(?:```|$)|`[^`\n]*`").replace_all(said, "x");
+    asks(said)
+        || !re!(r"(?i)\b(?:(?:is|are|it['’]s|they['’]re|still|now|already) (?:\w+ )?(?:running|working|in progress|under ?way|at work|being (?:done|made|worked on))|in progress|(?:started|launched|opened) (?:\S+ ){0,8}ticket|(?:lanc|d[ée]marr|ouvert)\S* (?:\S+ ){0,3}ticket|tourne(?:nt)?|en cours|au travail)\b").is_match(&text)
+            && (re!(r"[?？](?:[^\w=&/.?#%+-]|$)").is_match(&text)
+                || intent::approved().is_match(&text)
+                || re!(r"(?i)\b(?:wait(?:s|ing)? for|await(?:s|ing)?|need|attends?|en attente de|besoin de) (?:your|ton|ta|tes|votre|vos)\b|\b(?:until|wait(?:ing)? for|before) you\b|\b(?:attends|avant) que tu\b").is_match(&text)
+                || offers(said))
+}
+/// What the model is told of a ticket it opened here and has not begun.
+fn untouched(row: &V) -> String {
+    let (id, tree) = (row.s("id"), row.s("worktree"));
+    if row.b("again") {
+        // Shown again as it is, the next yes would approve what was refused.
+        format!("{id} waits for its correction. {YOURS} Nothing changed since in {tree}. If the person keeps the change as it was, call manage finish to show it again.")
+    } else {
+        format!("{id} is still to do. {YOURS} Its worktree is unchanged: {tree}")
+    }
 }
 /// Text from a repository or a model, as the terminal may show it: nothing in
 /// it acts on the screen or hides from the reader.
@@ -275,6 +304,15 @@ impl Conversation {
     pub(super) fn doing(&self, t: &V) -> Result<bool> {
         Ok(self.ours(t) && jobs::running(&self.c, t.s("id"))?.is_null())
     }
+    /// Opened here and never begun: nothing is lost with it.
+    pub(super) fn blank(&self, t: &V) -> Result<bool> {
+        Ok(self.doing(t)?
+            && rows(&self.folder, &self.session)?.iter().any(|row| {
+                row["id"] == t["id"]
+                    && !row.b("again")
+                    && git::mark(Path::new(row.s("worktree"))).is_ok_and(|mark| row["mark"] == mark)
+            }))
+    }
     /// Where that ticket stands, for a model that asks although it is the one
     /// doing it.
     pub(super) fn yours(&self, t: &V) -> Result<V> {
@@ -283,7 +321,7 @@ impl Conversation {
         }
         let id = t.s("id");
         let how = if unfinished(&self.folder, &self.session, id) {
-            format!("{YOURS} Make the change in this worktree now, then end your reply.")
+            format!("{YOURS} Make the change in this worktree now, then end your reply. Only answer if they just ask about it, or if a question of yours waits for them.")
         } else {
             // Without such a list, another conversation may hold it.
             "A conversation on this device does this ticket, not an agent. If it is this one, make the change in this worktree, then call manage finish.".into()
@@ -295,14 +333,17 @@ impl Conversation {
     }
     /// The mark of the worktree as it is handed over. Until the delivery, any
     /// other content is work left to deliver, whichever turn wrote it. A ticket
-    /// taken up again already holds some, and has no such mark.
-    pub(super) fn follow(&self, id: &str, w: &V) -> Result<()> {
-        let tree = git::tree(w);
-        let new = !git::dirty(tree)? && git::at(tree, "HEAD")? == w.s("base");
+    /// taken up again already holds some, and has no such mark. Nor is there
+    /// anything to deliver in the commit that a correction refuses.
+    pub(super) fn follow(&self, t: &V, w: &V, turn: &V, correction: bool) -> Result<()> {
+        let (id, tree) = (t.s("id"), git::tree(w));
+        let new = !git::dirty(tree)? && (correction || git::at(tree, "HEAD")? == w.s("base"));
         let mark = new.then(|| git::mark(tree)).transpose()?;
         // A server started for an earlier request does not hold this one.
-        let row = json!({"id":id,"worktree":w["path"],"mark":mark,
-            "tasks":read_json(self.tasks(), json!([]))?});
+        let row = json!({"id":id,"worktree":w["path"],"mark":mark,"since":turn["nonce"],
+            "attempts":t["attempts"],"again":correction.then_some(true),
+            "tasks":read_json(self.tasks(), json!([]))?})
+        .compact();
         put(&self.folder, &self.session, id, Some(row))
     }
     pub(super) fn unfollow(&self, id: &str) {
@@ -331,7 +372,10 @@ impl Conversation {
         let t = Runner::new(&self.c, &t, json!({"manual":true}))?.run()?;
         let w = git::checked(&self.c, &t)?;
         self.focus(&t, turn)?;
-        self.update(id, json!({"refused":git::mark(git::tree(&w))?}))?;
+        self.update(
+            id,
+            json!({"refused":git::mark(git::tree(&w))?,"attempts":t["attempts"]}),
+        )?;
         Ok((t, w))
     }
     /// Whether the reply that shows this decision was over when the person
@@ -464,7 +508,10 @@ impl Conversation {
                 self.update(&id, json!({"keep":keep}))?
             }
             let state = self.ticket(&id);
-            let ours = state.as_ref().is_ok_and(|t| self.ours(t));
+            // Stopped, then started again in another window, it is theirs.
+            let ours = state.as_ref().is_ok_and(|t| {
+                self.ours(t) && (!row.has("attempts") || row["attempts"] == t["attempts"])
+            });
             // A turn that Relais or Claude Code opens by itself is no answer
             // to a question, whatever that turn wrote.
             let quiet = same
@@ -477,10 +524,17 @@ impl Conversation {
                 .filter(|task| !row["tasks"].list().contains(task))
                 .collect::<Vec<_>>();
             if quiet && (ours || state.is_err()) {
-                if same && ours && stop.b("asks") {
-                    self.update(&id, json!({"posed":turn["nonce"]}))?
-                } else if same && ours && !keep && running.is_empty() {
-                    idle.push(row)
+                if same && ours && running.is_empty() {
+                    // Opened for this message, or ordered again since. A turn
+                    // that Claude Code opens by itself orders nothing.
+                    let due = row["since"] == turn["nonce"] || urges(turn);
+                    let new = row["left"] != turn["nonce"];
+                    if new {
+                        self.update(&id, json!({"left":turn["nonce"]}))?
+                    }
+                    if new && !asked && !keep && due && !defers(said) {
+                        idle.push(row)
+                    }
                 }
                 continue;
             }
@@ -610,18 +664,19 @@ impl Conversation {
         }
         // They gave an order, a ticket was opened for it, and the reply ends
         // with nothing done and nothing asked.
-        if !asked && turn.b("canStart") && calls.is_empty() && notes.is_empty() && ready.is_empty()
-        {
+        if calls.is_empty() && notes.is_empty() && ready.is_empty() && passed.is_empty() {
             for row in idle {
-                let id = row.s("id");
-                if row["posed"] == turn["nonce"]
-                    || row["reminded"] == turn["nonce"]
-                    || !jobs::running(&self.c, id)?.is_null()
-                {
-                    continue;
+                if jobs::running(&self.c, row.s("id"))?.is_null() {
+                    let none = if row.b("again") {
+                        ""
+                    } else {
+                        " If it needs none, call manage retire and tell the person."
+                    };
+                    calls.push(format!(
+                        "{}\nMake the change there now.{none} If something is missing, ask them.",
+                        untouched(&row)
+                    ))
                 }
-                self.update(id, json!({"reminded":turn["nonce"]}))?;
-                calls.push(format!("{id} is still to do. {YOURS} Its worktree is unchanged: {}\nMake the change there now. If it needs none or something is missing, tell the person.", row.s("worktree")))
             }
         }
         let mut out = match (calls.is_empty(), ready.first(), passed.first()) {
@@ -902,6 +957,32 @@ mod tests {
             "Fixed:\n- zero counts\n- undefined gives null",
         ] {
             assert!(!asks(said), "{said}")
+        }
+    }
+    #[test]
+    fn a_reply_that_waits_for_a_job_does_not_wait_for_the_person() {
+        for said in [
+            "Which value do you want?",
+            "Should zero stay allowed?\n\nI recommend yes: the cart relies on it.",
+            "Two ways to do it.\n\n- Keep zero\n- Reject zero\n\nTell me which one you prefer.",
+            "Voici le plan : je renomme la fonction, puis je migre les appels. J’attends ton accord avant de modifier quoi que ce soit.",
+            "I would rename it first. I wait for your answer.",
+            "I won’t touch the schema until you say so.",
+            "43 breaks the check, so I left the value. Tell me if you want me to change both.",
+        ] {
+            assert!(defers(said), "{said}")
+        }
+        for said in [
+            "The ticket is running. I will show you its result.",
+            "The loans change is still running, so I don’t have a diff to show yet. Relais will bring it back for your approval when it finishes.",
+            "The three changes are running as `R-D30295806A`. When it finishes, Relais will show me the commit, and I’ll push it after you say yes.",
+            "I opened one ticket with your full spec, and it’s now running. There’s no commit to review yet.",
+            "J’ai lancé le ticket `R-E3B516E071` : l’erreur listera les catégories. Il tourne encore.",
+            "Les deux tickets sont encore en cours et n’ont livré aucun commit. Je te montrerai chaque commit dès qu’il sera livré.",
+            "It is as it was.",
+            "Done.",
+        ] {
+            assert!(!defers(said), "{said}")
         }
     }
     #[test]
