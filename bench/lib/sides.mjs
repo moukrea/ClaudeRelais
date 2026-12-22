@@ -515,7 +515,8 @@ export class Relais extends Workspace {
   // Nobody reads a delivery at once, and Relais takes no answer that fast.
   async read() {
     const shown = this.notes('.decision.json').map((p) => p.at ?? 0);
-    await delay(Math.min(2000, Math.max(0, ...shown) + 2000 - Date.now()));
+    const left = Math.max(0, ...shown) + 2000 - Date.now();
+    if (left > 0) await delay(Math.min(2000, left));
   }
   async say(text) {
     await this.read();

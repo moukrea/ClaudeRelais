@@ -79,6 +79,23 @@ test('Only a local commit gets an hour, including when the bench compares older 
   assert.equal(side.approvals.length, 3);
 });
 
+test('Only a delivery that was just shown is given the time to be read', async (t) => {
+  const { side, show } = fixture(t);
+  const warned = [];
+  const note = ({ name }) => warned.push(name);
+  process.on('warning', note);
+  t.after(() => process.off('warning', note));
+  // None yet, then one from five minutes ago: a negative wait would be a warning of Node.
+  await side.read();
+  show(5);
+  await side.read();
+  const from = Date.now();
+  show(0.025);
+  await side.read();
+  assert.ok(Date.now() - from >= 450);
+  assert.deepEqual(warned, []);
+});
+
 test('Approval requests are separate, still counted once and still carried into the next step', async (t) => {
   const { root, side } = fixture(t);
   const old = process.env.CLAUDE_CONFIG_DIR;
