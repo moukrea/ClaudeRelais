@@ -58,34 +58,6 @@ async function settled(id) {
   }
   assert.fail('Job did not reach a decision · ' + job(id, 'launcher.log'));
 }
-test('An approval that starts the next ticket still reaches the model', async () => {
-  const { scope, path } = await setup('Chained work', ['lib', 'site']);
-  const views = { atEnd: true };
-  const { say, send, api, end } = conversation(scope.projects, path, true, scope, views);
-  const card = { provider: 'lib', consumer: 'site', contract: 'Returns a number.', requests: true };
-  say('Publish the interface for the site.');
-  await api.coordinate({ action: 'publish', ...card });
-  say('oui');
-  await api.coordinate({ action: 'confirm' });
-  say('Fix both projects and run the jobs together.');
-  await api.coordinate({
-    action: 'plan',
-    topic: 'Chain',
-    design: 'Use a common numeric value.',
-    tasks: [task('lib'), { ...task('site'), uses: ['lib'] }],
-    start: true,
-  });
-  say('Yes');
-  const { steps, result } = await api.coordinate({ action: 'confirm' });
-  assert.equal(result.point?.kind, 'delivery', JSON.stringify(result));
-  await end('Here is the change.');
-  await pause(1600);
-  const told = await send('I reviewed and approve.');
-  assert.match(told, /integrated it in relais\/lib\/integration/);
-  assert.ok(told.includes('Next in line') && told.includes(steps[1].id), told);
-  const next = await settled(steps[1].id);
-  await client.change(next, 'retire');
-});
 test('Workspace chat shares a scoped card, sequences isolated jobs after approval and checks the exact two commits', async () => {
   const { say, api, path } = await setup('Shared work', ['api', 'app']);
   const card = {
@@ -467,4 +439,33 @@ test('A suspended consumer can request a change, release its slot and resume onl
   assert.equal(result.questions, 1);
   assert.equal(result.usage.requests, 2);
   assert.equal(git(join(path, 'dependent'), 'show', 'main:answer.cjs'), 'module.exports = 40');
+});
+// Last: the interface it publishes would join the migration above.
+test('An approval that starts the next ticket still reaches the model', async () => {
+  const { scope, path } = await setup('Chained work', ['lib', 'site']);
+  const views = { atEnd: true };
+  const { say, send, api, end } = conversation(scope.projects, path, true, scope, views);
+  const card = { provider: 'lib', consumer: 'site', contract: 'Returns a number.', requests: true };
+  say('Publish the interface for the site.');
+  await api.coordinate({ action: 'publish', ...card });
+  say('oui');
+  await api.coordinate({ action: 'confirm' });
+  say('Fix both projects and run the jobs together.');
+  await api.coordinate({
+    action: 'plan',
+    topic: 'Chain',
+    design: 'Use a common numeric value.',
+    tasks: [task('lib'), { ...task('site'), uses: ['lib'] }],
+    start: true,
+  });
+  say('Yes');
+  const { steps, result } = await api.coordinate({ action: 'confirm' });
+  assert.equal(result.point?.kind, 'delivery', JSON.stringify(result));
+  await end('Here is the change.');
+  await pause(1600);
+  const told = await send('I reviewed and approve.');
+  assert.match(told, /integrated it in relais\/lib\/integration/);
+  assert.ok(told.includes('Next in line') && told.includes(steps[1].id), told);
+  const next = await settled(steps[1].id);
+  await client.change(next, 'retire');
 });
