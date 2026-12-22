@@ -34,7 +34,7 @@ export function due(id, scenario) {
   const index = steps.findIndex((step) => step.id === id);
   if (index < 0) throw new Error(`no such step: ${id}`);
   const done = steps.slice(0, index + 1);
-  if (['everyday', 'orchestration'].includes(kind)) return done.flatMap(partsOf);
+  if (['everyday', 'orchestration', 'heavy'].includes(kind)) return done.flatMap(partsOf);
   if (kind === 'scoped') return scenario === 'long' ? done : [steps[index]];
   const small = listSteps('scoped').filter((step) => LASTING.includes(step.id));
   return [

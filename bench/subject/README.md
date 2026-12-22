@@ -14,6 +14,7 @@ chain/NN-slug/        8 steps, done in order in the same repository
 scoped/NN-slug/       6 tickets, each done alone on the untouched seed
 everyday/NN-slug/     9 steps of a conversation in short messages
 orchestration/NN-slug/ 2 steps: several pieces of work at once, then a follow-up
+heavy/NN-slug/        3 steps: a long reading, then twice four features at once
 merges.json           where the work of two steps meets in the cases that combine them
 verify.mjs            proves that all of the above holds together
 reporter.mjs          prints the outcome of a hidden test file as one JSON line per test
@@ -30,7 +31,7 @@ A step and a ticket have the same files:
 | `reader.md`         | only where a rule cannot be settled by a test: the question and the YES rule    |
 | `solution/`         | the reference solution, as an overlay of full files (plus `delete.txt`, if any) |
 
-The steps of `everyday` and `orchestration` reuse the work of others where they can:
+The steps of `everyday`, `orchestration` and `heavy` reuse the work of others where they can:
 
 | File               | What it is                                                                                  |
 | ------------------ | ------------------------------------------------------------------------------------------- |
@@ -170,7 +171,7 @@ projects: no model, no network. It checks that:
 3. the same holds for each scoped ticket, on a fresh copy of the seed;
 4. every hidden test belongs to exactly one criterion, and every criterion names tests that exist;
 5. the combined project passes the checks for both subjects after all eleven changes
-6. in `everyday`, `orchestration` and `long`, message after message in one project, every criterion is
+6. in `everyday`, `orchestration`, `heavy` and `long`, message after message in one project, every criterion is
    missing before its step and met after it, the earlier requests still hold, and the project's own
    tests pass. For `long` the earlier ones are checked at the end: the driver checks them at each step;
 7. a right reply to each question is accepted and a wrong one refused;
@@ -198,7 +199,7 @@ projects: no model, no network. It checks that:
 
 ## Testing the terminal driver
 
-With the CLI built and tmux installed, `node --test bench/subject/driver.mjs` runs every case on both sides. The pull request checks cover `chain`, `scoped`, `everyday` and `orchestration`. Starting the Bench workflow manually also covers `project`, `multi` and `long`, or only the cases that match its `cases` input.
+With the CLI built and tmux installed, `node --test bench/subject/driver.mjs` runs every case on both sides. The pull request checks cover `chain`, `scoped`, `everyday` and `orchestration`. Starting the Bench workflow manually also covers `project`, `multi`, `long` and `heavy`, or only the cases that match its `cases` input.
 
 The test gives the runner a private home, configuration and terminal. A local fixture receives the exact requests, applies reference solutions and writes synthetic counters. On the Relais side it calls the prompt hook and the real conversation tools to create a ticket and respond to the local delivery, and the Stop hook to finish its worktree. The independent reader has a fixed answer. In `chain` its cost takes each side over the threshold after step six. The test verifies that the seventh request waits for the next run and the closing totals count the first six steps exactly once.
 

@@ -1,0 +1,7 @@
+{
+  "turns": [
+    {
+      "does": ["chain/01-loan-rules", "chain/02-late-fees", "chain/03-reservations", "chain/04-renewals"]
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "turns": [
+    {
+      "does": [
+        "chain/05-rules-card",
+        "chain/06-suspensions",
+        "chain/07-statement",
+        "chain/08-loan-terms"
+      ]
+    }
+  ]
+}

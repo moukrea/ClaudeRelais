@@ -52,9 +52,9 @@ test('One conversation covers two subjects in sequence or two repositories in al
 });
 
 test('The cases of real use are one conversation each, with the messages of a step kept apart', () => {
-  const all = ['everyday', 'long', 'orchestration'].map((name) => plan(name));
+  const all = ['everyday', 'long', 'orchestration', 'heavy'].map((name) => plan(name));
   assert.ok(all.every((groups) => groups.length === 1));
-  const [everyday, long, orchestration] = all.map(([[, steps]]) => steps);
+  const [everyday, long, orchestration, heavy] = all.map(([[, steps]]) => steps);
   assert.equal(everyday.length, 9);
   const turns = everyday.flatMap((step) => step.turns);
   assert.equal(turns.filter((turn) => turn.expects === 'answer').length, 3);
@@ -76,6 +76,24 @@ test('The cases of real use are one conversation each, with the messages of a st
     assert.ok(first.includes(long.find((step) => step.id === id).request), id);
   assert.match(first, /in parallel, in the background/);
   assert.doesNotMatch(first + second, /\{\{/);
+  // The heavy conversation gets the eight requests of the chain in two orders.
+  const [, ...orders] = heavy.map((step) => step.request);
+  for (const [n, step] of plan('chain')[0][1].entries())
+    assert.ok(orders[Math.floor(n / 4)].includes(step.request), step.id);
+});
+
+test('A heavy conversation starts by reading the same year of notes on both sides', (t) => {
+  const [one, two] = [folder(t), folder(t)].map((root) => prepare(root, 'heavy').toolshed);
+  const [first] = plan('heavy')[0][1];
+  const names = first.turns[0].say.match(/docs\/log\/\S+\.md/g);
+  assert.deepEqual(
+    names.map((name) => name.slice(9)),
+    fs.readdirSync(join(one, 'docs/log')),
+  );
+  const [a, b] = [one, two].map((dir) => names.map((name) => fs.readFileSync(join(dir, name), 'utf8')));
+  assert.deepEqual(a, b);
+  // Long enough to weigh, short enough for one reading each.
+  for (const text of a) assert.ok(text.length > 40000 && text.length < 70000, String(text.length));
 });
 
 test('A step that asks for a push says so', () => {

@@ -191,7 +191,7 @@ async function main() {
   const chain = listSteps('chain');
   const scoped = listSteps('scoped');
   const stock = listSteps('stock');
-  const composed = ['everyday', 'orchestration'];
+  const composed = ['everyday', 'orchestration', 'heavy'];
   const all = [...chain, ...stock, ...scoped, ...composed.flatMap(listSteps)];
   for (const wanted of options.steps) {
     if (!all.some((step) => step.id === wanted)) throw new Error(`no such step: ${wanted}`);

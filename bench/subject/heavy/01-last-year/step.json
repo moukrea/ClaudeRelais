@@ -1,0 +1,9 @@
+{
+  "turns": [
+    {
+      "say": "@docs/log/2025-01.md @docs/log/2025-02.md @docs/log/2025-03.md @docs/log/2025-04.md @docs/log/2025-05.md @docs/log/2025-06.md @docs/log/2025-07.md @docs/log/2025-08.md @docs/log/2025-09.md @docs/log/2025-10.md @docs/log/2025-11.md That is our desk log of last year, keep it in mind for what follows. Where does the spare key hang in the end? One line.",
+      "expects": "answer",
+      "reply": true
+    }
+  ]
+}

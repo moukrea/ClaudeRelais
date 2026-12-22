@@ -58,6 +58,43 @@ export function includeStock(project) {
     fs.copyFileSync(path.join(DEPOT, relative), path.join(project, relative));
 }
 
+// What the desk wrote down last year: eleven files of about 18,000 tokens, the same every time. A
+// conversation that has read them all is as heavy as one that has lasted for days.
+export function includeLog(project) {
+  const people = ['Ada', 'Bruno', 'Chloé', 'Dina', 'Elias', 'Farah', 'Gus', 'Hanna', 'Ivo', 'June'];
+  const tools = ['ladder', 'sander', 'hedge trimmer', 'spirit level', 'torque wrench', 'post digger'];
+  const notes = [
+    'came back clean',
+    'has a loose handle, tightened at the desk',
+    'was asked for again, noted by hand',
+    'left with the long cable',
+    'was dry after a night on the bench',
+    'needs a new blade before spring',
+  ];
+  const keys = {
+    '02': 'under the counter',
+    '05': 'in the blue toolbox',
+    '09': 'behind the paint shelf',
+  };
+  let seed = 7;
+  const pick = (list) => list[(seed = (seed * 48271) % 2147483647) % list.length];
+  const dir = path.join(project, 'docs', 'log');
+  fs.mkdirSync(dir, { recursive: true });
+  for (let month = 1; month <= 11; month++) {
+    const name = `2025-${String(month).padStart(2, '0')}`;
+    const lines = [`# Desk log, ${name}`, ''];
+    for (let i = 0; i < 560; i++) {
+      const day = `${name}-${String(1 + Math.floor(i / 20)).padStart(2, '0')}`;
+      lines.push(
+        `- ${day}: ${pick(people)} at the desk. The ${pick(tools)} of ${pick(people)} ${pick(notes)}.`,
+      );
+      const key = keys[name.slice(5)];
+      if (i === 301 && key) lines.push(`- ${day}: from now on the spare key of the shed hangs ${key}.`);
+    }
+    fs.writeFileSync(path.join(dir, `${name}.md`), lines.join('\n') + '\n');
+  }
+}
+
 // A solution is an overlay of full files, plus delete.txt naming the files that go away.
 export function applySolution(solution, project) {
   for (const relative of walk(solution)) {
