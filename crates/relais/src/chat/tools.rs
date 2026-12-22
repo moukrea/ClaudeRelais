@@ -256,10 +256,14 @@ impl Conversation {
             true,
         )?;
         // A message starts one job. What else it asks for is kept, so that the
-        // model has nothing to write again.
+        // model has nothing to write again. The same job is not kept twice.
         let first = fs::read_to_string(self.grant(&turn))
             .ok()
-            .filter(|id| b.b("start") && turn.b("canStart") && id.starts_with("R-"))
+            .filter(|id| {
+                b.b("start")
+                    && turn.b("canStart")
+                    && self.ticket(id).is_ok_and(|t| t["title"] != b["title"])
+            })
             .unwrap_or_default();
         let start = b.b("start") && first.is_empty();
         if start {
