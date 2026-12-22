@@ -117,7 +117,7 @@ async function request(text) {
         return undefined;
       }
       assert.match(told, /Relais has integrated it/, told);
-      const push = /more than this commit.*: git push origin (\S+)\./.exec(told)?.[1];
+      const push = /more than this commit.*: git push origin ([^\s,]+)[.,]/.exec(told)?.[1];
       if (push) execFileSync('git', ['push', '-q', 'origin', push], { cwd });
       return 'Done.';
     }
