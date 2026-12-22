@@ -227,7 +227,13 @@ pub(crate) struct Change {
     /// The files both show, and the generated ones that are only named.
     pub files: Vec<String>,
     pub made: Vec<String>,
+    /// The sensitive ones, which call for this reading, and those of them that
+    /// are generated and too long to be shown, such as a lock file.
+    pub sensitive: Vec<String>,
+    pub long: Vec<String>,
 }
+/// The generated but sensitive files a review shows, in characters of diff.
+const LOCKS: usize = 20_000;
 pub(crate) fn change(c: &State, id: &str, w: &V, r: &V, base: &str) -> Result<Change> {
     let dir = tree(w);
     let mut files = changes(dir, base)?;
@@ -236,12 +242,42 @@ pub(crate) fn change(c: &State, id: &str, w: &V, r: &V, base: &str) -> Result<Ch
         409,
         "Potentially sensitive file in the diff. Manual review required."
     );
-    let mut made = crate::handover::made(dir, &files, r)?;
-    if made.len() == files.len() {
-        // Nothing else to show.
-        made.clear()
+    let sensitive = files
+        .iter()
+        .filter(|f| crate::git::sensitive(r, std::slice::from_ref(*f)))
+        .cloned()
+        .collect::<Vec<_>>();
+    let (locks, mut made): (Vec<_>, Vec<_>) = crate::handover::made(dir, &files, r)?
+        .into_iter()
+        .partition(|f| sensitive.contains(f));
+    let (mut long, mut room) = (vec![], LOCKS);
+    for f in locks {
+        let shown = git(
+            dir,
+            &[
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                base,
+                "HEAD",
+                "--",
+                &f,
+            ],
+        )
+        .map_or(usize::MAX, |diff| diff.len());
+        if shown <= room {
+            room -= shown
+        } else {
+            long.push(f)
+        }
     }
-    files.retain(|f| !made.contains(f));
+    if made.len() + long.len() == files.len() {
+        // Nothing else to show.
+        made.clear();
+        long.clear()
+    }
+    files.retain(|f| !made.contains(f) && !long.contains(f));
+    let whole = made.is_empty() && long.is_empty();
     let read = |context: &str| {
         let mut args = vec![
             "diff",
@@ -254,7 +290,7 @@ pub(crate) fn change(c: &State, id: &str, w: &V, r: &V, base: &str) -> Result<Ch
             "HEAD",
             "--",
         ];
-        if !made.is_empty() {
+        if !whole {
             args.extend(files.iter().map(String::as_str))
         }
         git(dir, &args)
@@ -274,6 +310,8 @@ pub(crate) fn change(c: &State, id: &str, w: &V, r: &V, base: &str) -> Result<Ch
         file,
         files,
         made,
+        sensitive,
+        long,
     })
 }
 #[allow(clippy::too_many_arguments)]

@@ -158,6 +158,17 @@ test('A reviewer is told which generated files changed, without their content', 
   assert.ok(change.includes('b/GUIDE.md') && !change.includes('b/bundle.cjs'));
 });
 
+test('A reviewer is shown the sensitive files, or told how to read a long one', (t) => {
+  const { draft, seen } = recorded(t, 'locks');
+  assert.equal(draft('--start').state, 'approval');
+  const { opening } = seen('review');
+  assert.match(opening, /read them first: package-lock\.json, vendor\/auth\/login\.js\./);
+  assert.ok(opening.includes('+module.exports = () => true'), opening);
+  assert.ok(!opening.includes('{"line": 1}'), opening);
+  assert.match(opening, /are left out: bundle\.min\.js\. /);
+  assert.match(opening, /with `git diff [0-9a-f]{40} HEAD -- <file>`: package-lock\.json\./);
+});
+
 test('A sensitive path is reviewed, then waits for the person', (t) => {
   const { cli, draft, roles } = recorded(t);
   cli('init', '--project', 'demo', '--sensitive', 'answer.cjs');

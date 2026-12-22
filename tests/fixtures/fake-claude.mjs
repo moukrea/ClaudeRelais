@@ -295,6 +295,13 @@ if (mode.startsWith('overnight-') && role === 'worker') {
     if (mode === 'long-docs')
       for (const name of ['GUIDE.md', 'answer.test.cjs', 'bundle.cjs'])
         writeFileSync(name, '// One more line\n'.repeat(500));
+    // Generated files, two of them in places that call for a look.
+    if (mode === 'locks') {
+      mkdirSync('vendor/auth', { recursive: true });
+      writeFileSync('vendor/auth/login.js', 'module.exports = () => true\n');
+      writeFileSync('package-lock.json', '{"line": 1}\n'.repeat(2500));
+      writeFileSync('bundle.min.js', 'x\n');
+    }
     // The first attempt breaks something else. Told so, the session repairs it.
     if (mode === 'breaks')
       writeFileSync('broken.txt', /these fail with the change/.test(input) ? 'no\n' : 'yes\n');

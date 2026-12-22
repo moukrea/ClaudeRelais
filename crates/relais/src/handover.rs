@@ -177,14 +177,25 @@ pub(crate) fn review(
             e["known"].strings().join("; ")
         ))
     }
-    let aside = if change.made.is_empty() {
-        String::new()
-    } else {
-        format!(
+    if !change.sensitive.is_empty() {
+        text.push_str(&format!(
+            " This project is sensitive about these files, so read them first: {}",
+            few(&change.sensitive, 12)
+        ))
+    }
+    let mut aside = String::new();
+    if !change.made.is_empty() {
+        aside.push_str(&format!(
             " Generated files changed too and are left out: {}",
             few(&change.made, 8)
-        )
-    };
+        ))
+    }
+    if !change.long.is_empty() {
+        aside.push_str(&format!(
+            " Sensitive but too long to be shown, look for what matters in them with `git diff {base} HEAD -- <file>`: {}",
+            few(&change.long, 8)
+        ))
+    }
     let whole = format!(
         "\n\nThe complete diff follows. Use this copy.{aside}\n{}",
         change.diff
@@ -380,6 +391,8 @@ mod tests {
             file: "change.diff".into(),
             files: vec!["a.ts".into()],
             made: vec![],
+            sensitive: vec![],
+            long: vec![],
         };
         let prompt = |room| review(&t, "Define a", "base", &change, 30000, room);
         let inline = prompt(9000);
@@ -393,6 +406,16 @@ mod tests {
         assert!(large.contains("sed -n 1,2p."));
         assert!(large.ends_with("It touches a.ts."));
         assert!(!large.contains(&change.diff));
+        assert!(!large.contains("sensitive"));
+        // The reason for the reading is told, whatever is shown of it.
+        let change = Change {
+            sensitive: vec!["a.ts".into(), "Cargo.lock".into()],
+            long: vec!["Cargo.lock".into()],
+            ..change
+        };
+        let text = review(&t, "Define a", "base", &change, 30000, 9000);
+        assert!(text.contains("read them first: a.ts, Cargo.lock."));
+        assert!(text.contains("`git diff base HEAD -- <file>`: Cargo.lock.\n+let a"));
     }
     #[test]
     fn a_change_too_long_to_be_read_whole_is_offered_file_by_file() {
@@ -409,6 +432,8 @@ mod tests {
             file: "change.diff".into(),
             files: vec!["src/a.ts".into(), "b c.ts".into()],
             made: (0..10).map(|n| format!("dist/{n}.js")).collect(),
+            sensitive: vec![],
+            long: vec![],
         };
         // A limit above what Claude Code returns whole changes nothing.
         let text = review(
