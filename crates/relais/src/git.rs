@@ -513,7 +513,9 @@ fn intact(c: &State, t: &V, r: &V, w: &V, live: &V) -> Result<bool> {
         && !dirty(tree(w))?
         && w["spec"] == signature(t, r, source(live))?)
 }
-pub(crate) fn prepare(c: &State, t: &V, r: &V) -> Result<V> {
+/// Claims the worktree of a ticket on its current base. With somebody to work
+/// there, conflicts with that base are left open for them to settle.
+pub(crate) fn prepare(c: &State, t: &V, r: &V, worker: bool) -> Result<V> {
     let project = t.s("project");
     let s = current_base(c, project, r, t)?;
     if t.has("bundle") {
@@ -577,19 +579,35 @@ pub(crate) fn prepare(c: &State, t: &V, r: &V) -> Result<V> {
             409,
             "Save your work before updating the base"
         );
+        let mut base = if !target.is_empty() && !ancestor(path, target, s.s("main"))? {
+            target
+        } else {
+            s.s("main")
+        };
         for candidate in [target, s.s("main")] {
             if candidate.is_empty() || ancestor(path, candidate, &at(path, "HEAD")?)? {
                 continue;
             }
             let mut args: Vec<&str> = identity(path);
             args.extend(["merge", "--no-edit", "--no-gpg-sign", candidate]);
-            git(path, &args)?;
+            let Err(e) = git(path, &args) else { continue };
+            let files = paths(&git(
+                path,
+                &["diff", "--name-only", "--diff-filter=U", "-z"],
+            )?);
+            if files.is_empty() {
+                return Err(e);
+            }
+            if !worker {
+                git(path, &["merge", "--abort"])?;
+                return Err(fault(409, format!("{}{}", tr(CONFLICT), files.join(", "))));
+            }
+            w["conflicts"] = json!(files);
+            if candidate == target {
+                base = target
+            }
+            break;
         }
-        let base = if !target.is_empty() && !ancestor(path, target, s.s("main"))? {
-            target
-        } else {
-            s.s("main")
-        };
         w["targetSha"] = json!(target);
         w[if finale(t) { "combinedBase" } else { "base" }] = json!(base);
         w.without(&["last"]);
@@ -601,6 +619,29 @@ pub(crate) fn prepare(c: &State, t: &V, r: &V) -> Result<V> {
         save(c, &w)?
     }
     Ok(w)
+}
+pub(crate) const CONFLICT: &str = "The new base conflicts with this work in ";
+/// What whoever works in this worktree has to settle first, if anything.
+pub(crate) fn unsettled(w: &V) -> String {
+    if !w.has("conflicts") {
+        return String::new();
+    }
+    let files = w["conflicts"].strings().join(", ");
+    format!("The base moved: its merge is open in this worktree. First settle the conflicts in {files}, keep what both sides want and leave no marker.")
+}
+/// The files whose conflict with the base is still written in them.
+pub(crate) fn conflicted(w: &V) -> Vec<&str> {
+    let marked = |name: &&str| {
+        fs::read(tree(w).join(name)).is_ok_and(|text| {
+            text.split(|c| *c == b'\n')
+                .any(|line| line.starts_with(b"<<<<<<< ") || line.starts_with(b">>>>>>> "))
+        })
+    };
+    w["conflicts"]
+        .strings()
+        .into_iter()
+        .filter(marked)
+        .collect()
 }
 pub(crate) fn stage(cwd: &Path) -> Result<Vec<String>> {
     let new = paths(&git(
@@ -656,23 +697,29 @@ pub(crate) fn assert_clean(c: &State, w: &V, commit: &str) -> Result<()> {
     );
     Ok(())
 }
-pub(crate) fn assert_base(w: &V) -> Result<()> {
+fn advanced(w: &V) -> Result<bool> {
     let dir = source(w);
-    at(dir, w.s("baseRef"))?;
     let live = tip(dir, w.s("baseRef"), w.b("follow"))?;
     let target = tip(dir, w.s("target"), w.b("follow"))?;
+    Ok(w["targetSha"] != target || !ancestor(dir, &live, &at(tree(w), "HEAD")?)?)
+}
+fn same_bundle(w: &V) -> Result<bool> {
+    let dir = source(w);
+    Ok(!w.has("bundle")
+        || rev(dir, &bundle_branch(dir, w.s("project"), w.s("bundle"))?)? == w.s("stageHead"))
+}
+/// The base moved since the checks, and nothing else did.
+pub(crate) fn overtaken(w: &V) -> Result<bool> {
+    Ok(advanced(w)? && same_bundle(w)?)
+}
+pub(crate) fn assert_base(w: &V) -> Result<()> {
+    at(source(w), w.s("baseRef"))?;
     check!(
-        w["targetSha"] == target && ancestor(dir, &live, &at(tree(w), "HEAD")?)?,
+        !advanced(w)?,
         409,
         "The base advanced. Resume to refresh the branch and checks."
     );
-    if w.has("bundle") {
-        check!(
-            rev(dir, &bundle_branch(dir, w.s("project"), w.s("bundle"))?)? == w.s("stageHead"),
-            409,
-            "Bundle branch changed"
-        );
-    }
+    check!(same_bundle(w)?, 409, "Bundle branch changed");
     Ok(())
 }
 pub(crate) fn integrate(c: &State, w: &V, commit: &str) -> Result<()> {

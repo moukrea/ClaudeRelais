@@ -3,6 +3,7 @@
 //! checks, commits and shows the change itself. The model is asked again only
 //! when something is left for it to do.
 use super::heard::{ended, offers};
+use super::work::handed_back;
 use super::*;
 use crate::{ipc, process::Cancel};
 
@@ -606,14 +607,14 @@ impl Conversation {
         form: &Form,
     ) -> Result<V> {
         let id = one.t.s("id");
-        let failed = e.to_string().starts_with(tr("Failed check"));
+        let failed = handed_back(e);
         let error = output(&local_error(&e.to_string()));
         let mine = self.ours(&self.ticket(id)?);
         if form.gone() || failed {
             let back = if mine {
-                Ok(())
+                Ok(V::Null)
             } else {
-                self.reclaim(id, turn).map(|_| ())
+                self.reclaim(id, turn).map(|(_, w)| w)
             };
             if form.gone() {
                 // Unfinished checks refuse nothing.
@@ -621,7 +622,10 @@ impl Conversation {
                 return Ok(V::Null);
             }
             return Ok(again(&match back {
-                Ok(()) => format!("{id} · {}\n\nQuoted test output. Fix this failure in the worktree without weakening the checks, then conclude again. If it does not come from your change, leave everything as it is and tell the person.",cut(&error,6000)),
+                Ok(w) if w.has("conflicts") => {
+                    format!("{id} · {} Then conclude again.", git::unsettled(&w))
+                }
+                Ok(_) => format!("{id} · {}\n\nQuoted test output. Fix this failure in the worktree without weakening the checks, then conclude again. If it does not come from your change, leave everything as it is and tell the person.",cut(&error,6000)),
                 Err(e) => {
                     self.unfollow(id);
                     format!("{id} · {}\n\nQuoted test output. The ticket could not be taken back: {}. Tell the person what is needed.",cut(&error,6000),one_line(&local_error(&e.to_string()),800))

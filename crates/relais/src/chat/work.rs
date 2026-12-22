@@ -1,4 +1,11 @@
 use super::*;
+/// Whoever does the work here can still settle this.
+pub(super) fn handed_back(e: &anyhow::Error) -> bool {
+    let why = e.to_string();
+    ["Failed check", git::CONFLICT]
+        .iter()
+        .any(|k| why.starts_with(tr(k)))
+}
 impl Conversation {
     pub(super) fn observe(
         &mut self,
@@ -37,7 +44,7 @@ impl Conversation {
                 t = step.clone()
             }
         }
-        let mut data = self.present(&t, turn, false, if code == Some(0) { ask } else { None })?;
+        let mut data = self.show(&t, turn, false, if code == Some(0) { ask } else { None })?;
         if code.is_some_and(|s| s != 0) {
             data["error"]=json!("Job interrupted or refused. Check commands, budget and dependencies. No automatic retry.");
             // The launcher's last words say why: a limit, a budget, a missing check.
@@ -207,12 +214,14 @@ impl Conversation {
         } else {
             "Call manage finish (id, brief text) for checks and commit."
         };
+        let mut how = format!("Edit only in this worktree via absolute paths. Reuse reads at this base. {tests} Await extra tests. {end}");
+        if w.has("conflicts") {
+            how = format!("{} {how}", git::unsettled(&w))
+        }
         Ok(info(&t).with(json!({"worktree":w["path"],"base":w["base"],
             "automaticChecks":(!checks.is_empty()).then_some(checks),
             "model":t.has("model").then_some("Applies to a separate agent only. /model changes this conversation."),
-            "instruction":format!(
-            "Edit only in this worktree via absolute paths. Reuse reads at this base. {tests} Await extra tests. {end}"
-        )}).compact()))
+            "instruction":how}).compact()))
     }
     /// The end of a ticket this conversation did itself. Relais checks what its
     /// worktree holds, commits it and delivers it like the work of an agent,
@@ -235,15 +244,19 @@ impl Conversation {
                 }
                 Ok(result)
             }
-            Err(e) if e.to_string().starts_with(tr("Failed check")) => {
+            Err(e) if handed_back(&e) => {
                 let (again, w) = self.reclaim(t.s("id"), turn)?;
+                if w.has("conflicts") {
+                    return Ok(info(&again).with(json!({"worktree":w["path"],"instruction":
+                        format!("{} Then call manage finish again.",git::unsettled(&w))})));
+                }
                 Ok(info(&again).with(json!({"failed":cut(&e.to_string(),6000),"worktree":w["path"],"instruction":
                     "Quoted test output. Fix this failure in the worktree without weakening the checks, then call manage finish again. If it does not come from your change, leave everything as it is and tell the person."})))
             }
             Err(e) => Err(e),
         }
     }
-    fn offer(&self, t: &V, turn: &V, kind: &str, fields: V) -> Result<V> {
+    pub(super) fn offer(&self, t: &V, turn: &V, kind: &str, fields: V) -> Result<V> {
         let ok = self.announce(&self.decision(t, turn, kind, fields)?, turn)?;
         let msg = if ok {
             "Explain this action and ask for confirmation in the conversation. On the next explicit yes use respond. Do not ask the user to type a command."

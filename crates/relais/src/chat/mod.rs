@@ -380,11 +380,16 @@ impl Conversation {
         );
         self.consume(turn, &format!("share-{key}"))
     }
-    fn verify(&self, t: &V) -> Result<V> {
+    /// The commit is as its checks left it, whatever became of its base.
+    fn intact(&self, t: &V) -> Result<V> {
         let w = git::checked(&self.c, t)?;
         check!(t.has("evidence"), 409, "Missing evidence.");
         git::assert_recipe(&self.c, &w, t, &self.c.recipe(t.s("project"))?)?;
         git::assert_clean(&self.c, &w, t["evidence"].s("sha"))?;
+        Ok(w)
+    }
+    fn verify(&self, t: &V) -> Result<V> {
+        let w = self.intact(t)?;
         git::assert_base(&w)?;
         Ok(w)
     }

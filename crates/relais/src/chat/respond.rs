@@ -108,7 +108,7 @@ impl Conversation {
         if !changed.has("id") || !changed.has("rev") {
             return Ok(changed);
         }
-        self.present(&changed, turn, false, None)
+        self.show(&changed, turn, false, None)
     }
     /// Delivers what was just approved. The companion sees the approval too and
     /// may have taken the delivery first: it is the same one, so its end is
@@ -138,6 +138,11 @@ impl Conversation {
             "Confirm the plan explicitly."
         );
         let report = t["proof"] == "report";
+        // Their yes was for the commit they read, not for the one that the
+        // new base calls for.
+        if kind == "delivery" && self.overtaken(t)? {
+            return self.show(t, turn, false, None);
+        }
         if kind != "plan" && !report {
             self.verify(t)?;
         }
@@ -201,6 +206,14 @@ impl Conversation {
             return Ok(json!({}));
         }
         let id = p.s("id").to_owned();
+        let sha = cut(p.s("sha"), 12);
+        let shown = self.ticket(&id)?;
+        if self.overtaken(&shown)? {
+            // This hook has no time to run the checks again.
+            return Ok(
+                json!({"text":format!("Relais · {id} · this message approves commit {sha}, but Relais could not integrate it: the base advanced since. Call ticket now: it refreshes the branch and checks, and shows the new commit for another yes.")}),
+            );
+        }
         let text = match self.respond(&json!({"id":id})) {
             Ok(done) if done["state"] == "delivered" => {
                 self.unfollow(&id);
@@ -209,7 +222,7 @@ impl Conversation {
                 } else {
                     String::new()
                 };
-                format!("{id} · this message approved commit {}. Relais has integrated it in {}. Do not call respond. Confirm it in one short sentence, without repeating the checks.{next}",cut(p.s("sha"),12),done.s("delivery"))
+                format!("{id} · this message approved commit {sha}. Relais has integrated it in {}. Do not call respond. Confirm it in one short sentence, without repeating the checks.{next}",done.s("delivery"))
             }
             Ok(done) => {
                 self.unfollow(&id);
@@ -217,7 +230,6 @@ impl Conversation {
             }
             Err(e) => {
                 let why = one_line(&local_error(&e.to_string()), 800);
-                let sha = cut(p.s("sha"), 12);
                 let t = self.ticket(&id).unwrap_or_default();
                 // Approved from elsewhere, or the integration waits its turn.
                 let known = t["evidence"]["sha"] == p["sha"];

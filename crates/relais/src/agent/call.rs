@@ -364,6 +364,9 @@ impl Runner<'_> {
             // The session knows the ticket and its own work: only what it has
             // not seen is said.
             let mut parts = vec![];
+            if w.has("conflicts") {
+                parts.push(git::unsettled(w))
+            }
             if !self.followup.is_empty() {
                 parts.push(self.followup.clone())
             } else if !t.s("lastAnswer").is_empty() && answered(details) {
@@ -405,6 +408,9 @@ impl Runner<'_> {
                 let started =
                     git::dirty(tree(w))? || !git::changes(tree(w), w.s("base"))?.is_empty();
                 let mut text = handover::opening(t, &request, started, w.s("said"));
+                if w.has("conflicts") {
+                    text.push_str(&format!("\n\n{}", git::unsettled(w)))
+                }
                 if !self.followup.is_empty() {
                     text.push_str(&format!("\n\n{}", self.followup))
                 }

@@ -476,13 +476,13 @@ impl<'a> Runner<'a> {
             uid()
         };
         let combined = joint(t);
-        self.set(if paused{"resume"}else{"claim"},json!({"session":id,"review":review.then_some(true),"landing":landing.then_some(true),"manual":(manual&&!self.opts.b("recheck")).then_some(true),"watch":!manual&&!self.c.local(),"managed":!manual&&envvar("RELAIS_MANAGED")=="1"}).compact())?;
+        self.set(if paused{"resume"}else{"claim"},json!({"session":id,"review":review.then_some(true),"landing":landing.then_some(true),"manual":(manual&&(self.opts.b("chat")||!self.opts.b("recheck"))).then_some(true),"watch":!manual&&!self.c.local(),"managed":!manual&&envvar("RELAIS_MANAGED")=="1"}).compact())?;
         self.executing = true;
         if self.t["state"] == "landing" {
             self.w = old;
             return Ok(());
         }
-        self.w = git::prepare(self.c, &self.t, &self.r)?;
+        self.w = git::prepare(self.c, &self.t, &self.r, !self.opts.b("machine"))?;
         if combined {
             self.w["peers"] = json!(peers);
             git::save(self.c, &self.w)?
@@ -580,6 +580,13 @@ impl<'a> Runner<'a> {
             s.reserve()?;
             if s.opts.b("manual") {
                 return Ok(());
+            }
+            if s.w.has("conflicts") {
+                // Its checks would only fail: a session settles them first.
+                handed = None;
+                if !plain(&s.t, &s.r) {
+                    s.followup = git::unsettled(&s.w)
+                }
             }
             let mut fixes = 0;
             loop {

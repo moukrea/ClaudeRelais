@@ -58,6 +58,28 @@ async function setup(project, atEnd = true) {
   const branch = `relais/${project}/integration`;
   return { ...chat, cwd, say, request, state, edit, deliver, wait, branch };
 }
+function commit(cwd, file, text) {
+  writeFileSync(join(cwd, file), text);
+  git(cwd, 'add', '.');
+  const who = ['-c', 'user.name=Studio', '-c', 'user.email=studio@example.invalid'];
+  git(cwd, ...who, 'commit', '-qm', 'Later work');
+}
+// Two changes done here wait for the person, the second one on the table.
+async function pair(project, ...files) {
+  const chat = await setup(project);
+  commit(chat.cwd, 'answer.cjs', 'module.exports = 42\n');
+  const jobs = [];
+  for (const [file, text] of files) {
+    chat.say(`Add ${file}.`);
+    const title = `Change ${jobs.length + 1}`;
+    const job = await chat.api.draft({ ...chat.request, title, scope: [file] });
+    writeFileSync(join(job.worktree, file), text);
+    assert.match((await chat.end('Added.')).systemMessage, /Reply “yes”/);
+    await delay(1600);
+    jobs.push(job);
+  }
+  return { ...chat, jobs };
+}
 
 test('A yes starts what the last reply proposed. Said to anything else, it starts nothing', async () => {
   const { api, say, end, request, state, deliver } = await setup('agreed');
@@ -223,4 +245,86 @@ test('A model named for a ticket done here is said to apply to agents only', asy
   const job = await api.draft({ ...request, model: 'opus', effort: 'max' });
   assert.match(job.model, /separate agent only[^]*\/model/);
   cli(cwd, 'stop', job.id);
+});
+
+test('A delivery overtaken by another one is refreshed as it is shown, and approved by nobody', async () => {
+  const { api, say, jobs, cwd, branch } = await pair('refreshed', ['a.txt', 'A\n'], ['b.txt', 'B\n']);
+  const [a, b] = jobs;
+  say('yes');
+  assert.equal((await api.respond({ id: b.id })).state, 'delivered');
+  const before = (await client.get(a.id)).ticket;
+  const landed = git(cwd, 'rev-parse', branch);
+  say('Show me the first change.');
+  const shown = await api.ticket({ id: a.id });
+  assert.equal(shown.point.kind, 'delivery');
+  assert.match(shown.notice, /new commit/);
+  const after = (await client.get(a.id)).ticket;
+  assert.equal(after.state, 'approval');
+  assert.notEqual(after.evidence.sha, before.evidence.sha);
+  assert.deepEqual(after.evidence.gates, ['check', 'regression']);
+  assert.deepEqual(after.calls, before.calls);
+  assert.equal(git(cwd, 'show', `${after.evidence.sha}:b.txt`), 'B');
+  assert.equal(git(cwd, 'rev-parse', branch), landed);
+  await assert.rejects(api.respond({ id: a.id }));
+
+  // A yes to a commit that the base has left behind is for that commit only.
+  commit(cwd, 'c.txt', 'C\n');
+  say('yes');
+  const again = await api.respond({ id: a.id });
+  assert.equal(again.point.kind, 'delivery');
+  assert.notEqual(again.evidence.sha, after.evidence.sha);
+  assert.equal(git(cwd, 'rev-parse', branch), landed);
+  say('yes');
+  const done = await api.respond({ id: a.id });
+  assert.equal(done.state, 'delivered');
+  for (const [file, text] of ['A', 'B', 'C'].map((text) => [text.toLowerCase() + '.txt', text]))
+    assert.equal(git(cwd, 'show', `${branch}:${file}`), text);
+});
+
+test('A refresh that cannot pass says so once, and a yes hands over what is left to fix', async () => {
+  const late = "module.exports = require('fs').existsSync(__dirname + '/b.txt') ? 0 : 42\n";
+  const broken = await pair('refresh-red', ['answer.cjs', late], ['b.txt', 'B\n']);
+  let [a, b] = broken.jobs;
+  broken.say('yes');
+  await broken.api.respond({ id: b.id });
+  broken.say('Show me the first change.');
+  const red = await broken.api.ticket({ id: a.id });
+  assert.match(red.failed, /Failed check/);
+  assert.match(red.notice, /Nothing is approved or integrated/);
+  assert.equal(await broken.state(a.id), 'paused');
+  broken.say('yes');
+  assert.equal((await broken.api.respond({ id: a.id })).state, 'working');
+  broken.edit(a, 'module.exports = 42 // fixed\n');
+  assert.match((await broken.end('Fixed.')).systemMessage, /Reply “yes”/);
+
+  const { api, say, end, state, jobs, cwd, branch } = await pair(
+    'refresh-conflict',
+    ['note.txt', 'one\n'],
+    ['note.txt', 'two\n'],
+  );
+  [a, b] = jobs;
+  say('yes');
+  await api.respond({ id: b.id });
+  const landed = git(cwd, 'rev-parse', branch);
+  say('Show me the first change.');
+  const stuck = await api.ticket({ id: a.id });
+  assert.match(stuck.failed, /conflicts with this work in note\.txt/);
+  assert.equal(await state(a.id), 'paused');
+  assert.equal(git(cwd, 'rev-parse', branch), landed);
+  say('oui');
+  const open = await api.respond({ id: a.id });
+  assert.equal(open.state, 'working');
+  assert.match(open.instruction, /settle the conflicts in note\.txt/);
+  const note = join(open.worktree, 'note.txt');
+  assert.match(readFileSync(note, 'utf8'), /^<<<<<<< /m);
+  // Left as they are, they are no change to deliver.
+  const left = await end('Done.');
+  assert.equal(left.decision, 'block');
+  assert.match(left.reason, /note\.txt/);
+  writeFileSync(note, 'one\ntwo\n');
+  assert.match((await end('Both lines stay.', { active: true })).systemMessage, /Reply “yes”/);
+  await delay(1600);
+  say('yes');
+  assert.equal((await api.respond({ id: a.id })).state, 'delivered');
+  assert.equal(git(cwd, 'show', `${branch}:note.txt`), 'one\ntwo');
 });

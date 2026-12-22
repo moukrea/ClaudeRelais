@@ -373,7 +373,7 @@ impl Conversation {
                 "question" | "delivery" | "plan" | "request"
             ) || t["state"] == "review" && t["point"]["kind"] == "return"
             {
-                return self.present(t, &turn, b.b("openReview"), None);
+                return self.show(t, &turn, b.b("openReview"), None);
             }
             self.focus(t, &turn)?;
         }

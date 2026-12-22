@@ -626,6 +626,16 @@ test('A publication still needs a recent proposal, including when integration pu
     await assert.rejects(api.respond({ id }), /Present one decision/);
     assert.equal((await client.get(id)).ticket.state, 'approval');
     assert.equal(git(remote, 'rev-parse', 'main'), git(cwd, 'rev-parse', 'main'));
+    // What leaves this machine is never refreshed on the way.
+    const { sha } = (await client.get(id)).ticket.evidence;
+    writeFileSync(join(cwd, 'note.txt'), 'Later work\n');
+    git(cwd, 'add', '.');
+    git(cwd, 'commit', '-qm', 'Later work');
+    git(cwd, 'push', '-q', 'origin', 'main');
+    say('Show me the change.');
+    await assert.rejects(api.ticket({ id }), /base advanced/);
+    const { ticket } = await client.get(id);
+    assert.deepEqual([ticket.state, ticket.evidence.sha], ['approval', sha]);
     // The following tests share this profile and its pending decision limit.
     cli(cwd, 'retire', id);
   }
@@ -1010,7 +1020,7 @@ test('Review choices and test protection preserve explicit negative instructions
   assert.equal(turnIntent('Non, garde aussi les valeurs négatives.').canCorrect, true);
 });
 
-test('A stale approval can be rechecked in chat without another model call', async () => {
+test('A stale approval is refreshed in chat without another model call, and never applied', async () => {
   const cwd = join(home, 'refresh');
   repo(cwd);
   cli(cwd, 'init', ...checks);
@@ -1020,21 +1030,21 @@ test('A stale approval can be rechecked in chat without another model call', asy
   const result = await api.draft(draft('refresh'));
   const id = result.id;
   const before = (await client.get(id)).ticket;
-  writeFileSync(join(cwd, 'note.txt'), 'New information\n');
-  git(cwd, 'add', 'note.txt');
-  git(
-    cwd,
-    '-c',
-    'user.name=Studio',
-    '-c',
-    'user.email=studio@example.invalid',
-    'commit',
-    '-qm',
-    'New information',
-  );
-  say('oui');
-  await assert.rejects(api.respond({ id }), /base advanced/);
-  assert.equal((await client.get(id)).ticket.state, 'approval');
+  const advance = (file) => {
+    writeFileSync(join(cwd, file), 'New information\n');
+    git(cwd, 'add', file);
+    git(
+      cwd,
+      '-c',
+      'user.name=Studio',
+      '-c',
+      'user.email=studio@example.invalid',
+      'commit',
+      '-qm',
+      'New information',
+    );
+  };
+  advance('note.txt');
   say('Actualise la base et rejoue les contrôles.');
   const proposal = await api.manage({ id, action: 'recheck' });
   assert.equal(proposal.action, 'recheck');
@@ -1043,10 +1053,17 @@ test('A stale approval can be rechecked in chat without another model call', asy
   assert.equal(again.point.kind, 'delivery');
   assert.notEqual(again.evidence.sha, before.evidence.sha);
   assert.deepEqual((await client.get(id)).ticket.calls, before.calls);
+  // The base moves once more before the answer, which was for that commit.
+  advance('more.txt');
+  say('Je valide');
+  const newer = await api.respond({ id });
+  assert.equal(newer.point.kind, 'delivery');
+  assert.notEqual(newer.evidence.sha, again.evidence.sha);
+  assert.deepEqual((await client.get(id)).ticket.calls, before.calls);
   assert.equal(git(cwd, 'branch', '--list', 'relais/refresh/integration'), '');
   say('Je valide');
   assert.equal((await api.respond({ id })).state, 'delivered');
-  assert.equal(git(cwd, 'show', 'relais/refresh/integration:note.txt'), 'New information');
+  assert.equal(git(cwd, 'show', 'relais/refresh/integration:more.txt'), 'New information');
 });
 
 test('A manual binary review in chat cannot serve as delivery approval', async () => {

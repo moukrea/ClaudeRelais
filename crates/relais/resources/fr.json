@@ -636,6 +636,8 @@
   "Review symlinks and submodules manually": "Lien symbolique ou sous-module à examiner manuellement",
   "Local changes after saving": "Modifications locales après sauvegarde",
   "Contents changed since verification. Resume and verify again.": "Le contenu a changé depuis la preuve. Reprendre et vérifier.",
+  "The new base conflicts with this work in ": "La nouvelle base est en conflit avec ce travail dans ",
+  "Conflict markers left in ": "Marques de conflit restantes dans ",
   "The base advanced. Resume to refresh the branch and checks.": "La base a avancé. Reprendre pour actualiser la branche et les preuves.",
   "Bundle branch changed": "Branche de chantier modifiée",
   "Project settings forbid local delivery": "Livraison locale interdite par la recette",

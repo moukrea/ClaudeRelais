@@ -31,7 +31,7 @@ fn fixture() -> Result<Fixture> {
     c.bind("shop", &root, true)?;
     let t = json!({"id":"R-AABBCC0000","project":"shop","title":"Respond with 42","proof":"tests","criteria":"responds correctly","scope":["answer.js","tests"]});
     let r=defaults().with(json!({"base":"main","check":"node tests/answer.js","regression":"node --check answer.js","sandbox":if process::sandbox(){"linux"}else{"trusted"}}));
-    let w = prepare(&c, &t, &r)?;
+    let w = prepare(&c, &t, &r, false)?;
     private_dir(&tree(&w).join("tests"))?;
     fs::write(
         tree(&w).join("tests/answer.js"),
@@ -105,7 +105,7 @@ fn advance_requires_fresh_proof() -> Result<()> {
         .unwrap_err()
         .to_string()
         .contains("advanced"));
-    let mut fresh = prepare(&c, &t, &r)?;
+    let mut fresh = prepare(&c, &t, &r, false)?;
     let next = check_work(&c, &mut fresh, &t, &r, true, &stop)?;
     assert_ne!(proof["sha"], next["sha"]);
     integrate(&c, &fresh, next.s("sha"))

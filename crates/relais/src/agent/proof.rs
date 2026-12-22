@@ -31,6 +31,17 @@ impl Runner<'_> {
             &self.t,
             &self.c.recipe(self.t.s("project"))?,
         )?;
+        let left = git::conflicted(&self.w);
+        check!(
+            left.is_empty(),
+            409,
+            format!(
+                "{} · {}{}",
+                tr("Failed check"),
+                tr("Conflict markers left in "),
+                left.join(", ")
+            )
+        );
         let (r, t) = (&self.r, &self.t);
         let last = &self.w["last"];
         let full = !intermediate(t);
@@ -132,7 +143,7 @@ impl Runner<'_> {
             "files":files,"complete":!force&&init::automatic(r),"high":high,"plain":plain.then_some(true),
             "red":w["red"]["sha"]
         }).compact()))?;
-        self.w.without(&["handed"]);
+        self.w.without(&["handed", "conflicts"]);
         git::save(self.c, &self.w)
     }
     /// The result of a ticket that asks for a text. The folder must be as the
@@ -283,6 +294,13 @@ impl Runner<'_> {
             if s.t["proof"] == "report" {
                 return s.report(summary, report, assumptions);
             }
+            // Another delivery may have landed meanwhile. Checked at once on
+            // the base it goes to, this one has no refresh to wait for.
+            if s.r["delivery"] == "integration" && s.r["merge"] == "person" && git::overtaken(&s.w)?
+            {
+                git::snapshot(s.c, &s.w, "Work to verify")?;
+                s.w = git::prepare(s.c, &s.t, &s.r, false)?;
+            }
             s.submit(
                 summary,
                 assumptions,
@@ -304,7 +322,8 @@ impl Runner<'_> {
                 && git::at(tree(&w), "HEAD")? == handed.s("sha")
             {
                 return self.protect(|s| {
-                    s.opts.merge(json!({"manual":true,"recheck":true}));
+                    s.opts
+                        .merge(json!({"manual":true,"recheck":true,"machine":true}));
                     s.reserve()?;
                     s.submit(
                         handed.s("summary"),
@@ -335,7 +354,7 @@ impl Runner<'_> {
             git::assert_clean(s.c,&w,before.s("sha"))?;
             check!(w["last"]["sha"]==before["sha"],409,"Latest local evidence not found.");
             if pending{s.set("refresh",json!({"sha":before["sha"],"text":tr("Refreshing the branch and checks before approval.")}))?}
-            s.opts.merge(json!({"manual":true,"recheck":true}));
+            s.opts.merge(json!({"manual":true,"recheck":true,"machine":true}));
             s.reserve()?;
             if s.t["state"]=="landing"{return s.verify_or_land()}
             s.w.without(&["last"]);git::save(s.c,&s.w)?;

@@ -53,7 +53,7 @@ fn measured(v: &V) -> Result<&V> {
     Ok(&v["usage"])
 }
 fn baseline(c: &Client, t: &V, r: &V, user: &str, reference: bool, stop: &Cancel) -> Result<V> {
-    let w = git::prepare(c, t, r)?;
+    let w = git::prepare(c, t, r, false)?;
     let mut run = Run::new(c, "worker", r, git::tree(&w), stop);
     run.name = format!("{} Implementation", t.s("id"));
     run.project = Some(t.s("project").into());

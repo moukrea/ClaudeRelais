@@ -70,6 +70,50 @@ impl Conversation {
             "Approved in the terminal. Give the resulting state and branch in one sentence.",
         ))
     }
+    /// Only the local base moved since this delivery passed its checks.
+    pub(super) fn overtaken(&self, t: &V) -> Result<bool> {
+        if t["state"] != "approval"
+            || t["point"]["kind"] != "delivery"
+            || t["claim"]["device"] != self.c.device()
+            || self.writable(t).is_err()
+            || !self
+                .decision(t, &V::Null, "delivery", V::Null)?
+                .b("localCommit")
+        {
+            return Ok(false);
+        }
+        self.intact(t).map_or(Ok(false), |w| git::overtaken(&w))
+    }
+    /// Presents a ticket as it stands now. A local delivery whose base moved is
+    /// first brought up to date: that merge and its checks need no model, and
+    /// approve nothing. The new commit is another decision.
+    pub(super) fn show(&self, t: &V, turn: &V, open: bool, ask: Option<&mut Form>) -> Result<V> {
+        if !self.overtaken(t)? {
+            return self.present(t, turn, open, ask);
+        }
+        let done = match Runner::new(&self.c, t, json!({"chat":true}))?.recheck() {
+            Ok(done) => done,
+            Err(e) => {
+                let now = self.ticket(t.s("id"))?;
+                // Refused before anything changed.
+                if now["state"] != "paused" || self.runnable(&now).is_err() {
+                    return Err(e);
+                }
+                let out = self.offer(&now, turn, "start", V::Null)?;
+                return Ok(out.with(json!({"failed":cut(&local_error(&e.to_string()),3000),
+                    "notice":"The base had advanced and this delivery does not pass on it. Nothing is approved or integrated. Say what failed in one sentence, then offer this start to fix it."})));
+            }
+        };
+        if done["state"] == "review" && !done.has("point") {
+            let review = json!({"operation":{"name":"review"}});
+            return Ok(self.offer(&done, turn, "review", review)?.with(
+                json!({"notice":"The base had advanced: merged, and the checks passed. The new commit needs its independent review again before it can be approved."}),
+            ));
+        }
+        Ok(self.present(&done, turn, open, ask)?.with(
+            json!({"notice":"The base had advanced: merged, checked again, new commit. No earlier yes counts for it."}),
+        ))
+    }
     pub(super) fn present(&self, t: &V, turn: &V, open: bool, ask: Option<&mut Form>) -> Result<V> {
         self.focus(t, turn)?;
         alerts::shown(&self.c, &self.folder, t, &self.session);
