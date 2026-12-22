@@ -413,6 +413,10 @@ test('An approval settles the commit, and leaves to the model what they asked fo
   say('yes');
   const done = await api.respond({ id });
   assert.match(done.instruction, /more than this commit.*git push origin and that branch/);
+  // Asked for later, it is git's work: the ticket has nothing left to approve.
+  say('Merge it into main.');
+  const later = await api.manage({ action: 'land', id });
+  assert.match(later.instruction, /^Already integrated.* in main or pushed, do that now with git/);
   await end('It is pushed.');
 
   // What the last reply kept for later is owed too.

@@ -437,6 +437,16 @@ impl Conversation {
             "review" if t["point"]["kind"] == "return" => {
                 return self.present(&t, &turn, true, None)
             }
+            // The ticket has nothing left to give: git does the rest at their word.
+            "land" if t["state"] == "delivered" => {
+                let at = self.whereabouts(&t)?;
+                let how = if at.is_object() {
+                    format!("Already integrated, on this machine only. If they ask for it in {} or pushed, do that now with git: it needs no ticket and no approval.", at.s("base"))
+                } else {
+                    "Already delivered. Name the branch or link.".into()
+                };
+                return Ok(info(&t).with(json!({"delivery":t["delivery"],"instruction":how})));
+            }
             "land" => check!(
                 t["state"] == "landing" && t.has("evidence"),
                 409,
