@@ -567,8 +567,10 @@ impl Conversation {
             "Approval not recognised. Ask for a clear answer. If the message is a correction, pass it in text."
         );
         let text = if copied { given } else { said };
+        // A plain no refuses what is shown, and answers a question.
         check!(
-            !re!(r"(?i)^(?:non|no|stop|annule|annuler|cancel|pause)\s*[!.]?$").is_match(text),
+            !re!(r"(?i)^(?:stop|annule|annuler|cancel|pause)\s*[!.]?$").is_match(text)
+                && (kind == "question" || !re!(r"(?i)^(?:non|no)\s*[!.]?$").is_match(text)),
             409,
             "Awaiting a decision. No job started."
         );

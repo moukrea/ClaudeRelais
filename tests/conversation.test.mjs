@@ -198,6 +198,24 @@ test('Questions and sensitive plans can be resolved without leaving the conversa
   assert.equal(turnIntent('Do not change any files').canStart, false);
 });
 
+test('A plain no answers the question of an agent', async () => {
+  const cwd = join(home, 'plain-no');
+  repo(cwd, 'ask');
+  cli(cwd, 'init', ...checks, '--flow', 'guided');
+  const { projects } = await resolveScope(client, cwd);
+  const { say, api } = conversation(projects, cwd);
+  say('Please fix the answer.');
+  const { id, point } = await api.draft({ ...draft('plain-no'), route: 'delegated' });
+  assert.equal(point.kind, 'question');
+  say('Stop');
+  await assert.rejects(api.respond({ id }), /decision|recognised/i);
+  await api.ticket({ id });
+  say('Non.');
+  await api.respond({ id });
+  assert.equal((await client.get(id)).ticket.lastAnswer, 'Non.');
+  cli(cwd, 'retire', id);
+});
+
 test('Read-only test requests still allow a fix, unlike a read-only conversation', () => {
   for (const prompt of [
     'Fix the bug without changing the existing tests.',
