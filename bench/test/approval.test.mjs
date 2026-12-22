@@ -99,16 +99,21 @@ test('Approval requests are separate, still counted once and still carried into 
         message: { id: 'm' + n, model: 'claude-opus-5-5', usage: { input_tokens: n } },
       }),
     );
+    const compactMetadata = { trigger: 'auto', preTokens: 99000 };
+    const full = { type: 'system', subtype: 'compact_boundary', sessionId: 's', compactMetadata };
+    rows.push(JSON.stringify({ ...full, timestamp: new Date(at + times[0]) }));
     writeFileSync(join(dest, 's.jsonl'), rows.join('\n'));
   };
   add(side.project, [1, 3, 5, 7]);
   add(join(root, 'other'), [4]);
   side.approvals = [{ from: at + 3, to: at + 6 }];
-  const { lines, total } = await side.usage(at, at + 6);
+  const { lines, total, models, compactions } = await side.usage(at, at + 6);
   assert.equal(lines.conversation.requests, 1);
   assert.equal(lines.approval.requests, 2);
   assert.equal(lines.agent.requests, 1);
   assert.equal(total.requests, 4);
+  assert.deepEqual(compactions, { conversation: 1, agent: 1 });
+  assert.deepEqual(models.approval, { 'claude-opus-5-5 · ?': 2 });
   assert.equal(total.input, 13);
   const next = await side.usage(at + 6, at + 10);
   assert.equal(next.paused, (5 * (8 - 0.2)) / 1e6);

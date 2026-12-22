@@ -99,7 +99,7 @@ export function events(paths) {
       if (row.type === 'system' && row.subtype === 'compact_boundary') {
         const { trigger, preTokens } = row.compactMetadata ?? {};
         const at = Date.parse(row.timestamp);
-        compactions.push({ at, session: row.sessionId, side, trigger, tokens: preTokens });
+        compactions.push({ at, file, session: row.sessionId, side, trigger, tokens: preTokens });
       }
       // A sub-agent answers its session: nobody types to it.
       if (side || row.isCompactSummary) continue;
