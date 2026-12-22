@@ -223,6 +223,51 @@ test "$(cat vendor/test.txt)" = test
     Ok(())
 }
 #[test]
+fn mounted_dependencies_only_ask_for_the_same_packages() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        mut w,
+        mut r,
+        stop,
+        _tmp,
+        ..
+    } = fixture()?;
+    // Judged before any command runs: no sandbox is needed here.
+    r.merge(json!({"sandbox":"linux","deps":["node_modules"]}));
+    let path = tree(&w).to_owned();
+    let write = |dir: &Path, version: &str, mini: &str| -> Result<()> {
+        let own = json!({"version":version,"dependencies":{"mini":mini}});
+        let lock = json!({"version":version,"packages":{"":own,"packages/ui":{"version":version},
+            "node_modules/mini":{"version":mini}}});
+        let manifest = own.with(json!({"scripts":{"release":version}}));
+        fs::write(dir.join("package.json"), manifest.to_string())?;
+        fs::write(dir.join("package-lock.json"), lock.to_string())?;
+        Ok(())
+    };
+    write(&path, "1.0.0", "2.0.0")?;
+    fs::write(path.join(".gitignore"), "node_modules/\n")?;
+    let base = snapshot(&c, &w, "Manifests")?;
+    w["base"] = json!(base);
+    git(&root, &["merge", "--ff-only", &base])?;
+    private_dir(&root.join("node_modules/mini"))?;
+    fs::write(root.join("node_modules/mini/index.js"), "")?;
+    // A new script and a new version of the project install nothing else.
+    write(&path, "1.1.0", "2.0.0")?;
+    assert_eq!(dependencies(&w, &r)?.len(), 3);
+    write(&path, "1.1.0", "2.1.0")?;
+    let said = dependencies(&w, &r).unwrap_err().to_string();
+    assert!(said.contains("verify package.json. ") && said.contains("init --no-deps"));
+    // Work that asks for them can be taken up again, to finish or undo it.
+    setup(&c, &mut w, &r, &stop)?;
+    // Here the project folder is the one that asks for others.
+    git(&path, &["restore", "."])?;
+    setup(&c, &mut w, &r, &stop)?;
+    write(&root, "1.0.0", "3.0.0")?;
+    assert!(setup(&c, &mut w, &r, &stop).is_err());
+    Ok(())
+}
+#[test]
 fn a_merge_that_changes_no_file_is_still_to_record() -> Result<()> {
     let Fixture { c, w, _tmp, .. } = fixture()?;
     let path = tree(&w);

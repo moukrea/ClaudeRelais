@@ -12,7 +12,64 @@ use std::os::fd::OwnedFd;
 use std::os::unix::{net::UnixStream, process::CommandExt};
 use wait_timeout::ChildExt;
 
-fn dependencies(w: &V, r: &V) -> Result<Vec<String>> {
+/// The files that say which packages a folder holds, the manifest first.
+fn manifests(name: &str) -> &'static [&'static str] {
+    if name == "node_modules" {
+        &[
+            "package.json",
+            "package-lock.json",
+            "npm-shrinkwrap.json",
+            "pnpm-lock.yaml",
+            "yarn.lock",
+            "bun.lock",
+            "bun.lockb",
+        ]
+    } else {
+        &["composer.json", "composer.lock"]
+    }
+}
+/// What decides the installed packages in package.json.
+const PACKAGES: [&str; 9] = [
+    "dependencies",
+    "devDependencies",
+    "optionalDependencies",
+    "peerDependencies",
+    "overrides",
+    "resolutions",
+    "workspaces",
+    "packageManager",
+    "pnpm",
+];
+/// Whether two versions of such a file ask for the same packages. The rest of
+/// package.json, a script or the version of the project, says nothing of them,
+/// nor does the copy npm keeps of it in its lock file.
+fn alike(file: &str, a: &[u8], b: &[u8]) -> bool {
+    fn own(manifest: &mut V) {
+        if let Some(fields) = manifest.as_object_mut() {
+            fields.retain(|k, _| PACKAGES.contains(&k.as_str()))
+        }
+    }
+    let asked = |text: &[u8]| {
+        let mut v: V = serde_json::from_slice(text).ok()?;
+        match file {
+            "package.json" => own(&mut v),
+            "package-lock.json" | "npm-shrinkwrap.json" => {
+                v.without(&["name", "version"]);
+                let all = v.get_mut("packages").and_then(V::as_object_mut);
+                for (path, entry) in all.into_iter().flatten() {
+                    // The project itself, or one of its workspaces.
+                    if !path.contains("node_modules/") {
+                        own(entry)
+                    }
+                }
+            }
+            _ => return None,
+        }
+        Some(v)
+    };
+    a == b || asked(a).is_some_and(|v| asked(b) == Some(v))
+}
+pub(crate) fn dependencies(w: &V, r: &V) -> Result<Vec<String>> {
     let mut args = Vec::new();
     for name in r["deps"].strings() {
         check!(
@@ -52,21 +109,7 @@ fn dependencies(w: &V, r: &V) -> Result<Vec<String>> {
                 tr("Install dependencies in an ignored directory without symlinks · ")
             )
         );
-        let (manifest, locks): (&str, &[&str]) = if name == "node_modules" {
-            (
-                "package.json",
-                &[
-                    "package-lock.json",
-                    "npm-shrinkwrap.json",
-                    "pnpm-lock.yaml",
-                    "yarn.lock",
-                    "bun.lock",
-                    "bun.lockb",
-                ],
-            )
-        } else {
-            ("composer.json", &["composer.lock"])
-        };
+        let (manifest, locks) = manifests(name).split_first().unwrap();
         let selected = locks
             .iter()
             .copied()
@@ -77,7 +120,7 @@ fn dependencies(w: &V, r: &V) -> Result<Vec<String>> {
             409,
             format!("{}{name}", tr("A lock file is required for "))
         );
-        for f in std::iter::once(manifest).chain(selected) {
+        for f in std::iter::once(*manifest).chain(selected) {
             let a = source(w).join(f);
             let b = tree(w).join(f);
             check!(
@@ -86,9 +129,13 @@ fn dependencies(w: &V, r: &V) -> Result<Vec<String>> {
                     && !a.is_symlink()
                     && !b.is_symlink()
                     && try_git(tree(w), &["ls-files", "--error-unmatch", "--", f])? == f
-                    && fs::read(a)? == fs::read(b)?,
+                    && alike(f, &fs::read(a)?, &fs::read(b)?),
                 409,
-                format!("{}{f}", tr("Dependencies do not match the check · verify "))
+                format!(
+                    "{}{f}. {}",
+                    tr("Dependencies do not match the check · verify "),
+                    tr("The checks use the packages of the project folder: install the same ones there, or stop mounting them with claude-relais init --no-deps.")
+                )
             );
         }
         args.extend([
@@ -797,7 +844,15 @@ pub(crate) fn verify_recipe(c: &State, project: &str, r: &V) -> Result<V> {
     })
 }
 pub(crate) fn setup(c: &State, w: &mut V, r: &V, stop: &Cancel) -> Result<()> {
-    dependencies(w, r)?;
+    // Work that changes the packages can still be taken up again: its checks say
+    // what to install.
+    let mut args = vec!["diff", "--name-only", w.s("base"), "--"];
+    for name in r["deps"].strings() {
+        args.extend(manifests(name))
+    }
+    if git(tree(w), &args)?.is_empty() {
+        dependencies(w, r)?;
+    }
     if !r.s("prepare").is_empty() && !w.b("prepared") {
         let out = execute(c, w, r, r.s("prepare"), "prepare", stop, None)?;
         check!(

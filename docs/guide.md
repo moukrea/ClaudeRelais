@@ -248,7 +248,7 @@ claude-relais init --project catalog --deps node_modules \
 claude-relais verify
 ```
 
-On Linux, `--deps node_modules`, `--deps vendor` for Composer or `--deps node_modules,vendor` mount ignored top-level directories for sandboxed preparation and checks only. Their roots cannot be symlinks. The mount cannot hide existing worktree content. Track manifests and at least one lockfile and keep them identical in both checkouts. A changed lockfile stops the check. `init --no-deps` removes mounts.
+On Linux, `--deps node_modules`, `--deps vendor` for Composer or `--deps node_modules,vendor` mount ignored top-level directories for sandboxed preparation and checks only. Their roots cannot be symlinks. The mount cannot hide existing worktree content. Track manifests and at least one lockfile. Both checkouts must ask for the same packages. In `package.json`, a new script or version of the project does not count. For another dependency, the check stops until the project folder has it too, or `init --no-deps` removes the mounts.
 
 Scripts can read the mounted contents. Keep secrets out. The runner does not check installed packages against the lockfile or inspect every subproject manifest. Adapt monorepo commands, runtimes and caches that write under `node_modules`. For work requiring production credentials, prefer a supervised session with standard permissions.
 
