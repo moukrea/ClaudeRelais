@@ -522,6 +522,9 @@ fn configure(
         );
         let status = l("Relais · checks and commit", "Relais · contrôles et commit");
         settings["hooks"]["Stop"] = json!([{"hooks":[{"type":"command","command":command,"timeout":CALL_LIMIT/1000,"statusMessage":status}]}]);
+        if let Some(list) = settings["hooks"]["PreToolUse"].as_array_mut() {
+            list.push(json!({"matcher":"Edit|MultiEdit|Write|NotebookEdit","hooks":[session::hook("astray",false)?]}))
+        }
     }
     if o.interactive() && !o.direct {
         if let Some((window, keep)) = crate::hooks::cache_window(r.s("sessionTTL")) {

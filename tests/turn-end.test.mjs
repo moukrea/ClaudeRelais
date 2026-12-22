@@ -447,6 +447,41 @@ test('The words of a full review integrate the commit as the message arrives', a
   assert.doesNotMatch(await send('I reviewed and approve.'), /integrated/);
 });
 
+test('An edit in the folder of the person is sent to a ticket once, and passes when it insists', async () => {
+  const { say, touch, start, end, edit, read, cwd } = await setup('astray');
+  const file = join(cwd, 'answer.cjs');
+  assert.equal(touch(file), undefined);
+  say('Fix the value in answer.cjs.');
+  const told = touch(file);
+  assert.match(told, /goes in a ticket.*Call mcp__relais__draft now/);
+  // The other edits of the same request leave before it has read that.
+  assert.equal(touch(join(cwd, 'new.cjs')), told);
+  await delay(1100);
+  assert.equal(touch(file), undefined);
+
+  // The next message starts again, and names the worktree that is open.
+  const job = await start();
+  assert.equal(touch(join(job.worktree, 'answer.cjs')), undefined);
+  assert.ok(touch(file).includes(`Edit only in ${job.worktree}`));
+  edit(job, 42);
+  await end('It returns 42.');
+  await read();
+
+  say('Is that value normal?');
+  assert.match(touch(file), /asked a question: answer it/);
+
+  say('Change it in my folder, without committing.');
+  assert.equal(touch(file), undefined);
+
+  // Settings, ignored files, other folders and subagents are none of its business.
+  writeFileSync(join(cwd, '.git', 'info', 'exclude'), 'local.env\n');
+  say('Fix the value in answer.cjs again.');
+  for (const other of [join(cwd, '.claude', 'settings.json'), join(cwd, 'local.env'), join(home, 'x')])
+    assert.equal(touch(other), undefined, other);
+  assert.equal(touch(file, { agent_id: 'a1' }), undefined);
+  assert.match(touch(file), /goes in a ticket/);
+});
+
 test('The message after an approval without a reply is heard like any other', async () => {
   const { api, say, send, end, start, edit, read, follow } = await setup('silent');
   follow();

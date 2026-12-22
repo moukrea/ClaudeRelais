@@ -211,7 +211,7 @@ pub(crate) fn hook(kind: &str, rpc: Option<&Path>) -> Result<()> {
         "work-compact"=>{
             if let Some(path)=env::var_os("RELAIS_CONTEXT"){recall(Path::new(&path))}
         }
-        "prompt"|"compact"|"scheduled"=>topic_hook(kind,&data,rpc)?,
+        "prompt"|"compact"|"scheduled"|"astray"=>topic_hook(kind,&data,rpc)?,
         "session"=>moved(&data,rpc.context("Missing session")?)?,
         _=>{}
     }
@@ -481,6 +481,66 @@ fn doing(state: &crate::config::State, folder: &Path, session: &str) -> String {
     }
     text
 }
+/// Work on a project belongs to a ticket, with its checks and an approval. A
+/// model that goes straight to the person's folder hears it once per message.
+/// Trying again is its own choice: they may have asked for just that.
+fn astray(
+    state: &crate::config::State,
+    folder: &Path,
+    data: &V,
+    seen: &V,
+) -> Result<Option<String>> {
+    let input = &data["tool_input"];
+    let file = input["file_path"]
+        .as_str()
+        .or_else(|| input["notebook_path"].as_str())
+        .unwrap_or_default();
+    if envvar("RELAIS_TICKET_HINTS") != "1"
+        || data.has("agent_id")
+        || !seen["nonce"].is_string()
+        || seen.b("live")
+        || !Path::new(file).is_absolute()
+    {
+        return Ok(None);
+    }
+    let path = resolve(Path::new("/"), file);
+    let links = state.links()?;
+    let Some((root, rel)) = links
+        .values()
+        .find_map(|root| Some((root, path.strip_prefix(root).ok()?)))
+    else {
+        return Ok(None);
+    };
+    // Neither the settings of Claude Code nor what Git ignores go in a commit.
+    if rel.starts_with(".claude")
+        || crate::process::succeeds(
+            git::command(root)
+                .args(["check-ignore", "-q", "--"])
+                .arg(rel),
+        )
+    {
+        return Ok(None);
+    }
+    let session = data.s("session_id");
+    let told = folder.join(format!("{}.astray.json", key_for(session)));
+    let last = read_json(&told, V::Null)?;
+    // Several edits leave in one request: none of them has read this yet.
+    if last["turn"] == seen["nonce"] && now() - last.i("at") > 1000 {
+        return Ok(None);
+    }
+    write_json(&told, &json!({"turn":seen["nonce"],"at":now()}))?;
+    if seen.b("asks") && !seen.b("canStart") {
+        return Ok(Some("Relais · They asked a question: answer it and offer the change, without editing. Only if they did ask for this edit in their own folder, make it again and it will pass.".into()));
+    }
+    let mut place = doing(state, folder, session);
+    if place.is_empty() {
+        place = "Call mcp__relais__draft now, through ToolSearch if it is not loaded, then edit in the worktree it returns.".into()
+    }
+    Ok(Some(format!(
+        "Relais · Project work goes in a ticket: its own worktree, the project checks, then a commit they approve. {} Only if they asked to change this folder itself, make this edit again and it will pass.",
+        place.trim().replace('\n', ". ")
+    )))
+}
 fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
     use crate::{alerts, config::State, intent, short, topics};
     let topic = envvar("RELAIS_TOPIC");
@@ -493,6 +553,15 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
     let session = data.s("session_id");
     let last = topics::prompt(&path, session);
     let seen = read_json(&last, V::Null)?;
+    if kind == "astray" {
+        if let Some(reason) = astray(&state, &path, data, &seen)? {
+            println!(
+                "{}",
+                json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":reason}})
+            )
+        }
+        return Ok(());
+    }
     if kind == "compact" {
         let note = topics::note(&path)?;
         let text = seen.s("text");
@@ -577,10 +646,10 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
             rpc,
             record.b("fixes") || record.b("reviewed") && intent::full_review(text),
         ) {
-            // This hook has 30 seconds. Past its share, the model finds the
-            // result on the ticket.
+            // This hook has a minute. Past its share, the model hears the
+            // result from `respond`.
             let request = json!({"jsonrpc":"2.0","id":uid(),"method":crate::mcp::AT_ONCE,"params":{"session_id":session}});
-            if let Ok(reply) = crate::ipc::exchange(rpc, &request, 20) {
+            if let Ok(reply) = crate::ipc::exchange(rpc, &request, 50) {
                 lines.push(reply["result"].s("text").to_owned());
                 done = reply["result"].s("done").to_owned();
                 opened = record.b("fixes") && !lines[0].is_empty()

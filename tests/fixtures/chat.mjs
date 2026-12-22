@@ -146,6 +146,15 @@ function conversation(projects, cwd, delegate = true, scope, views) {
   };
   // The conversation schedules a prompt for itself.
   const plan = (prompt) => hook('scheduled', { tool_name: 'CronCreate', tool_input: { prompt } });
+  // Claude is about to edit a file. What it is told instead, if anything.
+  const touch = (file, by = {}) => {
+    const input = { tool_name: 'Edit', tool_input: { file_path: file }, ...by };
+    const said = String(hook('astray', input));
+    if (!said) return undefined;
+    const { permissionDecision, permissionDecisionReason } = JSON.parse(said).hookSpecificOutput;
+    assert.equal(permissionDecision, 'deny');
+    return permissionDecisionReason;
+  };
   // Claude Code has finished its reply. What its Stop hook prints, if anything.
   const end = async (said, { review, tasks = [], active = false, meanwhile } = {}) => {
     const { value } = await tools.open();
@@ -174,7 +183,7 @@ function conversation(projects, cwd, delegate = true, scope, views) {
       close?.();
     }
   };
-  return { api, say, send, plan, compact, move, age, end, folder, session };
+  return { api, say, send, plan, compact, move, age, touch, end, folder, session };
 }
 const draft = (project) => ({
   project,
