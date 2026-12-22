@@ -245,6 +245,15 @@ pub(crate) fn follow(folder: &Path, name: &str, active: bool, session: &str) -> 
     write_json(file, &out)?;
     Ok(out)
 }
+/// A session that takes the place of another in its window, or branches from
+/// it, goes on with the topics that one follows.
+pub(crate) fn carry(folder: &Path, before: &str, session: &str) -> Result<()> {
+    let (from, to) = (follows(folder, before), follows(folder, session));
+    if from.exists() && !to.exists() {
+        fs::copy(from, to)?;
+    }
+    Ok(())
+}
 /// What a conversation hears about: its own topic and those it follows.
 fn followed(folder: &Path, scope: &V, rows: &[V], session: &str) -> Result<Vec<V>> {
     let mut subjects = BTreeSet::from([topic_key(scope.s("topic"))]);

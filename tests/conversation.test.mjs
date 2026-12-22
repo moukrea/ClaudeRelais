@@ -757,6 +757,8 @@ test('A window that is cleared or branched keeps its tools on what the person wr
   const { projects } = await resolveScope(client, cwd);
   const { say, move, api, folder, session } = conversation(projects, cwd);
   const seat = () => JSON.parse(readFileSync(join(folder, session + '.session'), 'utf8')).current;
+  say('Follow the exports.');
+  await api.workspace({ action: 'follow', topic: 'Exports' });
   say('Fix the answer.');
   const cleared = move('clear');
   assert.equal(seat(), cleared);
@@ -776,6 +778,10 @@ test('A window that is cleared or branched keeps its tools on what the person wr
   await api.ticket({ id });
   say('yes');
   assert.equal((await api.respond({ id })).state, 'delivered');
+  // What the person asked to hear about goes with them.
+  say('Follow the imports too.');
+  const { following } = await api.workspace({ action: 'follow', topic: 'Imports' });
+  assert.deepEqual(following, ['exports', 'imports']);
 });
 
 test(

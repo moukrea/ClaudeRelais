@@ -222,7 +222,7 @@ pub(crate) fn hook(kind: &str, rpc: Option<&Path>) -> Result<()> {
 /// messages of the one that was left. A copy sent to the background starts a
 /// session too, but the one before it has not ended: the window keeps it.
 fn moved(data: &V, seat: &Path) -> Result<()> {
-    use crate::{config::State, jobs, topics};
+    use crate::{alerts, config::State, jobs, topics};
     let launched = seat.file_stem().and_then(|n| n.to_str()).unwrap_or("");
     let folder = seat.parent().context("Missing session")?;
     let id = uuid(data.s("session_id"))?;
@@ -252,6 +252,9 @@ fn moved(data: &V, seat: &Path) -> Result<()> {
             let file = |session: &str| folder.join(format!("{}.{name}.json", key_for(session)));
             let _ = fs::rename(file(&before), file(id));
         }
+    }
+    if matches!(data.s("source"), "clear" | "fork") {
+        alerts::carry(folder, &before, id)?
     }
     // It is as open as the one it replaces.
     let lock = |session: &str| folder.join(format!("{session}.lock"));
