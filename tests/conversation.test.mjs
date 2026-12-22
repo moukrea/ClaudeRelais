@@ -25,7 +25,9 @@ import {
   resolveScope,
   leadTools,
   call,
+  saveScope,
 } from './fixtures/chat.mjs';
+import { until } from './fixtures/native.mjs';
 
 test('The directory selects one orchestrator per profile, including in subdirectories', async () => {
   const studio = join(home, 'Studio'),
@@ -863,6 +865,45 @@ test(
     assert.equal(noMessage.status, 0, noMessage.stderr);
   },
 );
+
+test('A pause the person asked for does not call them back', { timeout: 60000 }, async () => {
+  const cwd = join(home, 'stopped');
+  repo(cwd, 'wait');
+  cli(cwd, 'init', ...checks, '--max-decisions', '50');
+  const { projects } = await resolveScope(client, cwd);
+  const { say, api, folder, session } = conversation(projects, cwd);
+  saveScope(folder, 'Tests', projects, client.profile.device);
+  const attend = () =>
+    spawnSync(bin, ['__attend', '1'], {
+      cwd,
+      env: { ...process.env, RELAIS_TOPIC: 'Tests', RELAIS_CWD: cwd },
+      input: JSON.stringify({ session_id: session }),
+      encoding: 'utf8',
+    });
+  const state = async (id) => (await client.get(id)).ticket.state;
+  say('Please fix the answer.');
+  const own = await api.draft({ ...draft('stopped'), route: 'here' });
+  say('Stop it.');
+  assert.equal((await api.manage({ id: own.id, action: 'stop' })).state, 'paused');
+  assert.equal(attend().status, 0);
+  // A job under way pauses its ticket once its session has ended.
+  say('Please update the calculation in the background.');
+  const { id } = await api.draft({ ...draft('stopped'), route: 'delegated', background: true });
+  await waitForEdit((...args) => git(cwd, ...args), id);
+  say('Stop it.');
+  await api.ticket({ id });
+  assert.match(await api.manage({ id, action: 'stop' }), /Stop requested/);
+  await until(async () => (await state(id)) === 'paused', 'the pause');
+  assert.equal(attend().status, 0);
+  // Stopped from elsewhere, it is news.
+  say('Resume the first one.');
+  cli(cwd, 'go', own.id, '--manual');
+  cli(cwd, 'stop', own.id);
+  const woken = attend();
+  assert.equal(woken.status, 2, woken.stderr);
+  assert.ok(woken.stderr.includes(own.id));
+  for (const left of [own.id, id]) cli(cwd, 'retire', left);
+});
 
 test('Opening the dashboard in chat passes the one-use code only to the browser', async () => {
   const view = { path: join(home, 'opened') };

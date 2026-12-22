@@ -185,6 +185,25 @@ pub(crate) fn shown(c: &Client, folder: &Path, t: &V, session: &str) {
         let _ = take(c, &channel(folder, session), &[row], 1);
     }
 }
+/// How long a job may take to stop once the person has asked for it.
+const STOPPING: i64 = 600_000;
+fn stops(folder: &Path, session: &str) -> PathBuf {
+    folder.join(format!("{}.stops.json", key_for(session)))
+}
+/// The person stopped this ticket from the conversation: its pause is no news
+/// to them. A job that still runs only pauses its ticket later.
+pub(crate) fn stopped(c: &Client, folder: &Path, session: &str, id: &str, changed: &V) {
+    if changed.is_object() {
+        return shown(c, folder, changed, session);
+    }
+    let file = stops(folder, session);
+    let mut all = read_json(&file, json!({})).unwrap_or_else(|_| json!({}));
+    if let Some(known) = all.as_object_mut() {
+        known.retain(|_, at| now() - at.as_i64().unwrap_or(0) < STOPPING);
+        known.insert(id.to_owned(), json!(now()));
+    }
+    let _ = write_json(file, &all);
+}
 pub(crate) fn feed(
     c: &Client,
     cursor: &str,
@@ -276,8 +295,13 @@ fn waiting(state: &State, folder: &Path, session: &str) -> Result<Option<(Client
         return Ok(None);
     }
     let snapshot = feed(&c, "", 1600, &scope, false)?;
+    let asked = read_json(stops(folder, session), V::Null)?;
     let rows = followed(folder, &scope, snapshot["rows"].list(), session)?
         .into_iter()
+        .filter(|s| {
+            let since = asked[s.s("id")].as_i64();
+            s["kind"] != "pause" || since.is_none_or(|at| s.i("updated") - at >= STOPPING)
+        })
         .filter(|s| !matches!(s.s("kind"), "ready" | "delivered" | "answered" | "blocked"))
         // The conversation is finishing it at this very moment.
         .filter(|s| !crate::chat::unfinished(folder, session, s.s("id")))

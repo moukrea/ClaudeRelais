@@ -383,6 +383,7 @@ impl Conversation {
             {
                 self.spend(&turn, &t)?;
                 let changed = self.maintain(&t, action, detail)?;
+                alerts::stopped(&self.c, &self.folder, &self.session, t.s("id"), &changed);
                 return Ok(if changed.has("id") && changed.has("rev") {
                     compact(&changed)
                 } else {
