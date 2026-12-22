@@ -216,47 +216,65 @@ pub(crate) fn said(details: &V) -> Vec<String> {
     out.reverse();
     out
 }
-/// The change of a delivery, with the file that holds it for a reviewer.
-/// The change of a ticket, and the copy left in a file for a reviewer when it is
-/// too long to be handed over. There the changed functions are whole: read once,
-/// they spare a second look at the files.
-pub(crate) fn diff_file(
-    c: &State,
-    id: &str,
-    w: &V,
-    base: &str,
-) -> Result<(String, String, PathBuf)> {
+/// The change of a delivery, as a reviewer gets it.
+pub(crate) struct Change {
+    pub diff: String,
+    /// The same with whole functions, left in a file for when the diff is too
+    /// long to be handed over: read once, they spare a second look at the
+    /// sources.
+    pub copy: String,
+    pub file: PathBuf,
+    /// The files both show, and the generated ones that are only named.
+    pub files: Vec<String>,
+    pub made: Vec<String>,
+}
+pub(crate) fn change(c: &State, id: &str, w: &V, r: &V, base: &str) -> Result<Change> {
     let dir = tree(w);
+    let mut files = changes(dir, base)?;
     check!(
-        changes(dir, base)?.iter().all(|f| !secret_file(f)),
+        files.iter().all(|f| !secret_file(f)),
         409,
         "Potentially sensitive file in the diff. Manual review required."
     );
+    let mut made = crate::handover::made(dir, &files, r)?;
+    if made.len() == files.len() {
+        // Nothing else to show.
+        made.clear()
+    }
+    files.retain(|f| !made.contains(f));
     let read = |context: &str| {
-        git(
-            dir,
-            &[
-                "diff",
-                "-M",
-                context,
-                "--no-ext-diff",
-                "--no-textconv",
-                "--no-color",
-                base,
-                "HEAD",
-                "--",
-            ],
-        )
+        let mut args = vec![
+            "diff",
+            "-M",
+            context,
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            base,
+            "HEAD",
+            "--",
+        ];
+        if !made.is_empty() {
+            args.extend(files.iter().map(String::as_str))
+        }
+        git(dir, &args)
     };
     let diff = read("--unified=3")?;
-    // Without a function to be found, the context can be the file itself.
-    let mut whole = read("--function-context")?;
-    if whole.len() > diff.len() / 2 * 3 {
-        whole.clone_from(&diff)
-    }
-    let path = c.root.join("jobs").join(ticket_id(id)?).join("change.diff");
-    atomic(&path, &whole)?;
-    Ok((diff, whole, path))
+    // Without a function to be found, the context is the file itself, which can
+    // be longer than what is accepted from Git.
+    let copy = read("--function-context")
+        .ok()
+        .filter(|copy| copy.len() <= diff.len() / 2 * 3)
+        .unwrap_or_else(|| diff.clone());
+    let file = c.root.join("jobs").join(ticket_id(id)?).join("change.diff");
+    atomic(&file, &copy)?;
+    Ok(Change {
+        diff,
+        copy,
+        file,
+        files,
+        made,
+    })
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn dossier(

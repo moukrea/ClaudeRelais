@@ -141,6 +141,18 @@ test('A change too long for the first message is read from a file', (t) => {
   assert.ok(opening.includes(`sed -n 1,${lines}p.`), opening);
 });
 
+test('A reviewer is told which generated files changed, without their content', (t) => {
+  const { cwd, commit, cli, draft, seen } = recorded(t, 'long-docs');
+  writeFileSync(join(cwd, '.gitattributes'), 'bundle.cjs linguist-generated\n');
+  commit('Generated files');
+  cli('init', '--project', 'demo', '--review', 'always');
+  assert.equal(draft('--start').state, 'approval');
+  const { opening } = seen('review');
+  assert.match(opening, /Generated files changed too and are left out: bundle\.cjs\./);
+  const change = readFileSync(/The change is in (.+?change\.diff) /.exec(opening)[1], 'utf8');
+  assert.ok(change.includes('b/GUIDE.md') && !change.includes('b/bundle.cjs'));
+});
+
 test('A sensitive path is reviewed, then waits for the person', (t) => {
   const { cli, draft, roles } = recorded(t);
   cli('init', '--project', 'demo', '--sensitive', 'answer.cjs');

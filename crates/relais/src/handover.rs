@@ -2,7 +2,7 @@
 //! said about how to work: Claude Code knows. What is added is what a new
 //! session cannot find by itself: the thread of the ticket, and what the
 //! tickets delivered before it on the same subject have left.
-use crate::{client::Client, common::*, git};
+use crate::{client::Client, common::*, dossier::Change, git};
 
 /// Earlier deliveries quoted, and the room they share.
 const KEPT: usize = 3;
@@ -150,13 +150,19 @@ pub(crate) fn opening(t: &V, request: &str, started: bool, said: &str) -> String
     };
     format!("{text}\n\n---\n{end}")
 }
+/// The bytes of a change that a reviewer reads before choosing anything, about
+/// 45,000 tokens.
+const WHOLE: usize = 150_000;
+/// Whatever the limit it is given, Claude Code returns a longer output as a
+/// file and a short preview.
+const SHOWN: i64 = 30_000;
 /// The opening message of a review. The change goes with it when it fits.
 pub(crate) fn review(
     t: &V,
     request: &str,
     base: &str,
-    diff: &str,
-    (file, copy, shown): (&Path, &str, i64),
+    change: &Change,
+    shown: i64,
     room: usize,
 ) -> String {
     let e = &t["evidence"];
@@ -171,36 +177,85 @@ pub(crate) fn review(
             e["known"].strings().join("; ")
         ))
     }
-    let whole = format!("\n\nThe complete diff follows. Use this copy.\n{diff}");
-    let files = e["files"].strings();
-    if units(&text) + units(&whole) <= room {
-        text.push_str(&whole)
+    let aside = if change.made.is_empty() {
+        String::new()
     } else {
-        text.push_str(&format!(
-            "\n\nThe change is in {} ({} lines): the same as `git diff {base} HEAD`, with more context. First read all of it, in one message: sed -n {}. Then open only what it does not show. It touches {}{}",
-            file.display(),
-            copy.lines().count(),
-            ranges(copy, (shown - 1000).max(1000) as usize).join(", "),
-            files[..files.len().min(12)].join(", "),
-            if files.len() > 12 { " and others." } else { "." }
-        ))
+        format!(
+            " Generated files changed too and are left out: {}",
+            few(&change.made, 8)
+        )
+    };
+    let whole = format!(
+        "\n\nThe complete diff follows. Use this copy.{aside}\n{}",
+        change.diff
+    );
+    if units(&text) + units(&whole) <= room {
+        return text + &whole;
     }
-    text
+    let part = (shown.min(SHOWN) - 1000).max(1000) as usize;
+    text.push_str(&format!(
+        "\n\nThe change is in {} ({} lines): the same as `git diff {base} HEAD`, with more context.",
+        change.file.display(),
+        change.copy.lines().count()
+    ));
+    text.push_str(&if change.copy.len() <= WHOLE {
+        format!(
+            " First read all of it, in one message: sed -n {}. Then open only what it does not show. It touches {}",
+            ranges(&change.copy, 1, part).join(", "),
+            few(&change.files, 12)
+        )
+    } else {
+        let files = sections(&change.copy)
+            .into_iter()
+            .map(|(name, first, text)| format!("{name} {}", ranges(text, first, part).join(" ")))
+            .collect::<Vec<_>>();
+        format!(
+            " It is too long to be read whole. Print the files that matter from it with sed -n, several in one message: {}",
+            few(&files, 60)
+        )
+    });
+    text + &aside
 }
-/// The lines to print at once for a long text to come whole.
-fn ranges(text: &str, room: usize) -> Vec<String> {
-    let (mut found, mut from, mut held, mut last) = (vec![], 1, 0, 0);
-    for (n, line) in text.lines().enumerate() {
-        let size = units(line) + 1;
-        if held > 0 && held + size > room {
-            found.push(format!("{from},{n}p"));
-            (from, held) = (n + 1, 0)
-        }
-        held += size;
-        last = n + 1
+/// The first of these names, and how many are left.
+fn few(names: &[String], most: usize) -> String {
+    let shown = names[..names.len().min(most)].join(", ");
+    match names.len().saturating_sub(most) {
+        0 => format!("{shown}."),
+        left => format!("{shown} and {left} more."),
     }
-    if last >= from {
-        found.push(format!("{from},{last}p"))
+}
+/// The files of a diff, each with the line it starts at and its text.
+fn sections(diff: &str) -> Vec<(&str, usize, &str)> {
+    let (mut found, mut at) = (vec![], 0);
+    for (n, line) in diff.split_inclusive('\n').enumerate() {
+        if let Some(names) = line.trim_end().strip_prefix("diff --git ") {
+            let name = names.rsplit_once(" b/").map_or(names, |(_, name)| name);
+            found.push((name, n + 1, at))
+        }
+        at += line.len()
+    }
+    let ends = found.iter().skip(1).map(|f| f.2).chain([diff.len()]);
+    let ends = ends.collect::<Vec<_>>();
+    found
+        .into_iter()
+        .zip(ends)
+        .map(|((name, first, from), to)| (name, first, &diff[from..to]))
+        .collect()
+}
+/// The lines to print at once for a long text to come whole, the first of them
+/// being that one. The room is in bytes, line ends included.
+fn ranges(text: &str, first: usize, room: usize) -> Vec<String> {
+    let (mut found, mut from, mut next, mut held) = (vec![], first, first, 0);
+    for line in text.split_inclusive('\n') {
+        if held > 0 && held + line.len() > room {
+            found.push(format!("{from},{}p", next - 1));
+            (from, held) = (next, 0)
+        }
+        held += line.len();
+        next += 1
+    }
+    if next > from {
+        found.push(format!("{from},{}p", next - 1))
     }
     found
 }
@@ -230,33 +285,43 @@ pub(crate) fn headline(report: &str) -> String {
         .unwrap_or_else(|| report.trim());
     one_line(line, 300)
 }
+/// Among these files, the ones nobody writes by hand: lock files, builds,
+/// snapshots, and what the project or its repository declares as generated.
+pub(crate) fn made(dir: &Path, files: &[String], r: &V) -> Result<Vec<String>> {
+    let declared = r["generated"].strings();
+    let (mut made, rest): (Vec<_>, Vec<_>) = files.iter().cloned().partition(|f| {
+        declared.iter().any(|p| in_scope(f, &json!([p])))
+            || re!(r"(?i)\.(?:snap|map|lock)$|\.min\.(?:js|css)$|(^|/)(?:dist|vendor|generated|__snapshots__)/|(^|/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|go\.sum)$").is_match(f)
+    });
+    if rest.is_empty() {
+        return Ok(made);
+    }
+    let mut args = vec!["check-attr", "-z", "linguist-generated", "--"];
+    args.extend(rest.iter().map(String::as_str));
+    let marked = git::git(dir, &args)?;
+    let marked = marked.split('\0').collect::<Vec<_>>();
+    made.extend(
+        marked
+            .chunks(3)
+            .filter(|row| matches!(row, [_, _, "set" | "true"]))
+            .map(|row| row[0].to_owned()),
+    );
+    Ok(made)
+}
 /// Lines of code a delivery adds and removes, which is what a reviewer has to
 /// weigh: tests, documentation and generated files are left out. A renamed
 /// file counts for what changed in it.
 pub(crate) fn weight(dir: &Path, base: &str, files: &[String], r: &V) -> Result<i64> {
-    let mut files = files
+    let made = made(dir, files, r)?;
+    let files = files
         .iter()
         .filter(|f| {
-            !git::is_test(f, r)
-                && !r["generated"].strings().iter().any(|p| in_scope(f, &json!([p])))
-                && !re!(r"(?i)\.(?:mdx?|rst|adoc|txt|snap|map|svg|lock)$|\.min\.(?:js|css)$|(^|/)(?:docs?|dist|vendor|generated|__snapshots__)/|(^|/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|go\.sum)$").is_match(f)
+            !made.contains(f)
+                && !git::is_test(f, r)
+                && !re!(r"(?i)\.(?:mdx?|rst|adoc|txt|svg)$|(^|/)docs?/").is_match(f)
         })
         .map(String::as_str)
         .collect::<Vec<_>>();
-    if files.is_empty() {
-        return Ok(0);
-    }
-    // What the repository itself declares as generated.
-    let mut args = vec!["check-attr", "-z", "linguist-generated", "--"];
-    args.extend(&files);
-    let marked = git::git(dir, &args)?;
-    let marked = marked.split('\0').collect::<Vec<_>>();
-    let made = marked
-        .chunks(3)
-        .filter(|row| matches!(row, [_, _, "set" | "true"]))
-        .map(|row| row[0])
-        .collect::<Vec<_>>();
-    files.retain(|f| !made.contains(f));
     if files.is_empty() {
         return Ok(0);
     }
@@ -309,26 +374,68 @@ mod tests {
     fn a_reviewer_only_fetches_a_diff_that_did_not_fit() {
         let t =
             json!({"evidence":{"files":["a.ts"],"gates":["regression"],"known":["old failure"]}});
-        let file = Path::new("change.diff");
-        let diff = "+let a = 1";
-        let prompt = |room| review(&t, "Define a", "base", diff, (file, "a\nb", 30000), room);
+        let change = Change {
+            diff: "+let a = 1".into(),
+            copy: "a\nb".into(),
+            file: "change.diff".into(),
+            files: vec!["a.ts".into()],
+            made: vec![],
+        };
+        let prompt = |room| review(&t, "Define a", "base", &change, 30000, room);
         let inline = prompt(9000);
         assert!(inline.contains("old failure"));
-        assert!(inline.ends_with(diff));
+        assert!(inline.ends_with(&change.diff));
         assert!(!inline.contains("change.diff"));
         let large = prompt(units(&inline) - 1);
         assert!(large.contains("change.diff"));
         assert!(large.contains("git diff base HEAD"));
         assert!(large.contains("(2 lines)"));
         assert!(large.contains("sed -n 1,2p."));
-        assert!(!large.contains(diff));
+        assert!(large.ends_with("It touches a.ts."));
+        assert!(!large.contains(&change.diff));
+    }
+    #[test]
+    fn a_change_too_long_to_be_read_whole_is_offered_file_by_file() {
+        let part = |name: &str, lines: usize| {
+            format!(
+                "diff --git a/{name} b/{name}\n{}",
+                "+// a line\n".repeat(lines)
+            )
+        };
+        let copy = part("src/a.ts", 4000) + &part("b c.ts", 12000);
+        let change = Change {
+            diff: copy.clone(),
+            copy,
+            file: "change.diff".into(),
+            files: vec!["src/a.ts".into(), "b c.ts".into()],
+            made: (0..10).map(|n| format!("dist/{n}.js")).collect(),
+        };
+        // A limit above what Claude Code returns whole changes nothing.
+        let text = review(
+            &json!({"evidence":{}}),
+            "Define a",
+            "base",
+            &change,
+            50000,
+            9000,
+        );
+        assert!(
+            text.contains("src/a.ts 1,2634p 2635,4001p, b c.ts 4002,"),
+            "{text}"
+        );
+        assert!(text.ends_with("dist/6.js, dist/7.js and 2 more."), "{text}");
+        assert!(!text.contains("First read all of it"));
     }
     #[test]
     fn a_long_change_is_read_in_parts_that_fit() {
-        assert_eq!(ranges("ab\ncd\nef\ngh\nij", 6), ["1,2p", "3,4p", "5,5p"]);
+        let parts = |text, room| ranges(text, 1, room);
+        assert_eq!(parts("ab\ncd\nef\ngh\nij", 6), ["1,2p", "3,4p", "5,5p"]);
         // A line longer than a part still has its own.
-        assert_eq!(ranges("a\nlonger than six\nb", 6), ["1,1p", "2,2p", "3,3p"]);
-        assert!(ranges("", 6).is_empty());
+        assert_eq!(parts("a\nlonger than six\nb", 6), ["1,1p", "2,2p", "3,3p"]);
+        // What counts is what is printed: bytes, with the ends of the lines.
+        assert_eq!(parts("a\r\nb\r\nc\r\n", 6), ["1,2p", "3,3p"]);
+        assert_eq!(parts("é\né\né\n", 6), ["1,2p", "3,3p"]);
+        assert!(parts("", 6).is_empty());
     }
     #[test]
     fn a_question_is_told_from_a_closing_message() {

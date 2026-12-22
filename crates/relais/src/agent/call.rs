@@ -1,5 +1,5 @@
 use super::*;
-use crate::dossier::{answered, diff_file, dossier, fresh_notes, said, thread};
+use crate::dossier::{answered, change, dossier, fresh_notes, said, thread};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const QUESTION: &str = r#"If blocked, stop with {"question":"context and question","choices":["option and effect","alternative and effect"],"recommendation":"option and reason","audience":"holder"}. Use manager for product decisions, holder for technical ones. If another project must change, name the need here. Never message another session. Keep it under 250 tokens, in the ticket’s language. Only when the person must see or hear something to decide, add "images":["/absolute/path.png"] (up to 6 PNG, JPEG, WebP or GIF files) or "sound":"/absolute/path.mp3" (MP3, OGG or WAV), 1 MB each, saved outside the project folder."#;
@@ -402,9 +402,8 @@ impl Runner<'_> {
             );
             if role == "review" {
                 let base = w["combinedBase"].as_str().unwrap_or(w.s("base"));
-                let (diff, whole, path) = diff_file(self.c, t.s("id"), w, base)?;
-                let copy = (path.as_path(), whole.as_str(), self.r.i("workerOutput"));
-                handover::review(t, &request, base, &diff, copy, INLINE)
+                let change = change(self.c, t.s("id"), w, &self.r, base)?;
+                handover::review(t, &request, base, &change, self.r.i("workerOutput"), INLINE)
             } else {
                 let started =
                     git::dirty(tree(w))? || !git::changes(tree(w), w.s("base"))?.is_empty();
