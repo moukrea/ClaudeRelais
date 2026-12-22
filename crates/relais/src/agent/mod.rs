@@ -60,6 +60,40 @@ pub(crate) fn validate_recipe(r: &V, t: &V) -> Result<()> {
     );
     Ok(())
 }
+/// What the person chose in the conversation that asked for the work, as
+/// Claude Code hands it to its own subagents. Written once: an agent resumed
+/// hours later keeps its model, and with it its cache.
+pub(crate) fn remember(c: &State, t: &V, session: &str) -> Result<()> {
+    let Some(choice) = usage::transcript(session).and_then(|f| usage::choice(&f)) else {
+        return Ok(());
+    };
+    for id in [t.s("id"), t.s("bundle")] {
+        if id.is_empty() {
+            continue;
+        }
+        let file = jobs::dir(c, id)?.join("choice.json");
+        if !file.exists() {
+            write_json(&file, &choice)?
+        }
+    }
+    Ok(())
+}
+/// The project's settings, completed where it names no model or effort.
+pub(crate) fn inherited(c: &State, t: &V, r: &V) -> Result<V> {
+    let mut out = r.clone();
+    for id in [t.s("id"), t.s("bundle")] {
+        if id.is_empty() {
+            continue;
+        }
+        let choice = read_json(jobs::dir(c, id)?.join("choice.json"), V::Null)?;
+        for k in ["model", "effort"] {
+            if out.s(k).is_empty() && !choice.s(k).is_empty() {
+                out[k] = choice[k].clone()
+            }
+        }
+    }
+    Ok(out)
+}
 /// The settings of one call. The ticket's own model and effort replace the
 /// project's when it names them. A review takes what the project sets apart for
 /// it, and never thinks less than the project asks: it is there to catch a

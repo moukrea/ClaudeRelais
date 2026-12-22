@@ -31,7 +31,7 @@ la demande, les résultats des tests et le commit exact. Ton brouillon peut rest
 
 Le tableau de bord regroupe l’avancement, les décisions et la consommation. Commence en local
 avec SQLite ou partage les tickets avec ton équipe sur plusieurs postes. Tu peux laisser Relais
-choisir le parcours, le modèle et l’effort.
+choisir le parcours. Il garde le modèle et l’effort que tu as choisis dans Claude Code.
 
 <p align="center">
   <a href="README.md">English</a> · <a href="https://moukrea.github.io/ClaudeRelais/fr/">Guide illustré</a> · <a href="https://moukrea.github.io/ClaudeRelais/fr/#demo">Parcours animé</a> · <a href="#installation">Installation</a> · <a href="#premier-ticket">Premier ticket</a>
@@ -91,7 +91,7 @@ Continue dans la même conversation. Pour revenir un autre jour, relance simplem
 Pour une modification que tu suis ici, la conversation peut travailler elle-même dans une copie Git isolée.
 Relais lance les contrôles, lui rend les erreurs à corriger et prépare le commit pour ta revue.
 Demande un travail en arrière-plan pour lancer une autre session, ou un brouillon pour garder une idée.
-Tu peux laisser Relais choisir le modèle et l’effort.
+La conversation garde ton modèle et ton effort de Claude Code, et les agents partent des mêmes.
 
 ```mermaid
 flowchart TD

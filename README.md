@@ -30,7 +30,8 @@ test results and exact commit. Your current checkout can still hold unfinished w
   [Follow the API and shop](https://moukrea.github.io/ClaudeRelais/en/#cross-project).
 
 The dashboard shows progress, decisions and usage. Start locally with SQLite or share tickets
-across devices and team members. You can leave route, model and effort selection to Relais.
+across devices and team members. You can leave the route to Relais. It keeps the model and effort
+you chose in Claude Code.
 
 <p align="center">
   <a href="README.fr.md">Français</a> · <a href="https://moukrea.github.io/ClaudeRelais/en/">Illustrated guide</a> · <a href="https://moukrea.github.io/ClaudeRelais/en/#demo">Animated walkthrough</a> · <a href="#install">Install</a> · <a href="#your-first-ticket">First ticket</a>
@@ -87,7 +88,7 @@ Continue in the same conversation. On another day just run `claude-relais` again
 For a change you follow here, the conversation can edit a separate Git worktree itself.
 Relais runs the checks, hands back any failure for correction and prepares the commit for review.
 Ask for background work to start a separate session, or for a draft to save an idea.
-You can leave the model and effort to Relais.
+The conversation keeps your model and effort from Claude Code, and agents start with the same.
 
 ```mermaid
 flowchart TD

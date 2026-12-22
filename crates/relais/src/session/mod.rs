@@ -64,7 +64,11 @@ pub(crate) fn environment(r: &V, role: &str) -> Result<V> {
         }
     }
     if !lead {
-        vars.without(&["CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_PLUGIN_DIRS"]);
+        vars.without(&["CLAUDE_CODE_PLUGIN_DIRS"]);
+        // It would win over the effort this session is started with.
+        if !r.s("effort").is_empty() {
+            vars.without(&["CLAUDE_CODE_EFFORT_LEVEL"]);
+        }
         let settings = read_json(usage::claude_root()?.join("settings.json"), V::Null)?;
         if let Some(map) = settings["env"].as_object() {
             for (k, v) in map {
@@ -223,13 +227,35 @@ pub(crate) fn instructions(r: &V) -> Result<Option<String>> {
         format!("Instructions of the project, read from {path}. Follow them as you follow the rules of the repository.\n\n{text}")
     }))
 }
+/// The model and effort of a delegate, only when there is one to name:
+/// Claude Code then applies the person's own settings, as it does alone.
+fn pair(r: &V, role: &str) -> Result<Vec<String>> {
+    let (mut model, mut effort) = (r.s("model").to_owned(), r.s("effort").to_owned());
+    if !open(r, role) {
+        // These sessions read no settings file.
+        let own = read_json(usage::claude_root()?.join("settings.json"), V::Null)?;
+        let named = |k: &str| !envvar(k).is_empty() || !own["env"].s(k).is_empty();
+        if model.is_empty() && !named("ANTHROPIC_MODEL") {
+            model = own.s("model").into()
+        }
+        if effort.is_empty() && !named("CLAUDE_CODE_EFFORT_LEVEL") {
+            effort = own.s("effortLevel").into()
+        }
+    }
+    Ok([("--model", model), ("--effort", effort)]
+        .into_iter()
+        .filter(|(_, v)| !v.is_empty())
+        .flat_map(|(k, v)| [k.to_owned(), v])
+        .collect())
+}
 pub(crate) fn base_args(r: &V, role: &str) -> Result<Vec<String>> {
-    let mut args = vec![
-        "--model".into(),
-        r.s("model").into(),
-        "--effort".into(),
-        r.s("effort").into(),
-    ];
+    // The conversation belongs to the person. Its model and effort come from
+    // Claude Code, from what they type here, or from the session resumed.
+    let mut args = if role == "lead" {
+        vec![]
+    } else {
+        pair(r, role)?
+    };
     if config::machine()?.b("dedicated") {
         args.push("--dangerously-skip-permissions".into())
     } else if role != "lead" {

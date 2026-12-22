@@ -23,6 +23,34 @@ pub(crate) fn transcript(id: &str) -> Option<PathBuf> {
         .map(|d| d.join(format!("{id}.jsonl")))
         .find(|p| p.is_file() && !p.is_symlink())
 }
+/// The model and effort of the last request of a conversation, as the person
+/// asked for them. Those of its subagents do not count.
+pub(crate) fn choice(path: &Path) -> Option<V> {
+    use std::io::{Seek, SeekFrom};
+    let mut file = fs::File::open(path).ok()?;
+    let size = file.metadata().ok()?.len();
+    file.seek(SeekFrom::Start(size.saturating_sub(4 << 20)))
+        .ok()?;
+    let mut text = vec![];
+    file.read_to_end(&mut text).ok()?;
+    let text = String::from_utf8_lossy(&text);
+    let row = text
+        .lines()
+        .rev()
+        .filter(|line| line.contains("\"assistant\""))
+        .filter_map(|line| serde_json::from_str::<V>(line).ok())
+        .find(|row| {
+            row["type"] == "assistant"
+                && !row.b("isSidechain")
+                && row["message"].has("usage")
+                && row["message"]["model"] != "<synthetic>"
+        })?;
+    let model = [row.s("requestedModel"), row["message"].s("model")]
+        .into_iter()
+        .find(|m| re!(r"^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$").is_match(m));
+    let effort = Some(row.s("effort")).filter(|e| EFFORTS.contains(e));
+    Some(json!({"model":model,"effort":effort}).compact())
+}
 pub(crate) fn counts(v: &V) -> V {
     let cache = &v["cache_creation"];
     let hour = cache.i("ephemeral_1h_input_tokens").max(0);

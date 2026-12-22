@@ -590,7 +590,7 @@ test('A ticket names its own model and effort, and the project those of the revi
     ['haiku', 'low'],
   ]);
   // Without its own, a ticket runs with the project's; the review keeps what is set apart for it.
-  cli('init', '--project', 'demo', '--review-model', '');
+  cli('init', '--project', 'demo', '--review-model', '', '--model', 'opus', '--effort', 'high');
   const plain = draft('--high', '--scope', 'answer.cjs');
   assert.equal(plain.model, undefined);
   cli('go', plain.id);
@@ -876,6 +876,47 @@ test('A conversation pays for guessed replies only when the person asked for the
   writeFileSync(settings, '{}');
   env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION = 'true';
   assert.equal(guess(), 'true');
+});
+test('A conversation keeps the model and effort chosen in Claude Code', (t) => {
+  const { cli, run, env } = fixture(t);
+  const pair = (...args) => {
+    const { model, effort } = JSON.parse(run('--dry-run', ...args).stdout);
+    return [model, effort];
+  };
+  const none = [undefined, undefined];
+  assert.deepEqual(pair(), none);
+  // Those of the project are for its agents.
+  cli('tune', '--model', 'sonnet', '--effort', 'low');
+  cli('init', '--project', 'demo', '--model', 'haiku');
+  assert.deepEqual(pair(), none);
+  assert.deepEqual(pair('--model', 'fable', '--effort=max'), ['fable', 'max']);
+  const started = JSON.parse(run('--name', 'Prices', '--fresh').stdout).args;
+  assert.ok(!started.includes('--model') && !started.includes('--effort'), started.join(' '));
+  // Resumed, it keeps the model picked with /model in the session.
+  const { latest } = cli('topics', 'Prices');
+  const folder = join(env.CLAUDE_CONFIG_DIR, 'projects', 'example');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, latest + '.jsonl'), '');
+  const resumed = JSON.parse(run('--name', 'Prices', '--from-session', latest).stdout).args;
+  assert.ok(resumed.includes('--resume') && !resumed.includes('--model'), resumed.join(' '));
+});
+test('An agent without a named model runs as Claude Code would for the person', (t) => {
+  const { tmp, cli, run, draft, env } = fixture(t);
+  env.FAKE_CLAUDE_RECORD = join(tmp, 'seen');
+  const flags = (role) =>
+    JSON.parse(readFileSync(join(tmp, 'seen.' + role + '.json'), 'utf8')).args.filter(
+      (arg, i, args) => /^--(model|effort)$/.test(arg) || /^--(model|effort)$/.test(args[i - 1]),
+    );
+  mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true });
+  const own = { model: 'sonnet', effortLevel: 'medium' };
+  writeFileSync(join(env.CLAUDE_CONFIG_DIR, 'settings.json'), JSON.stringify(own));
+  cli('go', draft('--route', 'delegated').id);
+  assert.deepEqual(flags('worker'), []);
+  // A sealed session reads no settings: it is told.
+  cli('tune', '--agents', 'sealed');
+  // The base already holds the answer: only how it starts matters here.
+  run('go', draft('--route', 'delegated').id);
+  assert.deepEqual(flags('worker'), ['--model', 'sonnet', '--effort', 'medium']);
 });
 test('A longer conversation window leaves agent limits and explicit overrides intact', (t) => {
   const { cli, run, env } = fixture(t);

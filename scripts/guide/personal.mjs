@@ -785,8 +785,8 @@ export function personal(k, page) {
       ),
       p(
         l(
-          'Le projet fixe le modèle et l’effort de ses agents, et à part ceux de la relecture. Dans le chat, l’orchestrateur donne à chaque ticket l’effort qu’il lui faut. Un fichier de consignes rangé hors du dépôt est donné à chaque agent : sa copie de travail vit sous l’état de Relais, où le `CLAUDE.md` d’un dossier parent n’est pas lu.',
-          'The project sets the model and effort of its agents, and those of the review apart. In chat, the orchestrator gives each ticket the effort it needs. An instruction file kept outside the repository is handed to every agent: its working copy lives under the state of Relais, where the `CLAUDE.md` of a parent folder is not read.',
+          'La conversation garde le modèle et l’effort que tu as choisis dans Claude Code, et ses agents partent des mêmes. Un projet peut en fixer d’autres pour ses agents, et à part pour la relecture. Dans le chat, l’orchestrateur donne à chaque ticket l’effort qu’il lui faut. Un fichier de consignes rangé hors du dépôt est donné à chaque agent : sa copie de travail vit sous l’état de Relais, où le `CLAUDE.md` d’un dossier parent n’est pas lu.',
+          'The conversation keeps the model and effort you chose in Claude Code, and its agents start with the same. A project can set others for its agents, and for the review apart. In chat, the orchestrator gives each ticket the effort it needs. An instruction file kept outside the repository is handed to every agent: its working copy lives under the state of Relais, where the `CLAUDE.md` of a parent folder is not read.',
         ),
       ),
       sh(

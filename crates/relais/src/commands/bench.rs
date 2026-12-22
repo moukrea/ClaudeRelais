@@ -89,7 +89,7 @@ impl Trial<'_> {
         let key = format!("trial{:03}", self.index);
         let path = tmp.join(&key);
         let user = format!("{}. {}", s.s("title"), s.s("criteria"));
-        let r=config::defaults().with(json!({"model":self.model,"maxTurns":22,"timeoutSeconds":90,"check":"node tests/visible.cjs","regression":"node tests/visible.cjs",
+        let r=config::defaults().with(json!({"model":self.model,"effort":"high","maxTurns":22,"timeoutSeconds":90,"check":"node tests/visible.cjs","regression":"node tests/visible.cjs",
             "base":"main","sensitive":["auth"],"autoLand":true,"budget":self.limit}));
         repo(&path, s)?;
         c.admin("project", json!({"project":key}))?;

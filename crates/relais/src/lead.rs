@@ -132,20 +132,8 @@ impl Options {
         !self.dry && io::stdin().is_terminal() && io::stdout().is_terminal()
     }
     fn base(&self, recipe: &V, topic: &str, session: &str, resume: bool) -> Result<Vec<String>> {
-        let mut args = vec![];
-        let mut base = session::base_args(recipe, "lead")?.into_iter();
-        while let Some(k) = base.next() {
-            let v = if k == "--model" || k == "--effort" {
-                base.next()
-            } else {
-                None
-            };
-            if self.args.iter().take_while(|s| *s != "--").any(|s| s == &k) {
-                continue;
-            }
-            args.push(k);
-            args.extend(v);
-        }
+        let mut args = session::base_args(recipe, "lead")?;
+        args.retain(|k| !self.args.iter().take_while(|s| *s != "--").any(|s| s == k));
         if chosen(&self.args, &["-n", "--name"]).is_none() {
             args.extend(["--name".into(), topic.into()])
         }

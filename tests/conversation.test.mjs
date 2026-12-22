@@ -476,7 +476,19 @@ test('One chat request runs a whole bundle up to the single final delivery', asy
 test('The orchestrator gives each ticket its own effort, and a review never gets less than the project asks', async (t) => {
   const root = join(home, 'Efforts');
   repo(root);
-  cli(root, 'init', '--project', 'efforts', '--budget', '0.50', '--review', 'always', ...checks);
+  cli(
+    root,
+    'init',
+    '--project',
+    'efforts',
+    '--effort',
+    'high',
+    '--budget',
+    '0.50',
+    '--review',
+    'always',
+    ...checks,
+  );
   process.env.FAKE_CLAUDE_RECORD = join(home, 'efforts');
   t.after(() => delete process.env.FAKE_CLAUDE_RECORD);
   const { projects } = await resolveScope(client, root);
@@ -507,6 +519,56 @@ test('The orchestrator gives each ticket its own effort, and a review never gets
     ['xhigh', 'opus'],
     [undefined, undefined],
   ]);
+});
+
+test('Agents and reviews take the model and effort of the conversation that asked', async (t) => {
+  const root = join(home, 'Inherited');
+  repo(root, 'series');
+  cli(root, 'init', '--project', 'inherited', '--review', 'always', ...checks);
+  process.env.FAKE_CLAUDE_RECORD = join(home, 'inherited');
+  t.after(() => delete process.env.FAKE_CLAUDE_RECORD);
+  const { projects } = await resolveScope(client, root);
+  const { api, say, session } = conversation(projects, root);
+  const folder = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'inherited');
+  mkdirSync(folder, { recursive: true });
+  const row = (model, effort, more = {}) =>
+    JSON.stringify({
+      type: 'assistant',
+      timestamp: new Date().toISOString(),
+      effort,
+      message: { model, usage: { input_tokens: 1, output_tokens: 1 } },
+      ...more,
+    }) + '\n';
+  const choose = (...rows) => writeFileSync(join(folder, session + '.jsonl'), rows.join(''));
+  choose(
+    row('claude-opus-5-6', 'max'),
+    row('claude-haiku-5-5', 'low'),
+    row('claude-sonnet-5-6', 'high', { isSidechain: true }),
+    row('<synthetic>', undefined),
+  );
+  say('Please fix the answer.');
+  const scope = ['answer.cjs', 'notes.txt'];
+  const { id } = await api.draft({ ...draft('inherited'), route: 'delegated', scope });
+  assert.equal((await api.ticket({ id, wait: true })).point.kind, 'delivery');
+  const pair = (role) => {
+    const { args } = JSON.parse(readFileSync(join(home, 'inherited.' + role + '.json'), 'utf8'));
+    return ['--model', '--effort'].map((k) => args[args.indexOf(k) + 1]);
+  };
+  assert.deepEqual(
+    [pair('worker'), pair('review')],
+    [
+      ['claude-haiku-5-5', 'low'],
+      ['claude-haiku-5-5', 'low'],
+    ],
+  );
+  // Taken up again, it stays on the model that holds its cache.
+  choose(row('claude-opus-5-6', 'max'));
+  const words = 'Corrige aussi la note : elle doit contenir 42.';
+  say(words);
+  await api.respond({ id, text: words });
+  assert.deepEqual(pair('worker'), ['claude-haiku-5-5', 'low']);
+  say('yes');
+  assert.equal((await api.respond({ id })).state, 'delivered');
 });
 
 test('A large delivery has a private, escaped, complete view and a human confirmation in chat', async () => {

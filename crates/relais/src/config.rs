@@ -313,8 +313,11 @@ impl State {
             );
         }
         choice(r.s("agents"), &["open", "full", "sealed"])?;
-        field(&r["model"], 128, 1)?;
-        choice(r.s("effort"), EFFORTS)?;
+        // Empty, they are the ones of the conversation, or of Claude Code.
+        field(&r["model"], 128, 0)?;
+        if !r.s("effort").is_empty() {
+            choice(r.s("effort"), EFFORTS)?;
+        }
         // Empty, the review runs with the model and effort of the work.
         field(&r["reviewModel"], 128, 0)?;
         if !r.s("reviewEffort").is_empty() {
@@ -401,7 +404,7 @@ impl State {
     }
 }
 pub(crate) fn defaults() -> V {
-    json!({"base":"","model":"opus","effort":"high","check":"","regression":"","prepare":"","deps":[],"sensitive":[],
+    json!({"base":"","model":"","effort":"","check":"","regression":"","prepare":"","deps":[],"sensitive":[],
         "tests":["test","tests","__tests__","spec"],"timeoutSeconds":600,"maxTurns":300,"budget":12,"dossierChars":56000,
         "sessionTTL":"1h","agentTTL":"5m","subagentTTL":"5m","flow":"plain","review":"auto","reviewLines":400,"reviewTurns":15,"generated":[],"delivery":"integration","expressPatch":true,"autoLand":false,"sandbox":"linux",
         "codeMode":false,"leadWindow":400000,"workerWindow":250000,"leadOutput":20000,"workerOutput":20000,"mcpConfig":"","keepPlugins":[],"keepTools":[],

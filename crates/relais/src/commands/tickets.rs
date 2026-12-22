@@ -115,7 +115,7 @@ fn preview(c: &Client, t: &V, project: &str, o: &Opts) -> Result<V> {
         (budget(o)?.unwrap_or(r.n("budget")).min(r.n("budget")) - t["usage"].n("usd")).max(0.);
     Ok(
         json!({"simulation":true,"project":project,"mode":tr(mode),"proof":t["proof"],"configured":proof,
-        "risk":if high{"high"}else{"low"},"base":base["start"],"delivery":r["delivery"],"budgetRemaining":remaining,"model":agent::tuned(&r,t,"worker")["model"]}),
+        "risk":if high{"high"}else{"low"},"base":base["start"],"delivery":r["delivery"],"budgetRemaining":remaining,"model":agent::tuned(&agent::inherited(c,t,&r)?,t,"worker")["model"]}),
     )
 }
 fn print_title(o: &Opts, t: &V) {
@@ -424,7 +424,7 @@ pub(crate) fn consult(c: &Client, t: &V, question: &str, budget: f64) -> Result<
     let mut run = Run::new(
         c,
         "consult",
-        &agent::tuned(&r, t, "consult"),
+        &agent::tuned(&agent::inherited(c, t, &r)?, t, "consult"),
         git::tree(&w),
         &lock.token,
     );
