@@ -570,13 +570,23 @@ pub(crate) fn lead(args: Vec<String>) -> Result<()> {
         .chain(&o.args)
         .any(|s| s == "--dangerously-skip-permissions");
     let mut vars = session::environment(&r, "lead")?;
+    // After each reply Claude Code reads the whole conversation again to
+    // guess the next message. Approvals double the replies here, and a
+    // guessed "yes" would be one key away from integrating a commit.
+    const GUESS: &str = "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION";
+    if !o.direct && vars.s(GUESS).is_empty() {
+        let own = read_json(usage::claude_root()?.join("settings.json"), V::Null)?;
+        if own["promptSuggestionEnabled"] != true {
+            vars[GUESS] = json!("false")
+        }
+    }
     if o.dry {
         args.extend(o.args.clone());
         println!("{}",json!({"kind":if o.direct{"direct"}else{s.s("kind")},"root":t.cwd,"profile":c.name,"project":s["project"],"space":s["space"],"hint":s["hint"],
             "topic":t.topic,"resume":t.resume,"needsChoice":t.choice,"hasNote":!t.note.is_empty(),"model":chosen(&args,&["--model"]),"effort":chosen(&args,&["--effort"]),
             "dedicated":dedicated,"projects":projects.iter().map(|p|p.s("id")).collect::<Vec<_>>(),
             "ttl":vars["CLAUDE_CODE_PROMPT_CACHE_TTL"],"subagentTTL":vars["CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL"],"window":vars["CLAUDE_CODE_AUTO_COMPACT_WINDOW"],
-            "cap":vars["BASH_MAX_OUTPUT_LENGTH"],"codeMode":vars["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"],
+            "cap":vars["BASH_MAX_OUTPUT_LENGTH"],"codeMode":vars["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"],"suggestions":vars[GUESS],
             "full":o.full,"direct":o.direct,"delegate":can_launch}).compact());
         return Ok(());
     }

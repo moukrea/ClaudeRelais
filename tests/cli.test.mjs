@@ -863,6 +863,20 @@ test('Command output stays whole in the conversation up to the same length as in
   env.BASH_MAX_OUTPUT_LENGTH = '30000';
   assert.equal(cap(), '30000');
 });
+test('A conversation pays for guessed replies only when the person asked for them', (t) => {
+  const { run, env } = fixture(t);
+  const guess = (...args) => JSON.parse(run('--dry-run', ...args).stdout).suggestions;
+  delete env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION;
+  assert.equal(guess(), 'false');
+  assert.equal(guess('--direct'), undefined);
+  mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true });
+  const settings = join(env.CLAUDE_CONFIG_DIR, 'settings.json');
+  writeFileSync(settings, JSON.stringify({ promptSuggestionEnabled: true }));
+  assert.equal(guess(), undefined);
+  writeFileSync(settings, '{}');
+  env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION = 'true';
+  assert.equal(guess(), 'true');
+});
 test('A longer conversation window leaves agent limits and explicit overrides intact', (t) => {
   const { cli, run, env } = fixture(t);
   const window = () => JSON.parse(run('--dry-run').stdout).window;
