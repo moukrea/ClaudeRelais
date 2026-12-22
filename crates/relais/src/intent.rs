@@ -69,7 +69,7 @@ fn own_words(text: &str) -> String {
 fn required(item: &str) -> bool {
     (refusal(item) || uncommitted(item))
         && re!(
-            r" (?:until|before|without|unless|if|when|once|si|avant|sans|tant que|quand|lorsque) \S"
+            r"(?:^| )(?:on|upon|until|before|without|unless|if|when|once|si|avant|sans|tant que|quand|lorsque) \S"
         )
         .is_match(item)
         && !me(item)
@@ -124,7 +124,7 @@ fn refusal(text: &str) -> bool {
 /// rule the ticket already keeps, "a repository without commits" its subject.
 fn uncommitted(text: &str) -> bool {
     let subject = re!(
-        r"\b(?:repo(?:s|sitory|sitories)?|branch(?:es)?|projects?|folders?|clones?|checkouts?|days?|weeks?|users?|authors?|members?|ones?|depots?|branches?|projets?|dossiers?|jours?|semaines?|auteurs?|membres?) (?:without|sans)\b"
+        r"\b(?:repo(?:s|sitory|sitories)?|branch(?:es)?|projects?|folders?|clones?|checkouts?|days?|weeks?|users?|authors?|members?|ones?|modes?|options?|buttons?|pages?|versions?|commands?|flags?|depots?|branches?|projets?|dossiers?|jours?|semaines?|auteurs?|membres?|boutons?|commandes?) (?:without|sans)\b|\b(?:mode|option|button|page|version|command|flag|way|bouton|commande|facon|moyen) (?:to|that|which|pour|de|qui) .*(?:without|sans)\b"
     );
     // "Warn when they leave without committing" describes the product. It
     // must bear on the order itself, or stand alone.
@@ -136,7 +136,19 @@ fn uncommitted(text: &str) -> bool {
                 || re!(r"^(?:leave|laisse|i (?:want|need)|i'd like|je (?:veux|voudrais)|il (?:faut|faudrait))\b").is_match(&head))
                 && !re!(r"\b(?:when\w*|where|if|while|that|which|who|quand|si|ou|lorsqu\w*|qui|qu'\w+|que)\b").is_match(&head)
     };
-    clauses(text).any(|clause| {
+    // "Fix the header don't commit": the order ends where the refusal begins.
+    fn joined(clause: &str) -> Option<&str> {
+        let m = re!(
+            r"^(.+?) ((?:(?:do not|don't|never|ne|pas de) |n')\S.*|commit\w* (?:pas|rien)\b.*)$"
+        )
+        .captures(clause)?;
+        let (head, tail) = (m.get(1)?.as_str(), m.get(2)?.as_str());
+        let told = re!(
+            r"\b(?:when\w*|where|if|while|that|which|who|they|people|users?|members?|we|you|quand|si|ou|lorsqu\w*|qui|qu'\w+|que|ils|elles|on)\b"
+        );
+        (order(head, false) && !told.is_match(head)).then_some(tail)
+    }
+    clauses(text).flat_map(|clause| [Some(clause), joined(clause)]).flatten().any(|clause| {
         [
             re!(r"^(?:do not|don't) (?:make (?:a|any) )?commits?(?: (?:or|nor) push)?(?: (?:anything|it|this|that|them|these|(?:the|my|your|any) changes?|yet|now|for now|for me))*(?: (?:until|before|unless|without) (?:i|we|my|me|asking)\b.*)?$"),
             re!(r"^never (?:make (?:a|any) )?commits?(?: (?:or|nor) push)?(?: (?:anything|it|this|that|them|these|(?:the|my|your|any) changes?|for me))*$"),

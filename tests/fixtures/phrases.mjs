@@ -561,6 +561,10 @@ export const uncommitted = [
   'Corrige l’en-tête, ne commit pas avant que je relise.',
   'Corrige l’en-tête. Pas de commit pour l’instant.',
   'Fix the header. I’ll commit it myself.',
+  'Fix the header but dont commit',
+  'fix the header don’t commit',
+  'corrige l’en-tête commit pas',
+  'Corrige l’en-tête pas de commit',
 ];
 export const committed = [
   'Fix the header, don’t commit to main.',
@@ -580,6 +584,9 @@ export const committed = [
   'Le script passe sans commit, corrige-le.',
   'Fix the header. I’ll commit the config myself.',
   'Fix the bug where users leave without committing.',
+  'Add a button to save without committing',
+  'Ajoute un mode sans commit',
+  'Fix the crash when users don’t commit',
 ];
 // What is left to do once the change is approved: the model has to be told.
 export const onward = [
