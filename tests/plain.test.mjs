@@ -131,8 +131,11 @@ test('A change too long for the first message is read from a file', (t) => {
   // The change alone fits. With a long request, both do not.
   const ticket = draft('--start', '--design', 'Keep the rounding. '.repeat(100));
   assert.equal(ticket.state, 'approval');
-  const file = /The change is in (.+?change\.diff) \(\d+ lines\)/.exec(seen('review').opening)[1];
+  const { opening } = seen('review');
+  const [, file, lines] = /The change is in (.+?change\.diff) \((\d+) lines\)/.exec(opening);
   assert.match(readFileSync(file, 'utf8'), /\+module\.exports = 42/);
+  // One read is enough: every line, in parts that a command prints whole.
+  assert.ok(opening.includes(`sed -n 1,${lines}p.`), opening);
 });
 
 test('A sensitive path is reviewed, then waits for the person', (t) => {

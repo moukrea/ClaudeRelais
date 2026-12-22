@@ -217,29 +217,46 @@ pub(crate) fn said(details: &V) -> Vec<String> {
     out
 }
 /// The change of a delivery, with the file that holds it for a reviewer.
-pub(crate) fn diff_file(c: &State, id: &str, w: &V, base: &str) -> Result<(String, PathBuf)> {
+/// The change of a ticket, and the copy left in a file for a reviewer when it is
+/// too long to be handed over. There the changed functions are whole: read once,
+/// they spare a second look at the files.
+pub(crate) fn diff_file(
+    c: &State,
+    id: &str,
+    w: &V,
+    base: &str,
+) -> Result<(String, String, PathBuf)> {
     let dir = tree(w);
     check!(
         changes(dir, base)?.iter().all(|f| !secret_file(f)),
         409,
         "Potentially sensitive file in the diff. Manual review required."
     );
-    let diff = git(
-        dir,
-        &[
-            "diff",
-            "-M",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-color",
-            base,
-            "HEAD",
-            "--",
-        ],
-    )?;
+    let read = |context: &str| {
+        git(
+            dir,
+            &[
+                "diff",
+                "-M",
+                context,
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-color",
+                base,
+                "HEAD",
+                "--",
+            ],
+        )
+    };
+    let diff = read("--unified=3")?;
+    // Without a function to be found, the context can be the file itself.
+    let mut whole = read("--function-context")?;
+    if whole.len() > diff.len() / 2 * 3 {
+        whole.clone_from(&diff)
+    }
     let path = c.root.join("jobs").join(ticket_id(id)?).join("change.diff");
-    atomic(&path, &diff)?;
-    Ok((diff, path))
+    atomic(&path, &whole)?;
+    Ok((diff, whole, path))
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn dossier(

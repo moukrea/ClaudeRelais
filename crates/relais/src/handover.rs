@@ -156,7 +156,7 @@ pub(crate) fn review(
     request: &str,
     base: &str,
     diff: &str,
-    file: &Path,
+    (file, copy, shown): (&Path, &str, i64),
     room: usize,
 ) -> String {
     let e = &t["evidence"];
@@ -177,14 +177,32 @@ pub(crate) fn review(
         text.push_str(&whole)
     } else {
         text.push_str(&format!(
-            "\n\nThe change is in {} ({} lines). Read that file or run `git diff {base} HEAD` in this folder. It touches {}{}",
+            "\n\nThe change is in {} ({} lines): the same as `git diff {base} HEAD`, with more context. First read all of it, in one message: sed -n {}. Then open only what it does not show. It touches {}{}",
             file.display(),
-            diff.lines().count(),
+            copy.lines().count(),
+            ranges(copy, (shown - 1000).max(1000) as usize).join(", "),
             files[..files.len().min(12)].join(", "),
             if files.len() > 12 { " and others." } else { "." }
         ))
     }
     text
+}
+/// The lines to print at once for a long text to come whole.
+fn ranges(text: &str, room: usize) -> Vec<String> {
+    let (mut found, mut from, mut held, mut last) = (vec![], 1, 0, 0);
+    for (n, line) in text.lines().enumerate() {
+        let size = units(line) + 1;
+        if held > 0 && held + size > room {
+            found.push(format!("{from},{n}p"));
+            (from, held) = (n + 1, 0)
+        }
+        held += size;
+        last = n + 1
+    }
+    if last >= from {
+        found.push(format!("{from},{last}p"))
+    }
+    found
 }
 /// What a session on the plain path has answered: a question to the person,
 /// or its closing message.
@@ -293,7 +311,7 @@ mod tests {
             json!({"evidence":{"files":["a.ts"],"gates":["regression"],"known":["old failure"]}});
         let file = Path::new("change.diff");
         let diff = "+let a = 1";
-        let prompt = |room| review(&t, "Define a", "base", diff, file, room);
+        let prompt = |room| review(&t, "Define a", "base", diff, (file, "a\nb", 30000), room);
         let inline = prompt(9000);
         assert!(inline.contains("old failure"));
         assert!(inline.ends_with(diff));
@@ -301,7 +319,16 @@ mod tests {
         let large = prompt(units(&inline) - 1);
         assert!(large.contains("change.diff"));
         assert!(large.contains("git diff base HEAD"));
+        assert!(large.contains("(2 lines)"));
+        assert!(large.contains("sed -n 1,2p."));
         assert!(!large.contains(diff));
+    }
+    #[test]
+    fn a_long_change_is_read_in_parts_that_fit() {
+        assert_eq!(ranges("ab\ncd\nef\ngh\nij", 6), ["1,2p", "3,4p", "5,5p"]);
+        // A line longer than a part still has its own.
+        assert_eq!(ranges("a\nlonger than six\nb", 6), ["1,1p", "2,2p", "3,3p"]);
+        assert!(ranges("", 6).is_empty());
     }
     #[test]
     fn a_question_is_told_from_a_closing_message() {

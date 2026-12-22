@@ -402,8 +402,9 @@ impl Runner<'_> {
             );
             if role == "review" {
                 let base = w["combinedBase"].as_str().unwrap_or(w.s("base"));
-                let (diff, path) = diff_file(self.c, t.s("id"), w, base)?;
-                handover::review(t, &request, base, &diff, &path, INLINE)
+                let (diff, whole, path) = diff_file(self.c, t.s("id"), w, base)?;
+                let copy = (path.as_path(), whole.as_str(), self.r.i("workerOutput"));
+                handover::review(t, &request, base, &diff, copy, INLINE)
             } else {
                 let started =
                     git::dirty(tree(w))? || !git::changes(tree(w), w.s("base"))?.is_empty();
