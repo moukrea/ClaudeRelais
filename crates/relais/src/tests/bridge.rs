@@ -35,6 +35,15 @@ fn run(b: &V) -> Result<V> {
         }
         "canLaunch" => return Ok(json!(crate::jobs::can_launch(&state, b.s("id"))?)),
         "intent" => return Ok(intent::flags(b.s("text"))),
+        // `pending` is the kind of the decision each message answers.
+        "intents" => {
+            let rows = b["rows"].list().iter().map(|row| {
+                let mut turn = intent::flags(row.s("text"));
+                intent::place(&mut turn, row.s("pending"), true, row.b("offered"));
+                turn
+            });
+            return Ok(rows.collect());
+        }
         "order" => return Ok(json!(intent::dispatch_order(b.s("text")))),
         "profile" => {
             let file = Path::new(b.s("path")).canonicalize()?;

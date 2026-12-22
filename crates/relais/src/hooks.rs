@@ -536,8 +536,9 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
         .compact();
     let unread = crate::chat::unread(&path, session);
     if unread {
-        record.without(&["decision", "reviewed", "approvalFor"]);
+        record.without(&["decision", "reviewed", "approvalFor", "more"]);
     }
+    let pending = crate::chat::heard(&path, session, &mut record).unwrap_or_default();
     if envvar("RELAIS_JOURNAL") == "1" {
         record["text"] = json!(text)
     }
@@ -555,7 +556,7 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
         let new_work = envvar("RELAIS_TICKET_HINTS") == "1"
             && extra.is_empty()
             && record.b("canStart")
-            && !record.b("canCorrect")
+            && (pending.is_empty() || !record.b("canCorrect"))
             && !record.has("addressed")
             && record["refs"].list().is_empty();
         if let (Some(rpc), true) = (rpc, record.b("reviewed") && intent::full_review(text)) {
@@ -578,6 +579,9 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
             if !text.is_empty() {
                 println!("{text}")
             }
+        }
+        if record.b("next") {
+            println!("Relais · This message approves the delivery and asks for more. Call respond first, then draft the rest.")
         }
         if new_work && rpc.is_some() {
             let tree = crate::git::alias(&state, record.s("nonce"));

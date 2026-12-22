@@ -219,7 +219,11 @@ impl Conversation {
         Ok(json!({"text":format!("Relais · {text}")}))
     }
     pub(super) fn respond(&mut self, b: &V) -> Result<V> {
-        let turn = self.latest()?;
+        let mut turn = self.latest()?;
+        // The rest of the message keeps its own right to start.
+        if turn.b("next") {
+            turn["yes"] = json!(true)
+        }
         self.check(&turn)?;
         if turn.has("addressed") {
             return self.addressed(b, &turn);
@@ -230,6 +234,7 @@ impl Conversation {
         // and even when the delivery is only shown again after them.
         let correction = matches!(p.s("kind"), "delivery" | "human-review")
             && !turn.has("decision")
+            && !turn.b("agreed")
             && (turn.b("canStart") || turn.b("canCorrect"));
         let shown = if correction {
             p["turn"] == turn["previous"] || p["turn"] == turn["nonce"]

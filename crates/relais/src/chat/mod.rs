@@ -2,6 +2,7 @@
 //! A tool can propose a decision. Only the user's latest turn may authorize it.
 mod coordinate;
 mod finish;
+mod heard;
 mod link;
 mod members;
 mod present;
@@ -22,6 +23,7 @@ use crate::{
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) use finish::{asks, settled, spoke, unfinished, unread};
+pub(crate) use heard::heard;
 
 const ACTIONS: &[&str] = &[
     "stop", "recover", "release", "retire", "reopen", "recheck", "review", "land", "sync",
@@ -188,10 +190,17 @@ impl Conversation {
         );
         Ok(turn)
     }
+    /// One start for each message. A yes that comes with another request also
+    /// settles its decision, once.
     fn grant(&self, turn: &V) -> PathBuf {
         self.folder.join(format!(
             "grant-{}",
-            key_for(&format!("{}:{}", self.session, turn.s("nonce")))
+            key_for(&format!(
+                "{}:{}{}",
+                self.session,
+                turn.s("nonce"),
+                if turn.b("yes") { ":yes" } else { "" }
+            ))
         ))
     }
     fn check(&self, turn: &V) -> Result<()> {
