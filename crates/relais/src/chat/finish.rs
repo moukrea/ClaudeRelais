@@ -95,8 +95,8 @@ pub(crate) fn spoke(folder: &Path, session: &str, unread: bool, turn: &V) -> Res
     let mut lines = vec![];
     for row in rows(folder, session)? {
         let id = row.s("id");
-        // This very message reopened it, which was said as it arrived.
-        if row["reopened"] == turn["nonce"] && turn["nonce"].is_string() {
+        // This very message was dealt with as it arrived, and that was said.
+        if row["heard"] == turn["nonce"] && turn["nonce"].is_string() {
             continue;
         }
         if row.has("told") {

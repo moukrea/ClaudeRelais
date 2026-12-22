@@ -652,7 +652,7 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
     }
     let pending = crate::chat::heard(&path, session, &mut record).unwrap_or_default();
     if unread {
-        record.without(&["fixes"])
+        record.without(&["fixes", "nearly"])
     }
     if envvar("RELAIS_JOURNAL") == "1" {
         record["text"] = json!(text)
@@ -683,7 +683,9 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
         let (mut opened, mut done) = (false, String::new());
         if let (Some(rpc), true) = (
             rpc,
-            record.b("fixes") || record.b("reviewed") && intent::full_review(text),
+            record.b("fixes")
+                || record.b("nearly")
+                || record.b("reviewed") && intent::full_review(text),
         ) {
             // This hook has a minute. Past its share, the model hears the
             // result from `respond`.

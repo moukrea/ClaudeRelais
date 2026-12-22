@@ -157,6 +157,10 @@ impl Conversation {
         if end.b("leaves") && end["turn"].is_string() && end["turn"] == turn["previous"] {
             return Ok(true);
         }
+        let p = read_json(&self.announced, V::Null)?;
+        if p.b("leaves") && p["id"] == t["id"] {
+            return Ok(true);
+        }
         let first = t.s("origin").strip_prefix("prompt-");
         let said = fs::read_to_string(self.folder.join("messages.jsonl")).unwrap_or_default();
         let mut before = V::Null;
@@ -283,6 +287,23 @@ impl Conversation {
         }
         Ok(result)
     }
+    /// A yes, but not in the words this commit asks for: it stays on the table
+    /// for their next message, and for no longer than before. A refusal takes
+    /// it away, as the next yes may then answer something else.
+    fn keep(&self, p: &V, turn: &V) -> Result<String> {
+        let end = read_json(ended(&self.folder, &self.session), V::Null)?;
+        let mut kept = p.clone().with(json!({"turn":turn["nonce"],"kept":true}));
+        if end.b("leaves") && end["turn"] == turn["previous"] {
+            kept["leaves"] = json!(true)
+        }
+        write_json(&self.announced, &kept)?;
+        let words = match (p.b("remote"), p.b("manual")) {
+            (true, _) => "publish",
+            (_, true) => "I reviewed and approve",
+            _ => "yes",
+        };
+        Ok(format!("Approval not recognised, nothing is integrated. Ask them to reply “{words}” to approve commit {}, without showing it again.", cut(p.s("sha"), 12)))
+    }
     /// What the prompt hook settles as the message arrives, by the same rules as
     /// `respond` and without a request to the model. "I reviewed and approve"
     /// can only mean the one local commit on the table. A plain yes may answer
@@ -301,6 +322,10 @@ impl Conversation {
         } else if clear && turn["decision"] == "approve" && turn.b("reviewed") && p.b("localCommit")
         {
             self.approval(&p, &turn)
+        } else if clear && turn.b("nearly") && decision_fresh(&p) {
+            let why = self.keep(&p, &turn)?;
+            self.update(p.s("id"), json!({"heard":turn["nonce"]}))?;
+            Ok(json!({"text":format!("Relais · {} · {why} No tool needed.", p.s("id"))}))
         } else {
             Ok(json!({}))
         }
@@ -315,7 +340,7 @@ impl Conversation {
         }
         let text = match self.respond(&json!({"id":id})) {
             Ok(done) => {
-                self.update(id, json!({"reopened":turn["nonce"]}))?;
+                self.update(id, json!({"heard":turn["nonce"]}))?;
                 let mut text = format!(
                     "This message corrects {id}, open again in {}. Do all it asks there, even beyond the criteria: no respond, draft or edit.",
                     done.s("worktree")
@@ -447,7 +472,8 @@ impl Conversation {
         let shown = if correction {
             p["turn"] == turn["previous"] || p["turn"] == turn["nonce"]
         } else {
-            p["turn"] == turn["previous"] && decision_fresh(&p)
+            let kept = p.b("kept") && p["turn"] == turn["nonce"];
+            (kept || p["turn"] == turn["previous"]) && decision_fresh(&p)
         };
         check!(
             !p.s("id").is_empty() && p["id"] == ticket_id(b.s("id"))? && shown,
@@ -519,21 +545,9 @@ impl Conversation {
         if approved && (delivery || review || kind == "plan") {
             return self.approve(&t, &turn, kind, mine);
         }
-        // A yes, but not in the words this commit asks for: it stays on the table
-        // for their next message, and for no longer than before. A refusal takes
-        // it away, as the next yes may then answer something else.
         let nearly = matching && (turn.b("nearly") || turn["decision"] == "approve");
         if (delivery || review) && !report && nearly {
-            write_json(
-                &self.announced,
-                &p.clone().with(json!({"turn":turn["nonce"]})),
-            )?;
-            let words = match (external, p.b("manual")) {
-                (true, _) => "publish",
-                (_, true) => "I reviewed and approve",
-                _ => "yes",
-            };
-            return Err(fault(409,format!("Approval not recognised, nothing is integrated. Ask them to reply “{words}” to approve commit {}, without showing it again.",cut(p.s("sha"), 12))));
+            return Err(fault(409, self.keep(&p, &turn)?));
         }
         check!(
             kind == "question" && turn.b("canAnswer")

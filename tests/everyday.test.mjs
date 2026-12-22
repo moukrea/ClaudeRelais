@@ -329,6 +329,22 @@ test('A clear correction is reopened as the message arrives, without a call to r
   assert.equal(git(cwd, 'branch', '--list', branch), '');
 });
 
+test('A yes in other words is told apart as it arrives, and the next one is enough', async () => {
+  const { api, send, end, state, deliver } = await setup('nearly');
+  const { id } = await deliver();
+  for (const words of ['LGTM!', 'Oui, vas-y.']) {
+    const told = (await send(words)).trim();
+    assert.match(told, /nothing is integrated\. Ask them to reply “yes” to approve commit [0-9a-f]{12}/);
+    assert.ok(told.startsWith(`Relais · ${id}`) && !told.includes('\n'), told);
+    // A model that calls all the same hears nothing else.
+    await assert.rejects(api.respond({ id }), /not recognised.*reply “yes”/);
+    await end('Reply yes to approve it.');
+    assert.equal(await state(id), 'approval');
+  }
+  assert.match(await send('yes'), /Pass their answer or correction to respond/);
+  assert.equal((await api.respond({ id })).state, 'delivered');
+});
+
 test('A correction that goes through respond needs that one call', async () => {
   const { api, say, state, deliver } = await setup('one-call');
   const { id, worktree } = await deliver();
