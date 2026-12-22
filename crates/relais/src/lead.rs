@@ -422,6 +422,42 @@ fn plugin(folder: &Path) -> Result<PathBuf> {
     }
     Ok(out)
 }
+/// What the project says of itself, for one that nobody described to Relais.
+/// With that line, a small model takes "a tool" for what it means there.
+fn about(root: &Path) -> String {
+    let read = |name: &str| {
+        let file = root.join(name);
+        let small = fs::metadata(&file).is_ok_and(|m| m.is_file() && m.len() < 1 << 20);
+        small
+            .then(|| fs::read_to_string(file).ok())
+            .flatten()
+            .unwrap_or_default()
+    };
+    let package = serde_json::from_str::<V>(&read("package.json")).unwrap_or_default();
+    let said = package.s("description").trim();
+    if !said.is_empty() {
+        return said.to_owned();
+    }
+    for name in ["Cargo.toml", "pyproject.toml"] {
+        let text = read(name);
+        let line = re!(r#"(?m)^description\s*=\s*(?:("(?:[^"\\\n]|\\.)+")|'([^'\n]+)')"#);
+        let said = line.captures(&text).and_then(|found| match found.get(1) {
+            Some(said) => serde_json::from_str(said.as_str()).ok(),
+            None => Some(found[2].to_owned()),
+        });
+        if let Some(said) = said {
+            return said;
+        }
+    }
+    // The first sentence of the presentation, past its title, badges and menus.
+    let page = read("README.md");
+    let page = re!(r"(?s)```.*?(?:```|\z)|<!--.*?-->|\A---\n.*?\n---\n").replace_all(&page, "");
+    let prose = page
+        .split("\n\n")
+        .map(|part| re!(r"!?\[([^\]]*)\]\([^)]*\)|[*_`]").replace_all(part.trim(), "$1"))
+        .find(|part| re!(r"^\p{L}[^\n]*(?:\s+\S+){4}").is_match(part) && !part.contains(" · "));
+    prose.map(|part| part.into_owned()).unwrap_or_default()
+}
 fn context(c: &Client, t: &Topic, s: &V, can_launch: bool, setup: bool) -> Result<String> {
     let mut parts = vec![];
     if s.is_object() {
@@ -458,19 +494,19 @@ fn context(c: &Client, t: &Topic, s: &V, can_launch: bool, setup: bool) -> Resul
                 .take(24)
                 .map(|p| {
                     let id = p.s("id");
-                    let path = links
-                        .get(id)
+                    let root = links.get(id);
+                    let summary = match p.s("summary") {
+                        "" => root.map(|root| about(root)).unwrap_or_default(),
+                        text => text.to_owned(),
+                    };
+                    let path = root
                         .and_then(|path| path.strip_prefix(s.s("root")).ok())
                         .and_then(Path::to_str)
                         .filter(|p| !p.is_empty() && *p != id)
                         .map_or_else(String::new, |path| format!(" ({})", one_line(path, 160)));
-                    format!(
-                        "{id}{path} {} {}",
-                        p.s("role"),
-                        one_line(p.s("summary"), 85)
-                    )
-                    .trim()
-                    .to_owned()
+                    format!("{id}{path} {} {}", p.s("role"), one_line(&summary, 85))
+                        .trim()
+                        .to_owned()
                 })
                 .collect::<Vec<_>>();
             parts.push(format!("Bound projects · {}", projects.join(" | ")))
@@ -789,4 +825,63 @@ pub(crate) fn lead(args: Vec<String>) -> Result<()> {
         std::process::exit(status.code().unwrap_or(1))
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_project_nobody_described_speaks_for_itself() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let said = |files: &[(&str, &str)]| -> Result<String> {
+            for name in ["package.json", "Cargo.toml", "pyproject.toml", "README.md"] {
+                let _ = fs::remove_file(dir.path().join(name));
+            }
+            for (name, text) in files {
+                fs::write(dir.path().join(name), text)?
+            }
+            Ok(one_line(&about(dir.path()), 85))
+        };
+        let readme = (
+            "README.md",
+            "# Toolshed\n\n[![CI](https://a.test/b.svg)](https://a.test) ![logo](logo.png)\n\n[Guide](g.md) · [API](a.md) · [Rules](docs/rules.md)\n\n<!-- made by hand -->\nThe **tool library** of the\n[neighbourhood](n.md): members borrow tools.\n\nMore.\n",
+        );
+        let package = |text| ("package.json", text);
+        assert_eq!(said(&[])?, "");
+        assert_eq!(
+            said(&[
+                package(r#"{"name":"x","description":" Lends tools. "}"#),
+                readme
+            ])?,
+            "Lends tools."
+        );
+        assert_eq!(
+            said(&[package(r#"{"name":"x"}"#), readme])?,
+            "The tool library of the neighbourhood: members borrow tools."
+        );
+        assert_eq!(
+            said(&[(
+                "Cargo.toml",
+                "[package]\nname = \"x\"\ndescription = \"It's a \\\"shed\\\"\"\n"
+            )])?,
+            "It's a \"shed\""
+        );
+        assert_eq!(
+            said(&[(
+                "pyproject.toml",
+                "[project]\ndescription = 'Lends \"tools\"'\n"
+            )])?,
+            "Lends \"tools\""
+        );
+        for page in [
+            "",
+            "# Title only\n",
+            "```\nnpm install the whole thing now\n```\n",
+            "- one item of a list of words\n",
+        ] {
+            assert_eq!(said(&[("README.md", page)])?, "", "{page}")
+        }
+        Ok(())
+    }
 }

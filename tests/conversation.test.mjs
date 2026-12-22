@@ -57,6 +57,12 @@ test('The directory selects one orchestrator per profile, including in subdirect
   assert.match(launched.context, /orchestrate/);
   assert.doesNotMatch(launched.context, /secret manager|api manager/);
   assert.doesNotMatch(launched.args.join(' '), /Bound projects/);
+  // A small model needs to know what the project is. Its own words will do.
+  const bound = () => run(shop).context.split('Bound projects · ')[1].split('\n')[0];
+  writeFileSync(join(shop, 'package.json'), JSON.stringify({ description: 'Sells old maps.' }));
+  assert.match(bound(), /^boutique .*Sells old maps\.$/);
+  await client.admin('update-project', { project: 'boutique', summary: 'The shop' });
+  assert.match(bound(), /^boutique .*The shop$/);
   cli(join(shop, 'src'), 'topics', 'ecran', '--save', 'Project note');
   assert.equal(cli(shop, 'topics', 'ecran').note, 'Project note');
   assert.equal(cli(studio, 'topics').length, 0);
