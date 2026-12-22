@@ -171,9 +171,9 @@ fn reads(s: &str) -> bool {
 fn relais_work(rest: &str, stop: bool) -> bool {
     let rest = rest.split([',', ':', '(']).next().unwrap_or_default();
     let rest = rest.trim_matches([' ', '-']);
-    let rest = re!(r"^(?:(?:les?|la|ce|cet|cette|ces|mon|ma|mes|tous|toutes|the|this|that|these|those|my|your|all|any|every|full|whole|last|latest|current|pending|other|first|second|next|previous|running|active|derni(?:er|ere)s?|autres?|prochaine?) |l')+").replace(rest, "");
+    let rest = re!(r"^(?:(?:les?|la|ce|cet|cette|ces|mon|ma|mes|tous|toutes|the|this|that|these|those|my|your|all|any|every|full|whole|last|latest|current|pending|other|first|second|next|previous|running|active|both|two|three|background|deux|trois|derni(?:er|ere)s?|autres?|prochaine?) |l')+").replace(rest, "");
     let bare = re!(
-        r"^(?:(?:it|that|this|them|everything|all|ones?|there|here|now|please|again|for now|for today|right now|right away|immediately|ca|cela|tout|les?|la|toi|stp|svp|maintenant|encore|tout de suite|pour l'instant|pour le moment|pour aujourd'hui)(?: |$))*$"
+        r"^(?:(?:it|that|this|them|everything|all|ones?|there|here|now|please|again|for now|for today|right now|right away|immediately|tonight|for tonight|until (?:tomorrow|later|monday)|ca|cela|tout|les?|la|toi|stp|svp|maintenant|encore|immediatement|tout de suite|pour l'instant|pour le moment|pour aujourd'hui|(?:pour )?ce soir|jusqu'a (?:demain|plus tard|nouvel ordre))(?: |$))*$"
     );
     // The noun ends there: "the ticket of the cart", not "the ticket count".
     let named = re!(
@@ -185,10 +185,14 @@ fn relais_work(rest: &str, stop: bool) -> bool {
     let halted = re!(
         r"^(?:(?:work|travail|travaux|tasks?|taches?)(?:$| (?:on|in|for|under|en|sur|pour|dans)\b)|(?:de )?(?:travailler|coder|working|coding)\b)"
     );
+    // "What you are doing", "editing files", "the header ticket": to stop.
+    let doing = re!(
+        r"^(?:(?:what|whatever|everything|anything|(?:tout )?(?:ce )?que) (?:you|you're|tu)\b|(?:doing|editing|changing|modifying|writing|touching|de (?:modifier|changer|toucher|faire|coder)) (?:it|that|this|things|anything|everything|(?:the |my )?(?:code|files?)|ca|cela|tout|(?:le |les |mes |au |aux )?(?:code|fichiers?))$|(?:[\w'-]+ ){0,3}(?:tickets?|jobs?|(?:sub)?agents?|workers?|runs?|sessions?|tasks?|taches?|implementation|execution|builds?|tests?|correction|fix|review|relecture|travail|work)(?: (?:now|please|for now|first|immediately|in the background|stp|svp|maintenant|tout de suite|en cours|en arriere-plan))*$)"
+    );
     bare.is_match(&rest)
         || named.is_match(&rest)
         || shown.is_match(&rest)
-        || stop && halted.is_match(&rest)
+        || stop && (halted.is_match(&rest) || doing.is_match(&rest))
 }
 fn stops(s: &str) -> bool {
     re!(r"^(?:(?:please|stp|tu peux|can you|peux-tu|ok)\s+)?(?:stop|pause|suspends?|arrete|arreter|interromps|mets?(?:-le)? en pause|halt|interrupt)\b")

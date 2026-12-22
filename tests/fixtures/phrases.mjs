@@ -466,6 +466,22 @@ export const products = [
   'Push the footer down',
   'Fusionne les deux colonnes',
 ];
+// Orders to stop reach Relais, whatever they call the work.
+export const stops = [
+  'Stop',
+  'Stop the background job.',
+  'Stop both tickets.',
+  'Stop the current run.',
+  'Stop the header ticket.',
+  'Stop what you are doing.',
+  'Stop editing files.',
+  'Stop immediately.',
+  'Arrête ce que tu fais.',
+  'Arrête immédiatement.',
+  'Arrête de modifier le code.',
+  'Stop pour ce soir.',
+  'Mets en pause les deux tickets.',
+];
 // Their files stay uncommitted: no ticket, which always ends with a commit.
 export const uncommitted = [
   'Fix the header but don’t commit.',
