@@ -256,7 +256,15 @@ test('Asked for no commit, the change stays where it is until the person wants o
   assert.match((await end('Here it is.')).systemMessage, /Reply “yes”/);
   assert.equal(await state(job.id), 'approval');
 
-  // Said of a commit already shown, it holds that one and corrects it.
+  // Said of a commit already shown, it holds that one: there is nothing to
+  // edit in the project folder.
+  await delay(1600);
+  const held = say('Don’t commit yet.');
+  assert.match(held, /it waits as it is, nothing to call/);
+  assert.doesNotMatch(held, /open no ticket/);
+  await api.ticket({ id: job.id });
+  await end('It waits for your yes.');
+  // With an order, it corrects that commit.
   await delay(1600);
   assert.doesNotMatch(say('Don’t commit yet, name the constant first.'), /open no ticket/);
   assert.equal((await api.respond({ id: job.id })).state, 'working');

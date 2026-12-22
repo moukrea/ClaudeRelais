@@ -772,6 +772,10 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
                 "Relais · They want no commit: open no ticket, edit the project folder itself."
                     .into(),
             )
+        } else if hints && shown && record.b("live") && !record.b("changes") {
+            lines.push(
+                "Relais · They hold the commit back: it waits as it is, nothing to call.".into(),
+            )
         }
         if hints && record.b("shows") {
             lines.extend(crate::chat::waits(&path, session, &record))
