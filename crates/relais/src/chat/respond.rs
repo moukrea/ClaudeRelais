@@ -511,7 +511,9 @@ impl Conversation {
         let id = ticket_id(b.s("id"))?;
         let shown = !p.s("id").is_empty() && p["id"] == id && shown;
         check!(
-            shown || !super::finish::unfinished(&self.folder, &self.session, &id),
+            shown
+                || super::finish::unseen(&self.folder, &self.session, &id)
+                || !super::finish::unfinished(&self.folder, &self.session, &id),
             409,
             format!("Nothing of {id} is delivered yet. {} Make the correction in its worktree now, then end your reply.",super::finish::YOURS)
         );

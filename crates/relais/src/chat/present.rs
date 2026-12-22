@@ -96,6 +96,7 @@ impl Conversation {
     /// first brought up to date: that merge and its checks need no model, and
     /// approve nothing. The new commit is another decision.
     pub(super) fn show(&self, t: &V, turn: &V, open: bool, ask: Option<&mut Form>) -> Result<V> {
+        self.relieve(t.s("id"))?;
         if !self.overtaken(t)? {
             return self.present(t, turn, open, ask);
         }

@@ -13,6 +13,9 @@ use crate::{ipc, process::Cancel};
 pub(super) const YOURS: &str =
     "This conversation does this ticket itself: Relais started no agent for it.";
 
+/// Nobody corrects a commit that was never on the table: `ticket` puts it there.
+const UNSEEN: &str = "If they correct that change, call ticket with this id, then respond.";
+
 /// The tickets a conversation is doing itself, kept beside it so that a
 /// resumed session finishes them too.
 fn file(folder: &Path, session: &str) -> PathBuf {
@@ -62,6 +65,10 @@ fn background(folder: &Path, session: &str) -> PathBuf {
 pub(crate) fn unfinished(folder: &Path, session: &str, id: &str) -> bool {
     rows(folder, session).is_ok_and(|all| all.iter().any(|r| r["id"] == id && !r.has("told")))
 }
+/// Whether the commit of that ticket waits for the end of a reply to be shown.
+pub(super) fn unseen(folder: &Path, session: &str, id: &str) -> bool {
+    rows(folder, session).is_ok_and(|all| all.iter().any(|r| r["id"] == id && r.has("show")))
+}
 /// Whether this conversation has a ticket of its own under way.
 pub(crate) fn busy(folder: &Path, session: &str) -> bool {
     rows(folder, session).is_ok_and(|all| all.iter().any(|r| !r.has("told")))
@@ -110,12 +117,18 @@ pub(crate) fn spoke(folder: &Path, session: &str, unread: bool, turn: &V) -> Res
             continue;
         }
         if row.has("told") {
+            let mut left = None;
             lines.push(if unread && row.b("shown") {
-                format!("Relais · {id} passed its checks, but this message was sent before its change could be read: it approves nothing. Answer it, then call ticket to show the change.")
+                left = Some(json!({"id":id,"worktree":row["worktree"],"mark":row["mark"],"show":row["sha"]}));
+                format!("Relais · {id} passed its checks, but this message was sent before its change could be read: it approves nothing. Answer it: Relais shows the change again under your reply.")
             } else {
                 format!("Relais · {}", row.s("told"))
             });
-            put(folder, session, id, None)?;
+            put(folder, session, id, left)?;
+            continue;
+        }
+        if row.has("show") {
+            lines.push(format!("Relais · {id} passed its checks, and Relais shows its change under your reply. This message approves nothing of it. {UNSEEN}"));
             continue;
         }
         let Ok(mark) = git::mark(Path::new(row.s("worktree"))) else {
@@ -295,6 +308,12 @@ impl Conversation {
     pub(super) fn unfollow(&self, id: &str) {
         let _ = put(&self.folder, &self.session, id, None);
     }
+    /// The model shows this change itself: the end of its reply does not.
+    pub(super) fn relieve(&self, id: &str) -> Result<()> {
+        change(&self.folder, &self.session, id, |row| {
+            row.filter(|row| !row.has("show"))
+        })
+    }
     pub(super) fn update(&self, id: &str, fields: V) -> Result<()> {
         change(&self.folder, &self.session, id, |row| {
             row.map(|row| row.with(fields))
@@ -405,13 +424,40 @@ impl Conversation {
         // The model was already asked once for this reply.
         let asked = stop.b("stop_hook_active");
         let said = stop.s("last_assistant_message").trim();
-        let (mut ready, mut notes, mut idle) = (vec![], vec![], vec![]);
+        let (mut ready, mut notes, mut idle, mut passed) = (vec![], vec![], vec![], vec![]);
         for row in all {
             let id = row.s("id").to_owned();
             let mark = git::mark(Path::new(row.s("worktree")));
             // Nothing was written: an answer about a ticket delivers nothing.
             let same = mark.as_ref().is_ok_and(|mark| row["mark"] == *mark);
             let mark = mark.unwrap_or_default();
+            if row.has("show") {
+                let open = read_json(&self.announced, V::Null)?;
+                match self.ticket(&id) {
+                    Err(_) => {}
+                    Ok(t) if t["state"] != "approval" || t["evidence"]["sha"] != row["show"] => {
+                        self.unfollow(&id)
+                    }
+                    Ok(_) if !same && !asked => calls.push(format!("{id} passed its checks before these last edits, and no commit holds them. {UNSEEN} Otherwise undo them.")),
+                    Ok(_) if stop.b("asks") => notes.push(format!(
+                        "{id} · {}",
+                        l(
+                            "checks passed, its change is shown after your answer",
+                            "contrôles réussis, le changement s’affiche après ta réponse"
+                        )
+                    )),
+                    // One decision at a time.
+                    Ok(_)
+                        if open["turn"] == turn["nonce"]
+                            && !open.s("id").is_empty()
+                            && open["id"] != row["id"] => {}
+                    Ok(t) => passed.push((t, row)),
+                }
+                continue;
+            }
+            if !row["left"].is_null() && !same {
+                self.update(&id, json!({"left":null}))?
+            }
             let held = &row["held"];
             let keep = kept(&row, turn);
             if keep != row.b("keep") {
@@ -578,9 +624,10 @@ impl Conversation {
                 calls.push(format!("{id} is still to do. {YOURS} Its worktree is unchanged: {}\nMake the change there now. If it needs none or something is missing, tell the person.", row.s("worktree")))
             }
         }
-        let mut out = match (calls.is_empty(), ready.first()) {
-            (false, _) => again(&calls.join("\n\n")),
-            (_, Some(one)) => self.conclude(one, turn, said, form)?,
+        let mut out = match (calls.is_empty(), ready.first(), passed.first()) {
+            (false, ..) => again(&calls.join("\n\n")),
+            (_, Some(one), _) => self.conclude(one, turn, said, form)?,
+            (_, _, Some((t, row))) => self.reveal(t, row, turn, form)?,
             _ => V::Null,
         };
         if !notes.is_empty() {
@@ -624,20 +671,32 @@ impl Conversation {
             self.unfollow(id);
             return Ok(V::Null);
         }
-        let at = format!("commit {}", cut(done["evidence"].s("sha"), 12));
+        if let Some(text) = self.reviewed(&done, turn)? {
+            return Ok(again(&text));
+        }
+        self.reveal(&done, &one.row, turn, form)
+    }
+    /// Shows a commit whose checks passed, for the person to approve.
+    fn reveal(&self, done: &V, row: &V, turn: &V, form: &mut Form) -> Result<V> {
+        let (id, sha) = (done.s("id"), done["evidence"].s("sha"));
+        let at = format!("commit {}", cut(sha, 12));
+        // What they wrote meanwhile is answered first, and the change comes
+        // under that reply: the model has nothing to copy.
         let spoken = || -> Result<Option<V>> {
             if self.latest()?["nonce"] == turn["nonce"] {
                 return Ok(None);
             }
-            self.unfollow(id);
-            Ok(Some(again(&format!("{id} passed its checks, {at}. The person wrote before seeing it, so their message approves nothing. Answer it, then call ticket to show the change."))))
+            let mark = git::mark(Path::new(row.s("worktree")))?;
+            let row = json!({"id":id,"worktree":row["worktree"],"mark":mark,"show":sha});
+            put(&self.folder, &self.session, id, Some(row))?;
+            Ok(Some(again(&format!("{id} passed its checks, {at}. The person wrote before seeing it, so their message approves nothing. Answer it: Relais shows the change under your reply. {UNSEEN}"))))
         };
         if let Some(out) = spoken()? {
             return Ok(out);
         }
         let shown = self
-            .present(&done, turn, false, Some(form))
-            .and_then(|data| Ok((self.receipt(&done, &data, turn)?, data)));
+            .present(done, turn, false, Some(form))
+            .and_then(|data| Ok((self.receipt(done, &data, turn)?, data)));
         // The row stays until the next one replaces it: a message sent in
         // between approves nothing.
         if !matches!(shown, Ok((Some(_), _))) {
@@ -651,9 +710,9 @@ impl Conversation {
             return Ok(again(&visible(&data.to_string())));
         };
         // Approved as the reply ended, with more to do: a push they asked for.
-        if data["state"] == "delivered" && self.owed(&done, turn)? {
+        if data["state"] == "delivered" && self.owed(done, turn)? {
             self.unfollow(id);
-            let place = self.whereabouts(&done)?;
+            let place = self.whereabouts(done)?;
             let push = if place.b("remote") {
                 format!(": git push origin {}", data.s("delivery"))
             } else {
@@ -751,7 +810,7 @@ impl Conversation {
             w.s("target").trim_start_matches("refs/heads/")
         );
         let mark = git::mark(git::tree(&w))?;
-        let told = |shown: bool, text: String| json!({"id":id,"told":text,"shown":shown,"at":now(),"worktree":w["path"],"mark":mark});
+        let told = |shown: bool, text: String| json!({"id":id,"told":text,"shown":shown,"at":now(),"worktree":w["path"],"mark":mark,"sha":sha});
         if data["state"] == "delivered" {
             let place = self.whereabouts(t)?;
             let text = format!(

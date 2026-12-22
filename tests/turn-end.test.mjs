@@ -273,11 +273,16 @@ test('A yes sent before the change could be read approves nothing', async () => 
     },
   });
   assert.equal(typed.decision, 'block');
-  assert.match(typed.reason, /approves nothing[\s\S]*call ticket/);
+  assert.match(typed.reason, /approves nothing[\s\S]*under your reply[\s\S]*call ticket/);
   await assert.rejects(api.respond({ id: job.id }));
   assert.equal((await state(job.id)).state, 'approval');
   assert.equal(git(cwd, 'branch', '--list', branch), '');
-  await api.ticket({ id: job.id });
+  // Shown under the answer without the model, once it asks nothing itself.
+  const asked = await end('It returns 42. Is zero used elsewhere?', { active: true });
+  assert.match(asked.systemMessage, /shown after your answer/);
+  assert.match(String(say('No.')), /shows its change under your reply/);
+  const shown = (await end('Good.')).systemMessage;
+  assert.ok(shown.includes('+module.exports = 42') && shown.includes('Reply “yes”'), shown);
   await read();
   say('yes');
   assert.equal((await api.respond({ id: job.id })).state, 'delivered');
@@ -288,6 +293,11 @@ test('A yes sent before the change could be read approves nothing', async () => 
   assert.match(String(say('yes')), /before its change could be read/);
   await assert.rejects(api.respond({ id: next.id }));
   assert.equal((await state(next.id)).state, 'approval');
+  assert.match((await end('It is below.')).systemMessage, /43[\s\S]*Reply “yes”/);
+  assert.equal(await end('Waiting'), undefined);
+  await read();
+  say('yes');
+  assert.equal((await api.respond({ id: next.id })).state, 'delivered');
 });
 
 test('Stopped from another terminal while its checks run, a ticket stays stopped', async () => {
