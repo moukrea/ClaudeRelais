@@ -365,6 +365,14 @@ export const delivery = {
     'yes, put it on main',
     'yes, tag it',
     'oui, installe-le',
+    // The next step, once this one is in.
+    'ok, fais la suite',
+    'ok, fais l’étape suivante',
+    'oui, traite le point suivant',
+    'ok fais le ticket 2',
+    'yes, implement phase 2',
+    'ok, build the next feature',
+    'oui, supprime la branche',
   ],
   approve: [
     'yes',
@@ -381,6 +389,8 @@ export const delivery = {
     'J’ai relu et je valide, merci',
     'oui, j’ai relu et je valide',
     'I’ve reviewed and approved',
+    'I reviewed and approve this commit',
+    'J’ai relu et je valide tout',
   ],
   next: [
     'Yes, and also add a dark mode.',
@@ -403,6 +413,9 @@ export const delivery = {
     'Yes, thanks! Now fix the header too.',
     'Yes, and also open a new ticket to rename the helper',
     'Oui, et crée aussi un ticket pour l’en-tête',
+    'Yes, also add a footer, a header and a menu',
+    'Yes, and also fix the bug in the cart',
+    'yes, also add a back button',
   ],
   correct: [
     'Yes, and also rename the helper in the same commit.',
@@ -482,6 +495,43 @@ export const delivery = {
     'yes, however change the color',
     'yes, only change the color',
     'Non, par contre change la couleur',
+    // The words "once", "merge" or "commit" speak here of the change itself.
+    'Oui, affiche le total une fois payé',
+    'yes, disable the button once clicked',
+    'yes, merge the two buttons into one',
+    'ok et sépare le commit en deux',
+    'yes, merge it without the test',
+    // Praise, then what is not right.
+    'lgtm but rename foo',
+    'c’est bon mais renomme foo',
+    'top mais enlève l’emoji',
+    'les tests échouent',
+    // Put aside, not finished, or taken back in part.
+    'ok et mets de côté pour l’instant',
+    'ok et mets en attente',
+    'ok et fais une pause',
+    'oui et fais tester par Paul',
+    'ok et corrige le problème restant',
+    'ok et corrige le test qui échoue',
+    'yes and use the old title',
+    // A fault told after the order.
+    'Yes, also add a test, the total shows NaN',
+    'ok et corrige le calcul, le total est toujours à zéro',
+    'oui, ajoute aussi un footer. Le titre est moche.',
+    'ok, ajoute aussi un test. En fait non.',
+  ],
+  // Too short for a rule to tell what they change: the model says it.
+  speaks: [
+    'non, en bleu',
+    'No, in blue',
+    'no, the left one',
+    'non, seulement sur mobile',
+    'non, la page est blanche',
+    'non, j’ai une erreur 500',
+    'oui sauf le footer',
+    'ok, le total affiche NaN',
+    'merci, il reste une typo',
+    'ça marche mais le titre est moche',
   ],
   none: [
     'No, keep it as is.',
@@ -574,6 +624,12 @@ export const kept = [
   'oui c’est super',
   'yes works for me',
   'lgtm 👍',
+  'Yes, thank you!',
+  'Looks good, thank you!',
+  'ok pour moi',
+  'oui pour moi c’est bon',
+  'I reviewed and approve. Push it.',
+  'J’ai relu et je valide, pousse',
 ];
 export const left = [
   'Thanks!',

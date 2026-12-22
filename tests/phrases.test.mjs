@@ -62,6 +62,7 @@ test('Only an approval accepted by itself approves, and only what adds to it fol
   weigh(said.delivery.approve, pending, (v) => v.decision === 'approve' && !v.canStart);
   weigh(said.delivery.next, pending, (v) => v.decision === 'approve' && v.next && v.canStart);
   weigh(said.delivery.correct, pending, (v) => corrects(v) && !v.next);
+  weigh(said.delivery.speaks, pending, (v) => !v.decision && v.canCorrect && !v.fixes);
   weigh(said.delivery.none, pending, (v) => !v.decision && !corrects(v) && !v.next);
   // The same words approve no other kind of decision.
   for (const kind of ['plan', 'start', 'question', 'human-review', 'share'])
