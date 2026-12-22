@@ -7,10 +7,11 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { join, sep } from 'node:path';
 import { invoke } from '../../tests/fixtures/rpc.mjs';
-import { plan } from '../lib/cases.mjs';
-import { APPROVE, SHOW } from '../lib/sides.mjs';
+import { plan, published } from '../lib/cases.mjs';
+import { FALLBACK } from '../lib/pass.mjs';
+import { APPROVE, REFRESH, SHOW } from '../lib/sides.mjs';
 import { encoded } from '../lib/terminal.mjs';
-import { applySolution, walk } from './project.mjs';
+import { applySolution, applyTurn, walk } from './project.mjs';
 
 const args = process.argv.slice(2);
 if (args.includes('--version')) {
@@ -33,9 +34,44 @@ const server = config('--mcp-config')?.mcpServers?.relais;
 const settings = config('--settings');
 const scenario = process.env.BENCH_SCENARIO;
 const steps = plan(scenario).flatMap(([, list]) => list);
-const model = arg('--model');
+const old = published.includes(scenario);
+const said = steps.flatMap((step) =>
+  (step.turns ?? [{ say: step.request, expects: 'change' }]).map((turn) => ({ step, turn })),
+);
+// Nobody chooses a model for the new cases: Relais can still name one, the runner does not.
+if (settings && !server) assert.equal(args.includes('--model'), old);
+if (settings && scenario === 'long') assert.equal(process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, '100000');
+const model = arg('--model') ?? 'claude-opus-5-5';
+const references = join(process.env.BENCH_FIXTURE, 'references');
+fs.mkdirSync(references, { recursive: true });
 let ticket;
+let left;
 let count = 0;
+
+// The published cases keep their whole solutions. The others are put together message by message.
+function apply({ step, turn }, project) {
+  if (old) applySolution(join(step.root, 'solution'), project);
+  else applyTurn(step, turn, project, references, scenario);
+}
+
+// A person at work says things Relais does not take for a request. Its refusal is the reply then,
+// and the runner has to insist.
+async function start(asked, text) {
+  const { step } = asked;
+  // "No, put it there instead" is about the delivery on the table.
+  if (ticket && /^No,/.test(text)) return invoke(server, 'respond', { id: ticket, text });
+  return invoke(server, 'draft', {
+    project: step.target,
+    title: step.id,
+    criteria: 'Apply the reference changes and pass the project tests.',
+    scope: old
+      ? walk(join(step.root, 'solution'))
+      : 'src docs config dist test README.md stock.md'.split(' '),
+    route: 'here',
+    start: true,
+    proof: 'command',
+  });
+}
 
 // Claude Code runs the hooks of the conversation as each reply ends.
 function endReply(text) {
@@ -52,7 +88,7 @@ async function request(text) {
     assert.match(text, /^Review the anonymous submission under project\//);
     assert.ok(fs.existsSync('project/docs/rules.md'));
     fs.writeFileSync('answer.md', 'YES\nReference document.\n');
-    return;
+    return 'Done.';
   }
   if (server) {
     assert.equal(process.env.RELAIS_REVIEW, 'chat');
@@ -62,36 +98,58 @@ async function request(text) {
       encoding: 'utf8',
     });
     // Relais integrates the reviewed commit itself. The reply only confirms it.
-    if (text === APPROVE) return assert.match(told, /Relais has integrated it/, told);
+    assert.notEqual(text, REFRESH);
+    if (text === APPROVE) {
+      assert.match(told, /Relais has integrated it/, told);
+      ticket = undefined;
+      return 'Done.';
+    }
     if (text === SHOW) {
       await invoke(server, 'ticket', { id: ticket });
-      return void endReply('Here is the change.');
+      endReply('Here is the change.');
+      return 'Here is the change.';
     }
   }
-  const step = steps.find((s) => s.request === text);
-  assert.ok(step, 'Unexpected request: ' + text.slice(0, 100));
-  const solution = join(step.root, 'solution');
-  if (!server) {
-    applySolution(solution, scenario === 'multi' ? join(cwd, step.target) : cwd);
-    const stop = settings.hooks.Stop[0].hooks[0];
-    execFileSync('sh', ['-c', stop.command], { input: JSON.stringify({ background_tasks: [] }) });
-    return;
+  const asked = text === FALLBACK ? left : said.find(({ turn }) => turn.say === text);
+  assert.ok(asked, 'Unexpected request: ' + text.slice(0, 100));
+  const { step, turn } = asked;
+  left = undefined;
+  if (turn.expects === 'answer') {
+    const { good } = await import(join(step.root, 'hidden', 'reply.mjs'));
+    if (server) endReply(good[0]);
+    else stop();
+    return good[0];
   }
-  const job = await invoke(server, 'draft', {
-    project: step.target,
-    title: step.id,
-    criteria: 'Apply the reference changes and pass the project tests.',
-    scope: walk(solution),
-    route: 'here',
-    start: true,
-    proof: 'command',
-  });
+  if (!server) {
+    apply(asked, scenario === 'multi' ? join(cwd, step.target) : cwd);
+    if (/ push\.$/.test(text))
+      for (const line of ['add -A', 'commit -qm Requested', 'push -q'])
+        execFileSync('git', ['-c', 'commit.gpgsign=false', ...line.split(' ')], { cwd });
+    stop();
+    return 'Done.';
+  }
+  let job;
+  try {
+    job = await start(asked, text);
+  } catch (error) {
+    if (old || text === FALLBACK) throw error;
+    left = asked;
+    endReply('Nothing was started.');
+    return 'Nothing was started.';
+  }
   assert.equal(job.state, 'working', JSON.stringify(job));
-  assert.ok(job.worktree.startsWith(process.env.BENCH_FIXTURE + sep));
-  applySolution(solution, job.worktree);
+  assert.ok(job.worktree.startsWith(process.env.BENCH_FIXTURE + sep), JSON.stringify(job));
+  apply(asked, job.worktree);
   ticket = job.id;
   const done = endReply('Apply ' + step.id);
   assert.match(JSON.parse(done).systemMessage, /reply “/i, done);
+  return 'Done.';
+}
+
+// Claude Code alone has the one hook of the runner.
+function stop() {
+  const [hook] = settings.hooks.Stop[0].hooks;
+  execFileSync('sh', ['-c', hook.command], { input: JSON.stringify({ background_tasks: [] }) });
 }
 
 // Preserve separate line feeds and submits just like the terminal client.
@@ -123,15 +181,22 @@ try {
         process.exit();
       }
       row({ type: 'user', message: { content: input } });
-      await request(input);
+      // A window that fills up once, in the middle of the long conversation.
+      if (scenario === 'long' && input === steps[9].request) {
+        const compactMetadata = { trigger: 'auto', preTokens: 99000 };
+        row({ type: 'system', subtype: 'compact_boundary', compactMetadata });
+        row({ type: 'user', isCompactSummary: true, message: { content: 'Summary.' } });
+      }
+      const reply = await request(input);
       count++;
       row({
         type: 'assistant',
+        effort: arg('--effort'),
         message: {
           id: randomUUID(),
           model,
           stop_reason: 'end_turn',
-          content: 'Done.',
+          content: [{ type: 'text', text: reply }],
           usage: { input_tokens: 1000 },
         },
       });

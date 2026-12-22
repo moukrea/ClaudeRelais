@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { cases, plan } from '../lib/cases.mjs';
+import { cases, plan, published } from '../lib/cases.mjs';
 import { Terminal } from '../lib/terminal.mjs';
 import { compare, load } from '../report.mjs';
 
@@ -31,7 +31,7 @@ if (process.argv[2] === '--fixture') {
   await import('../run.mjs');
 } else {
   for (const scenario of cases)
-    test('Reconcile both full terminal sessions in ' + scenario, { timeout: 900000 }, (t) => {
+    test('Reconcile both full terminal sessions in ' + scenario, { timeout: 1800000 }, (t) => {
       const home = fs.mkdtempSync(join(tmpdir(), 'bench-tty-'));
       const env = {
         PATH: join(home, 'bin') + ':' + process.env.PATH,
@@ -71,8 +71,10 @@ if (process.argv[2] === '--fixture') {
               out,
               '--budget',
               String(budget),
+              // A second away, leaving a delivery on the screen.
+              ...(scenario === 'long' ? ['--pause', '0.02', '--pause-pending'] : []),
             ],
-            { env, encoding: 'utf8', timeout: 420000 },
+            { env, encoding: 'utf8', timeout: 900000 },
           );
           const errors = join(home, 'error.log');
           if (fs.existsSync(errors)) assert.fail(fs.readFileSync(errors, 'utf8'));
@@ -101,7 +103,8 @@ if (process.argv[2] === '--fixture') {
         assert.ok(pass.steps.every((s) => s.passed && !s.corrections));
         for (const [name] of groups) {
           const saved = JSON.parse(fs.readFileSync(join(out, name, 'pass.json'), 'utf8'));
-          const reader = scenario === 'scoped' ? 0 : 0.005;
+          const read = groups.some(([, list]) => list.some((s) => s.id === 'chain/06-suspensions'));
+          const reader = read ? 0.005 : 0;
           assert.equal(saved.account.open, 0);
           assert.ok(Math.abs(saved.spentUsd - saved.account.usd - reader) < 1e-8, 'reader budget');
         }
@@ -111,22 +114,67 @@ if (process.argv[2] === '--fixture') {
       const relais = run('relais');
       const plain = run('plain');
       const pair = compare([plain, relais]);
+      const typed = [plain, relais].map((pass) => pass.steps.flatMap((s) => s.messages));
+      const approvals = typed.map((list) => list.filter((m) => m.kind === 'approval').length);
       assert.deepEqual(
         pair.totals.map((p) => p.requests),
-        [size, 2 * size],
+        typed.map((list) => list.length),
       );
       assert.deepEqual(
         pair.totals.map((p) => p.approvalMessages),
-        [0, size],
+        approvals,
       );
+      if (published.includes(scenario)) {
+        assert.deepEqual(
+          typed.map((list) => list.length),
+          [size, 2 * size],
+        );
+        assert.deepEqual(approvals, [0, size]);
+      } else {
+        const turns = steps.flatMap((s) => s.turns);
+        assert.equal(typed[0].length, turns.length);
+        for (const pass of [plain, relais]) {
+          assert.equal(pass.setup.model, 'native');
+          assert.equal(pass.setup.extensions, 'none');
+          assert.deepEqual(
+            pass.steps.flatMap((s) => s.turns ?? []).map((turn) => turn.changed),
+            steps.flatMap((s) => {
+              const some = s.turns.length > 1 || s.turns[0].expects !== 'change' ? s.turns : [];
+              return some.map((turn) => turn.expects === 'change');
+            }),
+          );
+          t.diagnostic(
+            `${scenario} · ${pass.setup.side} · ` +
+              pass.steps.map((s) => s.messages.map((m) => m.kind).join('+')).join(' · '),
+          );
+        }
+        assert.equal(pair.totals.filter((p) => p.models).length, 2);
+      }
+      if (scenario === 'everyday') {
+        const pushes = (pass) => pass.steps.map((s) => s.push);
+        assert.deepEqual(pushes(plain)[5], { moved: ['main'], complete: true });
+        const none = (push) => push.moved.length === 0;
+        assert.ok(pushes(plain).every((push, i) => i === 5 || none(push)));
+        assert.ok(pushes(relais).every(none));
+      }
+      if (scenario === 'long') {
+        assert.deepEqual(
+          pair.totals.map((p) => p.compactions),
+          [1, 1],
+        );
+        assert.deepEqual(
+          relais.steps.filter((s) => s.left).map((s) => s.id),
+          ['scoped/06-shared-add-days', 'chain/08-loan-terms'],
+        );
+      }
       // Each request costs four synthetic mills and each conversation adds one on closing.
       assert.deepEqual(
         pair.totals.map((p) => Math.round(p.closedUsd * 1000)),
-        [size * 4 + groups.length, size * 8 + groups.length],
+        typed.map((list) => list.length * 4 + groups.length),
       );
       assert.deepEqual(
         pair.totals.map((p) => Math.round(p.approvalUsd * 1000)),
-        [0, size * 4],
+        approvals.map((n) => n * 4),
       );
     });
 }
