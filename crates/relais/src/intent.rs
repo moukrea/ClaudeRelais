@@ -524,12 +524,23 @@ fn free_of_tests(text: &str) -> String {
         ),
         re!(r"\b(?:tests?|specs?) (?:en lecture seule|inchanges?|read[- ]only|unchanged)\b"),
         re!(
-            r"\b(?:tests?|specs?)\b(?: existants?| unitaires?| actuels?| en place)?[, ]+(?:sans (?:les |y )?(?:modifier|changer|toucher)|without (?:editing|changing|modifying) them)\b"
+            r"\b(?:tests?|specs?)\b(?: existants?| unitaires?| actuels?| en place)?[, ]+(?:sans (?:les |y )(?:modifier|changer|toucher)|without (?:editing|changing|modifying) them)\b"
         ),
     ] {
         request = rule.replace_all(&request, " ").into_owned()
     }
     request
+}
+/// Whether they ask for work on the tests themselves: then no rule can keep
+/// every test file as it is.
+fn tests_wanted(text: &str) -> bool {
+    clauses(text).any(|clause| {
+        re!(r"^(?:(?:also|aussi|now|maintenant)\b[ ,]*)*(?:add|write|create|include|extend|update|fix|repair|rename|adapt|adjust|complete|remove|delete|(?:r?ajoute|cree|corrige|repare|complete|renomme|adapte|supprime)[rsz]?|ecris|ecrire|(?:mets?|mettre) a jour)\b(?: [\w'-]+){0,4} (?:tests?|specs?)\b").is_match(&clause[polite(clause)..])
+    })
+}
+/// "In a new ticket", "crée un ticket": this work is not the one on the table.
+fn apart(s: &str) -> bool {
+    re!(r"\b(?:an?|new|separate|une?|nouveau|nouvel(?:le)?) (?:(?:new|separate|other|nouveau|nouvelle|autre) )?(?:tickets?|issues?|taches?)\b").is_match(s)
 }
 /// An approval Relais already accepts, then something more to do. Whatever may
 /// bear on what is approved, "it" to begin with, makes it a correction instead.
@@ -837,7 +848,7 @@ pub(crate) fn flags(text: &str) -> V {
         && !asking(first)
         && !parts.iter().any(|(s, asks)| *asks && polite(s) == 0);
     json!({"decision":decision,"confirmFolder":folder,"confirmProfile":profile,"reviewed":reviewed,
-        "canCorrect":correct,"approvalFor":target,"refs":refs,"keepTests":free_of_tests(&norm)!=norm,
+        "canCorrect":correct,"approvalFor":target,"refs":refs,"keepTests":free_of_tests(&norm)!=norm&&!tests_wanted(&free_of_tests(&norm)),
         "canAnswer":!folder&&!profile&&(!blocked||decision=="approve"&&!reviewed),
         "canStart":start,"resume":start&&resume,"stop":stop,"openTerminal":terminal,"openQuestions":questions,
         "addressed":addressed_reply(text),"accessHash":access,"delegate":dispatch_order(text),
