@@ -132,6 +132,15 @@ test('Only close can submit the exact /exit command under its own completion men
   }
 });
 
+test('A reply Claude Code suggests in the prompt is not taken for a choice', () => {
+  // The client puts a no-break space after the marker of its prompt.
+  for (const said of ['yes, fix both bugs', 'No, leave them', '1. the first one']) {
+    const screen = [rule, '❯\u00a0' + said, rule, '  ⏵⏵ bypass permissions on'];
+    assert.equal(waiting(screen.join('\n')), 'prompt');
+    assert.equal(waiting([...screen, 'Enter to confirm'].join('\n')), 'dialog');
+  }
+});
+
 test('An isolated choice after a rule never establishes a conversation prompt', () => {
   for (const lines of [
     [rule, '❯ 1. Yes', rule],

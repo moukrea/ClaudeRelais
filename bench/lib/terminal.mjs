@@ -40,9 +40,13 @@ export function waiting(screen) {
   if (choice > 0 && /^\s*[╭─]─{9,}/.test(lines[choice - 1])) {
     // A modal can cover a prompt that is still in the pane's scrollback.
     const below = lines.slice(choice + 1);
+    const edge = /^\s*[╰─]─{9,}/;
+    // Claude Code can suggest "yes, fix both" there. Only its prompt has a
+    // no-break space after the marker and its rule on the next line.
+    const input = /❯\u00a0/.test(lines[choice]) && edge.test(below[0] ?? '');
     if (
-      !below.some((l) => /^\s*[╰─]─{9,}/.test(l)) ||
-      /^\s*[│|]?\s*[❯>]\s*(?:\d+[.)]\s+|yes,?\s|no,?\s)/i.test(lines[choice]) ||
+      !below.some((l) => edge.test(l)) ||
+      (!input && /^\s*[│|]?\s*[❯>]\s*(?:\d+[.)]\s+|yes,?\s|no,?\s)/i.test(lines[choice])) ||
       /enter to confirm|esc to cancel|trust this folder\?/i.test(below.join('\n'))
     )
       return 'dialog';
