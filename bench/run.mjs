@@ -1,6 +1,6 @@
 // Leads one side through one case. See README.md.
 //
-//   node bench/run.mjs --side plain|relais --case chain|scoped|project|multi|everyday|long|orchestration|heavy
+//   node bench/run.mjs --side plain|relais --case chain|scoped|project|multi|everyday|long|orchestration|backlog|heavy
 //        --out <folder> [--only <step>]… [--bin claude-relais]
 //        [--model <id>|native] [--effort low|medium|high|xhigh|max|native] [--config <folder>]
 //        [--extensions own|none] [--approval reviewed|screen] [--window <tokens>]

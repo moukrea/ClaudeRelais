@@ -39,7 +39,7 @@ test('The window grows for the one message that does not fit in it', { skip: !tm
   const rows = () =>
     Number(term.tmux('display-message', '-p', '-t', '=tall:', '#{window_height}').stdout);
   const steps = (name) => plan(name).flatMap(([, list]) => list);
-  const tall = ['orchestration', 'heavy'];
+  const tall = ['orchestration', 'backlog', 'heavy'];
   for (const step of cases.filter((name) => !tall.includes(name)).flatMap(steps)) term.fit(step.request);
   assert.equal(rows(), 50);
   term.fit(steps('orchestration')[0].request);

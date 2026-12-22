@@ -52,9 +52,9 @@ test('One conversation covers two subjects in sequence or two repositories in al
 });
 
 test('The cases of real use are one conversation each, with the messages of a step kept apart', () => {
-  const all = ['everyday', 'long', 'orchestration', 'heavy'].map((name) => plan(name));
+  const all = ['everyday', 'long', 'orchestration', 'backlog', 'heavy'].map((name) => plan(name));
   assert.ok(all.every((groups) => groups.length === 1));
-  const [everyday, long, orchestration, heavy] = all.map(([[, steps]]) => steps);
+  const [everyday, long, orchestration, backlog, heavy] = all.map(([[, steps]]) => steps);
   assert.equal(everyday.length, 9);
   const turns = everyday.flatMap((step) => step.turns);
   assert.equal(turns.filter((turn) => turn.expects === 'answer').length, 3);
@@ -76,6 +76,15 @@ test('The cases of real use are one conversation each, with the messages of a st
     assert.ok(first.includes(long.find((step) => step.id === id).request), id);
   assert.match(first, /in parallel, in the background/);
   assert.doesNotMatch(first + second, /\{\{/);
+  // One message holds all that the long conversation asks for bit by bit, but for the
+  // small tickets that the loan rules replace. The last one comes as a follow-up.
+  const [release, last] = backlog.map((step) => step.request);
+  const replaced = ['01-overdue-boundary', '05-rules-typo', '06-shared-add-days'];
+  const kept = long.filter((step) => !replaced.some((name) => step.id === 'scoped/' + name));
+  assert.equal(kept.length, 14);
+  for (const step of kept)
+    assert.ok((step === kept.at(-1) ? last : release).includes(step.request), step.id);
+  assert.match(release, /agents in the background, in parallel/);
   // The heavy conversation gets the eight requests of the chain in two orders.
   const [, ...orders] = heavy.map((step) => step.request);
   for (const [n, step] of plan('chain')[0][1].entries())

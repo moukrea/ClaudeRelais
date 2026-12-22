@@ -35,5 +35,26 @@
         }
       ]
     }
+  },
+  "backlog": {
+    "chain/01-loan-rules": {
+      "take": ["src/domain/loans.mjs", "test/domain.test.mjs"],
+      "edits": [
+        {
+          "file": "src/domain/loans.mjs",
+          "from": "notFound('Member', loanId)",
+          "to": "notFound('Loan', loanId)"
+        }
+      ]
+    },
+    "chain/08-loan-terms": {
+      "edits": [
+        {
+          "file": "README.md",
+          "from": "[--available]",
+          "to": "[--on-shelf]"
+        }
+      ]
+    }
   }
 }

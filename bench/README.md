@@ -22,9 +22,10 @@ node bench/run.mjs --side relais --case multi   --out passes/multi-r1
 | `everyday`      | Twelve short messages, questions and changes of mind    |             1 | Toolshed with a remote        |
 | `long`          | The six fixes, the eight loan and the three stock steps |             1 | Toolshed with both commands   |
 | `orchestration` | Four pieces of work asked for at once, then a follow-up |             1 | Toolshed with both commands   |
+| `backlog`       | Thirteen pieces of work in one message, then one more   |             1 | Toolshed with both commands   |
 | `heavy`         | A year of notes to read, then twice four features       |             1 | Toolshed with a desk log      |
 
-The first four are the published ones: precise requests of 40 to 340 words. The other four follow how the tool is really used. `everyday` is typed the way people type, with a vague bug report, a "yes, go ahead", three unrelated changes in one message, one message in French, and questions that must change nothing. `long` compacts several times. `orchestration` asks for work done in parallel in the background, and leaves each side free to use its own agents. `heavy` first has the session read about 200,000 tokens of notes, as a conversation that has lasted for days would hold, then asks for two large changes in it.
+The first four are the published ones: precise requests of 40 to 340 words. The other five follow how the tool is really used. `everyday` is typed the way people type, with a vague bug report, a "yes, go ahead", three unrelated changes in one message, one message in French, and questions that must change nothing. `long` compacts several times. `orchestration` asks for work done in parallel in the background, and leaves each side free to use its own agents. `backlog` hands over a whole release and goes away: which pieces wait for another one, how many agents run and when to stop are for the session to settle. `heavy` first has the session read about 200,000 tokens of notes, as a conversation that has lasted for days would hold, then asks for two large changes in it.
 
 In `multi`, the stock requests follow loan requests 2, 4 and 6. Both sides work from the parent directory and receive the same short instruction naming the repository. The judge gets only that repository. Changes to the other checkout or its branches stop the pass. In `project`, the stock requests must also keep all eight loan requests working.
 
@@ -73,7 +74,7 @@ node bench/run.mjs --side relais --case chain --out passes/r1 --budget 30 --real
 
 Each [request](subject/) has hidden tests grouped into criteria and correction sentences written in advance. The judge runs in a temporary copy. It checks all applicable criteria, the project's own tests and the byte-for-byte match between committed artifacts and a fresh build. Each failed round gets one message containing the corresponding sentences. After two rounds of corrections, further failures stay in the report.
 
-In `everyday`, `orchestration` and `heavy` every earlier request must still hold. In `long`, three of the six small fixes stop being checked once the loan rules replace the 14 days they rely on. The reply to a question is checked by a rule written in advance, which accepts any wording that names the right fact.
+In `everyday`, `orchestration`, `backlog` and `heavy` every earlier request must still hold. In `long`, three of the six small fixes stop being checked once the loan rules replace the 14 days they rely on. The reply to a question is checked by a rule written in advance, which accepts any wording that names the right fact.
 
 An independent reader checks the rules document at loan step 6. It always runs Opus 5.5 at high effort, whatever the pass compares. A fresh session receives the anonymous project, the question and the rule for answering yes. The correction stays with the judge. The reader cites files and lines. Its cost counts towards the run budget and is excluded from the comparison.
 

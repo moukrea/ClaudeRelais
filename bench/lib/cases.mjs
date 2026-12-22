@@ -15,7 +15,7 @@ import {
 
 // Their requests, order and settings are those of the results already published.
 export const published = ['chain', 'scoped', 'project', 'multi'];
-export const cases = [...published, 'everyday', 'long', 'orchestration', 'heavy'];
+export const cases = [...published, 'everyday', 'long', 'orchestration', 'backlog', 'heavy'];
 // What someone who types ten words answers when they are asked to choose.
 const SHRUG = 'Do what you think is best, keep it simple.';
 
@@ -93,7 +93,7 @@ export function prepare(root, scenario) {
   fs.writeFileSync(path.join(root, '.gitignore'), '*\n', { flag: 'wx' });
   for (const [name, dir] of Object.entries(dirs)) {
     copyProject(name === 'toolshed' ? SEED : DEPOT, dir);
-    if (['project', 'long', 'orchestration'].includes(scenario)) includeStock(dir);
+    if (['project', 'long', 'orchestration', 'backlog'].includes(scenario)) includeStock(dir);
     if (scenario === 'heavy') includeLog(dir);
     const git = (...args) => execFileSync('git', args, { cwd: dir });
     git('init', '-q', '-b', 'main');

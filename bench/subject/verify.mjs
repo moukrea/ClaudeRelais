@@ -191,7 +191,7 @@ async function main() {
   const chain = listSteps('chain');
   const scoped = listSteps('scoped');
   const stock = listSteps('stock');
-  const composed = ['everyday', 'orchestration', 'heavy'];
+  const composed = ['everyday', 'orchestration', 'backlog', 'heavy'];
   const all = [...chain, ...stock, ...scoped, ...composed.flatMap(listSteps)];
   for (const wanted of options.steps) {
     if (!all.some((step) => step.id === wanted)) throw new Error(`no such step: ${wanted}`);
@@ -409,7 +409,8 @@ async function main() {
       );
     }
   };
-  for (const scenario of composed) together(scenario, listSteps(scenario), scenario === 'orchestration');
+  const stocked = ['orchestration', 'backlog'];
+  for (const scenario of composed) together(scenario, listSteps(scenario), stocked.includes(scenario));
   if (everything) together('long', [...scoped, ...chain, ...stock], true);
 
   if (everything) {

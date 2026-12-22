@@ -1,0 +1,21 @@
+{
+  "turns": [
+    {
+      "does": [
+        "scoped/02-not-found-message",
+        "scoped/03-flag-on-shelf",
+        "scoped/04-blank-names",
+        "chain/01-loan-rules",
+        "chain/02-late-fees",
+        "chain/03-reservations",
+        "chain/04-renewals",
+        "chain/05-rules-card",
+        "chain/06-suspensions",
+        "chain/07-statement",
+        "chain/08-loan-terms",
+        "stock/01-transfers",
+        "stock/02-cutoff"
+      ]
+    }
+  ]
+}
