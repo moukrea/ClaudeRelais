@@ -200,7 +200,7 @@ impl Conversation {
         // is the same folder, the model has nothing to check.
         let link = git::alias(&self.c, turn.s("nonce"));
         let also = match (git::name(&self.c, turn.s("nonce"), &w), link.file_name()) {
-            (Ok(()), Some(name)) => format!(" (also named {})", name.to_string_lossy()),
+            (Ok(true), Some(name)) => format!(" (also named {})", name.to_string_lossy()),
             _ => String::new(),
         };
         let tests = if t.b("keepTests") {

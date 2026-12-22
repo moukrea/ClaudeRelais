@@ -419,6 +419,28 @@ test('A reply that changed two tickets asks for each of them by name', async () 
   for (const job of jobs) assert.ok(asked.reason.includes(job.id), asked.reason);
 });
 
+test('Of two tickets that one message starts, only the first has its short name', async () => {
+  const names = ['twin-a', 'twin-b'];
+  for (const name of names) {
+    repo(join(home, 'twins', name));
+    cli(join(home, 'twins', name), 'init', '--project', name, ...checks);
+  }
+  const projects = (await client.me()).projects.filter((p) => names.includes(p.id));
+  const { api, say } = conversation(projects, join(home, 'twins'), true, undefined, { atEnd: true });
+  const ids = [];
+  for (const name of names) {
+    say(`Draft a fix of the value in ${name}.`);
+    const saved = await api.draft({ ...draft(name), route: 'here', start: false });
+    ids.push(saved.split(' ')[0]);
+  }
+  say('Start both.');
+  await api.dispatch({ ids });
+  say('yes');
+  const [first, second] = await api.respond({ id: ids[0] });
+  assert.match(first.instruction, /\(also named \.[0-9a-f]{8}\)/);
+  assert.ok(second.worktree && !second.instruction.includes('also named'), JSON.stringify(second));
+});
+
 test('A long change made here is read by a second agent only above a limit they set', async () => {
   const code = Array.from({ length: 450 }, (_, n) => `const line${n} = ${n}\n`).join('');
   for (const [project, options, review] of [

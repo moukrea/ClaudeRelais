@@ -305,7 +305,9 @@ pub(crate) fn alias(c: &State, nonce: &str) -> PathBuf {
     let name = format!(".{}", cut(&key_for(nonce), 8));
     c.root.join("trees").join(name)
 }
-pub(crate) fn name(c: &State, nonce: &str, w: &V) -> Result<()> {
+/// Whether the worktree has it now: of the tickets that one message starts, only
+/// the first does.
+pub(crate) fn name(c: &State, nonce: &str, w: &V) -> Result<bool> {
     let link = alias(c, nonce);
     for old in fs::read_dir(c.root.join("trees"))?.flatten() {
         let old = old.path();
@@ -314,9 +316,9 @@ pub(crate) fn name(c: &State, nonce: &str, w: &V) -> Result<()> {
         }
     }
     if !link.is_symlink() {
-        std::os::unix::fs::symlink(tree(w), link)?
+        std::os::unix::fs::symlink(tree(w), &link)?
     }
-    Ok(())
+    Ok(fs::read_link(&link)? == tree(w))
 }
 fn verify(c: &State, w: &V) -> Result<()> {
     let path = c
