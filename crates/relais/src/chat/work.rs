@@ -296,6 +296,10 @@ impl Conversation {
         check!(!summary.is_empty(), 400, "Say in text what changed.");
         match Runner::new(&self.c, t, json!({}))?.finish(summary, &json!([]), &json!([]), "") {
             Ok(done) => {
+                if let Some(text) = self.reviewed(&done, turn)? {
+                    let now = self.ticket(t.s("id"))?;
+                    return Ok(info(&now).with(json!({"instruction":text})));
+                }
                 self.unfollow(t.s("id"));
                 let mut result = self.present(&done, turn, false, ask)?;
                 // This conversation just wrote that exact summary. Keep it

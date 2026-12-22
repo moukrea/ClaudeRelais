@@ -30,9 +30,9 @@ afterEach(async () => {
   }
 });
 
-async function setup(project, { views = {}, options = [], push = false } = {}) {
+async function setup(project, { views = {}, options = [], push = false, mode } = {}) {
   const cwd = join(home, project);
-  repo(cwd);
+  repo(cwd, mode);
   if (push) {
     const remote = join(home, project + '.git');
     git(cwd, 'init', '--bare', '--initial-branch=main', '-q', remote);
@@ -253,6 +253,23 @@ test('A commit they refused is not shown again as long as nothing changed', asyn
   assert.equal((await state(job.id)).state, 'approval');
 });
 
+test('A review that asks for changes hands the work back to this conversation', async () => {
+  const options = ['--review', 'always'];
+  const { end, start, state, edit } = await setup('read-twice', { mode: 'reject', options });
+  const job = await start();
+  edit(job, 42);
+  const asked = await end('It returns 42.');
+  assert.equal(asked.decision, 'block');
+  assert.match(asked.reason, /independent review asks for changes[\s\S]*\n> Case to fix\n/);
+  assert.ok(asked.reason.includes(job.worktree), asked.reason);
+  assert.equal((await state(job.id)).state, 'working');
+  // Left as it is for a reason, the same content is not read twice.
+  assert.equal(await end('That case cannot happen.', { active: true }), undefined);
+  assert.equal((await state(job.id)).state, 'working');
+  edit(job, '42 // checked');
+  const again = await end('That case is covered now.');
+  assert.match(again.reason, /second independent review[\s\S]*\n> Case to fix\nNothing was delivered/);
+  assert.equal((await state(job.id)).state, 'paused');
 });
 
 test('Work the person interrupted is delivered at the end of a later reply', async () => {

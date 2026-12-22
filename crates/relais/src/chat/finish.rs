@@ -378,6 +378,26 @@ impl Conversation {
         )?;
         Ok((t, w))
     }
+    /// The independent review of a ticket done here asks for changes. Who wrote
+    /// it still has it in mind, and takes it up again. A second refusal is for
+    /// the person.
+    pub(super) fn reviewed(&self, done: &V, turn: &V) -> Result<Option<String>> {
+        let (id, said) = (done.s("id"), done.s("lastAnswer"));
+        if done["state"] != "paused" || said.is_empty() || !done["point"].s("text").ends_with(said)
+        {
+            return Ok(None);
+        }
+        let said = visible(&said.replace('\r', ""));
+        let said = format!("> {}", said.trim().replace('\n', "\n> "));
+        Ok(Some(if done["point"]["kind"] == "pause" {
+            let (t, w) = self.reclaim(id, turn)?;
+            self.follow(&t, &w, turn, true)?;
+            format!("{id} passed its checks, but its independent review asks for changes. Quoted review\n{said}\nPut right in {} what it is right about, then conclude again. Tell the person what you leave as it is, and why.", w.s("path"))
+        } else {
+            self.unfollow(id);
+            format!("{id} passed its checks, but a second independent review refuses it. Quoted review\n{said}\nNothing was delivered. Tell the person, who decides what to do with it.")
+        }))
+    }
     /// Whether the reply that shows this decision was over when the person
     /// answered. Before that, they may not have read the change yet.
     pub(super) fn readable(&self, p: &V, turn: &V) -> bool {
