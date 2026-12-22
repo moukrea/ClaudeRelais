@@ -60,20 +60,26 @@ pub(super) fn offers(said: &str) -> bool {
 /// integration itself, which Relais does.
 pub(super) fn leaves(said: &str) -> bool {
     let text = re!(r"(?s)```.*?(?:```|$)|`[^`\n]*`").replace_all(said, "x");
-    text.split(['.', '!', '?', '\n', ';']).any(|s| {
+    let ours = |part: &str| re!(r"(?i)integrat|int[èe]gr|commit|merge|fusionn|land").is_match(part);
+    let theirs = |part: &str| !ours(part) && re!(r"(?i)\b(?:I|we|je|on)\b|\bj['’]").is_match(part);
+    let all = text
+        .split(['.', '!', '?', '\n', ';'])
+        .filter(|s| !s.trim().is_empty())
+        .collect::<Vec<_>>();
+    all.iter().enumerate().any(|(n, s)| {
         // "Once you approve this commit" names it, and says nothing of what follows.
         intent::tied(s).is_some_and(|rest| {
-            let ours = |part: &str| {
-                re!(r"(?i)integrat|int[èe]gr|commit|merge|fusionn|land").is_match(part)
-            };
             // "After approval: nothing."
             !re!(r"(?i)^[\s,:–—*-]*(?:(?:nothing|none|rien|aucune?|n/a)\b.*)?$").is_match(&rest)
                 && (intent::past_commit(&rest)
                     || !ours(&rest)
                     // "Relais integrates it, and I restart the server."
-                    || re!(r"(?i)[,:()]|\b(?:and|then|et|puis)\b").split(&rest).any(|part| {
-                        !ours(part)
-                            && re!(r"(?i)\b(?:I|we|je|on)\b|\bj['’]").is_match(part)
+                    || re!(r"(?i)[,:()]|\b(?:and|then|et|puis)\b").split(&rest).any(theirs)
+                    // "I will then restart it", in the next sentence.
+                    || all.get(n + 1).is_some_and(|next| {
+                        theirs(next)
+                            && re!(r"(?i)\b(?:then|next|afterwards?|ensuite|puis|apr[èe]s)\b")
+                                .is_match(next)
                     }))
         })
     })
@@ -181,6 +187,7 @@ mod tests {
             "Once you approve, Relais integrates it and I restart the server.",
             "Une fois validé, Relais l’intègre et je lance `bin/reload`.",
             "Once you approve, Relais integrates it and I go ahead with the release.",
+            "Once you approve, Relais integrates the commit. I will then restart the server.",
             // What the instruction of a ticket asks for.
             "The header is fixed.\n\nAfter approval: push to origin.",
             "L’en-tête est corrigé.\n\n**Après accord :** vider le cache.",
@@ -195,6 +202,7 @@ mod tests {
             "Une fois validé, Relais l’intègre.",
             "The header is fixed.\n\nAfter approval: nothing.",
             "L’en-tête est corrigé. Après accord : rien de plus.",
+            "Once you approve, Relais integrates it. I kept the old name.",
         ] {
             assert!(!leaves(said), "{said}")
         }

@@ -831,6 +831,14 @@ export const onward = [
   'Fix the header. Once merged, clear the cache.',
   'Corrige l’en-tête. Quand c’est mergé, vide le cache.',
   'Fix the header. Clear the cache afterwards.',
+  'Fix the header. After the merge, run `bin/reload`.',
+  'Corrige l’en-tête. Après le merge, vide le cache.',
+  'Fix the total, then run `npm run build` and copy it to the server.',
+  'Corrige l’en-tête et go pour la release.',
+  // An order on its own, or in a list.
+  'Fix the header. Clear the cache.',
+  '1. Fix the header\n2. Run `bin/reload`',
+  '- Corrige l’en-tête\n- Vide le cache',
   // Tied to the approval itself.
   'Fix the header. Once approved, deploy.',
   'Corrige l’en-tête. Dès que c’est validé, vide le cache.',
@@ -879,6 +887,8 @@ export const whole = [
   'Trie les points par x puis y.',
   '`npm publish` fails when the version has a tag.',
   'Reload the page when the loan is done.',
+  'Fix the loans:\n- Reload the page once a loan is saved\n- Clear the field on blur',
+  'Fix the import. Copy the names as they are, and sort them.',
   // When, not what.
   'Here is what the next release needs: fix the header.',
   'Fix the header, for the next release.',

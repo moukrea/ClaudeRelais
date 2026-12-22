@@ -210,8 +210,11 @@ fn delivers(text: &str) -> bool {
 /// Speaks of something past the commit: a push, a pull request, a release. Then
 /// an approval may leave work to do, and what is left is for the model to read.
 pub(crate) fn past_commit(text: &str) -> bool {
-    // "For the next release" tells when, and "the next release needs" why.
-    ships(&re!(r"\b(?:for|pour) (?:the |this |our |your |la |cette |notre )?(?:next |same |coming |upcoming |current |prochaine |meme )?release\b|\b(?:the|this|our|la|cette|notre) (?:next |coming |upcoming |prochaine )?release (?:needs?|contains?|contient|a besoin)\b").replace_all(&fold(text), " "))
+    let text = fold(text);
+    // "Go for the release" orders it. "For the next release" tells when, and
+    // "the next release needs" why.
+    re!(r"\b(?:go|parti) (?:for|pour) (?:the |la )?release\b").is_match(&text)
+        || ships(&re!(r"\b(?:for|pour) (?:the |this |our |your |la |cette |notre )?(?:next |same |coming |upcoming |current |prochaine |meme )?release\b|\b(?:the|this|our|la|cette|notre) (?:next |coming |upcoming |prochaine )?release (?:needs?|contains?|contient|a besoin)\b").replace_all(&text, " "))
 }
 /// The same whatever is said of a release.
 fn ships(text: &str) -> bool {
@@ -222,6 +225,13 @@ fn ships(text: &str) -> bool {
 /// Whether a request goes on after the change itself. An approval that nobody
 /// answers would lose the rest, so any doubt counts.
 fn onward(text: &str) -> bool {
+    // An order to follow, and not what the product does by itself.
+    let order_of_theirs = |clause: &str| {
+        outlasts(clause)
+            && !re!(r"\b(?:users?|members?|clients?|customers?|players?|visitors?|buttons?|pages?|timers?|on (?:click|save|submit|load|error|change|focus|blur|close|open|scroll|hover|start|exit|\w+ing)|utilisateurs?|membres?|joueurs?|visiteurs?|boutons?|au clic)\b").is_match(clause)
+            && (!re!(r"\b(?:when|if|quand|si)\b").is_match(clause)
+                || re!(r"\b(?:when|if|quand|si) (?:(?:it|that|this|all|everything|c|tout)(?:'s|'est| is| est)? )?(?:in|merged?|mergee?|done|ready|approved|integrated|integree?|bon|ok|finie?|prete?|validee?)\b").is_match(clause))
+    };
     past_commit(text)
         || [
             re!(r"\b(?:ship|sen[dt]|envoie[rsz]?|envoyer)(?:-(?:le|la|les))?(?: (?:it|this|that|them|everything|ca|cela|tout)\b|$|[.,;!])|\b(?:envoie[rsz]?|envoyer)-(?:le|la|les)\b"),
@@ -238,7 +248,7 @@ fn onward(text: &str) -> bool {
                 clauses(&rest).any(|c| order(c, false) || reads(c) || outlasts(c))
             })
         })
-        || re!(r"\b(?:then|afterwards?|after that|finally|once \w+(?:'s| is| are)? \w+|puis|ensuite|enfin|apres ca|une fois \w+|(?:once|when|as soon as|after|quand|des que|lorsque|une fois)(?: que)? (?:(?:it|that|this|everything|all|c|tout|(?:the|le|la) (?:change|fix|work|commit|ticket|branch|changement|correctif|branche))(?:'s|'est| is| has been| est| sera)? )?(?:merged?|mergee?|integrated|landed|committed|done|in|ready|finished|integree?|fusionnee?|finie?|faite?|prete?|bon|termine))\b[, ]*").split(text).skip(1).any(|rest| {
+        || re!(r"\b(?:then|afterwards?|after that|(?:after|apres) (?:the |le |la |l')?(?:merge|commit|integration|fusion)|finally|once \w+(?:'s| is| are)? \w+|puis|ensuite|enfin|apres ca|une fois \w+|(?:once|when|as soon as|after|quand|des que|lorsque|une fois)(?: que)? (?:(?:it|that|this|everything|all|c|tout|(?:the|le|la) (?:change|fix|work|commit|ticket|branch|changement|correctif|branche))(?:'s|'est| is| has been| est| sera)? )?(?:merged?|mergee?|integrated|landed|committed|done|in|ready|finished|integree?|fusionnee?|finie?|faite?|prete?|bon|termine))\b[, ]*").split(text).skip(1).any(|rest| {
             clauses(rest).find(|clause| !clause.is_empty()).is_some_and(|clause| outlasts(clause) || ships(clause))
         })
         // "Clear the cache afterwards", or a push after a comma.
@@ -249,12 +259,11 @@ fn onward(text: &str) -> bool {
         // "And tell the team" as well, unless the product does it.
         || re!(r"\b(?:and|et)\b").split(text).skip(1).any(|rest| {
             let rest = rest.split(['.', '!', '?', ';']).next().unwrap_or("");
-            clauses(rest).next().is_some_and(|clause| {
-                outlasts(clause)
-                    && !re!(r"\b(?:users?|members?|clients?|customers?|players?|visitors?|buttons?|pages?|timers?|on (?:click|save|submit|load|error|change|focus|blur|close|open|scroll|hover|start|exit|\w+ing)|utilisateurs?|membres?|joueurs?|visiteurs?|boutons?|au clic)\b").is_match(clause)
-                    && (!re!(r"\b(?:when|if|quand|si)\b").is_match(clause)
-                        || re!(r"\b(?:when|if|quand|si) (?:(?:it|that|this|all|everything|c|tout)(?:'s|'est| is| est)? )?(?:in|merged?|mergee?|done|ready|approved|integrated|integree?|bon|ok|finie?|prete?|validee?)\b").is_match(clause))
-            })
+            clauses(rest).next().is_some_and(order_of_theirs)
+        })
+        // "Clear the cache." on its own, or as the next item of a list.
+        || sentences(text).iter().skip(1).any(|(s, _)| {
+            clauses(s).find(|clause| !clause.is_empty()).is_some_and(order_of_theirs)
         })
 }
 /// What a sentence says beside "once approved" or "après ma validation". Nothing
@@ -278,6 +287,11 @@ fn outlasts(clause: &str) -> bool {
     let away = re!(
         r"\b(?:on|in|to|sur|dans|en|vers) (?:(?:the|my|our|your|a|le|la|les|mon|ma|notre|un|une) )?(?:[\w-]+ )?(?:servers?|serveurs?|machines?|prod|production|staging|preprod|vps)\b"
     );
+    if away.is_match(body)
+        && re!(r"^(?:copy|copie[rz]?|transfer|transfere[rz]?|pull)\b").is_match(body)
+    {
+        return true;
+    }
     (!own.is_match(body) || away.is_match(body))
         && re!(r"(?x)^(?:
         (?:re)?(?:start|launch|run|install)|reload|reboot|clear|flush|purge[rz]?|vide[rz]?|ask|demande[rz]?|tell|inform|warn|ping|message|e?mail|post|announce
