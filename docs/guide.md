@@ -50,7 +50,7 @@ claude-relais
 
 The orchestrator can answer, save a draft or create and run a ticket. It interprets your request. The launcher also rejects common instructions to avoid starting work. Use `--no-delegate` to disable dispatch through conversation tools. No prefix or `--delegate` flag is required.
 
-A message can start one job or confirm a group within 15 minutes. A plain “yes, go ahead” starts what the previous reply proposed. Its draft must be new, unchanged and created from that message in the same session. Say “Start it” after seeing a draft, or refer to its subject. For example, “Find the price fix and resume it.” Relais looks up the number. For independent projects, it can propose two or three parallel jobs with their combined budget for confirmation. The project budget covers its ticket work. The conversation costs extra.
+A message can start one job or confirm a group while its reply runs, or within 15 minutes. A plain “yes, go ahead” starts what the previous reply proposed. Its draft must be new, unchanged and created from that message in the same session. Say “Start it” after seeing a draft, or refer to its subject. For example, “Find the price fix and resume it.” Relais looks up the number. For independent projects, it can propose two or three parallel jobs with their combined budget for confirmation. The project budget covers its ticket work. The conversation costs extra.
 
 Ask Relais directly about work, usage or the dashboard. For example, “Save a handoff note for the cart” followed in a new conversation by “Pick up the cart from the note and tickets.” To ask a previous implementer a question, Relais proposes a separate consultation with its own budget.
 

@@ -529,7 +529,7 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
             .as_array()
             .is_some_and(|list| list.contains(&json!(key_for(text.trim()))))
     {
-        return Ok(());
+        return crate::chat::woken(&path, session, &seen["nonce"]);
     }
     let mut record = intent::flags(text)
         .with(json!({"at":now(),"session":session,"nonce":uid(),"previous":seen["nonce"]}))

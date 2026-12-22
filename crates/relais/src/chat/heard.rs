@@ -1,5 +1,5 @@
-//! What the person's last message answers. Their words are weighed as they
-//! arrive, against the decision or the reply just before.
+//! What the person's last message answers, and how long it stands. Their words
+//! are weighed as they arrive, against the decision or the reply just before.
 use super::*;
 
 fn beside(folder: &Path, session: &str, name: &str) -> PathBuf {
@@ -22,11 +22,35 @@ pub(crate) fn heard(folder: &Path, session: &str, turn: &mut V) -> Result<String
     intent::place(turn, &kind, approves, offered);
     Ok(kind)
 }
+/// Claude Code opened a turn by itself: the reply to the person is over, even
+/// when they cut it short.
+pub(crate) fn woken(folder: &Path, session: &str, nonce: &V) -> Result<()> {
+    let path = ended(folder, session);
+    let end = read_json(&path, json!({}))?;
+    if end["woken"] == *nonce {
+        return Ok(());
+    }
+    write_json(path, &end.with(json!({"woken":nonce})))
+}
 /// Whether a reply proposes something a plain yes can accept.
 pub(super) fn offers(said: &str) -> bool {
     let text = re!(r"(?s)```.*?(?:```|$)|`[^`\n]*`").replace_all(said, "x");
     asks(said)
         || re!(r"(?i)\b(?:I (?:can|could|would|suggest|recommend|propose|plan to)|I['’]d|let me know|say so|tell me|want me to|would you like|shall I|should I|options? \d|je (?:peux|pourrais|propose|sugg[èe]re|recommande|conseille)|dis[- ]le|dis[- ]moi|veux-tu|souhaites-tu|tu veux que|on (?:peut|pourrait)|il faudrait)\b").is_match(&text)
+}
+impl Conversation {
+    /// Whether the reply to this message is still being written. Only the end
+    /// that Claude Code reports tells.
+    pub(super) fn running(&self, turn: &V) -> bool {
+        self.at_end
+            && read_json(ended(&self.folder, &self.session), V::Null)
+                .is_ok_and(|end| end["turn"] != turn["nonce"] && end["woken"] != turn["nonce"])
+    }
+    /// What dates from this message, or just before it, stands until the end
+    /// of the reply. After that, fifteen minutes.
+    pub(super) fn stands(&self, at: i64, turn: &V) -> bool {
+        fresh(at) || turn.i("at") - at < 15 * 60_000 && self.running(turn)
+    }
 }
 
 #[cfg(test)]

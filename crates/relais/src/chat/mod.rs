@@ -23,7 +23,7 @@ use crate::{
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) use finish::{asks, settled, spoke, unfinished, unread};
-pub(crate) use heard::heard;
+pub(crate) use heard::{heard, woken};
 
 const ACTIONS: &[&str] = &[
     "stop", "recover", "release", "retire", "reopen", "recheck", "review", "land", "sync",
@@ -205,7 +205,7 @@ impl Conversation {
     }
     fn check(&self, turn: &V) -> Result<()> {
         check!(
-            fresh(turn.i("at")) && self.latest()?["nonce"] == turn["nonce"],
+            self.stands(turn.i("at"), turn) && self.latest()?["nonce"] == turn["nonce"],
             409,
             "This message expired or changed. Ask again before starting work."
         );
@@ -286,7 +286,7 @@ impl Conversation {
         let current = read_json(&self.context, V::Null)?;
         Ok(current["id"] == t["id"]
             && current["rev"] == t["rev"]
-            && fresh(current.i("at"))
+            && self.stands(current.i("at"), turn)
             && (turn["nonce"] == current["turn"] || turn["previous"] == current["turn"]))
     }
     fn remember(&mut self, t: &V, turn: &V, edit: V) -> Result<()> {
@@ -369,6 +369,7 @@ impl Conversation {
                 && p["id"] == key
                 && p["turn"] == turn["previous"]
                 && fresh(p.i("at"))
+                && fresh(turn.i("at"))
                 && turn["decision"] == "approve"
                 && !turn.has("approvalFor")
                 && !turn.b("reviewed"),

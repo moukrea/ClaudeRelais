@@ -1,8 +1,8 @@
-// Ordinary messages, end to end: a yes to a proposal, a yes with more to do and
-// a correction nobody copies.
+// Ordinary messages, end to end: a yes to a proposal, a yes with more to do, a
+// correction nobody copies, a long reply, and work kept without a commit.
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
@@ -13,6 +13,7 @@ import {
   draft,
   git,
   home,
+  promptFile,
   repo,
   resolveScope,
 } from './fixtures/chat.mjs';
@@ -29,12 +30,12 @@ afterEach(async () => {
   }
 });
 
-async function setup(project) {
+async function setup(project, atEnd = true) {
   const cwd = join(home, project);
   repo(cwd);
   cli(cwd, 'init', '--project', project, ...checks);
   const scope = await resolveScope(client, cwd);
-  const chat = conversation(scope.projects, cwd, true, scope, { atEnd: true });
+  const chat = conversation(scope.projects, cwd, true, scope, { atEnd });
   const request = { ...draft(project), route: 'here' };
   const say = (text) => String(chat.say(text));
   const state = async (id) => (await client.get(id)).ticket.state;
@@ -48,8 +49,14 @@ async function setup(project) {
     await delay(1600);
     return job;
   };
+  // The last message was sent that many minutes earlier.
+  const wait = (minutes) => {
+    const file = promptFile(chat.folder, chat.session);
+    const turn = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...turn, at: turn.at - minutes * 60000 }));
+  };
   const branch = `relais/${project}/integration`;
-  return { ...chat, cwd, say, request, state, edit, deliver, branch };
+  return { ...chat, cwd, say, request, state, edit, deliver, wait, branch };
 }
 
 test('A yes starts what the last reply proposed. Said to anything else, it starts nothing', async () => {
@@ -127,4 +134,36 @@ test('A yes or a no with a reserve is a correction, passed on without a copy', a
   }
   assert.equal(await state(id), 'approval');
   assert.equal(git(cwd, 'branch', '--list', branch), '');
+});
+
+test('The right to start lasts as long as the reply, and an approval no longer than before', async () => {
+  const { api, say, end, request, wait, state, deliver } = await setup('long-reply');
+  say('Find out why the value is wrong, then fix it.');
+  wait(50);
+  const job = await api.draft(request);
+  assert.equal(job.state, 'working');
+  cli(join(home, 'long-reply'), 'stop', job.id);
+
+  // The reply is over: what is left of the fifteen minutes, and no more.
+  say('Fix the value.');
+  wait(16);
+  await end('I looked at it.');
+  await assert.rejects(api.draft(request), /expired/);
+  // Interrupted, then woken by Claude Code: that turn is not the person's.
+  say('Fix the value.');
+  wait(16);
+  say('<task-notification>The suite ended.</task-notification>');
+  await assert.rejects(api.draft(request), /expired/);
+
+  const { id } = await deliver();
+  say('yes');
+  wait(16);
+  await assert.rejects(api.respond({ id }), /expired/);
+  assert.equal(await state(id), 'approval');
+
+  // Without the end of the replies, nothing tells that this one still runs.
+  const blind = await setup('blind-reply', false);
+  blind.say('Fix the value.');
+  blind.wait(16);
+  await assert.rejects(blind.api.draft(blind.request), /expired/);
 });

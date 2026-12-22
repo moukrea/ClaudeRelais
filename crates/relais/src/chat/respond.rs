@@ -1,5 +1,6 @@
 use super::*;
 const CHANGED: &str = "The decision changed. Present the ticket again.";
+const LATE: &str = "This message expired. Present the decision again.";
 /// What one entry of a ticket holds, with room to say that more follows.
 const ENTRY: usize = 11800;
 /// Every part of a long message, whole: the first one for the ticket to act
@@ -242,7 +243,9 @@ impl Conversation {
             turn["yes"] = json!(true)
         }
         self.check(&turn)?;
+        let soon = fresh(turn.i("at"));
         if turn.has("addressed") {
+            check!(soon, 409, LATE);
             return self.addressed(b, &turn);
         }
         let p = read_json(&self.announced, V::Null)?;
@@ -253,6 +256,8 @@ impl Conversation {
             && !turn.has("decision")
             && !turn.b("agreed")
             && (turn.b("canStart") || turn.b("canCorrect"));
+        // The right to approve never outlives its time, even in a long reply.
+        check!(correction || soon, 409, LATE);
         let shown = if correction {
             p["turn"] == turn["previous"] || p["turn"] == turn["nonce"]
         } else {
