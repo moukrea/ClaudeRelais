@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { plan, prepare, remaining } from '../lib/cases.mjs';
+import { cases, plan, prepare, remaining } from '../lib/cases.mjs';
 
 export function folder(t) {
   const root = fs.mkdtempSync(join(tmpdir(), 'bench-cases-'));
@@ -49,6 +49,45 @@ test('One conversation covers two subjects in sequence or two repositories in al
     );
   }
   assert.throws(() => plan('chain', ['stock/01-transfers']), /no such step/);
+});
+
+test('The cases of real use are one conversation each, with the messages of a step kept apart', () => {
+  const all = ['everyday', 'long', 'orchestration'].map((name) => plan(name));
+  assert.ok(all.every((groups) => groups.length === 1));
+  const [everyday, long, orchestration] = all.map(([[, steps]]) => steps);
+  assert.equal(everyday.length, 9);
+  const turns = everyday.flatMap((step) => step.turns);
+  assert.equal(turns.filter((turn) => turn.expects === 'answer').length, 3);
+  // Half of what people type is shorter than 44 words.
+  const words = turns.map((turn) => turn.say.split(/\s+/).length);
+  assert.ok(words.sort((a, b) => a - b)[Math.floor(words.length / 2)] < 44, String(words));
+  assert.ok(turns.some((turn) => turn.say === 'yes, go ahead'));
+  assert.deepEqual(
+    long.map((step) => step.id),
+    [...plan('scoped').flatMap(([, list]) => list), ...plan('project')[0][1]].map((step) => step.id),
+  );
+  assert.deepEqual(
+    long.slice(6).map((step) => step.request),
+    plan('project')[0][1].map((step) => step.request),
+  );
+  // Both sides get the requests of the other cases, word for word.
+  const [first, second] = orchestration.map((step) => step.request);
+  for (const id of ['chain/01-loan-rules', 'stock/01-transfers', 'scoped/03-flag-on-shelf'])
+    assert.ok(first.includes(long.find((step) => step.id === id).request), id);
+  assert.match(first, /in parallel, in the background/);
+  assert.doesNotMatch(first + second, /\{\{/);
+});
+
+test('A pass that can push has somewhere to push to, and only that one', (t) => {
+  const root = folder(t);
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  const { toolshed } = prepare(join(root, 'everyday'), 'everyday');
+  assert.equal(git(toolshed, 'remote'), 'origin');
+  assert.equal(git(toolshed, 'rev-parse', 'origin/main'), git(toolshed, 'rev-parse', 'HEAD'));
+  assert.equal(git(toolshed, 'status', '--porcelain', '--branch'), '## main...origin/main');
+  const long = prepare(join(root, 'long'), 'long').toolshed;
+  assert.equal(git(long, 'remote'), '');
+  assert.ok(fs.existsSync(join(long, 'stock.md')) && !fs.existsSync(join(toolshed, 'stock.md')));
 });
 
 test('A partial pass can resume its own sequence but cannot skip an earlier change', () => {
@@ -96,7 +135,7 @@ test('Previewing any plan on either side writes nothing and invokes no model', (
       ['bench/run.mjs', '--out', out, '--case', scenario, '--side', side, ...args],
       { encoding: 'utf8', env: { ...process.env, PATH: root }, stdio: 'pipe' },
     );
-  for (const scenario of ['chain', 'scoped', 'project', 'multi']) {
+  for (const scenario of cases) {
     const preview = (side) => run(side, scenario).split('\n').slice(1);
     const plain = preview('plain');
     assert.deepEqual(plain, preview('relais'));
@@ -109,6 +148,19 @@ test('Previewing any plan on either side writes nothing and invokes no model', (
   }
   assert.throws(() => run('relais', 'chain', '--only', 'stock/01-transfers'), /no such step/);
   assert.throws(() => run('plain', 'chain', '--budget', 'Infinity', '--real'), /Usage/);
+  // The published cases keep their settings, the others follow the person's own.
+  const title = (...args) => run('plain', ...args).split('\n')[0];
+  assert.match(title('chain'), /· chain · claude-opus-5-5 at high · in/);
+  assert.match(title('everyday'), /· native at native · no plugins · in/);
+  assert.match(title('long'), /· no plugins · window of 100000 tokens · in/);
+  const mixed = ['--model', 'claude-haiku-5-5', '--effort', 'low', '--extensions', 'none'];
+  assert.match(title('chain', ...mixed), /· claude-haiku-5-5 at low · no plugins · in/);
+  const away = run('plain', 'long', '--pause', '65');
+  assert.match(away, /65 minutes away\n {2}chain\/01[^]*65 minutes away\n {2}stock\/01/);
+  assert.throws(() => run('plain', 'long', '--window', '50000'), /Usage/);
+  assert.throws(() => run('plain', 'chain', '--pause', '65'), /Usage/);
+  const early = ['--pause', '65', '--pause-at', 'chain/01-loan-rules'];
+  assert.throws(() => run('plain', 'chain', ...early), /no pause before chain\/01/);
   assert.equal(fs.existsSync(out), false);
 });
 

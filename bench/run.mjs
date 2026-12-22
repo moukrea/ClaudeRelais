@@ -1,7 +1,10 @@
 // Leads one side through one case. See README.md.
 //
-//   node bench/run.mjs --side plain|relais --case chain|scoped|project|multi --out <folder>
-//        [--only <step>]… [--bin claude-relais] [--model claude-opus-5-5] [--effort high]
+//   node bench/run.mjs --side plain|relais --case chain|scoped|project|multi|everyday|long|orchestration
+//        --out <folder> [--only <step>]… [--bin claude-relais]
+//        [--model <id>|native] [--effort low|medium|high|xhigh|max|native] [--config <folder>]
+//        [--extensions own|none] [--approval reviewed|screen] [--window <tokens>]
+//        [--pause <minutes> [--pause-at <step>]… [--pause-pending]]
 //        --budget <usd> --real
 //
 // Without --real it prints what it would do and starts nothing. With it, real sessions run and are
@@ -13,13 +16,14 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { cases, plan, prepare, remaining } from './lib/cases.mjs';
-import { judge, readerRule } from './lib/judge.mjs';
+import { cases, plan, prepare, published, remaining } from './lib/cases.mjs';
+import { judge, readerRule, replyError } from './lib/judge.mjs';
 import { checkCounts, Incident, pass } from './lib/pass.mjs';
 import { priceOf } from './lib/prices.mjs';
 import { Plain, Relais, expenses, since } from './lib/sides.mjs';
-import { Terminal, cleanEnv } from './lib/terminal.mjs';
+import { Terminal, cleanEnv, projects } from './lib/terminal.mjs';
 
 const { values } = parseArgs({
   options: {
@@ -28,51 +32,111 @@ const { values } = parseArgs({
     out: { type: 'string' },
     only: { type: 'string', multiple: true, default: [] },
     bin: { type: 'string', default: 'claude-relais' },
-    model: { type: 'string', default: 'claude-opus-5-5' },
-    effort: { type: 'string', default: 'high' },
+    model: { type: 'string' },
+    effort: { type: 'string' },
+    config: { type: 'string' },
+    extensions: { type: 'string' },
+    approval: { type: 'string', default: 'reviewed' },
+    window: { type: 'string' },
+    pause: { type: 'string' },
+    'pause-at': { type: 'string', multiple: true },
+    'pause-pending': { type: 'boolean', default: false },
     budget: { type: 'string' },
     real: { type: 'boolean', default: false },
   },
 });
 const budget = Number(values.budget);
+// The published cases keep the settings of their results. The others follow the person's own, and
+// put both sides on the same footing.
+const old = published.includes(values.case);
+const model = values.model ?? (old ? 'claude-opus-5-5' : 'native');
+const effort = values.effort ?? (old ? 'high' : 'native');
+const extensions = values.extensions ?? (old ? 'own' : 'none');
+// Small enough for the long conversation to be summarised several times. Relais takes no less.
+const window = Number(values.window ?? (values.case === 'long' ? 100000 : 0));
+const pause = Number(values.pause ?? 0) * 60000;
+const pauseAt = values['pause-at'] ?? ['chain/01-loan-rules', 'stock/01-transfers'];
+const one = (list, value) => list.includes(value);
 if (
-  !['plain', 'relais'].includes(values.side) ||
-  !cases.includes(values.case) ||
+  !one(['plain', 'relais'], values.side) ||
+  !one(cases, values.case) ||
   !values.out ||
+  !one(['low', 'medium', 'high', 'xhigh', 'max', 'native'], effort) ||
+  !one(['own', 'none'], extensions) ||
+  !one(['reviewed', 'screen'], values.approval) ||
+  !(window === 0 || (Number.isInteger(window) && window >= 100000 && window <= 1000000)) ||
+  !(Number.isFinite(pause) && pause >= 0) ||
+  (values['pause-at'] && !pause) ||
+  (pause && !values['pause-at'] && values.case !== 'long') ||
   (values.real && !(Number.isFinite(budget) && budget > 0))
 ) {
   console.error(
     'Usage: node bench/run.mjs --side plain|relais --case ' +
       cases.join('|') +
-      ' --out <folder> [--only <step>]… ' +
-      '[--bin …] [--model …] [--effort …] --budget <usd> --real',
+      ' --out <folder> [--only <step>]… [--bin …] [--model …|native] [--effort …|native] ' +
+      '[--config <folder>] [--extensions own|none] [--approval reviewed|screen] ' +
+      '[--window <100000 to 1000000>] [--pause <minutes> [--pause-at <step>]… [--pause-pending]] ' +
+      '--budget <usd> --real',
   );
   process.exit(2);
 }
+if (values.config) process.env.CLAUDE_CONFIG_DIR = fs.realpathSync(values.config);
 const groups = plan(values.case, values.only);
 const out = path.resolve(values.out);
+// Nobody comes back to a conversation that has not started.
+const first = new Set(plan(values.case).map(([, list]) => list[0].id));
+const whole = plan(values.case).flatMap(([, list]) => list.map((step) => step.id));
+if (pause) {
+  const wrong = pauseAt.find((id) => !whole.includes(id) || first.has(id));
+  if (wrong) throw Error(`no pause before ${wrong}`);
+  for (const [, list] of groups)
+    for (const step of list) if (pauseAt.includes(step.id)) step.pause = pause;
+}
 
 if (!values.real) {
-  console.log(`${values.side} · ${values.case} · ${values.model} at ${values.effort} · in ${out}`);
+  const more = [
+    ...(extensions === 'none' ? ['no plugins'] : []),
+    ...(window ? [`window of ${window} tokens`] : []),
+    ...(values.approval === 'screen' ? ['approves as asked'] : []),
+  ].map((each) => ` · ${each}`);
+  console.log(`${values.side} · ${values.case} · ${model} at ${effort}${more.join('')} · in ${out}`);
   for (const [, list] of groups)
-    for (const s of list)
-      console.log(`  ${s.id} → ${s.target} (${s.request.split(/\s+/).length} words)`);
+    for (const s of list) {
+      if (s.pause) console.log(`  · ${s.pause / 60000} minutes away`);
+      const messages = s.turns?.length > 1 ? ` in ${s.turns.length} messages` : '';
+      console.log(`  ${s.id} → ${s.target} (${s.request.split(/\s+/).length} words${messages})`);
+    }
   console.log('Nothing was started. Add --budget <usd> --real to run billed sessions.');
   process.exit(0);
 }
 
-priceOf(values.model);
+if (model !== 'native') priceOf(model);
 const version = (bin) => execFileSync(bin, ['--version'], { encoding: 'utf8' }).trim();
 const which = (bin) => fs.realpathSync(execFileSync('which', [bin], { encoding: 'utf8' }).trim());
 const bin = values.side === 'relais' ? which(values.bin) : undefined;
+// What Claude Code reads for whatever is left to it.
+function chosen() {
+  const file = path.join(path.dirname(projects()), 'settings.json');
+  const own = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  return { model: own.model ?? 'default', effort: own.effortLevel ?? 'default' };
+}
 const setup = {
   side: values.side,
   case: values.case,
-  model: values.model,
-  effort: values.effort,
+  model,
+  effort,
   claude: version('claude'),
   // A pass is valid for one binary only.
   ...(bin && { relais: createHash('sha256').update(fs.readFileSync(bin)).digest('hex') }),
+  // Written only when a pass departs from the published ones, which have none of these.
+  ...((model === 'native' || effort === 'native') && { settings: chosen() }),
+  ...(values.config && { config: 'private' }),
+  ...(extensions !== 'own' && { extensions }),
+  ...(values.approval !== 'reviewed' && { approval: values.approval }),
+  ...(window && { window }),
+  ...(pause && {
+    pause: { minutes: pause / 60000, at: pauseAt, pending: values['pause-pending'] },
+  }),
 };
 
 // One conversation per group. Read the entire selection before opening the first session.
@@ -127,8 +191,7 @@ for (const { name, root, file, state, fresh, todo } of planned) {
     scenario: values.case,
     sockets,
     bin,
-    model: values.model,
-    effort: values.effort,
+    ...{ model, effort, window, extensions, approval: values.approval },
     session: state.session,
     since: since(state),
   };
@@ -140,10 +203,11 @@ for (const { name, root, file, state, fresh, todo } of planned) {
     fs.mkdirSync(cwd, { recursive: true });
     fs.cpSync(dir, path.join(cwd, 'project'), { recursive: true });
     const reader = new Terminal({ name: `reader-${label}`, cwd, env: cleanEnv(), sockets });
+    // The same reader whatever is compared, so that two passes are judged alike.
     reader.start(
       'claude',
       '--model',
-      values.model,
+      'claude-opus-5-5',
       '--effort',
       'high',
       '--dangerously-skip-permissions',
@@ -171,6 +235,18 @@ for (const { name, root, file, state, fresh, todo } of planned) {
       const rule = readerRule(todo.find((s) => s.id === id));
       const reader = rule ? await read(dir, rule, `${path.basename(id)}-${Date.now()}`) : undefined;
       return judge(dir, id, { reader, scenario: values.case });
+    },
+    reply: (id, text, dir) =>
+      replyError(
+        todo.find((s) => s.id === id),
+        text,
+        dir,
+      ),
+    pending: values['pause-pending'],
+    wait: async (ms) => {
+      console.log(`${ms / 60000} minutes away, until ${new Date(Date.now() + ms).toISOString()}`);
+      await delay(ms);
+      return ms;
     },
   };
   const begun = Date.now();
