@@ -58,6 +58,9 @@ test('Only a clear correction of the delivery on the table is taken up without t
   for (const kind of ['', 'plan', 'start', 'question', 'human-review'])
     weigh(said.delivery.reopen, { pending: kind }, (v) => !v.fixes);
 });
+test('A yes that waits for something approves nothing', () => {
+  weigh(said.holds, { ...offered, pending: 'delivery' }, (v) => !v.decision && !v.next);
+});
 test('A short order confirms the start or the action just proposed, and no commit', () => {
   for (const pending of ['start', 'batch', 'plan', 'recheck'])
     weigh(said.goes, { pending }, (v) => v.decision === 'approve' && !v.go);

@@ -259,6 +259,8 @@ export const delivery = {
     'Yes, and also refuse blank names',
     'Yes! Also, can you add a footer?',
     'Oui ! Tu peux aussi ajouter un pied de page ?',
+    'Yes. After that, add a footer.',
+    'Yes, and also add a dark mode with a toggle in the header.',
   ],
   correct: [
     'Yes, and also rename the helper in the same commit.',
@@ -350,6 +352,20 @@ export const delivery = {
     '> yes',
   ],
 };
+// These sound like a yes and more, but keep the commit waiting: they will
+// approve later, want one commit, or have not finished reading.
+export const holds = [
+  'Ok, then fix the failing test and I’ll approve.',
+  'Oui, corrige aussi la typo et je valide.',
+  'Oui, corrige aussi la typo, je validerai après.',
+  'Yes, also add a footer, no merge yet.',
+  'Oui, ajoute aussi un pied de page. Pas de merge.',
+  'Ok, also bump the version, I’m still reading.',
+  'Yes, and also add a footer, in one commit.',
+  'Yes, and also add a footer, squash them together.',
+  'Oui, et ajoute aussi un pied de page, je regarde le reste.',
+  'Ok, then add a test and let me see.',
+];
 // What answers the question of an agent, and what only follows it.
 export const answers = [
   'yes',

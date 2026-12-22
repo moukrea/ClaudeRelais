@@ -59,6 +59,10 @@ fn own_words(text: &str) -> String {
     let out = re!(r"(\bgenere\w*\b(?:[^.!?;]|\.\w){0,160}[.,;:!) -]*)ne (?:pas )?(?:le |la |les )?(?:modifie|edite|change|touche)(?:r|z)?(?: pas)?(?: (?:ce fichier|a la main|manuellement|directement))+(\s*(?:[.,;:!?)]|$))").replace_all(&out, "$1$2");
     re!(r"((?:(?:^|[.;:!?] )code |\b(?:est |sont |ete |auto-?|automatiquement ))genere\w*\b(?:[^.!?;]|\.\w){0,160}[.,;:!) -]*)ne (?:pas )?(?:le |la |les )?(?:modifie|edite|change|touche)(?:r|z)?(?: pas)?(\s*(?:[.,;:!?)]|$))").replace_all(&out, "$1$2").into_owned()
 }
+/// Whether the person speaks of themselves.
+fn me(text: &str) -> bool {
+    re!(r"\b(?:i|i'\w+|me|my|we|we'\w+|us|je|j'\w+|moi|mon|ma|mes|nous)\b").is_match(text)
+}
 /// The clauses an order not to do something can stand in.
 fn clauses(text: &str) -> impl Iterator<Item = &str> {
     re!(r"[.,;:!?()>*]+|\b(?:et|mais|puis|alors|stp|and|but|so|then|please)\b")
@@ -126,6 +130,12 @@ fn delivers(text: &str) -> bool {
 /// an approval may leave work to do, and what is left is for the model to read.
 pub(crate) fn past_commit(text: &str) -> bool {
     re!(r"\b(?:push\w*|pousse[rz]?|deploy\w*|deploi\w*|publish\w*|publi(?:e|er|es|ez)|releases?|pull requests?|merge requests?|[pm]rs?|(?:merge|fusionne[rz]?)\b[^.!?;]{0,40}\b(?:to|into|in|on|dans|sur|vers|avec) (?:main|master|prod\w*))\b").is_match(&fold(text))
+}
+/// What becomes of the delivery, or of other work. It changes nothing in what
+/// is on the table.
+fn fate(text: &str) -> bool {
+    past_commit(text)
+        || re!(r"\b(?:merg\w*|fusionn\w*|integrat\w*|integr(?:e|er|es|ez)|land|ship|commit\w*|deliver\w*|livr(?:e|er|es|ez|aisons?)|accept\w* (?:it|this|that|the|le|la|les|cette|ce)|move on|carry on|pass(?:e|er|es|ez) (?:a|au|aux)|prod|production|live|en ligne|(?:other|another|next|autres?|prochaine?|suivante?) (?:one|tickets?|jobs?|tasks?|taches?)|(?:ticket|tache|livraison) (?:suivante?|d'avant)|after (?:that|this|it)|once \w+|apres ca|une fois \w+)\b").is_match(text)
 }
 /// The sentences of a folded message, each with whether it asks something.
 fn sentences(text: &str) -> Vec<(&str, bool)> {
@@ -366,10 +376,17 @@ fn approved_and_more(text: &str) -> V {
             continue;
         };
         let added = re!(r"^(?:and|et|also|aussi|now|maintenant|next|then|puis|ensuite|after that|apres ca|en plus|par ailleurs)\b|\b(?:too|as well|also|aussi|egalement|en plus)\b").is_match(next);
-        let bound = refusal(rest)
+        // They have not made up their mind, or speak of what becomes of the
+        // commit: this is no yes to it yet.
+        let after = re!(r"^(?:(?:and|et) )?(?:after that|apres ca)\b").replace(rest, "");
+        let unsettled = me(rest)
+            || fate(&after)
+            || re!(r"\b(?:no|not|pas|sans|without|jamais|aucun\w*|still|yet|encore|after|later|apres|plus tard|demain|tomorrow|approv\w*|approuv\w*|valid(?:e|es|er|erai|ons|ez)|review\w*|reli(?:s|re|rai|sons)|relu|relecture|read|reading|look|looking|see|regard\w*|verra|together|ensemble|squash\w*)\b").is_match(&after);
+        let bound = unsettled
+            || refusal(rest)
             || more.iter().any(|p| faulty(p.0))
             || re!(r"\b(?:same|meme|include[ds]?|inclus?|here|there|ici|dedans)\b|\b(?:the|this|ce|cet|cette|le|la) (?:commit|diff|change|changement|livraison|delivery)\b").is_match(rest)
-            || re!(r"\b(?:but|except|unless|wait|hold|instead|rather|however|(?:and|but|et) first|before|until|once|only if|provided|don't|do not|never|make sure|ensure|check|verify|mais|sauf|attends|attendez|plutot|cependant|toutefois|d'abord|avant|jusqu'a|tant que|une fois|a condition|ne|assure-toi|verifie)\b|\bn'|\bfirst(?: ?[.,;!]|$)|\b(?:it|its|this|that|these|them|those)\b|-(?:le|la|les)\b|\b(?:and|et|then|puis|now|maintenant|also|aussi) (?:merge|integrate|commit|push|publish|deploy|land|integre|fusionne|pousse|publie|deploie)\b").is_match(rest);
+            || re!(r"\b(?:but|except|unless|wait|hold|instead|rather|however|(?:and|but|et) first|before|until|once|only if|provided|don't|do not|never|make sure|ensure|check|verify|mais|sauf|attends|attendez|plutot|cependant|toutefois|d'abord|avant|jusqu'a|tant que|une fois|a condition|ne|assure-toi|verifie)\b|\bn'|\bfirst(?: ?[.,;!]|$)|\b(?:it|its|this|that|these|them|those)\b|-(?:le|la|les)\b|\b(?:and|et|then|puis|now|maintenant|also|aussi) (?:merge|integrate|commit|push|publish|deploy|land|integre|fusionne|pousse|publie|deploie)\b").is_match(&after);
         found = if added && !bound && orders(next, *asks) {
             json!({"decision":decision,"approvalFor":target,"reviewed":reviewed}).compact()
         } else {
