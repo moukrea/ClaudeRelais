@@ -543,7 +543,11 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
         record["text"] = json!(text)
     }
     let mut extra = String::new();
-    if !envvar("RELAIS_PREVIEW").is_empty() && record.b("canStart") && units(text) <= 640 {
+    if !envvar("RELAIS_PREVIEW").is_empty()
+        && record.b("canStart")
+        && !record.b("asks")
+        && units(text) <= 640
+    {
         if let Ok((hint, context)) = short::shortcut(&state, &path, &cwd, text, &record) {
             record["snapshot"] = hint;
             extra = context;
@@ -563,6 +567,7 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
         let new_work = hints
             && extra.is_empty()
             && record.b("canStart")
+            && !record.b("asks")
             && (pending.is_empty() || !record.b("canCorrect"))
             && !record.has("addressed")
             && record["refs"].list().is_empty();
@@ -594,6 +599,13 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
             println!(
                 "Relais · They want no commit: open no ticket, edit the project folder itself."
             )
+        }
+        if hints && record.b("asks") && pending.is_empty() {
+            if let Ok(text) = crate::chat::delivered(&state, &path, &cwd) {
+                if !text.is_empty() {
+                    println!("{text}")
+                }
+            }
         }
         if new_work && rpc.is_some() {
             let tree = crate::git::alias(&state, record.s("nonce"));

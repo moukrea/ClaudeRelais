@@ -188,3 +188,20 @@ test('Asked for no commit, the change stays where it is until the person wants o
   assert.match((await end('Here it is.')).systemMessage, /Reply “yes”/);
   assert.equal(await state(job.id), 'approval');
 });
+
+test('A question is told where the delivered work is, and never how to open a ticket', async () => {
+  const { api, say, send, deliver, cwd, branch } = await setup('asked');
+  const question = 'Is the discount applied before tax?';
+  assert.equal(say(question), '');
+  assert.equal((await send(question)).trim(), '');
+  assert.match(await send('Fix the discount.'), /For a new ticket here/);
+  const { id } = await deliver();
+  say('yes');
+  await api.respond({ id });
+  const told = say(question);
+  assert.ok(told.includes(branch) && told.length < 150, told);
+  for (const words of ['Thanks.', 'Fix the discount.']) assert.ok(!say(words).includes('git show'));
+  // Once the folder holds that work, there is nothing to tell.
+  git(cwd, 'merge', '-q', '--ff-only', branch);
+  assert.equal(say(question), '');
+});

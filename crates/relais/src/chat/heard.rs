@@ -38,6 +38,35 @@ pub(super) fn offers(said: &str) -> bool {
     asks(said)
         || re!(r"(?i)\b(?:I (?:can|could|would|suggest|recommend|propose|plan to)|I['’]d|let me know|say so|tell me|want me to|would you like|shall I|should I|options? \d|je (?:peux|pourrais|propose|sugg[èe]re|recommande|conseille)|dis[- ]le|dis[- ]moi|veux-tu|souhaites-tu|tu veux que|on (?:peut|pourrait)|il faudrait)\b").is_match(&text)
 }
+/// Where the delivered work is, for a question about the code: the folder the
+/// conversation reads does not hold it. Nothing before a first delivery.
+pub(crate) fn delivered(state: &crate::config::State, folder: &Path, cwd: &Path) -> Result<String> {
+    let ids = match state.project_at(cwd)? {
+        Some(id) => vec![id],
+        None => {
+            let scope = read_json(folder.join("scope.json"), V::Null)?;
+            let ids = scope["writable"].strings().into_iter().take(6);
+            ids.map(str::to_owned).collect()
+        }
+    };
+    let mut branches = vec![];
+    for id in ids {
+        let (Ok(path), Ok(branch)) = (state.project_path(&id), git::integration(&id)) else {
+            continue;
+        };
+        let sha = git::rev(&path, &branch).unwrap_or_default();
+        if !sha.is_empty() && !git::carried(&path, &sha, "HEAD").unwrap_or(true) {
+            branches.push(branch)
+        }
+    }
+    if branches.is_empty() {
+        return Ok(String::new());
+    }
+    Ok(format!(
+        "Relais · Delivered work is on {}, not in the project folder. Read it with git show BRANCH:path.",
+        branches.join(", ")
+    ))
+}
 impl Conversation {
     /// Whether the reply to this message is still being written. Only the end
     /// that Claude Code reports tells.
