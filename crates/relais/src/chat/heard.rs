@@ -62,6 +62,18 @@ pub(super) fn leaves(said: &str) -> bool {
             && (intent::past_commit(s) || !re!(r"(?i)integrat|int[èe]gr|commit|merge|fusionn|land").is_match(s))
     })
 }
+/// "Show me the delivery" is for `ticket`: a change read with Git cannot be
+/// approved in the next message.
+pub(crate) fn waits(folder: &Path, session: &str, turn: &V) -> Result<String> {
+    let p = read_json(beside(folder, session, "decision"), V::Null)?;
+    let id = turn["refs"][0].as_str().unwrap_or(p.s("id"));
+    if id.is_empty() || !turn["refs"][0].is_string() && p["kind"] != "delivery" {
+        return Ok(String::new());
+    }
+    Ok(format!(
+        "Relais · Show it with the ticket tool, {id}: read with Git, it cannot be approved next."
+    ))
+}
 /// Where the delivered work is, for a question about the code: the folder the
 /// conversation reads does not hold it. Nothing before a first delivery.
 pub(crate) fn delivered(state: &crate::config::State, folder: &Path, cwd: &Path) -> Result<String> {

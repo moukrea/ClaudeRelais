@@ -730,6 +730,9 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
                     .into(),
             )
         }
+        if hints && record.b("shows") {
+            lines.extend(crate::chat::waits(&path, session, &record))
+        }
         if hints && record.b("asks") && pending.is_empty() {
             lines.extend(crate::chat::delivered(&state, &path, &cwd))
         }

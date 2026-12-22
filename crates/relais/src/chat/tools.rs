@@ -237,6 +237,34 @@ impl Conversation {
         }
         Ok(())
     }
+    /// Words that follow a delivery and touch the same files most often correct
+    /// it. A second ticket would start without that change, then conflict with
+    /// it. Said once: a separate job goes through when it is asked for again.
+    fn check_shown(&self, b: &V, project: &str, turn: &V) -> Result<()> {
+        let p = read_json(&self.announced, V::Null)?;
+        let id = p.s("id");
+        if p["kind"] != "delivery"
+            || id.is_empty()
+            || p["turn"] != turn["previous"]
+            || p["warned"] == turn["nonce"]
+            || turn.has("decision")
+            || !turn.b("changes")
+        {
+            return Ok(());
+        }
+        let t = self.ticket(id)?;
+        let scope = folders(&b["scope"]);
+        let files = t["evidence"]["files"].strings();
+        let both = files.iter().find(|file| in_scope(file, &scope));
+        let (Some(file), true) = (both, t["state"] == "approval" && t["project"] == project) else {
+            return Ok(());
+        };
+        write_json(
+            &self.announced,
+            &p.clone().with(json!({"warned":turn["nonce"]})),
+        )?;
+        Err(fault(409,format!("{id}, just shown to them, changes {file} too and waits for their answer. If this message corrects or completes it, call respond with that id: the same ticket opens again. If it asks for something separate, call draft again.")))
+    }
     fn subject(&self, b: &V, title: &V) -> Result<String> {
         if let Some(topic) = b["topic"].as_str() {
             return Ok(topic.to_owned());
@@ -275,7 +303,8 @@ impl Conversation {
             .unwrap_or_default();
         let start = b.b("start") && first.is_empty();
         if start {
-            self.check_start(b, &turn)?
+            self.check_start(b, &turn)?;
+            self.check_shown(b, &project, &turn)?
         }
         self.check_deps(b)?;
         let mut data = spec(b, FIELDS);

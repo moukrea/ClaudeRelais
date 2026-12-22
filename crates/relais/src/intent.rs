@@ -712,6 +712,11 @@ pub(crate) fn flags(text: &str) -> V {
         })
         && !re!(r"^(?:\w+[, ]+)?(?:start|launch|run|open|lance|demarre|relance|ouvre)\b")
             .is_match(first);
+    let shows = opens(first)
+        && re!(
+            r"\b(?:deliver(?:y|ies)|livraisons?|diff|commit|changes?|changements?|modifications?)\b"
+        )
+        .is_match(first);
     // "What if I stop, commit and push?" orders nothing.
     let delivers = !live
         && delivers(&request)
@@ -724,6 +729,7 @@ pub(crate) fn flags(text: &str) -> V {
         "addressed":addressed_reply(text),"accessHash":access,"delegate":dispatch_order(text),
         "go":goes(&norm).then_some(true),"changes":changes,"fixes":fixes.then_some(true),"asks":answers.then_some(true),"live":live.then_some(true),"delivers":delivers.then_some(true),
         "beyond":onward(&request).then_some(true),
+        "shows":shows.then_some(true),
         "assent":accord,"more":more,"hash":key_for(text)
     }).compact()
 }

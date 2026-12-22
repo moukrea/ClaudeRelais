@@ -74,7 +74,11 @@ async function pair(project, ...files) {
   for (const [file, text] of files) {
     chat.say(`Add ${file}.`);
     const title = `Change ${jobs.length + 1}`;
-    const job = await chat.api.draft({ ...chat.request, title, scope: [file] });
+    const request = { ...chat.request, title, scope: [file] };
+    // The same file twice looks like a correction of the first change.
+    if (jobs.length && files[0][0] === file)
+      await assert.rejects(chat.api.draft(request), /call respond with that id/);
+    const job = await chat.api.draft(request);
     writeFileSync(join(job.worktree, file), text);
     assert.match((await chat.end('Added.')).systemMessage, /Reply “yes”/);
     await delay(1600);
