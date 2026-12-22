@@ -876,6 +876,9 @@ test('A check whose program the sandbox does not show says so, with what to do',
   const { status, stderr } = run('verify');
   assert.equal(status, 1);
   assert.match(stderr, /unavailable · .*probe is installed where the sandbox does not look\./s);
+  // The command it gives works as it is, even with dependencies mounted.
+  cli('init', '--project', 'demo', '--deps', 'node_modules');
+  cli(...stderr.match(/claude-relais (init --trusted[ a-z-]*)\./)[1].split(' '));
 });
 test('A finding creates one separate draft only on request', (t) => {
   const { cli, run, draft } = fixture(t, 'finding');

@@ -205,7 +205,7 @@ pub(crate) fn hidden(command: &str) -> Option<String> {
     };
     let known = name.contains('/') || matches!(name, "node" | "npm" | "npx");
     (!known && process::path_to(name).is_some() && !PROGRAMS.iter().any(seen)).then(|| {
-        format!("{name}{}", tr(" is installed where the sandbox does not look. Install it for the whole machine, or run the checks outside with claude-relais init --trusted --accept."))
+        format!("{name}{}", tr(" is installed where the sandbox does not look. Install it for the whole machine, or run the checks outside with claude-relais init --trusted --no-deps --accept."))
     })
 }
 /// What to do about a command that found a program missing in the sandbox.
