@@ -175,8 +175,11 @@ export class Terminal {
     this.#write(keys, (screen) => waiting(screen) === 'prompt');
   }
   #write(keys, ready) {
-    if (!ready(this.screen()))
-      throw this.incident('no conversation prompt, leaving the session for a person');
+    // A screen caught halfway through a redraw shows no prompt either.
+    for (let left = 20; !ready(this.screen()); left--) {
+      if (!left) throw this.incident('no conversation prompt, leaving the session for a person');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
     if (this.tmux('send-keys', '-t', `=${this.name}:`, ...keys).status !== 0)
       throw this.incident('the session did not receive the keys');
   }
