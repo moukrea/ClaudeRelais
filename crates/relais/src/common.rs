@@ -402,6 +402,30 @@ pub(crate) fn path_spec(s: &str) -> Result<&str> {
     );
     Ok(s)
 }
+/// A scope as a model writes it: `src/**` is the folder `src`, and a pattern
+/// for the whole project narrows nothing. What is no path stays to be refused.
+pub(crate) fn folders(scope: &V) -> V {
+    let mut plain: Vec<V> = vec![];
+    for item in scope.list() {
+        let path = item.as_str().map(|s| s.strip_prefix("./").unwrap_or(s));
+        let item = match path {
+            Some("" | ".") => continue,
+            Some(p) if p.contains(['*', '?']) => {
+                let kept = p.split('/').take_while(|part| !part.contains(['*', '?']));
+                match kept.collect::<Vec<_>>().join("/") {
+                    dir if dir.is_empty() && !p.starts_with('/') => continue,
+                    dir => json!(dir),
+                }
+            }
+            Some(p) => json!(p),
+            None => item.clone(),
+        };
+        if !plain.contains(&item) {
+            plain.push(item)
+        }
+    }
+    json!(plain)
+}
 pub(crate) fn strip_line(s: &str) -> &str {
     &s[..re!(r":\d+(-\d+)?$").find(s).map_or(s.len(), |m| m.start())]
 }
@@ -615,6 +639,25 @@ mod tests {
             assert!(path_spec(file).is_err())
         }
         assert_eq!(strip_line(path_spec("a-b/c.ts:5-7").unwrap()), "a-b/c.ts");
+    }
+    #[test]
+    fn a_folder_pattern_is_its_folder() {
+        let given = json!([
+            "README.md",
+            "src/**",
+            "test/*.mjs",
+            "./src",
+            "a/b/**/*.ts",
+            "**",
+            "."
+        ]);
+        assert_eq!(folders(&given), json!(["README.md", "src", "test", "a/b"]));
+        for bad in ["/**", "../**", "/etc/*.conf"] {
+            assert!(folders(&json!([bad]))
+                .strings()
+                .iter()
+                .any(|s| path_spec(s).is_err()))
+        }
     }
     #[test]
     fn a_path_or_a_pattern_names_files() {

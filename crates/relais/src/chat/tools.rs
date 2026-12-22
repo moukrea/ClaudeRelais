@@ -61,6 +61,14 @@ fn keep_tests(b: &mut V, keep: bool, current: &V) {
         }
     }
 }
+/// What a call says of a ticket. A folder pattern costs no second call.
+fn spec(b: &V, names: &[&str]) -> V {
+    let mut data = select(b, names);
+    if b["scope"].is_array() {
+        data["scope"] = folders(&b["scope"])
+    }
+    data
+}
 const FIELDS: &[&str] = &[
     "title",
     "criteria",
@@ -270,7 +278,7 @@ impl Conversation {
             self.check_start(b, &turn)?
         }
         self.check_deps(b)?;
-        let mut data = select(b, FIELDS);
+        let mut data = spec(b, FIELDS);
         if snapped && hint["project"] == project {
             data["scope"] = json!([hint["file"]])
         }
@@ -304,7 +312,7 @@ impl Conversation {
         self.project_id(&t["project"], true)?;
         self.check_deps(b)?;
         let turn = self.latest()?;
-        let mut changes = select(b, FIELDS);
+        let mut changes = spec(b, FIELDS);
         keep_tests(&mut changes, turn.b("keepTests") || t.b("keepTests"), &t);
         let next = self.c.change(&t, "edit", changes)?;
         self.focus(&next, &turn)?;
@@ -324,7 +332,7 @@ impl Conversation {
             .list()
             .iter()
             .map(|item| {
-                let mut data = select(
+                let mut data = spec(
                     item,
                     &[
                         "title", "criteria", "scope", "risk", "proof", "model", "effort",
