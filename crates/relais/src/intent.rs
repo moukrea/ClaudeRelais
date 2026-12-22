@@ -329,7 +329,11 @@ fn orders(s: &str, asks: bool) -> bool {
         let fix = re!(r"^(.*?)\b(?:(?:and|then) (?:fix|repair|correct|solve|resolve|patch) (?:it|this|that|them)|et (?:corrige|repare|regle)-(?:le|la|les))\b").captures(s).is_some_and(|m| {
             !re!(r"\b(?:how|when|if|who|they|we|comment|quand|si|lorsque|qui|ils?|elles?|on)\b").is_match(&m[1])
         });
-        return !asks && (then || fix);
+        // "Where the total is shown, add the tax" asks nothing.
+        let place = re!(r"^(?:where|ou|quel(?:le)?s? que) [^,]+, (.+)$")
+            .captures(s)
+            .is_some_and(|m| order(&m[1], false));
+        return !asks && (then || fix || place);
     }
     let asks = asks && polite(s) == 0;
     // "Merci de corriger" is itself the request.
@@ -661,7 +665,9 @@ pub(crate) fn flags(text: &str) -> V {
         && (parts.iter().any(|(_, asks)| *asks)
             || asking(first)
             || reads(first)
-            || re!(r"^(?:est-ce|c'est quoi|qu'est-ce|qui|quand|combien|y a-t-il|is|are|does|do|did|was|were|has|have|which|who|when|can|should|could|would) ").is_match(first));
+            || re!(r"^(?:est-ce|c'est quoi|qu'est-ce|qui|quand|combien|y a-t-il|is|are|does|do|did|was|were|has|have|which|who|when|can|should|could|would) ").is_match(first)
+                // "When a loan is late, show it in red" is an order.
+                && !re!(r"^(?:(?:quand|when|which|who|qui) [^,]*, |do (?:the|it|this|that|both|all)\b|should be\b)").is_match(first));
     let changes =
         !merely(&request) && (correct || own || later || parts.iter().any(|p| faulty(p.0)));
     // A yes or a no that orders a change can only speak of the delivery on the

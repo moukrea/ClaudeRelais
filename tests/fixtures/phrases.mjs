@@ -13,6 +13,7 @@ export const starts = [
   'Corrige le calcul sans modifier l’API publique.',
   'The total is wrong when the cart is empty.',
   'Commit and push the fix once it works.',
+  'Where the total is shown, add the tax.',
   // A question, thanks or a remark before the order.
   'Why is the total wrong? Fix it.',
   'Pourquoi le total est faux ? Corrige-le.',
@@ -580,4 +581,8 @@ export const wants = [
   'Explain how the cart computes the total, then fix it.',
   'The total is wrong when the cart is empty.',
   'Fix the header.',
+  'When a loan is late, show it in red.',
+  'Quand un prêt est en retard, affiche-le en rouge.',
+  'Where the total is shown, add the tax.',
+  'Do the header first.',
 ];
