@@ -331,7 +331,7 @@ In chat, say “Launch these tickets” or “What is in the queue?”.
 
 These rules hold nothing back when you name a ticket: `go ID` starts it at once, unless a dependency or a place is missing.
 
-**One ticket or several?** Each of these tickets is a session of its own, which reads the project again. What touches the same files, or comes one after the other, costs less in one ticket. Make several when they can run side by side, go to different people or be delivered apart. In our measurements, a release of thirteen changes cost $7.52 as thirteen tickets shared by two devices, and $3.08 as one ticket done in a conversation. Every criterion was met both times.
+**One ticket or several?** Each of these tickets is a session of its own, which reads the project again. What touches the same files, or comes one after the other, costs less in one ticket. Make several when they can run side by side, go to different people or be delivered apart. The conversation groups what you ask it to leave running in that way, unless you want one ticket for each subject. [In our measurements](benchmarks/README.md#a-list-left-to-two-devices), a release of thirteen changes shared by two devices cost $7.52 and $8.26 as thirteen tickets, and $5.52 as four. As one ticket done in a conversation, it cost $3.08. Every criterion was met each time.
 
 For a single delivery, adapt the [sample bundle](../examples/bundle.json) to your project, save it as `bundle.json` and run the following commands. You can use `go ID --manual` on an individual step.
 

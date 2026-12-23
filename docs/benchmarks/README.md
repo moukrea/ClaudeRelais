@@ -173,6 +173,21 @@ Relais turns off the replies that Claude Code suggests in grey. This explains at
 
 “Without suggested replies or compactions” compares only the requests of the transcripts. The [counters of every run](usages.json) are published, failed steps included. Neither side has plugins or online memory. They ran on the same machine, a few hours apart.
 
+### A list left to two devices
+
+The same release of thirteen changes, asked for in one message, then left to two devices with nobody at the keyboard. Opus 5.6, one run for each row, [counters](list.json) included.
+
+| Way of working                                           |      Cost | The conversation's share |   Time | Criteria met |
+| -------------------------------------------------------- | --------: | -----------------------: | -----: | -----------: |
+| Relais 0.22.0, one ticket asked for each change          |     $7.52 |                    $0.89 | 19 min |     62 of 62 |
+| Relais 0.22.0, as the conversation sees fit: 13 tickets  |     $8.26 |                    $0.89 | 21 min |     62 of 62 |
+| **Instructions of 0.22.2, as it sees fit: 4 tickets**    | **$5.52** |                    $0.93 | 14 min |     62 of 62 |
+| Claude Code alone, one session for each change, in a row |     $8.46 |                        – | 22 min |     62 of 62 |
+
+Since 0.22.2, the conversation puts in one ticket what changes the same files or comes one after the other. It keeps one ticket for each subject if you ask for that.
+
+**One conversation still costs less.** The same message cost $3.06 and $3.08 there with Relais, $3.09 and $3.23 without, at a higher effort: a single session reads the project. A list frees the conversation, is shared between devices or waits for a date. It is not a way to spend less.
+
 ## Earlier benchmarks
 
 **Archived 0.1 results.** These trials predate the Rust CLI and interactive sessions in Jaunt and tmux. They explain the express route. They do not measure version 0.2. To evaluate the current version, repeat the scenarios with a dedicated budget and include the conversation.

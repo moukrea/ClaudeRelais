@@ -331,7 +331,7 @@ Dans la conversation, dis « Lance ces tickets » ou « Qu’est-ce qu’il y a 
 
 Ces règles ne retiennent rien quand tu nommes un ticket : `go ID` le lance tout de suite, sauf s’il manque une dépendance ou une place.
 
-**Un ticket ou plusieurs ?** Chacun de ces tickets est une session à part, qui relit le projet. Ce qui touche les mêmes fichiers, ou se fait l’un après l’autre, coûte moins cher en un seul ticket. Fais-en plusieurs quand ils peuvent avancer côte à côte, aller à des personnes différentes ou être livrés à part. Dans nos mesures, une version de treize changements a coûté 7,52 $ en treize tickets partagés entre deux postes, et 3,08 $ en un seul ticket fait dans une conversation. Tous les critères étaient remplis dans les deux cas.
+**Un ticket ou plusieurs ?** Chacun de ces tickets est une session à part, qui relit le projet. Ce qui touche les mêmes fichiers, ou se fait l’un après l’autre, coûte moins cher en un seul ticket. Fais-en plusieurs quand ils peuvent avancer côte à côte, aller à des personnes différentes ou être livrés à part. La conversation regroupe ainsi d’elle-même ce que tu lui demandes de laisser tourner, sauf si tu veux un ticket par sujet. [Dans nos mesures](benchmarks/README.fr.md#une-liste-laissée-à-deux-postes), une version de treize changements partagée entre deux postes a coûté 7,52 et 8,26 $ en treize tickets, et 5,52 $ en quatre. En un seul ticket fait dans une conversation, elle a coûté 3,08 $. Tous les critères étaient remplis à chaque fois.
 
 Pour une livraison commune, partir de [l’exemple de chantier](../examples/bundle.json). Adapter les chemins et les critères à la recette. Garder la première exécution en simulation de travail humain si nécessaire, avec `go ID --manual` sur une étape.
 

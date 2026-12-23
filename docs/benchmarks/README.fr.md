@@ -173,6 +173,21 @@ Relais désactive les réponses que Claude Code suggère en gris. Cela explique 
 
 « Sans réponses suggérées ni compactages » compare les seules requêtes des transcriptions. Les [compteurs de chaque passage](usages.json) sont publiés, étapes ratées comprises. Les deux côtés n’ont ni plugin ni mémoire en ligne. Ils passent sur le même poste, à quelques heures d’écart.
 
+### Une liste laissée à deux postes
+
+La même version de treize changements, demandée en un message, puis laissée à deux postes sans personne au clavier. Opus 5.6, un passage par ligne, [compteurs](list.json) compris.
+
+| Façon de faire                                           |       Coût | Dont la conversation |  Durée | Critères remplis |
+| -------------------------------------------------------- | ---------: | -------------------: | -----: | ---------------: |
+| Relais 0.22.0, un ticket demandé pour chaque changement  |     7,52 $ |               0,89 $ | 19 min |        62 sur 62 |
+| Relais 0.22.0, au choix de la conversation : 13 tickets  |     8,26 $ |               0,89 $ | 21 min |        62 sur 62 |
+| **Consigne de la 0.22.2, au choix : 4 tickets**          | **5,52 $** |               0,93 $ | 14 min |        62 sur 62 |
+| Claude Code seul, une session par changement, à la suite |     8,46 $ |                    – | 22 min |        62 sur 62 |
+
+Depuis la 0.22.2, la conversation met dans un seul ticket ce qui change les mêmes fichiers ou se suit. Elle garde un ticket par sujet si tu le demandes.
+
+**Une seule conversation reste moins chère.** Le même message y a coûté 3,06 et 3,08 $ avec Relais, 3,09 et 3,23 $ sans, à un effort plus élevé : une seule session lit le projet. Une liste libère la conversation, se partage entre plusieurs postes ou attend une date. Elle ne sert pas à dépenser moins.
+
 ## Essais antérieurs
 
 **Résultats archivés de la version 0.1.** Ces essais précèdent la CLI Rust et les sessions interactives Jaunt et tmux. Ils expliquent le choix du parcours express. Les chiffres ci-dessous ne mesurent pas la version 0.2. Pour la comparer, rejouer les mêmes scénarios avec un budget dédié et compter aussi la conversation.
