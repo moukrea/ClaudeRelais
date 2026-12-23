@@ -330,13 +330,15 @@ pub(crate) fn profile(path: &Path, since: i64, audit: bool) -> Result<V> {
             if !entry.file_type().is_file() || file.extension().is_none_or(|x| x != "jsonl") {
                 continue;
             }
+            // Nothing new in it. The clock of a file system can lag behind by a
+            // few milliseconds: each row then tells its own time.
             if entry
                 .metadata()?
                 .modified()?
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis()
-                < (since.max(0) as u128)
+                < ((since - 1000).max(0) as u128)
             {
                 continue;
             }

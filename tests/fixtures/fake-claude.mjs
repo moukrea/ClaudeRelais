@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   appendFileSync,
+  utimesSync,
 } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -48,7 +49,11 @@ if (!process.env.RELAIS_TTY) {
       const message = { model: 'synthetic-local', usage, content: [] };
       const timestamp = new Date().toISOString();
       const row = { type: 'assistant', requestId: randomUUID(), timestamp, message };
-      appendFileSync(join(folder, moves.at(-1) + '.jsonl'), JSON.stringify(row) + '\n');
+      const file = join(folder, moves.at(-1) + '.jsonl');
+      appendFileSync(file, JSON.stringify(row) + '\n');
+      // The clock of a file system can lag behind.
+      const lag = Date.now() / 1000 - 0.05;
+      utimesSync(file, lag, lag);
     };
     speak();
     for (const source of readFileSync('moves.txt', 'utf8').trim().split(' ')) {
