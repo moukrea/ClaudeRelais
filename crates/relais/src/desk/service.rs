@@ -472,6 +472,7 @@ fn automatic(c: &Client) -> Result<Vec<V>> {
         on.push(
             json!({"id":id,"dayBudget":r["dayBudget"],"places":backlog::places(&me,&id),
             "offered":backlog::takes_offered(c,&r,false),"alone":init::unattended(c,&id,&r).unwrap_or(false),
+            "missing":backlog::unchecked(c,&id,&r)?,
             "delivery":r["delivery"],"merge":r["merge"],"deploy":!r.s("deploy").is_empty()}),
         )
     }
@@ -511,6 +512,10 @@ pub(crate) fn command(c: &Client, action: &str) -> Result<V> {
             if projects.is_empty() {
                 hints.push(tr("No project starts its tickets alone yet: claude-relais init --auto-start --day-budget 20").to_owned())
             }
+            hints.extend(
+                ways.iter()
+                    .filter_map(|p| Some(p["missing"].as_str()?.to_owned())),
+            );
             if installed && !lingers {
                 hints.push(format!(
                     "{}loginctl enable-linger",
@@ -518,7 +523,7 @@ pub(crate) fn command(c: &Client, action: &str) -> Result<V> {
                 ))
             }
             if !config::machine()?.b("dedicated") {
-                hints.push(tr("On a device that is not dedicated, an agent waits for you at its first permission.").to_owned())
+                hints.push(tr("On a device that is not dedicated, an agent waits for you at its first permission. For a machine that serves only this: claude-relais setup --dedicated").to_owned())
             }
             Ok(
                 json!({"installed":installed,"active":active,"lingers":lingers,"profile":c.name,"projects":projects,"ways":ways,"hints":hints}),

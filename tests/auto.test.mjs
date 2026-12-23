@@ -394,6 +394,41 @@ test('Two places take two tickets at a time, and the third one follows', async (
   assert.equal(run.log().match(/Started R-/g).length, 3);
 });
 
+test('Someone who turns the list on is told what still holds it back', async (t) => {
+  const f = start(t, 'wait');
+  const init = (...args) => f.cli('init', '--project', 'demo', ...args)[0].mode;
+  const list = () => f.run('status', '--plan').stdout;
+  assert.equal(init(), 'human approval');
+  f.rule();
+  assert.equal(init('--check', '', '--regression', ''), 'set a check command');
+  init('--auto-start', '--day-budget', '2', '--budget', '2');
+  // What comes next for a saved ticket is its turn.
+  const saved = f.run('ticket', 'Next', '--criteria', 'Return 42', '--scope', 'answer.cjs').stdout;
+  const [, id] = saved.match(/^Start in its turn with claude-relais launch (R-\w+)$/m);
+  f.cli('launch', id);
+  const run = f.service();
+  await until(() => /Service ready/.test(run.log()), 'the service');
+  const missing = 'No project checks configured. Use init with --check or --regression.';
+  assert.deepEqual(turns(f.cli('status', '--plan')), [[id, 'waits', missing]]);
+  const way = `demo has no check, so no change starts there. To set one: claude-relais init '${f.cwd}' --check 'npm test'`;
+  const service = f.run('service', 'status').stdout;
+  assert.match(service, /^demo · .* · no check set · /m);
+  for (const text of [service, list()]) assert.ok(text.split('\n').includes(way), text);
+  assert.match(list(), /Spent today: 0\.00\/2\.00 USD/);
+  // No launch has failed for it, so nothing waits once it is set.
+  assert.equal(init('--check', 'node --check answer.cjs'), 'approved by its checks');
+  await until(() => /places taken: 1\/1/.test(list()), 'its agent');
+  assert.doesNotMatch(run.log(), /refused/);
+  assert.doesNotMatch(list(), /has no check/);
+  assert.match(list(), /What runs here may still cost all that is left for today/);
+  // With a single place, no more could run at once.
+  assert.doesNotMatch(list(), /To fill every place/);
+  f.cli('admin', 'update-project', 'demo', '--parallel', '2');
+  const room = 'To fill every place: claude-relais init --day-budget 4, or --budget 1 for each ticket';
+  assert.ok(list().split('\n').includes(room), list());
+  f.cli('stop', id);
+});
+
 test('Two launches that follow each other do not share the same money of the day', async (t) => {
   const f = start(t, 'report');
   f.rule();

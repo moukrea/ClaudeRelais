@@ -2,7 +2,8 @@
 //! device, and what each of the others waits for. The service starts them in
 //! this order, and the commands and a conversation show it.
 use crate::{
-    client::Client, commands::output, common::*, continuation, desk::service, git, jobs, usage,
+    agent, client::Client, commands::output, common::*, continuation, desk::service, git, jobs,
+    process, usage,
 };
 use chrono::{Local, NaiveTime, TimeZone};
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,6 +14,10 @@ const SHARE: f64 = 0.25;
 
 /// What a ticket is told when its project already runs as many as it allows.
 const FULL: &str = "no free place · ";
+
+/// What the money of the day tells the tickets that wait for it.
+const SPENT: &str = "The budget of the day is used up here. Tickets wait for tomorrow.";
+const ASIDE: &str = "What runs here may still cost all that is left for today. The next tickets wait for it to end.";
 
 /// What becomes of a ticket on this device.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -310,15 +315,42 @@ fn standing(t: &V) -> String {
 pub(crate) fn dry(r: &V, left: f64, spent: f64) -> Option<&'static str> {
     let most = r.n("dayBudget");
     let least = r.n("budget").min(most) * SHARE;
-    (left < least).then_some(if most - spent < least {
-        "The budget of the day is used up here. Tickets wait for tomorrow."
+    (left < least).then_some(if most - spent < least { SPENT } else { ASIDE })
+}
+/// How every place of a project could be taken at once, when the day is too
+/// short for it: each start sets aside the most its ticket may cost.
+fn room(r: &V, places: i64) -> Option<String> {
+    let (day, each, places) = (r.n("dayBudget"), r.n("budget"), places as f64);
+    let (whole, less) = ((each * places).ceil(), (day / places).floor());
+    let or = if less < 1. {
+        String::new()
     } else {
-        "What runs here may still cost all that is left for today. The next tickets wait for it to end."
-    })
+        format!("{}{less}{}", tr(", or --budget "), tr(" for each ticket"))
+    };
+    let text = "To fill every place: claude-relais init --day-budget ";
+    (whole > day).then(|| format!("{}{whole}{or}", tr(text)))
+}
+/// What a project lacks to start any change, and the command that sets it. Its
+/// reports need no check.
+pub(crate) fn unchecked(c: &Client, project: &str, r: &V) -> Result<Option<String>> {
+    if !r.s("check").is_empty() || !r.s("regression").is_empty() {
+        return Ok(None);
+    }
+    let path = c.links()?.get(project).cloned().unwrap_or_default();
+    let path = process::quote(&path.to_string_lossy());
+    let text = " has no check, so no change starts there. To set one: claude-relais init ";
+    Ok(Some(format!(
+        "{project}{}{path} --check 'npm test'",
+        tr(text)
+    )))
 }
 /// Why the launch of a ticket whose turn has come would end for nothing.
 fn spoiled(c: &Client, project: &str, r: &V, row: &Row) -> Option<String> {
     let t = row.t;
+    // It starts as soon as they change, with no refusal to wait for.
+    if let Err(e) = agent::validate_recipe(r, t) {
+        return Some(local_error(&e.to_string()));
+    }
     let starts = row.turn == Turn::Start;
     let (past, usual) = (row.past(), r.n("budget"));
     // What was cut had begun, like a bundle at its next step: it goes on with
@@ -512,7 +544,12 @@ fn notes(c: &Client, project: &str, r: &V, me: &V, asked: i64) -> Result<Vec<Str
     };
     let most = r.n("dayBudget");
     all.push(format!("{}{spent:.2}/{most:.2} USD", tr(text)));
-    all.extend(dry(r, left, spent).map(|text| tr(text).to_owned()));
+    all.extend(unchecked(c, project, r)?);
+    if let Some(text) = dry(r, left, spent) {
+        all.push(tr(text).to_owned());
+        let places = places(me, project);
+        all.extend(room(r, places).filter(|_| text == ASIDE && places > 1))
+    }
     if !service::runs(c) {
         let text = "The service that starts them is off: claude-relais service install";
         all.push(tr(text).to_owned())
@@ -665,7 +702,9 @@ impl Purse {
         let spent = files(c.root.join("jobs"))?
             .iter()
             .map(|dir| usage::spent(dir, project, self.since))
-            .sum::<Result<f64>>()?;
+            .sum::<Result<f64>>()?
+            // The sum of nothing is -0.0, which a person would read as such.
+            + 0.;
         let mut aside = 0.;
         for (key, grant) in self.ledger[project].as_object().into_iter().flatten() {
             let ids = grant["steps"].strings();
@@ -697,6 +736,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_day_too_short_for_every_place_says_what_would_fill_them() {
+        let of = |day: f64, places| room(&json!({"dayBudget":day,"budget":12}), places);
+        assert_eq!(
+            of(20., 3).unwrap(),
+            "To fill every place: claude-relais init --day-budget 36, or --budget 6 for each ticket"
+        );
+        assert_eq!(
+            of(2., 3).unwrap(),
+            "To fill every place: claude-relais init --day-budget 36"
+        );
+        assert_eq!(of(36., 3), None);
+    }
+    #[test]
     fn two_tickets_share_a_file_or_the_folder_that_holds_it() {
         let of = |scope: &[&str]| json!({"scope":scope,"proof":"command"});
         for (a, b, meet) in [
@@ -717,7 +769,9 @@ mod tests {
         let (tmp, state) = crate::tests::isolated()?;
         let c = Client::connect(state, None)?;
         let me = json!({"actor":{"account":"me"},"projects":[{"id":"demo","parallel":2}]});
-        let r = crate::config::defaults().with(json!({"autoStart":true,"dayBudget":20}));
+        let checks = json!({"check":"true","regression":"true"});
+        let own = checks.with(json!({"autoStart":true,"dayBudget":20}));
+        let r = crate::config::defaults().with(own);
         Ok((tmp, c, me, r))
     }
     #[test]

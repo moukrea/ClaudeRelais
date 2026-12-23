@@ -22,6 +22,8 @@ mod call;
 mod proof;
 mod ship;
 
+/// What a ticket needs from the settings of its project. The list asks as well,
+/// at each look: no process starts here.
 pub(crate) fn validate_recipe(r: &V, t: &V) -> Result<()> {
     if joint(t) {
         check!(
@@ -55,11 +57,6 @@ pub(crate) fn validate_recipe(r: &V, t: &V) -> Result<()> {
         !t.has("bundle") || !r.s("regression").is_empty(),
         400,
         "Set --regression to verify the whole bundle"
-    );
-    check!(
-        r["sandbox"] != "linux" || process::sandbox(),
-        400,
-        "Bubblewrap unavailable on this machine."
     );
     Ok(())
 }
@@ -447,6 +444,11 @@ impl<'a> Runner<'a> {
             "Ticket already claimed or closed. Check show before resuming."
         );
         validate_recipe(r, t)?;
+        check!(
+            t["proof"] == "report" || r["sandbox"] != "linux" || process::sandbox(),
+            400,
+            "Bubblewrap unavailable on this machine."
+        );
         if git::follows(r) {
             let base = git::current_base(self.c, t.s("project"), r, t)?;
             let branch = base.s("baseRef").trim_start_matches("refs/heads/");

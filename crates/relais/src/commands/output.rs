@@ -203,6 +203,11 @@ pub(crate) fn point(p: &V, id: &str) -> String {
     }
     rows.join("\n")
 }
+/// Whether this device starts the tickets of its project in turn.
+fn queued(t: &V) -> bool {
+    let recipe = State::here().and_then(|s| s.recipe(t.s("project")));
+    recipe.is_ok_and(|r| r.b("autoStart"))
+}
 fn ticket(data: &V) -> String {
     let detail = data["ticket"].is_object();
     let t = if detail { &data["ticket"] } else { data };
@@ -414,6 +419,7 @@ fn ticket(data: &V) -> String {
                 ("open", _) if t.b("started") => {
                     "Start requested. Its turn: claude-relais status --plan. Now: claude-relais go "
                 }
+                ("open", _) if queued(t) => "Start in its turn with claude-relais launch ",
                 ("open", _) => "Start with claude-relais go ",
                 ("landing", _) => "Deliver with claude-relais land ",
                 ("delivered", _) if t.has("findings") && !detail => {
@@ -491,7 +497,9 @@ fn service(data: &V) -> String {
             p.s("id").to_owned(),
             format!("{}{} USD", tr("each day here, at most "), p.n("dayBudget")),
             format!("{}{}", tr("at once, for everyone: "), p.i("places")),
-            tr(if p.b("alone") {
+            tr(if p["missing"].is_string() {
+                "no check set"
+            } else if p.b("alone") {
                 "approved by its checks"
             } else {
                 "approved by a person"

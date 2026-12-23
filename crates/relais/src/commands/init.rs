@@ -388,6 +388,8 @@ pub(crate) fn init(c: &Client, o: &Opts, validate_only: bool) -> Result<V> {
             "set a check command"
         } else if automatic(&r) {
             "automatic integration for low-risk changes"
+        } else if found.is_some_and(|p| p["approval"] == "checks") {
+            "approved by its checks"
         } else {
             "human approval"
         };
