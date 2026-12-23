@@ -184,7 +184,7 @@ La même version de treize changements, demandée en un message, puis laissée �
 | **Consigne de la 0.22.2, au choix : 4 tickets**          | **5,52 $** |               0,93 $ | 14 min |        62 sur 62 |
 | Claude Code seul, une session par changement, à la suite |     8,46 $ |                    – | 22 min |        62 sur 62 |
 
-Depuis la 0.22.2, la conversation met dans un seul ticket ce qui change les mêmes fichiers ou se suit. Elle garde un ticket par sujet si tu le demandes.
+Depuis la 0.22.2, la conversation met dans un seul ticket ce qui change les mêmes fichiers ou se suit. Elle garde un ticket par sujet si tu le demandes. Cinq autres listes, écrites sur le même message sans être exécutées, le confirment : onze tickets les deux fois avec la 0.22.0, trois les deux fois avec la nouvelle consigne, et treize quand le message les demande un par un.
 
 **Une seule conversation reste moins chère.** Le même message y a coûté 3,06 et 3,08 $ avec Relais, 3,09 et 3,23 $ sans, à un effort plus élevé : une seule session lit le projet. Une liste libère la conversation, se partage entre plusieurs postes ou attend une date. Elle ne sert pas à dépenser moins.
 

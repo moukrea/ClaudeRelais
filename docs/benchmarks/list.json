@@ -82,5 +82,25 @@
       "criteria": 62,
       "met": 62
     }
+  ],
+  "written": [
+    {
+      "version": "0.22.0",
+      "asked": "as many as the conversation sees fit",
+      "tickets": [11, 11],
+      "conversationUsd": [1.07, 0.92]
+    },
+    {
+      "version": "0.22.0 with the instructions of 0.22.2",
+      "asked": "as many as the conversation sees fit",
+      "tickets": [3, 3],
+      "conversationUsd": [0.99, 1.0]
+    },
+    {
+      "version": "0.22.0 with the instructions of 0.22.2",
+      "asked": "one ticket for each change",
+      "tickets": [13],
+      "conversationUsd": [0.89]
+    }
   ]
 }

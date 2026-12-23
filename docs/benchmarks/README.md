@@ -184,7 +184,7 @@ The same release of thirteen changes, asked for in one message, then left to two
 | **Instructions of 0.22.2, as it sees fit: 4 tickets**    | **$5.52** |                    $0.93 | 14 min |     62 of 62 |
 | Claude Code alone, one session for each change, in a row |     $8.46 |                        – | 22 min |     62 of 62 |
 
-Since 0.22.2, the conversation puts in one ticket what changes the same files or comes one after the other. It keeps one ticket for each subject if you ask for that.
+Since 0.22.2, the conversation puts in one ticket what changes the same files or comes one after the other. It keeps one ticket for each subject if you ask for that. Five more lists, written from the same message and not run, confirm it: eleven tickets both times with 0.22.0, three both times with the new instructions, and thirteen when the message asks for them one by one.
 
 **One conversation still costs less.** The same message cost $3.06 and $3.08 there with Relais, $3.09 and $3.23 without, at a higher effort: a single session reads the project. A list frees the conversation, is shared between devices or waits for a date. It is not a way to spend less.
 
