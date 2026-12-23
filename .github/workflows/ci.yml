@@ -56,6 +56,8 @@ jobs:
         run: npm ci --include=dev --no-fund --no-audit
       - name: Format
         run: npm run format:check
+      - name: The guide matches its sources
+        run: npm run guide:check
       - name: Lint
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test
@@ -64,6 +66,8 @@ jobs:
           cargo test --locked --workspace
           cargo test --locked native_contract -- --ignored
           node --test --test-concurrency=4 tests/*.test.mjs
+      - name: The guide in a browser
+        run: npx playwright test tests/guide.spec.mjs tests/guide-walk.spec.mjs tests/proposal.spec.mjs
       - name: The window starts
         run: |
           set +e
