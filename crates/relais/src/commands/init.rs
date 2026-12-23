@@ -208,11 +208,12 @@ pub(crate) fn identify(c: &State, o: &Opts) -> Result<String> {
 }
 /// Whether a change of this project can land before anyone has seen it.
 pub(crate) fn unattended(c: &Client, project: &str, r: &V) -> Result<bool> {
-    Ok(automatic(r)
-        || c.me()?["projects"]
-            .list()
-            .iter()
-            .any(|p| p["id"] == project && p["approval"] == "checks"))
+    Ok(automatic(r) || by_checks(&c.me()?, project))
+}
+/// Whether the checks of a project approve what they let through.
+pub(crate) fn by_checks(me: &V, project: &str) -> bool {
+    let mut all = me["projects"].list().iter();
+    all.any(|p| p["id"] == project && p["approval"] == "checks")
 }
 pub(crate) fn automatic(r: &V) -> bool {
     r.b("autoLand")

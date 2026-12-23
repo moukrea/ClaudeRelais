@@ -226,7 +226,7 @@ impl Conversation {
                 for p in ps.iter().skip(offset).take(12){
                     let r=self.c.recipe(p.s("id"))?;
                     details.push(json!({"id":p["id"],"name":p["name"],"role":p["role"],"path":paths.get(p.s("id")),"summary":excerpt(p.s("summary"),100),"budget":r["budget"],
-                        "checks":{"check":!r.s("check").is_empty(),"regression":!r.s("regression").is_empty()},"delivery":r["delivery"],"automatic":r["autoLand"]}).compact())
+                        "checks":{"check":!r.s("check").is_empty(),"regression":!r.s("regression").is_empty()},"delivery":r["delivery"],"automatic":backlog::lands(&me,p.s("id"),&r)}).compact())
                 }
                 Ok(json!({"workspace":self.scope["space"],"project":self.scope["project"],"account":me["actor"]["account"],"total":ps.len(),"projects":details}).compact())
             }

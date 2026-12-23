@@ -348,6 +348,10 @@ test('A conversation writes the tickets of a team, and each one goes in its turn
   // The model reads once how to see them all.
   assert.match(one, /Start asked for: it goes in its turn.*read workspace queue/);
   for (const text of [two, three]) assert.match(text, /Start asked for\.$/);
+  // What it tells them of the deliveries is what the project has settled.
+  const { projects } = await use('workspace', { action: 'projects' });
+  assert.equal(projects[0].automatic, true);
+  assert.match(await use('workspace', { action: 'queue' }), /is delivered without waiting for anyone/);
   const ids = [one, two, three].map((text) => text.split(' ')[0]);
   for (const id of ids) {
     const { state, started, attempts } = await f.get(id);

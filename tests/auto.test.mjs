@@ -429,6 +429,27 @@ test('Someone who turns the list on is told what still holds it back', async (t)
   f.cli('stop', id);
 });
 
+test('The list says when what follows a delivery waits for a person', (t) => {
+  const f = start(t);
+  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '20');
+  const said = () => {
+    const lines = f.run('status', '--plan').stdout.split('\n');
+    return lines.filter((line) => /^(Each delivery|What passes)/.test(line));
+  };
+  const first = f.draft('--topic', 'One').id;
+  const next = f.draft('--topic', 'Two', '--depends', first).id;
+  f.cli('launch', first);
+  assert.deepEqual(said(), []);
+  f.cli('launch', next);
+  const held = 'Each delivery waits for an approval, and the tickets that follow it wait too.';
+  const way = 'claude-relais admin update-project demo --approval checks';
+  assert.deepEqual(said(), [`${held} To let the checks approve, an administrator types: ${way}`]);
+  f.rule();
+  const [line, ...more] = said();
+  assert.match(line, /^What passes its checks is delivered without waiting for anyone/);
+  assert.deepEqual(more, []);
+});
+
 test('Two launches that follow each other do not share the same money of the day', async (t) => {
   const f = start(t, 'report');
   f.rule();

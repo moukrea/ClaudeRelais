@@ -2,8 +2,13 @@
 //! device, and what each of the others waits for. The service starts them in
 //! this order, and the commands and a conversation show it.
 use crate::{
-    agent, client::Client, commands::output, common::*, continuation, desk::service, git, jobs,
-    process, usage,
+    agent,
+    client::Client,
+    commands::{init, output},
+    common::*,
+    continuation,
+    desk::service,
+    git, jobs, process, usage,
 };
 use chrono::{Local, NaiveTime, TimeZone};
 use std::collections::{BTreeMap, BTreeSet};
@@ -565,6 +570,32 @@ fn notes(c: &Client, project: &str, r: &V, me: &V, asked: i64) -> Result<Vec<Str
     }
     Ok(all)
 }
+/// Whether a result that has passed its checks still waits for someone, either
+/// to approve it or to merge its request.
+fn waits(me: &V, project: &str, r: &V) -> (bool, bool) {
+    let ruled = init::automatic(r) || init::by_checks(me, project);
+    let request = r["delivery"] != "integration";
+    (!ruled, request && r["merge"] == "person")
+}
+/// Whether what passes its checks is delivered with nobody there.
+pub(crate) fn lands(me: &V, project: &str, r: &V) -> bool {
+    waits(me, project, r) == (false, false)
+}
+/// What becomes of a result in a project that starts its tickets alone. One
+/// that waits for a person holds back those that follow it, if there are any.
+fn landing(me: &V, project: &str, r: &V, followed: bool) -> Option<String> {
+    let (approval, merge) = waits(me, project, r);
+    if approval {
+        let text = "Each delivery waits for an approval, and the tickets that follow it wait too. To let the checks approve, an administrator types: claude-relais admin update-project ";
+        return followed.then(|| format!("{}{project} --approval checks", tr(text)));
+    }
+    if merge {
+        let text = "Each request waits for someone to merge it, and the tickets that follow it wait too. To merge it once its checks have passed: claude-relais init --merge squash";
+        return followed.then(|| tr(text).to_owned());
+    }
+    let text = "What passes its checks is delivered without waiting for anyone, unless it leaves something for a person to judge.";
+    Some(tr(text).to_owned())
+}
 /// The list of each project as a person or a conversation reads it.
 pub(crate) fn views(c: &Client, projects: &[&str], me: &V) -> Result<Vec<V>> {
     let asked = asked(c, me["actor"].s("account"))?;
@@ -621,6 +652,11 @@ fn view(c: &Client, project: &str, me: &V, tickets: &[V], asked: i64) -> Result<
         let text = "To run more of them side by side, an administrator types: claude-relais admin update-project ";
         let more = (places + 2).min(8);
         notes.push(format!("{}{project} --parallel {more}", tr(text)))
+    }
+    if !hand {
+        // The steps of a bundle follow each other without an approval.
+        let follows = |t: &V| t.b("started") && t.i("blocked") > 0 && t.i("step") < 2;
+        notes.extend(landing(me, project, &r, tickets.iter().any(follows)))
     }
     Ok(json!({"project":project,"running":running,"places":places,"notes":notes,"tickets":shown}))
 }
@@ -747,6 +783,26 @@ mod tests {
             "To fill every place: claude-relais init --day-budget 36"
         );
         assert_eq!(of(36., 3), None);
+    }
+    #[test]
+    fn a_delivery_that_waits_for_someone_says_so_to_what_follows_it() {
+        let of = |approval: &str, more: V, followed: bool| {
+            let me = json!({"projects":[{"id":"demo","approval":approval}]});
+            let r = crate::config::defaults().with(more);
+            landing(&me, "demo", &r, followed).unwrap_or_default()
+        };
+        let request = |merge: &str| json!({"delivery":"github","merge":merge});
+        let approve = "claude-relais admin update-project demo --approval checks";
+        assert!(of("person", json!({}), true).ends_with(approve));
+        assert!(of("person", request("squash"), true).ends_with(approve));
+        let merge = "claude-relais init --merge squash";
+        assert!(of("checks", request("person"), true).ends_with(merge));
+        // With nothing behind it, it holds only itself.
+        assert_eq!(of("person", json!({}), false), "");
+        assert_eq!(of("checks", request("person"), false), "");
+        for more in [json!({}), request("squash")] {
+            assert!(of("checks", more, false).contains("without waiting for anyone"));
+        }
     }
     #[test]
     fn two_tickets_share_a_file_or_the_folder_that_holds_it() {
