@@ -487,11 +487,7 @@ impl Conversation {
             }
         }
         let named = turn["refs"].strings();
-        let own = |t: &V| {
-            let draft = self.drafts.get(t.s("id")).unwrap_or(&V::Null);
-            let recent = [&turn["nonce"], &turn["previous"]].contains(&&draft["nonce"]);
-            named.contains(&t.s("id")) || draft.is_object() && recent && draft["rev"] == t["rev"]
-        };
+        let own = |t: &V| named.contains(&t.s("id")) || self.wrote(t, turn);
         if starts(turn) && asked.iter().all(own) {
             self.queued(turn, first)?;
             return self.launched(&asked);
@@ -582,11 +578,10 @@ impl Conversation {
         self.check(&turn)?;
         match action {
             "comment" => {
-                return Ok(info(&self.c.change(
-                    &t,
-                    "note",
-                    json!({"text":validate(detail,1400,1)?}),
-                )?))
+                let text = json!({"text":validate(detail,1400,1)?});
+                let next = self.c.change(&t, "note", text)?;
+                self.rewrote(&t, &next);
+                return Ok(info(&next));
             }
             "follow" => {
                 let followup=self.c.change(&t,"follow",json!({"index":integer(&b["index"],1,12)?,"scope":array(&b["scope"],32,300)?,"criteria":validate(detail,1400,1)?,"proof":b["proof"]}).compact())?;

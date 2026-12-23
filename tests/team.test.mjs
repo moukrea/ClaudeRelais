@@ -365,6 +365,41 @@ test('A conversation writes the tickets of a team, and each one goes in its turn
   for (const n of [1, 2, 3]) assert.equal(f.main(`note${n}.txt`), 'OK');
 });
 
+test('A ticket its own message corrects keeps the start that was asked for', async (t) => {
+  const f = await team(t, 'mended');
+  const { say, use } = await f.alice.talk();
+  const started = async (id) => (await f.get(id)).started;
+  const write = async (n, more) => {
+    const note = { project: 'mended', title: 'Note ' + n, scope: [`note${n}.txt`], proof: 'command' };
+    const line = { criteria: `Write note${n}.txt`, assignee: '*', start: true };
+    return (await use('draft', { ...note, ...line, ...more })).split(' ')[0];
+  };
+  say('Write a ticket for each of the two notes, offer them to everyone and launch them.');
+  const one = await write(1),
+    two = await write(2, { depends: [one] });
+  // They may be gone for the day, and the rest of the list waits for this one.
+  const mended = await use('edit', { id: one, criteria: 'Write note1.txt, on one line' });
+  assert.match(mended, /Start asked for\.$/);
+  assert.equal(await started(one), true);
+  // To ask for both again takes no other word either, whatever it changed.
+  await use('edit', { id: two, priority: 1 });
+  await use('manage', { action: 'comment', id: two, text: 'Before the others' });
+  const { asked } = await use('manage', { action: 'launch', id: one, ids: [two] });
+  assert.equal(asked?.length, 2);
+  // What was changed elsewhere in the meantime is shown first.
+  f.alice.cli('edit', two, '--criteria', 'Write something else');
+  const { jobs } = await use('manage', { action: 'launch', id: two });
+  assert.deepEqual([jobs.map((job) => job.id), await started(two)], [[two], false]);
+  say('yes');
+  await use('respond', { id: two });
+  assert.equal(await started(two), true);
+  // Changed on a later word, a ticket waits for a new start, and the model knows.
+  say('Add a title to the second note.');
+  const titled = await use('edit', { id: two, criteria: 'Write note2.txt, with a title' });
+  assert.match(titled, /The change withdrew its start/);
+  assert.equal(await started(two), false);
+});
+
 test('An order carried out for a team is not left to the next message', async (t) => {
   const f = await team(t, 'carried');
   const { say, use } = await f.alice.talk();

@@ -327,6 +327,20 @@ impl Conversation {
         );
         self.focus(t, turn)
     }
+    /// Whether this message, or the one before, wrote the ticket as it stands.
+    fn wrote(&self, t: &V, turn: &V) -> bool {
+        let draft = self.drafts.get(t.s("id")).unwrap_or(&V::Null);
+        let recent = [&turn["nonce"], &turn["previous"]].contains(&&draft["nonce"]);
+        draft.is_object() && recent && draft["rev"] == t["rev"]
+    }
+    /// What this conversation changes itself in a ticket it wrote leaves it so.
+    fn rewrote(&mut self, before: &V, after: &V) {
+        if let Some(draft) = self.drafts.get_mut(before.s("id")) {
+            if draft["rev"] == before["rev"] {
+                draft.merge(json!({"rev":after["rev"],"edit":null}))
+            }
+        }
+    }
     fn decision(&self, t: &V, turn: &V, kind: &str, fields: V) -> Result<V> {
         let recipe = self.c.recipe(t.s("project"))?;
         let delivery = &recipe["delivery"];

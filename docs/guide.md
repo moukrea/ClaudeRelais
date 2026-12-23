@@ -321,6 +321,8 @@ In chat, say “Launch these tickets” or “What is in the queue?”.
 
 `launch` asks for the start of a ticket, or of a whole bundle. If the project [starts its tickets alone](#let-a-project-run-on-its-own), your device then takes each one when its turn comes. Otherwise you do: `go` without an ID starts the next one, and `queue` several in a row with a shared budget. It stops at a decision, at the batch limit or when nothing can start. Both take your own tickets first, then those offered to everyone if [their result reaches the others](#one-list-for-several-people).
 
+Changing what a ticket asks for withdraws its start: ask for it again with `launch`. Claude does so by itself when it corrects a ticket it has just written and launched for you.
+
 **Whose turn is it?** The same rules hold for the service, `go` and `queue`:
 
 - What an outage or a crash has cut comes first, and goes on in its own session.

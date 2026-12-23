@@ -321,6 +321,8 @@ Dans la conversation, dis « Lance ces tickets » ou « Qu’est-ce qu’il y a 
 
 `launch` demande le départ d’un ticket, ou d’un lot entier. Si le projet [lance ses tickets seul](#laisser-un-projet-avancer-seul), ton poste prend ensuite chacun à son tour. Sinon c’est toi : `go` sans ID lance le prochain, et `queue` en enchaîne plusieurs avec un budget commun. Elle s’arrête à une décision, à la limite du lot ou quand rien ne peut partir. Les deux prennent d’abord tes tickets, puis ceux proposés à tous si [leur résultat arrive chez les autres](#une-liste-pour-plusieurs-personnes).
 
+Changer ce qu’un ticket demande retire son départ : redemande-le avec `launch`. Claude le redemande lui-même quand il corrige un ticket qu’il vient d’écrire et de lancer pour toi.
+
 **À qui le tour ?** Les mêmes règles valent pour le service, `go` et `queue` :
 
 - Ce qu’une panne a coupé passe d’abord, et continue dans sa propre session.

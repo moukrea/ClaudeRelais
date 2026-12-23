@@ -611,16 +611,29 @@ impl Conversation {
             "Start asked for: it goes in its turn, after what it depends on. Once all are written, read workspace queue and tell them what starts, what waits for what and what is missing.".into()
         })
     }
-    fn edit(&self, b: &V) -> Result<V> {
+    /// A change of the request withdraws the start that was asked for. What a
+    /// message still corrects in its own tickets asks for it again: nobody may
+    /// be there to say yes, and the rest of the list waits for them.
+    fn edit(&mut self, b: &V) -> Result<V> {
         let t = self.ticket(b.s("id"))?;
         self.project_id(&t["project"], true)?;
         self.check_deps(b)?;
         let turn = self.latest()?;
         let mut changes = spec(b, FIELDS);
         keep_tests(&mut changes, turn.b("keepTests") || t.b("keepTests"), &t);
+        let own = self.wrote(&t, &turn);
         let next = self.c.change(&t, "edit", changes)?;
+        self.rewrote(&t, &next);
         self.focus(&next, &turn)?;
-        Ok(json!(summary(&next)))
+        if next["state"] != "open" || !t.b("started") || next.b("started") {
+            return Ok(json!(summary(&next)));
+        }
+        let how = if own && starts(&turn) {
+            self.line_up(&next, &turn)?
+        } else {
+            "The change withdrew its start. Say so, and launch it again if they want.".into()
+        };
+        Ok(json!(format!("{} · {how}", summary(&next))))
     }
     fn bundle(&mut self, b: &V) -> Result<V> {
         let project = self.project_id(&b["project"], true)?;
