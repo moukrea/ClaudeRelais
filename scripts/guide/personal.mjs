@@ -746,8 +746,8 @@ export function personal(k, page) {
         [
           l('Par projet', 'Per project'),
           l(
-            'Un ticket à la fois en exécution, revue ou livraison. Un administrateur ouvre jusqu’à 8 places. Chaque ticket garde sa propre copie.',
-            'One ticket at a time running, in review or being delivered. An administrator opens up to 8 places. Each ticket keeps its own copy.',
+            'Un ticket à la fois en exécution ou en revue. Un ticket qui t’attend ne tient aucune place. Un administrateur ouvre jusqu’à 8 places. Chaque ticket garde sa propre copie.',
+            'One ticket at a time running or in review. A ticket that waits for you holds no place. An administrator opens up to 8 places. Each ticket keeps its own copy.',
           ),
         ],
         [

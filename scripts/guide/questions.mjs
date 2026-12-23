@@ -112,8 +112,8 @@ export function questions(k, page) {
         [
           l('Produit', 'Product'),
           l(
-            'Un responsable du projet tranche. Si un autre compte répond, le titulaire relance sur son poste.',
-            'A project manager decides. If another account replies, the holder resumes on their device.',
+            'Un responsable du projet tranche. Si un autre compte répond, le titulaire relance sur son poste. Un ticket qui était proposé à tous reprend seul.',
+            'A project manager decides. If another account replies, the holder resumes on their device. A ticket that was offered to everyone goes on by itself.',
           ),
         ],
         [

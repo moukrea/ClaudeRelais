@@ -495,6 +495,35 @@ export function team(k, page) {
       ],
     ),
     details(
+      l('Avancer sans personne au clavier', 'Go on with nobody at the keyboard'),
+      p(
+        l(
+          'Les tickets dont tu demandes le départ partent chacun à leur tour, selon leur priorité et ce qu’ils attendent. Deux tickets qui changent les mêmes fichiers passent l’un après l’autre.',
+          'The tickets you launch start in turn, by priority and by what they wait for. Two tickets that change the same files go one after the other.',
+        ),
+      ),
+      say(
+        l(
+          'Propose ces trois tickets à tous et lance-les.',
+          'Offer these three tickets to everyone and launch them.',
+        ),
+      ),
+      p(
+        l(
+          'Le premier poste libre prend un ticket proposé et y met son nom. Règle une fois chaque clone qui participe : `--take-offered` y exécute, avec tes accès, ce que d’autres ont écrit.',
+          'The first free device takes an offered ticket and puts its name on it. Set up each clone that takes part once: `--take-offered` runs what others wrote there, with your own access.',
+        ),
+      ),
+      sh(
+        'claude-relais init --auto-start --day-budget 20 --merge push --take-offered --accept\nclaude-relais service install',
+      ),
+      say(l('Qu’est-ce qu’il y a dans la file ?', 'What is in the queue?')),
+      docs(
+        l('guide.md#une-liste-pour-plusieurs-personnes', 'guide.md#one-list-for-several-people'),
+        l('Une liste pour plusieurs personnes', 'One list for several people'),
+      ),
+    ),
+    details(
       l('Configurer la forge une fois par clone', 'Set up the Git host once per clone'),
       p(
         l(

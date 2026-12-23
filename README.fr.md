@@ -26,6 +26,9 @@ la demande, les résultats des tests et le commit exact. Ton brouillon peut rest
   copie isolée et peut réutiliser ce qu’elle a lu. [Voir la correction après un test raté](https://moukrea.github.io/ClaudeRelais/fr/#in-chat).
 - **Tu veux laisser tourner une tâche ?** Demande un travail en arrière-plan. Une session Claude Code
   s’ouvre dans Jaunt ou tmux. Si l’agent a besoin de toi, la fenêtre Questions te permet de répondre et de le relancer.
+- **Tu veux laisser tourner toute une liste ?** Lance plusieurs tickets et pars. Chacun démarre à son tour,
+  après ceux dont il dépend et jamais à côté d’un autre qui change les mêmes fichiers. En équipe, le premier
+  poste libre prend un ticket proposé à tous. [Laisser tourner une liste](docs/guide.fr.md#une-liste-pour-plusieurs-personnes).
 - **Deux projets changent ensemble ?** Lie les tickets et vérifie les commits livrés ensemble.
   [Suivre l’API et la boutique](https://moukrea.github.io/ClaudeRelais/fr/#cross-project).
 
@@ -143,6 +146,7 @@ Une fois la configuration terminée, la seule commande à taper est **`claude-re
 | « Fais dépendre le travail du client de celui de l’API. »            | Enregistre la dépendance dans ton espace                 |
 | « Demande à l’API de renvoyer le prix en centimes. »                 | Prépare une demande pour un responsable de l’API         |
 | « Corrige l’API puis la boutique et vérifie-les ensemble. »          | Propose un chantier ordonné et son budget total          |
+| « Propose ces trois tickets à tous et lance-les. »                   | Démarre chacun à son tour, sur un poste libre            |
 | « Montre ma consommation par rôle sur sept jours. »                  | Distingue la conversation, l’implémentation et la revue  |
 | « Invite lea en lecture seule sur boutique. »                        | Présente les accès et demande de confirmer le compte     |
 

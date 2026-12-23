@@ -26,6 +26,9 @@ test results and exact commit. Your current checkout can still hold unfinished w
   and can reuse what it already read. [Watch a failed check get fixed](https://moukrea.github.io/ClaudeRelais/en/#in-chat).
 - **Leaving a job running?** Ask for background work. A separate Claude Code session runs
   in Jaunt or tmux. If it needs a decision, the Questions window lets you reply and resume.
+- **Leaving a whole list running?** Launch several tickets and step away. Each one starts in its turn,
+  after those it depends on and never beside another that changes the same files. In a team, the first
+  free device takes a ticket offered to everyone. [Let a list run](docs/guide.md#one-list-for-several-people).
 - **Changing two projects?** Link the tickets and check the delivered commits together.
   [Follow the API and shop](https://moukrea.github.io/ClaudeRelais/en/#cross-project).
 
@@ -139,6 +142,7 @@ Once setup is complete, the only command you need is **`claude-relais`**. Keep t
 | “Link the API change to the client work.”                   | Records dependencies across your workspace          |
 | “Ask the API team to return prices in cents.”               | Previews a request for a project manager to triage  |
 | “Fix the API, then the shop. Test them together.”           | Proposes an ordered plan and its total budget       |
+| “Offer these three tickets to everyone and launch them.”    | Starts each one in its turn, on a free device       |
 | “Show my usage by role over the past week.”                 | Separates conversation, implementation and review   |
 | “Invite lea as a reader on shop.”                           | Previews access and asks for a named confirmation   |
 

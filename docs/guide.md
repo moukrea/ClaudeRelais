@@ -305,18 +305,33 @@ Replace `ID` with the returned `R-…` number. Add `--start` at creation for imm
 - `visual` keeps available automated evidence and requires human inspection.
 - `--risk high` requires an independent review and commit approval, and a plan approval on the guided path.
 - `--depends ID1,ID2` waits for deliveries. A same-project local integration must be available on this device. `--external` records a reference without syncing.
-- A manager can assign with `--assignee account` or offer the ticket for voluntary pickup by ID with `--assignee '*'`. Priority 1 precedes 2 and 3.
+- A manager can assign with `--assignee account` or [offer the ticket to everyone](#one-list-for-several-people) with `--assignee '*'`. Priority 1 precedes 2 and 3.
 
 ### Multiple tickets
 
 ```sh
-claude-relais launch ID
-claude-relais status --ready
+claude-relais launch ID1 ID2     # or launch --all: yours, and those offered to everyone if you manage the project
+claude-relais status --plan      # what runs, what starts next and what each of the others waits for
+claude-relais launch ID --off    # changed your mind, as long as nothing has begun
 claude-relais go
 claude-relais queue --project catalog --limit 3 --budget 2
 ```
 
-`launch` makes a ticket eligible. Without an ID, `go` selects a ready ticket assigned to you in the current or explicitly named project. `queue` processes launched tickets in priority and age order with a shared budget. It stops at a decision, the batch limit or an empty ready list. No timer starts a queue.
+In chat, say “Launch these tickets” or “What is in the queue?”.
+
+`launch` asks for the start of a ticket, or of a whole bundle. If the project [starts its tickets alone](#let-a-project-run-on-its-own), your device then takes each one when its turn comes. Otherwise you do: `go` without an ID starts the next one, and `queue` several in a row with a shared budget. It stops at a decision, at the batch limit or when nothing can start. Both take your own tickets first, then those offered to everyone if [their result reaches the others](#one-list-for-several-people).
+
+**Whose turn is it?** The same rules hold for the service, `go` and `queue`:
+
+- What an outage or a crash has cut comes first, and goes on in its own session.
+- Priority comes next, then age. A ticket lends its priority to those it waits for: what an urgent one needs is done first.
+- A ticket that depends on others starts once they are delivered, on whichever device that happens.
+- Two tickets that change the same files do not start side by side. Relais compares what they name with `--scope`, a file with the folder that holds it included. Without `--scope` there is nothing to compare: the conflict, if any, is settled at delivery.
+- At first, one ticket of a project runs at a time. `claude-relais admin update-project ID --parallel 3` opens three places, for everyone together.
+
+These rules hold nothing back when you name a ticket: `go ID` starts it at once, unless a dependency or a place is missing.
+
+**One ticket or several?** Each of these tickets is a session of its own, which reads the project again. What touches the same files, or comes one after the other, costs less in one ticket. Make several when they can run side by side, go to different people or be delivered apart. In our measurements, a release of thirteen changes cost $7.52 as thirteen tickets shared by two devices, and $3.08 as one ticket done in a conversation. Every criterion was met both times.
 
 For a single delivery, adapt the [sample bundle](../examples/bundle.json) to your project, save it as `bundle.json` and run the following commands. You can use `go ID --manual` on an individual step.
 
@@ -327,6 +342,23 @@ claude-relais bundle ID
 ```
 
 A bundle creates two to twelve tickets together. Its ID is the last ticket's number. Steps advance in order on one device and a local bundle branch. An assembled step is available to the next step. Only the final ticket can be an external dependency. It carries the complete diff, assumptions, regression check and delivery. Resume with `bundle ID --start` after a decision. Use dependent tickets across repositories.
+
+### One list for several people
+
+On a [shared store](cloudflare.md), a ticket belongs to one person, or is offered to everyone. A manager offers it with `--assignee '*'` and asks for its start with `launch`. In chat, say “Offer it to everyone and launch it”.
+
+```sh
+claude-relais init --auto-start --day-budget 20 --merge push --take-offered --accept
+```
+
+A device set up this way takes the offered tickets too, after those of its own person. The ticket then carries their name, and the other devices go on with the next one: no ticket is done twice. `release ID` gives it back to everyone.
+
+- **Your access, your quota.** `--take-offered` runs here what others wrote, which is why `--accept` is required. For the same reason only its assignee or a manager can ask for the start of a ticket.
+- **The result must reach the others.** The setting is refused if this device keeps its deliveries to itself: add `--merge push`, or `--delivery github` or `gitlab`.
+- **Your unpushed commits stay yours.** An offered ticket starts from what the remote has, not from what this device adds to it.
+- **Questions** go to whoever holds the ticket. Its author can answer them too, or send a delivery back with what to fix, and the work goes on where it is.
+- **A day has a limit on each device.** Two devices with `--day-budget 20` can spend 40 USD together.
+- **A device goes silent?** Its place is freed after ten minutes. Its ticket stays with it, since the work is there: `status --plan` says so, and that device takes it up again when it comes back.
 
 ### One topic across projects
 
@@ -346,7 +378,7 @@ Open `claude-relais` at the workspace root. [Watch the API and shop walkthrough]
 
 **Request.** An authorised consumer can request work from a draft or a blocking question. Relais previews the public brief, source project and requester identity. A receiving manager accepts the draft or declines it. Acceptance does not spend quota. Declining flags the blocker. Without read access to the receiving project, you can only track the status of the link.
 
-**Workspace plan.** Two to twelve projects, each with a ticket, budget, checks and delivery. The topic and design note are shared. Review them before confirming the run. The next ticket starts after delivery if the checks, settings, starting revision and destination still match. After an interruption, ask “How is the workspace plan going?” on the original device.
+**Workspace plan.** Two to twelve projects, each with a ticket, budget, checks and delivery. The topic and design note are shared. Review them before confirming the run. The next ticket starts after delivery if the checks, settings, destination and your copy of its base still match. What others push meanwhile does not stop it. After an interruption, ask “How is the workspace plan going?” on the original device.
 
 The final project needs all commits and a regression command that uses `RELAIS_PROJECTS`. For example, if `test/contract.cjs` checks the shop against the API directory passed as an argument, use this setup.
 
@@ -373,9 +405,9 @@ The check receives temporary snapshots without Git metadata, symlinks, submodule
 
 **While you are away.** The conversation can present a new decision in one turn. With a one-hour cache it watches for 53 minutes after each turn. It can then reply “Waiting” to refresh the cache: up to four times per message of yours while a job you follow really runs, once for a decision it has just shown you. A stopped ticket, an open pull request or an old question refreshes nothing. Each turn uses quota even if you never return. It cannot grant approval or extend an approval window. With a five-minute cache it watches for 3 minutes 45 seconds with no refresh. If you disable caching with `DISABLE_PROMPT_CACHING=1`, the status line and your next message can still carry updates.
 
-**From the dashboard**, open the ticket, in the browser or in `claude-relais-app`. Pick a choice or write your answer, approve or refuse a plan, approve a delivery or send it back with what to fix. The page shows the commit and the number of files, never the diff: read it with `claude-relais diff ID` on the working device before you approve. Your account keeps the rights it has in a session, and the same single-use sign-in code opens the page. Once approved, the delivery runs on the working device as soon as Relais is open there with delegation, otherwise with `claude-relais land ID`. Start the page with `claude-relais dashboard --read-only` to show decisions without taking them.
+**From the dashboard**, open the ticket, in the browser or in `claude-relais-app`. Pick a choice or write your answer, approve or refuse a plan, approve a delivery or send it back with what to fix. The page shows the commit and the number of files, never the diff: read it with `claude-relais diff ID` on the working device before you approve. Your account keeps the rights it has in a session, and the same single-use sign-in code opens the page. Once approved, the delivery runs on the working device as soon as Relais is open there with delegation, otherwise with `claude-relais land ID`. Sent back, a ticket that the [service](#let-a-project-run-on-its-own) had started goes on there by itself with your words. Any other waits for `go ID`, or for your order in its conversation. Start the page with `claude-relais dashboard --read-only` to show decisions without taking them.
 
-**[Another device](https://moukrea.github.io/ClaudeRelais/en/#question-device)** can answer from a Relais session linked to the same store and account. The implementation always stays on the original device. Technical questions go to the holder. A project manager can settle a product decision. An answer from another account leaves the restart to the holder.
+**[Another device](https://moukrea.github.io/ClaudeRelais/en/#question-device)** can answer from a Relais session linked to the same store and account. The implementation always stays on the original device. Technical questions go to the holder. A project manager can settle a product decision. After an answer from another account, the holder decides when to go on. A ticket that was offered to everyone goes on by itself.
 
 **What wakes the agent?** One local helper per profile and device receives a file event with SQLite or an authenticated WebSocket signal with Cloudflare. A managed wait can survive closing the chat. The helper checks the ticket revision, device, permissions, worktree, project checks, budget and available slots before starting work. The local helper makes no model calls. Chat turns and the resumed agent use quota. Delivery still requires its own checks and any configured approval.
 
@@ -403,22 +435,23 @@ claude-relais runs ID
 claude-relais diff ID
 ```
 
-| Situation         | Next step after `claude-relais`                                                                                                           |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Question          | `answer ID 2 --start` or `answer ID "Keep the input"` then `go ID`                                                                        |
-| Plan waiting      | `approve ID --start` or `answer ID "Keep the previous format"`                                                                            |
-| Correction needed | `correct ID "Keep accents too"` then `go ID`                                                                                              |
-| Delivery waiting  | Inspect evidence and `diff ID` on the working device, then `approve ID --commit SHA`                                                      |
-| Approved          | `land ID` on the device holding the claim                                                                                                 |
-| Pause             | `stop ID`, inspect, then `go ID`. `edit ID --criteria "…"` invalidates outdated work                                                      |
-| Process crashed   | The holding device notices at the next start and frees the place, or at once with `recover ID`. Edits are kept. Inspect, then `go ID`     |
-| Base moved        | Ask to see it again, or stop and run `recheck ID`: checks run without inference. Resuming starts with a conflict. A new review may be due |
-| Hand off          | Once stopped, `release ID`. Transfer Git changes separately. Check that the previous process has stopped                                  |
-| Cancelled         | `retire ID --reason "…"`. `reopen ID` restores it without starting work                                                                   |
-| Repeated failure  | Read `show ID` and local logs. Fix settings or criteria. `go ID --retry` resets the red check counter, keeping cumulative usage           |
-| Quota exhausted   | Run `go ID` once Claude reports that capacity is available. The service waits, then resumes what it had started itself                    |
+| Situation         | Next step after `claude-relais`                                                                                                                 |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Question          | `answer ID 2 --start` or `answer ID "Keep the input"` then `go ID`                                                                              |
+| Plan waiting      | `approve ID --start` or `answer ID "Keep the previous format"`                                                                                  |
+| Correction needed | `correct ID "Keep accents too"` then `go ID`                                                                                                    |
+| Delivery waiting  | Inspect evidence and `diff ID` on the working device, then `approve ID --commit SHA`                                                            |
+| Approved          | `land ID` on the device holding the claim                                                                                                       |
+| Pause             | `stop ID`, inspect, then `go ID`. `edit ID --criteria "…"` invalidates outdated work                                                            |
+| Process crashed   | The holding device notices at the next start and frees the place, or at once with `recover ID`. Edits are kept. Inspect, then `go ID`           |
+| Base moved        | Ask to see it again, or stop and run `recheck ID`: the new base is taken in and the checks run again without inference. A new review may be due |
+| Conflict          | `go ID`: the session of the ticket settles it. An agent whose delivery needs no approval of yours does so by itself                             |
+| Hand off          | Once stopped, `release ID`. Transfer Git changes separately. Check that the previous process has stopped                                        |
+| Cancelled         | `retire ID --reason "…"`. `reopen ID` restores it without starting work                                                                         |
+| Repeated failure  | Read `show ID` and local logs. Fix settings or criteria. `go ID --retry` resets the red check counter, keeping cumulative usage                 |
+| Quota exhausted   | Run `go ID` once Claude reports that capacity is available. The service waits, then resumes what it had started itself                          |
 
-A question releases the project while keeping the named claim. A ticket may ask two questions, or the number set with `claude-relais admin update-project ID --questions 10`, up to 100. One more requests a rewrite. Two failed reviews stop automatic correction. Eight red checks require human intervention. With five decisions pending for your account, no other agent starts: clear the inbox, or raise the threshold with `--max-decisions` on a project or in `tune`. One agent ticket can execute, await review or deliver at a time per project. Neither limit applies to a ticket that a conversation, or you with `go ID --manual`, does by hand. A store administrator opens more places with `claude-relais admin update-project ID --parallel 3`, up to 8: each ticket keeps its own worktree, and a delivery that finds the base moved asks for a recheck. A state directory allows three simultaneous ticket runs across all profiles, or the number set with `claude-relais tune --max-runs`, up to 16. Dead processes release capacity without transferring their claim.
+A question releases the project while keeping the named claim. A ticket may ask two questions, or the number set with `claude-relais admin update-project ID --questions 10`, up to 100. One more requests a rewrite. Two failed reviews stop automatic correction. Eight red checks require human intervention. With five decisions pending for your account, no other agent starts: clear the inbox, or raise the threshold with `--max-decisions` on a project or in `tune`. One agent ticket at a time works or is reviewed in a project. A ticket that waits for you holds no place, and an approved commit needs none to be delivered. Neither limit applies to a ticket that a conversation, or you with `go ID --manual`, does by hand. A store administrator opens more places with `claude-relais admin update-project ID --parallel 3`, up to 8: each ticket keeps its own worktree, and a delivery that finds the base moved takes it in and runs its checks again. A state directory allows three simultaneous ticket runs across all profiles, or the number set with `claude-relais tune --max-runs`, up to 16. Dead processes release capacity without transferring their claim.
 
 `consult ID "Why this approach?"` starts a separately billed read-only consultation, $0.75 by default and $3 maximum. It uses a session fork when possible, otherwise the note and code. `show`, `runs`, `diff` and `note ID "…"` do not start a model. A note takes 12,000 characters, from the command line or with `note ID --file notes.md`, and also goes on a delivered or retired ticket.
 
@@ -483,17 +516,17 @@ Four settings take the person out of one step each. All are off by default, and 
 
 A question, an assumption on the guided path and a `visual` proof still wait for you. The history says which rule approved, never your name.
 
-**Start.** The service works on tickets marked with `launch`, or created with `--start` for a later time. It follows priorities, dependencies, `--max-runs` and the places of the project. It wakes on an event and costs nothing while it waits. When the quota runs out or Claude stops answering, it starts nothing until the reset time, or tries again after 5 minutes, then up to an hour. It then resumes the interrupted ticket in its own session. Any session that gets an answer ends the wait. `--not-before 02:00` (or `+3h`, or `2026-12-31T02:00`) keeps a ticket for later. What is left of the day must cover a quarter of a usual ticket budget, or tickets wait for tomorrow.
+**Start.** The service works on tickets marked with `launch`, or created with `--start` for a later time, [each in its turn](#multiple-tickets). `status --plan` shows the list as it sees it. It wakes on an event, follows a changed setting at once and costs nothing while it waits. When the quota runs out or Claude stops answering, it starts nothing until the reset time, or tries again after 5 minutes, then up to an hour. It then resumes the interrupted ticket in its own session. Any session that gets an answer ends the wait. `--not-before 02:00` (or `+3h`, or `2026-12-31T02:00`) keeps a ticket for later. What is left of the day must cover a quarter of a usual ticket budget, or a quarter of the day if it has less. Otherwise tickets wait until what runs has ended, or until tomorrow once the day is spent. A start refused before any work, because the network was down for instance, is tried again after 1 minute, then 5, then 30, and its reason is shown.
 
 ```sh
 claude-relais service install   # a systemd user service, restarted with your session
-claude-relais service status    # says what is missing, such as linger to run without a session
+claude-relais service status    # what it may do for each project, and what is missing
 claude-relais ticket "Nightly cleanup" --criteria "..." --not-before 02:00 --start
 ```
 
 The device must be dedicated: otherwise an agent stops at its first permission. `admin pause` holds everything at once.
 
-**Merge.** `--merge push` goes with local delivery and only ever moves the base forward. If someone has pushed in between, their work is taken in and the checks run again. For `--delivery github` or `gitlab`, Relais watches the request for two hours. A failed pipeline pauses the ticket. A request still open after that waits for you. A merge that the host refuses, or a deployment that fails after it, reaches you at once with its reason and is not tried again alone: settle the cause, then run `sync ID`.
+**Merge.** `--merge push` goes with local delivery and only ever moves the base forward. If someone has pushed in between, their work is taken in, the project is prepared again and the checks run again. A conflict goes back to the session of the ticket. Commits you have not pushed yet leave with your own tickets, as long as the remote has none that you lack. For `--delivery github` or `gitlab`, the request goes out on the base its checks ran on, and Relais watches it for two hours. A failed pipeline pauses the ticket. A request still open after that waits for you. With `--merge person`, the service looks now and then at the requests you merge yourself, so that the tickets that follow them go on. A merge that the host refuses, or a deployment that fails after it, reaches you at once with its reason and is not tried again alone: settle the cause, then run `sync ID`.
 
 A project that only merges through its own script adds `--merge-command 'tools/merge.sh' --accept`. Relais runs it in place of its own merge, then checks that the base really holds the work, squashed or not.
 

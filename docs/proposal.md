@@ -81,7 +81,7 @@ The worker saves its progress and releases the project slot. The claim stays on 
 
 The local helper opens **Questions** on the desktop and sends one alert for that event. In a terminal it can show the full question and numbered choices. It listens for committed changes through a file event or an authenticated WebSocket. The helper makes no model calls. An open chat can spend quota to present a decision and refresh its cache. The dashboard has its own subscription.
 
-A topic can span projects. The inbox follows access rights. Each relevant chat prompt can receive up to ten short updates. The holder answers technical questions. A manager can settle a product choice. The same account can answer on another device. Only the original job may resume automatically, on its own device after rechecking permissions, scope, revision, budget and available slots. Another account’s decision stays on the ticket until the holder resumes.
+A topic can span projects. The inbox follows access rights. Each relevant chat prompt can receive up to ten short updates. The holder answers technical questions. A manager can settle a product choice. The same account can answer on another device. Only the original job may resume automatically, on its own device after rechecking permissions, scope, revision, budget and available slots. Another account’s decision stays on the ticket until the holder resumes, unless the ticket was offered to everyone.
 
 A managed wait can survive closing the chat. If you shut down the device, open `claude-relais` there to recover pending replies. A decision never approves delivery.
 

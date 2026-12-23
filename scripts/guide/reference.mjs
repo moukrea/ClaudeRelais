@@ -58,6 +58,24 @@ export function reference(k, page) {
         ['claude-relais show ID', l('Lire un ticket', 'Read a ticket')],
         ['claude-relais go ID --dry-run', l('Simuler un lancement', 'Preview a ticket run')],
         [
+          'claude-relais launch --all',
+          l(
+            'Demander le départ de tes tickets, et de ceux proposés à tous si tu gères le projet',
+            'Ask for the start of your tickets, and of those offered to everyone if you manage the project',
+          ),
+        ],
+        [
+          'claude-relais status --plan',
+          l(
+            'Voir à qui le tour et ce que chacun attend',
+            'See whose turn it is and what each waits for',
+          ),
+        ],
+        [
+          'claude-relais service status',
+          l('Voir ce que ce poste démarre seul', 'See what this device starts alone'),
+        ],
+        [
           'claude-relais go ID --budget 0.50',
           l('Exécuter avec un budget en dollars API', 'Run with an API dollar budget'),
         ],
