@@ -117,6 +117,19 @@ test('What looks like a dialog for a moment stops nothing', async () => {
   assert.equal(term.asks(), true);
 });
 
+test('A command that Claude Code refuses by itself needs no person', async () => {
+  const term = new Terminal({ name: 'alone', cwd: '.', sockets: '.', steady: 0 });
+  const ask = [rule, ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', ' esc to cancel'];
+  const notice = ' ⚠ Claude Code will automatically block this request in 1:51, to avoid holding';
+  let screen = [...ask.slice(0, 1), notice, ...ask.slice(1)].join('\n');
+  term.screen = () => screen;
+  assert.equal(waiting(screen), 'dialog');
+  assert.equal(term.asks(), false);
+  // Without that notice it is a person's to answer.
+  screen = ask.join('\n');
+  assert.equal(term.asks(), true);
+});
+
 test('A request that failed for good stops the pass instead of waiting for hours', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'relais-bench-'));
   const file = join(dir, 'session.jsonl');

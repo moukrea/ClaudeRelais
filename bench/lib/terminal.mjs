@@ -188,9 +188,13 @@ export class Terminal {
     return `TMUX_TMPDIR=${this.env.TMUX_TMPDIR} tmux attach -t ${this.name}`;
   }
   // A dialog stays until somebody answers it. A tall message on its way from the
-  // prompt to the conversation can look like one for a moment.
+  // prompt to the conversation can look like one for a moment. In a session
+  // that nobody watches, Claude Code refuses some commands by itself after two
+  // minutes, and goes on.
   asks() {
-    if (waiting(this.screen()) !== 'dialog') this.asking = 0;
+    const screen = this.screen();
+    const settles = /will automatically block this request in \d/i.test(screen);
+    if (settles || waiting(screen) !== 'dialog') this.asking = 0;
     else this.asking ||= Date.now();
     return this.asking > 0 && Date.now() - this.asking >= this.steady;
   }
