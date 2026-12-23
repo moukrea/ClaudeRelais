@@ -6,13 +6,14 @@ use crate::{
     alerts,
     backlog::{self, Purse, Turn},
     client::Client,
-    commands::init,
+    commands::{init, update},
     common::*,
     config::{self, State},
     continuation, ipc, jobs,
 };
 use chrono::{Local, TimeZone};
 use std::collections::BTreeMap;
+use std::os::unix::fs::MetadataExt;
 use std::sync::mpsc::RecvTimeoutError;
 
 const UNIT: &str = "claude-relais.service";
@@ -275,9 +276,15 @@ pub(crate) fn runs(c: &State) -> bool {
     };
     file.exists() && held().unwrap_or(false)
 }
-/// The binary was replaced by an update: the next one starts in its place.
+/// The binary was replaced, or the command it was started with leads to another
+/// one since an update: the next one starts in its place.
 fn replaced() -> bool {
-    fs::read_link("/proc/self/exe").is_ok_and(|p| p.to_string_lossy().ends_with(" (deleted)"))
+    let own = Path::new("/proc/self/exe");
+    let deleted = fs::read_link(own).is_ok_and(|p| p.to_string_lossy().ends_with(" (deleted)"));
+    let file = |p: &Path| fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
+    let called = env::args_os().next().map(PathBuf::from);
+    let next = called.filter(|p| p.is_absolute()).and_then(|p| file(&p));
+    deleted || next.is_some() && next != file(own)
 }
 pub(crate) fn run(c: Client) -> Result<()> {
     let lease = rusqlite::Connection::open(lease(&c))?;
@@ -379,6 +386,54 @@ fn quoted(s: &str) -> Result<String> {
             .replace('%', "%%")
     ))
 }
+/// What the unit starts: the command as the installer links it, which leads to
+/// every later build. The folder of one build stays as it was installed.
+fn entry() -> Result<PathBuf> {
+    let link = update::managed().map(|dir| dir.join("claude-relais"));
+    link.filter(|p| p.is_file()).map_or_else(current_exe, Ok)
+}
+/// The unit once it starts the command of this installation, if it started that
+/// command or one of its builds. Nothing else of it changes.
+fn renewed(old: &str, dir: &Path) -> Result<Option<String>> {
+    let start = |name: &str| -> Result<String> {
+        let path = quoted(&dir.join(name).to_string_lossy())?;
+        Ok(format!("ExecStart={path}"))
+    };
+    let (command, builds) = (start("claude-relais")?, start(".claude-relais")?);
+    // Without the quote that ends it: the folder of a build follows.
+    let build = format!("{}/", builds.trim_end_matches('"'));
+    let ours = |line: &str| line.starts_with(&command) || line.starts_with(&build);
+    if !old.lines().any(ours) {
+        return Ok(None);
+    }
+    let line = |l: &str| {
+        if ours(l) {
+            format!("{command} service run\n")
+        } else {
+            format!("{l}\n")
+        }
+    };
+    Ok(Some(old.lines().map(line).collect()))
+}
+/// Run by the installer once the command leads to another build. A service goes
+/// on with the one it was started with, and an earlier release wrote the folder
+/// of that build in the unit. The tickets it has started outlive its restart.
+pub(crate) fn renew() -> Result<V> {
+    let file = unit()?;
+    let old = fs::read_to_string(&file).unwrap_or_default();
+    let Some(dir) = update::managed() else {
+        return Ok(V::Null);
+    };
+    let Some(new) = renewed(&old, &dir)? else {
+        return Ok(V::Null);
+    };
+    if new != old {
+        atomic(&file, new)?
+    }
+    systemctl(&["daemon-reload"])?;
+    systemctl(&["try-restart", UNIT])?;
+    Ok(json!(tr("The service starts this version from now on.")))
+}
 fn text(c: &Client) -> Result<String> {
     let mut vars = vec![("PATH", envvar("PATH")), ("RELAIS_PROFILE", c.name.clone())];
     for name in [
@@ -396,7 +451,7 @@ fn text(c: &Client) -> Result<String> {
         .iter()
         .map(|(k, v)| Ok(format!("Environment={}\n", quoted(&format!("{k}={v}"))?)))
         .collect::<Result<String>>()?;
-    let exe = current_exe()?;
+    let exe = entry()?;
     // The tickets it starts are processes of their own: they outlive a
     // restart of the service.
     Ok(format!(

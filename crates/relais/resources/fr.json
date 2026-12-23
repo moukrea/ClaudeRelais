@@ -877,6 +877,7 @@
   "This device starts them automatically, in this order. Spent today: ": "Cet appareil les démarre automatiquement, dans cet ordre. Dépensé aujourd’hui : ",
   "This device starts them automatically, in this order. The others that are set to do so take some too. Spent here today: ": "Cet appareil les démarre automatiquement, dans cet ordre. Les autres appareils réglés pour cela en prennent aussi. Dépensé ici aujourd’hui : ",
   "The service that starts them is off: claude-relais service install": "Le service qui les démarre est arrêté : claude-relais service install",
+  "The service starts this version from now on.": "Le service démarre désormais cette version.",
   "Too many decisions wait for a reply. Tickets wait for them.": "Trop de décisions attendent une réponse. Les tickets les attendent.",
   "goes on where it was cut": "reprend là où il a été coupé",
   "To take the tickets offered to everyone too: claude-relais init --take-offered": "Pour prendre aussi les tickets proposés à tous : claude-relais init --take-offered",

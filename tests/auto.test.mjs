@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -30,12 +31,12 @@ const start = (t, mode = 'normal') => {
       }
   });
   const f = fixture(t, mode, false);
-  f.service = () => {
-    const child = spawn(bin, ['service', 'run'], { cwd: f.cwd, env: f.env });
+  f.service = (path = bin) => {
+    const child = spawn(path, ['service', 'run'], { cwd: f.cwd, env: f.env });
     services.push(child);
     let log = '';
     for (const s of [child.stdout, child.stderr]) s.on('data', (d) => (log += d));
-    return { log: () => log };
+    return { log: () => log, child };
   };
   f.roles = (id) => f.cli('runs', id).map((r) => r.role);
   f.get = (id) => f.cli('show', id).ticket;
@@ -1218,6 +1219,26 @@ test('A request its device watches asks nothing of anyone', async (t) => {
   const run = f.service();
   await until(() => f.get(ticket.id).state === 'delivered', 'the merge after a restart');
   assert.match(run.log(), /Merging R-/);
+});
+
+test('Once its command leads to another build, the service gives way to it', async (t) => {
+  const f = start(t);
+  const link = join(f.tmp, 'claude-relais');
+  const install = (name) => {
+    copyFileSync(bin, join(f.tmp, name));
+    symlinkSync(join(f.tmp, name), link + '.new');
+    renameSync(link + '.new', link);
+  };
+  install('one');
+  const run = f.service(link);
+  await until(() => /Service ready/.test(run.log()), 'the service');
+  f.draft('--topic', 'Before');
+  await pause(1000);
+  assert.equal(run.child.exitCode, null);
+  install('two');
+  f.draft('--topic', 'After');
+  await until(() => run.child.exitCode !== null, 'its end');
+  assert.equal(run.child.exitCode, 0);
 });
 
 test('The service is installed as a systemd unit of the person, and removed', (t) => {

@@ -524,7 +524,7 @@ claude-relais service status    # ce qu’il peut faire pour chaque projet, et c
 claude-relais ticket "Ménage de nuit" --criteria "..." --not-before 02:00 --start
 ```
 
-Le poste doit être dédié : sinon un agent s’arrête à sa première permission. `admin pause` retient tout d’un coup.
+Le poste doit être dédié : sinon un agent s’arrête à sa première permission. `admin pause` retient tout d’un coup. Une mise à jour relance le service avec la nouvelle version, et les tickets qu’il a lancés continuent.
 
 **Fusionner.** `--merge push` va avec la livraison locale et ne fait jamais qu’avancer la base. Si quelqu’un a poussé entre-temps, son travail est repris, le projet est préparé à nouveau et les contrôles sont rejoués. Un conflit retourne à la session du ticket. Tes commits pas encore poussés partent avec tes propres tickets, tant que le dépôt distant n’en a pas qui te manquent. Avec `--delivery github` ou `gitlab`, la demande part sur la base de ses contrôles, et Relais la surveille pendant deux heures. Un pipeline en échec met le ticket en pause. Une demande encore ouverte ensuite t’attend. Avec `--merge person`, le service regarde de temps en temps les demandes que tu fusionnes toi-même, pour que les tickets qui les suivent continuent. Une fusion refusée par la forge, ou un déploiement qui échoue après elle, t’arrive aussitôt avec sa raison et n’est pas retenté seul : règle la cause, puis lance `sync ID`.
 

@@ -126,6 +126,28 @@ test(
     assert.equal(existsSync(launcher), false);
     assert.match(pack(true).stdout, /in your applications menu/);
     assert.equal(readFileSync(launcher, 'utf8'), window);
+    // The unit of an earlier release names the build it was installed from, and
+    // that build stays in place. Nothing else of the unit changes.
+    const programs = join(root, 'programs'),
+      calls = join(root, 'calls'),
+      unit = join(home, '.config/systemd/user/claude-relais.service');
+    const text = (path) =>
+      `[Service]\nExecStart="${path}" service run\nEnvironment="PATH=/own"\nRestart=always\n`;
+    for (const path of [programs, join(unit, '..')]) mkdirSync(path, { recursive: true });
+    writeFileSync(join(programs, 'systemctl'), `#!/bin/sh\necho "$*" >> '${calls}'\n`, {
+      mode: 0o755,
+    });
+    env.PATH = programs + ':' + env.PATH;
+    writeFileSync(unit, text(join(dir, '.claude-relais', '0'.repeat(64), 'claude-relais')));
+    assert.match(setup('--release-dir', files).stdout, /The service starts this version from now on/);
+    assert.equal(readFileSync(unit, 'utf8'), text(entry));
+    const said = '--user daemon-reload\n--user try-restart claude-relais.service\n';
+    assert.equal(readFileSync(calls, 'utf8'), said);
+    // The service of another installation is left alone.
+    writeFileSync(unit, text('/opt/claude-relais'));
+    install();
+    assert.equal(readFileSync(unit, 'utf8'), text('/opt/claude-relais'));
+    assert.equal(readFileSync(calls, 'utf8'), said);
     assert.equal(setup('--uninstall').status, 0);
     for (const path of [entry, window, launcher, versionDir]) assert.equal(existsSync(path), false);
   },

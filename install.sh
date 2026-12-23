@@ -186,6 +186,10 @@ if [[ -f $stage/$app_asset ]]; then
     fi
   fi
 fi
+# A service goes on with the build it was started with: it starts this one now.
+"$target" service renew || relais_message \
+  'The service may still run the previous version. Restart it · systemctl --user restart claude-relais.service\n' \
+  'Le service tourne peut-être encore avec la version précédente. Le relancer · systemctl --user restart claude-relais.service\n'
 state="${RELAIS_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/claude-relais}"
 case "$mode" in
   --dedicated) "$target" setup --dedicated ;;

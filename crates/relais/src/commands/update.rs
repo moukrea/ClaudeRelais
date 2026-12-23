@@ -70,7 +70,7 @@ fn notes(list: &[V], current: &str) -> String {
 }
 /// The folder the installer manages, when this build came from it. An update
 /// then lands where the running command lives, whatever the default is.
-fn managed() -> Option<PathBuf> {
+pub(crate) fn managed() -> Option<PathBuf> {
     let exe = env::current_exe().ok()?.canonicalize().ok()?;
     let store = exe.parent()?.parent()?;
     (store.file_name()? == ".claude-relais").then(|| store.parent().map(Path::to_owned))?

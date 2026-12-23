@@ -13,7 +13,7 @@ pub(crate) mod output;
 mod report;
 mod storage;
 pub(crate) mod tickets;
-mod update;
+pub(crate) mod update;
 mod usage;
 pub(crate) use options::Opts;
 
@@ -228,6 +228,8 @@ pub(crate) fn run(mut args: Vec<String>) -> Result<()> {
         "login" => admin::login(&o)?,
         "profiles" | "profile" => admin::profiles(&o)?,
         "update" => update::update(&o)?,
+        // Run by the installer, on a machine that may have no profile.
+        "service" if o.arg(0) == "renew" => crate::desk::service::renew()?,
         "doctor" => init::doctor(&o)?,
         "tune" => init::tune(&o)?,
         _ => connected(cmd, &mut o)?,

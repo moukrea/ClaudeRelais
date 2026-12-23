@@ -524,7 +524,7 @@ claude-relais service status    # what it may do for each project, and what is m
 claude-relais ticket "Nightly cleanup" --criteria "..." --not-before 02:00 --start
 ```
 
-The device must be dedicated: otherwise an agent stops at its first permission. `admin pause` holds everything at once.
+The device must be dedicated: otherwise an agent stops at its first permission. `admin pause` holds everything at once. An update restarts the service on the new version, and the tickets it has started go on.
 
 **Merge.** `--merge push` goes with local delivery and only ever moves the base forward. If someone has pushed in between, their work is taken in, the project is prepared again and the checks run again. A conflict goes back to the session of the ticket. Commits you have not pushed yet leave with your own tickets, as long as the remote has none that you lack. For `--delivery github` or `gitlab`, the request goes out on the base its checks ran on, and Relais watches it for two hours. A failed pipeline pauses the ticket. A request still open after that waits for you. With `--merge person`, the service looks now and then at the requests you merge yourself, so that the tickets that follow them go on. A merge that the host refuses, or a deployment that fails after it, reaches you at once with its reason and is not tried again alone: settle the cause, then run `sync ID`.
 
