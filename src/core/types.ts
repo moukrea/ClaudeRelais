@@ -246,6 +246,8 @@ export type TicketBody = {
   waitingOnRequest?: true;
   declined?: true;
   assignee: string;
+  /** Taken from the list everyone shares. It returns there when it is given back. */
+  offered?: true;
   external: string;
   /** Ready from this time on, in milliseconds. */
   notBefore?: number;
@@ -296,6 +298,8 @@ export type Ticket = TicketBody & {
   needsAccess?: true;
   withdrawn?: true;
   busy: boolean;
+  /** On an open ticket, one that an agent works on now and that names the same files. */
+  overlap?: string | null;
   lastSeen?: number;
   stale?: boolean;
 };
@@ -521,6 +525,7 @@ const events: Record<string, [string, string]> = {
   migrate: ['Historique importé', 'History imported'],
   create: ['Création', 'Created'],
   launch: ['Lancement', 'Launched'],
+  hold: ['Lancement retiré', 'Start withdrawn'],
   claim: ['Prise', 'Claimed'],
   edit: ['Modification', 'Edited'],
   resume: ['Reprise', 'Resumed'],
@@ -559,10 +564,16 @@ export function eventText(action: string, raw: string, lang: 'en' | 'fr') {
   if (fr)
     switch (action) {
       case 'edit':
-        detail = 'Description mise à jour';
+        detail =
+          raw === 'Updated without changing the request'
+            ? 'Mis à jour sans changer la demande'
+            : 'Description mise à jour';
         break;
       case 'launch':
         detail = 'Lancement demandé';
+        break;
+      case 'hold':
+        detail = 'Lancement retiré';
         break;
       case 'claim':
         detail = raw.replace(/^Claimed on /, 'Pris sur ');

@@ -43,7 +43,8 @@ export async function attention(
       WHERE t.project IN (SELECT value FROM json_each(?))
         AND (CASE
           WHEN json_extract(t.data,'$.point.kind')='request' OR json_extract(t.data,'$.point.audience')='manager' THEN t.project IN (SELECT value FROM json_each(?))
-          WHEN json_extract(t.data,'$.point.audience')='holder' THEN json_extract(t.data,'$.claim.account')=?
+          WHEN json_extract(t.data,'$.point.audience')='holder' THEN (json_extract(t.data,'$.claim.account')=? OR (json_extract(t.data,'$.offered')=1
+            AND (t.author=? OR t.project IN (SELECT value FROM json_each(?)))))
           ELSE (${owner} OR (json_extract(t.data,'$.point.kind') IN ('question','return')
             AND t.project IN (SELECT value FROM json_each(?)))) END)
         AND (${pending}
@@ -67,6 +68,7 @@ export async function attention(
           'point',json_extract(t.data,'$.point'),
           'owner',json_extract(t.data,'$.claim.account'),
           'machine',json_extract(t.data,'$.claim.label'),
+          'offered',json_extract(t.data,'$.offered'),
           'managed',json_extract(t.data,'$.claim.managed')
         ) END AS payload
       FROM eligible t
@@ -84,6 +86,8 @@ export async function attention(
     JSON.stringify(managers),
     account,
     account,
+    JSON.stringify(managers),
+    account,
     account,
     account,
     JSON.stringify(managers),
@@ -98,7 +102,7 @@ export async function attention(
     observedAt,
     rows: rows.slice(0, 500).map(({ payload, ...row }) => {
       if (!payload) return row;
-      const { point, owner, machine, managed } = JSON.parse(payload);
+      const { point, owner, machine, offered, managed } = JSON.parse(payload);
       return {
         ...row,
         question: {
@@ -109,7 +113,9 @@ export async function attention(
           ...(point.media ? { media: point.media } : {}),
           owner,
           machine,
-          own: owner === account,
+          // Their answer lets the work go on: they hold the ticket, or it was
+          // taken from the shared list, for its author.
+          own: owner === account || !!offered,
           managed: !!managed,
         },
       };

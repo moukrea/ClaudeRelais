@@ -66,6 +66,8 @@ pub(super) fn attention(db: &Connection, ps: &[V], a: &V, q: &Query) -> Result<V
             managers,
             account,
             account,
+            managers,
+            account,
             account,
             account,
             managers,
@@ -84,7 +86,7 @@ pub(super) fn attention(db: &Connection, ps: &[V], a: &V, q: &Query) -> Result<V
             let payload: V = serde_json::from_str(raw)?;
             let p = &payload["point"];
             row["question"]=json!({"text":p["text"],"choices":p["choices"],"recommendation":p["recommendation"],"audience":p["audience"],"media":p["media"],
-            "owner":payload["owner"],"machine":payload["machine"],"own":payload["owner"]==account,"managed":payload.i("managed")==1||payload.b("managed")}).compact()
+            "owner":payload["owner"],"machine":payload["machine"],"own":payload["owner"]==account||payload.i("offered")==1||payload.b("offered"),"managed":payload.i("managed")==1||payload.b("managed")}).compact()
         }
         row.without(&["payload"])
     }

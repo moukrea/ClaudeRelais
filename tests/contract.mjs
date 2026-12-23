@@ -1142,5 +1142,129 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   assert.deepEqual([later.notBefore, later.ready, await startable()], [undefined, true, 1]);
   later = await change(later, 'edit', { notBefore: at });
   assert.equal((await take(later)).state, 'working');
+  // A team shares one list. A ticket offered to everyone belongs to whoever
+  // takes it, and returns to the list when that person gives it back.
+  const { token: dana } = await invite('dana', 'Studio');
+  await admin('project', { project: 'team', spaces: ['studio'] });
+  await admin('update-project', { project: 'team', parallel: 8 });
+  await admin('grant', { account: 'dana', project: 'team', role: 'member' });
+  const shared = (body, auth) =>
+    create(
+      { project: 'team', route: 'delegated', origin: 'team-' + randomUUID(), scope: [], ...body },
+      auth,
+    );
+  let pooled = await take(await shared(), dana);
+  assert.deepEqual([pooled.assignee, pooled.offered], ['dana', true]);
+  // Its author answers its questions, and the work goes on where it is.
+  const aside = { text: 'Which name?', choices: ['A', 'B'], recommendation: 'A', audience: 'holder' };
+  pooled = await change(pooled, 'ask', aside, dana);
+  const noticed = async (id, auth) =>
+    (await request('attention?project=team&questions=1', null, auth)).data.rows.find((s) => s.id === id);
+  const row = await noticed(pooled.id, a);
+  assert.deepEqual([row.kind, row.question.own, row.question.owner], ['question', true, 'dana']);
+  assert.equal((await noticed(pooled.id, dana)).question.own, true);
+  pooled = await change(pooled, 'answer', { text: 'B', resume: true });
+  assert.equal((await noticed(pooled.id, dana)).resume, 1);
+  pooled = await change(await change(pooled, 'release', {}, dana), 'launch');
+  assert.deepEqual([pooled.state, pooled.assignee, pooled.offered], ['open', '*', undefined]);
+  pooled = await take(pooled, dana);
+  pooled = await change(await change(pooled, 'stop', {}, dana), 'retire');
+  assert.equal((await change(pooled, 'reopen')).assignee, '*');
+  // Sent back by its author, a delivery goes on the same way. One that was
+  // given to someone waits for that person.
+  const sentBack = async (body) => {
+    const handed = { ...evidence, plain: true, complete: false };
+    const ready = await change(await take(await shared(body), dana), 'submit', handed, dana);
+    assert.equal(ready.state, 'approval');
+    const back = await change(ready, 'correct', { text: 'Rename it', resume: true });
+    assert.deepEqual([back.state, back.point.kind, back.lastAnswer], ['paused', 'pause', 'Rename it']);
+    const held = await change(back, 'hold');
+    assert.deepEqual([held.started, held.resumeRequested], [false, undefined]);
+    return back.resumeRequested;
+  };
+  assert.deepEqual([await sentBack({}), await sentBack({ assignee: 'dana' })], [true, undefined]);
+  // A question on a ticket given to one person stays with that person.
+  let private1 = await change(await take(await shared({ assignee: 'dana' }), dana), 'ask', aside, dana);
+  assert.equal(await noticed(private1.id, a), undefined);
+  await change(private1, 'answer', { text: 'B' }, a, 403);
+  await change(private1, 'retire');
+  // Asking for a start commits a machine and its quota: the assignee and the
+  // managers may. A new place in the list keeps the request, a new text does not.
+  let listed = await change(await shared({ assignee: 'dana' }, dana), 'launch', {}, dana);
+  listed = await change(listed, 'edit', { assignee: '*' });
+  assert.deepEqual([listed.started, listed.ready], [true, true]);
+  listed = await change(listed, 'edit', { priority: 1, topic: 'First' }, dana);
+  assert.deepEqual([listed.started, listed.priority], [true, 1]);
+  listed = await change(listed, 'edit', { criteria: 'Something else' }, dana);
+  assert.equal(listed.started, false);
+  await change(listed, 'launch', {}, dana, 403);
+  listed = await change(listed, 'launch');
+  listed = await change(listed, 'hold', {}, dana);
+  assert.deepEqual([listed.state, listed.started], ['open', false]);
+  await change(await take(listed), 'hold', {}, a, 409);
+  // Given to someone, a ticket may be asked for by that person, and taken back.
+  let given = await change(await shared({ assignee: 'dana' }), 'launch', {}, dana);
+  given = await change(given, 'hold', {}, dana);
+  assert.equal(given.started, false);
+  // Cut short, it would go on by itself: that is taken back the same way.
+  given = await change(await take(given, dana), 'incident', { text: 'The machine stopped' }, dana);
+  assert.deepEqual([given.state, given.started], ['paused', true]);
+  given = await change(given, 'hold', {}, dana);
+  assert.deepEqual([given.state, given.started, given.point.kind], ['paused', false, 'machine']);
+  await change(given, 'retire');
+  // Two agents that nobody watches never change the same files side by side.
+  const wide1 = await take(await shared({ scope: ['src/list', 'docs/[id].md', 'src/a_b'] }));
+  for (const [scope, hit] of [
+    [['src/list/sort.ts:10-20'], true],
+    [['src'], true],
+    [['src/list/'], true],
+    [['docs/[id].md:4'], true],
+    [['src/listing.ts', 'src/axb', 'SRC/list'], false],
+    [[], false],
+  ])
+    assert.equal((await shared({ scope })).overlap, hit ? wide1.id : null, scope.join());
+  assert.equal((await shared({ scope: ['src'], proof: 'report' })).overlap, null);
+  const near = await shared({ scope: ['src/list/sort.ts'] });
+  const alone1 = { session: randomUUID(), rev: near.rev, auto: true };
+  assert.match(
+    (await request('tickets/' + near.id + '/claim', alone1, a, 409)).data.error,
+    new RegExp('same files: ' + wide1.id),
+  );
+  // Asked for by name, it starts all the same.
+  assert.equal((await take(near)).overlap, undefined);
+  // An approval never needs a place, nor does the delivery it lets through.
+  await admin('project', { project: 'single', spaces: ['studio'] });
+  const only = (n) =>
+    create({ project: 'single', route: 'delegated', origin: 'single-' + n, scope: ['s' + n] });
+  const handedOver = { ...work, plain: true, complete: false };
+  let judged = await change(await take(await only(1)), 'submit', handedOver);
+  assert.equal(judged.state, 'approval');
+  let ahead = await take(await only(2));
+  judged = await change(judged, 'approve', { sha });
+  assert.equal(judged.state, 'landing');
+  // The base moved under it. Its device brings it up to date in one step, and
+  // the approval of the former commit does not cover the new one.
+  const again = { sha, work: true, session: randomUUID(), watch: true, text: 'The base advanced.' };
+  await change(judged, 'refresh', { ...again, sha: base }, a, 409);
+  await change(judged, 'refresh', again, b, 403);
+  judged = await change(judged, 'refresh', again);
+  assert.deepEqual(
+    [judged.state, judged.evidence, judged.session, judged.attempts],
+    ['working', undefined, again.session, 1],
+  );
+  judged = await change(judged, 'submit', handedOver);
+  assert.deepEqual([judged.state, judged.evidence.approval], ['approval', undefined]);
+  judged = await change(judged, 'approve', { sha });
+  judged = await change(judged, 'incident', { text: 'Push refused.' });
+  judged = await change(judged, 'resume', { session: randomUUID(), landing: true });
+  await change(judged, 'land', { sha, delivery: 'main' });
+  // A review left to a person holds no place while it waits.
+  ahead = await change(ahead, 'submit', { ...handedOver, high: true });
+  const placeTaken = async (t) => (await request('tickets/' + t.id, null, a)).data.ticket.busy;
+  const behind = await only(3);
+  assert.equal(await placeTaken(behind), true);
+  ahead = await change(ahead, 'pending-review', { sha, text: 'A picture changed' });
+  assert.equal(await placeTaken(behind), false);
+  await change(await change(ahead, 'stop'), 'retire');
   return { a, request };
 }

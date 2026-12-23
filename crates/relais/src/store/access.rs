@@ -296,6 +296,10 @@ pub(super) fn administer(db: &Connection, a: &V, ps: &[V], b: &V) -> Result<V> {
                 let by=choice(b.s("approval"),&["person","checks"])?;
                 db.execute("INSERT INTO capacity(project,parallel,approval) VALUES(?,1,?) ON CONFLICT(project) DO UPDATE SET approval=excluded.approval",params![id,by])?;
             }
+            if action=="update-project"{
+                // More places or another approver let work go on: every client is told.
+                db.execute("INSERT INTO project_activity VALUES(?,1) ON CONFLICT(project) DO UPDATE SET version=version+1",[id])?;
+            }
             log(id)?;Ok(json!({"id":id}))
         }
         "accounts"=>Ok(json!(all(db,"SELECT id,admin,created FROM accounts WHERE NOT EXISTS(SELECT 1 FROM departures WHERE account=accounts.id) ORDER BY id",[])?)),

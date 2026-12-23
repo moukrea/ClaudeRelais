@@ -177,8 +177,13 @@ function decision(t: Ticket, m: Dashboard) {
   const me = m.actor.account;
   const holder = t.claim?.account === me;
   const owns = role === 'manager' || t.author === me || holder;
+  // Taken from the list everyone shares, it is worked on for its author.
   const allowed =
-    p.audience === 'manager' ? role === 'manager' : p.audience === 'holder' ? holder : owns;
+    p.audience === 'manager'
+      ? role === 'manager'
+      : p.audience === 'holder'
+        ? holder || (!!t.offered && owns)
+        : owns;
   if (!allowed || !['question', 'plan', 'delivery'].includes(p.kind)) return '';
   const send = (label: string, action: string, style = 'primary') =>
     `<button type="button" class="${style}" data-decide="${action}">${label}</button>`;

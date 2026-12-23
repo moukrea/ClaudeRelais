@@ -175,9 +175,7 @@ impl Conversation {
         if point["audience"] == "manager" && !manager {
             return Ok(reply(basic,"Waiting for a product decision from a project manager. Do not start another worker."));
         }
-        if point["audience"] == "holder"
-            && t["claim"]["account"] != self.c.me()?["actor"]["account"]
-        {
+        if point["audience"] == "holder" && !serves(t, &self.c.me()?["actor"]["account"], manager) {
             return Ok(reply(
                 basic,
                 "The person who holds this ticket must answer the technical question.",

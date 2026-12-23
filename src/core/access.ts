@@ -498,6 +498,17 @@ export async function manage(db: Store, req: Request, a: Actor, path: string, b:
               ],
             ] as Stmt[])),
         log(id),
+        // More places or another approver let work go on: every client is told.
+        ...(action === 'project'
+          ? []
+          : ([
+              [
+                `INSERT INTO project_activity SELECT id,1 FROM projects WHERE id=? AND ${activeAdmin} ON CONFLICT(project) DO UPDATE SET version=version+1`,
+                id,
+                a.device,
+                now,
+              ],
+            ] as Stmt[])),
       ]);
     } catch (e) {
       if (String(e).includes('UNIQUE')) throw new Fault(409, 'Project already exists');

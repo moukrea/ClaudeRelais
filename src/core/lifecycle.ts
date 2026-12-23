@@ -287,6 +287,10 @@ export function evolve(
   // In a browser the person holds the ticket through their account.
   const holder = a.kind === 'web' && t.claim?.account === a.account;
   const owns = manager || author === a.account || mine || holder;
+  const held = t.claim?.account === a.account;
+  // Taken from the list everyone shares, a ticket is worked on for its author:
+  // they may answer too, and the work goes on where it is.
+  const theirs = held || (!!t.offered && (manager || author === a.account));
   const ready = () => ensure(t.state === 'open', 409, 'Ticket already claimed or closed');
   const owner = () => ensure(mine, 403, 'Another device owns this claim');
   const allowed = (...states: TicketBody['state'][]) =>
@@ -308,6 +312,12 @@ export function evolve(
     pause(reason, text);
     if (step && t.point) t.point.step = step;
     return text;
+  };
+  // Taken from the list everyone shares, a ticket returns to it.
+  const giveBack = () => {
+    if (!t.offered) return;
+    t.assignee = '*';
+    delete t.offered;
   };
   const start = () => {
     const session = uuid(b.session);
@@ -362,6 +372,7 @@ export function evolve(
     allowed('retired');
     t.state = 'open';
     t.started = false;
+    giveBack();
     invalidate();
     delete t.planOK;
     return 'Returned to the backlog';
@@ -383,8 +394,6 @@ export function evolve(
     case 'edit': {
       ensure(owns, 403);
       allowed('open', 'paused');
-      delete t.resumeRequested;
-      delete t.measureReply;
       const spec = specification(
         {
           ...t,
@@ -410,6 +419,24 @@ export function evolve(
         );
       if (spec.assignee !== t.assignee)
         ensure(manager && !t.claim, 403, 'Only a manager may reassign an unclaimed ticket');
+      // Its place in the list and its assignee may change under a ticket asked
+      // to start. What its agent is told may not: that takes a new request.
+      const same = (
+        [
+          'title',
+          'criteria',
+          'scope',
+          'proof',
+          'keepTests',
+          'risk',
+          'byScope',
+          'uses',
+          'route',
+          'design',
+          'model',
+          'effort',
+        ] as const
+      ).every((k) => JSON.stringify(spec[k]) === JSON.stringify(t[k]));
       for (const k of [
         'title',
         'criteria',
@@ -432,8 +459,11 @@ export function evolve(
         'notBefore',
       ] as const)
         Object.assign(t, { [k]: spec[k] });
-      t.started = false;
       if (!t.depends.length) delete t.waitingOnRequest;
+      if (same) return 'Updated without changing the request';
+      t.started = false;
+      delete t.resumeRequested;
+      delete t.measureReply;
       delete t.plan;
       delete t.planOK;
       delete t.evidence;
@@ -441,13 +471,33 @@ export function evolve(
       return 'Specification updated';
     }
     case 'launch':
-      ensure(owns, 403);
+      // A start uses the machine and the quota of whoever takes the ticket:
+      // only that person or a manager asks for it.
+      ensure(
+        manager || t.assignee === a.account,
+        403,
+        'Only its assignee or a manager starts this ticket',
+      );
       ready();
       t.started = true;
       return 'Start requested';
+    case 'hold':
+      ensure(owns || t.assignee === a.account, 403);
+      // Cut short or answered, a ticket goes on by itself until that is
+      // withdrawn.
+      if (t.state !== 'paused') ready();
+      t.started = false;
+      delete t.resumeRequested;
+      return 'Start withdrawn';
     case 'claim':
       ready();
       ensure(t.assignee === '*' || t.assignee === a.account, 403, 'Ticket assigned to another account');
+      // Offered to everyone, it now belongs to whoever takes it, until that
+      // person gives it back.
+      if (t.assignee === '*') {
+        t.assignee = a.account;
+        t.offered = true;
+      }
       start();
       return 'Claimed on ' + a.label;
     case 'resume': {
@@ -483,6 +533,7 @@ export function evolve(
       invalidate();
       delete t.planOK;
       t.started = false;
+      giveBack();
       return 'Claim released. Save and transfer local changes separately.';
     case 'retire':
       ensure(owns, 403);
@@ -500,8 +551,8 @@ export function evolve(
         t.point?.audience === 'manager'
           ? manager
           : t.point?.audience === 'holder'
-            ? t.claim?.account === a.account
-            : owns || t.claim?.account === a.account,
+            ? theirs
+            : owns || held,
         403,
       );
       allowed('waiting');
@@ -515,7 +566,7 @@ export function evolve(
       if (
         b.resume === true &&
         (t.point?.kind === 'question' || (t.point?.kind === 'plan' && b.approve === true)) &&
-        t.claim?.account === a.account
+        theirs
       )
         t.resumeRequested = true;
       t.state = 'paused';
@@ -543,6 +594,7 @@ export function evolve(
       allowed('approval');
       ensure(t.point?.kind === 'delivery', 409, 'Changes already published');
       t.lastAnswer = str(b.text, 12000);
+      if (b.resume === true && theirs) t.resumeRequested = true;
       invalidate();
       return pause('pause', t.lastAnswer);
     }
@@ -580,10 +632,25 @@ export function evolve(
         }
       }
       return 'Session usage';
-    case 'refresh':
-      allowed('approval', 'review');
-      ensure(!t.link && t.evidence?.sha === sha(b.sha) && !t.evidence.approval, 409, 'Commit changed');
-      return pause('machine', str(b.text, 1600));
+    case 'refresh': {
+      // The branch moved under a finished commit. Its device brings the commit
+      // up to date and checks it again, in the same step: nobody takes its
+      // place meanwhile, and no approval covers the new commit.
+      const atOnce = b.work === true;
+      if (atOnce) allowed('approval', 'review', 'landing');
+      else allowed('approval', 'review');
+      ensure(
+        !t.link && t.evidence?.sha === sha(b.sha) && (atOnce || !t.evidence.approval),
+        409,
+        'Commit changed',
+      );
+      const text = str(b.text, 1600);
+      if (!atOnce) return pause('machine', text);
+      const { attempts } = t;
+      start();
+      t.attempts = attempts;
+      return text;
+    }
     case 'incident':
       ensure(active(t), 409);
       return halt(b.reason === 'return' ? 'return' : 'machine', str(b.text, 1600));

@@ -6,7 +6,8 @@ WITH eligible AS (
       WHERE t.project IN (SELECT value FROM json_each(?))
         AND (CASE
           WHEN json_extract(t.data,'$.point.kind')='request' OR json_extract(t.data,'$.point.audience')='manager' THEN t.project IN (SELECT value FROM json_each(?))
-          WHEN json_extract(t.data,'$.point.audience')='holder' THEN json_extract(t.data,'$.claim.account')=?
+          WHEN json_extract(t.data,'$.point.audience')='holder' THEN (json_extract(t.data,'$.claim.account')=? OR (json_extract(t.data,'$.offered')=1
+            AND (t.author=? OR t.project IN (SELECT value FROM json_each(?)))))
           ELSE ((t.author=? OR json_extract(t.data,'$.assignee')=? OR json_extract(t.data,'$.claim.account')=?) OR (json_extract(t.data,'$.point.kind') IN ('question','return')
             AND t.project IN (SELECT value FROM json_each(?)))) END)
         AND ((json_extract(t.data,'$.point') IS NOT NULL
@@ -37,6 +38,7 @@ WITH eligible AS (
           'point',json_extract(t.data,'$.point'),
           'owner',json_extract(t.data,'$.claim.account'),
           'machine',json_extract(t.data,'$.claim.label'),
+          'offered',json_extract(t.data,'$.offered'),
           'managed',json_extract(t.data,'$.claim.managed')
         ) END AS payload
       FROM eligible t

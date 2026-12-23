@@ -70,6 +70,67 @@ test('A note on an old delivery does not bring it back among the recent ones', a
   assert.equal(ticket.state, 'delivered');
   assert.deepEqual(await recent(), []);
 });
+test('A device that went silent leaves its place, and new places wake every client', async (t) => {
+  const db = new LocalStore(':memory:');
+  t.after(() => db.close());
+  const { liveCursors } = await import('../dist/core/live.js');
+  const bootstrap = randomBytes(32).toString('hex');
+  const call = async (path, body, token, status = 200) => {
+    const res = await serve(
+      new Request('https://relais.test/api/' + path, {
+        method: body ? 'POST' : 'GET',
+        headers: {
+          'content-type': 'application/json',
+          ...(token ? { authorization: 'Bearer ' + token } : {}),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      }),
+      { db, bootstrap },
+    );
+    const data = await res.json();
+    if (status) assert.equal(res.status, status, path + ' ' + JSON.stringify(data));
+    return data;
+  };
+  const { token, device } = await call(
+    'auth/bootstrap',
+    { account: 'alice', label: 'Home', code: bootstrap },
+    null,
+    201,
+  );
+  await call('admin', { action: 'project', project: 'night', spaces: ['studio'] }, token);
+  const add = async (origin) =>
+    (
+      await call(
+        'tickets',
+        { project: 'night', title: origin, criteria: 'Done', scope: ['src'], origin, proof: 'command' },
+        token,
+        201,
+      )
+    ).ticket;
+  const act = async (t, action, body) =>
+    (await call('tickets/' + t.id + '/' + action, { ...body, rev: t.rev }, token)).ticket;
+  const session = randomUUID();
+  const gone = await act(await add('first'), 'claim', { session, watch: true });
+  const next = await add('second');
+  const read = async () => (await call('tickets/' + next.id, null, token)).ticket;
+  const state = async () => [(await read()).busy, (await read()).overlap];
+  assert.deepEqual(await state(), [true, gone.id]);
+  // Its last sign is eleven minutes old: the lid was closed.
+  const old = Date.now() - 660000;
+  await call('tickets/' + gone.id + '/pulse', { session }, token);
+  await db.batch([['UPDATE tickets SET updated=?,rev=rev+1 WHERE id=?', old, gone.id]]);
+  assert.deepEqual(await state(), [true, gone.id]);
+  await db.batch([['UPDATE activity SET seen=? WHERE ticket=?', old, gone.id]]);
+  assert.deepEqual(await state(), [false, null]);
+  await act(await read(), 'claim', { session: randomUUID(), watch: true, auto: true });
+  // It comes back: its claim still holds, and it goes on.
+  assert.ok((await call('tickets/' + gone.id + '/pulse', { session }, token)).seen);
+  const calm = (await liveCursors(db, [device])).get(device);
+  await call('admin', { action: 'update-project', project: 'night', parallel: 2 }, token);
+  assert.notEqual((await liveCursors(db, [device])).get(device), calm);
+  await call('admin', { action: 'update-project', project: 'nowhere', parallel: 2 }, token, 404);
+  assert.deepEqual(await db.all('PRAGMA foreign_key_check'), []);
+});
 test('Two administrators revoking devices concurrently keep at least one active', async (t) => {
   const db = new LocalStore(':memory:');
   t.after(() => db.close());

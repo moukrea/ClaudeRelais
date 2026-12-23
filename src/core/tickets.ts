@@ -41,6 +41,8 @@ type RecordRow = {
   author: string;
   data: string;
 };
+/** What the store works out for a ticket each time it is read. */
+type Computed = { blocked: number; busy: number; overlap: string | null; pulse?: number | null };
 type Data = Record<string, unknown>;
 const fields = 'id,project,author,created,updated,rev,data';
 const conflict = 'State changed. Refresh and retry.';
@@ -54,11 +56,25 @@ const roleCheck = roleFor("'device'");
 export const decisions = ['answer', 'approve', 'correct'];
 const stateExpr = "json_extract(data,'$.state')";
 const blockedExpr = `(SELECT count(*) ${outstanding})`;
-// A project is busy once its other active tickets fill the places it allows.
-// They are places for agents: a ticket a person or their conversation does by
-// hand takes none.
-const busyExpr = `((SELECT count(*) FROM tickets x WHERE x.project=t.project AND x.id!=t.id AND json_extract(x.data,'$.state') IN ('working','review','landing') AND coalesce(json_extract(x.data,'$.claim.manual'),0)=0)>=coalesce((SELECT parallel FROM capacity c WHERE c.project=t.project),1))`;
-const computed = `${blockedExpr} AS blocked, ${busyExpr} AS busy, (SELECT seen FROM activity a WHERE a.ticket=t.id AND a.device=json_extract(t.data,'$.claim.device') AND a.session=json_extract(t.data,'$.session')) AS pulse`;
+// The other tickets of a project that an agent works on now. A ticket a person
+// or their conversation does by hand is not one, nor a review left to a person,
+// nor a claim whose device gave no sign for ten minutes: it holds no place, and
+// finds its work where it left it when it comes back.
+const running = `x.project=t.project AND x.id!=t.id AND json_extract(x.data,'$.state') IN ('working','review','landing')
+  AND coalesce(json_extract(x.data,'$.claim.manual'),0)=0 AND json_extract(x.data,'$.point') IS NULL
+  AND (coalesce(json_extract(x.data,'$.claim.watched'),0)=0 OR max(x.updated,coalesce((SELECT seen FROM activity a
+    WHERE a.ticket=x.id AND a.device=json_extract(x.data,'$.claim.device') AND a.session=json_extract(x.data,'$.session')),0))>unixepoch()*1000-600000)`;
+// A project is busy once those tickets fill the places it allows.
+const busyExpr = `((SELECT count(*) FROM tickets x WHERE ${running})>=coalesce((SELECT parallel FROM capacity c WHERE c.project=t.project),1))`;
+// The files and folders of a scope, each as a prefix that ends with a slash.
+const paths = (of: string) =>
+  `(SELECT rtrim(substr(value,1,instr(value||':',':')-1),'/')||'/' AS p FROM json_each(${of}.data,'$.scope'))`;
+// One of them that names a file or a folder this open ticket names too. A
+// report changes no file, and a ticket without a scope tells nothing.
+const overlapExpr = `CASE WHEN json_extract(t.data,'$.state')='open' AND json_extract(t.data,'$.proof')!='report' THEN (SELECT x.id FROM tickets x WHERE ${running}
+  AND json_extract(x.data,'$.proof')!='report' AND EXISTS(SELECT 1 FROM ${paths('t')} m,${paths('x')} n
+    WHERE substr(m.p,1,length(n.p))=n.p OR substr(n.p,1,length(m.p))=m.p) ORDER BY x.updated,x.id LIMIT 1) END`;
+const computed = `${blockedExpr} AS blocked, ${busyExpr} AS busy, ${overlapExpr} AS overlap, (SELECT seen FROM activity a WHERE a.ticket=t.id AND a.device=json_extract(t.data,'$.claim.device') AND a.session=json_extract(t.data,'$.session')) AS pulse`;
 export async function heartbeat(db: Store, ps: Project[], a: Actor, id: string, session: unknown) {
   ensure(a.kind === 'device' && typeof session === 'string', 403);
   const project = (
@@ -88,11 +104,7 @@ export async function heartbeat(db: Store, ps: Project[], a: Actor, id: string, 
   return { seen: now };
 }
 const canSee = (ps: Project[], p: string) => ps.some((v) => v.id === p);
-async function visibleRows(
-  db: Store,
-  ps: Project[],
-  rows: (RecordRow & { blocked: number; busy: number; pulse?: number | null })[],
-): Promise<Ticket[]> {
+async function visibleRows(db: Store, ps: Project[], rows: (RecordRow & Computed)[]): Promise<Ticket[]> {
   const parsed = rows.map(({ data, ...r }) => ({ ...r, ...(JSON.parse(data) as TicketBody) }));
   const ids = [...new Set(parsed.flatMap((t) => t.depends))];
   const hidden = new Map<string, NonNullable<Ticket['outside']>[number]>();
@@ -116,7 +128,7 @@ async function visibleRows(
         );
     }
   }
-  return parsed.map(({ pulse, ...t }) => {
+  return parsed.map(({ pulse, overlap, ...t }) => {
     const depends = t.depends.filter((id) => !hidden.has(id));
     const outside = t.depends.filter((id) => hidden.has(id)).map((id) => hidden.get(id)!);
     if (t.evidence?.peers) t.evidence.peers = t.evidence.peers.filter((p) => canSee(ps, p.project));
@@ -125,6 +137,8 @@ async function visibleRows(
       ...t,
       ...(lastSeen ? { lastSeen, stale: Date.now() - lastSeen > 120000 } : {}),
       busy: !!t.busy,
+      // Null says that nothing overlaps, and absent that nothing was compared.
+      ...(t.state === 'open' ? { overlap } : {}),
       ready:
         t.state === 'open' &&
         !t.point &&
@@ -148,7 +162,7 @@ export async function detail(
   before?: string | null,
 ): Promise<Detail> {
   const last = before ? number(Number(before), 1, 1e9) : undefined;
-  const rows = await db.all<RecordRow & { blocked: number; busy: number }>(
+  const rows = await db.all<RecordRow & Computed>(
     `SELECT ${fields}, ${computed} FROM tickets t WHERE id=?`,
     ticketId(id),
   );
@@ -270,7 +284,7 @@ export async function search(db: Store, ps: Project[], p: URLSearchParams): Prom
   }
   // The page is chosen first. Only its tickets are then read whole and
   // compared with the others.
-  const rows = await db.all<RecordRow & { blocked: number; busy: number }>(
+  const rows = await db.all<RecordRow & Computed>(
     `SELECT ${fields},${computed} FROM tickets t WHERE id IN (
       SELECT id FROM tickets t WHERE ${where.join(' AND ')} AND ${stateExpr} IN (SELECT value FROM json_each(?))
       ORDER BY ${order} LIMIT ? OFFSET ?) ORDER BY ${order}`,
@@ -495,8 +509,6 @@ export async function change(
       const perm = access(ps, row.project, 'member');
       ensure(b.rev === row.rev, 409, conflict);
       const t: TicketBody = JSON.parse(row.data);
-      // Only a ticket that becomes active needs a free place in its project.
-      const entering = !active(t);
       const prior = action === 'submit' && finale(t) ? await attachSeriesProof(db, t, b) : [];
       const shown = !!t.point?.media?.length;
       const joined = speaks.includes(action) ? await chosen(db, id, a, b.files) : [];
@@ -544,7 +556,10 @@ export async function change(
           ensure(previous?.device === a.device, 403, 'Continue on the device that owns the bundle');
         }
       }
-      const admitted = entering && active(t) && !t.claim?.manual;
+      // An agent that starts or goes on needs a free place in its project. A
+      // finished commit that only has to land takes none.
+      const admission = action === 'claim' || action === 'resume';
+      const admitted = admission && t.state !== 'landing' && !t.claim?.manual;
       if (admitted) {
         const full = await one<{ busy: number }>(
           db,
@@ -553,15 +568,27 @@ export async function change(
         );
         ensure(!full?.busy, 409, unique);
       }
+      // Started by itself, never beside a ticket that changes the same files.
+      // Asked for by name, it starts all the same.
+      const alone = action === 'claim' && b.auto === true;
+      if (alone) {
+        const other = await one<{ id: string | null }>(
+          db,
+          `SELECT ${overlapExpr} AS id FROM tickets t WHERE id=?`,
+          id,
+        );
+        ensure(!other?.id, 409, 'Another ticket changes the same files: ' + other?.id);
+      }
       ensure(JSON.stringify(t).length < 120000, 400, 'Ticket too long');
       // Only a graph edit needs an unchanged global snapshot. On claim/resume,
       // the revision pins the ticket and its dependency list. Check the parents
       // atomically with the write, so independent projects can start together.
-      const admission = action === 'claim' || action === 'resume';
-      // The place is checked again with the write: two starts cannot share the last one.
+      // The place and the files are checked again with the write: two starts
+      // cannot share the last one.
       const ready =
         (admission ? ` AND ${blockedExpr}=0 AND (SELECT paused FROM installation WHERE id=1)=0` : '') +
-        (admitted ? ` AND NOT ${busyExpr}` : '');
+        (admitted ? ` AND NOT ${busyExpr}` : '') +
+        (alone ? ` AND (${overlapExpr}) IS NULL` : '');
       // A ticket keeps the attachments of its pending question only. They go
       // with this write, and only if this write is the one that landed.
       const keep = t.point?.media?.map((m) => m.n) ?? [];

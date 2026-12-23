@@ -2,15 +2,50 @@ use super::*;
 use links::{CONFLICT, OUTSTANDING};
 use rusqlite::params_from_iter;
 
-// A project is busy once its other active tickets fill the places it allows.
-// They are places for agents: a ticket a person or their conversation does by
-// hand takes none.
-const BUSY:&str="((SELECT count(*) FROM tickets x WHERE x.project=t.project AND x.id!=t.id AND json_extract(x.data,'$.state') IN ('working','review','landing') AND coalesce(json_extract(x.data,'$.claim.manual'),0)=0)>=coalesce((SELECT parallel FROM capacity c WHERE c.project=t.project),1))";
+// The other tickets of a project that an agent works on now. A ticket a person
+// or their conversation does by hand is not one, nor a review left to a person,
+// nor a claim whose device gave no sign for ten minutes: it holds no place, and
+// finds its work where it left it when it comes back.
+macro_rules! running {
+    () => {
+        "x.project=t.project AND x.id!=t.id AND json_extract(x.data,'$.state') IN ('working','review','landing')
+      AND coalesce(json_extract(x.data,'$.claim.manual'),0)=0 AND json_extract(x.data,'$.point') IS NULL
+      AND (coalesce(json_extract(x.data,'$.claim.watched'),0)=0 OR max(x.updated,coalesce((SELECT seen FROM activity a
+        WHERE a.ticket=x.id AND a.device=json_extract(x.data,'$.claim.device') AND a.session=json_extract(x.data,'$.session')),0))>unixepoch()*1000-600000)"
+    };
+}
+// The files and folders of a scope, each as a prefix that ends with a slash.
+macro_rules! paths {
+    ($of:literal) => {
+        concat!(
+            "(SELECT rtrim(substr(value,1,instr(value||':',':')-1),'/')||'/' AS p FROM json_each(",
+            $of,
+            ".data,'$.scope'))"
+        )
+    };
+}
+// A project is busy once those tickets fill the places it allows.
+const BUSY: &str = concat!(
+    "((SELECT count(*) FROM tickets x WHERE ",
+    running!(),
+    ")>=coalesce((SELECT parallel FROM capacity c WHERE c.project=t.project),1))"
+);
+// One of them that names a file or a folder this open ticket names too. A
+// report changes no file, and a ticket without a scope tells nothing.
+const OVERLAP: &str = concat!(
+    "CASE WHEN json_extract(t.data,'$.state')='open' AND json_extract(t.data,'$.proof')!='report' THEN (SELECT x.id FROM tickets x WHERE ",
+    running!(),
+    " AND json_extract(x.data,'$.proof')!='report' AND EXISTS(SELECT 1 FROM ",
+    paths!("t"),
+    " m,",
+    paths!("x"),
+    " n WHERE substr(m.p,1,length(n.p))=n.p OR substr(n.p,1,length(m.p))=m.p) ORDER BY x.updated,x.id LIMIT 1) END"
+);
 const STATE: &str = "json_extract(data,'$.state')";
 const MISSING: &str = "Ticket not found";
 fn fields() -> String {
     format!("id,project,author,created,updated,rev,data,(SELECT count(*) {OUTSTANDING}) AS blocked,
-      {BUSY} AS busy, (SELECT seen FROM activity a WHERE a.ticket=t.id AND a.device=json_extract(t.data,'$.claim.device')
+      {BUSY} AS busy, {OVERLAP} AS overlap, (SELECT seen FROM activity a WHERE a.ticket=t.id AND a.device=json_extract(t.data,'$.claim.device')
       AND a.session=json_extract(t.data,'$.session')) AS pulse")
 }
 pub(super) fn heartbeat(db: &Connection, ps: &[V], a: &V, id: &str, session: &str) -> Result<V> {
@@ -70,6 +105,10 @@ fn visible(db: &Connection, ps: &[V], mut rows: Vec<V>) -> Result<Vec<V>> {
             t.merge(json!({"lastSeen":seen,"stale":now()-seen>120000}));
         }
         t.without(&["pulse"]);
+        // Null says that nothing overlaps, and absent that nothing was compared.
+        if t["state"] != "open" {
+            t.without(&["overlap"])
+        }
         let busy = t.i("busy") == 1;
         let needs = joint(t) && !outside.is_empty();
         let ready = t["state"] == "open"
@@ -459,8 +498,6 @@ pub(super) fn change(
     let p = access(ps, project, "member")?;
     check!(b["rev"] == row["rev"], 409, CONFLICT);
     let mut t: V = serde_json::from_str(row.s("data"))?;
-    // Only a ticket that becomes active needs a free place in its project.
-    let entering = !active(&t);
     let prior = if action == "submit" && finale(&t) {
         attach_proof(db, &t, &mut b)?
     } else {
@@ -528,7 +565,9 @@ pub(super) fn change(
             )
         }
     }
-    if entering && active(&t) && !t["claim"].b("manual") {
+    // An agent that starts or goes on needs a free place in its project. A
+    // finished commit that only has to land takes none.
+    if matches!(action, "claim" | "resume") && t["state"] != "landing" && !t["claim"].b("manual") {
         check!(
             !exists(
                 db,
@@ -537,6 +576,20 @@ pub(super) fn change(
             )?,
             409,
             "This project already runs as many tickets as it allows"
+        );
+    }
+    // Started by itself, never beside a ticket that changes the same files.
+    // Asked for by name, it starts all the same.
+    if action == "claim" && b.b("auto") {
+        let other = one(
+            db,
+            &format!("SELECT {OVERLAP} AS id FROM tickets t WHERE id=?"),
+            [id],
+        )?;
+        check!(
+            other["id"].is_null(),
+            409,
+            format!("Another ticket changes the same files: {}", other.s("id"))
         );
     }
     let raw = t.to_string();
@@ -739,6 +792,44 @@ pub(super) fn media(db: &Connection, ps: &[V], id: &str, n: i64, table: &str) ->
     Ok(row)
 }
 
+#[test]
+fn a_device_that_went_silent_leaves_its_place() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    migrate(&mut db)?;
+    db.execute_batch(
+        "INSERT INTO accounts VALUES('owner',1,1);
+         INSERT INTO projects VALUES('shop','Shop','[]','',1);",
+    )?;
+    let actor = json!({"account":"owner","device":"desktop","label":"Office","kind":"device"});
+    let projects = [json!({"id":"shop","role":"manager"})];
+    let add = |origin: &str| -> Result<String> {
+        let body = json!({"project":"shop","title":origin,"criteria":"Done","scope":["src"],"origin":origin,"proof":"command"});
+        let made = change(&db, &projects, &actor, "create", &body, None, now())?;
+        Ok(made["ticket"].s("id").to_owned())
+    };
+    let (gone, next) = (add("first")?, add("second")?);
+    let session = "00000000-0000-4000-8000-000000000001";
+    let claim = json!({"rev":1,"session":session,"watch":true});
+    change(&db, &projects, &actor, "claim", &claim, Some(&gone), now())?;
+    heartbeat(&db, &projects, &actor, &gone, session)?;
+    let seen = || -> Result<V> {
+        let t = detail(&db, &projects, &next)?;
+        Ok(json!([t["ticket"]["busy"], t["ticket"]["overlap"]]))
+    };
+    // Its last sign is eleven minutes old: the lid was closed.
+    let old = now() - 660_000;
+    db.execute(
+        "UPDATE tickets SET updated=?,rev=rev+1 WHERE id=?",
+        params![old, gone],
+    )?;
+    assert_eq!(seen()?, json!([true, gone]));
+    db.execute(
+        "UPDATE activity SET seen=? WHERE ticket=?",
+        params![old, gone],
+    )?;
+    assert_eq!(seen()?, json!([false, null]));
+    Ok(())
+}
 #[test]
 fn attestation_uses_the_same_time_as_its_revision_and_audit_event() -> Result<()> {
     let mut db = Connection::open_in_memory()?;

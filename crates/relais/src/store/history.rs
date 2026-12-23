@@ -14,7 +14,7 @@ fn normalize(row: &V, a: &V, previous: &[String]) -> Result<Record> {
     check!(data.is_object());
     let created = integer(&row["created"], 0, MAX)?;
     let updated = integer(&row["updated"], created, MAX)?;
-    let assignee = if data["assignee"] == "*" {
+    let assignee = if data["assignee"] == "*" || data.b("offered") {
         "*"
     } else {
         a.s("account")

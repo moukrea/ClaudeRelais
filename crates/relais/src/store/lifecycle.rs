@@ -321,6 +321,13 @@ fn begin(t: &mut V, b: &V, a: &V, now: i64) -> Result<()> {
     }
     Ok(())
 }
+/// Taken from the list everyone shares, a ticket returns to it.
+fn give_back(t: &mut V) {
+    if t.b("offered") {
+        t["assignee"] = json!("*");
+        t.without(&["offered"])
+    }
+}
 pub(super) fn usage(raw: &V) -> Result<V> {
     check!(raw.is_object());
     let mut out = empty_usage();
@@ -426,6 +433,10 @@ pub(super) fn evolve(
     // In a browser the person holds the ticket through their account.
     let holder = a["kind"] == "web" && t["claim"]["account"] == a["account"];
     let owns = manager || author == a["account"] || mine || holder;
+    let held = t["claim"]["account"] == a["account"];
+    // Taken from the list everyone shares, a ticket is worked on for its
+    // author: they may answer too, and the work goes on where it is.
+    let theirs = held || t.b("offered") && (manager || author == a["account"]);
     if action == "attest" {
         check!(manager, 403, "Only a project manager can attest a release");
         check!(
@@ -469,6 +480,7 @@ pub(super) fn evolve(
         check!(owns, 403);
         allowed(t, &["retired"])?;
         t.merge(json!({"state":"open","started":false}));
+        give_back(t);
         t.without(&["planOK", "point", "link", "evidence"]);
         return Ok("Returned to the backlog".into());
     }
@@ -489,7 +501,6 @@ pub(super) fn evolve(
         "edit" => {
             check!(owns, 403);
             allowed(t, &["open", "paused"])?;
-            t.without(&["resumeRequested", "measureReply"]);
             let mut merged = t
                 .clone()
                 .with(b.clone())
@@ -525,6 +536,25 @@ pub(super) fn evolve(
                 403,
                 "Only a manager may reassign an unclaimed ticket"
             );
+            // Its place in the list and its assignee may change under a ticket
+            // asked to start. What its agent is told may not: that takes a new
+            // request.
+            let same = [
+                "title",
+                "criteria",
+                "scope",
+                "proof",
+                "keepTests",
+                "risk",
+                "byScope",
+                "uses",
+                "route",
+                "design",
+                "model",
+                "effort",
+            ]
+            .iter()
+            .all(|&k| s[k] == t[k]);
             for k in [
                 "title",
                 "criteria",
@@ -552,31 +582,63 @@ pub(super) fn evolve(
                     t.without(&[k])
                 }
             }
-            t["started"] = json!(false);
             if t["depends"].list().is_empty() {
                 t.without(&["waitingOnRequest"])
             }
-            t.without(&["plan", "planOK", "evidence", "link"]);
+            if same {
+                return Ok("Updated without changing the request".into());
+            }
+            t["started"] = json!(false);
+            t.without(&[
+                "plan",
+                "planOK",
+                "evidence",
+                "link",
+                "resumeRequested",
+                "measureReply",
+            ]);
             Ok("Specification updated".into())
         }
-        "launch" | "claim" => {
+        "launch" | "hold" | "claim" => {
+            // A start uses the machine and the quota of whoever takes the
+            // ticket: only that person or a manager asks for it.
+            let theirs = t["assignee"] == a["account"];
             if action == "launch" {
-                check!(owns, 403)
+                check!(
+                    manager || theirs,
+                    403,
+                    "Only its assignee or a manager starts this ticket"
+                )
+            } else if action == "hold" {
+                check!(owns || theirs, 403)
             }
+            // Cut short or answered, a ticket goes on by itself until that is
+            // withdrawn.
             check!(
-                t["state"] == "open",
+                t["state"] == "open" || action == "hold" && t["state"] == "paused",
                 409,
                 "Ticket already claimed or closed"
             );
-            if action == "launch" {
-                t["started"] = json!(true);
-                return Ok("Start requested".into());
+            if action != "claim" {
+                t["started"] = json!(action == "launch");
+                t.without(&["resumeRequested"]);
+                return Ok(if action == "launch" {
+                    "Start requested"
+                } else {
+                    "Start withdrawn"
+                }
+                .into());
             }
             check!(
                 t["assignee"] == "*" || t["assignee"] == a["account"],
                 403,
                 "Ticket assigned to another account"
             );
+            // Offered to everyone, it now belongs to whoever takes it, until
+            // that person gives it back.
+            if t["assignee"] == "*" {
+                t.merge(json!({"assignee":a["account"],"offered":true}))
+            }
             begin(t, b, a, now)?;
             Ok(format!("Claimed on {}", a.s("label")))
         }
@@ -609,18 +671,18 @@ pub(super) fn evolve(
             ]);
             t["started"] = json!(false);
             if release {
+                give_back(t);
                 Ok("Claim released. Save and transfer local changes separately.".into())
             } else {
                 Ok(validate(value_str(b, "text", "Retired")?, 600, 1)?.into())
             }
         }
         "answer" => {
-            let holder = t["claim"]["account"] == a["account"];
             check!(
                 match t["point"].s("audience") {
                     "manager" => manager,
-                    "holder" => holder,
-                    _ => owns || holder,
+                    "holder" => theirs,
+                    _ => owns || held,
                 },
                 403
             );
@@ -638,7 +700,7 @@ pub(super) fn evolve(
             if question {
                 t["measureReply"] = json!(true)
             }
-            if holder && b.b("resume") && (question || plan && b.b("approve")) {
+            if theirs && b.b("resume") && (question || plan && b.b("approve")) {
                 t["resumeRequested"] = json!(true)
             }
             t["state"] = json!("paused");
@@ -656,6 +718,9 @@ pub(super) fn evolve(
             if action == "correct" {
                 let text = field(&b["text"], 12000, 1)?;
                 t["lastAnswer"] = json!(text);
+                if theirs && b.b("resume") {
+                    t["resumeRequested"] = json!(true)
+                }
                 t.without(&["evidence", "link"]);
                 return Ok(pause(t, "pause", text));
             }
@@ -737,15 +802,33 @@ fn holder_action(
             Ok("Session usage".into())
         }
         "refresh" => {
-            allowed(t, &["approval", "review"])?;
+            // The branch moved under a finished commit. Its device brings the
+            // commit up to date and checks it again, in the same step: nobody
+            // takes its place meanwhile, and no approval covers the new commit.
+            let at_once = b.b("work");
+            allowed(
+                t,
+                if at_once {
+                    &["approval", "review", "landing"]
+                } else {
+                    &["approval", "review"]
+                },
+            )?;
             check!(
                 !t.has("link")
                     && t["evidence"]["sha"] == sha(b.s("sha"))?
-                    && !t["evidence"].has("approval"),
+                    && (at_once || !t["evidence"].has("approval")),
                 409,
                 "Commit changed"
             );
-            Ok(pause(t, "machine", field(&b["text"], 1600, 1)?))
+            let text = field(&b["text"], 1600, 1)?;
+            if !at_once {
+                return Ok(pause(t, "machine", text));
+            }
+            let attempts = t["attempts"].clone();
+            begin(t, b, a, now)?;
+            t["attempts"] = attempts;
+            Ok(text.into())
         }
         "incident" => {
             check!(active(t), 409);

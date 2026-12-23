@@ -90,6 +90,7 @@ const SILENT: &[&str] = &[
     "create",
     "edit",
     "launch",
+    "hold",
     "claim",
     "resume",
     "session",

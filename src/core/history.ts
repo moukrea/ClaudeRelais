@@ -38,7 +38,8 @@ function normalize(raw: unknown, a: Actor, previous: string[]) {
     data = obj(x.data);
   const created = number(x.created, 0, Number.MAX_SAFE_INTEGER);
   const updated = number(x.updated, created, Number.MAX_SAFE_INTEGER);
-  const t: TicketBody = specification({ ...data, assignee: data.assignee === '*' ? '*' : a.account }, a);
+  const offered = data.assignee === '*' || data.offered === true;
+  const t: TicketBody = specification({ ...data, assignee: offered ? '*' : a.account }, a);
   ensure(!data.claim, 409, 'Release all claims before migrating');
   t.state = pick(data.state, ['open', 'retired', 'delivered'] as const);
   if (data.workspacePlan) {

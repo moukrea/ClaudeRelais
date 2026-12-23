@@ -471,6 +471,11 @@ pub(crate) fn joint(t: &V) -> bool {
     p.is_object() && p["position"] == p["size"]
 }
 
+/// Whether the work on a ticket is done for this account: it holds it, or it
+/// wrote or manages one that another took from the list everyone shares.
+pub(crate) fn serves(t: &V, account: &V, manager: bool) -> bool {
+    t["claim"]["account"] == *account || t.b("offered") && (manager || t["author"] == *account)
+}
 pub(crate) fn active(t: &V) -> bool {
     matches!(t.s("state"), "working" | "review" | "landing")
 }

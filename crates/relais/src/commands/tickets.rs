@@ -844,11 +844,12 @@ pub(super) fn inbox(c: &Client, o: &Opts) -> Result<V> {
             else {
                 return false;
             };
-            let holder = actor["account"] == t["claim"]["account"];
+            let manager = p["role"] == "manager";
+            let holder = serves(t, &actor["account"], manager);
             match t["point"].s("audience") {
-                "manager" => p["role"] == "manager",
+                "manager" => manager,
                 "holder" => holder,
-                _ => holder || p["role"] == "manager" || actor["account"] == t["author"],
+                _ => holder || manager || actor["account"] == t["author"],
             }
         })
         .collect::<Vec<_>>();
@@ -870,7 +871,11 @@ pub(super) fn inbox(c: &Client, o: &Opts) -> Result<V> {
     check!(i > 0 && i <= rows.len(), 400, "No pending question");
     let t = rows[i - 1];
     output::print(o, t);
-    let own = t["claim"]["account"] == actor["account"];
+    let manager = me["projects"]
+        .list()
+        .iter()
+        .any(|p| p["id"] == t["project"] && p["role"] == "manager");
+    let own = serves(t, &actor["account"], manager);
     let value = ask(tr(if own {
         "Answer to resume within the current budget, or Enter to exit · "
     } else {

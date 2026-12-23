@@ -60,8 +60,12 @@ pub(crate) fn event(action: &str, raw: &str) -> String {
     }
     let text = if fr() {
         match action {
+            "edit" if raw == "Updated without changing the request" => {
+                "Mis à jour sans changer la demande".into()
+            }
             "edit" => "Description mise à jour".into(),
             "launch" => "Lancement demandé".into(),
+            "hold" => "Lancement retiré".into(),
             "claim" => raw.replacen("Claimed on ", "Pris sur ", 1),
             "resume" => raw.replacen("Resumed on ", "Repris sur ", 1),
             "approve" => raw.replacen("Approval of ", "Validation de ", 1),
