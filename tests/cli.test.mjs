@@ -998,20 +998,20 @@ test('A longer conversation window leaves agent limits and explicit overrides in
   const window = () => JSON.parse(run('--dry-run').stdout).window;
   const start = () => JSON.parse(run('--fresh').stdout);
   delete env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
-  assert.equal(window(), '400000');
+  assert.equal(window(), '300000');
   // Past 100,000 tokens Haiku costs five times as much.
   const of = (n) => ({ autoCompactWindow: n });
-  assert.deepEqual(start().windows, [400000, { 'claude-haiku-5-5': of(130000) }]);
+  assert.deepEqual(start().windows, [300000, { 'claude-haiku-5-5': of(130000) }]);
   assert.equal(start().window, undefined);
   // The person's own windows stay, up to the usual one.
   mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true });
   const own = { 'claude-opus-5-6': { ...of(250000), effortLevel: 'high' }, sonnet: of(900000) };
-  const settings = { autoCompactWindow: 300000, modelSettings: own };
+  const settings = { autoCompactWindow: 280000, modelSettings: own };
   writeFileSync(join(env.CLAUDE_CONFIG_DIR, 'settings.json'), JSON.stringify(settings));
-  assert.equal(window(), '300000');
+  assert.equal(window(), '280000');
   assert.deepEqual(start().windows, [
-    300000,
-    { 'claude-haiku-5-5': of(130000), 'claude-opus-5-6': of(250000), sonnet: of(400000) },
+    280000,
+    { 'claude-haiku-5-5': of(130000), 'claude-opus-5-6': of(250000), sonnet: of(300000) },
   ]);
   // Haiku keeps its limit, "auto" is not the window of the others, and Claude
   // Code ignores a window below 100,000.
@@ -1026,18 +1026,18 @@ test('A longer conversation window leaves agent limits and explicit overrides in
   );
   assert.deepEqual(start().windows, [
     150000,
-    { 'claude-haiku-5-5': of(130000), 'claude-opus-5-6': of(400000) },
+    { 'claude-haiku-5-5': of(130000), 'claude-opus-5-6': of(300000) },
   ]);
   // The preview tells the one of the model it names, then those of the others.
   assert.equal(window(), '130000');
   const other = JSON.parse(run('--dry-run', '--model', 'opus').stdout);
   assert.deepEqual(
     [other.window, other.windows],
-    ['400000', { 'claude-haiku-5-5': 130000, 'claude-opus-5-6': 400000 }],
+    ['300000', { 'claude-haiku-5-5': 130000, 'claude-opus-5-6': 300000 }],
   );
   // Typed, the usual number is a choice too, until it is left to Relais again.
-  cli('tune', '--lead-window', '400000');
-  assert.deepEqual([start().window, start().windows], ['400000', [null, null]]);
+  cli('tune', '--lead-window', '300000');
+  assert.deepEqual([start().window, start().windows], ['300000', [null, null]]);
   assert.equal(cli('tune', '--lead-window', 'default').leadWindow, null);
   assert.equal(window(), '130000');
   assert.equal(cli('tune', '--review-lines', '100').reviewLines, 100);

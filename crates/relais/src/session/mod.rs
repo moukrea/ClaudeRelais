@@ -45,7 +45,7 @@ pub(crate) fn windows(r: &V, lead: bool) -> Result<V> {
     if !r[window_key(lead)].is_null() {
         return Ok(V::Null);
     }
-    let usual = if lead { 400_000 } else { 250_000 };
+    let usual = if lead { 300_000 } else { 250_000 };
     let most = |model: &str| if model == HAIKU { 130_000 } else { usual };
     let own = read_json(usage::claude_root()?.join("settings.json"), V::Null)?;
     // Claude Code ignores a window below 100,000.
