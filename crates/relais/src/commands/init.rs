@@ -1,7 +1,8 @@
 use super::*;
 use crate::{
+    backlog,
     config::{self, State},
-    git, process,
+    git, ipc, process,
 };
 use std::collections::BTreeSet;
 
@@ -113,6 +114,11 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
             "--deploy and --merge-command run a command outside the sandbox, with your own access. Confirm with --accept."
         )
     }
+    check!(
+        !o.has("take-offered") || o.has("accept"),
+        400,
+        "--take-offered runs tickets that others wrote here, with your own access. Confirm with --accept."
+    );
     if o.has("sandbox") {
         changes["sandbox"] = json!("linux")
     }
@@ -121,6 +127,8 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
         ("review-all", "autoLand", false),
         ("auto-start", "autoStart", true),
         ("no-auto-start", "autoStart", false),
+        ("take-offered", "takeOffered", true),
+        ("no-take-offered", "takeOffered", false),
         ("experimental", "codeMode", true),
         ("no-experimental", "codeMode", false),
         ("no-patch", "expressPatch", false),
@@ -175,7 +183,9 @@ pub(super) fn tune(o: &Opts) -> Result<V> {
     let file = s.root.join("defaults.json");
     let r = s.propose(diff.clone())?;
     if !keys.is_empty() {
-        write_json(&file, &read_json(&file, json!({}))?.with(diff))?
+        write_json(&file, &read_json(&file, json!({}))?.with(diff))?;
+        // The service goes by them from now on.
+        ipc::signal(&s.home.join("capacity.changed"))
     }
     let mut summary = json!({"profile":s.name});
     for k in fields {
@@ -359,6 +369,11 @@ pub(crate) fn init(c: &Client, o: &Opts, validate_only: bool) -> Result<V> {
             .with(read_json(&file, json!({}))?)
             .with(changes.clone());
         let r = c.propose(next.clone())?;
+        check!(
+            !r.b("takeOffered") || backlog::reaches(c, &r),
+            400,
+            "Tickets offered to a team must reach its repository: add --merge push, or --delivery github."
+        );
         if git && !r.s("base").is_empty() {
             let branch = format!("refs/heads/{}", r.s("base"));
             check!(
@@ -401,6 +416,8 @@ pub(crate) fn init(c: &Client, o: &Opts, validate_only: bool) -> Result<V> {
                 }
                 write_json(row.s("recipe"), &next)?;
                 c.bind(row.s("id"), path, true)?;
+                // The service goes by them from now on.
+                ipc::signal(&c.home.join("capacity.changed"))
             }
             // A sensitive path that matches nothing protects nothing.
             let files = git::git(path, &["ls-files", "-z"]).unwrap_or_default();

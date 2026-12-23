@@ -201,8 +201,10 @@ pub(crate) fn answered(details: &V) -> bool {
         .take_while(|e| e["action"] != "usage")
         .any(|e| matches!(e.s("action"), "answer" | "correct" | "review" | "revision"))
 }
-/// The latest entries of the thread that carry a word, oldest first.
+/// The latest entries of the thread that carry a word, oldest first. Those of
+/// anyone but the person the agent works for say whose they are.
 pub(crate) fn said(details: &V) -> Vec<String> {
+    let holder = details["ticket"]["claim"].s("account");
     let mut out = latest(details)
         .into_iter()
         .filter(|e| spoken(e))
@@ -211,7 +213,11 @@ pub(crate) fn said(details: &V) -> Vec<String> {
             let text = e.s("detail").trim();
             let part = excerpt(text, QUOTED);
             let cut = if part.len() < text.len() { CUT } else { "" };
-            format!("- {} · {}{cut}", e.s("action"), part.trim_end())
+            let who = match e.s("actor") {
+                actor if holder.is_empty() || actor.is_empty() || actor == holder => String::new(),
+                actor => format!("{actor} · "),
+            };
+            format!("- {} · {who}{}{cut}", e.s("action"), part.trim_end())
         })
         .collect::<Vec<_>>();
     out.reverse();

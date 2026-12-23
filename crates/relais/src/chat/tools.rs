@@ -3,6 +3,7 @@ use super::{
     *,
 };
 use crate::{
+    backlog,
     commands::output,
     mcp::{self, Mcp},
 };
@@ -55,6 +56,13 @@ pub(super) fn summary(t: &V) -> String {
         parts.push(format!("P{}", t.i("priority")))
     }
     parts.join(" · ")
+}
+/// What the model reads of a ticket that is saved and not started.
+fn kept(first: &str) -> String {
+    if first.is_empty() {
+        return "Saved. Wait for the user to request a start in chat.".into();
+    }
+    format!("Saved, not started: this message already started {first}. Say so, and start it when they ask.")
 }
 fn keep_tests(b: &mut V, keep: bool, current: &V) {
     if keep {
@@ -290,7 +298,7 @@ impl Conversation {
         }
         Ok(())
     }
-    fn check_start(&self, b: &V, turn: &V) -> Result<()> {
+    fn check_start(&self, b: &V, turn: &V, queue: bool) -> Result<()> {
         if b.b("start") {
             check!(
                 !turn.b("live"),
@@ -302,7 +310,11 @@ impl Conversation {
                 403,
                 "This message does not authorise a run."
             );
-            self.check(turn)?;
+            if queue {
+                self.current(turn)?
+            } else {
+                self.check(turn)?
+            }
         }
         Ok(())
     }
@@ -374,7 +386,7 @@ impl Conversation {
             }
             return Ok(json!({}));
         }
-        let first = fs::read_to_string(self.grant(&turn)).unwrap_or_default();
+        let first = self.first(&turn);
         if !first.is_empty() {
             let t = self.ticket(&first).unwrap_or_default();
             let place = if t["route"] == "here" {
@@ -445,7 +457,7 @@ impl Conversation {
         let done = match done {
             Ok(done) => done,
             Err(e) => {
-                let id = fs::read_to_string(self.grant(&turn)).unwrap_or_default();
+                let id = self.first(&turn);
                 let t = self.ticket(&id).unwrap_or_default();
                 if t["route"] == "here" && matches!(t.s("state"), "open" | "paused") {
                     write_json(&missed, &json!({"id":id,"path":b["path"]}))?;
@@ -510,19 +522,10 @@ impl Conversation {
             },
             true,
         )?;
-        // A message starts one job. What else it asks for is kept, so that the
-        // model has nothing to write again. The same job is not kept twice.
-        let first = fs::read_to_string(self.grant(&turn))
-            .ok()
-            .filter(|id| {
-                b.b("start")
-                    && starts(&turn)
-                    && self.ticket(id).is_ok_and(|t| t["title"] != b["title"])
-            })
-            .unwrap_or_default();
-        let start = b.b("start") && first.is_empty();
-        if start {
-            self.check_start(b, &turn)?;
+        let (first, queue) = self.place(b, &b["title"], &project, &turn)?;
+        let start = b.b("start") && !queue && first.is_empty();
+        if start || queue {
+            self.check_start(b, &turn, queue)?;
             self.check_shown(b, &project, &turn)?
         }
         self.check_deps(b)?;
@@ -560,12 +563,53 @@ impl Conversation {
         if start {
             return self.dispatch(&json!({"id":t["id"],"background":b.b("background")}), form);
         }
-        let why = if first.is_empty() {
-            "Saved. Wait for the user to request a start in chat.".to_owned()
+        let how = if queue {
+            self.line_up(&t, &turn)?
         } else {
-            format!("Saved, not started: this message already started {first}. Say so, and start it when they ask.")
+            kept(&first)
         };
-        Ok(json!(format!("{} · {why}", summary(&t))))
+        Ok(json!(format!("{} · {how}", summary(&t))))
+    }
+    /// Where a ticket goes that this message wants started: the job it has
+    /// already started, if that is another one, and whether this one joins the
+    /// list. A message starts one job at once. What a team is offered, or what
+    /// someone else is given, starts in its turn on their devices. So does the
+    /// rest here, where the list goes on by itself. Elsewhere it is kept, and
+    /// the model has nothing to write again. The same job is not kept twice.
+    fn place(&self, b: &V, title: &V, project: &str, turn: &V) -> Result<(String, bool)> {
+        if !b.b("start") || !starts(turn) {
+            return Ok(Default::default());
+        }
+        let first = self.first(turn);
+        let other = !first.is_empty() && self.ticket(&first).is_ok_and(|t| t["title"] != *title);
+        let first = if other { first } else { String::new() };
+        let alone = other && self.c.recipe(project)?.b("autoStart");
+        let team = b.has("assignee") && !self.c.local();
+        let queue = alone || team && b["assignee"] != self.c.me()?["actor"]["account"];
+        Ok((first, queue))
+    }
+    /// Asks for the start of a ticket that was just written. The model reads
+    /// once how to see what becomes of them all.
+    fn line_up(&mut self, t: &V, turn: &V) -> Result<String> {
+        let told = |d: &V| d["nonce"] == turn["nonce"] && d.b("queued");
+        let again = self.drafts.values().any(told);
+        let asked = match backlog::ask(&self.c, t, true) {
+            Ok(asked) => asked,
+            Err(e) => {
+                return Ok(format!(
+                    "Saved, not started: {}",
+                    local_error(&e.to_string())
+                ))
+            }
+        };
+        self.queued(turn, t)?;
+        self.remember(&asked, turn, V::Null)?;
+        self.drafts.entry(t.s("id").to_owned()).or_default()["queued"] = json!(true);
+        Ok(if again {
+            "Start asked for.".into()
+        } else {
+            "Start asked for: it goes in its turn, after what it depends on. Once all are written, read workspace queue and tell them what starts, what waits for what and what is missing.".into()
+        })
     }
     fn edit(&self, b: &V) -> Result<V> {
         let t = self.ticket(b.s("id"))?;
@@ -581,7 +625,11 @@ impl Conversation {
     fn bundle(&mut self, b: &V) -> Result<V> {
         let project = self.project_id(&b["project"], true)?;
         let turn = self.latest()?;
-        self.check_start(b, &turn)?;
+        let (before, queue) = self.place(b, &b["tasks"][0]["title"], &project, &turn)?;
+        let start = b.b("start") && !queue && before.is_empty();
+        if start || queue {
+            self.check_start(b, &turn, queue)?
+        }
         check!(
             b["tasks"].is_array() && !self.c.recipe(&project)?.s("regression").is_empty(),
             409,
@@ -609,14 +657,20 @@ impl Conversation {
             alerts::follow(&self.folder, first.s("topic"), true, &self.session)?;
         }
         self.remember(first, &turn, V::Null)?;
-        if b.b("start") {
+        if start {
             return self.dispatch(
                 &json!({"id":first["id"],"background":b.b("background")}),
                 None,
             );
         }
+        let notice = if queue {
+            Some(self.line_up(first, &turn)?)
+        } else {
+            (!before.is_empty()).then(|| kept(&before))
+        };
         Ok(
-            json!({"id":first["bundle"],"steps":page["tickets"].list().iter().map(summary).collect::<Vec<_>>()}),
+            json!({"id":first["bundle"],"steps":page["tickets"].list().iter().map(summary).collect::<Vec<_>>(),
+                "notice":notice}).compact(),
         )
     }
     fn details(&mut self, b: &V) -> Result<V> {

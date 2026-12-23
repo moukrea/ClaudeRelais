@@ -1,0 +1,855 @@
+//! The tickets of a project as one list: what runs, what starts next on this
+//! device, and what each of the others waits for. The service starts them in
+//! this order, and the commands and a conversation show it.
+use crate::{
+    client::Client, commands::output, common::*, continuation, desk::service, git, jobs, usage,
+};
+use chrono::{Local, NaiveTime, TimeZone};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The least a ticket is started with, as a share of its usual budget. Less
+/// would stop it halfway, and cost without a result.
+const SHARE: f64 = 0.25;
+
+/// What a ticket is told when its project already runs as many as it allows.
+const FULL: &str = "no free place · ";
+
+/// What becomes of a ticket on this device.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Turn {
+    /// An agent works on it, here or on another device.
+    Runs,
+    /// Cut by an outage or the like, it is taken up where it was.
+    Again,
+    Start,
+    Waits,
+}
+pub(crate) struct Row<'a> {
+    pub t: &'a V,
+    pub turn: Turn,
+    /// What it waits for, as a person reads it.
+    pub why: String,
+    /// When to look again, for what no event announces.
+    pub until: i64,
+    /// The tickets its launch works through: a bundle runs its steps in turn.
+    pub steps: Vec<V>,
+}
+impl Row<'_> {
+    /// The name of the permit its launch leaves.
+    pub fn launch(&self) -> String {
+        launch(self.t, self.turn)
+    }
+    /// What this launch has cost so far, which counts in its limit.
+    pub fn past(&self) -> f64 {
+        self.steps.iter().map(|t| t["usage"].n("usd")).sum()
+    }
+}
+fn launch(t: &V, turn: Turn) -> String {
+    let kind = if turn == Turn::Again {
+        "again"
+    } else {
+        "start"
+    };
+    format!("{kind}-{}", t.i("rev"))
+}
+/// Every ticket that is not closed, by priority then by age: those of a
+/// project, or of several.
+pub(crate) fn open(c: &Client, project: &V) -> Result<Vec<V>> {
+    let mut all: Vec<V> = vec![];
+    let mut seen = BTreeSet::new();
+    for offset in (0..10_000).step_by(100) {
+        let page = c.list(json!({"project":project,"state":"active","order":"priority","offset":offset,"limit":100}))?;
+        let rows = page["tickets"].list();
+        // One that moves between two pages is read twice.
+        for t in rows {
+            if seen.insert(t.s("id").to_owned()) {
+                all.push(t.clone())
+            }
+        }
+        if rows.len() < 100 {
+            break;
+        }
+    }
+    Ok(all)
+}
+/// An agent works on it now, as the stores count it.
+fn runs(t: &V) -> bool {
+    active(t)
+        && !t["claim"].b("manual")
+        && !t.has("point")
+        && (!t["claim"].b("watched") || now() < heard(t))
+}
+/// Until when a claim holds its place without another sign of its device.
+fn heard(t: &V) -> i64 {
+    t.i("lastSeen") + jobs::SILENCE.as_millis() as i64
+}
+/// Whether two tickets name the same file, or one of them a folder that holds
+/// it. A report changes no file.
+pub(crate) fn shares(a: &V, b: &V) -> bool {
+    let paths = |t: &V| {
+        let one = |s: &&str| format!("{}/", strip_line(s).trim_end_matches('/'));
+        t["scope"].strings().iter().map(one).collect::<Vec<_>>()
+    };
+    let (own, other) = (paths(a), paths(b));
+    let meet = |a: &String, b: &String| a.starts_with(b.as_str()) || b.starts_with(a.as_str());
+    a["proof"] != "report"
+        && b["proof"] != "report"
+        && own.iter().any(|a| other.iter().any(|b| meet(a, b)))
+}
+/// Who needs each ticket and how soon: its own person and priority, or those of
+/// the tickets that wait for it. Nearer comes first.
+fn needs<'a>(
+    tickets: &'a [V],
+    account: &str,
+    takes: impl Fn(&V) -> bool,
+) -> BTreeMap<&'a str, (bool, i64)> {
+    let ids = tickets
+        .iter()
+        .map(|t| (t.s("id"), t))
+        .collect::<BTreeMap<_, _>>();
+    let mut found = tickets
+        .iter()
+        .map(|t| (t.s("id"), (t["assignee"] != account, t.i("priority"))))
+        .collect::<BTreeMap<_, _>>();
+    let asked = |t: &&V| t["state"] == "open" && t.b("started") && takes(t);
+    let mut left = tickets.iter().filter(asked).collect::<Vec<_>>();
+    while let Some(t) = left.pop() {
+        let own = found[t.s("id")];
+        for id in t["depends"].strings() {
+            let Some(before) = ids.get(id) else { continue };
+            let was = found[id];
+            let next = (was.0 && own.0, was.1.min(own.1));
+            if next != was {
+                found.insert(before.s("id"), next);
+                left.push(before)
+            }
+        }
+    }
+    found
+}
+/// The tickets one launch works through.
+pub(crate) fn steps(c: &Client, t: &V) -> Result<Vec<V>> {
+    if !t.has("bundle") {
+        return Ok(vec![t.clone()]);
+    }
+    let page = c.list(json!({"bundle":t["bundle"]}))?;
+    Ok(page["tickets"].list().to_vec())
+}
+/// The service of this device has started the ticket once: a person had asked
+/// for it. A bundle leaves its permit on the step it was started from.
+fn granted(c: &Client, t: &V) -> Result<bool> {
+    for step in steps(c, t)? {
+        if known(c, step.s("id")) && jobs::permits(c, step.s("id"), "start")? > 0 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+/// Asks for the start of several tickets, or withdraws it, then shows what
+/// becomes of each.
+pub(crate) fn ask_all(c: &Client, tickets: &[V], on: bool) -> Result<V> {
+    let mut bundles = BTreeSet::new();
+    let (mut done, mut refused) = (vec![], vec![]);
+    for t in tickets {
+        if t.has("bundle") && !bundles.insert(t.s("bundle")) {
+            continue;
+        }
+        match ask(c, t, on) {
+            Ok(t) => done.push(t),
+            Err(e) => refused.push(json!({"id":t["id"],"why":local_error(&e.to_string())})),
+        }
+    }
+    check!(!done.is_empty(), 409, refused[0].s("why"));
+    let projects = done.iter().map(|t| t.s("project")).collect::<BTreeSet<_>>();
+    let projects = projects.into_iter().collect::<Vec<_>>();
+    let plans = views(c, &projects, &c.me()?)?;
+    Ok(json!({"tickets":done,"refused":refused,"plans":plans}))
+}
+/// Asks for the start of a ticket, or withdraws it. A bundle is asked for as a
+/// whole, whichever step names it. What was cut goes on by itself, until that
+/// is withdrawn too.
+pub(crate) fn ask(c: &Client, t: &V, on: bool) -> Result<V> {
+    let set = |t: &V| {
+        if on {
+            return c.change(t, "launch", json!({}));
+        }
+        // A store of an earlier release does not know this action, and says
+        // that nobody holds the ticket. Any edit withdraws the start there. One
+        // that was cut would lose its work with it: this device forgets it.
+        c.change(t, "hold", json!({}))
+            .or_else(|e| match (status(&e), t.s("state")) {
+                (403 | 404, "open") => c.change(t, "edit", json!({})),
+                (404, _) => continuation::leave(c, t).map(|()| t.clone()),
+                _ => Err(e),
+            })
+    };
+    let steps = steps(c, t)?;
+    let stopped = |s: &V| s["state"] == "paused" && s.b("started");
+    let wanted = |s: &V| s["state"] == "open" || !on && stopped(s);
+    let next = steps.iter().find(|s| wanted(s));
+    let named = next.filter(|_| !wanted(t)).unwrap_or(t);
+    for step in &steps {
+        if step["id"] != named["id"] && wanted(step) && step.b("started") != on {
+            set(step)?;
+        }
+    }
+    set(named)
+}
+/// A person read what this ticket was to deliver, away from the device that
+/// works on it, and asked for something else.
+fn corrected(t: &V) -> bool {
+    t["state"] == "paused" && t["point"]["kind"] == "pause" && t.b("resumeRequested")
+}
+/// Whether this device may go on with a ticket that stopped, with no other word
+/// from a person.
+fn goes_on(c: &Client, t: &V) -> Result<bool> {
+    let own = t["claim"]["device"] == c.device() && t.b("started") && t.i("blocked") == 0;
+    Ok(own && (corrected(t) || continuation::interrupted(c, t)?))
+}
+/// Whether this device has ever worked on a ticket.
+fn known(c: &Client, id: &str) -> bool {
+    c.root.join("jobs").join(id).is_dir()
+}
+fn clock(at: i64) -> String {
+    let form = if at - now() < DAY / 2 {
+        "%H:%M"
+    } else {
+        l("%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M")
+    };
+    Local
+        .timestamp_millis_opt(at)
+        .earliest()
+        .map_or_else(String::new, |t| t.format(form).to_string())
+}
+/// Why a launch did nothing, and when it is tried again.
+pub(crate) fn refusal(launch: &V) -> String {
+    let (why, at) = (launch.s("why"), clock(launch.i("at")));
+    format!("{}{why}{}{at}", tr("refused · "), tr(" · tried again at "))
+}
+/// Whether what this device delivers reaches the others. Kept on the machine
+/// that took it, the result of an offered ticket would reach nobody, nor the
+/// tickets that wait for it.
+pub(crate) fn reaches(c: &Client, r: &V) -> bool {
+    c.local() || r["delivery"] != "integration" || r["merge"] == "push"
+}
+/// Whether this device takes the tickets offered to everyone: the service if it
+/// was told to, and a person who asks for the next one by hand.
+pub(crate) fn takes_offered(c: &Client, r: &V, hand: bool) -> bool {
+    (hand || r.b("takeOffered")) && reaches(c, r)
+}
+/// What keeps an open ticket from its turn, files and places aside.
+fn hindered(
+    shared: bool,
+    account: &str,
+    t: &V,
+    listed: &BTreeSet<&str>,
+) -> Result<Option<(String, i64)>> {
+    let said = |text: String| Ok(Some((text, 0)));
+    if t.has("point") {
+        return said(tr("a manager decides on this request").into());
+    }
+    if !t.b("started") {
+        return said(tr("not launched").into());
+    }
+    if t["assignee"] == "*" {
+        if !shared {
+            return said(tr("offered to everyone, and this device does not take them").into());
+        }
+        // One of an earlier release does not compare the files.
+        if !t.has("overlap") {
+            return said(tr("offered to everyone, once the shared store is updated").into());
+        }
+    } else if t["assignee"] != account {
+        return said(format!("{}{}", tr("for "), t.s("assignee")));
+    }
+    if t.b("withdrawn") {
+        return said(tr("a ticket it follows was withdrawn").into());
+    }
+    if t.i("blocked") > 0 || t.b("needsAccess") {
+        let all = t["depends"].strings();
+        let left = all.iter().filter(|id| listed.contains(**id));
+        let mut names = left.copied().collect::<Vec<_>>();
+        if (names.len() as i64) < t.i("blocked") {
+            names = all
+        }
+        return said(if names.is_empty() {
+            tr("after a ticket you cannot see").into()
+        } else {
+            format!("{}{}", tr("after "), names.join(", "))
+        });
+    }
+    let at = t.i("notBefore");
+    if at > now() {
+        return Ok(Some((format!("{}{}", tr("not before "), clock(at)), at)));
+    }
+    Ok(None)
+}
+/// How a ticket that nothing starts stands: a person has it, or is awaited.
+fn standing(t: &V) -> String {
+    let claim = &t["claim"];
+    let point = t["point"].s("kind");
+    if t["state"] == "paused" && t["point"].has("text") {
+        let text = one_line(t["point"].s("text"), 160);
+        return format!("{} · {text}", output::label("state", "paused"));
+    }
+    if active(t) && claim.b("manual") {
+        return tr("by hand").into();
+    }
+    if active(t) && point.is_empty() {
+        return tr("no sign from its device").into();
+    }
+    let state = output::label("state", t.s("state"));
+    if point.is_empty() {
+        state.into()
+    } else {
+        format!("{state} · {}", output::label("reason", point))
+    }
+}
+/// Why the service starts nothing more for now, once too little is left of the
+/// day. A day may have less than a ticket usually costs at most.
+pub(crate) fn dry(r: &V, left: f64, spent: f64) -> Option<&'static str> {
+    let most = r.n("dayBudget");
+    let least = r.n("budget").min(most) * SHARE;
+    (left < least).then_some(if most - spent < least {
+        "The budget of the day is used up here. Tickets wait for tomorrow."
+    } else {
+        "What runs here may still cost all that is left for today. The next tickets wait for it to end."
+    })
+}
+/// Why the launch of a ticket whose turn has come would end for nothing.
+fn spoiled(c: &Client, project: &str, r: &V, row: &Row) -> Option<String> {
+    let t = row.t;
+    let starts = row.turn == Turn::Start;
+    let (past, usual) = (row.past(), r.n("budget"));
+    // What was cut had begun, like a bundle at its next step: it goes on with
+    // whatever is left.
+    let whole = starts && t.i("step") <= 1;
+    if usual - past < if whole { usual * SHARE } else { 0.01 } {
+        let used = tr("its budget is used up · ");
+        return Some(format!("{used}{past:.2}/{usual:.2} USD"));
+    }
+    // The steps of a bundle build on a branch of the device that began.
+    let before = row.steps.iter().find(|s| s.i("step") + 1 == t.i("step"));
+    let before = before.filter(|_| starts)?;
+    let live = git::current_base(c, project, r, t).unwrap_or_default();
+    (live["stageHead"] != before["evidence"]["sha"])
+        .then(|| tr("its first steps were done on another device").into())
+}
+/// The places of a project, across the devices of everyone.
+pub(crate) fn places(me: &V, project: &str) -> i64 {
+    let mut all = me["projects"].list().iter();
+    all.find(|p| p["id"] == project)
+        .and_then(|p| p["parallel"].as_i64())
+        .unwrap_or(1)
+}
+/// The turn of each ticket of a project on this device. What runs comes first,
+/// then what may start in its order, then what waits. By hand, a person may take
+/// more than the service: what is offered to everyone, and what was cut after
+/// they had started it themselves.
+pub(crate) fn plan<'a>(
+    c: &Client,
+    project: &str,
+    r: &V,
+    me: &V,
+    tickets: &'a [V],
+    hand: bool,
+) -> Result<Vec<Row<'a>>> {
+    let account = me["actor"].s("account");
+    let shared = takes_offered(c, r, hand);
+    let takes = |t: &V| t["assignee"] == account || t["assignee"] == "*" && shared;
+    let listed = tickets.iter().map(|t| t.s("id")).collect::<BTreeSet<_>>();
+    let row = |t, turn, why, until| Row {
+        t,
+        turn,
+        why,
+        until,
+        steps: vec![],
+    };
+    let (mut rows, mut queue, mut rest) = (vec![], vec![], vec![]);
+    let mut busy = vec![];
+    for t in tickets {
+        let id = t.s("id");
+        let here = known(c, id);
+        // One just launched has not claimed its ticket yet, and takes a place.
+        // So does a bundle between two of its steps.
+        let idle = matches!(t.s("state"), "open" | "paused");
+        let between = idle && t.i("step") > 1 && t.i("blocked") == 0;
+        if runs(t)
+            || here && idle && jobs::taken(c, id)?
+            || between && jobs::walked(c, t.s("bundle"))?
+        {
+            // A job of this device that lost the store may have ended without a
+            // word there. No event tells it.
+            let claim = &t["claim"];
+            let own = claim["device"] == c.device() && claim.b("watched") && !idle;
+            let until = if own && !t.b("stale") && !jobs::taken(c, id)? {
+                // The clock of the store may be a little behind.
+                jobs::doubted(t).max(now() + 10_000)
+            } else {
+                0
+            };
+            busy.push(t);
+            rows.push(row(t, Turn::Runs, String::new(), until));
+            continue;
+        }
+        // Refused before any work, a launch is tried again later. The ticket
+        // then stands as it stood before.
+        let kind = if t["state"] == "open" {
+            Turn::Start
+        } else {
+            Turn::Again
+        };
+        let refused = if here && idle {
+            jobs::retry(c, t, &launch(t, kind))?
+        } else {
+            V::Null
+        };
+        let turn = match t.s("state") {
+            "open" => match hindered(shared, account, t, &listed)? {
+                None => Turn::Start,
+                Some((why, until)) => {
+                    rest.push(row(t, Turn::Waits, why, until));
+                    continue;
+                }
+            },
+            "paused" if here && goes_on(c, t)? && (hand || granted(c, t)?) => Turn::Again,
+            _ => {
+                rest.push(row(t, Turn::Waits, standing(t), 0));
+                continue;
+            }
+        };
+        let at = refused.i("at");
+        if at > now() {
+            rest.push(row(t, Turn::Waits, refusal(&refused), at));
+            continue;
+        }
+        queue.push((t, turn))
+    }
+    let needs = needs(tickets, account, takes);
+    // Work that has not landed yet would conflict with a change made next to it.
+    let kept = |t: &&V| t.has("claim") && !runs(t);
+    let unlanded = tickets.iter().filter(kept).collect::<Vec<_>>();
+    queue.sort_by_key(|(t, turn)| {
+        let (theirs, priority) = needs[t.s("id")];
+        let near = *turn == Turn::Start && unlanded.iter().any(|u| shares(t, u));
+        let age = (t.i("created"), t.s("id"));
+        (*turn != Turn::Again, theirs, priority, near, age)
+    });
+    let (all, room) = (places(me, project), jobs::room(c)?);
+    let (mut taken, mut left) = (busy.len() as i64, room);
+    // The end of a run is an event, and the silence of its device is not.
+    let watched = |t: &&&V| t["claim"].b("watched") && t["claim"]["device"] != c.device();
+    let silent = busy.iter().filter(watched).map(|t| heard(t)).min();
+    let mut ahead: Vec<&V> = vec![];
+    for (t, turn) in queue {
+        let why = |text: &str, other: &V| Some(format!("{}{}", tr(text), other.s("id")));
+        let mut held = None;
+        if turn == Turn::Start {
+            held = busy
+                .iter()
+                .find(|b| shares(t, b))
+                .and_then(|b| why("same files as ", b))
+                // Placed before it and waiting for the same files, a ticket
+                // would never get them.
+                .or_else(|| {
+                    let first = ahead.iter().find(|a| shares(t, a));
+                    first.and_then(|a| why("same files, after ", a))
+                })
+        }
+        // The store may count more of them: an earlier release also counts a
+        // device gone silent, and another clock is late. It would refuse.
+        let refuses = taken < all && t.b("busy");
+        if held.is_none() && (taken >= all || refuses) {
+            held = Some(format!("{}{}/{all}", tr(FULL), taken.max(all)))
+        }
+        if held.is_none() && left <= 0 {
+            held = Some(tr("this device already runs as many jobs as its settings allow").into())
+        }
+        ahead.push(t);
+        if let Some(why) = held {
+            let until = if refuses {
+                now() + 60_000
+            } else {
+                silent.unwrap_or(0)
+            };
+            rows.push(row(t, Turn::Waits, why, until));
+            continue;
+        }
+        let next = Row {
+            steps: steps(c, t)?,
+            ..row(t, turn, String::new(), 0)
+        };
+        if let Some(why) = spoiled(c, project, r, &next) {
+            ahead.pop();
+            rest.push(row(t, Turn::Waits, why, 0));
+            continue;
+        }
+        taken += 1;
+        left -= 1;
+        rows.push(next)
+    }
+    rows.append(&mut rest);
+    Ok(rows)
+}
+/// What a person should know of a project beside its tickets: whether this
+/// device starts them alone, and what holds them all.
+fn notes(c: &Client, project: &str, r: &V, me: &V, asked: i64) -> Result<Vec<String>> {
+    let mut all = vec![];
+    if me.b("paused") {
+        all.push(tr(output::PAUSED).to_owned())
+    }
+    if !r.b("autoStart") {
+        let text = "Nothing starts them automatically on this device. To allow it, within a limit for each day: claude-relais init --auto-start --day-budget 20";
+        all.push(tr(text).to_owned());
+        return Ok(all);
+    }
+    let purse = Purse::open(c)?;
+    let (left, spent) = purse.left(c, project, r)?;
+    let text = if c.local() {
+        "This device starts them automatically, in this order. Spent today: "
+    } else {
+        "This device starts them automatically, in this order. The others that are set to do so take some too. Spent here today: "
+    };
+    let most = r.n("dayBudget");
+    all.push(format!("{}{spent:.2}/{most:.2} USD", tr(text)));
+    all.extend(dry(r, left, spent).map(|text| tr(text).to_owned()));
+    if !service::runs(c) {
+        let text = "The service that starts them is off: claude-relais service install";
+        all.push(tr(text).to_owned())
+    }
+    let until = continuation::hold(c)?;
+    if until > now() {
+        let text = "No quota left or no answer from Claude. Launches wait until ";
+        all.push(format!("{}{}", tr(text), clock(until)))
+    }
+    if asked >= r.i("maxDecisions") {
+        let text = "Too many decisions wait for a reply. Tickets wait for them.";
+        all.push(tr(text).to_owned())
+    }
+    Ok(all)
+}
+/// The list of each project as a person or a conversation reads it.
+pub(crate) fn views(c: &Client, projects: &[&str], me: &V) -> Result<Vec<V>> {
+    let asked = asked(c, me["actor"].s("account"))?;
+    let mut tickets: BTreeMap<String, Vec<V>> = BTreeMap::new();
+    for some in projects.chunks(60) {
+        for t in open(c, &json!(some))? {
+            tickets
+                .entry(t.s("project").to_owned())
+                .or_default()
+                .push(t)
+        }
+    }
+    let all = projects.iter().map(|id| {
+        let tickets = tickets.remove(*id).unwrap_or_default();
+        view(c, id, me, &tickets, asked)
+    });
+    all.collect()
+}
+/// The turn of each ticket of a project on this device, and what it waits for.
+fn view(c: &Client, project: &str, me: &V, tickets: &[V], asked: i64) -> Result<V> {
+    let r = c.recipe(project)?;
+    // Where no service starts them, a person does, one after the other.
+    let hand = !r.b("autoStart");
+    let rows = plan(c, project, &r, me, tickets, hand)?;
+    let running = rows.iter().filter(|row| row.turn == Turn::Runs).count();
+    let shown = rows.iter().map(|row| {
+        let claim = &row.t["claim"];
+        let (turn, why) = match row.turn {
+            Turn::Runs if claim.is_object() => {
+                let who = [claim.s("account"), tr(" on "), claim.s("label")];
+                ("runs", who.concat())
+            }
+            Turn::Runs => ("runs", tr("starting").to_owned()),
+            Turn::Again if corrected(row.t) => {
+                ("next", tr("goes on with the correction").to_owned())
+            }
+            Turn::Again => ("next", tr("goes on where it was cut").to_owned()),
+            Turn::Start => ("next", String::new()),
+            Turn::Waits => ("waits", row.why.clone()),
+        };
+        json!({"id":row.t["id"],"title":row.t["title"],"turn":turn,"why":why})
+    });
+    let shown = shown.collect::<Vec<_>>();
+    let mut notes = notes(c, project, &r, me, asked)?;
+    let offered = |t: &V| t["state"] == "open" && t.b("started") && t["assignee"] == "*";
+    if tickets.iter().any(offered) && !takes_offered(c, &r, hand) {
+        let text = "To take the tickets offered to everyone too: claude-relais init --take-offered";
+        // Kept here, their result would reach nobody: it would be refused.
+        let push = if reaches(c, &r) { "" } else { " --merge push" };
+        notes.push(format!("{}{push} --accept", tr(text)))
+    }
+    let places = places(me, project);
+    if places < 8 && rows.iter().any(|row| row.why.starts_with(tr(FULL))) {
+        let text = "To run more of them side by side, an administrator types: claude-relais admin update-project ";
+        let more = (places + 2).min(8);
+        notes.push(format!("{}{project} --parallel {more}", tr(text)))
+    }
+    Ok(json!({"project":project,"running":running,"places":places,"notes":notes,"tickets":shown}))
+}
+/// The decisions that wait for a person on the work of their own devices. The
+/// tickets of a team they only wrote hold nothing back here.
+pub(crate) fn asked(c: &Client, account: &str) -> Result<i64> {
+    let page = c.list(json!({"inbox":1,"mine":account,"limit":100}))?;
+    let theirs = |t: &&V| t.has("claim") && t["claim"]["account"] != account;
+    Ok(page.i("total") - page["tickets"].list().iter().filter(theirs).count() as i64)
+}
+/// A day on the clock of this machine: its name, its start and its end.
+fn day(date: chrono::NaiveDate) -> (String, i64, i64) {
+    let at = |d: chrono::NaiveDate| {
+        Local
+            .from_local_datetime(&d.and_time(NaiveTime::MIN))
+            .earliest()
+            .map_or_else(now, |t| t.timestamp_millis())
+    };
+    let next = date.succ_opt().unwrap_or(date);
+    (date.to_string(), at(date), at(next))
+}
+/// What the tickets that start alone may cost today on this device. Each start
+/// sets its share aside, since its cost is known only once it has ended.
+pub(crate) struct Purse {
+    file: PathBuf,
+    ledger: V,
+    since: i64,
+    pub midnight: i64,
+}
+impl Purse {
+    pub fn open(c: &Client) -> Result<Self> {
+        let file = c.root.join("service.json");
+        let (today, since, midnight) = day(Local::now().date_naive());
+        let mut ledger = read_json(&file, json!({}))?;
+        if ledger["day"] != today {
+            ledger = Self::renewed(c, &ledger, since)?.with(json!({"day":today}))
+        }
+        Ok(Self {
+            file,
+            ledger,
+            since,
+            midnight,
+        })
+    }
+    /// What a new day keeps of the one before: the shares of the tickets that
+    /// still run, less what they had already spent.
+    fn renewed(c: &Client, ledger: &V, since: i64) -> Result<V> {
+        let mut kept = json!({});
+        let Ok(date) = ledger.s("day").parse() else {
+            return Ok(kept);
+        };
+        let before = day(date).1;
+        for (project, grants) in ledger.as_object().into_iter().flatten() {
+            for (key, grant) in grants.as_object().into_iter().flatten() {
+                let ids = grant["steps"].strings();
+                if !Self::live(c, key, &ids)? {
+                    continue;
+                }
+                let spent = used(c, &ids, project, before)? - used(c, &ids, project, since)?;
+                let usd = (grant.n("usd") - spent).max(0.);
+                kept[project][key] = json!({"usd":usd,"steps":ids})
+            }
+        }
+        Ok(kept)
+    }
+    /// Whether a launch still spends its share, be it between two steps of its
+    /// bundle, which gives its name to the share.
+    fn live(c: &Client, key: &str, ids: &[&str]) -> Result<bool> {
+        for id in ids {
+            if jobs::taken(c, id)? {
+                return Ok(true);
+            }
+        }
+        jobs::walked(c, key)
+    }
+    /// What is left today for a project, the shares of what runs set aside, and
+    /// what it has spent.
+    pub fn left(&self, c: &Client, project: &str, r: &V) -> Result<(f64, f64)> {
+        let spent = files(c.root.join("jobs"))?
+            .iter()
+            .map(|dir| usage::spent(dir, project, self.since))
+            .sum::<Result<f64>>()?;
+        let mut aside = 0.;
+        for (key, grant) in self.ledger[project].as_object().into_iter().flatten() {
+            let ids = grant["steps"].strings();
+            if Self::live(c, key, &ids)? {
+                aside += (grant.n("usd") - used(c, &ids, project, self.since)?).max(0.)
+            }
+        }
+        Ok((r.n("dayBudget") - spent - aside, spent))
+    }
+    /// Sets aside what a launch may still cost. What its ticket spent today
+    /// before an outage comes on top. Taken up again from another step, a
+    /// bundle keeps one share.
+    pub fn grant(&mut self, c: &Client, project: &str, row: &Row, usd: f64) -> Result<()> {
+        let ids = row.steps.iter().map(|s| s.s("id")).collect::<Vec<_>>();
+        let whole = used(c, &ids, project, self.since)? + usd.max(0.);
+        let key = if row.t.has("bundle") { "bundle" } else { "id" };
+        self.ledger[project][row.t.s(key)] = json!({"usd":whole,"steps":ids});
+        write_json(&self.file, &self.ledger)
+    }
+}
+/// What some tickets have cost on this device since a time.
+fn used(c: &Client, ids: &[&str], project: &str, since: i64) -> Result<f64> {
+    let cost = |id: &&str| usage::spent(&jobs::dir(c, id)?, project, since);
+    ids.iter().map(cost).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_tickets_share_a_file_or_the_folder_that_holds_it() {
+        let of = |scope: &[&str]| json!({"scope":scope,"proof":"command"});
+        for (a, b, meet) in [
+            (&["src"][..], &["src/a.ts"][..], true),
+            (&["src/"], &["src/a.ts:10-20"], true),
+            (&["src/a.ts"], &["src/a.tsx"], false),
+            (&["a", "b/c"], &["d", "b/c/e"], true),
+            (&["src"], &[], false),
+        ] {
+            assert_eq!(shares(&of(a), &of(b)), meet, "{a:?} {b:?}");
+            assert_eq!(shares(&of(b), &of(a)), meet, "{b:?} {a:?}");
+        }
+        let report = of(&["src"]).with(json!({"proof":"report"}));
+        assert!(!shares(&report, &of(&["src"])) && !shares(&of(&["src"]), &report));
+    }
+    /// A person alone with a store, in a project with two places.
+    fn alone() -> Result<(tempfile::TempDir, Client, V, V)> {
+        let (tmp, state) = crate::tests::isolated()?;
+        let c = Client::connect(state, None)?;
+        let me = json!({"actor":{"account":"me"},"projects":[{"id":"demo","parallel":2}]});
+        let r = crate::config::defaults().with(json!({"autoStart":true,"dayBudget":20}));
+        Ok((tmp, c, me, r))
+    }
+    #[test]
+    fn what_was_cut_keeps_its_files_from_a_start_of_the_same_pass() -> Result<()> {
+        let (_tmp, c, me, r) = alone()?;
+        let t = |id: &str, more: V| {
+            let own = json!({"id":id,"project":"demo","assignee":"me","priority":2,"rev":3});
+            own.with(json!({"scope":["a.txt"],"proof":"command","state":"open","started":true}))
+                .with(more)
+        };
+        let claim = json!({"device":c.device(),"session":"one"});
+        let stopped = json!({"state":"paused","claim":claim,"point":{"kind":"machine"}});
+        let cut = t("R-AAAAAAAAAA", stopped);
+        continuation::cut(&c, &cut)?;
+        let all = [t("R-BBBBBBBBBB", json!({"priority":1})), cut];
+        let rows = plan(&c, "demo", &r, &me, &all, true)?;
+        let turns = rows.iter().map(|row| (row.t.s("id"), row.turn));
+        assert_eq!(
+            turns.collect::<Vec<_>>(),
+            [("R-AAAAAAAAAA", Turn::Again), ("R-BBBBBBBBBB", Turn::Waits)]
+        );
+        assert!(rows[1].why.ends_with("R-AAAAAAAAAA"), "{}", rows[1].why);
+        Ok(())
+    }
+    #[test]
+    fn the_start_withdrawn_is_that_of_the_step_that_would_go_on() -> Result<()> {
+        let (_tmp, c, _, _) = alone()?;
+        c.admin("project", json!({"project":"demo"}))?;
+        let task = |file: &str| json!({"title":file,"criteria":"Say OK","scope":[file]});
+        let tasks = json!([task("one.txt"), task("two.txt")]);
+        let data = json!({"project":"demo","topic":"Both","design":"Together","tasks":tasks});
+        c.post("/api/bundles", &data)?;
+        let all = open(&c, &json!("demo"))?;
+        let ids = [1, 2].map(|n| all.iter().find(|t| t.i("step") == n).unwrap().s("id"));
+        for t in &all {
+            c.change(t, "launch", json!({}))?;
+        }
+        let claim = json!({"session":uid()});
+        let first = c.change(&c.ticket(ids[0])?, "claim", claim)?;
+        let first = c.change(&first, "stop", json!({}))?;
+        assert_eq!(ask(&c, &first, false)?.s("id"), ids[0]);
+        for id in ids {
+            assert!(!c.ticket(id)?.b("started"), "{id}");
+        }
+        Ok(())
+    }
+    #[test]
+    fn a_place_that_only_the_store_counts_as_taken_is_looked_at_again() -> Result<()> {
+        let (_tmp, c, me, r) = alone()?;
+        let t = json!({"id":"R-CCCCCCCCCC","assignee":"me","priority":2,"state":"open",
+            "started":true,"busy":true});
+        let all = [t.clone(), t.with(json!({"id":"R-DDDDDDDDDD","busy":false}))];
+        let rows = plan(&c, "demo", &r, &me, &all, true)?;
+        assert_eq!([rows[0].turn, rows[1].turn], [Turn::Waits, Turn::Start]);
+        assert!(rows[0].why.ends_with("2/2") && rows[0].until > now());
+        Ok(())
+    }
+    #[test]
+    fn a_job_that_may_have_lost_the_store_is_looked_at_again() -> Result<()> {
+        let (_tmp, c, me, r) = alone()?;
+        let claim = |device: &str| json!({"device":device,"watched":true});
+        let t = json!({"id":"R-CCCCCCCCCC","state":"working","lastSeen":now(),"claim":claim(c.device())});
+        let theirs = t.clone().with(json!({"claim":claim("another")}));
+        let all = [t.clone(), theirs];
+        let rows = plan(&c, "demo", &r, &me, &all, true)?;
+        assert!(rows.iter().all(|row| row.turn == Turn::Runs));
+        assert_eq!([rows[0].until, rows[1].until], [jobs::doubted(&t), 0]);
+        Ok(())
+    }
+    #[test]
+    fn a_bundle_that_has_begun_goes_on_with_what_is_left() -> Result<()> {
+        let (_tmp, c, _, r) = alone()?;
+        let step = |n: i64, usd: f64| json!({"bundle":"R-DDDDDDDDDD","step":n,"usage":{"usd":usd}});
+        let (one, two) = (step(1, 11.), step(2, 0.));
+        let used_up = |t: &V| {
+            let row = Row {
+                t,
+                turn: Turn::Start,
+                why: String::new(),
+                until: 0,
+                steps: vec![one.clone(), two.clone()],
+            };
+            let why = spoiled(&c, "demo", &r, &row);
+            why.is_some_and(|why| why.contains("11.00/12.00"))
+        };
+        assert!(used_up(&one) && !used_up(&two));
+        Ok(())
+    }
+    #[test]
+    fn a_day_is_used_up_by_what_was_spent_and_not_by_what_was_set_aside() {
+        let said = |most: f64, left: f64, spent: f64| {
+            let r = json!({"budget":12,"dayBudget":most});
+            dry(&r, left, spent).map(|why| why.contains("used up"))
+        };
+        assert_eq!(said(20., 3., 17.), None);
+        assert_eq!(said(20., 2.9, 17.1), Some(true));
+        assert_eq!(said(20., 0., 1.), Some(false));
+        // A day with less than a ticket usually may cost.
+        assert_eq!(said(2., 0.5, 1.5), None);
+        assert_eq!(said(2., 0.4, 1.6), Some(true));
+    }
+    #[test]
+    fn a_bundle_keeps_its_share_between_two_steps() -> Result<()> {
+        let (_tmp, c, _, r) = alone()?;
+        let id = "R-DDDDDDDDDD";
+        let today = day(Local::now().date_naive()).0;
+        let mut ledger = json!({"day":today,"demo":{}});
+        ledger["demo"][id] = json!({"usd":12,"steps":["R-AAAAAAAAAA",id]});
+        write_json(c.root.join("service.json"), &ledger)?;
+        let left = || Purse::open(&c)?.left(&c, "demo", &r);
+        assert_eq!(left()?, (20., 0.));
+        jobs::walks(&c, id)?;
+        assert_eq!(left()?, (8., 0.));
+        Ok(())
+    }
+    #[test]
+    fn a_ticket_is_as_urgent_as_what_waits_for_it() {
+        let t = |id: &str, assignee: &str, priority: i64, depends: &[&str]| {
+            json!({"id":id,"assignee":assignee,"priority":priority,"depends":depends,
+                "state":"open","started":true})
+        };
+        let all = [
+            t("base", "*", 3, &[]),
+            t("middle", "me", 2, &["base"]),
+            t("urgent", "me", 1, &["middle"]),
+            t("theirs", "other", 1, &["alone"]),
+            t("alone", "*", 3, &[]),
+        ];
+        let found = needs(&all, "me", |t| t["assignee"] != "other");
+        assert_eq!(found["base"], (false, 1));
+        assert_eq!(found["middle"], (false, 1));
+        // What another person takes on their own device hurries nothing here.
+        assert_eq!(found["alone"], (true, 3));
+    }
+}

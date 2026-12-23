@@ -358,7 +358,13 @@ impl State {
             400,
             "Tickets that start alone need a limit: add --day-budget USD."
         );
-        for k in ["autoLand", "codeMode", "expressPatch", "autoStart"] {
+        for k in [
+            "autoLand",
+            "codeMode",
+            "expressPatch",
+            "autoStart",
+            "takeOffered",
+        ] {
             check!(r[k].is_boolean())
         }
         for k in [
@@ -413,7 +419,7 @@ pub(crate) fn defaults() -> V {
         "sessionTTL":"1h","agentTTL":"5m","subagentTTL":"5m","flow":"plain","review":"auto","reviewLines":null,"reviewTurns":15,"generated":[],"delivery":"integration","expressPatch":true,"autoLand":false,"sandbox":"linux",
         "codeMode":false,"leadWindow":null,"workerWindow":null,"leadOutput":30000,"workerOutput":30000,"mcpConfig":"","keepPlugins":[],"keepTools":[],
         "agents":"open","commitSubject":"","branchName":"","maxDecisions":5,"maxRuns":3,"reviewModel":"","reviewEffort":"","instructions":""})
-    .with(json!({"merge":"person","mergeCommand":"","deploy":"","autoStart":false,"dayBudget":0}))
+    .with(json!({"merge":"person","mergeCommand":"","deploy":"","autoStart":false,"takeOffered":false,"dayBudget":0}))
 }
 fn pin_file(path: &Path) -> Result<PathBuf> {
     Ok(home()?.join("folder-profiles").join(format!(

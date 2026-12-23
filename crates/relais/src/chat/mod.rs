@@ -34,6 +34,8 @@ const ACTIONS: &[&str] = &[
     "revise", "consult", "retry", "comment", "follow", "launch", "finish",
 ];
 const CONFLICT: &str = "Multiple decisions. Present just one separately before approval.";
+/// Before the ID in the grant of a message that only asked for starts.
+const QUEUED: &str = "queued ";
 fn fresh(at: i64) -> bool {
     (0..15 * 60_000).contains(&now().saturating_sub(at))
 }
@@ -205,17 +207,38 @@ impl Conversation {
     fn grant(&self, turn: &V) -> PathBuf {
         heard::grant(&self.folder, &self.session, turn)
     }
-    fn check(&self, turn: &V) -> Result<()> {
+    fn current(&self, turn: &V) -> Result<()> {
         check!(
             self.stands(turn.i("at"), turn) && self.latest()?["nonce"] == turn["nonce"],
             409,
             "This message expired or changed. Ask again before starting work."
         );
+        Ok(())
+    }
+    fn check(&self, turn: &V) -> Result<()> {
+        self.current(turn)?;
         check!(
-            !self.grant(turn).exists(),
+            self.first(turn).is_empty(),
             409,
             "This request already started a job. Inspect its ticket."
         );
+        Ok(())
+    }
+    /// The ticket this message has started at once, if any.
+    fn first(&self, turn: &V) -> String {
+        let id = fs::read_to_string(self.grant(turn)).unwrap_or_default();
+        if id.starts_with(QUEUED) {
+            return String::new();
+        }
+        id
+    }
+    /// Asked for, tickets start in their turn. The order is carried out, so the
+    /// next message does not inherit it, and one job may still start at once.
+    fn queued(&self, turn: &V, t: &V) -> Result<()> {
+        let grant = self.grant(turn);
+        if !grant.exists() {
+            fs::write(grant, format!("{QUEUED}{}", t.s("id")))?
+        }
         Ok(())
     }
     fn writable(&self, t: &V) -> Result<()> {
@@ -230,7 +253,11 @@ impl Conversation {
     }
     fn consume(&self, turn: &V, reason: &str) -> Result<()> {
         self.check(turn)?;
-        fs::File::create_new(self.grant(turn))?.write_all(reason.as_bytes())?;
+        let grant = self.grant(turn);
+        if grant.exists() {
+            fs::remove_file(&grant)?
+        }
+        fs::File::create_new(grant)?.write_all(reason.as_bytes())?;
         Ok(())
     }
     fn spend(&self, turn: &V, t: &V) -> Result<()> {
@@ -347,7 +374,7 @@ impl Conversation {
                 .all(|k| prior[*k] == p[*k])
             && decision_fresh(&prior)
             && settles(p, turn)
-            && !self.grant(turn).exists()
+            && self.first(turn).is_empty()
         {
             return Ok(true);
         }

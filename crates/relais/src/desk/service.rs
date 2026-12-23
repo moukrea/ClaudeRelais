@@ -1,38 +1,36 @@
 //! Starts the tickets that were asked for, with no session open. It wakes on
 //! an event of the store, on a place that frees up and on the time a ticket
-//! waits for. It never ticks, and spends nothing while it waits.
+//! waits for. It asks nothing of the store while it waits, and spends nothing.
 use super::{events, Event};
-use crate::{alerts, client::Client, common::*, config, continuation, jobs, usage};
-use chrono::{Local, NaiveTime, TimeZone};
+use crate::{
+    alerts,
+    backlog::{self, Purse, Turn},
+    client::Client,
+    commands::init,
+    common::*,
+    config::{self, State},
+    continuation, ipc, jobs,
+};
+use chrono::{Local, TimeZone};
 use std::collections::BTreeMap;
 use std::sync::mpsc::RecvTimeoutError;
 
 const UNIT: &str = "claude-relais.service";
-/// The least a ticket is started with, as a share of its usual budget. Less
-/// would stop it halfway, and cost without a result.
-const SHARE: f64 = 0.25;
 
 fn log(text: &str) {
     println!("{text}")
 }
-/// Today and the next midnight, on the clock of this machine.
-fn day() -> (String, i64, i64) {
-    let today = Local::now().date_naive();
-    let at = |d: chrono::NaiveDate| {
-        Local
-            .from_local_datetime(&d.and_time(NaiveTime::MIN))
-            .earliest()
-            .map_or_else(now, |t| t.timestamp_millis())
-    };
-    let next = today.succ_opt().unwrap_or(today);
-    (today.to_string(), at(today), at(next))
+/// How long until the next look at a request that a person merges: five minutes
+/// while it is recent, an hour at most.
+fn pause(age: i64) -> i64 {
+    let first = envvar("RELAIS_TEST_LOOK_MS").parse().unwrap_or(300_000);
+    (age / 12).clamp(first, 3_600_000)
 }
-/// What the agents of a project have cost on this device since a time.
-fn spent(c: &Client, project: &str, since: i64) -> Result<f64> {
-    files(c.root.join("jobs"))?
-        .iter()
-        .map(|dir| usage::spent(dir, project, since))
-        .sum()
+/// When a file was last written.
+fn looked(path: &Path) -> i64 {
+    let at = fs::metadata(path).and_then(|m| m.modified()).ok();
+    at.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_millis() as i64)
 }
 struct Service {
     c: Client,
@@ -42,6 +40,9 @@ struct Service {
     /// When to look again without an event: a date on a ticket, a new day.
     next: Option<i64>,
     said: BTreeMap<String, String>,
+    /// What was launched here for a shared store, and the line to log once this
+    /// device holds it: another one may be faster.
+    launched: BTreeMap<String, String>,
 }
 impl Service {
     fn say(&mut self, key: &str, text: String) {
@@ -52,33 +53,6 @@ impl Service {
     }
     fn wake(&mut self, at: i64) {
         self.next = Some(self.next.map_or(at, |n| n.min(at)))
-    }
-    /// What was granted today to tickets that still run: their cost is known
-    /// only once their session has ended.
-    fn reserved(&self, ledger: &V, project: &str, since: i64) -> Result<f64> {
-        let mut sum = 0.;
-        let Some(grants) = ledger[project].as_object() else {
-            return Ok(0.);
-        };
-        for grant in grants.values() {
-            // A bundle runs its steps in turn, on one grant.
-            let steps = grant["steps"].strings();
-            let mut runs = false;
-            for id in &steps {
-                runs |= jobs::taken(&self.c, id)?
-            }
-            if runs {
-                sum += (grant.n("usd") - self.used(&steps, project, since)?).max(0.)
-            }
-        }
-        Ok(sum)
-    }
-    fn used(&self, ids: &[&str], project: &str, since: i64) -> Result<f64> {
-        let mut sum = 0.;
-        for id in ids {
-            sum += usage::spent(&jobs::dir(&self.c, id)?, project, since)?
-        }
-        Ok(sum)
     }
     /// No quota left, or no answer from Claude: every start would fail, each
     /// time with one more ticket for the person to look at.
@@ -102,120 +76,80 @@ impl Service {
         );
         Ok(true)
     }
-    /// The tickets one launch works through: a bundle runs its steps in turn.
-    fn steps(&self, t: &V) -> Result<Vec<V>> {
-        if !t.has("bundle") {
-            return Ok(vec![t.clone()]);
-        }
-        let page = self.c.list(json!({"bundle":t["bundle"]}))?;
-        Ok(page["tickets"].list().to_vec())
-    }
-    /// This service has started the ticket once: a person had asked for it. A
-    /// bundle leaves its permit on the step it was started from.
-    fn granted(&self, t: &V) -> Result<bool> {
-        for step in self.steps(t)? {
-            if jobs::permits(&self.c, step.s("id"), "start")? > 0 {
-                return Ok(true);
+    fn start(&mut self, project: &str, r: &V, me: &V) -> Result<()> {
+        let account = me["actor"].s("account");
+        let tickets = backlog::open(&self.c, &json!(project))?;
+        for t in &tickets {
+            let (id, claim) = (t.s("id"), &t["claim"]);
+            if claim.is_object() {
+                let line = self.launched.remove(id);
+                if let Some(line) = line.filter(|_| claim["device"] == self.c.device()) {
+                    log(&line)
+                }
+            }
+            // The change it makes in the store is an event.
+            if jobs::lost(&self.c, t)? {
+                log(&format!("{}{id}", tr("Interrupted, freed ")))
             }
         }
-        Ok(false)
-    }
-    fn start(&mut self, project: &str, r: &V, account: &str) -> Result<()> {
-        let (today, since, midnight) = day();
-        let file = self.c.root.join("service.json");
-        let rows = |state: &str| {
-            self.c.list(json!({"project":project,"state":state,"assignee":account,"order":"priority","limit":100}))
-        };
-        let (open, paused) = (rows("open")?, rows("paused")?);
-        for t in open["tickets"].list() {
-            if t.b("started") && t.i("notBefore") > now() {
-                self.wake(t.i("notBefore"))
-            }
+        let rows = backlog::plan(&self.c, project, r, me, &tickets, false)?;
+        for row in rows.iter().filter(|row| row.until > 0) {
+            self.wake(row.until.max(now() + 1000))
         }
-        // What an outage has cut comes before anything new.
-        let mut due = vec![];
-        for t in paused["tickets"].list() {
-            if continuation::interrupted(&self.c, t)? && self.granted(t)? {
-                due.push((t, "again"))
+        let due = |row: &&backlog::Row| matches!(row.turn, Turn::Again | Turn::Start);
+        let mut asked = None;
+        for row in rows.iter().filter(due) {
+            let (t, id) = (row.t, row.t.s("id"));
+            // The launch would be refused.
+            if row.turn == Turn::Start {
+                if asked.is_none() {
+                    asked = Some(backlog::asked(&self.c, account)?)
+                }
+                if asked >= Some(r.i("maxDecisions")) {
+                    self.say(
+                        project,
+                        format!(
+                            "{project}{}",
+                            tr(" · too many decisions wait for a reply. Tickets wait for them.")
+                        ),
+                    );
+                    return Ok(());
+                }
             }
-        }
-        let ready = open["tickets"].list().iter().filter(|t| t.b("ready"));
-        due.extend(ready.map(|t| (t, "start")));
-        // A run just launched has not claimed its ticket yet, and takes a place.
-        for (t, _) in &due {
-            if jobs::taken(&self.c, t.s("id"))? && self.full(project, &due)? {
+            let mut purse = Purse::open(&self.c)?;
+            let (left, spent) = purse.left(&self.c, project, r)?;
+            if let Some(why) = backlog::dry(r, left, spent) {
+                self.wake(purse.midnight);
+                self.say(project, format!("{project} · {}", tr(why)));
                 return Ok(());
             }
-        }
-        let asked = self
-            .c
-            .list(json!({"inbox":1,"mine":account,"limit":1}))?
-            .i("total");
-        for &(t, kind) in &due {
-            let id = t.s("id");
-            // The launch would be refused, and its permit spent for nothing.
-            if kind == "start" && asked >= r.i("maxDecisions") {
-                self.say(
-                    project,
-                    format!(
-                        "{project}{}",
-                        tr(" · too many decisions wait for a reply. Tickets wait for them.")
-                    ),
-                );
-                return Ok(());
-            }
-            let mut ledger = read_json(&file, json!({}))?;
-            if ledger["day"] != today {
-                ledger = json!({"day":today})
-            }
-            let left = r.n("dayBudget")
-                - spent(&self.c, project, since)?
-                - self.reserved(&ledger, project, since)?;
-            let usual = r.n("budget");
-            if left < usual * SHARE {
-                self.wake(midnight);
-                self.say(
-                    project,
-                    format!(
-                        "{project}{}",
-                        tr(" · the budget of the day is used up. Tickets wait for tomorrow.")
-                    ),
-                );
-                return Ok(());
-            }
-            // One start per revision of a ticket: a launch that fails at once
-            // is not tried again until something changes on it.
-            let permit = jobs::dir(&self.c, id)?.join(format!("{kind}-{}", t.i("rev")));
+            // What the ticket, or the bundle, has cost so far counts in its limit.
+            let past = row.past();
+            let limit = r.n("budget").min(past + left);
+            let options = json!({"budget":limit,"bundle":t.has("bundle"),"auto":true});
+            // One launch for each revision of a ticket. Refused before any
+            // work, it leaves no permit and is tried again later.
+            let permit = jobs::dir(&self.c, id)?.join(row.launch());
             if permit.exists() {
                 continue;
             }
-            // What the ticket, or the bundle, has cost so far counts in its limit.
-            let steps = self.steps(t)?;
-            let past = steps.iter().map(|s| s["usage"].n("usd")).sum::<f64>();
-            let limit = usual.min(past + left);
-            let options = json!({"budget":limit,"bundle":t.has("bundle")});
             match jobs::when_free(&self.c, t, &permit, &options) {
                 Ok(Some(_)) => {
-                    // What it spent today before an outage comes on top.
-                    let ids = steps.iter().map(|s| s.s("id")).collect::<Vec<_>>();
-                    let before = self.used(&ids, project, since)?;
-                    // Taken up again from another step, a bundle keeps one grant.
-                    let key = if t.has("bundle") { t.s("bundle") } else { id };
-                    ledger[project][key] = json!({"usd":before+(limit-past).max(0.),"steps":ids});
-                    write_json(&file, &ledger)?;
+                    purse.grant(&self.c, project, row, limit - past)?;
                     self.said.remove(project);
-                    log(&format!(
+                    let line = format!(
                         "{}{id} · {project} · {}",
-                        tr(if kind == "again" {
+                        tr(if row.turn == Turn::Again {
                             "Resumed "
                         } else {
                             "Started "
                         }),
                         one_line(t.s("title"), 120)
-                    ));
-                    // The place it takes shows on the next event.
-                    if self.full(project, &due)? {
-                        break;
+                    );
+                    if self.c.local() || t["claim"].is_object() {
+                        log(&line)
+                    } else {
+                        self.launched.insert(id.to_owned(), line);
                     }
                 }
                 // No place on this machine. The end of a run is an event.
@@ -226,54 +160,48 @@ impl Service {
         Ok(())
     }
     /// A request whose watch ended with the machine is watched again, once for
-    /// each start of the service. One that a person has to settle is left alone.
-    fn merge(&self) -> Result<()> {
+    /// each start of the service. One that a person merges on its host is looked
+    /// at now and then, so that what waits for it goes on. One that a person has
+    /// to settle is left alone.
+    fn merge(&mut self) -> Result<()> {
         let page = self.c.list(json!({"state":"approval","limit":100}))?;
         for t in page["tickets"].list() {
             let id = t.s("id");
             if t["point"]["kind"] != "forge"
-                || !t["point"].has("until")
                 || t["claim"]["device"] != self.c.device()
                 || !jobs::running(&self.c, id)?.is_null()
-                || self
-                    .c
-                    .recipe(t.s("project"))
-                    .map_or(true, |r| r["merge"] == "person")
             {
                 continue;
             }
-            let permit =
-                jobs::dir(&self.c, id)?.join(format!("merge-{}-{}", t.i("rev"), self.since));
-            if permit.exists() {
+            let Ok(r) = self.c.recipe(t.s("project")) else {
+                continue;
+            };
+            let folder = jobs::dir(&self.c, id)?;
+            let sync = json!({"sync":true});
+            if r["merge"] == "person" {
+                // Any other text is what stopped it, and waits for a person.
+                if t["point"]["text"] == "Check the merge on the Git host" {
+                    let permit = folder.join("look");
+                    let at = looked(&permit) + pause(now() - t.i("updated"));
+                    if at > now() {
+                        self.wake(at);
+                        continue;
+                    }
+                    ipc::forget(&permit);
+                    jobs::when_free(&self.c, t, &permit, &sync)?;
+                    self.wake(now() + pause(0))
+                }
                 continue;
             }
-            if jobs::when_free(&self.c, t, &permit, &json!({"sync":true}))?.is_some() {
+            let permit = folder.join(format!("merge-{}-{}", t.i("rev"), self.since));
+            if t["point"].has("until")
+                && !permit.exists()
+                && jobs::when_free(&self.c, t, &permit, &sync)?.is_some()
+            {
                 log(&format!("{}{id}", tr("Merging ")))
             }
         }
         Ok(())
-    }
-    /// Whether nothing more can start. `due` holds the tickets that wait for a
-    /// place: one that runs has not claimed its own yet.
-    fn full(&self, project: &str, due: &[(&V, &str)]) -> Result<bool> {
-        let me = self.c.me()?;
-        let places = me["projects"]
-            .list()
-            .iter()
-            .find(|p| p["id"] == project)
-            .map_or(1, |p| p["parallel"].as_i64().unwrap_or(1));
-        let page = self
-            .c
-            .list(json!({"project":project,"state":"working,review,landing","limit":60}))?;
-        // What a person does by hand takes no place.
-        let claimed = page["tickets"].list();
-        let mut busy = claimed.iter().filter(|t| !t["claim"].b("manual")).count() as i64;
-        for (t, _) in due {
-            if !claimed.iter().any(|c| c["id"] == t["id"]) && jobs::taken(&self.c, t.s("id"))? {
-                busy += 1
-            }
-        }
-        Ok(busy >= places)
     }
     fn pass(&mut self) -> Result<()> {
         self.next = None;
@@ -286,7 +214,6 @@ impl Service {
             return Ok(());
         }
         self.said.remove("");
-        let account = me["actor"].s("account").to_owned();
         let data = alerts::feed(&self.c, &self.cursor, 4500, &V::Null, false)?;
         if data.has("rows") {
             self.rows = data["rows"].list().to_vec();
@@ -307,6 +234,7 @@ impl Service {
         if held {
             return Ok(());
         }
+        let mut stopped = Ok(());
         for project in self.c.links()?.into_keys() {
             if !me["projects"]
                 .list()
@@ -315,24 +243,44 @@ impl Service {
             {
                 continue;
             }
-            match self.c.recipe(&project) {
-                Ok(r) if r.b("autoStart") => self.start(&project, &r, &account)?,
-                Ok(_) => {}
-                Err(e) => self.say(
-                    &project,
-                    format!("{project} · {}", local_error(&e.to_string())),
-                ),
+            let done = self.c.recipe(&project).and_then(|r| {
+                if r.b("autoStart") {
+                    self.start(&project, &r, &me)
+                } else {
+                    Ok(())
+                }
+            });
+            // What stops one project does not stop the others.
+            if let Err(e) = done {
+                stopped = Err(anyhow!("{project} · {}", local_error(&e.to_string())))
             }
         }
-        Ok(())
+        for (id, launch) in jobs::refused(&self.c)? {
+            self.wake(launch.i("at"));
+            self.say(&id, format!("{id} · {}", backlog::refusal(&launch)))
+        }
+        stopped
     }
+}
+fn lease(c: &State) -> PathBuf {
+    c.root.join("service.sqlite")
+}
+/// Whether the service of this profile runs, however it was started.
+pub(crate) fn runs(c: &State) -> bool {
+    let file = lease(c);
+    let held = || -> Result<bool> {
+        let db = rusqlite::Connection::open(&file)?;
+        db.busy_timeout(Duration::ZERO)?;
+        Ok(db.execute_batch("BEGIN IMMEDIATE; ROLLBACK;").is_err())
+    };
+    file.exists() && held().unwrap_or(false)
 }
 /// The binary was replaced by an update: the next one starts in its place.
 fn replaced() -> bool {
     fs::read_link("/proc/self/exe").is_ok_and(|p| p.to_string_lossy().ends_with(" (deleted)"))
 }
 pub(crate) fn run(c: Client) -> Result<()> {
-    let lease = rusqlite::Connection::open(c.root.join("service.sqlite"))?;
+    let lease = rusqlite::Connection::open(lease(&c))?;
     lease.busy_timeout(Duration::from_secs(2))?;
     check!(
         lease.execute_batch("BEGIN IMMEDIATE").is_ok(),
@@ -354,15 +302,22 @@ pub(crate) fn run(c: Client) -> Result<()> {
         rows: vec![],
         next: None,
         said: BTreeMap::new(),
+        launched: BTreeMap::new(),
     };
     let mut failures = 0u32;
     loop {
         let event = match s.next {
-            Some(at) => match rx.recv_timeout(Duration::from_millis((at - now()).max(0) as u64)) {
-                Ok(e) => e,
-                Err(RecvTimeoutError::Timeout) => Event::Refresh,
-                Err(e) => return Err(e.into()),
-            },
+            // Such a wait stops with the machine when it sleeps: the time of day
+            // is read again every minute, and nothing else is.
+            Some(at) => {
+                let wait = (at - now()).clamp(0, 60_000) as u64;
+                match rx.recv_timeout(Duration::from_millis(wait)) {
+                    Ok(e) => e,
+                    Err(RecvTimeoutError::Timeout) if now() < at => continue,
+                    Err(RecvTimeoutError::Timeout) => Event::Refresh,
+                    Err(e) => return Err(e.into()),
+                }
+            }
             None => rx.recv()?,
         };
         let mut look = false;
@@ -383,7 +338,8 @@ pub(crate) fn run(c: Client) -> Result<()> {
             Ok(()) => failures = 0,
             Err(e) => {
                 s.say("error", local_error(&e.to_string()));
-                failures = (failures + 1).min(6);
+                // The return of the store is an event.
+                failures = (failures + 1).min(9);
                 s.wake(now() + (1000 << failures))
             }
         }
@@ -448,12 +404,21 @@ fn text(c: &Client) -> Result<String> {
         quoted(&exe.to_string_lossy())?
     ))
 }
-fn automatic(c: &Client) -> Result<Vec<String>> {
+/// The projects that start their tickets alone here, and what becomes of them.
+fn automatic(c: &Client) -> Result<Vec<V>> {
+    // Said all the same when the store does not answer.
+    let me = c.me().unwrap_or_default();
     let mut on = vec![];
     for id in c.links()?.into_keys() {
-        if c.recipe(&id).is_ok_and(|r| r.b("autoStart")) {
-            on.push(id)
+        let Ok(r) = c.recipe(&id) else { continue };
+        if !r.b("autoStart") {
+            continue;
         }
+        on.push(
+            json!({"id":id,"dayBudget":r["dayBudget"],"places":backlog::places(&me,&id),
+            "offered":backlog::takes_offered(c,&r,false),"alone":init::unattended(c,&id,&r).unwrap_or(false),
+            "delivery":r["delivery"],"merge":r["merge"],"deploy":!r.s("deploy").is_empty()}),
+        )
     }
     Ok(on)
 }
@@ -485,7 +450,8 @@ pub(crate) fn command(c: &Client, action: &str) -> Result<V> {
             let user = envvar("USER");
             // Without it, the service of a user stops with their last session.
             let lingers = Path::new("/var/lib/systemd/linger").join(&user).exists();
-            let projects = automatic(c)?;
+            let ways = automatic(c)?;
+            let projects = ways.iter().map(|p| p.s("id")).collect::<Vec<_>>();
             let mut hints = vec![];
             if projects.is_empty() {
                 hints.push(tr("No project starts its tickets alone yet: claude-relais init --auto-start --day-budget 20").to_owned())
@@ -500,7 +466,7 @@ pub(crate) fn command(c: &Client, action: &str) -> Result<V> {
                 hints.push(tr("On a device that is not dedicated, an agent waits for you at its first permission.").to_owned())
             }
             Ok(
-                json!({"installed":installed,"active":active,"lingers":lingers,"profile":c.name,"projects":projects,"hints":hints}),
+                json!({"installed":installed,"active":active,"lingers":lingers,"profile":c.name,"projects":projects,"ways":ways,"hints":hints}),
             )
         }
         _ => bail!("claude-relais service install | status | remove | run"),

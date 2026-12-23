@@ -74,7 +74,7 @@ pub(crate) fn event(action: &str, raw: &str) -> String {
             }
             "reopen" => "Retour dans la liste des tickets ouverts".into(),
             "session" => "Nouvelle session de travail".into(),
-            "refresh" => "Mise à jour de la branche et des contrôles avant validation.".into(),
+            "refresh" => tr(raw).into(),
             "review" => raw.replacen("Manual review · ", "Relecture humaine · ", 1),
             "ask" => raw
                 .replacen(
@@ -411,6 +411,9 @@ fn ticket(data: &V) -> String {
         (s, k) => {
             let prefix = match (s, k) {
                 ("waiting", "plan") => "Approve with claude-relais approve ",
+                ("open", _) if t.b("started") => {
+                    "Start requested. Its turn: claude-relais status --plan. Now: claude-relais go "
+                }
                 ("open", _) => "Start with claude-relais go ",
                 ("landing", _) => "Deliver with claude-relais land ",
                 ("delivered", _) if t.has("findings") && !detail => {
@@ -421,13 +424,90 @@ fn ticket(data: &V) -> String {
                     "Rerun checks with claude-relais recheck "
                 }
                 ("approval", "forge") => "Check the merge with claude-relais sync ",
+                ("paused", "") if !t.b("resumeRequested") => "Resume with claude-relais go ",
                 _ => "",
             };
+            if s == "paused" && t.b("resumeRequested") {
+                let on = t["claim"].s("label");
+                rows.push(format!("{}{on}", tr("Goes on by itself on ")))
+            }
             if !prefix.is_empty() {
                 rows.push(format!("{}{id}", tr(prefix)))
             }
         }
     }
+    rows.join("\n")
+}
+/// A ticket in the list of its project: its turn, and what it waits for.
+pub(crate) fn turn(t: &V) -> String {
+    let turn = match t.s("turn") {
+        "runs" => "Runs",
+        "next" => "Next",
+        _ => "Waits",
+    };
+    let parts = [t.s("id"), tr(turn), t.s("why"), t.s("title")];
+    let parts = parts.into_iter().filter(|s| !s.is_empty());
+    parts.collect::<Vec<_>>().join(" · ")
+}
+/// The tickets of each project in the order they are taken.
+pub(crate) fn plans(data: &V) -> String {
+    let mut rows = vec![];
+    for r in data["refused"].list() {
+        rows.push(format!("{} · {}", r.s("id"), r.s("why")))
+    }
+    for p in data["plans"].list() {
+        if !rows.is_empty() {
+            rows.push(String::new())
+        }
+        let (id, taken) = (p.s("project"), tr("places taken: "));
+        rows.push(format!(
+            "{id} · {taken}{}/{}",
+            p.i("running"),
+            p.i("places")
+        ));
+        rows.extend(p["notes"].strings().into_iter().map(str::to_owned));
+        if p["tickets"].list().is_empty() {
+            rows.push(tr("No tickets.").to_owned())
+        }
+        rows.extend(p["tickets"].list().iter().map(|t| format!("  {}", turn(t))))
+    }
+    rows.join("\n")
+}
+/// The service of this device, and what each project it serves lets it do.
+fn service(data: &V) -> String {
+    let mut rows = vec![];
+    for k in ["profile", "installed", "active", "lingers"] {
+        rows.push(pair(k, &data[k]))
+    }
+    for p in data["ways"].list() {
+        let request = p["delivery"] != "integration";
+        let end = match (request, p["merge"] == "person") {
+            (true, true) => "a person merges the request",
+            (true, false) => "the request is merged once its checks pass",
+            (false, true) => "kept on a branch of this machine",
+            (false, false) => "pushed to its base",
+        };
+        let mut parts = vec![
+            p.s("id").to_owned(),
+            format!("{}{} USD", tr("each day here, at most "), p.n("dayBudget")),
+            format!("{}{}", tr("at once, for everyone: "), p.i("places")),
+            tr(if p.b("alone") {
+                "approved by its checks"
+            } else {
+                "approved by a person"
+            })
+            .to_owned(),
+            tr(end).to_owned(),
+        ];
+        if p.b("deploy") {
+            parts.push(tr("then deployed").to_owned())
+        }
+        if p.b("offered") {
+            parts.push(tr("takes the tickets offered to everyone").to_owned())
+        }
+        rows.push(parts.join(" · "))
+    }
+    rows.extend(data["hints"].strings().into_iter().map(str::to_owned));
     rows.join("\n")
 }
 /// What a person reads while the general pause lasts.
@@ -455,6 +535,8 @@ pub(super) fn format(o: &Opts, data: &V) -> String {
                 .collect::<Vec<_>>()
                 .join("\n")
         }
+        V::Object(_) if data["plans"].is_array() => plans(data),
+        V::Object(_) if data["ways"].is_array() => service(data),
         V::Object(_) if data["tickets"].is_array() => {
             let list = data["tickets"].list();
             let mut rows = vec![];

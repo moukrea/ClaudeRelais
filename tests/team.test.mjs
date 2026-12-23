@@ -1,0 +1,430 @@
+// Two people share one list of tickets, one store and one Git remote, each on
+// their own device. Nobody sits at either keyboard: their services take what
+// was asked for, and what one of them delivers is there for the other.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { bin, until } from './fixtures/native.mjs';
+import { suite, invoke } from './fixtures/bridge.mjs';
+import { Client } from './fixtures/http.mjs';
+import { proxy } from './fixtures/proxy.mjs';
+
+const { home, env, call, serve } = suite('team');
+const {
+  value: { url, profile },
+} = await serve('board');
+const store = new Client(profile, url);
+
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+const identity = ['-c', 'user.name=Dev', '-c', 'user.email=dev@example.test'];
+
+/** A project with its remote, a manager on one device and a member on another. */
+async function team(t, project, options = {}) {
+  const { places = 2, approval = 'checks', mode = 'apart', regression = 'true' } = options;
+  const { at = url, bobAt = at } = options;
+  const root = join(home, project),
+    origin = join(root, 'origin.git'),
+    seed = join(root, 'seed');
+  const services = [];
+  t.after(async () => {
+    for (const child of services)
+      if (child.exitCode === null && !child.signalCode) {
+        child.kill();
+        await once(child, 'exit');
+      }
+  });
+  mkdirSync(seed, { recursive: true });
+  git(seed, 'init', '-q', '-b', 'main');
+  writeFileSync(join(seed, 'answer.cjs'), 'module.exports = 40\n');
+  // Each session keeps to the file its ticket names, unless told otherwise.
+  writeFileSync(join(seed, 'mode.txt'), mode);
+  git(seed, 'add', '.');
+  git(seed, ...identity, 'commit', '-qm', 'Initial');
+  git(root, 'clone', '-q', '--bare', seed, origin);
+  await store.admin('project', { project });
+  await store.admin('update-project', { project, approval, parallel: places });
+  const device = async (account, role, ...options) => {
+    const { code } = await store.admin('invite', { account });
+    await store.admin('grant', { account, project, role });
+    const own = join(root, account),
+      cwd = join(own, 'repo');
+    mkdirSync(own);
+    git(own, 'clone', '-q', origin, cwd);
+    git(cwd, 'config', 'user.name', account);
+    git(cwd, 'config', 'user.email', account + '@example.test');
+    const vars = {
+      ...process.env,
+      ...env,
+      RELAIS_HOME: join(own, 'state'),
+      RELAIS_PROFILE: 'team',
+      RELAIS_DEVICE: account + ' PC',
+      RELAIS_TEST_RETRY_MS: '500',
+      CLAUDE_CONFIG_DIR: join(own, 'config'),
+    };
+    const run = (args, input = '') =>
+      spawnSync(bin, args, { cwd, env: vars, input, encoding: 'utf8', timeout: 30000 });
+    const cli = (...args) => {
+      const out = run([...args, '--json']);
+      assert.equal(out.status, 0, out.stderr + ' · ' + args);
+      return JSON.parse(out.stdout);
+    };
+    const address = account === 'bob' ? bobAt : at;
+    const login = run(['login', address, '--profile', 'team'], code);
+    assert.equal(login.status, 0, login.stderr);
+    // One ticket at a time on each: two at once are on two devices.
+    cli('tune', '--max-runs', '1');
+    const checks = ['--check', 'node --check answer.cjs', '--regression', regression];
+    const alone = ['--auto-start', '--day-budget', '50', '--trusted', '--accept'];
+    cli('init', '--project', project, '--merge', 'push', ...checks, ...alone, ...options);
+    const service = () => {
+      const child = spawn(bin, ['service', 'run'], { cwd, env: vars });
+      services.push(child);
+      let log = '';
+      for (const s of [child.stdout, child.stderr]) s.on('data', (d) => (log += d));
+      return () => account + '\n' + log;
+    };
+    // The same person in a conversation of Claude Code, on this device.
+    const talk = async () => {
+      const [topic, session] = ['Team', randomUUID()];
+      const key = createHash('sha256').update(cwd + '\n' + topic);
+      const folder = join(own, 'state', 'profiles', 'team', 'topics', key.digest('hex').slice(0, 20));
+      mkdirSync(folder, { recursive: true });
+      const scope = { ...call('scope', {}, cwd, vars), root: cwd };
+      const { value } = await serve(
+        'chat',
+        { topic, folder, session, scope, delegate: true },
+        cwd,
+        vars,
+      );
+      const hook = { ...vars, RELAIS_TOPIC: topic, RELAIS_CWD: cwd, RELAIS_FROM: cwd };
+      const say = (prompt) =>
+        execFileSync(bin, ['__hook', 'prompt', value.args.at(-1)], {
+          cwd,
+          input: JSON.stringify({ session_id: session, prompt }),
+          env: { ...hook, RELAIS_JOURNAL: '0', RELAIS_PREVIEW: '', RELAIS_TICKET_HINTS: '1' },
+        });
+      return { say, use: (name, input) => invoke(value, name, input) };
+    };
+    return { cwd, cli, run: (...args) => run(args), service, talk };
+  };
+  const alice = await device('alice', 'manager', '--take-offered');
+  const bob = await device('bob', 'member', '--take-offered');
+  const note = (n, ...args) =>
+    alice.cli('ticket', 'Note ' + n, '--criteria', `Write note${n}.txt`, ...args).id;
+  const events = async (id, action) => (await store.get(id)).events.filter((e) => e.action === action);
+  const get = async (id) => (await store.get(id)).ticket;
+  const delivered = (ids, logs) =>
+    until(
+      async () => {
+        const all = await Promise.all(ids.map(get));
+        return all.every((ticket) => ticket.state === 'delivered');
+      },
+      'the deliveries · ' + logs.map((log) => log()).join('\n'),
+      60000,
+    );
+  const main = (file) => {
+    git(seed, 'fetch', '-q', origin, 'main');
+    return git(seed, 'show', 'FETCH_HEAD:' + file);
+  };
+  const push = (file, text) => {
+    const there = join(root, 'colleague');
+    git(root, 'clone', '-q', origin, there);
+    writeFileSync(join(there, file), text + '\n');
+    git(there, 'add', '.');
+    git(there, ...identity, 'commit', '-qm', 'Theirs');
+    git(there, 'push', '-q', 'origin', 'HEAD:main');
+  };
+  return { alice, bob, note, events, get, delivered, main, push };
+}
+// The turn of each ticket, as this device shows it.
+const turns = (device) =>
+  device.cli('status', '--plan').plans[0].tickets.map((row) => [row.id, row.turn, row.why]);
+
+test('Two devices share what is offered to everyone, and none of it is taken twice', async (t) => {
+  const tmp = join(home, 'offers');
+  // Neither check ends before the other ticket has begun its own.
+  const meet = [
+    `for f in note*.txt; do : > '${tmp}/met-'"$f"; done`,
+    'n=0',
+    `while [ $(ls '${tmp}' | grep -c '^met-note[12]') -lt 2 ] && [ $n -lt 200 ]`,
+    'do sleep 0.1; n=$((n+1)); done',
+    'node --check answer.cjs',
+  ].join('; ');
+  const f = await team(t, 'offers', { regression: meet });
+  const ids = [1, 2].map((n) => f.note(n, '--scope', `note${n}.txt`, '--assignee', '*'));
+  // A member may take what a manager offers. Only the manager asks for its start.
+  assert.match(f.bob.run('launch', ids[0]).stderr, /Only its assignee or a manager/);
+  assert.equal(f.alice.cli('launch', ...ids).tickets.length, 2);
+  assert.deepEqual(
+    turns(f.bob).map(([, turn]) => turn),
+    ['next', 'waits'],
+  );
+  const logs = [f.alice.service(), f.bob.service()];
+  // After a sleep of the machine, only the system can tell that the store is no
+  // longer at the other end: it asks once a minute, once nothing is said.
+  const port = Number(new URL(url).port).toString(16).toUpperCase().padStart(4, '0');
+  const asked = (line) => {
+    const [, , far, state, , timer] = line.trim().split(/\s+/);
+    const [kind, left] = timer.split(':').map((part) => parseInt(part, 16));
+    return far.endsWith(':' + port) && state === '01' && kind === 2 && left > 2000;
+  };
+  const sockets = () => readFileSync('/proc/net/tcp', 'utf8').trim().split('\n').slice(1);
+  await until(() => sockets().filter(asked).length >= 2, 'the watch on both connections');
+  await f.delivered(ids, logs);
+  const all = await Promise.all(ids.map(f.get));
+  assert.deepEqual(all.map((ticket) => ticket.assignee).sort(), ['alice', 'bob']);
+  for (const { id, offered, attempts } of all) {
+    assert.deepEqual([offered, attempts], [true, 1]);
+    assert.equal((await f.events(id, 'claim')).length, 1);
+    assert.equal((await f.events(id, 'incident')).length, 0);
+  }
+  for (const n of [1, 2]) assert.equal(f.main(`note${n}.txt`), 'OK');
+});
+
+test('A device only says that it started what it was the first to take', async (t) => {
+  const gate = join(home, 'faster-gate');
+  writeFileSync(gate, '');
+  const f = await team(t, 'faster', {
+    bobAt: await proxy(t, url, { late: { claim: 5000 } }),
+    regression: `while [ -e '${gate}' ]; do sleep 0.1; done`,
+  });
+  const id = f.note(1, '--scope', 'note1.txt', '--assignee', '*');
+  f.alice.cli('launch', id);
+  const bob = f.bob.service();
+  const job = join(home, 'faster/bob/state/profiles/team/jobs', id, 'launcher.log');
+  await until(() => existsSync(job), 'its launch by bob');
+  const alice = f.alice.service();
+  await until(() => alice().includes('Started ' + id), 'its start by alice');
+  rmSync(gate);
+  await f.delivered([id], [alice, bob]);
+  assert.equal((await f.get(id)).assignee, 'alice');
+  assert.doesNotMatch(bob(), /Started/);
+});
+
+test('A ticket that changes the same files waits for the other device', async (t) => {
+  const gate = join(home, 'files.gate');
+  writeFileSync(gate, '');
+  const regression = `while [ -e '${gate}' ]; do sleep 0.1; done; node --check answer.cjs`;
+  const f = await team(t, 'files', { regression });
+  const first = f.note(1, '--scope', 'note1.txt', '--assignee', 'alice');
+  const next = f.note(2, '--scope', 'note2.txt,note1.txt', '--assignee', 'bob');
+  f.alice.cli('launch', first, next);
+  const logs = [f.alice.service()];
+  await until(async () => (await f.get(first)).state === 'working', 'the first one');
+  logs.push(f.bob.service());
+  await until(() => /Service ready/.test(logs[1]()), 'the other device');
+  assert.deepEqual(turns(f.bob), [
+    [first, 'runs', 'alice on alice PC'],
+    [next, 'waits', 'same files as ' + first],
+  ]);
+  rmSync(gate);
+  await f.delivered([first, next], logs);
+  const [landed] = await f.events(first, 'land'),
+    [taken] = await f.events(next, 'claim');
+  assert.ok(taken.at >= landed.at);
+  assert.equal(taken.actor, 'bob');
+  // It started from what the other device has delivered.
+  assert.deepEqual((await f.get(next)).evidence.files, ['note2.txt']);
+  for (const n of [1, 2]) assert.equal(f.main(`note${n}.txt`), 'OK');
+});
+
+test('What follows the work of another device starts once that work has landed', async (t) => {
+  const f = await team(t, 'follow');
+  // This device has delivered before: its own branch is where it left it.
+  const before = f.note(3, '--scope', 'note3.txt', '--assignee', 'bob');
+  assert.equal(f.bob.cli('go', before).state, 'delivered');
+  const first = f.note(1, '--scope', 'note1.txt', '--assignee', 'alice');
+  const next = f.note(2, '--scope', 'note2.txt', '--assignee', 'bob', '--depends', first);
+  f.alice.cli('launch', next, first);
+  const logs = [f.bob.service()];
+  await until(() => /Service ready/.test(logs[0]()), 'the device that waits');
+  assert.deepEqual(turns(f.bob), [
+    [first, 'waits', 'for alice'],
+    [next, 'waits', 'after ' + first],
+  ]);
+  logs.push(f.alice.service());
+  await f.delivered([first, next], logs);
+  assert.equal((await f.events(next, 'claim')).length, 1);
+  for (const n of [1, 2]) assert.equal(f.main(`note${n}.txt`), 'OK');
+});
+
+test('A yes given from elsewhere covers the commit it was given to, and no other', async (t) => {
+  const f = await team(t, 'yes', { approval: 'person' });
+  const id = f.note(1, '--scope', 'note1.txt', '--assignee', 'alice');
+  f.alice.cli('launch', id);
+  const log = f.alice.service();
+  const asked = async (but) => {
+    const ticket = await f.get(id);
+    return ticket.state === 'approval' && ticket.evidence.sha !== but && ticket;
+  };
+  const before = await until(asked, 'the decision', 40000);
+  f.push('other.txt', 'theirs');
+  await store.change(before, 'approve', { sha: before.evidence.sha });
+  // What landed first is taken in and checked. It is another commit.
+  const after = await until(() => asked(before.evidence.sha), 'the new decision · ' + log(), 40000);
+  assert.throws(() => f.main('note1.txt'));
+  await store.change(after, 'approve', { sha: after.evidence.sha });
+  await f.delivered([id], [log]);
+  assert.deepEqual([f.main('note1.txt'), f.main('other.txt')], ['OK', 'theirs']);
+  assert.equal((await f.events(id, 'incident')).length, 0);
+});
+
+test('A device that keeps its work to itself is not given what is offered to everyone', async (t) => {
+  const f = await team(t, 'apart');
+  const id = f.note(1, '--scope', 'note1.txt', '--assignee', '*');
+  f.alice.cli('launch', id);
+  // Its branch would stay here, where nobody else would find it.
+  const init = (...args) => f.bob.run('init', '--project', 'apart', ...args);
+  assert.match(init('--merge', 'person').stderr, /must reach its repository: add --merge push/);
+  assert.equal(init('--merge', 'person', '--no-take-offered').status, 0);
+  assert.match(init('--take-offered').stderr, /Confirm with --accept/);
+  assert.deepEqual(turns(f.bob), [
+    [id, 'waits', 'offered to everyone, and this device does not take them'],
+  ]);
+  // Told so alone, that would be refused: its result has to reach the others.
+  const told = () => f.bob.run('status', '--plan').stdout;
+  assert.match(told(), /init --take-offered --merge push --accept/);
+  assert.deepEqual(turns(f.alice), [[id, 'next', '']]);
+  // Nor does it come next there when asked by hand. Named, it belongs to
+  // whoever took it.
+  assert.match(f.bob.run('go').stderr, /and this device does not take them/);
+  const { state, assignee } = f.bob.cli('go', id);
+  assert.deepEqual([state, assignee], ['delivered', 'bob']);
+  assert.equal(init('--merge', 'push').status, 0);
+  const next = f.note(2, '--scope', 'note2.txt', '--assignee', '*');
+  f.alice.cli('launch', next);
+  assert.match(told(), /init --take-offered --accept/);
+  // What only this device has is no part of what was offered to everyone.
+  writeFileSync(join(f.bob.cwd, 'mine.txt'), 'Not pushed\n');
+  git(f.bob.cwd, 'add', '.');
+  git(f.bob.cwd, 'commit', '-qm', 'Mine');
+  assert.equal(f.bob.cli('go', next).state, 'delivered');
+  assert.equal(f.main('note2.txt'), 'OK');
+  assert.throws(() => f.main('mine.txt'));
+  assert.equal(git(f.bob.cwd, 'log', '-1', '--format=%s'), 'Mine');
+});
+
+test('A step whose delivery the store did not hear of goes on from there', async (t) => {
+  const f = await team(t, 'unheard', { at: await proxy(t, url, { fail: { land: 2 } }) });
+  const tasks = [1, 2, 3].map((n) => ({
+    title: 'Note ' + n,
+    criteria: `Write note${n}.txt`,
+    scope: [`note${n}.txt`],
+  }));
+  const file = join(home, 'unheard.json');
+  writeFileSync(file, JSON.stringify({ topic: 'Notes', design: 'One after the other', tasks }));
+  const steps = f.alice.cli('bundle', file).tickets;
+  const last = steps.at(-1).id;
+  assert.match(f.alice.run('bundle', last, '--start').stderr, /Store unavailable/);
+  const states = async () => (await Promise.all(steps.map((s) => f.get(s.id)))).map((s) => s.state);
+  assert.deepEqual(await states(), ['delivered', 'paused', 'open']);
+  f.alice.cli('bundle', last, '--start');
+  assert.deepEqual(await states(), ['delivered', 'delivered', 'delivered']);
+  assert.equal((await f.get(steps[1].id)).calls.worker, 1);
+  for (const n of [1, 2, 3]) assert.equal(f.main(`note${n}.txt`), 'OK');
+});
+
+test('A conversation writes the tickets of a team, and each one goes in its turn', async (t) => {
+  const f = await team(t, 'spoken');
+  const { say, use } = await f.alice.talk();
+  say('Write a ticket for each of the three notes, offer them to everyone and launch them.');
+  const write = (n, more) =>
+    use('draft', {
+      project: 'spoken',
+      title: 'Note ' + n,
+      criteria: `Write note${n}.txt`,
+      scope: [`note${n}.txt`],
+      proof: 'command',
+      ...{ assignee: '*', start: true, background: true },
+      ...more,
+    });
+  const one = await write(1),
+    two = await write(2),
+    three = await write(3, { depends: [one.split(' ')[0]] });
+  // The model reads once how to see them all.
+  assert.match(one, /Start asked for: it goes in its turn.*read workspace queue/);
+  for (const text of [two, three]) assert.match(text, /Start asked for\.$/);
+  const ids = [one, two, three].map((text) => text.split(' ')[0]);
+  for (const id of ids) {
+    const { state, started, attempts } = await f.get(id);
+    assert.deepEqual([state, started, attempts], ['open', true, 0]);
+  }
+  // To ask for all of them again takes no other word from the person.
+  const { asked, refused } = await use('manage', { action: 'launch', id: ids[0], ids: ids.slice(1) });
+  assert.deepEqual([asked.length, refused], [3, undefined]);
+  assert.match(asked[2], new RegExp(`${ids[2]} · Waits · after ${ids[0]}`));
+  // One of them may still start here at once, and only one.
+  assert.equal((await use('dispatch', { id: ids[0], background: true })).pending, true);
+  await assert.rejects(use('dispatch', { id: ids[1], background: true }), /already started a job/);
+  await f.delivered(ids, [f.alice.service(), f.bob.service()]);
+  for (const id of ids) assert.equal((await f.get(id)).attempts, 1);
+  for (const n of [1, 2, 3]) assert.equal(f.main(`note${n}.txt`), 'OK');
+});
+
+test('An order carried out for a team is not left to the next message', async (t) => {
+  const f = await team(t, 'carried');
+  const { say, use } = await f.alice.talk();
+  const note = {
+    project: 'carried',
+    criteria: 'Write note1.txt',
+    scope: ['note1.txt'],
+    proof: 'command',
+  };
+  say('Offer the first note to everyone and launch it.');
+  await use('draft', { ...note, title: 'Note 1', assignee: '*', start: true });
+  // Typed while the model still answers, a question orders nothing itself.
+  say('Why only the first one?');
+  const more = use('draft', { ...note, title: 'Note 2', start: true });
+  await assert.rejects(more, /does not authorise a run/);
+});
+
+test('An answer given from another device takes the work up again where it is', async (t) => {
+  const f = await team(t, 'asked', { mode: 'ask' });
+  const ticket = ['Expected result', '--criteria', 'Return 42', '--scope', 'answer.cjs'];
+  const { id } = f.alice.cli('ticket', ...ticket, '--assignee', '*');
+  f.alice.cli('launch', id);
+  const log = f.bob.service();
+  await until(async () => (await f.get(id)).state === 'waiting', 'the question · ' + log(), 40000);
+  // Its author answers from their own terminal: nothing can start there.
+  assert.equal(f.alice.cli('answer', id, '1', '--start').resumeRequested, true);
+  await f.delivered([id], [log]);
+  const { assignee, attempts } = await f.get(id);
+  assert.deepEqual([assignee, attempts], ['bob', 2]);
+});
+
+test('A delivery sent back from another device is corrected and landed where it is', async (t) => {
+  const f = await team(t, 'reread', { approval: 'person' });
+  const id = f.note(1, '--scope', 'note1.txt,note2.txt', '--assignee', '*');
+  f.alice.cli('launch', id);
+  const log = f.bob.service();
+  const read = async (attempts) => {
+    const there = async () => {
+      const now = await f.get(id);
+      return now.state === 'approval' && now.attempts === attempts;
+    };
+    await until(there, 'the delivery to read · ' + log(), 40000);
+    return f.get(id);
+  };
+  await read(1);
+  assert.equal(f.alice.cli('correct', id, 'Write note2.txt as well').resumeRequested, true);
+  const { evidence } = await read(2);
+  f.alice.cli('approve', id, '--commit', evidence.sha);
+  await f.delivered([id], [log]);
+  for (const n of [1, 2]) assert.equal(f.main(`note${n}.txt`), 'OK');
+  assert.deepEqual((await f.events(id, 'claim')).length, 1);
+});
+
+test('A shared store that is not updated yet still lets a start be withdrawn', async (t) => {
+  const f = await team(t, 'older', { at: await proxy(t, url, { older: true }) });
+  const id = f.note(1, '--scope', 'note1.txt', '--assignee', '*');
+  f.alice.cli('launch', id);
+  assert.deepEqual(turns(f.alice), [
+    [id, 'waits', 'offered to everyone, once the shared store is updated'],
+  ]);
+  assert.equal(f.alice.cli('launch', id, '--off').started, false);
+  assert.deepEqual(turns(f.alice), [[id, 'waits', 'not launched']]);
+});

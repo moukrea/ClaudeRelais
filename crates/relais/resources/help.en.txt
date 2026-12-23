@@ -55,12 +55,14 @@ Tickets
   claude-relais ticket "Title" ... [--model name] [--effort low|medium|high|xhigh|max]   For this ticket only
   claude-relais bundle file.json | ID [--start] [--budget USD]
   claude-relais status [--all] [--project id] [--space name] [--json]
+  claude-relais status --plan            What runs, what starts next, what each other ticket waits for
   claude-relais show ID | diff ID | inbox | triage
   claude-relais status --findings | follow ID N --criteria "..." --scope src
   claude-relais edit ID [--title ...] [--scope ...] [--depends ID,ID]
   claude-relais go [ID] [--background | --manual] [--budget USD]
   claude-relais ticket "Title" ... --not-before 02:00 | +3h | 2026-12-31   Not ready before that time
-  claude-relais launch ID | queue --project id --budget USD [--limit 3]
+  claude-relais launch ID... | launch --all [--topic subject] [--off]   Ask for the start, or withdraw it
+  claude-relais queue --project id --budget USD [--limit 3]
   claude-relais stop ID | recover ID | retire ID | release ID | reopen ID
   claude-relais answer ID "Answer" | approve ID --start | correct ID "Details"
   claude-relais approve ID --commit SHA  Approve the verified result before land
@@ -79,6 +81,7 @@ Tickets
 On its own (off by default)
   claude-relais init --auto-start --day-budget 20   Start the tickets you launch, within a daily limit
   claude-relais service install | status | remove   The service that starts them, with no session open
+  claude-relais init --take-offered --accept   Take the tickets offered to everyone too (--assignee '*')
   claude-relais init --merge push|squash|merge|rebase   Merge an approved delivery into its base
   claude-relais init --merge-command 'command' --accept   Merge with the project's own script
   claude-relais init --deploy 'command' --accept   Deploy after the merge, outside the sandbox

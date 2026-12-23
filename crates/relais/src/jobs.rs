@@ -1,7 +1,7 @@
 //! Machine-wide admission and cancellation. A stale PID never authorizes a
 //! signal. Jobs survive the foreground terminal, preserving an explicit
 //! handoff to the user's Questions companion.
-use crate::{agent, client::Client, common::*, config::State, ipc, process::Cancel};
+use crate::{agent, client::Client, common::*, config::State, continuation, ipc, process::Cancel};
 use rusqlite::{params, Connection, TransactionBehavior};
 use std::os::{
     fd::{AsRawFd, BorrowedFd},
@@ -73,7 +73,8 @@ pub(crate) fn slots<T>(c: &State, run: impl FnOnce(&Connection) -> Result<T>) ->
 fn limit(c: &State) -> Result<i64> {
     Ok(c.recipe("")?.i("maxRuns"))
 }
-fn available(db: &Connection, path: &str, limit: i64) -> Result<bool> {
+/// The runs of this machine, those that are starting included.
+fn used(db: &Connection) -> Result<i64> {
     let mut n = 0;
     for row in crate::store::all(db, "SELECT path FROM slots", [])? {
         if active(Path::new(row.s("path")))?.is_object() {
@@ -84,15 +85,20 @@ fn available(db: &Connection, path: &str, limit: i64) -> Result<bool> {
     }
     for row in crate::store::all(db, "SELECT path,pid,stamp FROM starting", [])? {
         if alive(&row) {
-            if row["path"] == path {
-                return Ok(false);
-            }
             n += 1
         } else {
             db.execute("DELETE FROM starting WHERE path=?", [row.s("path")])?;
         }
     }
-    Ok(n < limit)
+    Ok(n)
+}
+fn available(db: &Connection, path: &str, limit: i64) -> Result<bool> {
+    Ok(!starting(db, path)? && used(db)? < limit)
+}
+/// How many more runs this machine takes now.
+pub(crate) fn room(c: &State) -> Result<i64> {
+    let most = limit(c)?;
+    slots(c, |db| Ok(most - used(db)?))
 }
 /// The process that was started for this ticket and has not taken its place yet.
 fn starting(db: &Connection, path: &str) -> Result<bool> {
@@ -114,6 +120,95 @@ pub(crate) fn permits(c: &State, id: &str, kind: &str) -> Result<usize> {
             .is_some_and(|n| n.to_string_lossy().starts_with(&kind))
     };
     Ok(files(dir(c, id)?)?.iter().filter(|p| named(p)).count())
+}
+fn steps(c: &State, bundle: &str) -> PathBuf {
+    c.root.join("jobs").join(bundle).join("steps.json")
+}
+/// This process works through the steps of a bundle. Between two of them it
+/// holds no ticket, and nothing else would show it.
+pub(crate) fn walks(c: &State, bundle: &str) -> Result<()> {
+    let pid = std::process::id() as i64;
+    write_json(steps(c, bundle), &json!({"pid":pid,"stamp":stamp(pid)}))
+}
+pub(crate) fn walked(c: &State, bundle: &str) -> Result<bool> {
+    Ok(alive(&read_json(steps(c, bundle), V::Null)?))
+}
+/// Whether this release has worked on a bundle here. An earlier one asked for
+/// its first step alone, then went on with the others all the same.
+pub(crate) fn begun(c: &State, bundle: &str) -> bool {
+    steps(c, bundle).exists()
+}
+/// One of its steps was started on its own.
+pub(crate) fn begins(c: &State, bundle: &str) -> Result<()> {
+    if begun(c, bundle) {
+        return Ok(());
+    }
+    write_json(steps(c, bundle), &json!({}))
+}
+const REFUSED: &str = "refused.json";
+/// What a launch says when another one took its place or its files.
+const FASTER: [&str; 3] = [
+    "This project already runs as many tickets as it allows",
+    "Another ticket changes the same files: ",
+    "This machine already runs as many jobs as its settings allow",
+];
+/// When a launch that did nothing may be tried again, and why it was refused:
+/// the ticket had just been taken, a place had gone, a network was down. Its
+/// permit is given back once its process has ended with the ticket as it was.
+/// The wait grows each time.
+pub(crate) fn retry(c: &Client, t: &V, launch: &str) -> Result<V> {
+    let folder = dir(c, t.s("id"))?;
+    let (file, permit) = (folder.join(REFUSED), folder.join(launch));
+    let mut before = read_json(&file, V::Null)?;
+    if before["launch"] != launch {
+        before = V::Null
+    }
+    // Written before it knew its process, or by an earlier release.
+    let owner = read_json(&permit, V::Null).unwrap_or_default();
+    if !permit.exists()
+        || alive(&owner)
+        || taken(c, t.s("id"))?
+        || c.ticket(t.s("id"))?["rev"] != t["rev"]
+    {
+        return Ok(before);
+    }
+    // What this launch wrote, and nothing of those before it.
+    let log = fs::read(folder.join("launcher.log")).unwrap_or_default();
+    let said = String::from_utf8_lossy(log.get(owner.i("log") as usize..).unwrap_or(&[]));
+    // Its own last words, which may quote several lines of git.
+    let last = said.rsplit("Relais · ").next().unwrap_or_default().trim();
+    let why = if last.is_empty() {
+        tr("stopped without a word").to_owned()
+    } else {
+        one_line(last, 300)
+    };
+    // Someone else was faster, which is no failure: the list says when its turn
+    // comes again.
+    let raced = FASTER.iter().any(|text| why.contains(tr(text)));
+    let races = if raced { before.i("races") + 1 } else { 0 };
+    let tries = before.i("tries") + i64::from(!raced);
+    let first: i64 = envvar("RELAIS_TEST_RETRY_MS").parse().unwrap_or(60_000);
+    let wait = match races {
+        0 => first * [1, 5, 30][(tries - 1).clamp(0, 2) as usize],
+        1 => 0,
+        _ => first,
+    };
+    let refused = json!({"launch":launch,"tries":tries,"races":races,"at":now()+wait,"why":why});
+    write_json(&file, &refused)?;
+    ipc::forget(&permit);
+    Ok(refused)
+}
+/// The launches that were refused and wait to be tried again.
+pub(crate) fn refused(c: &State) -> Result<Vec<(String, V)>> {
+    let mut all = vec![];
+    for folder in files(c.root.join("jobs"))? {
+        let refused = read_json(folder.join(REFUSED), V::Null)?;
+        let id = folder.file_name().unwrap_or_default().to_string_lossy();
+        if refused.i("at") > now() {
+            all.push((id.into_owned(), refused))
+        }
+    }
+    Ok(all)
 }
 pub(crate) fn can_launch(c: &State, id: &str) -> Result<bool> {
     let path = marker(c, id)?;
@@ -178,16 +273,42 @@ pub(crate) fn sweep(c: &Client) -> Result<Vec<String>> {
             let _ = unmark(c, id);
             continue;
         }
-        // Its worktree may be gone too: the ticket is freed all the same.
-        let freed = agent::recover(c, &t).or_else(|_| {
-            let text = tr("Process stopped. Inspect the worktree and use go.");
-            c.change(&t, "incident", json!({"text":text}))
-        });
-        if freed.is_ok() {
+        if interrupted(c, &t)? {
             found.push(id.to_owned())
         }
     }
     Ok(found)
+}
+/// Frees a ticket whose process is gone, and marks that nothing else stopped
+/// it. Its worktree may be gone too: the ticket is freed all the same.
+fn interrupted(c: &Client, t: &V) -> Result<bool> {
+    let freed = agent::recover(c, t).or_else(|_| {
+        let text = tr("Process stopped. Inspect the worktree and use go.");
+        c.change(t, "incident", json!({"text":text}))
+    });
+    let Ok(freed) = freed else { return Ok(false) };
+    if freed["state"] == "paused" {
+        continuation::cut(c, &freed)?
+    }
+    Ok(true)
+}
+/// When the store takes the silence of a claim for a doubt, as `stale` says it.
+pub(crate) fn doubted(t: &V) -> i64 {
+    t.i("lastSeen") + 121_000
+}
+/// The same for a claim of this device that no process holds, and that nothing
+/// says here: its job had lost the store when it stopped. A delivery that was
+/// approved goes on by itself.
+pub(crate) fn lost(c: &Client, t: &V) -> Result<bool> {
+    let claim = &t["claim"];
+    let agent = claim.b("watched") && !claim.b("manual") && !t.has("point");
+    let alone = t["state"] == "landing" && !t["evidence"].has("approval");
+    Ok((alone || matches!(t.s("state"), "working" | "review"))
+        && claim["device"] == c.device()
+        && agent
+        && t.b("stale")
+        && !taken(c, t.s("id"))?
+        && interrupted(c, t)?)
 }
 pub(crate) struct Lock {
     state: State,
@@ -310,6 +431,8 @@ pub(crate) fn detached(c: &State, t: &V, cwd: Option<&Path>, options: &V) -> Res
     if inline {
         cmd.env("RELAIS_INLINE_REV", format!("{id}:{}", t.i("rev")));
     }
+    // Started by nobody in person, it takes no files that another one changes.
+    cmd.env("RELAIS_AUTO", if options.b("auto") { "1" } else { "" });
     cmd.stdin(if inline {
         Stdio::piped()
     } else {
@@ -350,10 +473,13 @@ pub(crate) fn detached(c: &State, t: &V, cwd: Option<&Path>, options: &V) -> Res
     }
     let done = Done::default();
     let marker = done.clone();
+    let ended = c.home.join("capacity.changed");
     std::thread::spawn(move || {
         let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(1);
         *marker.0 .0.lock().unwrap() = Some(code);
         marker.0 .1.notify_all();
+        // A launch refused before any work changes nothing in the store.
+        ipc::signal(&ended)
     });
     Ok(Task {
         data: json!({"id":id,"pid":pid,"file":file}),
@@ -370,6 +496,7 @@ pub(crate) fn when_free(c: &State, t: &V, permit: &Path, options: &V) -> Result<
             return Ok(None);
         }
         let _file = fs::File::create_new(permit)?;
+        let log = fs::metadata(dir(c, t.s("id"))?.join("launcher.log")).map_or(0, |m| m.len());
         let task = match detached(c, t, None, options) {
             Ok(task) => task,
             Err(e) => {
@@ -378,10 +505,49 @@ pub(crate) fn when_free(c: &State, t: &V, permit: &Path, options: &V) -> Result<
             }
         };
         let pid = task.data.i("pid");
+        let stamp = stamp(pid);
         db.execute(
             "INSERT INTO starting(path,pid,stamp) VALUES(?,?,?)",
-            params![name.as_ref(), pid, stamp(pid)],
+            params![name.as_ref(), pid, stamp],
+        )?;
+        write_json(
+            permit,
+            &json!({"pid":pid,"stamp":stamp,"log":log}).compact(),
         )?;
         Ok(Some(task))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lost_race_is_no_failure() -> Result<()> {
+        let (_tmp, state) = crate::tests::isolated()?;
+        let c = Client::connect(state, None)?;
+        c.admin("project", json!({"project":"demo"}))?;
+        let t = c.create(json!({"project":"demo","title":"One","criteria":"Say one",
+            "scope":["one.txt"],"proof":"command","origin":"test"}))?;
+        let folder = dir(&c, t.s("id"))?;
+        // Its process has ended and left its permit and its last words. How many
+        // times it has failed, and in how many minutes it is tried again.
+        let refuse = |words: &str| -> Result<(i64, i64)> {
+            let owner = json!({"pid":i32::MAX,"stamp":"0","log":0});
+            write_json(folder.join("start-1"), &owner)?;
+            fs::write(folder.join("launcher.log"), format!("Relais · {words}"))?;
+            let refused = retry(&c, &t, "start-1")?;
+            Ok((
+                refused.i("tries"),
+                (refused.i("at") - now() + 30_000) / 60_000,
+            ))
+        };
+        let faster = tr(FASTER[0]);
+        assert_eq!(refuse(faster)?, (0, 0));
+        assert_eq!(refuse(faster)?, (0, 1));
+        assert_eq!(refuse("No network")?, (1, 1));
+        assert_eq!(refuse("No network")?, (2, 5));
+        assert_eq!(refuse(faster)?, (2, 0));
+        Ok(())
+    }
 }

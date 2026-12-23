@@ -1,18 +1,54 @@
 //! Wait on the local commit marker or the remote store's authenticated
-//! event channel. Reconnect after transport errors, never tick while idle.
+//! event channel. Reconnect after transport errors, never ask while idle.
 use super::{Event, Tx};
 use crate::{client::Client, common::*, ipc};
 use futures_util::StreamExt;
-use std::sync::Arc;
-use tokio::time::{sleep, timeout};
+use std::{os::fd::AsRawFd, sync::Arc};
+use tokio::{
+    net::TcpStream,
+    time::{sleep, timeout},
+};
 use tokio_tungstenite::{
     connect_async_tls_with_config,
     tungstenite::{
         client::IntoClientRequest, protocol::WebSocketConfig, Error as WsError, Message,
     },
-    Connector,
+    Connector, MaybeTlsStream,
 };
 
+/// Has the system ask the other end, once a minute, whether it is still there.
+/// After a sleep of this machine, or once a router has forgotten the
+/// connection, nothing else tells that no event comes any more.
+fn keep_alive(stream: &MaybeTlsStream<TcpStream>) {
+    #[cfg(target_os = "macos")]
+    const IDLE: libc::c_int = libc::TCP_KEEPALIVE;
+    #[cfg(not(target_os = "macos"))]
+    const IDLE: libc::c_int = libc::TCP_KEEPIDLE;
+    let socket = match stream {
+        MaybeTlsStream::Plain(socket) => socket,
+        MaybeTlsStream::Rustls(tls) => tls.get_ref().0,
+        _ => return,
+    };
+    let options: [(libc::c_int, libc::c_int, libc::c_int); 4] = [
+        (libc::SOL_SOCKET, libc::SO_KEEPALIVE, 1),
+        (libc::IPPROTO_TCP, IDLE, 60),
+        (libc::IPPROTO_TCP, libc::TCP_KEEPINTVL, 15),
+        (libc::IPPROTO_TCP, libc::TCP_KEEPCNT, 4),
+    ];
+    for (level, name, value) in options {
+        let size = std::mem::size_of_val(&value) as libc::socklen_t;
+        // Refused, the connection works as it did without it.
+        unsafe {
+            libc::setsockopt(
+                socket.as_raw_fd(),
+                level,
+                name,
+                (&raw const value).cast(),
+                size,
+            );
+        }
+    }
+}
 fn tls() -> Result<Option<Connector>> {
     use rustls::pki_types::{pem::PemObject, CertificateDer};
     let Some(path) = env::var_os("RELAIS_CA_CERT") else {
@@ -41,6 +77,7 @@ async fn stream(url: &str, key: &str, tx: &Tx, retry: &mut u32) -> Result<bool> 
         Err(WsError::Http(r)) if matches!(r.status().as_u16(), 401 | 403) => return Ok(true),
         other => other?,
     };
+    keep_alive(socket.get_ref());
     let mut ready = false;
     loop {
         let msg = if ready {

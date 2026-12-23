@@ -317,6 +317,7 @@ fn connected(cmd: &str, o: &mut Opts) -> Result<V> {
         "bundle" => tickets::bundle(&c, o),
         "queue" => tickets::queue(&c, o),
         "inbox" => tickets::inbox(&c, o),
+        "status" | "list" if o.has("plan") => tickets::plan(&c, o),
         "status" | "list" => {
             let mut page = tickets::listing(&c, o, false)?;
             // Said with the list: a paused store explains why nothing moves.

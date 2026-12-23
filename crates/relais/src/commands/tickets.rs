@@ -1,6 +1,7 @@
 use super::*;
 use crate::{
     agent::{self, Runner},
+    backlog::{self, Turn},
     continuation, express, gates, git, jobs,
     session::{self, Run},
     store, usage,
@@ -123,12 +124,95 @@ fn print_title(o: &Opts, t: &V) {
         eprintln!("{} · {}", t.s("id"), one_line(t.s("title"), 180))
     }
 }
+/// The ticket that comes next here. Asked for by hand, one offered to everyone
+/// will do, once those of this person have none to give and if its result
+/// reaches the others.
+fn next(c: &Client, project: &str) -> Result<V> {
+    let me = c.me()?;
+    let r = c.recipe(project)?;
+    let tickets = backlog::open(c, &json!(project))?;
+    let rows = backlog::plan(c, project, &r, &me, &tickets, true)?;
+    if let Some(row) = rows
+        .iter()
+        .find(|row| matches!(row.turn, Turn::Again | Turn::Start))
+    {
+        return Ok(row.t.clone());
+    }
+    let account = &me["actor"]["account"];
+    let first = rows.iter().find(|row| {
+        let t = row.t;
+        row.turn == Turn::Waits
+            && t["state"] == "open"
+            && t.b("started")
+            && (t["assignee"] == *account || t["assignee"] == "*")
+    });
+    Err(first.map_or_else(
+        || {
+            fault(
+                409,
+                "No started ticket is ready for this account. Use go ID.",
+            )
+        },
+        |row| {
+            let text = tr("No ticket can start now. First in line: ");
+            fault(409, format!("{text}{} · {}", row.t.s("id"), row.why))
+        },
+    ))
+}
+/// Asks for the start of several tickets, or withdraws it: those named, or all
+/// that this person may start.
+fn launch(c: &Client, o: &Opts) -> Result<V> {
+    let on = !o.has("off");
+    let mut asked = vec![];
+    if o.has("all") {
+        check!(o.args.is_empty(), 400, "Choose ticket IDs or --all.");
+        let project = init::identify(c, o)?;
+        let me = c.me()?;
+        let account = &me["actor"]["account"];
+        let manages = me["projects"]
+            .list()
+            .iter()
+            .any(|p| p["id"] == project && p["role"] == "manager");
+        asked = backlog::open(c, &json!(project))?;
+        asked.retain(|t| {
+            let theirs = t["assignee"] == *account || t["assignee"] == "*" && manages;
+            theirs
+                && t["state"] == "open"
+                && !t.has("point")
+                && t.b("started") != on
+                && o.get("topic").is_none_or(|topic| t["topic"] == topic)
+        });
+        check!(!asked.is_empty(), 404, "No ticket of yours to change.");
+    }
+    for id in &o.args {
+        asked.push(c.ticket(&ticket_id(id)?)?)
+    }
+    backlog::ask_all(c, &asked, on)
+}
+/// Each project as its tickets will be taken: what runs, what comes next and
+/// what the others wait for.
+pub(super) fn plan(c: &Client, o: &Opts) -> Result<V> {
+    let me = c.me()?;
+    let wanted = |p: &&V| match (o.get("project"), o.get("space")) {
+        (Some(id), _) => p["id"] == id,
+        (_, Some(space)) => p["spaces"].strings().contains(&space),
+        _ => true,
+    };
+    let projects = me["projects"].list().iter().filter(wanted);
+    let projects = projects.map(|p| p.s("id")).collect::<Vec<_>>();
+    let mut plans = backlog::views(c, &projects, &me)?;
+    plans.retain(|p| o.has("project") || !p["tickets"].list().is_empty());
+    check!(!plans.is_empty(), 404, "No tickets.");
+    Ok(json!({"plans":plans}))
+}
 fn start(c: &Client, t: &V, o: &Opts) -> Result<V> {
     if o.has("dry-run") {
         return preview(c, t, t.s("project"), o);
     }
-    let mut params =
-        json!({"manual":o.has("manual"),"budget":budget(o)?,"retry":o.has("retry")}).compact();
+    let mut params = json!({"manual":o.has("manual"),"budget":budget(o)?,"retry":o.has("retry"),
+        // Picked in the list, not named.
+        "auto":o.args.is_empty().then_some(true)})
+    .compact();
     if o.has("background") {
         check!(
             !o.has("manual") && !o.has("retry"),
@@ -225,12 +309,33 @@ pub(super) fn bundle(c: &Client, o: &Opts) -> Result<V> {
         );
     }
     let limit = budget(o)?.unwrap_or(c.recipe(page["tickets"][0].s("project"))?.n("budget"));
-    for _ in 0..page.i("total") {
+    // The whole bundle was asked for. A step that finds no free place goes on
+    // later, in its turn. Taken up again by itself, it goes on with the steps
+    // that are still wanted: all of them, when an earlier release began it.
+    let former = !jobs::begun(c, &id);
+    jobs::walks(c, &id)?;
+    let mut later = page["tickets"].list().iter();
+    let first = later.find(|t| t["state"] != "delivered");
+    let whole = former || !o.has("expected-rev") || first.is_some_and(|t| t["state"] == "open");
+    let mut refused = BTreeSet::new();
+    for step in later.filter(|t| whole && t["state"] == "open" && !t.b("started")) {
+        // A store of an earlier release lets only its author ask for it.
+        if c.change(step, "launch", json!({})).is_err() {
+            refused.insert(step.s("id").to_owned());
+        }
+    }
+    page = c.list(json!({"bundle":id}))?;
+    for step in 0..page.i("total") {
         let tickets = page["tickets"].list();
         let Some(next) = tickets.iter().find(|t| t["state"] != "delivered") else {
             break;
         };
         if !matches!(next.s("state"), "open" | "paused") {
+            break;
+        }
+        // Its start was taken back meanwhile, or what it asks has changed.
+        let wanted = next.b("started") || refused.contains(next.s("id"));
+        if step > 0 && next["state"] == "open" && !wanted {
             break;
         }
         let others = tickets
@@ -376,25 +481,32 @@ pub(super) fn queue(c: &Client, o: &Opts) -> Result<V> {
         400,
         "Run queue --budget USD in the foreground."
     );
+    let _ = jobs::sweep(c);
     let project = init::identify(c, o)?;
     let budget = o.num("budget", 0., 0.01, 1000.)?;
     let limit = o.int("limit", 3, 1, 20)? as usize;
-    let account = c.me()?["actor"]["account"].take();
     let mut completed = vec![];
     let mut spent = 0.;
     while completed.len() < limit && budget - spent >= 0.01 {
-        let page = c.list(
-            json!({"project":project,"ready":1,"assignee":account,"order":"priority","limit":1}),
-        )?;
-        let Some(t) = page["tickets"].list().first() else {
-            break;
+        let t = &match next(c, &project) {
+            Ok(t) => t,
+            Err(e) if status(&e) == 409 => {
+                if !o.has("json") {
+                    eprintln!("{}", local_error(&e.to_string()))
+                }
+                break;
+            }
+            Err(e) => return Err(e),
         };
         print_title(o, t);
-        let done = Runner::new(c, t, json!({"budget":t["usage"].n("usd")+budget-spent}))?.run()?;
+        let options = json!({"budget":t["usage"].n("usd")+budget-spent,"auto":true});
+        let done = Runner::new(c, t, options)?.run()?;
         let used = done["usage"].n("usd") - t["usage"].n("usd");
         spent += used.max(0.);
         let delivered = done["state"] == "delivered";
-        check!(used > 0. || !delivered, 409, "Unknown cost. Queue stopped.");
+        // Work that a session had finished is delivered without another one.
+        let known = used > 0. || done["calls"] == t["calls"];
+        check!(known || !delivered, 409, "Unknown cost. Queue stopped.");
         completed.push(done);
         if !delivered {
             break;
@@ -458,14 +570,10 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
         let _ = jobs::sweep(c);
     }
     if cmd == "go" && o.args.is_empty() {
-        let page=c.list(json!({"state":"open","ready":1,"project":init::identify(c,o)?,"assignee":c.me()?["actor"]["account"],"order":"priority","limit":1}))?;
-        let next = page["tickets"].list().first().ok_or_else(|| {
-            fault(
-                409,
-                "No started ticket is ready for this account. Use go ID.",
-            )
-        })?;
-        return start(c, next, o);
+        return start(c, &next(c, &init::identify(c, o)?)?, o);
+    }
+    if cmd == "launch" && (o.has("all") || o.args.len() > 1) {
+        return launch(c, o);
     }
     let id = ticket_id(o.need(0, "ticket ID")?)?;
     let details = c.get(&id)?;
@@ -524,6 +632,18 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
         );
         git::checked(c, t)
     };
+    // Answered away from the device that works on it, a ticket goes on there by
+    // itself. On that device, a person says when: --start, or go ID.
+    let away = t.has("claim") && t["claim"]["device"] != c.device();
+    let goes_on = || -> Result<bool> {
+        if !away {
+            return Ok(false);
+        }
+        let me = c.me()?;
+        let mut roles = me["projects"].list().iter();
+        let manager = roles.any(|p| p["id"] == t["project"] && p["role"] == "manager");
+        Ok(serves(t, &me["actor"]["account"], manager))
+    };
     let runner = || {
         Runner::new(
             c,
@@ -545,7 +665,24 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
         "diff" if t["proof"] == "report" => Ok(json!(t["evidence"].s("report"))),
         "diff" => Ok(json!(agent::local_diff(c, t)?)),
         "stop" => {
-            if jobs::interrupt(c, &id)? {
+            // Named by its ID, a bundle stops as a whole.
+            let steps = if t["id"] == t["bundle"] {
+                backlog::steps(c, t)?
+            } else {
+                vec![t.clone()]
+            };
+            let t = steps.iter().find(|s| active(s)).unwrap_or(t);
+            let asked = |s: &&V| s.b("started") && matches!(s.s("state"), "open" | "paused");
+            // Nothing works on it, not yet or no longer: its start is what they
+            // want no more.
+            if let Some(next) = steps.iter().find(asked) {
+                let held = backlog::ask(c, next, false)?;
+                if !active(t) {
+                    return Ok(held);
+                }
+            }
+            let id = t.s("id");
+            if jobs::interrupt(c, id)? {
                 return Ok(json!(tr("Stop requested. Check status to confirm.")));
             }
             if t["claim"]["device"] == c.device() && t["state"] == "working" {
@@ -561,9 +698,15 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
             mine()?;
             runner()?.recheck()
         }
-        "release" | "reopen" | "launch" => c.change(t, cmd, json!({})),
+        "launch" => backlog::ask(c, t, !o.has("off")),
+        "release" | "reopen" => c.change(t, cmd, json!({})),
         "retire" => c.change(t, cmd, json!({"text":o.get("reason")}).compact()),
-        "correct" | "note" => c.change(
+        "correct" => c.change(
+            t,
+            cmd,
+            json!({"text":text(12000)?,"files":joined()?,"resume":goes_on()?}).compact(),
+        ),
+        "note" => c.change(
             t,
             cmd,
             json!({"text":text(12000)?,"files":joined()?}).compact(),
@@ -769,9 +912,10 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
             let next = c.change(
                 t,
                 "answer",
-                json!({"text":answer,"approve":false,"files":joined()?}).compact(),
+                json!({"text":answer,"approve":false,"files":joined()?,"resume":goes_on()?})
+                    .compact(),
             )?;
-            if o.has("start") {
+            if o.has("start") && !away {
                 start(c, &next, o)
             } else {
                 Ok(next)
@@ -782,9 +926,9 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
                 let next = c.change(
                     t,
                     "answer",
-                    json!({"text":tr("Plan approved"),"approve":true}),
+                    json!({"text":tr("Plan approved"),"approve":true,"resume":goes_on()?}),
                 )?;
-                return if o.has("start") {
+                return if o.has("start") && !away {
                     start(c, &next, o)
                 } else {
                     Ok(next)

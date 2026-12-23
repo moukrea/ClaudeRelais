@@ -5,7 +5,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { bin, fixture, until } from './fixtures/native.mjs';
@@ -58,9 +66,9 @@ const start = (t, mode = 'normal') => {
     f.git('config', 'user.email', 'dev@example.test');
     return () => f.git('ls-remote', 'origin', 'refs/heads/main').split(/\s/)[0];
   };
-  // Someone else pushes a file to the base, that this checkout never pulls. As a
-  // script, it does so once, at the time a check calls it.
-  f.colleague = (file, text) => {
+  // Someone else pushes a file to the base, or removes it there, and this
+  // checkout never pulls. As a script, it does so once, when a check calls it.
+  f.colleague = (file, text, ...more) => {
     const there = join(f.tmp, 'colleague'),
       script = join(f.tmp, 'push.sh');
     f.git('clone', '-q', join(f.tmp, 'origin.git'), there);
@@ -68,7 +76,8 @@ const start = (t, mode = 'normal') => {
       'set -e',
       `cd '${there}'`,
       '[ ! -f .git/pushed ] || exit 0',
-      `echo '${text}' > ${file}`,
+      text === undefined ? `rm ${file}` : `echo '${text}' > ${file}`,
+      ...more,
       'git add .',
       'git -c user.name=C -c user.email=c@localhost commit -qm Theirs',
       'git push -q origin HEAD:main',
@@ -283,6 +292,65 @@ test('A bundle cut in its second step is taken up again by the service that star
   assert.ok(Math.abs(grant.usd - 2) < 1e-6, String(grant.usd));
 });
 
+test('A bundle withdrawn while it runs starts none of its next steps', async (t) => {
+  for (const words of ['launch', 'stop']) {
+    const f = start(t, 'series');
+    f.rule();
+    const [began, gate] = ['began', 'gate'].map((name) => join(f.tmp, name));
+    writeFileSync(gate, '');
+    const check = `: > '${began}'; while [ -e '${gate}' ]; do sleep 0.1; done; node --check answer.cjs`;
+    const auto = ['--auto-start', '--day-budget', '50', '--trusted', '--accept'];
+    const [first, last] = f.bundle('--check', check, ...auto);
+    f.cli('launch', last.id);
+    f.service();
+    await until(() => existsSync(began), 'the first step');
+    // The bundle is named by its last ticket, which nothing works on yet.
+    f.cli(words, last.id, ...(words === 'launch' ? ['--off'] : []));
+    assert.equal(f.get(last.id).started, false);
+    rmSync(gate);
+    const settled = () => ['delivered', 'paused'].includes(f.get(first.id).state);
+    await until(settled, 'the end of the first step', 40000);
+    // Told to stop, it all stops. Withdrawn, what runs goes to its end.
+    assert.equal(f.get(first.id).state, words === 'stop' ? 'paused' : 'delivered');
+    await pause(2500);
+    assert.deepEqual([f.get(last.id).state, f.get(last.id).attempts], ['open', 0], words);
+  }
+});
+
+test('A ticket cut by the quota waits for the person who took its start back, or changed it', async (t) => {
+  for (const words of ['stop', 'edit']) {
+    const f = start(t, 'report-quota');
+    f.rule();
+    f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '50');
+    const ids = ['One', 'Two'].map((topic) => f.draft('--proof', 'report', '--topic', topic).id);
+    for (const id of ids) f.cli('launch', id);
+    f.service();
+    const cut = await until(() => ids.find((id) => f.get(id).state === 'paused'), 'the pause', 40000);
+    const [next] = ids.filter((id) => id !== cut);
+    const held = f.cli(words, cut, ...(words === 'edit' ? ['--criteria', 'Compare three values'] : []));
+    assert.deepEqual([held.state, held.started], ['paused', false]);
+    // The other one shows that the wait is over.
+    await until(() => f.get(next).state === 'delivered', 'the next ticket', 40000);
+    assert.deepEqual([f.get(cut).state, f.get(cut).attempts], ['paused', 1], words);
+    assert.equal(f.cli('go', cut).state, 'delivered');
+  }
+});
+
+test('The next ticket by hand is the one that was cut, whoever had started it', (t) => {
+  const f = start(t, 'report-quota');
+  const [first, next] = ['One', 'Two'].map((topic) => f.draft('--proof', 'report', '--topic', topic).id);
+  f.cli('launch', first);
+  f.run('go', next);
+  assert.equal(f.get(next).state, 'paused');
+  assert.deepEqual(turns(f.cli('status', '--plan')), [
+    [next, 'next', 'goes on where it was cut'],
+    [first, 'waits', 'no free place · 1/1'],
+  ]);
+  assert.match(f.run('status', '--plan').stdout, /side by side.* update-project demo --parallel 3/);
+  const done = f.cli('go');
+  assert.deepEqual([done.id, done.state, done.attempts], [next, 'approval', 2]);
+});
+
 test('An answer takes the whole bundle up again, on the budget it was given', (t) => {
   const f = start(t, 'series-ask');
   const [first, last] = f.bundle('--flow', 'guided');
@@ -293,6 +361,23 @@ test('An answer takes the whole bundle up again, on the budget it was given', (t
   const file = join(f.dir, 'profiles', 'local', 'jobs', last.id, 'question.json');
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).budget, 0.5);
 });
+
+for (const [what, former] of [
+  ['that an earlier release began goes on to its last step', true],
+  ['taken step by step stays there', false],
+])
+  test(`After an answer, a bundle ${what}`, (t) => {
+    const f = start(t, 'ask');
+    const [first, last] = f.bundle('--flow', 'guided');
+    assert.equal(f.cli('go', first.id).state, 'waiting');
+    // That release left no mark of the steps it went on with.
+    if (former) rmSync(join(f.dir, 'profiles', 'local', 'jobs', last.id, 'steps.json'));
+    const { rev } = f.cli('answer', first.id, '1');
+    // As an answer given in a conversation launches it.
+    f.run('bundle', last.id, '--start', '--from', first.id, '--expected-rev', String(rev));
+    assert.equal(f.get(first.id).state, 'delivered');
+    assert.equal(f.get(last.id).attempts, former ? 1 : 0);
+  });
 
 test('Two places take two tickets at a time, and the third one follows', async (t) => {
   const f = start(t, 'report');
@@ -315,12 +400,15 @@ test('Two launches that follow each other do not share the same money of the day
   f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '2', '--budget', '2');
   const ids = ['One', 'Two'].map((topic) => f.draft('--proof', 'report', '--topic', topic).id);
   for (const id of ids) f.cli('launch', id);
-  f.service();
+  const run = f.service();
   const all = () => ids.every((id) => f.get(id).state === 'delivered');
   await until(all, 'both tickets', 40000);
-  // The second one waited for what the first one left.
+  // The second one waited for what the first one left, and not for tomorrow.
   const grants = ids.map((id) => f.grants()[id].usd);
   assert.equal(grants.filter((usd) => usd === 2).length, 1, String(grants));
+  assert.match(run.log(), /What runs here may still cost all that is left for today/);
+  assert.doesNotMatch(run.log(), /budget of the day/);
+  assert.match(f.run('status', '--plan').stdout, /Spent today: 0\.04\/2\.00 USD/);
 });
 
 test('A ticket taken up again that then fails for another reason waits for a person', async (t) => {
@@ -341,11 +429,11 @@ test('A ticket taken up again that then fails for another reason waits for a per
 test('The service stops at the budget of the day and says so once', async (t) => {
   const f = start(t);
   f.rule();
-  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '0.5', '--budget', '2');
+  // Under a quarter of what a ticket may cost, the next one would stop halfway.
+  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '0.025', '--budget', '2');
   const first = f.draft('--topic', 'One');
   f.cli('launch', first.id);
   const run = f.service();
-  // Under a quarter of the usual budget, a ticket would stop halfway.
   await until(() => f.get(first.id).state === 'delivered', 'a first ticket');
   const second = f.draft('--proof', 'report', '--topic', 'Two');
   f.cli('launch', second.id);
@@ -354,6 +442,183 @@ test('The service stops at the budget of the day and says so once', async (t) =>
   await pause(600);
   assert.equal(f.get(second.id).state, 'open');
   assert.equal(run.log().match(/budget of the day/g).length, 1);
+});
+
+// The turn of each ticket, as a person reads it.
+const turns = (data) => data.plans[0].tickets.map((row) => [row.id, row.turn, row.why]);
+
+test('The list says whose turn it is, and what each of the others waits for', (t) => {
+  const f = start(t);
+  const ticket = (topic, priority, ...args) =>
+    f.draft('--topic', topic, '--priority', priority, ...args).id;
+  const base = ticket('Base', '3');
+  const urgent = ticket('Urgent', '1', '--depends', base);
+  const other = ticket('Other', '2');
+  const idle = ticket('Idle', '2');
+  const order = [
+    // What an urgent ticket needs is as urgent as the ticket itself.
+    [base, 'next', ''],
+    [other, 'waits', 'same files, after ' + base],
+    [urgent, 'waits', 'after ' + base],
+    [idle, 'waits', 'not launched'],
+  ];
+  const asked = f.cli('launch', base, urgent, other);
+  assert.deepEqual([asked.tickets.length, asked.refused, turns(asked)], [3, [], order]);
+  assert.deepEqual(turns(f.cli('status', '--plan')), order);
+  const text = f.run('status', '--plan').stdout;
+  assert.match(text, /^demo · places taken: 0\/1\nNothing starts them automatically on this device/);
+  assert.match(text, new RegExp(`^ {2}${base} · Next · Expected result$`, 'm'));
+  const french = f.run('status', '--plan', '--lang', 'fr').stdout;
+  assert.match(french, new RegExp(`${other} · Attend · mêmes fichiers, après ${base} · `));
+  // Asked for all at once, or no more, or for one subject only.
+  const all = (...args) => f.cli('launch', '--all', ...args).tickets.map((row) => row.id);
+  assert.deepEqual(all(), [idle]);
+  assert.match(f.run('launch', '--all').stderr, /No ticket of yours to change/);
+  assert.deepEqual(all('--off').sort(), [base, urgent, other, idle].sort());
+  assert.deepEqual(all('--topic', 'Other'), [other]);
+  // Nothing works on it yet: to stop it is to withdraw its start.
+  assert.equal(f.cli('stop', other).started, false);
+  assert.match(f.run('go').stderr, /No started ticket is ready/);
+  f.cli('launch', urgent);
+  assert.match(f.run('go').stderr, new RegExp(`First in line: ${urgent} · after ${base}`));
+  // Named, a ticket starts all the same.
+  assert.equal(f.cli('go', base).state, 'approval');
+});
+
+test('A launch refused before any work says why, and is tried again by itself', async (t) => {
+  const f = start(t);
+  f.remote();
+  f.rule();
+  f.env.RELAIS_TEST_RETRY_MS = '1500';
+  f.cli('init', '--project', 'demo', '--merge', 'push', '--auto-start', '--day-budget', '50');
+  const { id } = f.draft();
+  f.cli('launch', id);
+  // The remote is away when its turn comes.
+  const [origin, away] = ['origin.git', 'away.git'].map((name) => join(f.tmp, name));
+  renameSync(origin, away);
+  const run = f.service();
+  const reason = /refused · .*does not appear to be a git repository/;
+  await until(() => reason.test(run.log()), 'the reason');
+  await until(() => reason.test(turns(f.cli('status', '--plan'))[0][2]), 'the reason in the list');
+  // Nobody took it, and nothing is said to have failed.
+  assert.deepEqual([f.get(id).state, f.get(id).attempts], ['open', 0]);
+  renameSync(away, origin);
+  await until(() => f.get(id).state === 'delivered', 'the next try', 40000);
+  assert.equal(f.said(id).filter((s) => s.startsWith('incident')).length, 0);
+});
+
+test('A cut ticket whose launch is refused before any work is tried again too', async (t) => {
+  const f = start(t, 'report-quota');
+  f.remote();
+  f.rule();
+  f.env.RELAIS_TEST_RETRY_MS = '1500';
+  f.cli('init', '--project', 'demo', '--merge', 'push', '--auto-start', '--day-budget', '50');
+  const { id } = f.draft('--proof', 'report');
+  f.cli('launch', id);
+  const run = f.service();
+  await until(() => f.get(id).state === 'paused', 'the cut', 40000);
+  // The quota is back before the network is.
+  const [origin, away] = ['origin.git', 'away.git'].map((name) => join(f.tmp, name));
+  renameSync(origin, away);
+  await until(() => /refused · .*does not appear to be/.test(run.log()), 'the reason');
+  await until(() => /refused · /.test(turns(f.cli('status', '--plan'))[0][2]), 'the reason in the list');
+  renameSync(away, origin);
+  await until(() => f.get(id).state === 'delivered', 'the next try', 40000);
+});
+
+test('A limit set while the service runs is followed at once, however low', async (t) => {
+  const f = start(t);
+  f.rule();
+  const { id } = f.draft();
+  f.cli('launch', id);
+  const run = f.service();
+  await until(() => /Service ready/.test(run.log()), 'the service');
+  await pause(1500);
+  assert.equal(f.get(id).state, 'open');
+  // A day with less than a ticket usually may cost is the limit of each.
+  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '1');
+  await until(() => f.get(id).state === 'delivered', 'the delivery');
+  assert.equal(f.grants()[id].usd, 1);
+});
+
+test('A job that dies during its checks goes on from there, without another session', async (t) => {
+  const f = start(t);
+  f.rule();
+  const [began, gate] = ['began', 'gate'].map((name) => join(f.tmp, name));
+  writeFileSync(gate, '');
+  const check = `: > '${began}'; while [ -e '${gate}' ]; do sleep 0.1; done; node --check answer.cjs`;
+  const auto = ['--auto-start', '--day-budget', '50', '--trusted', '--accept'];
+  f.cli('init', '--project', 'demo', '--regression', check, ...auto);
+  const { id } = f.draft();
+  f.cli('launch', id);
+  const run = f.service();
+  await until(() => existsSync(began), 'the checks');
+  const job = join(f.dir, 'profiles', 'local', 'jobs', id, 'running.json');
+  process.kill(JSON.parse(readFileSync(job, 'utf8')).pid, 'SIGKILL');
+  rmSync(gate);
+  await until(() => f.get(id).state === 'delivered', 'the delivery', 40000);
+  assert.deepEqual(f.roles(id), ['worker']);
+  assert.match(run.log(), new RegExp('Resumed ' + id));
+});
+
+// A ticket whose job died during its checks, once its session had ended.
+const died = async (f, args = [], ...named) => {
+  const [began, gate] = ['began', 'gate'].map((name) => join(f.tmp, name));
+  writeFileSync(gate, '');
+  const check = `: > '${began}'; while [ -e '${gate}' ]; do sleep 0.1; done; node --check answer.cjs`;
+  f.cli('init', '--project', 'demo', '--regression', check, ...args, '--trusted', '--accept');
+  const { id } = f.draft('--start', '--background', ...named);
+  await until(() => existsSync(began), 'the checks');
+  const job = join(f.dir, 'profiles', 'local', 'jobs', id, 'running.json');
+  process.kill(JSON.parse(readFileSync(job, 'utf8')).pid, 'SIGKILL');
+  rmSync(gate);
+  return id;
+};
+
+for (const [what, flow, command, ...args] of [
+  ['the request changed', 'plain', 'edit', '--criteria', 'Return 42 as a number'],
+  ['an edit took its plan back', 'guided', 'edit', '--effort', 'high'],
+  ['a note was added', 'plain', 'note', 'Also say why'],
+])
+  test(`Work handed in before ${what} goes back to a session`, async (t) => {
+    const f = start(t);
+    const id = await died(f, ['--flow', flow]);
+    await until(() => f.run('recover', id).status === 0, 'the ticket to be freed');
+    f.cli(command, id, ...args);
+    assert.equal(f.cli('go', id).state, 'approval');
+    assert.deepEqual(f.roles(id), ['worker', 'worker']);
+  });
+
+test('The queue first delivers what a crash has cut, then takes the next ticket', async (t) => {
+  const f = start(t, 'apart');
+  f.rule();
+  const id = await died(f, ['--check', 'node --check answer.cjs'], '--scope', 'note1.txt');
+  const { id: next } = f.draft('--scope', 'note2.txt');
+  f.cli('launch', next);
+  let done;
+  await until(() => (done = f.cli('queue', '--budget', '1')).total > 0, 'its turn');
+  assert.deepEqual(
+    done.tickets.map((x) => [x.id, x.state]),
+    [
+      [id, 'delivered'],
+      [next, 'delivered'],
+    ],
+  );
+  // Nothing was left to do on the first one: only the second one costs.
+  assert.deepEqual([f.roles(id), done.spent], [['worker'], 0.02]);
+});
+
+test('A step of a bundle that had to wait is started in its turn', async (t) => {
+  const f = start(t, 'series');
+  f.rule();
+  const [first, last] = f.bundle('--auto-start', '--day-budget', '50');
+  // Any of its steps asks for the whole.
+  f.cli('launch', last.id);
+  assert.deepEqual([f.get(first.id).started, f.get(last.id).started], [true, true]);
+  assert.equal(f.cli('go', first.id).state, 'delivered');
+  const run = f.service();
+  await until(() => f.get(last.id).state === 'delivered', 'the second step', 40000);
+  assert.match(run.log(), new RegExp('Started ' + last.id));
 });
 
 test('A general pause holds the service, and lifting it lets go', async (t) => {
@@ -484,15 +749,24 @@ test('What lands during the checks of a ticket is taken in, without another sess
   const main = f.remote();
   f.rule();
   const check = f.colleague('other.txt', 'theirs') + ' && node --check answer.cjs';
-  f.cli('init', '--project', 'demo', '--merge', 'push', '--regression', check, '--trusted', '--accept');
+  const ready = join(f.tmp, 'ready');
+  const commands = ['--regression', check, '--prepare', `echo x >> '${ready}'`, '--trusted', '--accept'];
+  f.cli('init', '--project', 'demo', '--merge', 'push', ...commands);
+  // The history is read in the language of its reader, not of this device.
+  f.env.RELAIS_LANG = 'fr';
   const ticket = f.draft('--start');
+  f.env.RELAIS_LANG = 'en';
   assert.equal(ticket.state, 'delivered');
+  assert.match(f.run('show', ticket.id).stdout, /The base advanced: it is merged here/);
+  assert.match(f.run('show', ticket.id, '--lang', 'fr').stdout, /La base a avancé : elle est fusionnée/);
   assert.equal(main(), ticket.evidence.sha);
   assert.equal(f.git('show', main() + ':other.txt'), 'theirs');
   assert.match(f.git('show', main() + ':answer.cjs'), /42/);
   // The branch of this machine has what the remote has, and never went ahead.
   assert.equal(f.git('rev-parse', 'relais/demo/integration'), main());
   assert.deepEqual(f.roles(ticket.id), ['worker']);
+  // What the new base needs is installed before the checks run on it.
+  assert.equal(readFileSync(ready, 'utf8'), 'x\nx\n');
   assert.equal(f.said(ticket.id).filter((s) => s.startsWith('refresh')).length, 1);
   assert.equal(f.said(ticket.id).filter((s) => s.startsWith('incident')).length, 0);
 });
@@ -516,6 +790,100 @@ test('What lands during the checks and does not merge alone goes back to the ses
       ['worker', true],
     ],
   );
+});
+
+test('A conflict that leaves no mark in the files goes back to the session too', (t) => {
+  const f = start(t);
+  const main = f.remote();
+  f.rule();
+  // Someone removes the file before the session has changed it.
+  const removed = ['--prepare', f.colleague('answer.cjs'), '--trusted', '--accept'];
+  f.cli('init', '--project', 'demo', '--merge', 'push', ...removed);
+  f.env.FAKE_CLAUDE_RECORD = join(f.tmp, 'seen');
+  const ticket = f.draft('--start');
+  assert.equal(ticket.state, 'delivered');
+  assert.deepEqual(
+    f.cli('runs', ticket.id).map((r) => r.resume),
+    [false, true],
+  );
+  const told = readFileSync(join(f.tmp, 'seen.worker.json'), 'utf8');
+  assert.match(told, /settle the conflicts in answer\.cjs/);
+  assert.match(f.git('show', main() + ':answer.cjs'), /42/);
+});
+
+for (const [first, ...more] of [['at once'], ['after a question', 'echo ask > mode.txt']])
+  test(`A project is prepared again once the session has settled a conflict ${first}, not before`, (t) => {
+    const f = start(t);
+    f.remote();
+    const log = join(f.tmp, 'prepared');
+    const prepare = ['--prepare', `grep -c '<<<<' answer.cjs >> '${log}' || true`];
+    f.cli('init', '--project', 'demo', '--merge', 'push', ...prepare, '--trusted', '--accept');
+    const { id, state } = f.draft('--start');
+    assert.equal(state, 'approval');
+    f.cli('correct', id, 'Say why');
+    const push = f.colleague('answer.cjs', 'module.exports = 41', ...more);
+    execFileSync('/bin/sh', ['-c', push]);
+    let back = f.cli('go', id);
+    if (more.length) {
+      // What it was settling is saved as it stands, with its marks.
+      assert.equal(back.state, 'waiting');
+      back = f.cli('answer', id, '1', '--start');
+    }
+    assert.equal(back.state, 'approval');
+    assert.match(f.git('show', back.evidence.sha + ':answer.cjs'), /42/);
+    assert.equal(readFileSync(log, 'utf8'), '0\n0\n');
+  });
+
+test('Commits that were never pushed stay here once the remote has others', (t) => {
+  const f = start(t);
+  const main = f.remote();
+  f.rule();
+  f.cli('init', '--project', 'demo', '--merge', 'push');
+  execFileSync('/bin/sh', ['-c', f.colleague('other.txt', 'theirs')]);
+  writeFileSync(join(f.cwd, 'mine.txt'), 'Not pushed\n');
+  f.git('add', '.');
+  f.git('commit', '-qm', 'Mine');
+  const ticket = f.draft('--start');
+  assert.equal(ticket.state, 'delivered');
+  assert.equal(main(), ticket.evidence.sha);
+  const files = f.git('ls-tree', '--name-only', main()).split('\n');
+  assert.deepEqual([files.includes('other.txt'), files.includes('mine.txt')], [true, false]);
+  assert.equal(f.git('log', '-1', '--format=%s'), 'Mine');
+});
+
+test('What someone takes back on the base does not return with the next delivery', (t) => {
+  const f = start(t, 'apart');
+  const main = f.remote();
+  f.rule();
+  const squash = [
+    'git checkout -q -B landing "origin/$RELAIS_BASE"',
+    'git merge -q --squash "$RELAIS_COMMIT"',
+    'git -c user.name=CI -c user.email=ci@example.test commit -qm Squashed',
+    'git push -q origin "HEAD:$RELAIS_BASE"',
+    'git checkout -q --detach && git branch -qD landing',
+  ].join(' && ');
+  const merge = ['--merge', 'push', '--merge-command', squash, '--accept'];
+  f.cli('init', '--project', 'demo', '--check', 'node --check answer.cjs', ...merge);
+  const deliver = (n) => {
+    const name = `note${n}.txt`;
+    const { state } = f.cli('ticket', 'Note ' + n, '--criteria', 'Say OK', '--scope', name, '--start');
+    assert.equal(state, 'delivered');
+  };
+  deliver(1);
+  execFileSync('/bin/sh', ['-c', f.colleague('note1.txt')]);
+  deliver(2);
+  f.git('fetch', '-q', 'origin');
+  const files = f.git('ls-tree', '--name-only', main()).split('\n');
+  assert.deepEqual([files.includes('note1.txt'), files.includes('note2.txt')], [false, true]);
+});
+
+test('A report is accepted once a delivery kept here and the base have both moved', (t) => {
+  const f = start(t);
+  f.rule();
+  assert.equal(f.draft('--start').state, 'delivered');
+  writeFileSync(join(f.cwd, 'mode.txt'), 'report');
+  f.git('-c', 'user.name=T', '-c', 'user.email=t@localhost', 'commit', '-qam', 'mode');
+  assert.equal(f.draft('--proof', 'report', '--topic', 'Next', '--start').state, 'delivered');
 });
 
 test('Two tickets worked on side by side are both delivered, read once each', async (t) => {
@@ -659,6 +1027,121 @@ test('A request that conflicts with what landed since goes back to its session, 
   assert.match(f.git('show', main() + ':answer.cjs'), /42/);
 });
 
+for (const [then, stopped] of [
+  ['goes on after it', false],
+  ['stays there once a person has stopped it', true],
+])
+  test(`A request that conflicts while another ticket has the place ${then}`, async (t) => {
+    const f = start(t, 'apart');
+    const main = f.remote(),
+      request = forge(f, 'github', { RELAIS_FORGE_PENDING: '100000' });
+    f.rule();
+    const [began, gate] = ['began', 'gate'].map((name) => join(f.tmp, name));
+    // While the gate is closed, the checks last. They then fail.
+    const held = `: > '${began}'; while [ -e '${gate}' ]; do sleep 0.1; done; exit 1`;
+    const check = `node --check answer.cjs && if [ -e '${gate}' ]; then ${held}; fi`;
+    const auto = ['--auto-start', '--day-budget', '50', '--trusted', '--accept'];
+    const merge = ['--delivery', 'github', '--merge', 'squash'];
+    f.cli('init', '--project', 'demo', ...merge, '--check', check, ...auto);
+    const note = (n) =>
+      f.cli('ticket', 'Note ' + n, '--criteria', 'Say OK', '--scope', `note${n}.txt`).id;
+    const [first, next] = [note(1), note(2)];
+    f.cli('launch', first);
+    f.service();
+    await until(() => f.get(first).link, 'the request');
+    writeFileSync(gate, '');
+    f.cli('launch', next);
+    await until(() => existsSync(began), 'the other ticket');
+    execFileSync('/bin/sh', ['-c', f.colleague('note1.txt', 'theirs')]);
+    // The checks of the host pass. Its file may be read while it is written.
+    const green = () => {
+      try {
+        const now = request();
+        if (now.pending) writeFileSync(f.env.RELAIS_FORGE_FILE, JSON.stringify({ ...now, pending: 0 }));
+      } catch (e) {
+        if (!(e instanceof SyntaxError)) throw e;
+      }
+    };
+    await until(() => (green(), f.get(first).state === 'paused'), 'the conflict');
+    const job = join(f.dir, 'profiles', 'local', 'jobs', first, 'running.json');
+    await until(() => !existsSync(job), 'the end of its job');
+    assert.equal(f.get(next).state, 'working');
+    if (stopped) {
+      const said = f.cli('stop', first);
+      assert.deepEqual([said.state, said.started], ['paused', false]);
+      rmSync(gate);
+      await until(() => f.get(next).state !== 'working', 'the end of the other one', 40000);
+      await pause(1500);
+      return assert.equal(f.get(first).state, 'paused');
+    }
+    rmSync(gate);
+    await until(() => (green(), f.get(first).state === 'delivered'), 'the merge', 40000);
+    assert.equal(f.git('show', main() + ':note1.txt'), 'OK');
+  });
+
+test('A request a person approved goes out as they read it, whatever landed meanwhile', (t) => {
+  const f = start(t);
+  const main = f.remote();
+  forge(f, 'github', { RELAIS_FORGE_DOWN: '1' });
+  f.cli('init', '--project', 'demo', '--delivery', 'github');
+  const { id, state, evidence } = f.draft('--start');
+  assert.equal(state, 'approval');
+  const base = main();
+  execFileSync('/bin/sh', ['-c', f.colleague('other.txt', 'theirs')]);
+  f.git('fetch', '-q', 'origin');
+  f.cli('approve', id, '--commit', evidence.sha);
+  // The host takes the branch, then opens no request.
+  assert.match(f.run('land', id).stderr, /No answer from the host/);
+  delete f.env.RELAIS_FORGE_DOWN;
+  const there = join(f.tmp, 'colleague');
+  writeFileSync(join(there, 'more.txt'), 'theirs\n');
+  const who = ['-c', 'user.name=C', '-c', 'user.email=c@localhost'];
+  for (const args of [
+    ['add', '.'],
+    [...who, 'commit', '-qm', 'More'],
+    ['push', '-q', 'origin', 'HEAD:main'],
+  ])
+    execFileSync('git', args, { cwd: there });
+  f.git('fetch', '-q', 'origin');
+  const live = f.cli('go', id);
+  assert.deepEqual([live.point.kind, live.evidence.sha], ['forge', evidence.sha]);
+  assert.deepEqual(f.roles(id), ['worker']);
+  // It holds the change alone, on the base that its checks ran on.
+  const heads = f.git('ls-remote', '--heads', 'origin').split('\n');
+  const [head, ...others] = heads.filter((line) => !line.endsWith('/main'));
+  assert.deepEqual(others, []);
+  const [sha] = head.split('\t');
+  assert.equal(f.git('rev-parse', sha + '^'), base);
+  assert.equal(f.git('diff', '--name-only', base, sha), 'answer.cjs');
+});
+
+test('A request its person merges on the host is noticed, and what follows it starts', async (t) => {
+  const f = start(t, 'apart');
+  const main = f.remote();
+  forge(f, 'github');
+  f.rule();
+  f.env.RELAIS_TEST_LOOK_MS = '500';
+  const check = ['--check', 'node --check answer.cjs'];
+  const auto = ['--auto-start', '--day-budget', '50'];
+  f.cli('init', '--project', 'demo', '--delivery', 'github', ...check, ...auto);
+  const note = (n, ...args) =>
+    f.cli('ticket', 'Note ' + n, '--criteria', 'Say OK', '--scope', `note${n}.txt`, ...args).id;
+  const first = note(1);
+  const next = note(2, '--depends', first);
+  f.cli('launch', first, next);
+  f.service();
+  await until(() => f.get(first).link, 'the request');
+  assert.equal(f.get(next).state, 'open');
+  const heads = f.git('ls-remote', '--heads', 'origin').split('\n');
+  const [sha, ref] = heads.find((line) => !line.endsWith('/main')).split('\t');
+  const merge = ['pr', 'merge', ref.replace('refs/heads/', ''), '--match-head-commit', sha];
+  execFileSync('gh', merge, { cwd: f.cwd, env: f.env });
+  await until(() => f.get(first).state === 'delivered', 'the merge seen by the service');
+  await until(() => f.get(next).link, 'the request of the next one', 40000);
+  f.git('fetch', '-q', 'origin');
+  assert.equal(f.git('show', main() + ':note1.txt'), 'OK');
+});
+
 test('A merge the host refuses is shown at once, and is not tried again alone', async (t) => {
   const f = start(t);
   const main = f.remote();
@@ -759,6 +1242,10 @@ test('The service is installed as a systemd unit of the person, and removed', (t
   assert.match(text, /^KillMode=process$/m);
   f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '5');
   assert.deepEqual(f.cli('service', 'status').projects, ['demo']);
+  assert.match(
+    f.run('service', 'status').stdout,
+    /^demo · each day here, at most 5 USD · at once, for everyone: 1 · approved by a person · kept on a branch of this machine$/m,
+  );
   f.cli('service', 'remove');
   assert.ok(!existsSync(unit));
   assert.match(readFileSync(calls, 'utf8'), /^--user disable --now claude-relais\.service$/m);

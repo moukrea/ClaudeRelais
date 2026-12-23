@@ -166,6 +166,18 @@ function fact(name: string, v: string) {
 function link(id: string) {
   return `<button class="textlink" data-ticket="${safe(id)}">${safe(id)}</button>`;
 }
+/** What an open ticket waits for, beside its dependencies and its date. */
+function turn(t: Ticket) {
+  if (!t.started) return tr('Pas encore demandé', 'Not asked for yet');
+  if (t.overlap)
+    return (
+      tr('Après ', 'After ') +
+      link(t.overlap) +
+      tr(', qui change les mêmes fichiers', ', which changes the same files')
+    );
+  if (t.assignee === '*') return tr('Demandé, pour qui le prendra', 'Asked for, for whoever takes it');
+  return tr('Demandé', 'Asked for');
+}
 export function ticketHeader(id: string) {
   return `<header class="dialogbar">${i('tickets', 19)}<span class="mono">${safe(id)}</span>${button(tr('Copier le lien', 'Copy link'), 'link', 'copy')}${button(msg.close(), 'close', 'close')}</header><div role="status" class="toast" hidden></div>`;
 }
@@ -395,6 +407,7 @@ export function detail(d: Detail, m: Dashboard) {
     ${fact(tr('Priorité', 'Priority'), 'P' + t.priority)}
     ${fact(tr('Preuve', 'Evidence'), proofName(t.proof))}
     ${fact(tr('Ouverture', 'Opened'), date(t.created) + ' · ' + safe(t.author))}
+    ${t.state === 'open' && !t.point ? fact(tr('Départ', 'Start'), turn(t)) : ''}
     ${t.state === 'open' && (t.notBefore ?? 0) > Date.now() ? fact(tr('Pas avant', 'Not before'), date(t.notBefore!)) : ''}
     ${t.external ? fact(tr('Référence', 'Reference'), safe(t.external)) : ''}
     ${t.model || t.effort ? fact(tr('Modèle', 'Model'), safe([t.model, t.effort].filter(Boolean).join(' · '))) : ''}

@@ -51,7 +51,7 @@
     "required": ["id"]
   },
   "workspace": {
-    "description": "Inspect projects and notes, dashboard, baseline, triage, usage, stats and guide. Pin the folder on request. List terminals. Only on explicit request show one terminal by ticket id or reopen Questions.",
+    "description": "Inspect projects and notes, queue (what runs, starts next, or waits and why), dashboard, baseline, triage, usage, stats and guide. Pin the folder on request. List terminals. Only on explicit request show one terminal by ticket id or reopen Questions.",
     "properties": {
       "action": {
         "type": "string",
@@ -63,6 +63,7 @@
           "topics",
           "follow",
           "unfollow",
+          "queue",
           "dashboard",
           "guide",
           "usage",
@@ -343,7 +344,8 @@
         "maximum": 3
       },
       "assignee": {
-        "type": "string"
+        "type": "string",
+        "description": "* offers it to everyone."
       },
       "external": {
         "type": "string"
@@ -557,7 +559,7 @@
     "required": ["id"]
   },
   "manage": {
-    "description": "Show confirmations and wait for respond. finish runs checks, commits and presents a here ticket when its result asks for it. Give it one sentence in text. recheck updates the base for fresh approval. sync checks the forge. revise requests changes. Otherwise text gives reasons, questions, comments or criteria. follow also takes index and scope.",
+    "description": "Show confirmations and wait for respond. finish runs checks, commits and presents a here ticket when its result asks for it. Give it one sentence in text. recheck updates the base for fresh approval. sync checks the forge. revise requests changes. Otherwise text gives reasons, questions, comments or criteria. follow also takes index and scope. launch queues id and ids: each starts in its turn.",
     "properties": {
       "action": {
         "type": "string",
@@ -583,6 +585,12 @@
       "id": {
         "type": "string"
       },
+      "ids": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
       "text": {
         "type": "string"
       },
@@ -598,7 +606,7 @@
       "proof": {
         "type": "string",
         "enum": ["command", "tests", "regression", "visual", "report"],
-        "description": "Normally use command. Add needed tests and let Relais run project checks. Use tests only for a requested failing test first, with its path in scope. Use report for text approval without file changes. Scope may be empty."
+        "description": "Normally use command."
       }
     },
     "required": ["action", "id"]

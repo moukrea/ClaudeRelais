@@ -594,7 +594,13 @@ export function eventText(action: string, raw: string, lang: 'en' | 'fr') {
         detail = 'Nouvelle session de travail';
         break;
       case 'refresh':
-        detail = 'Mise à jour de la branche et des contrôles avant validation.';
+        detail =
+          {
+            'Refreshing the branch and checks before approval.':
+              'Mise à jour de la branche et des contrôles avant validation.',
+            'The base advanced: it is merged here and the checks run again.':
+              'La base a avancé : elle est fusionnée ici et les contrôles sont rejoués.',
+          }[raw] ?? raw;
         break;
       case 'review':
         detail = detail.replace(/^Manual review · /, 'Relecture humaine · ');

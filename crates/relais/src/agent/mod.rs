@@ -1,11 +1,14 @@
 //! A ticket owns a local worktree, a bounded session and the evidence
 //! needed to deliver it. The model only supplies proposed changes.
 use crate::{
+    backlog,
     client::{self, Client},
     commands::init,
     common::*,
     config::State,
-    continuation, express, forge, gates,
+    continuation,
+    dossier::fresh_notes,
+    express, forge, gates,
     git::{self, source, tree},
     handover, jobs,
     mcp::{self, Mcp},
@@ -183,6 +186,27 @@ pub(crate) fn recover(c: &Client, t: &V) -> Result<V> {
         return Ok(t.clone());
     }
     c.change(t, "incident", json!({"text":text}))
+}
+/// What a session is asked to do. Once this has changed, what an earlier one
+/// had handed in no longer answers it.
+fn request(t: &V) -> String {
+    let asked = ["title", "criteria", "scope", "proof", "keepTests", "design"];
+    digest(asked.map(|k| t[k].to_string()).join("\n"))
+}
+/// What a session had handed in, if the work still stands as it left it and
+/// the ticket still asks for the same. An edit can also take back the plan that
+/// the guided path hands in with it: a session then writes it again.
+fn left(t: &V, w: &V, r: &V) -> Result<Option<V>> {
+    let handed = &w["handed"];
+    let same = handed["request"].is_null() || handed["request"] == request(t);
+    let planned = plain(t, r)
+        || (t.has("plan") || t["route"] == "express") && (t["risk"] != "high" || t.b("planOK"));
+    let stands = handed.is_object()
+        && same
+        && planned
+        && !git::dirty(tree(w))?
+        && git::at(tree(w), "HEAD")? == handed.s("sha");
+    Ok(stands.then(|| handed.clone()))
 }
 /// The session had ended and handed its answer in: what stopped came after it.
 /// Marked with its commit, the work can be checked again as it stands, without
@@ -452,9 +476,15 @@ impl<'a> Runner<'a> {
             let brings = dep.has("evidence") && dep["proof"] != "report";
             if dep["project"] == t["project"] && brings && !dep.has("link") {
                 let ok = if t.has("bundle") && t["bundle"] == dep["bundle"] {
-                    live["stageHead"] == dep["evidence"]["sha"]
+                    // Or this very step was cut once its commit was there.
+                    let last = live.s("stageHead");
+                    let brought = |t: &V| last == t["evidence"].s("sha");
+                    !last.is_empty() && (brought(&dep) || brought(t))
                 } else {
+                    // Another device delivered it to the base, which the work
+                    // takes in before anything else.
                     git::landed(source(&live), &dep, live.s("start"))?
+                        || git::landed(source(&live), &dep, live.s("main"))?
                 };
                 check!(
                     ok,
@@ -475,11 +505,9 @@ impl<'a> Runner<'a> {
         }
         // A person who works in the conversation answers there as they go.
         if t["state"] == "open" && !manual {
-            let points = self
-                .c
-                .list(json!({"inbox":1,"mine":self.c.me()?["actor"]["account"],"limit":1}))?;
+            let me = self.c.me()?;
             check!(
-                points.i("total") < self.r.i("maxDecisions"),
+                backlog::asked(self.c, me["actor"].s("account"))? < self.r.i("maxDecisions"),
                 409,
                 "Too many decisions wait for a reply. Answer some before starting more work."
             );
@@ -503,8 +531,14 @@ impl<'a> Runner<'a> {
             uid()
         };
         let combined = joint(t);
-        self.set(if paused{"resume"}else{"claim"},json!({"session":id,"review":review.then_some(true),"landing":landing.then_some(true),"manual":(manual&&(self.opts.b("chat")||!self.opts.b("recheck"))).then_some(true),"watch":!manual&&!self.c.local(),"managed":!manual&&envvar("RELAIS_MANAGED")=="1"}).compact())?;
+        // Nobody named this ticket: it does not start beside another one that
+        // changes the same files.
+        let auto = !paused && (self.opts.b("auto") || envvar("RELAIS_AUTO") == "1");
+        self.set(if paused{"resume"}else{"claim"},json!({"session":id,"auto":auto.then_some(true),"review":review.then_some(true),"landing":landing.then_some(true),"manual":(manual&&(self.opts.b("chat")||!self.opts.b("recheck"))).then_some(true),"watch":!manual&&!self.c.local(),"managed":!manual&&envvar("RELAIS_MANAGED")=="1"}).compact())?;
         self.executing = true;
+        if self.t.has("bundle") {
+            jobs::begins(self.c, self.t.s("bundle"))?
+        }
         if self.t["state"] == "landing" {
             self.w = old;
             return Ok(());
@@ -585,22 +619,21 @@ impl<'a> Runner<'a> {
     }
     /// What a session had handed in when the machine stopped the job, if the
     /// work still stands as that session left it: its answer, or the evidence
-    /// of a review or a delivery that was cut short.
+    /// of a review or a delivery that was cut short. A note added since is for
+    /// a session: nobody else would read it before the delivery.
     fn finished(&self) -> Option<V> {
         let t = &self.t;
         if self.opts.b("manual") || t["state"] != "paused" || t["point"]["kind"] != "machine" {
             return None;
         }
         let w = git::checked(self.c, t).ok()?;
-        let done = if t["evidence"].is_object() {
-            t["evidence"].clone()
-        } else {
-            w["handed"].clone()
-        };
-        (done.is_object()
-            && !git::dirty(tree(&w)).ok()?
-            && git::at(tree(&w), "HEAD").ok()? == done.s("sha"))
-        .then_some(done)
+        let before = &t["evidence"];
+        if !before.is_object() {
+            let notes = fresh_notes(&self.c.get(t.s("id")).ok()?, 80);
+            return left(t, &w, &self.r).ok()?.filter(|_| notes.is_empty());
+        }
+        (!git::dirty(tree(&w)).ok()? && git::at(tree(&w), "HEAD").ok()? == before.s("sha"))
+            .then(|| before.clone())
     }
     /// The merge of a new base waits for a session in the worktree. On the plain
     /// path, it is told so with whatever else it is told.
@@ -689,7 +722,11 @@ impl<'a> Runner<'a> {
                     return Ok(());
                 };
                 if paused {
-                    s.reserve()?
+                    // Another ticket may hold the place: the service takes this
+                    // one up once it is free.
+                    s.reserve().inspect_err(|_| {
+                        let _ = continuation::cut(s.c, &s.t);
+                    })?
                 }
                 s.unsettle(text)
             }

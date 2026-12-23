@@ -500,7 +500,7 @@ async function decide(el: HTMLButtonElement) {
   } else {
     if (!written)
       return need(tr('Décris la correction attendue.', 'Describe the correction you expect.'));
-    body = { text: written };
+    body = { text: written, resume: true };
   }
   box.dataset.busy = '1';
   let said: string, kept: ReturnType<typeof draft>;

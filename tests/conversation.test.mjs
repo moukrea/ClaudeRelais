@@ -303,6 +303,73 @@ test('Default lists and queue selection stay inside the current project', async 
   assert.equal(conversation(projects, workspace, false).api.respond, undefined);
 });
 
+test('Tickets asked for together start in their turn, and the list says what each waits for', async () => {
+  const cwd = join(home, 'line');
+  repo(cwd);
+  cli(cwd, 'init', ...checks, '--budget', '0.5');
+  const { projects } = await resolveScope(client, cwd);
+  const { say, api } = conversation(projects, cwd);
+  const ticket = (title, ...args) =>
+    cli(cwd, 'ticket', title, '--criteria', 'Return 42', '--scope', 'answer.cjs', ...args).id;
+  const first = ticket('First', '--priority', '1'),
+    next = ticket('Next', '--depends', first),
+    other = ticket('Other');
+  const asked = async () =>
+    Promise.all([first, next, other].map(async (id) => (await client.get(id)).ticket.started));
+  // Those the message names need no other word.
+  say(`Start ${first} and ${next}.`);
+  const named = await api.manage({ action: 'launch', id: first, ids: [next] });
+  assert.deepEqual(named.asked, [`${first} · Next · First`, `${next} · Waits · after ${first} · Next`]);
+  assert.match(named.notes.join(), /^line · Nothing starts them automatically on this device/);
+  assert.deepEqual(await asked(), [true, true, false]);
+  // Any other is shown first, in one confirmation, and holds only if it stays
+  // as it was shown.
+  say('Start the last one too.');
+  const offer = await api.manage({ action: 'launch', id: other });
+  assert.deepEqual(offer.jobs, [{ id: other, title: 'Other', limit: 0.5 }]);
+  assert.equal(offer.totalLimit, 0.5);
+  assert.deepEqual(await asked(), [true, true, false]);
+  say('yes');
+  const { asked: shown } = await api.respond({ id: other });
+  assert.deepEqual(shown, [`${other} · Waits · same files, after ${first} · Other`]);
+  assert.deepEqual(await asked(), [true, true, true]);
+  say('What is in the queue?');
+  const list = await api.workspace({ action: 'queue' });
+  assert.match(list, /^line · places taken: 0\/1$/m);
+  assert.deepEqual(list.match(/(?<=^ {2})R-[A-F0-9]{10} · (?:Next|Waits)/gm), [
+    `${first} · Next`,
+    `${other} · Waits`,
+    `${next} · Waits`,
+  ]);
+  // Nothing ran: asking for a start opens no session.
+  assert.equal((await client.get(first)).ticket.usage.requests, 0);
+});
+
+test('Where the list goes on by itself, a message starts one job and asks for the rest', async () => {
+  const cwd = join(home, 'alone');
+  repo(cwd);
+  cli(cwd, 'init', ...checks, '--auto-start', '--day-budget', '5');
+  const { projects } = await resolveScope(client, cwd);
+  const { say, api } = conversation(projects, cwd);
+  say('Fix the answer, write the note, then do the other two together, in the background.');
+  const job = { ...draft('alone'), route: 'delegated', background: true };
+  const { id, pending } = await api.draft(job);
+  assert.equal(pending, true);
+  const note = await api.draft({ ...job, title: 'Write the note', scope: ['note.txt'] });
+  assert.match(note, /Start asked for: it goes in its turn/);
+  const task = (title, file) => ({ title, criteria: 'Write ' + file, scope: [file], proof: 'command' });
+  const tasks = [task('One', 'one.txt'), task('Two', 'two.txt')];
+  const both = await api.bundle({ project: 'alone', design: 'Together', tasks, start: true });
+  assert.match(both.notice, /^Start asked for\.$/);
+  for (const id of [note, ...both.steps].map((text) => text.split(' ')[0])) {
+    const { state, started, attempts } = (await client.get(id)).ticket;
+    assert.deepEqual([state, started, attempts], ['open', true, 0]);
+  }
+  await until(async () => (await client.get(id)).ticket.state === 'approval', 'the first job');
+  // The following tests share this profile and its pending decision limit.
+  cli(cwd, 'retire', id);
+});
+
 test('A draft can be found by name, launched, reviewed and delivered without a command or typed ID', async () => {
   const cwd = join(home, 'cart');
   repo(cwd);
@@ -657,14 +724,16 @@ test('A publication still needs a recent proposal, including when integration pu
     await assert.rejects(api.respond({ id }), /Present one decision/);
     assert.equal((await client.get(id)).ticket.state, 'approval');
     assert.equal(git(remote, 'rev-parse', 'main'), git(cwd, 'rev-parse', 'main'));
-    // What leaves this machine is never refreshed on the way.
+    // What this machine pushes to the base is never refreshed on the way. The
+    // host merges a request with what landed since: it goes out as it is.
     const { sha } = (await client.get(id)).ticket.evidence;
     writeFileSync(join(cwd, 'note.txt'), 'Later work\n');
     git(cwd, 'add', '.');
     git(cwd, 'commit', '-qm', 'Later work');
     git(cwd, 'push', '-q', 'origin', 'main');
     say('Show me the change.');
-    await assert.rejects(api.ticket({ id }), /base advanced/);
+    if (kind === 'push') await assert.rejects(api.ticket({ id }), /base advanced/);
+    else assert.equal((await api.ticket({ id })).evidence.sha, sha);
     const { ticket } = await client.get(id);
     assert.deepEqual([ticket.state, ticket.evidence.sha], ['approval', sha]);
     // The following tests share this profile and its pending decision limit.

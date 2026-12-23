@@ -34,7 +34,7 @@ fn settled(r: &V) -> V {
         }
     }
     let usual = crate::config::defaults();
-    for k in ["flow", "review", "reviewLines", "agentTTL"] {
+    for k in ["flow", "review", "reviewLines", "agentTTL", "takeOffered"] {
         if copy[k] == usual[k] {
             copy.without(&[k])
         }
@@ -115,7 +115,7 @@ pub(crate) fn reply_budget(c: &State, t: &V) -> Result<Option<f64>> {
         || t["claim"]["device"] != p["device"]
         || t["claim"]["session"] != p["session"]
         || t.b("busy")
-        || t.b("blocked")
+        || t.i("blocked") > 0
         || t["usage"].n("usd") + 0.01 > p.n("budget")
     {
         return Ok(None);
@@ -132,6 +132,11 @@ pub(crate) fn reply_budget(c: &State, t: &V) -> Result<Option<f64>> {
     git::assert_recipe(c, &w, &original, &r)?;
     git::assert_clean(c, &w, p.s("sha"))?;
     Ok(Some(p.n("budget")))
+}
+/// Whether a single-use grant was used, or its launch just refused.
+fn waits(c: &Client, t: &V, used: &Path) -> Result<bool> {
+    let name = used.file_name().unwrap_or_default().to_string_lossy();
+    Ok(jobs::retry(c, t, &name)?.i("at") > now() || used.exists())
 }
 fn spent(path: &Path, suffix: &str) -> PathBuf {
     let mut file = path.as_os_str().to_os_string();
@@ -158,14 +163,14 @@ pub(crate) fn resume(c: &Client, rows: &[V], portal: Option<&str>) -> Result<Vec
         if p["device"] != c.device() || s.i("rev") != p.i("rev") + 1 {
             continue;
         }
+        let t = c.ticket(id)?;
         let used = spent(
             &path(c, id)?,
             &digest(format!("{}/{}", p.s("device"), p.i("rev"))),
         );
-        if used.exists() {
+        if waits(c, &t, &used)? {
             continue;
         }
-        let t = c.ticket(id)?;
         if t["rev"] != s["rev"]
             || !t.b("resumeRequested")
             || (!t.has("lastAnswer") && !t.has("waitingOnRequest"))
@@ -205,12 +210,13 @@ pub(crate) fn deliver<'a>(
         {
             continue;
         }
-        // One attempt per approved revision: a failed delivery waits for the person.
+        // One attempt per approved revision: a failed delivery waits for the
+        // person. Refused before it touched anything, it is no attempt.
         let used = spent(
             &jobs::dir(c, id)?.join("land"),
             &digest(format!("{}/{}", c.device(), t.i("rev"))),
         );
-        if used.exists() {
+        if waits(c, t, &used)? {
             continue;
         }
         let options = json!({"land":true,"portal":portal(t)}).compact();
@@ -280,7 +286,7 @@ fn step(c: &Client, id: &str, portal: Option<&str>) -> Result<Option<V>> {
         || t["project"] != p["project"]
         || t["workspacePlan"]["id"] != p["plan"]
         || t.b("busy")
-        || t.b("blocked")
+        || t.i("blocked") > 0
         || t.b("started")
         || t.has("point")
         || t.b("needsAccess")
@@ -383,15 +389,22 @@ pub(crate) fn cut(c: &State, t: &V) -> Result<()> {
         &json!({"session":t["claim"]["session"],"sent":sent,"again":again,"rev":t["rev"]}),
     )
 }
+/// What was cut or answered is left to the person.
+pub(crate) fn leave(c: &State, t: &V) -> Result<()> {
+    ipc::forget(&cut_short(c, t.s("id"))?);
+    ipc::forget(&path(c, t.s("id"))?);
+    Ok(())
+}
 /// Until when the service starts no session.
 pub(crate) fn hold(c: &State) -> Result<i64> {
     Ok(read_json(outage(c), V::Null)?.i("until"))
 }
 /// Whether an outage or the like is all that stopped this ticket. It is taken
 /// up again once for each: a launch that then fails for another reason is left
-/// to the person, like sessions cut each time they get somewhere.
+/// to the person, like sessions cut each time they get somewhere. So is a ticket
+/// whose start they took back, or whose request changed since.
 pub(crate) fn interrupted(c: &Client, t: &V) -> Result<bool> {
-    if t["claim"]["device"] != c.device() || t.b("busy") || t.b("blocked") {
+    if t["claim"]["device"] != c.device() || t.i("blocked") > 0 || !t.b("started") {
         return Ok(false);
     }
     let own = read_json(cut_short(c, t.s("id"))?, V::Null)?;

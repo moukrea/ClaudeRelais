@@ -1,6 +1,8 @@
 use super::tools::{select, summary};
 use super::*;
-use crate::{client, config, desk, gates, process, session::terminals, usage};
+use crate::{
+    backlog, client, commands::output, config, desk, gates, process, session::terminals, usage,
+};
 
 fn offset(b: &V) -> Result<usize> {
     Ok(if b.has("offset") {
@@ -227,6 +229,16 @@ impl Conversation {
                         "checks":{"check":!r.s("check").is_empty(),"regression":!r.s("regression").is_empty()},"delivery":r["delivery"],"automatic":r["autoLand"]}).compact())
                 }
                 Ok(json!({"workspace":self.scope["space"],"project":self.scope["project"],"account":me["actor"]["account"],"total":ps.len(),"projects":details}).compact())
+            }
+            // What runs, what starts next and what each of the others waits for.
+            "queue"=>{
+                let mut plans=backlog::views(&self.c,&selected,&me)?;
+                plans.retain(|p|specific.is_some()||!p["tickets"].list().is_empty());
+                let text=output::plans(&json!({"plans":plans}));
+                let lines=text.lines().collect::<Vec<_>>();
+                let mut page=lines.iter().skip(offset).take(40).copied().collect::<Vec<_>>().join("\n");
+                if offset+40<lines.len(){page.push_str(&format!("\nMore · offset {}",offset+40))}
+                Ok(json!(if page.is_empty(){"No tickets."}else{&page}))
             }
             "dashboard"=>self.views.dashboard(&self.c,json!({"project":specific,"space":self.scope["space"]})),
             "terminal"|"terminals"=>self.terminal(b,&ps),

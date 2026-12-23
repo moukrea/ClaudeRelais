@@ -1,4 +1,5 @@
 use super::{heard::signed, *};
+use crate::{backlog, commands::output};
 /// A commit that nothing named yet, or that adds to another, takes its title
 /// from the words that end the work.
 const NAMED: &str = "Make the last line of your reply “Commit: <title>”, for this commit alone.";
@@ -469,6 +470,69 @@ impl Conversation {
             .offer(&batch[0], &turn, "batch", fields)?
             .with(json!({"jobs":items,"totalLimit":total})))
     }
+    /// Tickets asked for together start in their turn, each once what it needs
+    /// has landed. Those this message names need no other word, nor those it
+    /// had written, or the one before: they have just read about them. Any
+    /// other is shown first, in one confirmation. Nothing starts at once, so a
+    /// message that has started a job may still ask for the rest.
+    fn launch(&mut self, b: &V, first: &V, turn: &V) -> Result<V> {
+        let mut asked = vec![first.clone()];
+        if b.has("ids") {
+            for id in array(&b["ids"], 40, 12)? {
+                if asked.iter().all(|t| t["id"] != id) {
+                    let t = self.ticket(&id)?;
+                    self.writable(&t)?;
+                    asked.push(t)
+                }
+            }
+        }
+        let named = turn["refs"].strings();
+        let own = |t: &V| {
+            let draft = self.drafts.get(t.s("id")).unwrap_or(&V::Null);
+            let recent = [&turn["nonce"], &turn["previous"]].contains(&&draft["nonce"]);
+            named.contains(&t.s("id")) || draft.is_object() && recent && draft["rev"] == t["rev"]
+        };
+        if starts(turn) && asked.iter().all(own) {
+            self.queued(turn, first)?;
+            return self.launched(&asked);
+        }
+        let (mut items, mut total) = (vec![], 0.);
+        let mut bundles = BTreeSet::new();
+        for t in &asked {
+            // One limit holds for all the steps of a bundle.
+            if t.has("bundle") && !bundles.insert(t.s("bundle")) {
+                continue;
+            }
+            let limit = self.c.recipe(t.s("project"))?.n("budget");
+            total += limit;
+            items.push(json!({"id":t["id"],"title":t["title"],"limit":limit}))
+        }
+        let fields = json!({"batch":asked.iter().map(revision).collect::<Vec<_>>(),"operation":{"name":"launch"}});
+        Ok(self
+            .offer(first, turn, "launch", fields)?
+            .with(json!({"jobs":items,"totalLimit":total})))
+    }
+    pub(super) fn launched(&mut self, asked: &[V]) -> Result<V> {
+        let _ = crate::agent::remember(&self.c, asked, &self.session);
+        let done = backlog::ask_all(&self.c, asked, true)?;
+        for t in done["tickets"].list() {
+            // Asked for from here, it is still what this conversation wrote.
+            if let Some(draft) = self.drafts.get_mut(t.s("id")) {
+                draft["rev"] = t["rev"].clone()
+            }
+        }
+        let ids = asked.iter().map(|t| t.s("id")).collect::<BTreeSet<_>>();
+        let plans = done["plans"].list();
+        let rows = plans.iter().flat_map(|p| p["tickets"].list());
+        let rows = rows.filter(|t| ids.contains(t.s("id"))).map(output::turn);
+        let notes = plans.iter().flat_map(|p| {
+            let said = |note| format!("{} · {note}", p.s("project"));
+            p["notes"].strings().into_iter().map(said)
+        });
+        Ok(json!({"asked":rows.collect::<Vec<_>>(),"notes":notes.collect::<Vec<_>>(),
+            "refused":(!done["refused"].list().is_empty()).then_some(&done["refused"]),
+            "instruction":"Tell them briefly what starts, what waits for what, and what they have to do if nothing starts them. Then end your reply: Relais tells you the outcome."}).compact())
+    }
     pub(super) fn manage(&mut self, b: &V, ask: Option<&mut Form>) -> Result<V> {
         let turn = self.latest()?;
         let action = choice(b.s("action"), ACTIONS)?;
@@ -510,6 +574,10 @@ impl Conversation {
             self.maintain(&t, "stop", "")?;
             self.maintain(&self.ticket(t.s("id"))?, action, detail)?;
             return Ok(info(&self.ticket(t.s("id"))?));
+        }
+        if action == "launch" {
+            self.current(&turn)?;
+            return self.launch(b, &t, &turn);
         }
         self.check(&turn)?;
         match action {

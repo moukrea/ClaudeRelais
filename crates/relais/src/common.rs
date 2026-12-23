@@ -176,6 +176,7 @@ pub(crate) fn local_error(s: &str) -> String {
     for prefix in [
         "Choose a value from ",
         "Already tracked by ",
+        "Another ticket changes the same files: ",
         "Invalid, used or expired code",
         "Unknown option --",
         "Invalid value for --",

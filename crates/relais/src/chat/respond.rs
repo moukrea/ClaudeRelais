@@ -104,18 +104,24 @@ impl Conversation {
     }
     fn confirmed(&mut self, t: &V, turn: &V, p: &V) -> Result<V> {
         let kind = p.s("kind");
-        if kind == "batch" && p["batch"].is_array() {
-            let mut list = vec![];
-            for before in p["batch"].list() {
-                let current = self.ticket(before.s("id"))?;
-                check!(
-                    before["rev"] == current["rev"],
-                    409,
-                    "The batch changed. Present it again."
-                );
-                self.runnable(&current)?;
-                list.push(current);
+        let mut list = vec![];
+        for before in p["batch"].list() {
+            let current = self.ticket(before.s("id"))?;
+            check!(
+                before["rev"] == current["rev"],
+                409,
+                "The batch changed. Present it again."
+            );
+            if kind == "batch" {
+                self.runnable(&current)?
             }
+            list.push(current);
+        }
+        if kind == "launch" && !list.is_empty() {
+            self.spend(turn, t)?;
+            return self.launched(&list);
+        }
+        if kind == "batch" && !list.is_empty() {
             self.spend(turn, t)?;
             let results = list
                 .iter()
@@ -492,8 +498,7 @@ impl Conversation {
             }
         }
         // It has already started another job: a correction is still recorded.
-        let first = fs::read_to_string(self.grant(&turn))
-            .ok()
+        let first = Some(self.first(&turn))
             .filter(|id| ticket_id(id).is_ok() && id != b.s("id"))
             .unwrap_or_default();
         let aside = !first.is_empty() && !turn.has("decision") && turn.b("changes");
@@ -661,8 +666,9 @@ impl Conversation {
                 Some(json!({"ok":false,"sha":t["evidence"]["sha"],"text":answer})),
             )?));
         }
-        let queued =
-            kind == "question" && (!mine || t.b("busy") || !jobs::can_launch(&self.c, t.s("id"))?);
+        let queued = !mine && delivery
+            || kind == "question"
+                && (!mine || t.b("busy") || !jobs::can_launch(&self.c, t.s("id"))?);
         let next = self.c.change(
             &t,
             if delivery { "correct" } else { "answer" },

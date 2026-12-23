@@ -111,8 +111,8 @@ impl Runner<'_> {
             last.clone()
         } else {
             // Kept for a recheck, should the checks stop on their own.
-            self.w["handed"] =
-                json!({"summary":summary,"assumptions":assumptions,"findings":findings});
+            self.w["handed"] = json!({"summary":summary,"assumptions":assumptions,
+                "findings":findings,"request":request(t)});
             git::save(self.c, &self.w)?;
             gates::check_work(self.c, &mut self.w, t, r, full, &self.stop)?
         };
@@ -386,7 +386,8 @@ impl Runner<'_> {
     fn refresh(&mut self) -> Result<()> {
         let before = self.t["evidence"].clone();
         let claim = &self.t["claim"];
-        let text = tr("The base advanced: it is merged here and the checks run again.");
+        // Said in the language of whoever reads the history.
+        let text = "The base advanced: it is merged here and the checks run again.";
         let body = json!({"sha":before["sha"],"text":text,"work":true,"session":self.t["session"],
             "manual":claim["manual"],"watch":claim["watched"],"managed":claim["managed"]});
         // A store of an earlier release does not know this step.
@@ -539,11 +540,7 @@ impl Runner<'_> {
         // The session had finished, and its checks did not go to their end.
         if !before.is_object() && self.t["state"] == "paused" {
             let w = git::checked(self.c, &self.t)?;
-            let handed = w["handed"].clone();
-            if handed.is_object()
-                && !git::dirty(tree(&w))?
-                && git::at(tree(&w), "HEAD")? == handed.s("sha")
-            {
+            if let Some(handed) = left(&self.t, &w, &self.r)? {
                 return self.protect(|s| {
                     s.opts
                         .merge(json!({"manual":true,"recheck":true,"machine":true}));
