@@ -270,7 +270,7 @@ impl Conversation {
             let at = self.whereabouts(next)?;
             let owed = self.owed(t, turn)?;
             let then = if turn.b("next") {
-                "Now draft the rest of their message."
+                "Now begin the rest of their message, unless it is open already."
             } else if at.is_object() {
                 "Then one short sentence."
             } else {
@@ -371,9 +371,16 @@ impl Conversation {
         let text = match self.respond(&json!({"id":id})) {
             Ok(done) => {
                 self.update(id, json!({"heard":turn["nonce"]}))?;
+                let project = t.s("project");
+                let end = if self.concludes(project, &self.c.recipe(project)?)? {
+                    ""
+                } else {
+                    " Then call manage finish (id, brief text)."
+                };
                 let mut text = format!(
-                    "This message corrects {id}, open again in {}. Do all it asks there, even beyond the criteria: no respond, draft or edit.",
-                    done.s("worktree")
+                    "This message corrects {id}, open again in {}, whose last commit is that change. Do all it asks there, even beyond the criteria: no respond, draft or edit.{end} {}",
+                    done.s("worktree"),
+                    self.named(project)?
                 );
                 if t.b("keepTests") || turn.b("keepTests") {
                     text.push_str(" Leave all test files unchanged.")

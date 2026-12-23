@@ -68,6 +68,7 @@ if (!process.env.RELAIS_TTY) {
       moves,
       stop: stops.find((h) => h.asyncRewake),
       end: stops.find((h) => !h.asyncRewake),
+      before: settings.hooks?.PreToolUse,
       window: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW,
       windows: [settings.autoCompactWindow, settings.modelSettings],
       worktree: settings.worktree,

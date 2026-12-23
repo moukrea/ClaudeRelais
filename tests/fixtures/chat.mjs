@@ -155,6 +155,16 @@ function conversation(projects, cwd, delegate = true, scope, views) {
     assert.equal(permissionDecision, 'deny');
     return permissionDecisionReason;
   };
+  // Claude is about to run a command or to use a file. The first call that names
+  // the worktree of a message opens its ticket.
+  const reach = async (input, tool = 'Bash', { rpc, ...by } = {}) => {
+    const { value } = await tools.open();
+    const kind = ['Bash', 'Read'].includes(tool) ? 'open' : 'astray';
+    const tool_input = tool === 'Bash' ? { command: input } : { file_path: input };
+    const call = { tool_name: tool, tool_input, ...by };
+    const said = String(hook(kind, call, '', cwd, [rpc ?? value.args.at(-1)]));
+    return said ? JSON.parse(said).hookSpecificOutput : undefined;
+  };
   // Claude Code has finished its reply. What its Stop hook prints, if anything.
   const end = async (said, { review, tasks = [], active = false, meanwhile } = {}) => {
     const { value } = await tools.open();
@@ -183,8 +193,10 @@ function conversation(projects, cwd, delegate = true, scope, views) {
       close?.();
     }
   };
-  return { api, say, send, plan, compact, move, age, touch, end, folder, session };
+  return { api, say, send, plan, compact, move, age, touch, reach, end, folder, session };
 }
+// How a message that asks for work says where it begins.
+const opening = /begin with: cd (\S+) # <commit title>/;
 const draft = (project) => ({
   project,
   title: 'Fix the answer',
@@ -207,6 +219,7 @@ export {
   git,
   conversation,
   draft,
+  opening,
   repo,
   topicDir,
   turnIntent,

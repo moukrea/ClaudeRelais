@@ -211,7 +211,7 @@ pub(crate) fn hook(kind: &str, rpc: Option<&Path>) -> Result<()> {
         "work-compact"=>{
             if let Some(path)=env::var_os("RELAIS_CONTEXT"){recall(Path::new(&path))}
         }
-        "prompt"|"compact"|"scheduled"|"astray"=>topic_hook(kind,&data,rpc)?,
+        "prompt"|"compact"|"scheduled"|"astray"|"open"=>topic_hook(kind,&data,rpc)?,
         "session"=>moved(&data,rpc.context("Missing session")?)?,
         _=>{}
     }
@@ -295,11 +295,11 @@ pub(crate) fn cache_window(default: &str) -> Option<(u64, bool)> {
 /// the message: it finishes the ticket it was doing, if any.
 pub(crate) fn turn_end(path: &Path) -> Result<()> {
     let data: V = serde_json::from_str(&stdin(16 * 1024 * 1024)?)?;
-    let said = data.s("last_assistant_message");
+    let (said, title) = crate::chat::signed(data.s("last_assistant_message"));
     let tasks = data["background_tasks"].list();
     let params = json!({"session_id":data["session_id"],"stop_hook_active":data["stop_hook_active"],
         "background_tasks":tasks.iter().map(|t|&t["id"]).collect::<Vec<_>>(),
-        "last_assistant_message":excerpt(said,12000),"asks":crate::chat::asks(said)});
+        "last_assistant_message":excerpt(&said,12000),"commit":title,"asks":crate::chat::asks(&said)});
     let request = json!({"jsonrpc":"2.0","id":uid(),"method":crate::mcp::TURN_END,"params":params});
     let reply = crate::ipc::exchange(path, &request, crate::mcp::CALL_LIMIT / 1000)?;
     if reply["result"].is_object() {
@@ -588,6 +588,18 @@ fn set_aside(folder: &Path, session: &str, live: &[PathBuf]) -> Result<()> {
     }
     write_json(file, &json!(places))
 }
+/// Whether the message those places were noted for has changed a file there.
+fn changed(folder: &Path, session: &str) -> Result<bool> {
+    let places = read_json(aside(folder, session), json!([]))?;
+    Ok(places.list().iter().any(|place| {
+        let seen = &place["seen"];
+        seen.is_object()
+            && git::touched(Path::new(place.s("root"))).is_ok_and(|now| {
+                now.iter()
+                    .any(|(_, file, at)| seen[file.as_str()] != json!(at))
+            })
+    }))
+}
 /// Whether such a change is still there: in this project, or in any of them
 /// when the conversation works on several.
 fn apart(folder: &Path, session: &str, root: Option<&Path>) -> Result<bool> {
@@ -597,12 +609,26 @@ fn apart(folder: &Path, session: &str, root: Option<&Path>) -> Result<bool> {
         .iter()
         .any(|p| !p["files"].list().is_empty() && root.is_none_or(|root| p["root"] == json!(root))))
 }
+/// The message whose change, wanted without a commit, has begun.
+fn begun(folder: &Path, session: &str) -> PathBuf {
+    folder.join(format!("{}.begun.json", key_for(session)))
+}
+/// A path as a shell reads it. Most need no quotes.
+fn typed(path: &Path) -> String {
+    let path = path.display().to_string();
+    if re!(r"^[\w/.+@:-]+$").is_match(&path) {
+        path
+    } else {
+        format!("\"{path}\"")
+    }
+}
 /// Work on a project belongs to a ticket, with its checks and an approval. A
 /// model that goes straight to the person's folder hears it once per message.
 /// Trying again is its own choice: they may have asked for just that.
 fn astray(
     state: &crate::config::State,
     folder: &Path,
+    cwd: &Path,
     data: &V,
     seen: &V,
 ) -> Result<Option<String>> {
@@ -612,10 +638,9 @@ fn astray(
         .or_else(|| input["notebook_path"].as_str())
         .unwrap_or_default();
     if envvar("RELAIS_TICKET_HINTS") != "1"
-        || data.has("agent_id")
         || !seen["nonce"].is_string()
-        || seen.b("live")
         || !Path::new(file).is_absolute()
+        || data.has("agent_id") && !seen.b("live")
     {
         return Ok(None);
     }
@@ -637,6 +662,10 @@ fn astray(
         return Ok(None);
     }
     let session = data.s("session_id");
+    if seen.b("live") {
+        // What they wanted without a commit is under way. That wish ends with it.
+        return write_json(begun(folder, session), &seen["nonce"]).map(|_| None);
+    }
     if apart(folder, session, Some(&root))? || !ticketed(state, &id, &root)? {
         return Ok(None);
     }
@@ -656,12 +685,184 @@ fn astray(
     }
     let mut place = doing(state, folder, session);
     if place.is_empty() {
-        place = "Call mcp__relais__draft now, through ToolSearch if it is not loaded, then edit in the worktree it returns.".into()
+        if !crate::chat::starts(seen) {
+            return Ok(Some("Relais · Their last message starts no work: answer it, and offer this change. Only if they did ask for this edit in their own folder, make it again and it will pass.".into()));
+        }
+        // The command opens a ticket on the folder they work in, no other.
+        place = if crate::chat::lean(state, cwd, seen)?.is_some_and(|here| here == id) {
+            let tree = typed(&crate::git::alias(state, seen));
+            format!("Begin with: cd {tree} # <commit title>. It opens the ticket and its worktree, where this edit goes.")
+        } else {
+            "Call mcp__relais__draft now, through ToolSearch if it is not loaded, then edit in the worktree it returns.".into()
+        }
     }
     Ok(Some(format!(
         "Relais · Project work goes in a ticket: its own worktree, the project checks, then a commit they approve. {} A request to change the project is not one to change this folder: only if their message says so, make this edit again and it will pass.",
         place.trim().replace('\n', ". ")
     )))
+}
+/// The title a command gives to the work it begins: `cd PATH # title`. Any
+/// other comment tells what the command does, unless it starts as many commits
+/// do, with the kind of change.
+fn titled(command: &str, tree: &str) -> String {
+    let at = command.find(tree).unwrap_or_default();
+    let line = command[at..].lines().next().unwrap_or_default();
+    let (mut quote, mut before) = (None, ' ');
+    let (mut said, mut direct) = ("", false);
+    for (i, c) in line.char_indices().skip(tree.chars().count()) {
+        match quote {
+            Some(q) if q == c => quote = None,
+            Some(_) => {}
+            // The path itself may stand between quotes, open before it.
+            None if matches!(c, '"' | '\'') && i > tree.len() => quote = Some(c),
+            None if c == '#' && before.is_whitespace() => {
+                said = &line[i + 1..];
+                direct = re!(r#"(?:^|[\s;&(])cd ["']?$"#).is_match(&command[..at])
+                    && re!(r#"^["'/]*[\s;&]*$"#).is_match(&line[tree.len()..i]);
+                break;
+            }
+            None => {}
+        }
+        before = c
+    }
+    if said.trim().is_empty() {
+        let above = command[..at].trim_start();
+        said = above
+            .strip_prefix('#')
+            .filter(|_| !above.starts_with("#!"))
+            .and_then(|text| text.lines().next())
+            .unwrap_or_default()
+    }
+    let said = crate::chat::bare(said.trim_start_matches(['#', ' ', '\t']));
+    // Copied as it was told, it names nothing.
+    if said == "commit title" || !direct && crate::forge::untyped(said).is_none() {
+        return String::new();
+    }
+    said.to_owned()
+}
+/// The places of earlier messages that a call names.
+fn earlier<'a>(state: &crate::config::State, call: &'a str) -> Vec<&'a str> {
+    let told = state.root.join("trees/.");
+    let told = told.to_string_lossy();
+    call.match_indices(&*told)
+        .filter_map(|(at, _)| call.get(at..at + told.len() + 8))
+        .filter(|path| path.bytes().skip(told.len()).all(|c| c.is_ascii_hexdigit()))
+        .collect()
+}
+/// The ticket that a call would work on although it is over: what is written
+/// in its worktree since belongs to none. Reading there, or a step left for
+/// after the approval, does no harm.
+fn over(state: &crate::config::State, data: &V, seen: &V, old: &[&str]) -> Result<Option<String>> {
+    let input = &data["tool_input"];
+    let place = if let Some(file) = ["file_path", "notebook_path"]
+        .iter()
+        .find_map(|key| input[*key].as_str())
+        .filter(|_| data["tool_name"] != "Read")
+    {
+        Path::new(file).ancestors().skip(1).find(|dir| dir.exists())
+    } else {
+        // New work that goes on where the work before it was.
+        let begins = crate::chat::starts(seen) && !crate::git::alias(state, seen).is_symlink();
+        let command = input.s("command");
+        old.iter()
+            .find(|tree| begins && !titled(command, tree).is_empty())
+            .map(Path::new)
+    };
+    let Some(place) = place.and_then(|place| place.canonicalize().ok()) else {
+        return Ok(None);
+    };
+    let Ok(trees) = state.root.join("trees").canonicalize() else {
+        return Ok(None);
+    };
+    let Some(id) = place
+        .strip_prefix(&trees)
+        .ok()
+        .and_then(|rest| rest.components().nth(1))
+        .map(|id| id.as_os_str().to_string_lossy().into_owned())
+        .filter(|id| crate::common::ticket_id(id).is_ok())
+    else {
+        return Ok(None);
+    };
+    let c = crate::client::Client::connect(state.clone(), None)?;
+    let t = c.ticket(&id).unwrap_or_default();
+    Ok(matches!(t.s("state"), "delivered" | "retired").then_some(id))
+}
+/// A message that asks for work is told of a worktree that does not exist yet.
+/// The first call that names it opens the ticket, just before it runs. Without
+/// a ticket that call stops: its next lines would run in the person's folder,
+/// and a new file would leave a plain folder at that place.
+fn enter(
+    state: &crate::config::State,
+    folder: &Path,
+    cwd: &Path,
+    data: &V,
+    seen: &V,
+    rpc: &Path,
+) -> Result<V> {
+    let input = &data["tool_input"];
+    let call = ["command", "file_path", "notebook_path"]
+        .iter()
+        .find_map(|key| input[*key].as_str())
+        .unwrap_or_default();
+    let deny = |why: &str| {
+        Ok(
+            json!({"hookEventName":"PreToolUse","permissionDecision":"deny",
+            "permissionDecisionReason":format!("Relais · {why}")}),
+        )
+    };
+    let tree = crate::git::alias(state, seen);
+    let name = tree.to_string_lossy();
+    if !seen["nonce"].is_string() || !call.contains(&*name) {
+        let old = earlier(state, call);
+        let why = if old.iter().any(|path| !Path::new(path).exists()) {
+            "Nothing is at this path, told with an earlier message.".to_owned()
+        } else if let Some(id) = over(state, data, seen, &old)? {
+            format!("This is the worktree of {id}, which is over: nothing done there would be delivered.")
+        } else {
+            return Ok(V::Null);
+        };
+        let name = typed(&tree);
+        let next = if seen.b("live") {
+            "Edit the project folder itself, as they asked.".to_owned()
+        } else if !crate::chat::starts(seen) {
+            "Their last message starts no work: answer it, or ask them first.".into()
+        } else if crate::chat::lean(state, cwd, seen)?.is_some() {
+            format!("Begin with: cd {name} # <commit title>.")
+        } else {
+            format!("Call draft, which creates {name}.")
+        };
+        return deny(&format!("{why} {next}"));
+    }
+    let title = titled(input.s("command"), &name);
+    let open = tree.is_symlink();
+    if !open && data["permission_mode"] == "plan" {
+        return deny("In plan mode the ticket opens once they accept the plan. Until then, read the project folder.");
+    }
+    if !open || !title.is_empty() {
+        let request = json!({"jsonrpc":"2.0","id":uid(),"method":crate::mcp::OPEN,
+            "params":{"session_id":data["session_id"],"path":name,"title":title}});
+        let refused = match crate::ipc::exchange(rpc, &request, 50) {
+            Ok(done) => done["result"].s("refused").to_owned(),
+            // The title comes too late, and the work can go on.
+            Err(_) if open => String::new(),
+            Err(_) => "The ticket is not open yet. Run this again.".into(),
+        };
+        if !refused.is_empty() {
+            return deny(&refused);
+        }
+    }
+    // What the opening had to say is for the conversation, whoever opened it.
+    let untold = crate::chat::untold(folder, data.s("session_id"));
+    if data.has("agent_id") {
+        return Ok(V::Null);
+    }
+    Ok(match fs::read_to_string(&untold) {
+        Ok(text) => {
+            crate::ipc::forget(&untold);
+            json!({"hookEventName":"PreToolUse","additionalContext":text})
+        }
+        Err(_) => V::Null,
+    })
 }
 fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
     use crate::{alerts, config::State, intent, short, topics};
@@ -675,8 +876,18 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
     let session = data.s("session_id");
     let last = topics::prompt(&path, session);
     let seen = read_json(&last, V::Null)?;
+    if let (Some(rpc), "open" | "astray") = (rpc, kind) {
+        let said = enter(&state, &path, &cwd, data, &seen, rpc)?;
+        if said.is_object() {
+            println!("{}", json!({"hookSpecificOutput":said}));
+            return Ok(());
+        }
+    }
+    if kind == "open" {
+        return Ok(());
+    }
     if kind == "astray" {
-        if let Some(reason) = astray(&state, &path, data, &seen)? {
+        if let Some(reason) = astray(&state, &path, &cwd, data, &seen)? {
             println!(
                 "{}",
                 json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":reason}})
@@ -686,6 +897,7 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
     }
     if kind == "compact" {
         crate::ipc::forget(&crate::chat::drafted(&path, session));
+        crate::ipc::forget(&crate::chat::rules(&path, session));
         let note = topics::note(&path)?;
         let text = seen.s("text");
         let tail = text
@@ -756,16 +968,41 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
     if unread {
         record.without(&["decision", "reviewed", "approvalFor", "more"]);
     }
-    let pending = crate::chat::heard(&path, session, &mut record).unwrap_or_default();
+    let pending = crate::chat::heard(&path, session, &mut record, text).unwrap_or_default();
     if unread {
         record.without(&["fixes", "nearly"])
     }
     // Typed while the model still works on the message before, this one adds to
-    // it. Cut short instead, only what that one forbids stands.
-    if rpc.is_some() && crate::chat::underway(&path, session, &seen) {
+    // it. Cut short instead, only what that one forbids stands. The answer to a
+    // question that came before the work leaves that work to do as well. An
+    // order of its own is another job, under the same rules.
+    let under = crate::chat::underway(&path, session, &seen);
+    let asked = !under && record.b("offered");
+    if rpc.is_some() && (under || asked) {
         let order = crate::chat::unspent(&path, session, &seen)
             && !crate::usage::interrupted(Path::new(data.s("transcript_path")));
-        intent::carry(&mut record, &seen, text, order)
+        let mut before = seen.clone();
+        // What they wanted without a commit is done: the next job has one.
+        if asked
+            && before.b("live")
+            && (read_json(begun(&path, session), V::Null)? == before["nonce"]
+                || changed(&path, session)?)
+        {
+            before.without(&["live"])
+        }
+        intent::carry(&mut record, &before, text, order, asked);
+        let adds = under || record.b("answers") && crate::chat::starts(&record);
+        if order && adds && !record.b("quits") {
+            // One ticket holds both, in the worktree named with the first.
+            let first = [seen.s("order"), seen.s("said")].join("\n\n");
+            record["order"] = json!(excerpt(first.trim(), 6000));
+            record["tree"] = json!(seen["tree"].as_str().unwrap_or(seen.s("nonce")));
+            for key in ["special", "delegate"] {
+                if seen.b(key) {
+                    record[key] = json!(true)
+                }
+            }
+        }
     }
     if envvar("RELAIS_JOURNAL") == "1" {
         record["text"] = json!(text)
@@ -782,13 +1019,14 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
         }
     }
     // Kept here until the next message, and nowhere else: `respond` hands a
-    // correction over without the model writing it again.
-    if !pending.is_empty() || record.b("canStart") || record.b("canCorrect") {
+    // correction over without the model writing it again, and a ticket opens on
+    // the words that ask for it.
+    if !pending.is_empty() || crate::chat::starts(&record) || record.b("canCorrect") {
         let plain = |c: &char| !c.is_control() || matches!(c, '\n' | '\r' | '\t');
         record["said"] = json!(text.chars().filter(plain).collect::<String>())
     }
     write_json(&last, &record)?;
-    record.without(&["snapshot", "said"]);
+    record.without(&["snapshot", "said", "order"]);
     append(path.join("messages.jsonl"), &record)?;
     if envvar("RELAIS_DIRECT") != "1" {
         let hints = envvar("RELAIS_TICKET_HINTS") == "1";
@@ -828,7 +1066,9 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
             && extra.is_empty()
             && !opened
             && record.b("canStart")
-            && (!record.has("decision") || record.b("next"))
+            && (!record.has("decision")
+                || record.b("next")
+                || record.b("agreed") && !crate::chat::busy(&path, session))
             && !record.b("asks")
             && (pending.is_empty() || !record.b("canCorrect"))
             && !record.has("addressed")
@@ -837,10 +1077,14 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
             && !project
                 .as_ref()
                 .is_some_and(|(id, root)| !ticketed(&state, id, root).unwrap_or(true));
+        let ticket = new_work && rpc.is_some();
+        // The command that opens a ticket needs no look at the others.
+        let lean = ticket && crate::chat::lean(&state, &cwd, &record)?.is_some();
+        let alone = new_work && !lean;
         lines.extend(crate::chat::spoke(&path, session, unread, &record));
-        lines.extend(alerts::digest_for_prompt(&state, &path, session, new_work));
+        lines.extend(alerts::digest_for_prompt(&state, &path, session, alone));
         if record.b("next") {
-            lines.push("Relais · This message approves the delivery and asks for more. Call respond first, then draft the rest.".into())
+            lines.push("Relais · This message approves the delivery and asks for more. Call respond first, then begin the rest.".into())
         }
         if live {
             lines.push(
@@ -854,23 +1098,51 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
         if hints && record.b("shows") {
             lines.extend(crate::chat::waits(&path, session, &record))
         }
-        let ticket = new_work && rpc.is_some();
         if hints && pending.is_empty() && record.b("asks") || ticket {
             lines.extend(crate::chat::delivered(&state, &path, &cwd))
         }
         if ticket {
-            let tree = crate::git::alias(&state, record.s("nonce"));
-            let what = match crate::chat::beside_shown(&path, session, &record)? {
-                Some(id) => format!("What corrects or completes {id} goes to respond, with that id. For a separate job, which starts without that change"),
-                None => "For a new ticket here".into(),
+            let tree = typed(&crate::git::alias(&state, &record));
+            let beside = match crate::chat::beside_shown(&path, session, &record)? {
+                Some(id) => Some(format!("What corrects or completes {id} goes to respond, with that id. For a separate job, which starts without that change")),
+                None if crate::chat::busy(&path, session) => Some("What completes the work under way goes in its worktree. For a separate job, which starts without that change".into()),
+                None => None,
             };
-            // Loaded alone, the tool costs a request on the whole conversation.
-            let load = if crate::chat::drafted(&path, session).exists() {
-                ""
+            // In plan mode nothing begins before they accept the plan.
+            let planning = data["permission_mode"] == "plan";
+            let beside = match beside {
+                Some(text) if planning => Some(format!("{text}, once they accept the plan")),
+                None if planning => Some("Once they accept the plan".into()),
+                other => other,
+            };
+            let id = project.as_ref().map_or("", |(id, _)| id);
+            if lean
+                && (record.b("resume") || record.b("kept"))
+                && crate::chat::left(&state, &path, session, id)?
+            {
+                lines.push("Relais · Tickets left open here: if this is about one of them, find it with status and use dispatch.".into())
+            }
+            lines.push(if lean {
+                let known = crate::chat::briefed(&path, session, id);
+                let what = beside.unwrap_or_else(|| "For new work here".into());
+                let how = if known {
+                    ""
+                } else if planning {
+                    " It opens the ticket and its worktree."
+                } else {
+                    " It opens the ticket and its worktree. Send it with your first reads, or with the change itself if you know the code."
+                };
+                format!("Relais · {what}, begin with: cd {tree} # <commit title>.{how}")
             } else {
-                " If draft is not loaded, load only it (ToolSearch select:mcp__relais__draft), with reads of the project folder in the same message."
-            };
-            lines.push(format!("Relais · {what}, send draft in one message with your first reads, or with the change itself (by a shell command) if you know the code. Start them with cd {} (its worktree, which draft creates).{load}", tree.display()))
+                let what = beside.unwrap_or_else(|| "For a new ticket here".into());
+                // Loaded alone, the tool costs a request on the whole conversation.
+                let load = if crate::chat::drafted(&path, session).exists() {
+                    ""
+                } else {
+                    " If draft is not loaded, load only it (ToolSearch select:mcp__relais__draft), with reads of the project folder in the same message."
+                };
+                format!("Relais · {what}, send draft in one message with your first reads, or with the change itself (by a shell command) if you know the code. Start them with cd {tree} (its worktree, which draft creates).{load}")
+            })
         }
         lines.retain(|line| !line.is_empty());
         // An approval with nothing else to say needs no reply. Stopped here, the
@@ -894,4 +1166,57 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
         println!("{extra}")
     }
     Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::titled;
+    #[test]
+    fn a_command_gives_its_title_to_the_work_it_begins() {
+        let tree = "/state/trees/.a1b2c3d4";
+        for (command, title) in [
+            (
+                "cd TREE # fix: round the total\ncat a.js",
+                "fix: round the total",
+            ),
+            ("cd TREE  #  Fix the total. ", "Fix the total"),
+            ("cd \"TREE\" # fix: total && more", "fix: total && more"),
+            ("cd 'TREE' && ls # fix: total", "fix: total"),
+            (
+                "cd TREE && grep -n '#include' a.c # fix: header",
+                "fix: header",
+            ),
+            ("cd TREE && echo \"a # b\" # docs: note", "docs: note"),
+            ("# fix: total\ncd TREE && ls", "fix: total"),
+            ("cd TREE # <corrige le prix>", "corrige le prix"),
+            ("cd TREE # <commit title>.", ""),
+            (
+                "cd TREE # fix: handle null in `total`",
+                "fix: handle null in `total`",
+            ),
+            ("cd TREE # fix: escape <Header>", "fix: escape <Header>"),
+            ("cd TREE # .gitignore: add dist", ".gitignore: add dist"),
+            ("cd TREE # feat: support C#", "feat: support C#"),
+            (
+                "cd TREE && # corrige le total\ncat a.js",
+                "corrige le total",
+            ),
+            // Nothing there names the work.
+            ("cd TREE && grep -rn total src # find the total", ""),
+            (
+                "# Look at how the total is computed\ncd TREE && cat a.js",
+                "",
+            ),
+            ("ls TREE # list the files", ""),
+            ("cd TREE && cat a.js#L3", ""),
+            ("cd TREE\n# read the rest\ncat a.js", ""),
+            ("#!/bin/sh\ncd TREE", ""),
+            ("cat a.js", ""),
+        ] {
+            assert_eq!(
+                titled(&command.replace("TREE", tree), tree),
+                title,
+                "{command}"
+            );
+        }
+    }
 }

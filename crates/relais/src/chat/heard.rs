@@ -9,6 +9,10 @@ fn beside(folder: &Path, session: &str, name: &str) -> PathBuf {
 pub(super) fn ended(folder: &Path, session: &str) -> PathBuf {
     beside(folder, session, "ended")
 }
+/// The ticket whose opening failed halfway, and the place it was told.
+pub(super) fn missed(folder: &Path, session: &str) -> PathBuf {
+    beside(folder, session, "missed")
+}
 /// The tickets for which a reply kept something for after the approval. It
 /// stands through a failed check, a correction or a question on the change.
 pub(super) fn promised(folder: &Path, session: &str) -> Vec<String> {
@@ -31,7 +35,7 @@ pub(super) fn promise(folder: &Path, session: &str, ids: &[String]) -> Result<()
 }
 /// Completes a message with what it answers, and names the kind of decision
 /// shown just before it, if any.
-pub(crate) fn heard(folder: &Path, session: &str, turn: &mut V) -> Result<String> {
+pub(crate) fn heard(folder: &Path, session: &str, turn: &mut V, text: &str) -> Result<String> {
     let before = |v: &V| turn["previous"].is_string() && v["turn"] == turn["previous"];
     let p = read_json(beside(folder, session, "decision"), V::Null)?;
     let shown = before(&p) && !p.s("id").is_empty();
@@ -44,9 +48,29 @@ pub(crate) fn heard(folder: &Path, session: &str, turn: &mut V) -> Result<String
         turn["more"].clone()
     };
     let approves = decision_fresh(&p) && settles(&p, &turn.clone().with(yes));
+    let welcome = turn.b("welcome");
     intent::place(turn, &kind, approves, offered);
     if offered {
-        turn["offered"] = json!(true)
+        turn["offered"] = json!(true);
+        let about = end.s("about");
+        let agreed = turn.b("agreed");
+        if turn.b("quits") && intent::chooses(text, about) {
+            turn.without(&["quits", "halts", "canStart"])
+        }
+        if agreed
+            || turn.has("replies")
+            || !(turn.b("canStart") && turn.b("changes"))
+            || intent::echoes(text, about)
+        {
+            turn["answers"] = json!(true)
+        }
+        let accepts = agreed
+            || welcome
+            || turn.b("onwards")
+            || turn["replies"] != "no" && intent::takes(text);
+        if accepts && intent::whole(text, about) && intent::frees_tests(about) {
+            turn["frees"] = json!(true)
+        }
     }
     Ok(kind)
 }
@@ -75,7 +99,7 @@ pub(crate) fn unspent(folder: &Path, session: &str, turn: &V) -> bool {
 }
 /// A message starts a job by its own words, or by those of the one before when
 /// it came while the model was still looking into it.
-pub(super) fn starts(turn: &V) -> bool {
+pub(crate) fn starts(turn: &V) -> bool {
     turn.b("canStart") || turn.b("standing")
 }
 /// Claude Code opened a turn by itself: the reply to the person is over, even
@@ -103,6 +127,147 @@ pub(super) fn offers(said: &str) -> bool {
     let text = re!(r"(?i)\b(?:let me know|tell me|say so|dis[- ](?:le|moi)|fais[- ]moi signe) (?:if|si) (?:you(?:['’]d| would)? (?:need|have|like|want|run|hit|see|notice) (?:any|some|more|further|other|help|questions?|into)\w*|anything|something|there|besoin|(?:autre|quelque) chose|tu (?:as|vois|veux) (?:besoin|d['’]autres?|autre|des questions?|une question|quelque chose))|\bas far as I (?:can|could)\b|\bI (?:can|could) (?:see|confirm|tell|reproduce|only|not)\b|\b(?:je peux|on peut) (?:confirmer|voir|dire|constater|reproduire)\b").replace_all(&text, "x");
     asks(said)
         || re!(r"(?i)\b(?:I (?:can|could|would|suggest|recommend|propose|plan to)|I['’]d|let me know|say so|tell me|want me to|would you like|shall I|should I|options? \d|je (?:peux|pourrais|propose|sugg[èe]re|recommande|conseille)|dis[- ]le|dis[- ]moi|veux-tu|souhaites-tu|tu veux que|on (?:peut|pourrait)|il faudrait)\b").is_match(&text)
+}
+/// The sentences of a reply that ask or propose something, with the options it
+/// lists: what a short answer speaks of.
+pub(super) fn proposal(said: &str) -> String {
+    let text = re!(r"(?s)```.*?(?:```|$)").replace_all(said, "\n");
+    let mut all = vec![];
+    for line in text.lines().map(str::trim) {
+        // The mark of an option, "1.", ends no sentence.
+        if re!(r"^(?:[-*•+]|\d{1,2}[.)]|[A-Za-z][.)])\s+\S").is_match(line) {
+            all.push(line);
+            continue;
+        }
+        let mut from = 0;
+        for end in re!(r"[.!?？]+[)*_»”]*(?:\s+|$)|$").find_iter(line) {
+            let part = line[from..end.end()].trim();
+            from = end.end();
+            if offers(part) {
+                all.push(part)
+            }
+        }
+    }
+    excerpt(&all.join("\n"), 2000).to_owned()
+}
+/// The title a reply gives to its commit, on a line made for it at its very end,
+/// and the reply without that line. What waits for the approval may come after.
+pub(crate) fn signed(said: &str) -> (String, Option<String>) {
+    let said = said.trim_end();
+    let line = re!(
+        r#"(?im)^([ \t*_>#-]*)([`"“«]?)(?:commit(?: title)?|titre du commit)([ \t\x{a0}\x{202f}*_]*)[:：]([ \t\x{a0}\x{202f}*_]*)(\S.*)$"#
+    );
+    let after = re!(
+        r"(?i)^[\s*_>#-]*(?:after (?:your )?approval|apr[èe]s (?:ton |votre )?(?:approbation|accord|validation))\b"
+    );
+    let found = line.captures_iter(said).last().filter(|m| {
+        let below = said[m.get(0).unwrap().end()..].trim();
+        below.is_empty() || after.is_match(below)
+    });
+    let Some(m) = found else {
+        return (said.to_owned(), None);
+    };
+    let mut title = m[5].trim_end().to_owned();
+    // The whole line may stand between quotes, or its first word alone.
+    let close = match &m[2] {
+        "" => None,
+        "“" => Some('”'),
+        "«" => Some('»'),
+        mark => mark.chars().next(),
+    };
+    if let Some(close) = close {
+        let whole = title.trim_end_matches(['.', ' ']);
+        title = title
+            .strip_prefix(close)
+            .or_else(|| whole.strip_suffix(close))
+            .unwrap_or(&title)
+            .trim()
+            .to_owned()
+    }
+    // The marks of an emphasis open or close on either side of the colon.
+    for mark in ['*', '_'] {
+        let count = |n: usize| m[n].matches(mark).count();
+        let (open, closed) = (count(1) + count(3), count(4));
+        if open > closed {
+            let end = title.trim_end_matches(['.', ' ']);
+            title = end.trim_end_matches(mark).to_owned()
+        } else if closed > open {
+            title = title.replacen(&mark.to_string().repeat(closed - open), "", 1)
+        }
+    }
+    let title = bare(&title);
+    // Some languages put no space between words.
+    let one = !title.contains(' ') && title.chars().all(|c| c < '\u{e00}');
+    let line = m.get(0).unwrap();
+    // The last item of a list of labels, "Send: greyed out", describes the work.
+    let label = re!(r"^\s*(?:[-*•+–]|\d{1,2}[.)])\s+[\W_]*\w[^:：\n]{0,40}[:：]");
+    let above = said[..line.start()].lines().next_back().unwrap_or_default();
+    let listed = label.is_match(line.as_str()) && label.is_match(above);
+    // "Commit: 1fd43f6a" tells which one was made, "Commit: none yet" that there
+    // is none, and a question waits for its answer.
+    if one
+        || listed
+        || title.ends_with(['?', '？'])
+        || re!(r"(?i)^`?[0-9a-f]{7,40}\b|^(?:none|nothing|no commit|not (?:yet|made|needed)|aucun|rien|pas encore|pas de commit|(?:pending|waiting for|after|once) (?:your|the|you)|en attente (?:de|d['’])|une fois)\b|^(?:same|unchanged)(?: (?:title|name|as)\b.*)?$|^(?:titre |nom )?inchangé$|^à venir$").is_match(title)
+        || re!(r"(?i)^\(?(?:(?:no|aucune?|sans|pas de) (?:new |other |further |code |file |autre )?(?:commit|change|changement|modification)s?(?: (?:is |was )?(?:needed|required|necessary|made|nécessaire))?|(?:same|unchanged|même) (?:commit|title|name|titre|nom)\b.*)\)?$").is_match(title)
+    {
+        return (said.to_owned(), None);
+    }
+    let rest = [&said[..line.start()], &said[line.end()..]].map(str::trim);
+    let rest = rest.into_iter().filter(|part| !part.is_empty());
+    (
+        rest.collect::<Vec<_>>().join("\n\n"),
+        Some(title.to_owned()),
+    )
+}
+/// A title without the quotes around it.
+pub(crate) fn bare(text: &str) -> &str {
+    fn tidy(text: &str) -> &str {
+        text.trim().trim_end_matches('.').trim_end()
+    }
+    let mut text = tidy(text);
+    for (open, close) in [("`", "`"), ("“", "”"), ("\"", "\""), ("«", "»"), ("<", ">")] {
+        let inner = text.strip_prefix(open).and_then(|t| t.strip_suffix(close));
+        if let Some(inner) = inner.filter(|t| !t.contains(open)) {
+            text = tidy(inner)
+        }
+    }
+    text
+}
+/// What a reply says first, short enough for a title. Nothing when it speaks of
+/// the ticket and not of the change, or says too little.
+pub(super) fn gist(said: &str) -> Option<String> {
+    let text = re!(r"(?s)```.*?(?:```|\z)").replace_all(said, "");
+    // A heading or a table names the parts of a reply, "I made two changes:" the
+    // list below it, and a line for the commit says that it has no title.
+    let line = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with(['#', '|']))
+        .map(|line| {
+            let mark = re!(r"^(?:[\s>*•+–-]|\d{1,2}[.)]\s)+");
+            one_line(&mark.replace(line, "").replace("**", ""), 300)
+        })
+        .find(|line| {
+            units(line) > 20
+                && !line.ends_with([':', '：'])
+                && !re!(r"(?i)^\W*(?:commit(?: title)?|titre du commit)\s*[:：]").is_match(line)
+        })?;
+    // "No, that is a bug." says too little on its own.
+    let line = re!(r"[.!?:;](?:\s|$)")
+        .find_iter(&line)
+        .map(|m| &line[..m.start()])
+        .find(|part| units(part) >= 25)
+        .unwrap_or(&line)
+        .trim();
+    if units(line) < 20 || re!(r"\bR-[0-9A-F]{10}\b|\bworktree\b").is_match(line) {
+        return None;
+    }
+    if units(line) <= 100 {
+        return Some(line.to_owned());
+    }
+    let part = cut(line, 98);
+    let part = part.rsplit_once(' ').map_or(part, |(head, _)| head);
+    Some(format!("{}…", part.trim_end_matches([',', ':', ' '])))
 }
 /// Whether a reply leaves something for after the approval, past the
 /// integration itself, which Relais does.
@@ -247,6 +412,21 @@ pub(crate) fn delivered(state: &crate::config::State, folder: &Path, cwd: &Path)
         branches.join(", ")
     ))
 }
+/// Whether a ticket of this project waits for someone to take it up, other than
+/// the ones this conversation is doing.
+pub(crate) fn left(
+    state: &crate::config::State,
+    folder: &Path,
+    session: &str,
+    project: &str,
+) -> Result<bool> {
+    let c = crate::client::Client::connect(state.clone(), None)?;
+    let page = c.list(json!({"project":project,"state":"active","limit":60}))?;
+    Ok(page["tickets"].list().iter().any(|t| {
+        !matches!(t.s("state"), "approval" | "landing")
+            && !super::unfinished(folder, session, t.s("id"))
+    }))
+}
 impl Conversation {
     /// Whether the reply to this message is still being written.
     pub(super) fn running(&self, turn: &V) -> bool {
@@ -366,5 +546,134 @@ mod tests {
         ] {
             assert!(!offers(said), "{said}")
         }
+    }
+    #[test]
+    fn a_proposal_keeps_the_options_and_what_is_asked() {
+        for (one, two) in [("1.", "2."), ("1)", "2)"), ("A.", "B."), ("-", "-")] {
+            let options = format!("{one} A toggle. It stays.\n{two} A dropdown");
+            let said = format!("Two ways. Both work:\n\n{options}\n\nIt is late. Which one?");
+            assert_eq!(proposal(&said), format!("{options}\nWhich one?"))
+        }
+    }
+    #[test]
+    fn the_last_line_of_a_reply_can_name_its_commit() {
+        for (last, title) in [
+            ("Commit: fix the total", "fix the total"),
+            ("**Commit:** `fix: round the total`", "fix: round the total"),
+            ("**Commit: fix the total.**", "fix the total"),
+            ("**Commit: fix the total**.", "fix the total"),
+            ("- Commit : corrige le total.", "corrige le total"),
+            ("Titre du commit : « corrige le total »", "corrige le total"),
+            ("Commit: fix `null` in `total`", "fix `null` in `total`"),
+            ("Commit: <fix the total>", "fix the total"),
+            ("*Commit: fix the total*", "fix the total"),
+            ("_Commit: fix the total_", "fix the total"),
+            ("- *Commit:* fix the glob src/*", "fix the glob src/*"),
+            ("Commit: **fix: round** (cart)", "fix: round (cart)"),
+            (
+                "Commit: fix: match src/** in globs",
+                "fix: match src/** in globs",
+            ),
+            ("Commit: escape <Header>", "escape <Header>"),
+            ("Commit: no longer round twice", "no longer round twice"),
+            (
+                "Commit: no change to an empty cart",
+                "no change to an empty cart",
+            ),
+            ("Commit\u{a0}: corrige le total", "corrige le total"),
+            ("Commit\u{202f}:\u{a0}corrige le total", "corrige le total"),
+            ("`Commit: fix the total`", "fix the total"),
+            ("“Commit: fix the total.”", "fix the total"),
+            ("`Commit:` `fix: round the total`", "fix: round the total"),
+            (
+                "`Commit: fix `null` in the total`",
+                "fix `null` in the total",
+            ),
+            (
+                "Commit：修复购物车的总价计算错误",
+                "修复购物车的总价计算错误",
+            ),
+            (
+                "Commit: same total on both pages",
+                "same total on both pages",
+            ),
+            ("Commit: after a refund, show it", "after a refund, show it"),
+        ] {
+            let reply = format!("The total is right.\n\n{last}\n");
+            let title = Some(title.to_owned());
+            let rest = "The total is right.".to_owned();
+            assert_eq!(signed(&reply), (rest, title), "{last}");
+        }
+        // Only what they asked for after the commit may follow it.
+        assert_eq!(
+            signed("Rounded.\n\nCommit: fix: round the total\n\n**After approval:** push it."),
+            (
+                "Rounded.\n\n**After approval:** push it.".into(),
+                Some("fix: round the total".into())
+            )
+        );
+        for reply in [
+            "Commit: 1fd43f6a on main",
+            "Commit: `1fd43f6a12` on `relais/shop/integration`",
+            "Commit: <title>",
+            "The commit: it is on main",
+            "Commit: fix the total\nIt is on main.",
+            "Commit: do you want one commit or two?",
+            "Commit : pas encore, j’attends ta réponse.",
+            "Commit: none yet, two tests still fail.",
+            "Commit: pending your answer",
+            "Commit : en attente de ta réponse.",
+            "Commit: once the checks pass",
+            "Commit: same title as before",
+            "Commit: unchanged",
+            "Commit: no change needed",
+            "Commit: (no commit)",
+            "Commit : aucune modification",
+            "Commit: same commit as before",
+            "Commit : inchangé",
+            "The buttons:\n- Send: blue\n- Commit: greyed out until a message is typed",
+        ] {
+            assert_eq!(signed(reply), (reply.to_owned(), None));
+        }
+    }
+    #[test]
+    fn the_first_words_of_a_reply_say_what_changed() {
+        let gist = |said| gist(said).unwrap_or_default();
+        assert_eq!(
+            gist("## Done\n\nThe loans list shows the name of each member. Tests pass."),
+            "The loans list shows the name of each member"
+        );
+        assert_eq!(
+            gist("No, that is a bug. It says Member."),
+            "No, that is a bug. It says Member"
+        );
+        assert_eq!(
+            gist("| File | What changed |\n| - | - |\n\n## Summary of the changes\n\nThe total is rounded once."),
+            "The total is rounded once"
+        );
+        assert_eq!(
+            gist("Here’s what I changed:\n\n1. The total is rounded once.\n2. A test."),
+            "The total is rounded once"
+        );
+        assert_eq!(
+            gist("Voici ce que j’ai changé :\n\n- **Le total** est arrondi une fois."),
+            "Le total est arrondi une fois"
+        );
+        for said in [
+            "Done.",
+            "I made two changes:\n1. round once\n2. test it",
+            "C’est corrigé.\n\n`Commit: total`",
+            "C’est corrigé.",
+            "## Résumé des changements",
+            "Fixed: 3 of 4.",
+        ] {
+            assert_eq!(gist(said), "", "{said}")
+        }
+        assert_eq!(
+            gist("All of it is in ticket R-0123456789, in its worktree."),
+            ""
+        );
+        let long = gist(&"The total of each line is rounded ".repeat(9));
+        assert!(long.ends_with('…') && long.chars().count() <= 100, "{long}");
     }
 }

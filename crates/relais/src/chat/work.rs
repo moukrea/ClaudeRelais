@@ -1,4 +1,8 @@
-use super::*;
+use super::{heard::signed, *};
+/// A commit that nothing named yet, or that adds to another, takes its title
+/// from the words that end the work.
+const NAMED: &str = "Make the last line of your reply “Commit: <title>”, for this commit alone.";
+const CALLED: &str = "Make the last line of that text “Commit: <title>”, for this commit alone.";
 /// The whole message is the correction: no other call has to carry a part.
 pub(super) const ALL: &str = "All this message asks belongs to this ticket, even beyond its criteria: do not call respond, draft or edit for it.";
 /// Whoever does the work here can still settle this.
@@ -211,6 +215,11 @@ impl Conversation {
         }
         self.observe(id, turn, true, if edit.is_object() { ask } else { None })
     }
+    /// Where the title of a commit is to be given, in this project.
+    pub(super) fn named(&self, project: &str) -> Result<&'static str> {
+        let ends = self.concludes(project, &self.c.recipe(project)?)?;
+        Ok(if ends { NAMED } else { CALLED })
+    }
     /// A ticket this conversation does itself: what it already read stays in
     /// its cache instead of being read again by a new session. Relais claims
     /// the ticket and prepares its worktree; the checks, the commit and the
@@ -226,15 +235,25 @@ impl Conversation {
             "Only a single ticket with proof command is done in this conversation. Use the delegated route."
         );
         let t = Runner::new(&self.c, t, json!({"manual":true}))?.run()?;
-        let w = git::checked(&self.c, &t)?;
+        let mut w = git::checked(&self.c, &t)?;
         self.focus(&t, turn)?;
         // Without it the first reads fail, and are made again below. Told that it
-        // is the same folder, the model has nothing to check.
-        let link = git::alias(&self.c, turn.s("nonce"));
-        let also = match (git::name(&self.c, turn.s("nonce"), &w), link.file_name()) {
-            (Ok(true), Some(name)) => format!(" (also named {})", name.to_string_lossy()),
+        // is the same folder, the model has nothing to check. A correction goes
+        // on in the worktree it knows: that name was told for a separate job.
+        let link = git::alias(&self.c, turn);
+        let also = match link.file_name() {
+            Some(name) if !correction && git::name(&self.c, turn, &w).unwrap_or(false) => {
+                format!(" (also named {})", name.to_string_lossy())
+            }
             _ => String::new(),
         };
+        // What this branch holds keeps its name, and the next commit has its own.
+        let adds = git::named(&w)? > 0;
+        if adds {
+            crate::forge::keep(&mut w, &t);
+            w["untitled"] = json!(true);
+            git::save(&self.c, &w)?
+        }
         let tests = if t.b("keepTests") {
             "Leave all test files unchanged."
         } else {
@@ -248,6 +267,22 @@ impl Conversation {
             .collect::<Vec<_>>();
         checks.dedup();
         let ends = self.concludes(t.s("project"), &recipe)?;
+        // The rules of the first ticket of this project stay in the
+        // conversation, until a summary takes their place.
+        let told = {
+            // Nobody read what an opening had to say: the next one says it all.
+            let untold = untold(&self.folder, &self.session);
+            if untold.exists() {
+                crate::ipc::forget(&untold);
+                crate::ipc::forget(&rules(&self.folder, &self.session))
+            }
+            briefed(&self.folder, &self.session, t.s("project"))
+        };
+        let known = ends && !correction && told;
+        let title = if ends { NAMED } else { CALLED };
+        if known {
+            checks.clear()
+        }
         if ends {
             self.follow(&t, &w, turn, correction)?
         }
@@ -258,11 +293,13 @@ impl Conversation {
             } else {
                 ""
             };
-            format!("{ALL} {tests}Work in this worktree and end your reply with a brief summary, as before.")
+            format!("{ALL} {tests}Work in this worktree and end your reply with a brief summary, as before. {title}")
         } else if correction {
             format!(
-                "{ALL} Work in this worktree, then call manage finish (id, brief text). {tests}"
+                "{ALL} {tests} Work in this worktree, then call manage finish (id, brief text). {title}"
             )
+        } else if known {
+            format!("You do it, not an agent. Edit only in this worktree{also}, with the same rules as the ticket before. {tests}")
         } else {
             let end = if ends {
                 "When done, end your reply with a brief summary, plus “After approval: …” if they asked for more than this commit. Relais then runs the checks, commits and shows all of it: do not announce or repeat it. A question in your last paragraph holds all this until its answer: ask only what you need. Call manage finish only when Relais says so."
@@ -271,6 +308,14 @@ impl Conversation {
             };
             format!("You do it, not an agent. Edit only in this worktree{also} via absolute paths. Reuse reads at this base. {tests} Await extra tests. {end}")
         };
+        if w.b("untitled") && !correction {
+            how = format!("{how} {title}")
+        }
+        if ends && !correction && !told {
+            let file = rules(&self.folder, &self.session);
+            let all = std::fs::read_to_string(&file).unwrap_or_default();
+            let _ = std::fs::write(file, format!("{all}{}\n", t.s("project")));
+        }
         if w.has("conflicts") {
             how = format!("{} {how}", git::unsettled(&w))
         }
@@ -281,7 +326,7 @@ impl Conversation {
         };
         Ok(info(&t).with(json!({"worktree":w["path"],"base":w["base"],"notice":notice,
             "automaticChecks":(!checks.is_empty()).then_some(checks),
-            "dependencies":(!recipe["deps"].list().is_empty()).then_some("The checks use the ones installed in the project folder. Leave none in this worktree, not even a link: the checks would refuse to run."),
+            "dependencies":(!known && !recipe["deps"].list().is_empty()).then_some("The checks use the ones installed in the project folder. Leave none in this worktree, not even a link: the checks would refuse to run."),
             "model":t.has("model").then_some("Applies to a separate agent only. /model changes this conversation."),
             "instruction":how}).compact()))
     }
@@ -294,8 +339,11 @@ impl Conversation {
             409,
             "Only a ticket this conversation is doing can be finished here."
         );
+        let (summary, title) = signed(summary);
         check!(!summary.is_empty(), 400, "Say in text what changed.");
-        match Runner::new(&self.c, t, json!({}))?.finish(summary, &json!([]), &json!([]), "") {
+        let title = title.unwrap_or_default();
+        self.entitle(t.s("id"), &title, &summary)?;
+        match Runner::new(&self.c, t, json!({}))?.finish(&summary, &json!([]), &json!([]), "") {
             Ok(done) => {
                 if let Some(text) = self.reviewed(&done, turn)? {
                     let now = self.ticket(t.s("id"))?;
@@ -441,8 +489,10 @@ impl Conversation {
         // The person authorised this work when it started: finishing it is
         // what the conversation was asked to do.
         if action == "finish" {
+            // Kept from the message before, that wish may be what they just
+            // lifted: the model has read the question they answer.
             check!(
-                !turn.b("live"),
+                !turn.b("live") || turn.b("still"),
                 409,
                 "They want no commit. Leave the changes in the worktree."
             );

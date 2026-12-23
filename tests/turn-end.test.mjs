@@ -13,6 +13,7 @@ import {
   draft,
   git,
   home,
+  opening,
   repo,
   resolveScope,
   saveScope,
@@ -240,7 +241,8 @@ test('A commit they refused is not shown again as long as nothing changed', asyn
   assert.equal((await api.respond({ id: job.id })).worktree, job.worktree);
   // A yes to this offer must not be a yes to the commit.
   const why = '43 breaks the check, so I left the value. Tell me if you want me to change both.';
-  assert.equal(await end(why), undefined);
+  // Every correction asks for that last line: it is no other name for the commit.
+  assert.equal(await end(why + '\n\nCommit: fix: keep 42 for the check'), undefined);
   assert.equal((await state(job.id)).state, 'working');
   assert.match(String(say('Change both.')), /waits for its correction/);
   const asked = await end('It is as it was.');
@@ -593,7 +595,12 @@ test('A reply that changed two tickets asks for each of them by name', async () 
   for (const job of jobs) writeFileSync(join(job.worktree, 'answer.cjs'), 'module.exports = 42\n');
   const asked = await end('Both answers are 42.');
   assert.equal(asked.decision, 'block');
-  for (const job of jobs) assert.ok(asked.reason.includes(job.id), asked.reason);
+  for (const job of jobs) {
+    assert.ok(asked.reason.includes(job.id), asked.reason);
+    // The rules of one project say nothing of the checks of another.
+    assert.match(job.instruction, /end your reply with a brief summary/);
+  }
+  assert.match(asked.reason, /“Commit: <title>” as the last line of its text/);
 });
 
 test('Of two tickets that one message starts, only the first has its short name', async () => {
@@ -667,7 +674,7 @@ test('An edit in the folder of the person is sent to a ticket once, and passes w
   assert.equal(touch(file), undefined);
   say('Fix the value in answer.cjs.');
   const told = touch(file);
-  assert.match(told, /goes in a ticket.*Call mcp__relais__draft now/);
+  assert.match(told, /goes in a ticket.*Begin with: cd \S+ # <commit title>/);
   // The other edits of the same request leave before it has read that.
   assert.equal(touch(join(cwd, 'new.cjs')), told);
   await delay(1100);
@@ -693,17 +700,17 @@ test('An edit in the folder of the person is sent to a ticket once, and passes w
   // What follows builds on that change, which no ticket would start from.
   writeFileSync(file, 'module.exports = 43\n');
   await end('It returns 43.');
-  assert.doesNotMatch(await send('Now rename the value.'), /For a new ticket here/);
+  assert.doesNotMatch(await send('Now rename the value.'), opening);
   assert.equal(touch(file), undefined);
   // A branch of the conversation finds that change too.
   move('fork');
-  assert.doesNotMatch(await send('Now rename it again.'), /For a new ticket here/);
+  assert.doesNotMatch(await send('Now rename it again.'), opening);
   // Undone, it holds nothing back, whatever they change themselves since.
   writeFileSync(file, before);
-  assert.match(await send('Now rename the value.'), /For a new ticket here/);
+  assert.match(await send('Now rename the value.'), opening);
   assert.match(touch(file), /goes in a ticket/);
   writeFileSync(join(cwd, 'theirs.txt'), 'Later');
-  assert.match(await send('Rename the value again.'), /For a new ticket here/);
+  assert.match(await send('Rename the value again.'), opening);
 
   // Settings, ignored files, other folders and subagents are none of its business.
   writeFileSync(join(cwd, '.git', 'info', 'exclude'), 'local.env\n');
@@ -719,7 +726,7 @@ test('An edit in the folder of the person is sent to a ticket once, and passes w
   // The conflicts of a merge are in their folder, and nowhere else.
   const merging = join(cwd, '.git', 'MERGE_HEAD');
   writeFileSync(merging, git(cwd, 'rev-parse', 'HEAD') + '\n');
-  assert.doesNotMatch(await send('Resolve the conflicts in answer.cjs.'), /For a new ticket here/);
+  assert.doesNotMatch(await send('Resolve the conflicts in answer.cjs.'), opening);
   assert.equal(touch(file), undefined);
   rmSync(merging);
   assert.match(touch(file), /goes in a ticket/);
@@ -745,7 +752,7 @@ test('A message typed while the model works adds to the one before', async () =>
     writeFileSync(transcript_path, after.join('\n') + '\n');
     if (closing) await chat.end(closing);
     const told = await chat.send(question, { transcript_path });
-    assert.doesNotMatch(told, /For a new ticket here/);
+    assert.doesNotMatch(told, opening);
     return { ...chat, request: { ...draft(project), route: 'here' } };
   };
   const { api, state, request } = await ask('adds', rows);
@@ -818,9 +825,10 @@ test('In a conversation on several projects, a change without a commit is rememb
   assert.match(String(say('Fix the value in spread-a but don’t commit.')), /Open no ticket/);
   writeFileSync(file, 'module.exports = 42\n');
   await end('It returns 42.');
-  assert.doesNotMatch(await send('Now rename the value.'), /For a new ticket here/);
+  assert.doesNotMatch(await send('Now rename the value.'), /For a new ticket here|begin with: cd/);
   assert.equal(touch(file), undefined);
-  assert.match(touch(other), /goes in a ticket/);
+  // A command opens a ticket on the folder they work in, and this is another.
+  assert.match(touch(other), /goes in a ticket.*Call mcp__relais__draft now/);
 });
 
 test('The message after an approval without a reply is heard like any other', async () => {
@@ -837,7 +845,7 @@ test('The message after an approval without a reply is heard like any other', as
   const request = { ...draft('silent'), title: 'Another value', route: 'here' };
   await assert.rejects(api.draft(request), /authorise/);
   assert.equal(await end('Nothing waits for an answer.'), undefined);
-  assert.match(await send('Fix the value in answer.cjs.'), /For a new ticket here/);
+  assert.match(await send('Fix the value in answer.cjs.'), opening);
   edit(await api.draft(request), '42 // again');
   assert.match((await end('Again.')).systemMessage, /Reply “yes”/);
 });
@@ -912,7 +920,7 @@ test('A commit approved elsewhere is not called a failure', async () => {
 test('The first reads can leave with the draft, in a folder that stays with its ticket', async () => {
   const { api, send, edit, end, read } = await setup('together');
   let told;
-  const named = async (words) => (told = await send(words)).match(/with cd (\S+) \(its worktree/)?.[1];
+  const named = async (words) => opening.exec((told = await send(words)))?.[1];
   const first = await named('Fix the value in answer.cjs.');
   assert.doesNotMatch(told, /Delivered work is on/);
   assert.equal(existsSync(first), false);

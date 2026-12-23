@@ -13,6 +13,7 @@ import {
   draft,
   git,
   home,
+  opening,
   promptFile,
   repo,
   resolveScope,
@@ -189,7 +190,10 @@ test('A message that corrects the change and asks for another job loses neither 
   // Both ways out come with the message: neither call is refused.
   const told = await send(words);
   assert.match(told, new RegExp(`corrects or completes ${id} goes to respond, with that id`));
-  assert.match(told, /For a separate job, which starts without that change, send draft/);
+  assert.match(
+    told,
+    /For a separate job, which starts without that change, begin with: cd \S+ # <commit title>\.$/m,
+  );
   assert.equal((await api.respond({ id })).state, 'working');
   const saved = await api.draft(page);
   assert.match(saved, new RegExp(`Saved, not started: this message already started ${id}`));
@@ -214,7 +218,10 @@ test('A yes with another request settles the delivery, then starts the rest', as
   assert.match(say('Yes, and also add a note.'), /Call respond first/);
   const landed = await api.respond({ id });
   assert.equal(landed.state, 'delivered');
-  assert.match(landed.instruction, /nothing pushed\. Now draft the rest of their message\.$/);
+  assert.match(
+    landed.instruction,
+    /nothing pushed\. Now begin the rest of their message, unless it is open already\.$/,
+  );
   await assert.rejects(api.respond({ id }));
   const next = await api.draft({ ...request, title: 'Add a note' });
   assert.equal(git(next.worktree, 'show', 'HEAD:answer.cjs'), 'module.exports = 42');
@@ -400,7 +407,7 @@ test('A question is told where the delivered work is, and never how to open a ti
   const question = 'Is the discount applied before tax?';
   assert.equal(say(question), '');
   assert.equal((await send(question)).trim(), '');
-  assert.match(await send('Fix the discount.'), /For a new ticket here/);
+  assert.match(await send('Fix the discount.'), opening);
   const { id } = await deliver();
   say('yes');
   await api.respond({ id });
@@ -427,18 +434,23 @@ test('A clear correction is reopened as the message arrives, without a call to r
     'yes, and refuse blank names too, for members and tools. Trim the spaces around them.',
     'No, put it in the report instead: neverBorrowed, a list of tool ids. Drop the command.',
   ].entries()) {
+    const { sha } = (await client.get(id)).ticket.evidence;
     const told = (await send(words)).trim();
     assert.match(told, new RegExp(`corrects ${id}, open again in `));
-    assert.match(told, /no respond, draft or edit/);
+    assert.match(told, /whose last commit is that change.*no respond, draft or edit/);
     assert.ok(told.includes(worktree));
+    assert.equal(git(worktree, 'rev-parse', 'HEAD'), sha);
     // Shorter than the line it replaces, and the call to respond is gone.
-    assert.ok(told.replace(worktree, '').length <= 165, told);
+    assert.ok(told.replace(worktree, '').length <= 290, told);
     assert.equal(await state(id), 'working');
     const { ticket, events } = await client.get(id);
     assert.equal(ticket.lastAnswer, words);
     assert.ok(events.some((e) => e.detail === words));
     edit({ worktree }, `module.exports = 42 // ${n}\n`);
-    assert.match((await end('Done.')).systemMessage, /Reply “yes”/);
+    // The commit holds this addition alone, and says so.
+    const done = await end(`Done, as asked.\n\n**Commit:** \`fix: part ${n} of it\``);
+    assert.match(done.systemMessage, /Reply “yes”/);
+    assert.equal(git(worktree, 'log', '-1', '--format=%s'), `fix: part ${n} of it`);
     // Sent before the change could be read, the same words reopen nothing.
     if (!n) {
       assert.match(await send(words), /before its change could be read/);

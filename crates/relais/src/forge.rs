@@ -48,15 +48,49 @@ fn words(title: &str) -> String {
         .trim_matches('-')
         .to_owned()
 }
+/// What a title says after the kind of change it begins with, as in "fix: ".
+pub(crate) fn untyped(title: &str) -> Option<&str> {
+    let kind = re!(
+        r"(?i)^(?:feat|fix|docs?|chore|refactor|tests?|perf|style|build|ci|revert)(?:\([^)]*\))?!?: +"
+    );
+    kind.find(title).map(|m| &title[m.end()..])
+}
 fn fill(template: &str, w: &V, t: &V) -> String {
-    let title = one_line(t.s("title"), 200);
-    let words = words(&title);
+    let title = w["proposal"]["title"].as_str().unwrap_or(t.s("title"));
+    let title = one_line(title, 200);
+    // The template may say the kind of change itself, or a folder of branches.
+    let plain = untyped(&title).unwrap_or(&title);
+    let typed = re!(r"^[\w-]+(?:\([^)]*\))?!?: ").is_match(template);
+    let slug = words(if template.contains('/') {
+        plain
+    } else {
+        &title
+    });
     template
         .replace("{id}", t.s("id"))
         .replace("{project}", w.s("project"))
         .replace("{external}", t.s("external"))
-        .replace("{slug}", cut(&words, 48).trim_end_matches('-'))
-        .replace("{title}", &title)
+        .replace("{slug}", cut(&slug, 48).trim_end_matches('-'))
+        .replace("{title}", if typed { plain } else { &title })
+}
+/// A request holds every commit of its ticket. Once a correction gave its own
+/// name to the last one, the request keeps the name of the whole.
+fn whole(w: &V) -> V {
+    let name = json!({"commit":w["proposal"]["whole"],"title":w["proposal"]["whole"]}).compact();
+    let mut w = w.clone();
+    w["proposal"].merge(name);
+    w
+}
+/// The branch is about to get a commit of another name: the one it has is kept
+/// for the request.
+pub(crate) fn keep(w: &mut V, t: &V) {
+    let names = &w["proposal"];
+    let name = ["whole", "title", "commit"]
+        .iter()
+        .find_map(|key| names[*key].as_str())
+        .unwrap_or(t.s("title"))
+        .to_owned();
+    w["proposal"]["whole"] = json!(name)
 }
 /// The recipe template wins, then the name the session derived from the
 /// project's rules, then the ticket title.
@@ -70,12 +104,13 @@ pub(crate) fn subject(w: &V, t: &V, r: &V) -> String {
     .find_map(|s| line(&one_line(s, 200)))
     .unwrap_or_else(|| t.s("id").to_owned())
 }
-/// The branch a request lives on. The ticket branch is the fallback
-/// whenever a chosen name is malformed, is the delivery base or already
-/// belongs to something else on the remote.
+/// The branch a request lives on: the one it has, whatever its new commit is
+/// called. The ticket branch is the fallback whenever a chosen name is malformed,
+/// is the delivery base or already belongs to something else on the remote.
 fn remote_branch(w: &V, t: &V, r: &V, base: &str, head: &str) -> Result<String> {
     let dir = git::source(w);
     for name in [
+        w["delivery"].s("branch").to_owned(),
         fill(r.s("branchName"), w, t),
         w["proposal"].s("branch").to_owned(),
     ] {
@@ -217,6 +252,7 @@ pub(crate) fn merge(w: &V, r: &V) -> Result<()> {
 /// conventions. Bundles keep their step history. Returns the request link and
 /// the delivery record to keep with the worktree.
 pub(crate) fn publish(w: &V, t: &V, r: &V) -> Result<(String, V)> {
+    let w = &whole(w);
     let base = w
         .s("baseRef")
         .strip_prefix("refs/heads/")
@@ -313,5 +349,29 @@ mod tests {
             fill("fix/{slug}", &json!({"project":"demo"}), &t),
             "fix/garder-le-prix-zero"
         );
+    }
+    #[test]
+    fn the_kind_of_change_is_said_once() {
+        let t = json!({"id":"R-0123456789","title":"feat: export the cart","external":"SHOP-12"});
+        let mut w = json!({"project":"demo"});
+        for (template, name) in [
+            ("fix: {external} {title}", "fix: SHOP-12 export the cart"),
+            ("{external} {title}", "SHOP-12 feat: export the cart"),
+            (
+                "feature/{external}-{slug}",
+                "feature/SHOP-12-export-the-cart",
+            ),
+            ("{slug}", "feat-export-the-cart"),
+        ] {
+            assert_eq!(fill(template, &w, &t), name)
+        }
+        // A correction names its own commit, and the request stays what it was.
+        let plain = json!({});
+        w["proposal"] = json!({"commit":"fix: say Download","title":"fix: say Download","whole":"feat: export the cart"});
+        assert_eq!(subject(&w, &t, &plain), "fix: say Download");
+        assert_eq!(subject(&whole(&w), &t, &plain), "feat: export the cart");
+        assert_eq!(fill("{slug}", &whole(&w), &t), "feat-export-the-cart");
+        w["proposal"] = json!({"commit":"fix: say Download"});
+        assert_eq!(whole(&w), w);
     }
 }

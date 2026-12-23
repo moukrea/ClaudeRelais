@@ -2,7 +2,7 @@
 //! Code tells its Stop hook that the turn is over: Relais then runs the
 //! checks, commits and shows the change itself. The model is asked again only
 //! when something is left for it to do.
-use super::heard::{ended, leaves, offers, promise};
+use super::heard::{ended, gist, leaves, offers, promise, proposal};
 use super::respond::{here_only, pushing, OWED};
 use super::work::handed_back;
 use super::*;
@@ -85,7 +85,7 @@ fn urges(turn: &V) -> bool {
 }
 /// They asked for no commit, and have not asked for one since.
 fn kept(row: &V, turn: &V) -> bool {
-    turn.b("live") || row.b("keep") && !turn.b("delivers")
+    turn.b("live") && !turn.b("still") || row.b("keep") && !turn.b("delivers")
 }
 /// Whether the end of this turn has been dealt with. Until then a delivery may
 /// be on its way, and no other decision goes before it.
@@ -445,11 +445,20 @@ impl Conversation {
             let before = read_json(&path, V::Null)?;
             // A short turn that keeps the cache alive takes nothing back.
             let same = before["turn"] == turn["nonce"];
-            let offers = offers(said) || stop.b("asks") || same && before.b("offers");
+            let proposes = offers(said) || stop.b("asks");
+            let offers = proposes || same && before.b("offers");
             let leaves = leaves || same && before.b("leaves");
+            // A ticket opened on a yes says what was agreed to. Kept until the
+            // next reply, and nowhere else.
+            let (kept, about) = if proposes {
+                (excerpt(said, 5000), proposal(said))
+            } else {
+                (before.s("said"), before.s("about").to_owned())
+            };
             write_json(
                 path,
-                &json!({"turn":turn["nonce"],"at":now(),"offers":offers,"leaves":leaves}),
+                &json!({"turn":turn["nonce"],"at":now(),"offers":offers,"leaves":leaves,"said":offers.then_some(kept),"about":offers.then_some(about)})
+                    .compact(),
             )?
         }
         done
@@ -500,6 +509,7 @@ impl Conversation {
         let asked = stop.b("stop_hook_active");
         let said = stop.s("last_assistant_message").trim();
         let (mut ready, mut notes, mut idle, mut passed) = (vec![], vec![], vec![], vec![]);
+        let mut changed = vec![];
         for row in all {
             let id = row.s("id").to_owned();
             let mark = git::mark(Path::new(row.s("worktree")));
@@ -593,6 +603,7 @@ impl Conversation {
                     continue;
                 }
             };
+            changed.push(id.clone());
             if keep {
                 if held["mark"] != mark {
                     self.hold(&id, turn, &mark)?;
@@ -672,6 +683,10 @@ impl Conversation {
             notes.push(format!("{id} · {why}"));
             self.hold(&id, turn, &mark)?
         }
+        // The title stays with the ticket, even when its commit comes later.
+        if let [id] = &changed[..] {
+            self.entitle(id, stop.s("commit"), "")?
+        }
         // One summary describes one ticket.
         if ready.len() > 1 {
             let ids = ready.iter().map(|r| r.t.s("id")).collect::<Vec<_>>();
@@ -688,7 +703,7 @@ impl Conversation {
                     self.hold(one.t.s("id"), turn, &one.mark)?
                 }
             } else {
-                calls.push(format!("This reply leaves several tickets to deliver: {ids}. Call manage finish for each, then conclude."))
+                calls.push(format!("This reply leaves several tickets to deliver: {ids}. Call manage finish for each, with “Commit: <title>” as the last line of its text, then conclude."))
             }
             ready.clear()
         }
@@ -728,6 +743,27 @@ impl Conversation {
         }
         Ok(out)
     }
+    /// The next commit takes the title that is given for it, until another one
+    /// is. Without any, the summary says what changed, where the request says
+    /// what was wrong: once, as the words after a failed check speak of that.
+    pub(super) fn entitle(&self, id: &str, title: &str, said: &str) -> Result<()> {
+        let given = crate::forge::line(&one_line(title, 200));
+        if given.is_none() && said.is_empty() {
+            return Ok(());
+        }
+        let mut w = git::read(&self.c, id)?;
+        let title = given.or_else(|| w.b("untitled").then(|| gist(said)).flatten());
+        if let Some(title) = title {
+            // A commit whose checks failed stays, and so does its name.
+            if !w["proposal"].has("whole") && !w.b("untitled") && git::named(&w)? > 0 {
+                crate::forge::keep(&mut w, &self.ticket(id)?)
+            }
+            w["proposal"].merge(json!({"commit":title,"title":title}));
+            w.without(&["untitled"]);
+            git::save(&self.c, &w)?
+        }
+        Ok(())
+    }
     fn conclude(&self, one: &Ready, turn: &V, said: &str, form: &mut Form) -> Result<V> {
         let (t, id) = (&one.t, one.t.s("id"));
         // An answer that needed no edit does not describe the change.
@@ -736,6 +772,7 @@ impl Conversation {
             _ if said.is_empty() => t.s("title"),
             _ => said,
         };
+        self.entitle(id, "", said)?;
         let summary = crate::agent::fitted(&json!(said), crate::handover::NOTE)?;
         let stop = Cancel::default();
         // Interrupted by the person, the checks stop and the work goes on.

@@ -68,7 +68,7 @@ Ask Relais directly about work, usage or the dashboard. For example, “Save a h
 | Save prompt text in the local journal                        | `claude-relais --journal`       |
 | Open the illustrated guide                                   | `claude-relais guide --open`    |
 
-The default mode loads the Relais plugin, ticket tools and explicitly configured MCP servers. It limits user plugins that can be disabled to the configured keep list. The local journal normally records prompt hashes and metadata. Your last message is kept on this device until the next one, so that a correction reaches the agent word for word. Claude Code manages its own transcripts independently.
+The default mode loads the Relais plugin, ticket tools and explicitly configured MCP servers. It limits user plugins that can be disabled to the configured keep list. The local journal normally records prompt hashes and metadata. Your last message is kept on this device until the next one, so that a correction reaches the agent word for word. So is a reply that proposes work. A local ticket opened by the conversation keeps the words that asked for it. Claude Code manages its own transcripts independently.
 
 ### What an agent can do
 
@@ -259,6 +259,8 @@ Scripts can read the mounted contents. Keep secrets out. The runner does not che
 > Fix the price calculation here. Add a test for zero and show me the result.
 
 The conversation can handle a single ticket with project checks itself (`route=here`, `proof=command`). Relais claims the ticket and prepares an isolated Git worktree. The same conversation edits files there using absolute paths. It can reuse what it already read. You can ask for this in plain language without naming a route, model or effort.
+
+On a local profile, in the folder of one project, the ticket opens without a tool call. Relais names the place of the coming worktree under your message, and the first command that mentions it creates the ticket and the folder before it runs. Your words are its criteria. When your message answers a proposal, that proposal is added. The title given with the command names the commit. Without it, or for a correction, the reply ends with a “Commit: …” line. In plan mode the ticket opens once the plan is accepted. The conversation writes the ticket with the `draft` tool when your message names a model, an agent, a review or several tickets. It also does so on the shared service, where other people read it, for guided or sealed projects, for a project without checks or whose commit and branch names use `{external}`, in a conversation started with `--full`, and in a folder that holds several projects.
 
 When the conversation ends its reply, Relais runs the configured checks on that worktree. A failure returns its output and the same worktree to the conversation for correction. After the checks pass, Relais records the commit, arranges any required review and shows the diff, checks, commit and target under the reply. This takes no further model request. A new review session can still incur costs. The conversation’s requests count towards conversation usage, outside the ticket execution budget.
 

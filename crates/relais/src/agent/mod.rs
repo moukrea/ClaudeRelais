@@ -724,8 +724,8 @@ impl<'a> Runner<'a> {
         let names =
             json!({"commit":forge::line(data.s("commit")),"branch":forge::line(data.s("branch"))})
                 .compact();
-        if names != self.w["proposal"] && names.as_object().is_some_and(|m| !m.is_empty()) {
-            self.w["proposal"] = names;
+        if names.as_object().is_some_and(|m| !m.is_empty()) {
+            self.name(names)?;
             git::save(self.c, &self.w)?
         }
         let findings = data["findings"]
@@ -736,6 +736,25 @@ impl<'a> Runner<'a> {
             .take(5)
             .collect::<Vec<_>>();
         self.submit(summary, &json!(assumptions), false, &json!(findings), false)
+    }
+    /// The names of the coming commit. A ticket begun in a conversation keeps
+    /// the one its request has.
+    fn name(&mut self, names: V) -> Result<()> {
+        if self.t["route"] != "here" {
+            self.w["proposal"] = names;
+            return Ok(());
+        }
+        // Until something names it, the ticket has the first words of a message.
+        let own = ["whole", "title", "commit"];
+        let own = own.iter().any(|key| self.w["proposal"].has(key));
+        if (own || !self.w.b("untitled")) && git::named(&self.w)? > 0 {
+            forge::keep(&mut self.w, &self.t)
+        }
+        if names.has("commit") {
+            self.w.without(&["untitled"])
+        }
+        self.w["proposal"].merge(names);
+        Ok(())
     }
     /// The end of a session on the plain path. Its last message is all it
     /// hands over: what was done, for the person and for the next ticket.
@@ -759,7 +778,7 @@ impl<'a> Runner<'a> {
         if let Some(name) =
             handover::subject(&dir, &base, self.t.s("id"))?.and_then(|s| forge::line(&s))
         {
-            self.w["proposal"] = json!({"commit":name})
+            self.name(json!({"commit":name}))?
         }
         let summary = fitted(&json!(said), handover::NOTE)?;
         // Should another session have to take the work up.

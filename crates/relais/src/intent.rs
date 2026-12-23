@@ -816,6 +816,102 @@ fn put_off(s: &str) -> bool {
 fn enough(s: &str) -> bool {
     re!(r"^(?:(?:non?|oui|yes|ok|okay|d'accord|great|good|fine|perfect|parfait|super|merci|thanks|please|stp)[, ]+)*(?:(?:keep|leave|garde[rz]?|conserve[rz]?|laisse[rz]?)(?: (?:this version|that version|the current (?:one|version)|cette version|la version actuelle|it|that|this|them|things|everything|all|tout|ca|cela)|-(?:le|la|les))?(?: (?:alone|be|as (?:is|it is|they are|it was|before)|the way (?:it is|they are)|like (?:that|this)|unchanged|tranquille|tel(?:le)?s? quel(?:le)?s?|comme (?:ca|cela|c'est|avant|il est|elle est)|en l'etat|tomber))*|(?:drop|forget|skip|cancel|scrap|abandon) (?:it|that|this|about it|the idea|everything)|(?:annule|abandonne|oublie)[rz]?(?:-(?:le|la|les))?(?: (?:tout|ca|cela))?|never ?mind)$").is_match(s)
 }
+/// "Keep it", "leave it as is": what is there stays.
+fn holds(s: &str) -> bool {
+    re!(r"\b(?:keep|leave|garde[rz]?|conserve[rz]?|laisse[rz]?)\b").is_match(s)
+        && !s.contains("tomber")
+}
+/// A message that only gives the work up, for now or for good. "Leave it" may
+/// answer a detail, and "B for now, the rest later" does.
+fn quits(parts: &[(&str, bool)]) -> bool {
+    // "Laisse, je m'en occupe" gives it up twice, or once and politely.
+    let left = parts
+        .iter()
+        .flat_map(|(s, _)| re!(r"[,;]+| (?:and|et|then|puis) ").split(s))
+        .map(|s| re!(r"^(?:(?:oui|ouais|non?|yes|yeah|ok|okay|d'accord|merci(?: beaucoup)?|thank you|thanks?(?: a lot)?|actually|en fait|finalement|bon|well|hmm+|please|stp|svp)\b[, -]*)+").replace(s.trim(), ""))
+        .filter(|s| !re!(r"^(?:(?:laisse[rz]?|leave (?:it|that))?)$").is_match(s))
+        .collect::<Vec<_>>();
+    !left.is_empty()
+        && left.iter().all(|s| {
+            re!(r"^(?:(?:just |maybe |peut-etre |let's |on |we'll |i'll |tu |you can )?(?:(?:drop|forget|cancel|scrap|abandon) (?:it|that|this|about it|about that|the idea|everything|all of it)|(?:annule|abandonne|oublie|laisse)[rsz]?(?:-(?:le|la|les))?(?: tomber)?(?: (?:tout|ca|cela))?|never ?mind|(?:(?:do|see|look at|get back to|come back to|fais|fera|faire|verra|voir|voit|regarde|regardera) (?:it |that |this |ca |cela |to it |to that )?)?(?:later(?: on)?|tomorrow|tonight|another time|some other time|next (?:time|week)|not (?:now|yet|today)|plus tard|demain|ce soir|une autre fois|la prochaine fois|la semaine prochaine|pas (?:maintenant|encore|aujourd'hui|tout de suite)|tout a l'heure))|(?:i'll|i will|i can|let me|i'm going to) (?:do|fix|handle|change|see to|take care of|deal with) (?:it|that|this|them)(?: (?:myself|later|then|instead))?|(?:myself|moi-meme)|je (?:(?:le|la|les) (?:fais|ferai|corrige|change)|(?:vais|peux) (?:le|la|les) (?:faire|corriger|changer)|m'en (?:occupe|charge|occuperai|chargerai)|(?:vais|peux) m'en (?:occuper|charger)|(?:ferai|fais) (?:ca|cela))(?: (?:moi-meme|plus tard|alors|du coup))?)(?:,? (?:then|thanks|for now|please|alors|merci|pour l'instant|stp|svp|instead|plutot))?$").is_match(s)
+                // "Laisse ça" keeps something as it is.
+                && !re!(r"^(?:\w+ )?laisse[rsz]?(?:-(?:le|la|les))?(?: (?:tout|ca|cela))?$").is_match(s)
+        })
+}
+/// Whether a message with a verb of its own still answers the last reply:
+/// "round up" after "should it round up or down?", or "fix it". With other
+/// words, it is another job.
+pub(crate) fn echoes(text: &str, proposal: &str) -> bool {
+    let said = fold(&own_words(text));
+    if re!(r"\b(?:(?:as|like|what|the one) you (?:say|said|suggest|propose|describe|offer|recommend)\w*|your (?:suggestion|proposal|plan|idea|option|recommendation|first|second)\w*|(?:comme|ce que|celle que|celui que) tu (?:dis|proposes?|suggeres?|decris|conseilles?|recommandes?|as (?:dit|propose|suggere|decrit))|t(?:a|on|es) (?:proposition|suggestion|plan|idee|recommandation)s?|(?:option|choice|choix|solution|version|variante?) (?:\d|[a-f]|one|two|un|deux))\b").is_match(&said) {
+        return true;
+    }
+    // "Use `toFixed`" names what the question had in code.
+    let own = words(&match text.contains('`') && !text.contains("```") {
+        true => fold(&text.replace('`', " ")),
+        false => said.clone(),
+    });
+    let theirs = words(&fold(proposal));
+    // "Fix it", "corrige-les", "do both": what they mean is in that reply.
+    if own.len() <= 1 && takes(text) || own.len() <= 6 && own.iter().all(|w| theirs.contains(w)) {
+        return true;
+    }
+    // "Make it blue" after "what color should it be?": only they know the word.
+    let last = proposal.trim().lines().next_back().map(fold);
+    last.is_some_and(|last| {
+        let last = last.trim_end_matches([' ', '*', '_', ')']);
+        let open = re!(r"(?:^|[.!:;,(] ?|\b(?:and|et|so|but|mais|alors|to|a|de|in|en|for|pour) )(?:what|which|where|how|when|who|quel(?:le)?s?|ou|comment|combien|quand|qui|que|qu'\w+)\b.*\?$");
+        open.is_match(last)
+            && own.len() <= 8
+            && !re!(r"\b(?:also|another|new|too|as well|aussi|autre|nouve\w+|egalement)\b").is_match(&said)
+            && (re!(r"\b(?:it|this|that|them|ca|cela)\b|\b[a-z]+-(?:le|la|les)\b").is_match(&said)
+                || own.iter().any(|word| words(last).contains(word)))
+    })
+}
+/// The words that tell what a short message is about.
+fn words(text: &str) -> Vec<String> {
+    re!(r"[^\p{L}\p{N}./_]+")
+        .split(text)
+        .map(|word| word.trim_matches(['.', '/']))
+        .filter(|word| !word.is_empty() && !re!(r"^(?:the|an?|it|that|this|these|them|both|one|also|too|now|yes|no|to|of|in|on|for|with|use|take|go|pick|choose|do|make|put|set|keep|please|and|then|just|only|le|la|les|l|deux|un|une|des|du|de|ca|cela|utilise|prends|choisis|fais|mets|garde|avec|pour|dans|sur|et|aussi|maintenant|oui|non|juste|seulement|stp|svp)$").is_match(word))
+        .map(str::to_owned)
+        .collect()
+}
+/// "Update it", "do both", "mets-le à jour aussi": all that the reply proposed.
+pub(crate) fn takes(text: &str) -> bool {
+    re!(r"\b(?:it|that|this|them|these|both|le|la|les|deux|ca|cela)(?: (?:a jour|aussi|too|as well|also|then|alors|now|please|stp|svp))*[ .!]*$").is_match(&fold(&own_words(text)))
+}
+/// "Drop it" after "should I keep it or drop it?", "tomorrow" after "today or
+/// tomorrow?": it chooses what the reply asked, and gives nothing up.
+pub(crate) fn chooses(text: &str, proposal: &str) -> bool {
+    let (own, theirs) = (words(&fold(&own_words(text))), words(&fold(proposal)));
+    !own.is_empty() && own.iter().all(|word| theirs.contains(word))
+}
+/// "Yes, the code" after "should I update the test or the code?" accepts a part
+/// of it, "yes, go ahead" and "yes, update it" the whole.
+pub(crate) fn whole(text: &str, proposal: &str) -> bool {
+    let (own, theirs) = (words(&fold(&own_words(text))), words(&fold(proposal)));
+    takes(text) || !own.iter().any(|word| theirs.contains(word))
+}
+/// Whether a yes to these words leaves the tests free to change: one of them
+/// offers to change the tests. "The tests still pass" does not.
+pub(crate) fn frees_tests(proposal: &str) -> bool {
+    proposal.lines().map(fold).any(|line| {
+        re!(r"[.!?]+(?:\s|$)|[;:,()]").split(&line).any(|part| {
+            let mut changes = false;
+            !re!(r"\b(?:not|no|never|without|leave|keep|unchanged|untouched|expects?|pass(?:es)?|green|pas|ne|sans|aucune?|laisse\w*|garde\w*|passe(?:nt|r)?)\b|n't\b|\bn'").is_match(part)
+                && re!(r"\b(?:and|et|then|puis)\b").split(part).any(|piece| {
+                    // "Shall I fix cart.js and the test?" goes on with its verb.
+                    let verb = re!(r"\b(?:add|write|create|update|change|edit|modify|touch|adapt|adjust|fix|correct|rename|remove|delete|replace|rewrite|(?:ajoute|cree|modifie|change|touche|adapte|corrige|renomme|supprime|remplace)r?|ecrire|(?:mettre|mets|mette) a jour)\b(.*)").captures(piece);
+                    let Some(verb) = verb else {
+                        return changes && re!(r"^ ?(?:(?:the|its|our|that|this|an?|old|existing|matching|related|le|la|les|son|sa|ses|une?|ancien|vieux) )*(?:tests?|specs?)\b").is_match(piece);
+                    };
+                    changes = true;
+                    re!(r"^(?: [\w'-]+){0,4} (?:tests?|specs?)\b").is_match(&verb[1])
+                })
+        })
+    })
+}
 /// They see to it, or think about it, themselves. "I'll take the second one"
 /// chooses.
 fn their_turn(s: &str) -> bool {
@@ -1028,12 +1124,29 @@ pub(crate) fn place(turn: &mut V, pending: &str, approves: bool, offered: bool) 
         _ => {}
     }
 }
-/// A message typed while the model still works on the one before adds to it.
-/// What that one forbids holds until this one speaks of it. What it ordered can
-/// still begin, when `order` tells that nothing has and nobody cut it short.
-pub(crate) fn carry(turn: &mut V, before: &V, text: &str, order: bool) {
+/// What only the draft tool can say: an agent, a model or an effort they name,
+/// a review, tests written before the change, a ticket of its own.
+fn special(request: &str) -> bool {
+    re!(r"\b(?:opus|sonnet|haiku|fable|mythos|codex|gpt|(?:an?|one|another|un|autre) (?:[\w-]+ )?agent|in (?:the )?background|en (?:arriere-plan|tache de fond)|delegate|delegue[rsz]?|confie[rsz]?|(?:re-?)?reviewed|re-?review|(?:an?|une|with|avec|after|apres|then|puis) (?:[\w-]+ )?(?:review|revue)|independent(?:ly)?|independante?s?|relecture|relire|relue?s?|second (?:opinion|avis)|tdd|tests? (?:first|d'abord)|(?:frozen|failing) tests? (?:first|before)|effort|(?:an?|one|two|three|several|separate|new|une?|deux|trois|plusieurs|des|nouveaux?) (?:[\w-]+ )?tickets?|(?:tickets?|commits?) (?:separes?|distincts?|a part|per|each|par)|(?:two|three|several|separate|deux|trois|plusieurs) (?:[\w-]+ )?commits)\b").is_match(request)
+}
+/// A message typed while the model still works on the one before adds to it, and
+/// so does the answer to what it `asked` before it began. What that one forbids
+/// holds until this one speaks of it, or agrees to what would lift it. What it
+/// ordered can still begin, when `order` tells that nothing has and nobody cut
+/// it short.
+pub(crate) fn carry(turn: &mut V, before: &V, text: &str, order: bool, asked: bool) {
+    if turn.b("quits") {
+        turn.without(&["canStart"]);
+        // Under way, "I'll do it myself" gives the commit no more than before.
+        if asked {
+            return;
+        }
+    }
     let said = own_words(text);
-    if before.b("keepTests") && !re!(r"\b(?:tests?|specs?)\b").is_match(&said) {
+    // "No, leave the test" speaks of it, and lifts nothing.
+    let lifts = re!(r"\b(?:tests?|specs?)\b").is_match(&said)
+        && !re!(r"\b(?:leave|keep|not|don't|without|laisse\w*|garde\w*|pas|sans) (?:[\w'-]+ ){0,3}(?:tests?|specs?)\b").is_match(&said);
+    if before.b("keepTests") && (order || !asked) && !turn.b("frees") && !lifts {
         turn["keepTests"] = json!(true)
     }
     if before.b("live")
@@ -1041,8 +1154,18 @@ pub(crate) fn carry(turn: &mut V, before: &V, text: &str, order: bool) {
         && !re!(r"\b(?:commit|push|pousse|livre|deliver|ticket|worktree)").is_match(&said)
     {
         turn["live"] = json!(true);
+        // "Tell me when it works and I commit it", then "it works": the model
+        // has read what they answer. Nothing else begins a ticket for them, and
+        // a word of thanks added to it changes nothing.
+        if asked || before.b("still") {
+            turn["still"] = json!(true)
+        }
         turn.without(&["canStart"])
-    } else if order && !turn.b("canStart") && !turn.b("live") && !turn.b("halts") {
+    } else if order
+        && !turn.b("canStart")
+        && !turn.b("live")
+        && (!turn.b("halts") || asked && turn.b("denies"))
+    {
         turn["standing"] = json!(true)
     }
 }
@@ -1161,6 +1284,8 @@ pub(crate) fn flags(text: &str) -> V {
     let welcome = open_to && decision.is_null() && welcomes(&norm);
     let ordered = correct || own || later;
     let changes = !merely(&request) && (ordered || parts.iter().any(|p| faulty(p.0)));
+    // Left for later, it may have a ticket already.
+    let kept = re!(r"\b(?:reprend\w*|reprenons|finis|termine[rsz]?|terminons|finish|(?:the|le) (?:[\w-]+ ){0,3}ticket|kept|saved|paused|parked|(?:put|set) aside|left off|yesterday|last (?:time|week)|mise? de cote|en pause|gardee?s?|laissee?s?|hier|la (?:derniere fois|semaine derniere))\b").is_match(&request);
     // They give the work up, and ask for nothing else.
     let dropped = clauses(&request).any(gives_up)
         && !clauses(&request).any(|clause| order(clause, false) && !drops(clause));
@@ -1194,6 +1319,30 @@ pub(crate) fn flags(text: &str) -> V {
                 || re!(r"^(?:\w+[, ]+)?(?:show|display|print|open|affiche|montre)[rz]?\b.* (?:results?|tests?|files?|code|diff|output|logs?|lines?|resultats?|fichiers?|lignes?)$")
                     .is_match(s)
         });
+    // What a yes or a no opens is an answer, whatever comes next.
+    let replies = if no {
+        Some("no")
+    } else {
+        re!(r"^(?:oui|ouais|yes|yep|yeah|ok|okay|d'accord)(?:$|[, ])")
+            .is_match(first)
+            .then_some("yes")
+    };
+    let quits = quits(&parts);
+    let halts = refused
+        || closed
+        || waits
+        || stop
+        || dropped
+        || quits
+        || parts.iter().any(|p| {
+            // "Yes, leave it" and "no, keep it" answer a detail of the work.
+            let detail = match replies {
+                Some("yes") => holds(p.0),
+                Some(_) => holds(p.0) && !re!(r"\b(?:leave|laisse)").is_match(p.0),
+                None => false,
+            };
+            put_off(p.0) || enough(p.0) && !detail
+        });
     let shows = opens(first)
         && re!(
             r"\b(?:deliver(?:y|ies)|livraisons?|diff|commit|changes?|changements?|modifications?)\b"
@@ -1211,7 +1360,8 @@ pub(crate) fn flags(text: &str) -> V {
         "addressed":addressed_reply(text),"accessHash":access,"delegate":dispatch_order(text),
         "go":goes(&norm).then_some(true),"changes":changes,"fixes":fixes.then_some(true),"asks":answers.then_some(true),"live":live.then_some(true),"delivers":delivers.then_some(true),
         "beyond":onward(&after).then_some(true),"slash":slash.then_some(true),
-        "halts":(refused||no||closed||waits||stop||dropped).then_some(true),
+        "halts":(no||halts).then_some(true),"denies":(no&&!halts).then_some(true),"replies":replies,"quits":quits.then_some(true),
+        "special":special(&request).then_some(true),"kept":kept.then_some(true),
         "shows":shows.then_some(true),"another":(shows&&another(&norm)).then_some(true),"ordered":ordered.then_some(true),"dropped":dropped.then_some(true),"welcome":welcome.then_some(true),
         "assent":accord,"more":more,"hash":key_for(text)
     }).compact()
@@ -1267,7 +1417,7 @@ mod tests {
         let held = "Fix the total but don't commit.";
         let read = |before: &str, text: &str, order: bool| {
             let mut turn = flags(text);
-            carry(&mut turn, &flags(before), text, order);
+            carry(&mut turn, &flags(before), text, order, false);
             turn
         };
         let next = read(order, "Why only with a discount?", true);
@@ -1289,6 +1439,171 @@ mod tests {
         assert!(next.b("live") && !next.b("canStart") && !next.b("standing"));
         let next = read(held, "Fine, commit it.", true);
         assert!(!next.b("live"));
+        // Seeing to it themselves, they ask for no commit either.
+        for text in ["I'll do it myself.", "Later.", "Je m'en occupe.", "Thanks!"] {
+            let next = read(held, text, true);
+            assert!(next.b("live") && !next.b("still"), "{text}")
+        }
+        // The model asked something before it began: "no" answers that.
+        let read = |before: &str, text: &str, order: bool| {
+            let mut turn = flags(text);
+            carry(&mut turn, &flags(before), text, order, true);
+            turn
+        };
+        for text in [
+            "No.",
+            "No, just the total.",
+            "Non, seulement le total.",
+            "The second one.",
+        ] {
+            let next = read(order, text, true);
+            assert!(next.b("standing") || next.b("canStart"), "{text}");
+            assert!(next.b("keepTests"), "{text}");
+        }
+        for text in [
+            "No, leave it.",
+            "Stop.",
+            "Not now.",
+            "Non, plus tard.",
+            "Laisse tomber.",
+            "Later.",
+            "Forget it.",
+            "Ok, I'll do it myself.",
+            "Je m'en occupe.",
+            "Never mind, I'll do it myself.",
+            "Laisse, je m'en occupe.",
+            "No, forget it, I'll do it.",
+        ] {
+            let next = read(order, text, true);
+            assert!(!next.b("standing") && !next.b("canStart"), "{text}")
+        }
+        // What stays as it is answers a detail, and stops nothing.
+        for text in [
+            "Yes, keep it.",
+            "Oui, garde-le.",
+            "Oui, laisse comme ça.",
+            "Keep it.",
+            "No, keep it.",
+            "No, leave the test.",
+        ] {
+            let next = read(order, text, true);
+            assert!(next.b("standing") || next.b("canStart"), "{text}")
+        }
+        // Held back by an earlier message, a commit is theirs to ask for again.
+        let next = read(held, "It works.", false);
+        assert!(next.b("live") && next.b("still"));
+        let mut thanks = flags("Thanks!");
+        carry(&mut thanks, &next, "Thanks!", false, false);
+        assert!(thanks.b("live") && thanks.b("still"));
+        assert!(!read(held, "Never mind.", false).b("live"));
+        // Once that work is done, only its place is kept.
+        let next = read(order, "No.", false);
+        assert!(!next.b("standing") && !next.b("keepTests"));
+        assert!(read(held, "No, just the total.", false).b("live"));
+    }
+    #[test]
+    fn an_order_that_echoes_the_question_answers_it() {
+        let asked = "Should it round up or down?";
+        for text in [
+            "Round up.",
+            "Up.",
+            "Fix it.",
+            "Corrige-les.",
+            "Do as you suggest.",
+            "Use option B.",
+        ] {
+            assert!(echoes(text, asked), "{text}")
+        }
+        for text in [
+            "Add a line to mode.txt.",
+            "Also fix the header.",
+            "Round the shipping costs too.",
+        ] {
+            assert!(!echoes(text, asked), "{text}")
+        }
+        for (text, asked) in [
+            ("Make it return 42.", "What should it return?"),
+            ("Make it blue.", "What color should it be?"),
+            ("Mets-le en bleu.", "De quelle couleur ?"),
+            ("Use `toFixed`.", "Should I use `Math.round` or `toFixed`?"),
+            (
+                "Put it in the settings.",
+                "Does it go in the header or the settings?",
+            ),
+            ("Do both.", "Shall I update the test as well?"),
+        ] {
+            assert!(echoes(text, asked), "{text}");
+            assert!(!echoes("Add a line to mode.txt.", asked), "{asked}");
+            assert!(!echoes("Also fix the header.", asked), "{asked}")
+        }
+        for (text, asked) in [
+            ("Drop it.", "Should I keep it or drop it?"),
+            ("Tomorrow.", "Should it be due today or tomorrow?"),
+        ] {
+            assert!(chooses(text, asked), "{text}");
+            assert!(!chooses(text, "Should I also rename it?"), "{text}")
+        }
+        for said in [
+            "Shall I update the test instead?",
+            "Shall I fix cart.js and the test?",
+            "Je mets à jour les tests aussi ?",
+        ] {
+            assert!(frees_tests(said), "{said}")
+        }
+        for said in [
+            "Shall I fix the total?",
+            "Shall I fix it and leave the tests unchanged?",
+            "I can fix it in cart.js; I won't touch the tests.",
+            "I can fix it, and the existing tests will still pass.",
+            "Je peux corriger cart.js, les tests ne bougent pas.",
+            "Shall I fix it and run the tests?",
+            "- update the label\n- the tests expect 41",
+        ] {
+            assert!(!frees_tests(said), "{said}")
+        }
+        let code = "Should I update the test or the code?";
+        assert!(whole("Yes, update it.", code) && !whole("Yes, the code.", code));
+    }
+    #[test]
+    fn what_only_the_draft_tool_can_say_is_known() {
+        for msg in [
+            "Fix the total with Haiku.",
+            "Let Haiku fix the total.",
+            "Fais-le faire à Haiku.",
+            "Fix both in two commits.",
+            "Corrige le total avec Sonnet.",
+            "Have an agent fix the total.",
+            "Fais corriger le total par un autre agent.",
+            "Fix the total in the background.",
+            "Fix the total and have it reviewed independently.",
+            "Corrige le total, avec une relecture.",
+            "Fix the total, tests first.",
+            "Crée un ticket pour le total.",
+            "Do it in two separate tickets.",
+            "Corrige le total, effort max.",
+        ] {
+            assert!(flags(msg).b("special"), "{msg}")
+        }
+        for msg in [
+            "Fix the total.",
+            "Change the background colour.",
+            "Fix the review page.",
+            "Fix the failing test.",
+            "Corrige le libellé des agents.",
+            "Use your agents in parallel to fix the three pages.",
+            "Fix the tickets list.",
+        ] {
+            assert!(!flags(msg).b("special"), "{msg}")
+        }
+        for msg in [
+            "Now do the note we kept for later.",
+            "Finish the footer ticket.",
+            "Reprends le footer.",
+            "Termine la page des prêts.",
+        ] {
+            assert!(flags(msg).b("kept"), "{msg}")
+        }
+        assert!(!flags("Fix the total.").b("kept"));
     }
     #[test]
     fn a_constraint_is_no_refusal() {

@@ -176,7 +176,8 @@ pub(crate) fn review(t: &V, branch: &str, diff: &str, width: usize) -> Option<St
         || !e.s("review").is_empty()
         || !e["assumptions"].list().is_empty()
         || e["files"].list().len() != 1
-        || file != t["scope"][0]
+        // Opened by a command, a ticket names no file.
+        || !t["scope"].list().is_empty() && file != t["scope"][0]
         || !branch.starts_with("relais/")
         || !branch.ends_with("/integration")
     {

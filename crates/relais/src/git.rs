@@ -348,14 +348,16 @@ pub(crate) fn checked(c: &State, t: &V) -> Result<V> {
 /// Another name for the worktree of the ticket this message starts, known
 /// before the ticket is: the first reads can leave together with the draft.
 /// It belongs to one ticket for good, so no later edit can land in another.
-pub(crate) fn alias(c: &State, nonce: &str) -> PathBuf {
-    let name = format!(".{}", cut(&key_for(nonce), 8));
+/// `turn` keeps the name told with an earlier message that it adds to.
+pub(crate) fn alias(c: &State, turn: &V) -> PathBuf {
+    let key = turn["tree"].as_str().unwrap_or(turn.s("nonce"));
+    let name = format!(".{}", cut(&key_for(key), 8));
     c.root.join("trees").join(name)
 }
 /// Whether the worktree has it now: of the tickets that one message starts, only
 /// the first does.
-pub(crate) fn name(c: &State, nonce: &str, w: &V) -> Result<bool> {
-    let link = alias(c, nonce);
+pub(crate) fn name(c: &State, turn: &V, w: &V) -> Result<bool> {
+    let link = alias(c, turn);
     for old in fs::read_dir(c.root.join("trees"))?.flatten() {
         let old = old.path();
         if old.is_symlink() && !old.exists() {
@@ -757,6 +759,27 @@ pub(crate) fn snapshot(c: &State, w: &V, message: &str) -> Result<String> {
 }
 /// Below the message of the commits a ticket delivers, before its number.
 pub(crate) const TICKET: &str = "Relais-Ticket: ";
+/// How many commits of the branch have a name of their own, beyond the saves of
+/// unfinished work and what came from the base.
+pub(crate) fn named(w: &V) -> Result<usize> {
+    let (id, ticket) = (w.s("id"), format!("{TICKET}{}", w.s("id")));
+    let range = format!("{}..HEAD", w.s("base"));
+    let log = git(
+        tree(w),
+        &[
+            "log",
+            "--first-parent",
+            "--no-merges",
+            "--format=%x1e%B",
+            &range,
+        ],
+    )?;
+    Ok(log
+        .split('\x1e')
+        .map(str::trim)
+        .filter(|text| !text.is_empty() && (text.contains(&ticket) || !text.starts_with(id)))
+        .count())
+}
 /// Saves the work as the commit to check, then to deliver, under the name it
 /// keeps in the history of the project. A mere save, made because the work had
 /// stopped, becomes that commit.
@@ -775,8 +798,11 @@ pub(crate) fn record(c: &State, w: &V, t: &V, name: &str) -> Result<String> {
         &red["revised"],
         &t["evidence"]["sha"],
     ];
+    let text = git(path, &["log", "-1", "--format=%B"])?;
+    // The template of the project may put the ticket first in every name.
     let save = !kept.contains(&&head)
-        && git(path, &["log", "-1", "--format=%s"])?.starts_with(w.s("id"))
+        && text.starts_with(w.s("id"))
+        && !text.contains(&ticket)
         && rev(path, "MERGE_HEAD")?.is_empty();
     if save {
         message.extend(["--amend", "--allow-empty"])

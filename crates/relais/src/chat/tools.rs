@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    heard::{ended, gist, missed},
+    *,
+};
 use crate::{
     commands::output,
     mcp::{self, Mcp},
@@ -91,6 +94,62 @@ const FIELDS: &[&str] = &[
 pub(crate) fn drafted(folder: &Path, session: &str) -> PathBuf {
     folder.join(format!("{}.drafted", key_for(session)))
 }
+/// Whether the first call in the worktree of a message can open its ticket. The
+/// words of the person are what it holds: on a shared server, others would read
+/// them there.
+pub(crate) fn opens(state: &crate::config::State, project: &str) -> Result<bool> {
+    let own = read_json(state.profile_path(), V::Null)?;
+    if !own.s("url").is_empty() {
+        return Ok(false);
+    }
+    let recipe = state.recipe(project)?;
+    let checks = ["check", "regression"].map(|key| recipe.s(key));
+    let names = ["commitSubject", "branchName"].map(|key| recipe.s(key));
+    // Only `draft` says what a project without checks lacks, and takes the
+    // reference that such a name needs.
+    Ok(crate::agent::plain(&V::Null, &recipe)
+        && checks.iter().any(|command| !command.is_empty())
+        && !names.iter().any(|name| name.contains("{external}")))
+}
+/// What a ticket is about, in the words of the person: their message, after the
+/// proposal it answers or the order it adds to.
+fn words(proposed: &str, turn: &V) -> String {
+    let mut parts = vec![];
+    if !proposed.is_empty() {
+        parts.push(format!("Proposed to them just before:\n{proposed}"))
+    }
+    for said in [turn.s("order"), turn.s("said")] {
+        if !said.trim().is_empty() {
+            parts.push(excerpt(said.trim(), 6000).to_owned())
+        }
+    }
+    excerpt(&parts.join("\n\n"), 12000).to_owned()
+}
+/// The project of the folder they work in, when a command can open the ticket of
+/// this message there. What only `draft` can say goes through it.
+pub(crate) fn lean(state: &crate::config::State, cwd: &Path, turn: &V) -> Result<Option<String>> {
+    if turn.b("delegate") || turn.b("special") {
+        return Ok(None);
+    }
+    let Some(id) = state.project_at(cwd)? else {
+        return Ok(None);
+    };
+    Ok(opens(state, &id)?.then_some(id))
+}
+/// The same for the rules of a ticket done here: said in full to the first one
+/// of each project, as long as the conversation holds them.
+pub(crate) fn rules(folder: &Path, session: &str) -> PathBuf {
+    folder.join(format!("{}.briefed", key_for(session)))
+}
+pub(crate) fn briefed(folder: &Path, session: &str, project: &str) -> bool {
+    fs::read_to_string(rules(folder, session))
+        .is_ok_and(|told| told.lines().any(|id| id == project))
+}
+/// What an opening has to tell the conversation, until one of its own calls has
+/// brought it back: a hook may be cut short, or run for a subagent.
+pub(crate) fn untold(folder: &Path, session: &str) -> PathBuf {
+    folder.join(format!("{}.untold", key_for(session)))
+}
 impl Conversation {
     pub fn tools(&self) -> Result<Vec<V>> {
         let setup = self.delegate && self.can_link()?;
@@ -153,6 +212,7 @@ impl Conversation {
             match name {
                 crate::mcp::TURN_END => return self.turn_end(b, ask),
                 crate::mcp::AT_ONCE => return self.at_once(b),
+                crate::mcp::OPEN => return self.open(b),
                 _ => {}
             }
             self.call(name, b, Some(ask))
@@ -180,7 +240,11 @@ impl Conversation {
             "link" => self.link(b),
             "coordinate" => self.coordinate(b),
             "access" => self.access(b),
-            "draft" => self.draft(b, form),
+            "draft" => {
+                // From here on, this conversation has the tool at hand.
+                let _ = fs::write(drafted(&self.folder, &self.session), "");
+                self.draft(b, form)
+            }
             "edit" => self.edit(b),
             "bundle" => self.bundle(b),
             "dispatch" if b.has("ids") => self.group(b),
@@ -280,6 +344,155 @@ impl Conversation {
         }
         Ok(excerpt(field(title, 180, 1)?, 100).to_owned())
     }
+    /// The worktree a message was told of does not exist yet. The first call that
+    /// names it opens the ticket, before it runs: the model has nothing to ask
+    /// for, and nothing to write twice. An error stops that call.
+    fn open(&mut self, b: &V) -> Result<V> {
+        let turn = self.latest()?;
+        let (path, link) = (Path::new(b.s("path")), git::alias(&self.c, &turn));
+        if b["session_id"] != self.session {
+            check!(path.exists(), 409, "This copy of the conversation opens no ticket: Relais follows the one in the window. Tell the person.");
+            return Ok(json!({}));
+        }
+        if path != link {
+            check!(
+                path.exists(),
+                409,
+                "Another message came since. Read it, then begin with the path it names."
+            );
+            return Ok(json!({}));
+        }
+        let title = one_line(b.s("title"), 180);
+        if link.is_symlink() {
+            // Calls leave together: the one with the title may come second.
+            if !title.is_empty() {
+                let soon = Duration::from_secs(5);
+                let first = self.untitled.take().filter(|(_, at)| at.elapsed() < soon);
+                if let Some((id, _)) = first {
+                    self.entitle(&id, &title, "")?
+                }
+            }
+            return Ok(json!({}));
+        }
+        let first = fs::read_to_string(self.grant(&turn)).unwrap_or_default();
+        if !first.is_empty() {
+            let t = self.ticket(&first).unwrap_or_default();
+            let place = if t["route"] == "here" {
+                git::read(&self.c, &first).unwrap_or_default()
+            } else {
+                V::Null
+            };
+            let place = match place.s("path") {
+                "" => String::new(),
+                path => format!(", in {path}"),
+            };
+            return Err(fault(409, format!("This message already started {first}{place}. For another job call draft: it is saved for later.")));
+        }
+        // A missing dependency or too many jobs stopped it halfway: the same
+        // command takes the same ticket up once that is put right, even after
+        // their next message, which names the same place.
+        let missed = missed(&self.folder, &self.session);
+        let left = read_json(&missed, V::Null)?;
+        let again = (left["path"] == b["path"])
+            .then(|| self.ticket(left.s("id")).ok())
+            .flatten()
+            .filter(|t| t["route"] == "here" && matches!(t.s("state"), "open" | "paused"));
+        // The new work starts from what the same message approves. Calls that
+        // leave together have not read it yet. After that, an approval that no
+        // longer applies must not hold the work back.
+        let approved = self.grant(&turn.clone().with(json!({"yes":true})));
+        if turn.b("next") && !approved.exists() {
+            let told = self.waited.as_ref().filter(|(n, _)| *n == turn.s("nonce"));
+            if told.is_none_or(|(_, at)| at.elapsed() < Duration::from_secs(1)) {
+                if told.is_none() {
+                    self.waited = Some((turn.s("nonce").to_owned(), Instant::now()))
+                }
+                return Err(fault(409, "This message also approves what was shown. Call respond first, then run this again: the new work starts from it."));
+            }
+        }
+        let Some(project) = lean(&self.c, &self.cwd, &turn)? else {
+            return Err(fault(
+                409,
+                "Call draft first: it opens this worktree. Then run this again.",
+            ));
+        };
+        let proposed = self.proposed(&turn)?;
+        let words = words(&proposed, &turn);
+        let named = !title.is_empty();
+        let title = if named {
+            title
+        } else {
+            // "Yes, go ahead" names nothing: what it accepts does.
+            let accepted = turn.b("agreed").then(|| gist(&proposed)).flatten();
+            let said = turn.s("said").trim();
+            let first = said.lines().next().unwrap_or(&words);
+            accepted.unwrap_or_else(|| one_line(first, 100))
+        };
+        let retried = again.is_some();
+        let done = match again {
+            Some(t) => self
+                .spend(&turn, &t)
+                .and_then(|_| self.start(&t, &turn, json!({}), None)),
+            None => self.draft(
+                &json!({"project":project,"title":title,"criteria":words,"scope":[],"proof":"command","route":"here","start":true}),
+                None,
+            ),
+        };
+        let done = done.and_then(|done| {
+            check!(done["worktree"].is_string(), 409, done.text());
+            Ok(done)
+        });
+        let done = match done {
+            Ok(done) => done,
+            Err(e) => {
+                let id = fs::read_to_string(self.grant(&turn)).unwrap_or_default();
+                let t = self.ticket(&id).unwrap_or_default();
+                if t["route"] == "here" && matches!(t.s("state"), "open" | "paused") {
+                    write_json(&missed, &json!({"id":id,"path":b["path"]}))?;
+                    self.release(&turn, &t)
+                }
+                return Err(e);
+            }
+        };
+        crate::ipc::forget(&missed);
+        let id = done.s("id").to_owned();
+        if named && retried {
+            self.entitle(&id, &title, "")?
+        } else if !named {
+            let mut w = git::read(&self.c, &id)?;
+            w["untitled"] = json!(true);
+            git::save(&self.c, &w)?
+        }
+        self.untitled = (!named).then(|| (id.clone(), Instant::now()));
+        let checks = done["automaticChecks"].strings().join(", ");
+        let mut parts = vec![format!(
+            "Relais · {id} is open: this worktree, {}, at {}.",
+            done.s("worktree"),
+            cut(done.s("base"), 12)
+        )];
+        if !checks.is_empty() {
+            parts.push(format!("Relais runs {checks}."))
+        }
+        for key in ["notice", "dependencies", "instruction"] {
+            if !done.s(key).is_empty() {
+                parts.push(done.s(key).to_owned())
+            }
+        }
+        if !named {
+            parts.push(self.named(&project)?.to_owned())
+        }
+        atomic(untold(&self.folder, &self.session), parts.join(" "))?;
+        Ok(json!({}))
+    }
+    /// The proposal a message accepts, as the last reply made it.
+    fn proposed(&self, turn: &V) -> Result<String> {
+        if !turn.b("offered") || !turn.b("answers") {
+            return Ok(String::new());
+        }
+        let end = read_json(ended(&self.folder, &self.session), V::Null)?;
+        let same = end["turn"] == turn["previous"];
+        Ok(if same { end.s("said").trim() } else { "" }.to_owned())
+    }
     fn draft(&mut self, b: &V, form: Option<&mut Form>) -> Result<V> {
         let turn = self.latest()?;
         let hint = &turn["snapshot"];
@@ -335,8 +548,6 @@ impl Conversation {
         data.merge(json!({"project":project,"origin":format!("prompt-{}",turn.s("hash")),"topic":self.subject(b,&b["title"])?,"keepTests":turn.b("keepTests")}));
         keep_tests(&mut data, turn.b("keepTests"), &V::Null);
         let t = self.c.create(data)?;
-        // From here on, this conversation has the tool at hand.
-        let _ = fs::write(drafted(&self.folder, &self.session), "");
         if t["topic"] != self.topic {
             alerts::follow(&self.folder, t.s("topic"), true, &self.session)?;
         }

@@ -458,7 +458,14 @@ fn about(root: &Path) -> String {
         .find(|part| re!(r"^\p{L}[^\n]*(?:\s+\S+){4}").is_match(part) && !part.contains(" · "));
     prose.map(|part| part.into_owned()).unwrap_or_default()
 }
-fn context(c: &Client, t: &Topic, s: &V, can_launch: bool, setup: bool) -> Result<String> {
+fn context(
+    c: &Client,
+    t: &Topic,
+    s: &V,
+    can_launch: bool,
+    setup: bool,
+    opens: bool,
+) -> Result<String> {
     let mut parts = vec![];
     if s.is_object() {
         let projects = s["projects"].list();
@@ -467,15 +474,22 @@ fn context(c: &Client, t: &Topic, s: &V, can_launch: bool, setup: bool) -> Resul
             parts.push("On explicit setup requests, use link to inspect this folder and preview only the selected checkouts, checks and budget. Wait for confirmation, then link confirm. Use the updated projects immediately.".into())
         }
         if can_launch || setup {
-            parts.push(concat!(
+            let start = if opens {
+                "A change to the project begins with the cd that Relais names under their message: it opens one ticket for all of it, done here. Leave checks and the commit to Relais. Use draft(start=true) for the rest: express with exact before and after for clean source supplied by Relais, delegated for a background job, large unrelated reads or work for a model they name. For pieces done in parallel cd to that worktree first"
+            } else {
+                "Check active duplicates unless already checked by Relais, then draft(start=true). Prefer here with proof command. Edit in its worktree, leave project checks to Relais. Use express with exact before and after for clean source supplied by Relais. Delegate one background job, large unrelated reads and work for a model they name. For pieces done in parallel draft one here ticket for all, cd to its worktree"
+            };
+            parts.push([
                 "Handle questions, diagnostics and live guided edits here. Questions, quotes and plans alone never authorize work. ",
-                "Check active duplicates unless already checked by Relais, then draft(start=true). Prefer here with proof command. Edit in its worktree, leave project checks to Relais. ",
-                "Use express with exact before and after for clean source supplied by Relais. Delegate one background job, large unrelated reads and work for a model they name. For pieces done in parallel draft one here ticket for all, cd to its worktree, hand them to your own subagents as without Relais, choice of model included (isolation worktree starts at its base), and bring their changes back into it. For effort alone stay here and mention /effort. Avoid duplicate reads. ",
-                "Reserve proof tests and risk high for requested frozen tests and reviews. Group a message's small changes in one ticket. Use bundle for ordered steps, dispatch for existing tickets or confirmed groups. ",
-                "For a pending foreground job call ticket(wait=true) once, then yield. Questions appear automatically and replies resume authorized work. Never poll, message other sessions or keep a model awake. ",
-                "Use manage for lifecycle actions. For second opinions preview consult, show the limit, await confirmation, call respond and redisplay the ticket. ",
-                "Show one decision with exact change, checks, commit and target. Offer openReview for long diffs. Follow approval instructions. Call respond on the next explicit answer. Report delivery once. Local integration leaves main unchanged."
-            ).into())
+                start,
+                concat!(
+                    ", hand them to your own subagents as without Relais, choice of model included (isolation worktree starts at its base), and bring their changes back into it. For effort alone stay here and mention /effort. Avoid duplicate reads. ",
+                    "Reserve proof tests and risk high for requested frozen tests and reviews. Group a message's small changes in one ticket. Use bundle for ordered steps, dispatch for existing tickets or confirmed groups. ",
+                    "For a pending foreground job call ticket(wait=true) once, then yield. Questions appear automatically and replies resume authorized work. Never poll, message other sessions or keep a model awake. ",
+                    "Use manage for lifecycle actions. For second opinions preview consult, show the limit, await confirmation, call respond and redisplay the ticket. ",
+                    "Show one decision with exact change, checks, commit and target. Offer openReview for long diffs. Follow approval instructions. Call respond on the next explicit answer. Report delivery once. Local integration leaves main unchanged."
+                ),
+            ].concat())
         } else if !projects.is_empty() {
             parts.push("Dispatch disabled. Only prepare requested drafts if authorised.".into())
         }
@@ -559,8 +573,22 @@ fn configure(
         );
         let status = l("Relais · checks and commit", "Relais · contrôles et commit");
         settings["hooks"]["Stop"] = json!([{"hooks":[{"type":"command","command":command,"timeout":CALL_LIMIT/1000,"statusMessage":status}]}]);
+        // The worktree a message is told of exists from the first call that
+        // names it. The other calls start no process.
+        let trees = crate::config::State::here()?.root.join("trees");
+        let trees = trees.display();
+        let led = |kind: &str, rule: Option<String>| -> Result<V> {
+            let mut hook = session::hook(kind, rule.is_some())?;
+            hook["command"] = json!(format!("{} {path}", hook.s("command")));
+            hook["timeout"] = json!(60);
+            Ok(hook.with(json!({"if":rule}).compact()))
+        };
         if let Some(list) = settings["hooks"]["PreToolUse"].as_array_mut() {
-            list.push(json!({"matcher":"Edit|MultiEdit|Write|NotebookEdit","hooks":[session::hook("astray",false)?]}))
+            list.extend([
+                json!({"matcher":"Bash","hooks":[led("open",Some(format!("Bash(*{trees}/.*)")))?]}),
+                json!({"matcher":"Read","hooks":[led("open",Some(format!("Read(/{trees}/.*/**)")))?]}),
+                json!({"matcher":"Edit|MultiEdit|Write|NotebookEdit","hooks":[led("astray",None)?]}),
+            ])
         }
     }
     if o.interactive() && !o.direct {
@@ -721,6 +749,13 @@ pub(crate) fn lead(args: Vec<String>) -> Result<()> {
     if let Some(rpc) = &rpc {
         let _ = session::LEAD_PORTAL.set(rpc.portal.clone());
     }
+    let opens = match projects {
+        // Where nothing names the worktree of a message, no command opens it.
+        [one] if can_launch && !o.full && o.interactive() && s["kind"] == "project" => {
+            crate::chat::opens(&c, one.s("id"))?
+        }
+        _ => false,
+    };
     let line = t.folder.join(format!("{}.status", t.session));
     let tmp = ipc::temp("cr-lead-")?;
     configure(
@@ -729,7 +764,7 @@ pub(crate) fn lead(args: Vec<String>) -> Result<()> {
         &o,
         &r,
         rpc.as_ref(),
-        &context(&c, &t, &s, can_launch, setup)?,
+        &context(&c, &t, &s, can_launch, setup, opens)?,
         &line,
     )?;
     vars.without(&["RELAIS_PREVIEW", "RELAIS_PORTAL"]);

@@ -23,11 +23,11 @@ use crate::{
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) use finish::{asks, busy, holding, settled, spoke, unfinished, unread};
-use heard::starts;
 pub(crate) use heard::{
-    beside_shown, delivered, heard, over, places, underway, unspent, waits, woken,
+    bare, beside_shown, delivered, heard, left, over, places, signed, starts, underway, unspent,
+    waits, woken,
 };
-pub(crate) use tools::drafted;
+pub(crate) use tools::{briefed, drafted, lean, opens, rules, untold};
 
 const ACTIONS: &[&str] = &[
     "stop", "recover", "release", "retire", "reopen", "recheck", "review", "land", "sync",
@@ -129,6 +129,10 @@ pub(crate) struct Conversation {
     announced: PathBuf,
     context: PathBuf,
     drafts: BTreeMap<String, V>,
+    /// Opened by a call that said no title, for the one that comes with it.
+    untitled: Option<(String, Instant)>,
+    /// The message whose new work was asked to come after its approval, and when.
+    waited: Option<(String, Instant)>,
     workers: BTreeMap<String, jobs::Done>,
 }
 impl Conversation {
@@ -161,6 +165,8 @@ impl Conversation {
             announced: folder.join(format!("{prefix}.decision.json")),
             context: folder.join(format!("{prefix}.focus.json")),
             drafts: BTreeMap::new(),
+            untitled: None,
+            waited: None,
             workers: BTreeMap::new(),
         }
     }

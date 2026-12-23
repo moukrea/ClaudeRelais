@@ -11,6 +11,24 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { bin, claude, fixture } from './fixtures/native.mjs';
 import { terminal } from './fixtures/pty.mjs';
 
+// What a conversation starts Claude Code with, in a real terminal.
+async function opened(t, cwd, env, options = '') {
+  const child = terminal(`exec "$TEST_RELAIS" --fresh ${options}`, {
+    cwd,
+    env: { ...env, TEST_RELAIS: bin },
+  });
+  t.after(() => {
+    if (child.exitCode === null) child.kill();
+  });
+  let output = '';
+  child.stdout.on('data', (data) => (output += data));
+  const [code] = await once(child, 'close');
+  assert.equal(code, 0, output);
+  const line = output.split(/\r?\n/).find((s) => s.startsWith('{"args"'));
+  assert.ok(line, output);
+  return JSON.parse(line);
+}
+
 test('A conversation only keeps the cache it actually has', { timeout: 30000 }, async (t) => {
   const { cwd, env, cli, run } = fixture(t);
   for (const key of [
@@ -20,22 +38,8 @@ test('A conversation only keeps the cache it actually has', { timeout: 30000 }, 
     'RELAIS_TEST_WARM_MS',
   ])
     delete env[key];
-  const launch = async (overrides = {}, direct = false) => {
-    const child = terminal('exec "$TEST_RELAIS" --fresh' + (direct ? ' --direct' : ''), {
-      cwd,
-      env: { ...env, TEST_RELAIS: bin, ...overrides },
-    });
-    t.after(() => {
-      if (child.exitCode === null) child.kill();
-    });
-    let output = '';
-    child.stdout.on('data', (data) => (output += data));
-    const [code] = await once(child, 'close');
-    assert.equal(code, 0, output);
-    const line = output.split(/\r?\n/).find((s) => s.startsWith('{"args"'));
-    assert.ok(line, output);
-    return JSON.parse(line);
-  };
+  const launch = (overrides = {}, direct = false) =>
+    opened(t, cwd, { ...env, ...overrides }, direct ? '--direct' : '');
   const stop = async (...args) => (await launch(...args)).stop;
   assert.equal(JSON.parse(run('--fresh').stdout).stop, undefined);
   assert.equal(await stop({}, true), undefined);
@@ -57,6 +61,30 @@ test('A conversation only keeps the cache it actually has', { timeout: 30000 }, 
   cli('tune', '--ttl', '5m');
   assert.deepEqual(await stop(), short);
   assert.deepEqual(await stop({ CLAUDE_CODE_PROMPT_CACHE_TTL: '1h' }), hour);
+});
+
+test('A conversation starts with the hooks that open a ticket, and is told so', async (t) => {
+  const { cwd, env, cli } = fixture(t);
+  const { before, context } = await opened(t, cwd, env);
+  const trees = join(env.RELAIS_HOME, 'profiles', 'local', 'trees');
+  const rules = before.slice(1).map(({ matcher, hooks: [hook] }) => {
+    assert.match(hook.command, / __hook (?:open|astray) '.+rpc\.sock'/, hook.command);
+    assert.ok(hook.timeout >= 60);
+    return [matcher, hook.if];
+  });
+  assert.deepEqual(rules, [
+    ['Bash', `Bash(*${trees}/.*)`],
+    ['Read', `Read(/${trees}/.*/**)`],
+    ['Edit|MultiEdit|Write|NotebookEdit', undefined],
+  ]);
+  const words = /begins with the cd that Relais names under their message/;
+  const told = context.split('\nBound projects')[0];
+  assert.match(told, words);
+  assert.ok(told.length <= 2200, `context ${told.length}`);
+  // No line names a place there, or only `draft` can say what is missing.
+  assert.doesNotMatch((await opened(t, cwd, env, '--full')).context, words);
+  cli('tune', '--commit-subject', '{external} {title}');
+  assert.doesNotMatch((await opened(t, cwd, env)).context, words);
 });
 
 // Jaunt classifies a foreground process group by its leader. An interactive
