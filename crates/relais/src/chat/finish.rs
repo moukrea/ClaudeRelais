@@ -499,7 +499,7 @@ impl Conversation {
     }
     fn close(
         &self,
-        all: Vec<V>,
+        mut all: Vec<V>,
         mut calls: Vec<String>,
         stop: &V,
         turn: &V,
@@ -510,6 +510,7 @@ impl Conversation {
         let said = stop.s("last_assistant_message").trim();
         let (mut ready, mut notes, mut idle, mut passed) = (vec![], vec![], vec![], vec![]);
         let mut changed = vec![];
+        self.renamed(&mut all, stop, turn)?;
         for row in all {
             let id = row.s("id").to_owned();
             let mark = git::mark(Path::new(row.s("worktree")));
@@ -549,10 +550,7 @@ impl Conversation {
                 self.update(&id, json!({"keep":keep}))?
             }
             let state = self.ticket(&id);
-            // Stopped, then started again in another window, it is theirs.
-            let ours = state.as_ref().is_ok_and(|t| {
-                self.ours(t) && (!row.has("attempts") || row["attempts"] == t["attempts"])
-            });
+            let ours = state.as_ref().is_ok_and(|t| self.mine(t, &row));
             // A turn that Relais or Claude Code opens by itself is no answer
             // to a question, whatever that turn wrote.
             let quiet = same
@@ -764,14 +762,85 @@ impl Conversation {
         }
         Ok(())
     }
+    /// Still done by this window. Stopped, then started again in another one, it
+    /// is theirs.
+    fn mine(&self, t: &V, row: &V) -> bool {
+        self.ours(t) && (!row.has("attempts") || row["attempts"] == t["attempts"])
+    }
+    /// "Rename the commit" changes no file: the title is the change, when their
+    /// message asks for it and this reply touched no ticket. Any correction may
+    /// end with such a line, and what they refused is not shown again for that.
+    fn renamed(&self, all: &mut [V], stop: &V, turn: &V) -> Result<()> {
+        let title = stop.s("commit");
+        if title.is_empty() || !intent::names_commit(turn.s("said"), title) {
+            return Ok(());
+        }
+        let mark = |row: &V| git::mark(Path::new(row.s("worktree")));
+        // As it was opened, or as an earlier reply left it.
+        let untouched = |row: &V| {
+            mark(row).is_ok_and(|mark| {
+                row["mark"] == mark
+                    || row["held"]["mark"] == mark && row["held"]["turn"] != turn["nonce"]
+                    || refused(row, &mark) && !stop.b("stop_hook_active")
+            })
+        };
+        let mut open = vec![];
+        for row in all.iter_mut().filter(|row| !row.has("show")) {
+            match self.ticket(row.s("id")) {
+                Ok(t) if self.mine(&t, row) => open.push((t, row)),
+                _ => {}
+            }
+        }
+        if !open.iter().all(|(_, row)| untouched(row)) {
+            return Ok(());
+        }
+        open.retain(|(_, row)| row.b("again"));
+        let [(t, row)] = &mut open[..] else {
+            return Ok(());
+        };
+        if self.retitle(t, title)? {
+            let mark = mark(row)?;
+            self.update(t.s("id"), json!({"renamed":mark}))?;
+            row["renamed"] = json!(mark)
+        }
+        Ok(())
+    }
+    /// The commit on the table takes another title, when nothing else changed.
+    pub(super) fn retitle(&self, t: &V, title: &str) -> Result<bool> {
+        let Some(title) = crate::forge::line(&one_line(title, 200)) else {
+            return Ok(false);
+        };
+        let mut w = git::read(&self.c, t.s("id"))?;
+        // A published commit is not rewritten.
+        if w["delivery"].is_object() {
+            return Ok(false);
+        }
+        // A request holds one commit, whatever was made here on the way.
+        let recipe = self.c.recipe(t.s("project"))?;
+        let alone = recipe["delivery"] != "integration" || git::named(&w)? < 2;
+        w["proposal"].merge(json!({"commit":title,"title":title}));
+        if alone {
+            w["proposal"]["whole"] = json!(title)
+        }
+        w.without(&["untitled"]);
+        let name = crate::forge::subject(&w, t, &recipe);
+        git::rename(&self.c, &mut w, &name)
+    }
     fn conclude(&self, one: &Ready, turn: &V, said: &str, form: &mut Form) -> Result<V> {
         let (t, id) = (&one.t, one.t.s("id"));
-        // An answer that needed no edit does not describe the change.
-        let said = match one.row["said"].as_str() {
-            Some(before) if one.row["held"]["mark"] == one.mark => before,
-            _ if said.is_empty() => t.s("title"),
-            _ => said,
+        // An answer that needed no edit does not describe the change, and
+        // neither does another name.
+        let before = if one.row["renamed"] == one.mark {
+            git::read(&self.c, id)?.s("summary").to_owned()
+        } else if one.row["held"]["mark"] == one.mark {
+            one.row.s("said").to_owned()
+        } else {
+            String::new()
         };
+        let said = [before.as_str(), said]
+            .into_iter()
+            .find(|text| !text.is_empty())
+            .unwrap_or(t.s("title"));
         self.entitle(id, "", said)?;
         let summary = crate::agent::fitted(&json!(said), crate::handover::NOTE)?;
         let stop = Cancel::default();

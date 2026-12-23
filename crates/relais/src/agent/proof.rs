@@ -50,6 +50,11 @@ impl Runner<'_> {
             &self.t,
             &self.c.recipe(self.t.s("project"))?,
         )?;
+        // Another name for the commit leaves it as it is.
+        if self.t["route"] == "here" && self.w["summary"] != summary {
+            self.w["summary"] = json!(summary);
+            git::save(self.c, &self.w)?
+        }
         let left = git::conflicted(&self.w);
         check!(
             left.is_empty(),

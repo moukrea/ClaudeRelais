@@ -259,6 +259,116 @@ test('Work saved as it was stopped takes the name of the whole', async () => {
   assert.equal(subject(job.worktree), 'fix: return 42');
 });
 
+test('Another name for the commit needs no other run of the checks', async () => {
+  const project = 'opens-renamed';
+  const { ask, reach, end, api, tickets, cwd, branch } = await setup(project);
+  const [runs, script] = [join(home, project + '.runs'), join(home, project + '.check.cjs')];
+  writeFileSync(script, `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x')`);
+  cli(cwd, 'init', '--project', project, '--check', `node ${script}`, '--trusted', '--accept');
+  const { tree } = await ask('Fix the value in answer.cjs.');
+  await reach(`cd ${tree} # fix: value`);
+  answer(tree, 42);
+  await end('It returns 42.');
+  const ran = readFileSync(runs, 'utf8');
+  await delay(1600);
+  const [{ id }] = await tickets();
+  await ask('The title of the commit is wrong, it must be “fix: return 42”.');
+  await api.respond({ id });
+  const { systemMessage } = await end('Renamed.\n\nCommit: fix: return 42');
+  assert.match(systemMessage, /Reply “yes”/);
+  assert.equal(subject(tree), 'fix: return 42');
+  assert.equal(git(realpathSync(tree), 'rev-list', '--count', 'main..HEAD'), '1');
+  assert.equal(readFileSync(runs, 'utf8'), ran);
+  const { proposal } = JSON.parse(readFileSync(join(root(), 'jobs', id, 'work.json'), 'utf8'));
+  assert.equal(proposal.whole, 'fix: return 42');
+  // What the change does is still said in the words that described it.
+  assert.equal((await client.get(id)).ticket.evidence.summary, 'It returns 42.');
+  await delay(1600);
+  await ask('yes');
+  assert.equal((await api.respond({ id })).state, 'delivered');
+  assert.equal(git(cwd, 'log', '-1', '--format=%s', branch), 'fix: return 42');
+});
+
+test('Another name is given to the commit they speak of, and to no other', async () => {
+  const { ask, reach, end, api, tickets } = await setup('opens-renames');
+  const { tree } = await ask('Fix the value in answer.cjs.');
+  await reach(`cd ${tree} # fix: value`);
+  answer(tree, 42);
+  await end('It returns 42.');
+  const [{ id }] = await tickets();
+  await delay(1600);
+  await ask('No, the value must come from a constant.');
+  await api.respond({ id });
+  assert.equal(await end('I left it as it is: which constant?\n\nCommit: fix: use one'), undefined);
+  assert.equal(subject(tree), 'fix: value');
+  // The title they give is the one of another ticket.
+  const other = await ask('Set mode.txt to dark, with the commit title “feat: dark mode”.');
+  await reach(`cd ${other.tree} # feat: mode`);
+  writeFileSync(join(other.tree, 'mode.txt'), 'dark\n');
+  await end('It is dark.\n\nCommit: feat: dark mode');
+  assert.deepEqual([subject(other.tree), subject(tree)], ['feat: dark mode', 'fix: value']);
+  // That one waits after a failed check, and this message says nothing of it.
+  await ask(`Rename the commit of ${id}.`);
+  assert.match((await end('Renamed.\n\nCommit: fix: return 42')).systemMessage, /Reply “yes”/);
+  assert.equal(subject(tree), 'fix: return 42');
+});
+
+test('A commit is renamed under the base merged on it, even with a question left', async () => {
+  const { ask, reach, end, api, tickets, cwd, branch } = await setup('opens-moved');
+  const { tree } = await ask('Fix the value in answer.cjs.');
+  await reach(`cd ${tree} # fix: value`);
+  answer(tree, 42);
+  await end('It returns 42.');
+  const [{ id }] = await tickets();
+  later(cwd, 'later.json');
+  await delay(1600);
+  await ask('The title of the commit is wrong, it must be “fix: return 42”.');
+  await api.respond({ id });
+  const log = (...args) => git(realpathSync(tree), 'log', 'main..HEAD', ...args);
+  assert.notEqual(log('--merges', '--format=%s'), '');
+  const files = git(realpathSync(tree), 'rev-parse', 'HEAD^{tree}');
+  const asks = 'Renamed. Should zero stay allowed?\n\nCommit: fix: return 42';
+  assert.doesNotMatch((await end(asks)).systemMessage, /Reply “yes”/);
+  assert.equal(log('--no-merges', '--format=%s'), 'fix: return 42');
+  assert.equal(git(realpathSync(tree), 'rev-parse', 'HEAD^{tree}'), files);
+  assert.equal(git(realpathSync(tree), 'status', '--porcelain'), '');
+  await delay(1100);
+  await ask('Yes, keep it allowed.');
+  assert.match((await end('It stays allowed.')).systemMessage, /Reply “yes”/);
+  await delay(1600);
+  await ask('yes');
+  assert.equal((await api.respond({ id })).state, 'delivered');
+  assert.equal(git(cwd, 'show', `${branch}:answer.cjs`), 'module.exports = 42');
+  assert.equal(git(cwd, 'show', `${branch}:later.json`), '{}');
+  assert.equal(git(cwd, 'log', '--no-merges', '-1', '--format=%s', `main..${branch}`), 'fix: return 42');
+});
+
+test('A request takes the new name of its commit, whatever was tried on the way', async () => {
+  const project = 'opens-request';
+  const { ask, reach, end, api, tickets, cwd } = await setup(project);
+  const remote = join(home, project + '.git');
+  git(cwd, 'init', '--bare', '--initial-branch=main', '-q', remote);
+  git(cwd, 'remote', 'add', 'origin', remote);
+  git(cwd, 'push', '-q', 'origin', 'main');
+  git(cwd, 'config', 'user.name', 'Studio');
+  git(cwd, 'config', 'user.email', 'studio@example.invalid');
+  cli(cwd, 'init', '--project', project, ...checks, '--delivery', 'github');
+  const { tree } = await ask('Fix the value in answer.cjs.');
+  await reach(`cd ${tree} # fix: value`);
+  answer(tree, 41);
+  assert.equal((await end('It returns 41.')).decision, 'block');
+  answer(tree, 42);
+  assert.match((await end('It returns 42.', { active: true })).systemMessage, /Checks passed/);
+  const [{ id }] = await tickets();
+  await delay(1600);
+  await ask('The title of the commit is wrong, it must be “fix: return 42”.');
+  await api.respond({ id });
+  await end('Renamed.\n\nCommit: fix: return 42');
+  assert.equal(subject(tree), 'fix: return 42');
+  const { proposal } = JSON.parse(readFileSync(join(root(), 'jobs', id, 'work.json'), 'utf8'));
+  assert.equal(proposal.whole, 'fix: return 42');
+});
+
 test('Nothing new is written where a delivered ticket was', async () => {
   const { ask, reach, end, api, tickets } = await setup('opens-over');
   const first = await ask('Fix the value in answer.cjs.');

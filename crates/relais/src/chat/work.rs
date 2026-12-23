@@ -342,7 +342,14 @@ impl Conversation {
         let (summary, title) = signed(summary);
         check!(!summary.is_empty(), 400, "Say in text what changed.");
         let title = title.unwrap_or_default();
-        self.entitle(t.s("id"), &title, &summary)?;
+        let summary = if self.retitle(t, &title)? {
+            // "Renamed" does not describe the change.
+            let before = git::read(&self.c, t.s("id"))?.s("summary").to_owned();
+            Some(before).filter(|s| !s.is_empty()).unwrap_or(summary)
+        } else {
+            self.entitle(t.s("id"), &title, &summary)?;
+            summary
+        };
         match Runner::new(&self.c, t, json!({}))?.finish(&summary, &json!([]), &json!([]), "") {
             Ok(done) => {
                 if let Some(text) = self.reviewed(&done, turn)? {

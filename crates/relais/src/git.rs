@@ -780,6 +780,66 @@ pub(crate) fn named(w: &V) -> Result<usize> {
         .filter(|text| !text.is_empty() && (text.contains(&ticket) || !text.starts_with(id)))
         .count())
 }
+/// The same files under another message, on top of these parents.
+fn rewrite(path: &Path, of: &str, parents: &[&str], message: &[&str]) -> Result<String> {
+    let tree = of.to_owned() + "^{tree}";
+    let mut args: Vec<&str> = identity(path);
+    args.extend(["commit-tree", &tree]);
+    for parent in parents {
+        args.extend(["-p", *parent])
+    }
+    for part in message {
+        args.extend(["-m", *part])
+    }
+    git(path, &args)
+}
+/// Gives another name to the last commit of a ticket. It holds the same files,
+/// so that checks which passed stand.
+pub(crate) fn rename(c: &State, w: &mut V, name: &str) -> Result<bool> {
+    verify(c, w)?;
+    let path = tree(w).to_owned();
+    let ticket = format!("{TICKET}{}", w.s("id"));
+    let read = |format: &str, of: &str| git(&path, &["log", "-1", format, of]);
+    let head = at(&path, "HEAD")?;
+    let whole = read("--format=%B", &head)?;
+    let above = read("--format=%P", &head)?;
+    let above = above.split_whitespace().collect::<Vec<_>>();
+    // The base moved since: its merge stands on that commit.
+    let base = match above[..] {
+        [_, base] if !whole.contains(&ticket) => Some(base),
+        _ => None,
+    };
+    let one = if base.is_some() {
+        above[0]
+    } else {
+        head.as_str()
+    };
+    let text = read("--format=%B", one)?;
+    if dirty(&path)? || !text.contains(&ticket) {
+        return Ok(false);
+    }
+    if text.lines().next() == Some(name) {
+        // A request may still go by another one.
+        save(c, w)?;
+        return Ok(false);
+    }
+    let new = if let Some(base) = base {
+        let under = read("--format=%P", one)?;
+        let under = under.split_whitespace().collect::<Vec<_>>();
+        let one = rewrite(&path, one, &under, &[name, &ticket])?;
+        let new = rewrite(&path, &head, &[&one, base], &[&whole])?;
+        git(&path, &["reset", "--soft", &new])?;
+        new
+    } else {
+        let message = ["--cleanup=whitespace", "-m", name, "-m", &ticket, "--amend"];
+        commit(&path, &message, true)?
+    };
+    if w["last"]["sha"] == head {
+        w["last"]["sha"] = json!(new)
+    }
+    save(c, w)?;
+    Ok(true)
+}
 /// Saves the work as the commit to check, then to deliver, under the name it
 /// keeps in the history of the project. A mere save, made because the work had
 /// stopped, becomes that commit.

@@ -912,6 +912,15 @@ pub(crate) fn frees_tests(proposal: &str) -> bool {
         })
     })
 }
+/// Whether they ask for another name of the commit: they speak of it, or give
+/// the very title. What they say of the work names nothing.
+pub(crate) fn names_commit(text: &str, title: &str) -> bool {
+    let (said, title) = (fold(text), fold(title));
+    !title.is_empty() && said.contains(&title)
+        || said.contains("commit")
+            && re!(r"\b(?:titles?|titres?|messages?|names?|noms?|naming|wording|libelle|intitule|(?:re)?name[ds]?|renaming|(?:re)?nomme\w*|call(?:ed)?|appelle\w*|appeler)\b").is_match(&said)
+        || re!(r"^(?:(?:no|non|yes|oui|ok)[,. ]+)?(?:please )?(?:rename|name|call|title|renomme|nomme|appelle|intitule)(?: |-)(?:it|that|this|le|la)\b").is_match(&said)
+}
 /// They see to it, or think about it, themselves. "I'll take the second one"
 /// chooses.
 fn their_turn(s: &str) -> bool {
@@ -1563,6 +1572,20 @@ mod tests {
         }
         let code = "Should I update the test or the code?";
         assert!(whole("Yes, update it.", code) && !whole("Yes, the code.", code));
+    }
+    #[test]
+    fn another_name_for_the_commit_is_asked_for() {
+        for text in [
+            "The title of the commit is wrong.",
+            "Rename it.",
+            "Appelle le commit autrement.",
+            "It must be “fix: round once”.",
+        ] {
+            assert!(names_commit(text, "fix: round once"), "{text}")
+        }
+        for text in ["", "No, use 43 instead.", "The label must say Download."] {
+            assert!(!names_commit(text, "fix: keep 42"), "{text}")
+        }
     }
     #[test]
     fn what_only_the_draft_tool_can_say_is_known() {
