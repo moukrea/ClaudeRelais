@@ -516,7 +516,17 @@ Quatre réglages retirent chacun la personne d’une étape. Tous sont désactiv
 
 Une question, une hypothèse du parcours guidé et une preuve `visual` t’attendent toujours. L’historique dit quelle règle a validé, jamais ton nom.
 
-**Démarrer.** Le service prend les tickets marqués avec `launch`, ou créés avec `--start` pour plus tard, [chacun à son tour](#plusieurs-tickets). `status --plan` montre la liste comme il la voit. Il se réveille sur un événement, suit aussitôt un réglage modifié et ne coûte rien tant qu’il attend. Quand le quota est épuisé ou que Claude ne répond plus, il ne lance rien jusqu’à l’heure de réouverture, ou réessaie après 5 minutes, puis jusqu’à une heure. Il reprend ensuite le ticket interrompu dans sa propre session. Toute session qui obtient une réponse met fin à l’attente. `--not-before 02:00` (ou `+3h`, ou `2026-12-31T02:00`) garde un ticket pour plus tard. Ce qui reste du jour doit couvrir un quart du budget habituel d’un ticket, ou un quart du jour s’il est plus petit. Sinon les tickets attendent la fin de ce qui tourne, ou demain une fois le budget du jour dépensé. Un départ refusé avant tout travail, parce que le réseau manque par exemple, est réessayé après 1 minute, puis 5, puis 30, et sa raison est affichée.
+Tout d’un coup, pour un projet qui pousse directement dans sa base :
+
+```sh
+claude-relais init --check 'npm test' --auto-start --day-budget 20 --budget 6 --merge push
+claude-relais admin update-project boutique --approval checks --parallel 3
+claude-relais service install
+```
+
+Demande ensuite le départ des tickets avec `launch`, ou dans la conversation : « Lance-les ». À plusieurs, chaque poste peut aussi prendre [ce qui est proposé à tous](#une-liste-pour-plusieurs-personnes).
+
+**Démarrer.** Le service prend les tickets marqués avec `launch`, ou créés avec `--start` pour plus tard, [chacun à son tour](#plusieurs-tickets). `status --plan` montre la liste comme il la voit. Il se réveille sur un événement, suit aussitôt un réglage modifié et ne coûte rien tant qu’il attend. Quand le quota est épuisé ou que Claude ne répond plus, il ne lance rien jusqu’à l’heure de réouverture, ou réessaie après 5 minutes, puis jusqu’à une heure. Il reprend ensuite le ticket interrompu dans sa propre session. Toute session qui obtient une réponse met fin à l’attente. `--not-before 02:00` (ou `+3h`, ou `2026-12-31T02:00`) garde un ticket pour plus tard. Chaque départ met de côté le plus que son ticket peut coûter, 12 USD sauf si `--budget` dit autre chose : avec 20 USD par jour, deux tournent à la fois, et `--budget 6` fait de la place pour trois. Ce qui reste du jour doit couvrir un quart du budget habituel d’un ticket, ou un quart du jour s’il est plus petit. Sinon les tickets attendent la fin de ce qui tourne, ou demain une fois le budget du jour dépensé. Un départ refusé avant tout travail, parce que le réseau manque par exemple, est réessayé après 1 minute, puis 5, puis 30, et sa raison est affichée.
 
 ```sh
 claude-relais service install   # un service systemd de ton compte, relancé avec ta session

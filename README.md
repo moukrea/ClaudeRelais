@@ -28,7 +28,7 @@ test results and exact commit. Your current checkout can still hold unfinished w
   in Jaunt or tmux. If it needs a decision, the Questions window lets you reply and resume.
 - **Leaving a whole list running?** Launch several tickets and step away. Each one starts in its turn,
   after those it depends on and never beside another that changes the same files. In a team, the first
-  free device takes a ticket offered to everyone. [Let a list run](docs/guide.md#one-list-for-several-people).
+  free device takes a ticket offered to everyone. [Let a list run](docs/guide.md#let-a-project-run-on-its-own).
 - **Changing two projects?** Link the tickets and check the delivered commits together.
   [Follow the API and shop](https://moukrea.github.io/ClaudeRelais/en/#cross-project).
 

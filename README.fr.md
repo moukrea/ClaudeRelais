@@ -28,7 +28,7 @@ la demande, les résultats des tests et le commit exact. Ton brouillon peut rest
   s’ouvre dans Jaunt ou tmux. Si l’agent a besoin de toi, la fenêtre Questions te permet de répondre et de le relancer.
 - **Tu veux laisser tourner toute une liste ?** Lance plusieurs tickets et pars. Chacun démarre à son tour,
   après ceux dont il dépend et jamais à côté d’un autre qui change les mêmes fichiers. En équipe, le premier
-  poste libre prend un ticket proposé à tous. [Laisser tourner une liste](docs/guide.fr.md#une-liste-pour-plusieurs-personnes).
+  poste libre prend un ticket proposé à tous. [Laisser tourner une liste](docs/guide.fr.md#laisser-un-projet-avancer-seul).
 - **Deux projets changent ensemble ?** Lie les tickets et vérifie les commits livrés ensemble.
   [Suivre l’API et la boutique](https://moukrea.github.io/ClaudeRelais/fr/#cross-project).
 

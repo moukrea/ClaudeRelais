@@ -516,7 +516,17 @@ Four settings take the person out of one step each. All are off by default, and 
 
 A question, an assumption on the guided path and a `visual` proof still wait for you. The history says which rule approved, never your name.
 
-**Start.** The service works on tickets marked with `launch`, or created with `--start` for a later time, [each in its turn](#multiple-tickets). `status --plan` shows the list as it sees it. It wakes on an event, follows a changed setting at once and costs nothing while it waits. When the quota runs out or Claude stops answering, it starts nothing until the reset time, or tries again after 5 minutes, then up to an hour. It then resumes the interrupted ticket in its own session. Any session that gets an answer ends the wait. `--not-before 02:00` (or `+3h`, or `2026-12-31T02:00`) keeps a ticket for later. What is left of the day must cover a quarter of a usual ticket budget, or a quarter of the day if it has less. Otherwise tickets wait until what runs has ended, or until tomorrow once the day is spent. A start refused before any work, because the network was down for instance, is tried again after 1 minute, then 5, then 30, and its reason is shown.
+All at once, for a project that pushes straight to its base:
+
+```sh
+claude-relais init --check 'npm test' --auto-start --day-budget 20 --budget 6 --merge push
+claude-relais admin update-project shop --approval checks --parallel 3
+claude-relais service install
+```
+
+Then ask for the start of your tickets with `launch`, or in the conversation: “Launch them”. In a team, each device can also take [what is offered to everyone](#one-list-for-several-people).
+
+**Start.** The service works on tickets marked with `launch`, or created with `--start` for a later time, [each in its turn](#multiple-tickets). `status --plan` shows the list as it sees it. It wakes on an event, follows a changed setting at once and costs nothing while it waits. When the quota runs out or Claude stops answering, it starts nothing until the reset time, or tries again after 5 minutes, then up to an hour. It then resumes the interrupted ticket in its own session. Any session that gets an answer ends the wait. `--not-before 02:00` (or `+3h`, or `2026-12-31T02:00`) keeps a ticket for later. Each start sets aside the most its ticket may cost, 12 USD unless `--budget` says otherwise: with 20 USD a day two run at once, and `--budget 6` makes room for three. What is left of the day must cover a quarter of a usual ticket budget, or a quarter of the day if it has less. Otherwise tickets wait until what runs has ended, or until tomorrow once the day is spent. A start refused before any work, because the network was down for instance, is tried again after 1 minute, then 5, then 30, and its reason is shown.
 
 ```sh
 claude-relais service install   # a systemd user service, restarted with your session
