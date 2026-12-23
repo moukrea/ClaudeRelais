@@ -966,7 +966,7 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
         .with(json!({"at":at,"session":session,"nonce":uid(),"previous":seen["nonce"]}))
         .compact();
     if unread {
-        record.without(&["decision", "reviewed", "approvalFor", "more"]);
+        record.without(&["decision", "reviewed", "approvalFor", "more", "grants"]);
     }
     let pending = crate::chat::heard(&path, session, &mut record, text).unwrap_or_default();
     if unread {

@@ -42,12 +42,17 @@ pub(crate) fn heard(folder: &Path, session: &str, turn: &mut V, text: &str) -> R
     let end = read_json(ended(folder, session), V::Null)?;
     let offered = before(&end) && end.b("offers");
     let kind = if shown { p.s("kind") } else { "" }.to_owned();
-    let yes = if turn.b("go") {
+    let granted = turn.b("grants") && kind == "delivery";
+    let yes = if turn.b("go") || granted {
         json!({"decision":"approve"})
     } else {
         turn["more"].clone()
     };
-    let approves = decision_fresh(&p) && settles(&p, &turn.clone().with(yes));
+    // Everyday words approve a commit that stays here, or a report. What leaves
+    // this machine wants the exact ones.
+    let stays = p.b("localCommit") || p.b("report");
+    let approves =
+        decision_fresh(&p) && settles(&p, &turn.clone().with(yes)) && (stays || !granted);
     let welcome = turn.b("welcome");
     intent::place(turn, &kind, approves, offered);
     if offered {

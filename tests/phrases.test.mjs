@@ -39,11 +39,24 @@ test('A plain yes starts what the last reply proposed, and nothing else', () => 
   // A commit wants its own words. Any other yes is told which ones, unless it
   // picks an option: that is about something else.
   const clear = said.agrees.filter((text) => !/option|^\d$/.test(text));
-  weigh(clear, { pending: 'delivery' }, (v) => v.decision === 'approve' || v.nearly);
+  weigh(clear, { pending: 'delivery' }, (v) => v.decision === 'approve');
   weigh(said.agrees, {}, (v) => !v.nearly);
   // Agreed with something kept out of it, the work starts all the same.
   weigh(said.within, offered, (v) => v.canStart);
   weigh(said.within, { ...offered, pending: 'delivery' }, (v) => !v.decision && !v.nearly);
+});
+test('An approval in everyday words approves a commit, and no other decision', () => {
+  // They leave what a plain yes does: no push owed, no other ticket to go on with.
+  const more = ['canStart', 'canCorrect', 'changes', 'next', 'nearly', 'beyond', 'delivers', 'onwards'];
+  const clean = (v) => !more.some((key) => v[key]);
+  const pending = { ...offered, pending: 'delivery' };
+  weigh(said.grants, pending, (v) => v.decision === 'approve' && !v.reviewed && clean(v));
+  // A review of every file keeps its own words.
+  weigh(said.grants, { pending: 'human-review' }, (v) => !v.decision && v.nearly);
+  weigh(said.grants, { pending: 'question' }, (v) => !v.decision);
+  const orders = said.grants.filter((text) => !/vas-y|go ahead|do it|le faire|fais le|y va/i.test(text));
+  for (const kind of ['', 'plan', 'start', 'share'])
+    weigh(orders, { pending: kind }, (v) => !v.decision);
 });
 test('A yes that does not approve keeps the commit on the table, anything less does not', () => {
   const pending = { ...offered, pending: 'delivery' };
@@ -52,6 +65,8 @@ test('A yes that does not approve keeps the commit on the table, anything less d
   weigh(said.left, pending, (v) => !v.nearly);
   const refused = said.refuses.filter((text) => !said.kept.includes(text));
   weigh(refused, pending, (v) => !v.nearly);
+  const none = [...said.left, ...said.within, ...said.holds];
+  weigh(none, pending, (v) => !v.decision);
 });
 test('A refusal, a question or an order to Relais starts nothing, even after a proposal', () => {
   weigh(said.refuses, offered, (v) => !v.canStart);
@@ -96,8 +111,8 @@ test('What a request asks past its change is remembered, its own steps are not',
 test('A short order confirms the start or the action just proposed, and no commit', () => {
   for (const pending of ['start', 'batch', 'plan', 'recheck'])
     weigh(said.goes, { pending }, (v) => v.decision === 'approve' && !v.go);
-  // "Go ahead" alone approved a commit before, and still does.
-  const orders = said.goes.filter((text) => !/^go ahead/i.test(text));
+  // "Go ahead" approves a commit too, as "vas-y" and any yes do.
+  const orders = said.goes.filter((text) => !/^(?:go ahead|vas-y|yes|ok|oui)/i.test(text));
   for (const pending of ['', 'delivery', 'human-review', 'question'])
     weigh(orders, { pending }, (v) => !v.decision && !v.go);
   weigh(said.goes, offered, (v) => v.canStart);

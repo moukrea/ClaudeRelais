@@ -630,6 +630,13 @@ fn permission(text: &str) -> (V, V, bool) {
     };
     (decision, target, reviewed)
 }
+/// A thumb up or a smile says no more than the words beside it. Any other face
+/// may be a doubt.
+fn glad() -> &'static regex::Regex {
+    re!(
+        r"(?i)[👍👌👏🙌🙏💪🎉🚀✨💯🔥✅✔☑❤🙂😀😃😄😁😆😊😉😎🤗🤩😍🥳\x{1f3fb}-\x{1f3ff}]+|(?:^|\s)(?:[:;=]-?\)|:-?d|\^\^)(?:\s|$)"
+    )
+}
 fn fold(text: &str) -> String {
     let folded = text
         .trim()
@@ -638,12 +645,8 @@ fn fold(text: &str) -> String {
         .collect::<String>()
         .to_lowercase()
         .replace('’', "'");
-    // A thumb up or a smile says no more than the words beside it. Any other
-    // face may be a doubt. The thumb alone says to go on.
-    let glad = re!(
-        r"[👍👌👏🙌🙏💪🎉🚀✨💯🔥✅✔☑❤🙂😀😃😄😁😆😊😉😎🤗🤩😍🥳\x{1f3fb}-\x{1f3ff}]+|(?:^|\s)(?:[:;=]-?\)|:-?d|\^\^)(?:\s|$)"
-    );
-    let folded = match glad.replace_all(&folded, " ") {
+    // The thumb alone says to go on.
+    let folded = match glad().replace_all(&folded, " ") {
         left if left.trim().is_empty() && folded.contains(['👍', '👌', '✅', '✔', '☑']) => {
             "vas-y".into()
         }
@@ -950,8 +953,8 @@ fn goes(text: &str) -> bool {
         |vas-y|allez-y|on\ y\ va|go|faire|aller|lancer|demarrer|fais(?:-le|\ (?:ca|le))|lances?(?:-(?:le|la|les)|\ (?:ca|tout))?|demarre(?:-(?:le|la|les))?|c'est\ parti)
         (?:[,\ ]+(?:now|please|then|thanks|stp|svp|alors|maintenant|merci|tout\ de\ suite))*[.!\ ]*$").is_match(&past_thanks(text))
 }
-/// The whole message agrees, though not in the words that approve a commit:
-/// "lgtm", "oui vas-y", "yes, merge it into main". Thanks alone say nothing of it.
+/// The whole message agrees: "lgtm", "oui vas-y", "looks good", "yes, merge it
+/// into main". Thanks alone say nothing of it.
 fn welcomes(text: &str) -> bool {
     let thanks = re!(r"\b(?:thank you|thanks?(?: a lot| again)?|merci(?: beaucoup| bien)?|please|stp|svp|now|maintenant|alors|then|aussi|also|and|et)\b|[,.!;]").replace_all(text, " ");
     let text = thanks.trim();
@@ -976,6 +979,21 @@ fn welcomes(text: &str) -> bool {
         |(?:pas\ de|aucune?)\ (?:changements?|modifications?|remarques?)
         |as\ is|tel\ quel|comme\ ca|like\ that
         )(?:\ +|$))+$").is_match(text)
+}
+/// "LGTM", "ship it", "oui, vas-y": an approval in everyday words. Praise may be
+/// for the work alone, "do it" for what the reply proposed, and "push it" asks
+/// for more than the local commit.
+fn grants(text: &str) -> bool {
+    let past = re!(
+        r"\b(?:push|pousse[rz]?|deploy|deploie|deployer|envoie|publish|release|main|master|prod\w*)\b|\b(?:and|et|also|aussi)[ .,!]*$"
+    );
+    if !welcomes(text) || past.is_match(text) {
+        return false;
+    }
+    // "Yeah, I'm good" may decline, and "ok, no more changes" asks to stop.
+    let yes = re!(r"^(?:oui|ouais|yes|yep|yeah|yup|ok|okay|d'accord)\b").is_match(text)
+        && !re!(r"\b(?:no|nothing|rien|pas de|aucune?|as is|tel quel|comme ca|like that|i(?:'m| am) (?:good|fine))\b").is_match(text);
+    yes || re!(r"\b(?:[ls]gtm|me va|me convient|good to go|agree|je valide|j'approuve|approved?|go ahead|vas-y|allez-y|ship|merge|land|integrate|deliver|accepte?|commit (?:it|this|that)|commite|livre|integre|fusionne)\b|\S (?:(?:to|for|with) me|pour moi)\b|\bpour moi \S").is_match(text)
 }
 /// A yes, a no or thanks: what it sets off depends on what it answers, which
 /// `place` knows.
@@ -1081,7 +1099,18 @@ fn fails(s: &str) -> bool {
 pub(crate) fn place(turn: &mut V, pending: &str, approves: bool, offered: bool) {
     let (assent, more, go) = (turn["assent"].take(), turn["more"].take(), turn.b("go"));
     let (ordered, dropped, welcome) = (turn.b("ordered"), turn.b("dropped"), turn.b("welcome"));
-    turn.without(&["assent", "more", "go", "ordered", "dropped", "welcome"]);
+    let granted = turn.b("grants") && approves && pending == "delivery";
+    turn.without(&[
+        "assent", "more", "go", "ordered", "dropped", "welcome", "grants",
+    ]);
+    // "LGTM" approves the commit on the table as "yes" does, and orders nothing:
+    // neither a push nor work on another ticket.
+    if granted {
+        turn.without(&["canStart", "canCorrect", "changes", "resume", "fixes"]);
+        turn.without(&["beyond", "delivers"]);
+        turn["decision"] = json!("approve");
+        return;
+    }
     if go {
         turn["onwards"] = json!(true)
     }
@@ -1113,7 +1142,7 @@ pub(crate) fn place(turn: &mut V, pending: &str, approves: bool, offered: bool) 
             turn.merge(more);
             turn.merge(json!({"canStart":true,"next":true}))
         }
-        // Agreed, though not in the words that approve a commit.
+        // Agreed, though not in words that approve this commit.
         "delivery" | "human-review"
             if !turn.has("decision") && (welcome || assent.b("settles")) =>
         {
@@ -1291,6 +1320,9 @@ pub(crate) fn flags(text: &str) -> V {
                 // "When a loan is late, show it in red" is an order, "is broken" a fault.
                 && !re!(r"^(?:(?:quand|when|which|who|qui) [^,]*, |do (?:the|it|this|that|both|all|not)\b|does not\b|(?:is|are) (?:broken|wrong|missing|still|not|empty)\b)").is_match(first));
     let welcome = open_to && decision.is_null() && welcomes(&norm);
+    // A thumb up alone stands for no word.
+    let words = glad().replace_all(text, " ");
+    let granted = welcome && words.chars().any(char::is_alphabetic) && grants(&norm);
     let ordered = correct || own || later;
     let changes = !merely(&request) && (ordered || parts.iter().any(|p| faulty(p.0)));
     // Left for later, it may have a ticket already.
@@ -1371,7 +1403,7 @@ pub(crate) fn flags(text: &str) -> V {
         "beyond":onward(&after).then_some(true),"slash":slash.then_some(true),
         "halts":(no||halts).then_some(true),"denies":(no&&!halts).then_some(true),"replies":replies,"quits":quits.then_some(true),
         "special":special(&request).then_some(true),"kept":kept.then_some(true),
-        "shows":shows.then_some(true),"another":(shows&&another(&norm)).then_some(true),"ordered":ordered.then_some(true),"dropped":dropped.then_some(true),"welcome":welcome.then_some(true),
+        "shows":shows.then_some(true),"another":(shows&&another(&norm)).then_some(true),"ordered":ordered.then_some(true),"dropped":dropped.then_some(true),"welcome":welcome.then_some(true),"grants":granted.then_some(true),
         "assent":accord,"more":more,"hash":key_for(text)
     }).compact()
 }

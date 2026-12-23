@@ -44,12 +44,12 @@ async function setup(project, atEnd = true) {
   const state = async (id) => (await client.get(id)).ticket.state;
   const edit = (job, text) => writeFileSync(join(job.worktree, 'answer.cjs'), text);
   // A change done here and shown to the person, who had the time to read it.
-  const deliver = async (text = 'module.exports = 42\n') => {
+  const deliver = async (text = 'module.exports = 42\n', read = 1600) => {
     say('Fix the value in answer.cjs.');
     const job = await chat.api.draft(request);
     edit(job, text);
     assert.match((await chat.end('It returns 42.')).systemMessage, /Reply “yes”/);
-    await delay(1600);
+    await delay(read);
     return job;
   };
   // The last message was sent that many minutes earlier.
@@ -142,13 +142,14 @@ test('A yes starts what the last reply proposed. Said to anything else, it start
 
   // With a commit on the table, a yes only speaks of that commit.
   const shown = await deliver();
-  say('yes, go ahead');
+  say('Looks good');
   await assert.rejects(api.draft(request), /authorise/);
   await assert.rejects(api.respond({ id: shown.id }), /not recognised.*reply “yes”/);
   assert.equal(await state(shown.id), 'approval');
   // Asked again, they have the same commit in front of them.
   await end('Reply yes to approve it.');
-  say('yes');
+  say('yes, go ahead');
+  await assert.rejects(api.draft(request), /authorise/);
   assert.equal((await api.respond({ id: shown.id })).state, 'delivered');
 
   // After a no, the next yes can answer something else.
@@ -267,7 +268,7 @@ test('A yes or a no with a reserve is a correction, passed on without a copy', a
     await delay(1600);
   }
   // Neither an approval nor a correction: nothing leaves, nothing is redone.
-  for (const words of ['ship it', 'Perfect, thank you!', 'Vas-y']) {
+  for (const words of ['Do it.', 'Perfect, thank you!', 'Looks good']) {
     say(words);
     await assert.rejects(api.respond({ id }), /not recognised/, words);
     await api.ticket({ id });
@@ -471,10 +472,27 @@ test('A clear correction is reopened as the message arrives, without a call to r
   assert.equal(git(cwd, 'branch', '--list', branch), '');
 });
 
+test('Everyday words approve a local commit in one message, once its change could be read', async () => {
+  const { api, send, end, state, deliver, cwd, branch } = await setup('grants');
+  for (const [n, words] of ['LGTM!', 'Oui, vas-y.', 'Ship it'].entries()) {
+    const { id, worktree } = await deliver(`module.exports = 42 // ${n}\n`);
+    const sha = git(worktree, 'rev-parse', 'HEAD');
+    assert.match(await send(words), /Pass their answer or correction to respond/, words);
+    assert.equal((await api.respond({ id })).state, 'delivered', words);
+    assert.equal(git(cwd, 'rev-parse', branch), sha, words);
+    await end('Integrated.');
+  }
+  // Typed before the change was on the screen, they approve nothing.
+  const { id } = await deliver('module.exports = 42 // last\n', 0);
+  assert.match(await send('LGTM!'), /before its change could be read/);
+  await assert.rejects(api.respond({ id }));
+  assert.equal(await state(id), 'approval');
+});
+
 test('A yes in other words is told apart as it arrives, and the next one is enough', async () => {
   const { api, send, end, state, deliver } = await setup('nearly');
   const { id } = await deliver();
-  for (const words of ['LGTM!', 'Oui, vas-y.']) {
+  for (const words of ['Looks good!', 'Do it.']) {
     const told = (await send(words)).trim();
     assert.match(told, /nothing is integrated\. Ask them to reply “yes” to approve commit [0-9a-f]{12}/);
     assert.ok(told.startsWith(`Relais · ${id}`) && !told.includes('\n'), told);
@@ -601,7 +619,7 @@ test('An approval settles the commit, and leaves to the model what they asked fo
   // A commit kept for one more message keeps what the reply left for after it.
   const after = 'Once you approve this commit, I’ll restart the server.';
   await show('Fix the value for the server.', `It returns 42. ${after}`);
-  assert.match(await send('LGTM!'), /nothing is integrated/);
+  assert.match(await send('Looks good!'), /nothing is integrated/);
   await end('Reply yes to approve it.');
   assert.ok((await send('I reviewed and approve.')).includes(owed));
   await end('Restarted.');

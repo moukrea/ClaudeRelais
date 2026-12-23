@@ -616,8 +616,9 @@ test('A large delivery has a private, escaped, complete view and a human confirm
   assert.ok(doc.includes(result.evidence.sha));
   assert.ok(JSON.stringify(result).length < 3500);
   const id = result.id;
-  say('yes');
-  await assert.rejects(api.respond({ id }), /recognised/);
+  // Everyday words replace no full review.
+  say('LGTM, ship it');
+  await assert.rejects(api.respond({ id }), /not recognised.*“I reviewed and approve”/);
   say('Show me the changes again.');
   await api.ticket({ id });
   // A second plain yes, shown the change once more, does not use up the proposal.
@@ -645,8 +646,14 @@ test('A publication still needs a recent proposal, including when integration pu
     say('Fix the value.');
     const { id, point } = await api.draft(draft(project));
     assert.equal(point.kind, 'delivery');
+    // Everyday words send nothing off this machine.
+    const words = kind === 'push' ? 'yes' : 'publish';
+    say('LGTM, ship it');
+    await assert.rejects(api.respond({ id }), new RegExp(`not recognised.*“${words}”`));
+    say('Show me the change.');
+    await api.ticket({ id });
     age(16);
-    say(kind === 'push' ? 'yes' : 'publish');
+    say(words);
     await assert.rejects(api.respond({ id }), /Present one decision/);
     assert.equal((await client.get(id)).ticket.state, 'approval');
     assert.equal(git(remote, 'rev-parse', 'main'), git(cwd, 'rev-parse', 'main'));
