@@ -90,11 +90,12 @@ export function expenses(root, state) {
 // What was spent in a window, in total and by line. `role` names the line of a request; `paused` is
 // what a pause of more than an hour before the window would have added. Computed, never measured.
 // `models` counts the requests of each line by the model and effort that answered, `compactions` the
-// summaries of each line, and `woken` the requests of the turns nobody typed for, by cause.
+// summaries of each line, `woken` the requests of the turns nobody typed for, by cause, and `moves`
+// the times Claude Code went on with another account.
 function spent(root, from, to, role) {
   const paths = transcriptsUnder(root);
   const all = requests(paths);
-  const { compactions, woken } = events(paths);
+  const { compactions, moves, woken } = events(paths);
   const window = between(all, from, to);
   const lead = (r) => !r.side && ['conversation', 'approval'].includes(role(r));
   const current = new Set(window.filter(lead).map((r) => r.session));
@@ -127,6 +128,7 @@ function spent(root, from, to, role) {
       all.filter((r) => current.has(r.session) && lead(r)),
       from,
     ),
+    moves: between(moves, from, to).length,
     torn: all.torn,
   };
 }

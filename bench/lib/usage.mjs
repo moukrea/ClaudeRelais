@@ -81,13 +81,16 @@ const said = (content) =>
 
 // What else happened in the sessions: the summaries of a conversation that had
 // filled its window, and the requests of the turns nobody typed a message for,
-// by message identifier, with what opened each turn.
+// by message identifier, with what opened each turn. `moves` holds the times the
+// session went on with another account: nothing it had cached is read there.
 export function events(paths) {
   const compactions = [];
+  const moves = [];
   const woken = new Map();
   for (const file of transcripts(paths)) {
     // `cause` is null until something opens the next turn, empty for a message.
     let [over, cause, last] = [true, null, undefined];
+    let billed;
     for (const line of readFileSync(file, 'utf8').split('\n')) {
       let row;
       try {
@@ -100,6 +103,12 @@ export function events(paths) {
         const { trigger, preTokens } = row.compactMetadata ?? {};
         const at = Date.parse(row.timestamp);
         compactions.push({ at, file, session: row.sessionId, side, trigger, tokens: preTokens });
+      }
+      const { organizationUuid: now } = row.attachment ?? {};
+      if (!side && now) {
+        const move = { at: Date.parse(row.timestamp), file, session: row.sessionId };
+        if (billed && billed !== now) moves.push(move);
+        billed = now;
       }
       // A sub-agent answers its session: nobody types to it.
       if (side || row.isCompactSummary) continue;
@@ -124,7 +133,7 @@ export function events(paths) {
         [over, cause] = [true, null];
     }
   }
-  return { compactions, woken };
+  return { compactions, moves, woken };
 }
 
 // Totals of a set of requests. `peak` is the largest context one request

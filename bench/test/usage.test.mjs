@@ -302,11 +302,23 @@ test('Compactions are counted, and so are the requests of turns nobody typed for
       sessionId: 's1',
       compactMetadata: { trigger: 'auto', preTokens: 99000 },
     }),
+    ...['a', 'a', 'b'].map((organizationUuid, minute) =>
+      JSON.stringify({
+        type: 'attachment',
+        timestamp: `2026-01-01T10:0${minute}:30Z`,
+        attachment: { type: 'credential_org', organizationUuid },
+      }),
+    ),
     said('This session is being continued…', { isCompactSummary: true }),
     said('Thanks! Now the README.'),
     reply('typed-4'),
   ]);
-  const { compactions, woken } = events([dir]);
+  const { compactions, moves, woken } = events([dir]);
+  // The same account named again is no change.
+  assert.deepEqual(
+    moves.map((m) => m.at),
+    [Date.parse('2026-01-01T10:02:30Z')],
+  );
   assert.deepEqual(
     compactions.map((c) => [c.at, c.trigger, c.tokens]),
     [[Date.parse('2026-01-01T10:01:00Z'), 'auto', 99000]],

@@ -208,6 +208,8 @@ export function compare(passes) {
       warnings.push(`${p.name}: ${p.incidents.length} incident(s), read pass.json`);
     if (p.steps.some((s) => s.usage.torn))
       warnings.push(`${p.name}: unreadable transcript lines, check the request counts`);
+    if (p.steps.some((s) => s.usage.moves))
+      warnings.push(`${p.name}: Claude Code changed account and wrote its whole context again`);
     if (p.steps.some((s) => s.usage.total.requests === 0))
       warnings.push(`${p.name}: at least one step has no recorded request`);
     if (summary(p).approvalUsd === undefined)

@@ -114,6 +114,7 @@ test('Warnings distinguish missing counters in archives from a measured zero', (
   old.setup.side = 'relais';
   old.steps[0].messages.push({ kind: 'approval' });
   old.steps[0].usage.torn = 1;
+  old.steps[0].usage.moves = 1;
   const recent = structuredClone(old);
   recent.name = 'recent';
   recent.steps[0].usage.lines = { conversation: { usd: 0.8 }, approval: { usd: 0.2 } };
@@ -125,6 +126,7 @@ test('Warnings distinguish missing counters in archives from a measured zero', (
   assert.equal(result.totals[1].approvalMessages, 1);
   assert.match(render(result), /approval \| \? \| \$0.20/);
   assert.match(result.warnings.join(' '), /old: unreadable/);
+  assert.match(result.warnings.join(' '), /old: Claude Code changed account/);
 });
 
 test('The published counters reproduce the measured, closing and paused totals for each pair', () => {
