@@ -3,12 +3,22 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 export const bin = resolve(process.env.RELAIS_TEST_CLI || 'target/debug/claude-relais'),
   claude = resolve('tests/fixtures/fake-claude.mjs');
 export const fixture = (test, mode = 'normal', auto = true) => {
   const tmp = mkdtempSync(join(tmpdir(), 'relais-cli-'));
-  // A background launch may still be writing its last file.
-  test.after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  // A background launch may still be writing its last file. The retries of
+  // Node.js do not look for new ones.
+  test.after(async () => {
+    for (let left = 20; ; left--)
+      try {
+        return rmSync(tmp, { recursive: true, force: true });
+      } catch (e) {
+        if (!left) throw e;
+        await delay(100);
+      }
+  });
   const cwd = join(tmp, 'synthetic'),
     dir = join(tmp, 'State folder');
   mkdirSync(cwd);
