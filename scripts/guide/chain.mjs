@@ -1,5 +1,9 @@
 import { readFileSync } from 'node:fs';
 
+// One control also carried the online memory of the account that measured it.
+// Its estimated cost, kept beside the raw total, is no cost of the work.
+export const own = (run) => run.closingUsd - (run.memoryUsd ?? 0);
+
 // Each pass has its own conversation. Between tickets we charge the previous
 // lead context once, with the historical one-hour write and read prices.
 export function chainTotals({ ratesPerMillionUsd: rates, runs }) {
@@ -17,6 +21,8 @@ export function chainTotals({ ratesPerMillionUsd: rates, runs }) {
       run.pair !== Math.floor(i / 2) + 1 ||
       !Number.isFinite(run.closingUsd) ||
       run.closingUsd < 0 ||
+      !(own(run) > 0) ||
+      own(run) > run.closingUsd ||
       steps.length !== ids.length ||
       steps.some((s, j) => s.id !== ids[j])
     )
@@ -122,12 +128,12 @@ export function latestChain(data) {
       return { plain, relais, change: (relais - plain) / plain };
     };
     return {
-      total: cost((run) => run.closingUsd),
+      total: cost(own),
       steps: group[0][0].steps.map(({ id }, i) => ({ id, ...cost((run) => run.steps[i].usd) })),
     };
   };
   // One control can be unusually cheap or costly: keep all of them in sight.
-  const controls = runs.filter((run) => run.side === 'plain').map((run) => run.closingUsd);
+  const controls = runs.filter((run) => run.side === 'plain').map(own);
   return {
     version,
     controls: {
@@ -147,7 +153,7 @@ export function latestChain(data) {
 
 export function chainComparison(kit) {
   const money = prices(kit);
-  const { average, version, approvals, controls, trials } = latestChain(chainData);
+  const { average, version, controls, trials } = latestChain(chainData);
   if (trials.length !== 1) throw Error('Review the guide: its texts describe a single run');
   const percent = new Intl.NumberFormat(kit.lang, { style: 'percent', maximumFractionDigits: 1 });
   return {
@@ -160,7 +166,6 @@ export function chainComparison(kit) {
       average: money(controls.average),
       saving: percent.format(1 - average.total.relais / controls.average),
     },
-    approvals: money(approvals),
   };
 }
 

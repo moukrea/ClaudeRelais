@@ -116,16 +116,16 @@ test('Savings distinguish whole conversations from implementation-only compariso
     const total = chart.locator('.chain-row b');
     await expect(chart).toHaveAttribute('data-chain', '0');
     await expect(current).not.toContainText(/0\.13\.0|0\.14\.0|Paire|Pair |Pauses/);
-    await expect(chart.locator('h2')).toContainText('0.18.3');
-    await expect(total).toHaveText(prices('10.28', '7.78'));
-    await expect(chart.locator('.chain-total strong')).toHaveText(fr ? '24,3 % de moins' : '24.3% less');
+    await expect(chart.locator('h2')).toContainText('0.20.0');
+    await expect(total).toHaveText(prices('9.82', '6.18'));
+    await expect(chart.locator('.chain-total strong')).toHaveText(fr ? '37,1 % de moins' : '37.1% less');
     await expect(chart.locator('.chain-step')).toHaveCount(8);
     await expect(chart.locator('.chain-step .lower')).toHaveCount(8);
     // One run has no average to switch to. The other controls stay in sight.
     await expect(current.getByRole('button')).toHaveCount(0);
     const spread = page.locator('#savings .chain-cost + p');
-    for (const price of prices('7.95', '10.28', '9.21')) await expect(spread).toContainText(price);
-    await expect(spread.locator('b, strong')).toHaveText(fr ? '15,5 % de moins' : '15.5% less');
+    for (const price of prices('7.95', '9.99', '9.24')) await expect(spread).toContainText(price);
+    await expect(spread.locator('b, strong')).toHaveText(fr ? '33,2 % de moins' : '33.2% less');
     await expect(page.locator('#savings .chart:visible')).toHaveCount(0);
     await page.goto(host.url + lang + '/#archive-cost');
     const graph = page.locator('#savings .chart:visible');

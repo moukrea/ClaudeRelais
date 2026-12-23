@@ -39,9 +39,9 @@ for (const lang of process.env.RELAIS_TEST_PROPOSAL ? ['fr'] : ['en', 'fr']) {
           'href',
           lang + '/#measured-cost',
         );
-        await expect(frame.locator('.figures')).toContainText('Relais 0.18.3');
-        await expect(frame.locator('.figures')).toContainText(l('10,28 $', '$10.28'));
-        await expect(frame.locator('.figures')).toContainText(l('7,78 $', '$7.78'));
+        await expect(frame.locator('.figures')).toContainText('Relais 0.20.0');
+        await expect(frame.locator('.figures')).toContainText(l('9,82 $', '$9.82'));
+        await expect(frame.locator('.figures')).toContainText(l('6,18 $', '$6.18'));
       }
       await expect(frame.locator('#finding')).toContainText(l('84,76 %', '84.76%'));
       await expect(frame.locator('#saving')).toHaveText(l('−9,97 %', '−9.97%'));

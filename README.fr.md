@@ -155,18 +155,33 @@ le budget restant. [Comprendre les accords](https://moukrea.github.io/ClaudeRela
 
 ## Combien coûtent huit tickets ?
 
-Sur le même projet de prêt d’outils, **huit tickets ont coûté 2,50 $ de moins avec Relais 0.18.3** lors du dernier essai. Les deux côtés ont réussi les huit tickets sans correction, à chaque essai.
+Sur le même projet de prêt d’outils, **huit tickets ont coûté 3,65 $ de moins avec Relais 0.20.0** lors du dernier essai. Les deux côtés ont réussi les huit tickets sans correction, à chaque essai.
 
 | Huit tickets           | Claude Code seul | Avec Relais |   Économie |
 | ---------------------- | ---------------: | ----------: | ---------: |
-| **Relais 0.18.3**      |      **10,28 $** |  **7,78 $** | **24,3 %** |
+| **Relais 0.20.0**      |       **9,82 $** |  **6,18 $** | **37,1 %** |
+| Relais 0.18.3          |           9,90 $ |      7,78 $ |     21,4 % |
 | Relais 0.18.1          |           8,93 $ |      8,32 $ |      6,8 % |
 | Relais 0.15.1, essai 2 |           9,05 $ |      8,84 $ |      2,3 % |
 | Relais 0.15.1, essai 1 |           9,99 $ |      7,88 $ |     21,2 % |
 
-Le coût varie beaucoup d’un essai à l’autre, même sans Relais. **Sur ces quatre essais, l’économie est de 14,2 %.** Avec la 0.18.3, chacun des huit tickets coûte moins cher. Les montants utilisent le tarif de l’API à la clôture des sessions, accords dans le chat compris. Ces essais avec Opus 5.5 et un effort élevé ne mesurent ni le formulaire ni les relances automatiques du chat.
+Le coût varie beaucoup d’un essai à l’autre, même sans Relais. **Sur ces cinq essais, l’économie est de 18,2 %.** Avec la 0.20.0, chacun des huit tickets coûte moins cher. Les montants utilisent le tarif de l’API à la clôture des sessions, accords dans le chat compris. Ces essais avec Opus 5.5 et un effort élevé ne mesurent ni le formulaire ni les relances automatiques du chat.
 
 [Voir les huit tickets](https://moukrea.github.io/ClaudeRelais/fr/#measured-cost) · [Méthode et archives](docs/benchmarks/README.fr.md) · [Voir les scénarios](bench/README.md)
+
+## Et les autres façons de travailler ?
+
+Les mêmes messages, envoyés des deux côtés avec Opus 5.6 et un effort élevé. Aucune étape n’a échoué.
+
+| Usage                         | Claude Code seul | Avec Relais | Coût avec Relais |
+| ----------------------------- | ---------------: | ----------: | ---------------: |
+| Demandes courtes et questions |           1,47 $ |      1,17 $ |    21 % de moins |
+| Travaux en parallèle          |           2,99 $ |      2,47 $ |  pas d’écart net |
+| Treize travaux en un message  |           3,46 $ |      3,24 $ |  pas d’écart net |
+| Conversation déjà lourde      |           6,42 $ |      6,19 $ |  pas d’écart net |
+| Longue conversation           |           9,20 $ |      7,66 $ |    17 % de moins |
+
+Un ou deux passages par côté donnent un ordre de grandeur, pas une preuve. « Pas d’écart net » signifie que les prix des deux côtés se recoupent, ou qu’un seul passage par côté montre moins de 15 % d’écart. Sur les demandes courtes, plus de la moitié du gain vient des réponses suggérées en gris, que Relais désactive. [Tous les modèles et efforts](docs/benchmarks/README.fr.md#les-autres-façons-de-travailler)
 
 ## Travailler à plusieurs
 

@@ -1,4 +1,5 @@
 import { chainChart, chainComparison } from './chain.mjs';
+import { usageTable } from './usages.mjs';
 import { tree, graph } from './scenes.mjs';
 import { walk, compare, measured } from './walk.mjs';
 import { questions } from './questions.mjs';
@@ -950,22 +951,22 @@ export function personal(k, page) {
     chainChart(k),
     p(
       l(
-        `C’est un seul essai avec cette version. Nos six passages sans Relais vont de ${costs.controls.lowest} à ${costs.controls.highest}, soit ${costs.controls.average} en moyenne. Par rapport à cette moyenne, Relais ${costs.version} coûte **${costs.controls.saving} de moins**.`,
-        `This is a single run with this version. Our six runs without Relais range from ${costs.controls.lowest} to ${costs.controls.highest} and average ${costs.controls.average}. Against that average, Relais ${costs.version} costs **${costs.controls.saving} less**.`,
+        `C’est un seul essai avec cette version. Nos sept passages sans Relais vont de ${costs.controls.lowest} à ${costs.controls.highest}, soit ${costs.controls.average} en moyenne. Par rapport à cette moyenne, Relais ${costs.version} coûte **${costs.controls.saving} de moins**.`,
+        `This is a single run with this version. Our seven runs without Relais range from ${costs.controls.lowest} to ${costs.controls.highest} and average ${costs.controls.average}. Against that average, Relais ${costs.version} costs **${costs.controls.saving} less**.`,
       ),
     ),
     details(
       l('Comment lire les résultats ?', 'How to read the results'),
       p(
         l(
-          'Les deux côtés partent de la même application de prêt d’outils et tournent en même temps. Les huit tickets se suivent dans une conversation. Les deux utilisent Opus 5.5 avec un effort élevé.',
-          'Both sides start with the same tool library app and run at the same time. One conversation handles eight successive tickets. Both use Opus 5.5 at high effort.',
+          'Les deux côtés partent de la même application de prêt d’outils et tournent sur le même poste, à huit heures d’écart. Les huit tickets se suivent dans une conversation. Les deux utilisent Opus 5.5 avec un effort élevé.',
+          'Both sides start with the same tool library app and ran on the same machine, eight hours apart. One conversation handles eight successive tickets. Both use Opus 5.5 at high effort.',
         ),
       ),
       p(
         l(
-          `Les montants indiquent le coût en dollars au tarif de l’API à la fermeture de la conversation. Avec Relais, les huit accords dans le chat sont compris (${costs.approvals} au total). Avec Claude Code seul, le total comprend les réponses suggérées en gris, que Relais désactive. On exclut le lecteur indépendant qui vérifie le résultat des deux côtés.`,
-          `The amounts are API equivalents in US dollars at session close. The Relais run includes its eight chat approvals (${costs.approvals} in all). The run with Claude Code alone includes the replies suggested in grey, which Relais turns off. We exclude the independent reader who checks both sides.`,
+          `Les montants indiquent le coût en dollars au tarif de l’API à la fermeture de la conversation. Avec Relais, les huit accords dans le chat sont compris. « J’ai relu et je valide » ne demande aucune requête au modèle, un simple « oui » en demande une. Avec Claude Code seul, le total comprend les réponses suggérées en gris, que Relais désactive. On exclut le lecteur indépendant qui vérifie le résultat des deux côtés.`,
+          `The amounts are API equivalents in US dollars at session close. The Relais run includes its eight chat approvals. “I reviewed and approve” takes no model request, a plain “yes” takes one. The run with Claude Code alone includes the replies suggested in grey, which Relais turns off. We exclude the independent reader who checks both sides.`,
         ),
       ),
       p(
@@ -977,22 +978,23 @@ export function personal(k, page) {
       docs('benchmarks/README.md', l('Méthode, compteurs et archives', 'Method, counters and archives')),
     ),
     section(
-      l('Quels cas ont été mesurés ?', 'Which cases have cost data?'),
+      l('Et les autres façons de travailler ?', 'What about other ways of working?'),
       p(
         l(
-          `**Huit tickets liés** est le seul scénario du banc actuel mesuré avec un modèle. Ces chiffres portent sur Relais ${costs.version} et les accords en chat. Le formulaire et les relances pendant ton absence restent à mesurer.`,
-          `**Eight related tickets** is the only scenario in the current benchmark measured with a live model. These results cover Relais ${costs.version} with chat approvals. The form and automatic turns while you are away remain unmeasured.`,
+          'Les mêmes messages ont été envoyés des deux côtés, dans la même application, avec plusieurs modèles et efforts. Des tests que le modèle ne voit pas vérifient chaque étape.',
+          'We sent the same messages on both sides, in the same app, with several models and efforts. Tests hidden from the model check every step.',
         ),
       ),
+      usageTable(k),
       p(
         l(
-          'Pour les **six correctifs indépendants** et les **onze tickets dans un ou deux dépôts**, les tests utilisent des réponses préparées. Ils vérifient le fonctionnement. Le coût reste inconnu.',
-          'Tests for **six independent fixes** and **eleven tickets in one or two repositories** use scripted answers. They check behavior. The cost is still unknown.',
+          'Le formulaire de validation, les **six correctifs indépendants** et les **onze tickets dans un ou deux dépôts** passent des tests avec des réponses préparées. Leur coût reste à mesurer.',
+          'The approval form, the **six independent fixes** and the **eleven tickets in one or two repositories** pass tests with scripted answers. Their cost has yet to be measured.',
         ),
       ),
       link(
         gh + '/blob/main/bench/README.md',
-        l('Voir les quatre scénarios', 'See the four scenarios'),
+        l('Voir tous les scénarios', 'See every scenario'),
         'external',
       ),
     ),

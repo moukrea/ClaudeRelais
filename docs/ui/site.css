@@ -1573,6 +1573,13 @@ dialog::backdrop {
   color: var(--go-ink);
   font-weight: 600;
 }
+.usages :is(tbody th, td:last-child) {
+  min-width: 150px;
+  white-space: normal;
+}
+.usages td:not(.less) {
+  color: inherit;
+}
 .measures small {
   display: block;
   color: var(--sub);

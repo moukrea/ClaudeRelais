@@ -36,9 +36,9 @@ This model compares ways to divide work that can already be separated. A one-req
 
 ## 3. What the trials show
 
-**Eight related tickets.** The [last four pairs of trials](benchmarks/README.md) start with the same tool library. Every run passed eight steps without corrections. In the latest one, the eight tickets cost **$10.28 with Claude Code alone and $7.78 with Relais 0.18.3**. Across the four pairs the saving is 14.2%, from 2.3% to 24.3%. One project cannot establish a general saving.
+**Eight related tickets.** The [last five pairs of trials](benchmarks/README.md) start with the same tool library. Every run passed eight steps without corrections. In the latest one, the eight tickets cost **$9.82 with Claude Code alone and $6.18 with Relais 0.20.0**. Across the five pairs the saving is 18.2%, from 2.3% to 37.1%. One project cannot establish a general saving.
 
-**Local approval.** Since 0.18.1, an approval in chat takes a single request. The eight approvals of the latest run cost $0.35, already included in the total. From 0.15.0 a form can collect explicit approval for a low-risk local commit. For a multi-line edit made here, the full review opens in a local browser. Without a browser or a compatible form, review continues in chat. The cost effect remains unmeasured.
+**Local approval.** Since 0.18.1, an approval in chat takes a single request. Since 0.19.0, “I reviewed and approve” takes none: the eight approvals of the latest run cost nothing. From 0.15.0 a form can collect explicit approval for a low-risk local commit. For a multi-line edit made here, the full review opens in a local browser. Without a browser or a compatible form, review continues in chat. The cost effect remains unmeasured.
 
 **Archived 0.1 measurements.** These predate interactive sessions in the Rust release. Repeat them to estimate savings today.
 

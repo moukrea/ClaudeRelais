@@ -1,0 +1,212 @@
+import { readFileSync } from 'node:fs';
+
+// The other ways of working, measured on both sides with the same requests and
+// options. Each record is one pass: counters, prices and what ran, no text.
+export const usageData = JSON.parse(
+  readFileSync(new URL('../../docs/benchmarks/usages.json', import.meta.url), 'utf8'),
+);
+
+export const usageCases = {
+  everyday: ['Demandes courtes et questions', 'Short requests and questions'],
+  long: ['Longue conversation', 'Long conversation'],
+  heavy: ['Conversation déjà lourde', 'Conversation already heavy'],
+  orchestration: ['Travaux en parallèle', 'Work in parallel'],
+  backlog: ['Treize travaux en un message', 'Thirteen pieces in one message'],
+  chain: ['Huit tickets liés', 'Eight related tickets'],
+};
+const models = {
+  'claude-opus-5-6': 'Opus 5.6',
+  'claude-opus-5-5': 'Opus 5.5',
+  'claude-sonnet-5-6': 'Sonnet 5.6',
+  'claude-haiku-5-5': 'Haiku 5.5',
+  'claude-fable-5-2': 'Fable 5.2',
+};
+
+// Two passes of one side can differ by more than this.
+const chance = 0.15;
+
+// When a pass of one side costs as much as one of the other, chance alone may
+// explain the gap between the averages. So it may for a small gap between two
+// single passes, which never overlap.
+function difference(plain, relais, single) {
+  if (plain.lowest <= relais.highest && relais.lowest <= plain.highest) return 'unclear';
+  const change = relais.average / plain.average - 1;
+  return single && Math.abs(change) < chance ? 'unclear' : change;
+}
+
+// Passes of the same case, model, effort, options and absence are averaged,
+// side by side. A row without both sides, or with two versions of a tool, is
+// refused. So are two builds of Relais that go by the same version.
+export function usageRows({ runs }) {
+  const groups = new Map();
+  const builds = new Map();
+  for (const run of runs) {
+    const options = [run.extensions, run.memory, run.window ?? 0, run.awayMinutes ? 1 : 0];
+    const key = [run.case, run.model, run.effort, ...options].join(' ');
+    if (!usageCases[run.case] || !models[run.model]) throw Error('Unknown case or model · ' + key);
+    if (!groups.has(key)) groups.set(key, { plain: [], relais: [] });
+    groups.get(key)[run.side].push(run);
+    if (run.side === 'plain') continue;
+    const { version, relais } = run;
+    if (!builds.has(version)) builds.set(version, relais);
+    if (builds.get(version) !== relais)
+      throw Error('Two builds of Relais under one version · ' + version);
+  }
+  return [...groups.entries()].map(([key, { plain, relais }]) => {
+    if (!plain.length || !relais.length) throw Error('Both sides are needed · ' + key);
+    const { case: scenario, model, effort, awayMinutes: away, extensions, claude } = plain[0];
+    const { version } = relais[0];
+    if (relais.some((run) => run.version !== version)) throw Error('Two versions of Relais · ' + key);
+    if ([...plain, ...relais].some((run) => run.claude !== claude))
+      throw Error('Two versions of Claude Code · ' + key);
+    const side = (list) => {
+      const sum = (field) => list.reduce((n, run) => n + run[field], 0);
+      const cost = (field) => {
+        const prices = list.map((run) => run[field]);
+        return {
+          average: sum(field) / list.length,
+          lowest: Math.min(...prices),
+          highest: Math.max(...prices),
+        };
+      };
+      return {
+        passes: list.length,
+        steps: sum('steps'),
+        passed: sum('passed'),
+        closing: cost('closingUsd'),
+        measured: cost('measuredUsd'),
+      };
+    };
+    const [alone, helped] = [side(plain), side(relais)];
+    // A pass that leaves work undone costs less for that reason alone.
+    const equal = ['steps', 'passed'].every(
+      (count) => alone[count] * helped.passes === helped[count] * alone.passes,
+    );
+    const single = alone.passes + helped.passes === 2;
+    const change = (cost) => (equal ? difference(alone[cost], helped[cost], single) : 'unequal');
+    return {
+      ...{ scenario, model, effort, away, extensions, version, claude },
+      ...{ plain: alone, relais: helped },
+      ...{ change: change('closing'), measured: change('measured') },
+    };
+  });
+}
+
+export function usageLabels({ l, lang }) {
+  const number = new Intl.NumberFormat(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const percent = new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: 0 });
+  const usd = (n) => l(number.format(n) + ' $', '$' + number.format(n));
+  const without = {
+    unequal: l('non comparable', 'not comparable'),
+    unclear: l('pas d’écart net', 'no clear difference'),
+  };
+  return {
+    // Relais never loads the plugins of the person who measures.
+    name: ({ scenario, away, extensions }) =>
+      l(...usageCases[scenario]) +
+      (away ? l(', une heure d’absence', ', an hour away') : '') +
+      (extensions === 'own'
+        ? l(', avec des plugins côté Claude Code seul', ', with plugins in Claude Code alone')
+        : ''),
+    model: (row) => `${models[row.model]}, ${row.effort}`,
+    usd,
+    passes: ({ passes, closing: { lowest, highest } }) =>
+      passes === 1
+        ? l('1 passage', '1 run')
+        : l(
+            `${passes} passages, de ${number.format(lowest)} à ${usd(highest)}`,
+            `${passes} runs, ${usd(lowest)} to ${usd(highest)}`,
+          ),
+    change: (n) =>
+      without[n] ??
+      (Math.abs(n) < 0.005
+        ? l('identique', 'same')
+        : n < 0
+          ? l(`${percent.format(-n)} de moins`, `${percent.format(-n)} less`)
+          : l(`${percent.format(n)} de plus`, `${percent.format(n)} more`)),
+    steps: ({ passed, steps }) => l(`${passed} sur ${steps}`, `${passed} of ${steps}`),
+  };
+}
+
+// What to read above and below the table: what a few passes can tell, then
+// which part of the gap a setting of Claude Code gives without Relais.
+export function usageNotes({ l, lang }, rows) {
+  const list = new Intl.ListFormat(lang);
+  const versions = (tool) => list.format(new Set(rows.map((row) => row[tool])));
+  return [
+    l(
+      `Mesuré avec Relais ${versions('version')}, sur Claude Code ${versions('claude')}. Un ou deux passages par côté donnent un ordre de grandeur, pas une preuve. Un pourcentage n’apparaît que si les deux fourchettes ne se recoupent pas et si les deux côtés ont réussi la même part des étapes. Avec un seul passage de chaque côté, il faut aussi au moins 15 % d’écart.`,
+      `Measured with Relais ${versions('version')}, on Claude Code ${versions('claude')}. One or two runs per side give an order of magnitude, not a proof. A percentage appears only when the two ranges do not overlap and both sides passed the same share of steps. With a single run on each side, the gap must also reach 15%.`,
+    ),
+    l(
+      'Relais désactive les réponses que Claude Code suggère en gris. Cela explique au moins la moitié de l’écart sur les demandes courtes, sauf à l’effort max. `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` apporte ce gain sans Relais.',
+      'Relais turns off the replies that Claude Code suggests in grey. This explains at least half of the gap on short requests, except at max effort. `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` gives this saving without Relais.',
+    ),
+  ];
+}
+
+// The table of the README: the usual model and effort, and the total alone.
+export function usageBrief(kit, rows) {
+  const text = usageLabels(kit);
+  const head = [
+    ['Usage', 'Use'],
+    ['Claude Code seul', 'Claude Code alone'],
+    ['Avec Relais', 'With Relais'],
+    ['Coût avec Relais', 'Cost with Relais'],
+  ];
+  const usual = ({ model, effort }) => model === 'claude-opus-5-6' && effort === 'high';
+  return [
+    head.map((names) => kit.l(...names)),
+    ...rows.filter(usual).map((row) => {
+      const [alone, helped] = [row.plain, row.relais].map((side) => text.usd(side.closing.average));
+      return [text.name(row), alone, helped, text.change(row.change)];
+    }),
+  ];
+}
+
+// The header and the rows of the full table written in Markdown in the page of
+// the benchmark, which is checked against these.
+export function usageCells(kit, rows) {
+  const text = usageLabels(kit);
+  const cost = (side) => `${text.usd(side.closing.average)} (${text.passes(side)})`;
+  const head = [
+    ['Usage', 'Use'],
+    ['Modèle et effort', 'Model and effort'],
+    ['Claude Code seul', 'Claude Code alone'],
+    ['Avec Relais', 'With Relais'],
+    ['Coût avec Relais', 'Cost with Relais'],
+    ['Sans réponses suggérées ni compactages', 'Without suggested replies or compactions'],
+    ['Étapes réussies', 'Steps passed'],
+  ];
+  return [
+    head.map((names) => kit.l(...names)),
+    ...rows.map((row) => [
+      ...[text.name(row), text.model(row), cost(row.plain), cost(row.relais)],
+      ...[text.change(row.change), text.change(row.measured)],
+      `${text.steps(row.plain)} · ${text.steps(row.relais)}`,
+    ]),
+  ];
+}
+
+// The same table in the guide.
+export function usageTable(kit, rows = usageRows(usageData)) {
+  const { l, p } = kit;
+  const text = usageLabels(kit);
+  const [above, below] = usageNotes(kit, rows);
+  const cell = (side) =>
+    `<td>${text.usd(side.closing.average)}<small>${text.passes(side)}</small><small>${text.steps(side)} ${l('étapes', 'steps')}</small></td>`;
+  const change = ({ change, measured }) => {
+    const rest = l('sans réponses suggérées ni compactages', 'without suggested replies or compactions');
+    // The same words twice would add nothing.
+    const more = measured === change ? '' : `<small>${text.change(measured)} ${rest}</small>`;
+    return `<td class="${change < -0.005 ? 'less' : ''}">${text.change(change)}${more}</td>`;
+  };
+  return `${p(above)}<div class="tableWrap"><table class="measures usages">
+  <thead><tr><th>${l('Usage', 'Use')}</th><th>Claude Code</th><th>${l('Avec Relais', 'With Relais')}</th><th>${l('Coût', 'Cost')}</th></tr></thead>
+  <tbody>${rows
+    .map(
+      (row) =>
+        `<tr><th>${text.name(row)}<small>${text.model(row)}</small></th>${cell(row.plain)}${cell(row.relais)}${change(row)}</tr>`,
+    )
+    .join('')}</tbody></table></div>${p(below)}`;
+}

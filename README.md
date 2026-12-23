@@ -150,18 +150,33 @@ A request in progress can exceed the remaining budget. [Review the controls](htt
 
 ## What eight tickets cost
 
-On the same tool library project, **eight tickets cost $2.50 less with Relais 0.18.3** in the latest trial. Both sides completed all eight tickets without corrections in every trial.
+On the same tool library project, **eight tickets cost $3.65 less with Relais 0.20.0** in the latest trial. Both sides completed all eight tickets without corrections in every trial.
 
 | Eight tickets        | Claude Code alone | With Relais |   Savings |
 | -------------------- | ----------------: | ----------: | --------: |
-| **Relais 0.18.3**    |        **$10.28** |   **$7.78** | **24.3%** |
+| **Relais 0.20.0**    |         **$9.82** |   **$6.18** | **37.1%** |
+| Relais 0.18.3        |             $9.90 |       $7.78 |     21.4% |
 | Relais 0.18.1        |             $8.93 |       $8.32 |      6.8% |
 | Relais 0.15.1, run 2 |             $9.05 |       $8.84 |      2.3% |
 | Relais 0.15.1, run 1 |             $9.99 |       $7.88 |     21.2% |
 
-Cost varies a lot from one run to the next, even without Relais. **Across these four trials the saving is 14.2%.** With 0.18.3, each of the eight tickets cost less. Amounts are API equivalents at session close, including chat approvals. These trials used Opus 5.5 at high effort. They did not measure the form or automatic chat turns.
+Cost varies a lot from one run to the next, even without Relais. **Across these five trials the saving is 18.2%.** With 0.20.0, each of the eight tickets cost less. Amounts are API equivalents at session close, including chat approvals. These trials used Opus 5.5 at high effort. They did not measure the form or automatic chat turns.
 
 [See all eight tickets](https://moukrea.github.io/ClaudeRelais/en/#measured-cost) · [Method and archives](docs/benchmarks/README.md) · [Browse the scenarios](bench/README.md)
+
+## What about other ways of working?
+
+The same messages, sent on both sides with Opus 5.6 at high effort. No step failed.
+
+| Use                            | Claude Code alone | With Relais |    Cost with Relais |
+| ------------------------------ | ----------------: | ----------: | ------------------: |
+| Short requests and questions   |             $1.47 |       $1.17 |            21% less |
+| Work in parallel               |             $2.99 |       $2.47 | no clear difference |
+| Thirteen pieces in one message |             $3.46 |       $3.24 | no clear difference |
+| Conversation already heavy     |             $6.42 |       $6.19 | no clear difference |
+| Long conversation              |             $9.20 |       $7.66 |            17% less |
+
+One or two runs per side give an order of magnitude, not a proof. “No clear difference” means that the prices of both sides overlap, or that a single run per side shows a gap under 15%. On short requests, more than half of the saving comes from the replies suggested in grey, which Relais turns off. [Every model and effort](docs/benchmarks/README.md#other-ways-of-working)
 
 ## Work together
 

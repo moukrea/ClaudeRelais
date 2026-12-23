@@ -1,0 +1,137 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  usageBrief,
+  usageCases,
+  usageCells,
+  usageData,
+  usageNotes,
+  usageRows,
+  usageTable,
+} from '../scripts/guide/usages.mjs';
+
+// What the pages of the guide give a table, without the icons they need built.
+const en = { lang: 'en', l: (_, english) => english, p: (text) => text };
+const fr = { lang: 'fr', l: (french) => french, p: (text) => text };
+// A page may type its spaces and its bold text otherwise.
+const bare = (text) => text.replaceAll('\u00a0', ' ').replaceAll('*', '');
+
+test('Every pass adds up from its counters, says what ran and hides no failed step', () => {
+  for (const run of usageData.runs) {
+    const name = [run.case, run.side, run.model, run.effort].join(' ');
+    const rates = usageData.ratesPerMillionUsd[run.model];
+    // Haiku charges more for a long prompt, which totals cannot tell apart. Nor
+    // can they tell the tokens of a subagent that ran on another model.
+    for (const other of run.also ?? []) assert.ok(usageData.ratesPerMillionUsd[other], name);
+    if (run.model !== 'claude-haiku-5-5' && !run.also) {
+      const usd = Object.entries(rates).reduce((n, [key, rate]) => n + run[key] * rate, 0) / 1e6;
+      assert.ok(Math.abs(usd - run.measuredUsd) < 1e-6, name);
+    }
+    assert.ok(run.closingUsd >= run.measuredUsd - 1e-6, name);
+    assert.equal(run.failed?.length ?? 0, run.steps - run.passed, name);
+    assert.match(run.claude, /^\d+\.\d+\.\d+$/, name);
+    assert.match(run.extensions + ' ' + run.memory, /^(own own|none off)$/, name);
+    const relais = run.side === 'relais';
+    assert.equal(/^\d+\.\d+\.\d+$/.test(run.version), relais, name);
+    assert.equal(/^[0-9a-f]{12}$/.test(run.relais), relais, name);
+  }
+});
+
+test('The tables written in the pages match the published passes', () => {
+  const rows = usageRows(usageData);
+  const uses = Object.values(usageCases).flat();
+  for (const [suffix, k] of [
+    ['', en],
+    ['.fr', fr],
+  ]) {
+    for (const [name, table] of [
+      ['README', usageBrief],
+      ['docs/benchmarks/README', usageCells],
+    ]) {
+      const [header, ...expected] = table(k, rows).map((row) => row.map(bare));
+      const page = bare(readFileSync(new URL(`../${name}${suffix}.md`, import.meta.url), 'utf8'));
+      const written = page
+        .split('\n')
+        .filter((line) => line.startsWith('|'))
+        .map((line) => line.split('|').map((cell) => cell.trim()))
+        .map((cells) => cells.slice(1, -1));
+      assert.ok(written.map(String).includes(String(header)), name + suffix);
+      // Every row about a known use, so that a withdrawn pass leaves none behind.
+      const found = written.filter(([first]) => uses.some((use) => first.startsWith(use)));
+      assert.deepEqual(found, expected, name + suffix);
+      const notes = table === usageCells ? usageNotes(k, rows) : [];
+      for (const note of notes) assert.ok(page.includes(bare(note)), name + suffix);
+    }
+  }
+});
+
+test('Suggested replies do explain half of what short requests save, except at max effort', () => {
+  const short = usageRows(usageData).filter((row) => row.scenario === 'everyday' && row.change < 0);
+  for (const { effort, plain, relais } of short) {
+    const gap = (cost) => plain[cost].average - relais[cost].average;
+    assert.equal(gap('measured') <= gap('closing') / 2, effort !== 'max', effort);
+  }
+});
+
+// One pass of nine steps, before what a test changes in it.
+const pass = (side, closingUsd, more) => ({
+  ...{ case: 'everyday', side, model: 'claude-opus-5-6', effort: 'high', claude: '2.1.355' },
+  ...(side === 'relais' && { version: '0.18.3', relais: '60485c007b33' }),
+  ...{ extensions: 'none', memory: 'off', steps: 9, passed: 9 },
+  ...{ measuredUsd: closingUsd, closingUsd, ...more },
+});
+const cells = (k, ...runs) => usageCells(k, usageRows({ runs })).slice(1);
+
+test('A percentage needs ranges that stay apart and the same share of steps', () => {
+  const plain = [pass('plain', 2.54), pass('plain', 3.43, { measuredUsd: 2.6 })];
+  const [between] = cells(en, ...plain, pass('relais', 2.68));
+  assert.deepEqual(between.slice(2), [
+    ...['$2.99 (2 runs, $2.54 to $3.43)', '$2.68 (1 run)'],
+    ...['no clear difference', '4% more', '18 of 18 · 9 of 9'],
+  ]);
+  const [below] = cells(fr, ...plain, pass('relais', 2));
+  assert.deepEqual(below.slice(2).map(bare), [
+    ...['2,99 $ (2 passages, de 2,54 à 3,43 $)', '2,00 $ (1 passage)'],
+    ...['33 % de moins', '22 % de moins', '18 sur 18 · 9 sur 9'],
+  ]);
+  const undone = pass('relais', 2, { passed: 3 });
+  assert.deepEqual(cells(en, ...plain, undone)[0].slice(4, 6), Array(2).fill('not comparable'));
+  assert.deepEqual(cells(fr, ...plain, undone)[0].slice(4, 6), Array(2).fill('non comparable'));
+  // Two single passes never overlap, and still differ by chance.
+  const single = (usd) => cells(en, pass('plain', 2), pass('relais', usd))[0][4];
+  assert.deepEqual([1.75, 1.6, 2.4].map(single), ['no clear difference', '20% less', '20% more']);
+  // Fewer steps, all passed, is less work too.
+  const partial = pass('relais', 2, { steps: 5, passed: 5 });
+  assert.equal(cells(en, ...plain, partial)[0][4], 'not comparable');
+  // In the guide only a saving is green.
+  const table = (...runs) => usageTable(en, usageRows({ runs }));
+  assert.match(table(...plain, pass('relais', 2)), /<td class="less">33% less<small>22% less without/);
+  for (const other of [pass('relais', 2.68), pass('relais', 4), undone])
+    assert.doesNotMatch(table(...plain, other), /class="less"/);
+});
+
+test('A row holds both sides, one version of each tool and the same options', () => {
+  const sides = [pass('plain', 2), pass('relais', 1)];
+  const refused = (runs, why) => assert.throws(() => usageRows({ runs }), why);
+  refused([sides[0]], /Both sides/);
+  refused(
+    [...sides, pass('relais', 1, { version: '0.18.4', relais: 'other' })],
+    /Two versions of Relais/,
+  );
+  refused([...sides, pass('plain', 2, { claude: '2.1.356' })], /Two versions of Claude Code/);
+  refused([{ ...sides[0], case: 'other' }], /Unknown case/);
+  // The version is typed or printed. Only the digest tells which binary ran, in any row.
+  const rebuilt = [pass('plain', 6), pass('relais', 6, { relais: 'ceba4d867f0f' })];
+  refused([...sides, ...rebuilt.map((run) => ({ ...run, case: 'heavy' }))], /Two builds of Relais/);
+  const own = { extensions: 'own', memory: 'own' };
+  refused([...sides, pass('plain', 4, own)], /Both sides/);
+  const rows = cells(en, ...sides, pass('plain', 4, own), pass('relais', 1, own));
+  assert.deepEqual(
+    rows.map((row) => [row[0], row[4]]),
+    [
+      ['Short requests and questions', '50% less'],
+      ['Short requests and questions, with plugins in Claude Code alone', '75% less'],
+    ],
+  );
+});

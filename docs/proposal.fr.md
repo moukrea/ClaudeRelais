@@ -36,9 +36,9 @@ Ce modèle compare des découpages d’un travail qu’on sait déjà découper.
 
 ## 3. Ce que montrent les essais
 
-**Huit tickets liés.** Les [quatre dernières paires d’essais](benchmarks/README.fr.md) partent du même projet de prêt d’outils. Chaque parcours réussit les huit étapes sans correction. Lors de la dernière, les huit tickets coûtent **10,28 $ avec Claude Code seul et 7,78 $ avec Relais 0.18.3**. Sur les quatre paires, l’économie est de 14,2 % et varie de 2,3 % à 24,3 %. Un seul projet ne suffit pas à généraliser.
+**Huit tickets liés.** Les [cinq dernières paires d’essais](benchmarks/README.fr.md) partent du même projet de prêt d’outils. Chaque parcours réussit les huit étapes sans correction. Lors de la dernière, les huit tickets coûtent **9,82 $ avec Claude Code seul et 6,18 $ avec Relais 0.20.0**. Sur les cinq paires, l’économie est de 18,2 % et varie de 2,3 % à 37,1 %. Un seul projet ne suffit pas à généraliser.
 
-**Accord local.** Depuis la 0.18.1, un accord dans le chat déclenche une seule requête. Les huit accords du dernier parcours coûtent 0,35 $, déjà inclus dans le total. Depuis la 0.15.0, un formulaire peut recueillir un accord explicite sur un commit local à faible risque. Pour une modification de plusieurs lignes faite ici, la revue complète s’ouvre dans le navigateur du poste. Sans navigateur ou formulaire, la conversation reprend la revue. L’effet sur le coût reste à mesurer.
+**Accord local.** Depuis la 0.18.1, un accord dans le chat déclenche une seule requête. Depuis la 0.19.0, « J’ai relu et je valide » n’en demande aucune : les huit accords du dernier parcours n’ont rien coûté. Depuis la 0.15.0, un formulaire peut recueillir un accord explicite sur un commit local à faible risque. Pour une modification de plusieurs lignes faite ici, la revue complète s’ouvre dans le navigateur du poste. Sans navigateur ou formulaire, la conversation reprend la revue. L’effet sur le coût reste à mesurer.
 
 **Mesures archivées de la version 0.1.** Elles précèdent les sessions interactives de la version Rust. Il faut les refaire pour chiffrer le gain actuel.
 
