@@ -1580,6 +1580,39 @@ dialog::backdrop {
 .usages td:not(.less) {
   color: inherit;
 }
+@media (max-width: 640px) {
+  .usages,
+  .usages tbody {
+    display: block;
+    min-width: 0;
+  }
+  .usages thead {
+    display: none;
+  }
+  .usages tbody tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 16px;
+    padding: 16px 18px;
+  }
+  .usages tbody :is(th, td) {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+  }
+  .usages tbody :is(th, td:last-child) {
+    grid-column: 1 / -1;
+  }
+  .usages td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--sub);
+    font-size: 12px;
+  }
+}
 .measures small {
   display: block;
   color: var(--sub);

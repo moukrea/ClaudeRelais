@@ -135,7 +135,7 @@ export function usageNotes({ l, lang }, rows) {
   const versions = (tool) => list.format(new Set(rows.map((row) => row[tool])));
   return [
     l(
-      `Mesuré avec Relais ${versions('version')}, sur Claude Code ${versions('claude')}. Un ou deux passages par côté donnent un ordre de grandeur, pas une preuve. Un pourcentage n’apparaît que si les deux fourchettes ne se recoupent pas et si les deux côtés ont réussi la même part des étapes. Avec un seul passage de chaque côté, il faut aussi au moins 15 % d’écart.`,
+      `Mesuré avec Relais ${versions('version')}, sur Claude Code ${versions('claude')}. Un ou deux passages par côté donnent un ordre de grandeur, pas une preuve. Un pourcentage n’apparaît que si les deux fourchettes ne se recoupent pas et si les deux côtés ont réussi la même part des étapes. Avec un seul passage de chaque côté, il faut aussi au moins 15\u00a0% d’écart.`,
       `Measured with Relais ${versions('version')}, on Claude Code ${versions('claude')}. One or two runs per side give an order of magnitude, not a proof. A percentage appears only when the two ranges do not overlap and both sides passed the same share of steps. With a single run on each side, the gap must also reach 15%.`,
     ),
     l(
@@ -193,8 +193,10 @@ export function usageTable(kit, rows = usageRows(usageData)) {
   const { l, p } = kit;
   const text = usageLabels(kit);
   const [above, below] = usageNotes(kit, rows);
-  const cell = (side) =>
-    `<td>${text.usd(side.closing.average)}<small>${text.passes(side)}</small><small>${text.steps(side)} ${l('étapes', 'steps')}</small></td>`;
+  const [plain, relais] = ['Claude Code', l('Avec Relais', 'With Relais')];
+  // On a phone a row becomes a card, whose cells name themselves.
+  const cell = (side, name) =>
+    `<td data-label="${name}">${text.usd(side.closing.average)}<small>${text.passes(side)}</small><small>${text.steps(side)} ${l('étapes', 'steps')}</small></td>`;
   const change = ({ change, measured }) => {
     const rest = l('sans réponses suggérées ni compactages', 'without suggested replies or compactions');
     // The same words twice would add nothing.
@@ -202,11 +204,11 @@ export function usageTable(kit, rows = usageRows(usageData)) {
     return `<td class="${change < -0.005 ? 'less' : ''}">${text.change(change)}${more}</td>`;
   };
   return `${p(above)}<div class="tableWrap"><table class="measures usages">
-  <thead><tr><th>${l('Usage', 'Use')}</th><th>Claude Code</th><th>${l('Avec Relais', 'With Relais')}</th><th>${l('Coût', 'Cost')}</th></tr></thead>
+  <thead><tr><th>${l('Usage', 'Use')}</th><th>${plain}</th><th>${relais}</th><th>${l('Coût', 'Cost')}</th></tr></thead>
   <tbody>${rows
     .map(
       (row) =>
-        `<tr><th>${text.name(row)}<small>${text.model(row)}</small></th>${cell(row.plain)}${cell(row.relais)}${change(row)}</tr>`,
+        `<tr><th>${text.name(row)}<small>${text.model(row)}</small></th>${cell(row.plain, plain)}${cell(row.relais, relais)}${change(row)}</tr>`,
     )
     .join('')}</tbody></table></div>${p(below)}`;
 }

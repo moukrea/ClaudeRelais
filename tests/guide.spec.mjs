@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { pick } from './pick.mjs';
 import { test, expect } from '@playwright/test';
 import { preview } from '../scripts/guide/preview.mjs';
+import { usageData, usageRows } from '../scripts/guide/usages.mjs';
 
 let host;
 test.beforeAll(async () => {
@@ -146,7 +147,7 @@ test('Savings distinguish whole conversations from implementation-only compariso
       fr ? '84,76' : '84.76',
     );
     // The three published pairs are a plain table, with both units.
-    const rows = page.locator('#savings .measures tbody tr');
+    const rows = page.locator('#savings .measures:not(.usages) tbody tr');
     await expect(rows).toHaveCount(3);
     await expect(rows.first()).toContainText(fr ? '29 745 tokens' : '29,745 tokens');
     await expect(rows.first()).toContainText(fr ? '−35,5 %' : '−35.5%');
@@ -164,6 +165,24 @@ test('Savings distinguish whole conversations from implementation-only compariso
     await expect(page.locator('#express')).toContainText(fr ? 'libelles.js' : 'labels.js');
     await page.reload();
     await expect(page.locator('#express')).toBeInViewport();
+  }
+});
+
+test('The other ways of working show their result on a phone too', async ({ page }) => {
+  for (const [lang, width] of [
+    ['fr', 1280],
+    ['fr', 390],
+    ['en', 360],
+  ]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(host.url + lang + '/#savings');
+    const rows = page.locator('#savings .usages tbody tr');
+    await expect(rows).toHaveCount(usageRows(usageData).length);
+    await expect(rows.first().locator('.less')).toContainText(lang === 'fr' ? 'de moins' : 'less');
+    for (const row of await rows.all()) {
+      const { x, width: wide } = await row.locator('td').last().boundingBox();
+      expect(x >= 0 && x + wide <= width).toBe(true);
+    }
   }
 });
 
@@ -311,7 +330,7 @@ test('The full guide remains available with scripts disabled', async ({ browser 
   await expect(page.locator('#savings .chain-chart:visible')).toHaveCount(1);
   await expect(page.locator('.walk-nav:visible')).toHaveCount(0);
   await expect(page.locator('#checkout .w-compare .w-card:visible')).toHaveCount(2);
-  await expect(page.locator('#savings .measures')).toContainText('35,5');
+  await expect(page.locator('#savings .measures:not(.usages)')).toContainText('35,5');
   await expect(page.locator('#questions .channel-row:visible')).toHaveCount(5);
   await expect(page.locator('#switchLanguage')).toHaveAttribute('href', '../en/');
   await page.close();
