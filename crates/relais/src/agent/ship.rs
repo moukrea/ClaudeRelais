@@ -10,38 +10,54 @@ const LATE: Duration = Duration::from_secs(90);
 fn pace() -> Duration {
     Duration::from_millis(envvar("RELAIS_TEST_FORGE_MS").parse().unwrap_or(15_000))
 }
+/// Whether a remote gave no answer, as opposed to one that refuses.
+fn silent(e: &anyhow::Error) -> bool {
+    re!(r"(?i)could not resolve host|name resolution|connection (refused|reset|timed out)|operation timed out|network is unreachable|no route to host|early eof|unexpected disconnect|returned error: 5\d\d")
+        .is_match(&e.to_string())
+}
 impl Runner<'_> {
-    /// Push the delivered commit to the base of the project, forward only.
-    /// Returns the milestones reached, to be kept with the delivery.
-    pub(super) fn ship(&self, commit: &str) -> Result<V> {
-        if self.r["merge"] != "push" || intermediate(&self.t) {
-            return Ok(V::Null);
+    /// A finished work does not stop because the remote is silent for a moment.
+    fn insist<T>(&self, work: impl Fn() -> Result<T>) -> Result<T> {
+        for wait in [2, 10, 30, 60] {
+            match work() {
+                Err(e) if silent(&e) => self.rest(Duration::from_secs(wait))?,
+                other => return other,
+            }
         }
+        work()
+    }
+    /// Push a finished commit to the base of the project, forward only. Says
+    /// how the base has it, or nothing when the base moved since the checks.
+    pub(super) fn push(&self, commit: &str) -> Result<Option<V>> {
         let dir = source(&self.w);
         let base = self.base();
-        git::fetch(dir, base)?;
-        let far = git::rev(dir, &format!("refs/remotes/origin/{base}"))?;
+        let look = || {
+            git::fetch(dir, base)?;
+            git::rev(dir, &format!("refs/remotes/origin/{base}"))
+        };
+        let far = self.insist(look)?;
         // Another delivery may already have carried this one along.
         let mut carried = git::carried(dir, commit, &far)?;
         if !carried {
-            check!(
-                far.is_empty() || git::ancestor(dir, &far, commit)?,
-                409,
-                "The base advanced. Resume to refresh the branch and checks."
-            );
-            if !self.own_merge(commit)? {
-                git::git(
-                    dir,
-                    &[
-                        "push",
-                        "--quiet",
-                        "origin",
-                        &format!("{commit}:refs/heads/{base}"),
-                    ],
-                )?;
+            if !far.is_empty() && !git::ancestor(dir, &far, commit)? {
+                return Ok(None);
             }
-            git::fetch(dir, base)?;
-            carried = git::carried(dir, commit, &self.tip()?)?
+            let target = format!("{commit}:refs/heads/{base}");
+            let sent = self.own_merge(commit).and_then(|own| {
+                if !own {
+                    self.insist(|| git::git(dir, &["push", "--quiet", "origin", &target]))?;
+                }
+                Ok(())
+            });
+            let now = self.insist(look)?;
+            carried = git::carried(dir, commit, &now)?;
+            if !carried && now != far && sent.is_err() {
+                // Someone else was faster.
+                return Ok(None);
+            }
+            if !carried {
+                sent?
+            }
         }
         check!(carried, 409, "Merged commit not found on the base");
         let tip = self.tip()?;
@@ -50,9 +66,7 @@ impl Runner<'_> {
         } else {
             &tip
         };
-        let mut stages = vec![json!({"stage":"merged","reference":cut(merged, 12)})];
-        stages.extend(self.deploy(commit)?);
-        self.recorded(stages)
+        Ok(Some(json!({"stage":"merged","reference":cut(merged, 12)})))
     }
     /// The merge of the project itself, when it has its own command.
     fn own_merge(&self, commit: &str) -> Result<bool> {
@@ -69,12 +83,31 @@ impl Runner<'_> {
             &format!("refs/remotes/origin/{}", self.base()),
         )
     }
-    fn base(&self) -> &str {
+    pub(super) fn base(&self) -> &str {
         self.w.s("baseRef").trim_start_matches("refs/heads/")
+    }
+    /// Its turn to deliver for the project on this device. Each commit is then
+    /// checked on what the one before has left, instead of all of them on a
+    /// base that the first one moves.
+    pub(super) fn turn(&self) -> Result<rusqlite::Connection> {
+        let folder = self.c.root.join("land");
+        private_dir(&folder)?;
+        let file = folder.join(format!("{}.sqlite", self.t.s("project")));
+        let lease = rusqlite::Connection::open(file)?;
+        lease.busy_timeout(Duration::from_millis(500))?;
+        loop {
+            match lease.execute_batch("BEGIN IMMEDIATE") {
+                Ok(()) => return Ok(lease),
+                Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => {
+                    check!(!self.stop.stopped(), 409, "Job interrupted")
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
     }
     /// Only a manager says that a commit is released, or a project that lets
     /// its checks approve. The steps run all the same.
-    fn recorded(&self, stages: Vec<V>) -> Result<V> {
+    pub(super) fn recorded(&self, stages: Vec<V>) -> Result<V> {
         let me = self.c.me()?;
         let may = me["projects"].list().iter().any(|p| {
             p["id"] == self.t["project"] && (p["role"] == "manager" || p["approval"] == "checks")
@@ -87,7 +120,7 @@ impl Runner<'_> {
     }
     /// Deploy the base as the remote has it: never an older state than the
     /// one already there. One deployment at a time for a project.
-    fn deploy(&self, commit: &str) -> Result<Option<V>> {
+    pub(super) fn deploy(&self, commit: &str) -> Result<Option<V>> {
         let command = self.r.s("deploy");
         if command.is_empty() {
             return Ok(None);
@@ -99,7 +132,7 @@ impl Runner<'_> {
         lease.busy_timeout(Duration::from_secs(self.r.i("timeoutSeconds") as u64 * 2))?;
         lease.execute_batch("BEGIN IMMEDIATE")?;
         let dir = source(&self.w);
-        git::fetch(dir, self.base())?;
+        self.insist(|| git::fetch(dir, self.base()))?;
         let tip = self.tip()?;
         check!(
             git::carried(dir, commit, &tip)?,
@@ -179,7 +212,7 @@ impl Runner<'_> {
                 // The host may not answer for a moment.
                 Err(_) if misses < 4 => {
                     misses += 1;
-                    self.rest()?;
+                    self.rest(pace())?;
                     continue;
                 }
                 Err(e) => return Err(e),
@@ -204,6 +237,13 @@ impl Runner<'_> {
                 forge::Pipeline::Silent if timer.elapsed() < LATE.min(pace() * 6) => {}
                 _ if !asked => {
                     let commit = info.s("sha");
+                    if self.clashes(commit) {
+                        self.corrected(tr(
+                            "What landed since conflicts with this request. Resume it to settle the conflict.",
+                        ))?;
+                        self.owing = true;
+                        return Ok(());
+                    }
                     if !self.own_merge(commit)? {
                         forge::merge(&self.w, &self.r)?
                     } else {
@@ -219,14 +259,22 @@ impl Runner<'_> {
                 }
                 _ => {}
             }
-            self.rest()?
+            self.rest(pace())?
         }
     }
-    fn rest(&self) -> Result<()> {
+    /// The base has what conflicts with this request: the host would refuse to
+    /// merge it, whoever asks.
+    fn clashes(&self, commit: &str) -> bool {
+        let dir = source(&self.w);
+        git::fetch(dir, self.base())
+            .and_then(|()| git::clash(dir, &self.tip()?, commit))
+            .unwrap_or(false)
+    }
+    fn rest(&self, time: Duration) -> Result<()> {
         let wait = Instant::now();
-        while wait.elapsed() < pace() {
+        while wait.elapsed() < time {
             check!(!self.stop.stopped(), 409, "Stopped");
-            std::thread::sleep(Duration::from_millis(100).min(pace()));
+            std::thread::sleep(Duration::from_millis(100).min(time));
         }
         Ok(())
     }

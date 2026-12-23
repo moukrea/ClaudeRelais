@@ -189,7 +189,7 @@ test('A review cut short is taken up again on the same commit, and nothing else 
     ['worker', 'review', 'review'],
   );
 });
-test('A review cut short starts over from the work once the base has moved', (t) => {
+test('A review cut short reads the work again on the base that moved, without another session', (t) => {
   const { cli, run, draft, git, cwd } = fixture(t, 'cut-review');
   const { id } = draft('--high');
   assert.notEqual(run('go', id).status, 0);
@@ -203,7 +203,7 @@ test('A review cut short starts over from the work once the base has moved', (t)
   assert.equal(git('merge-base', 'main', ticket.evidence.sha), git('rev-parse', 'main'));
   assert.deepEqual(
     cli('runs', id).map((r) => r.role),
-    ['worker', 'review', 'worker', 'review'],
+    ['worker', 'review', 'review'],
   );
 });
 test('A plan, a summary and a review that run long are cut with a note, not refused', (t) => {
@@ -446,25 +446,29 @@ test('The holder corrects a frozen test and keeps the proof of its first failure
   assert.equal(done.evidence.red, first);
   assert.equal(done.point.kind, 'delivery');
 });
-test('A base change invalidates approval. Recheck verifies without inference', (t) => {
+test('A base change invalidates approval. The work is verified again without inference', (t) => {
   const { git, cli, run, cwd } = fixture(t, 'normal', false);
-  const x = cli('quick', 'The answer', '--scope', 'answer.cjs');
+  let x = cli('quick', 'The answer', '--scope', 'answer.cjs');
   assert.equal(x.state, 'approval');
+  // The delivery takes the new base in by itself, and so does a check asked for.
+  for (const [n, command] of ['land', 'recheck'].entries()) {
+    if (command === 'land') cli('approve', x.id, '--commit', x.evidence.sha);
+    writeFileSync(join(cwd, `new${n}.txt`), 'A base change\n');
+    git('add', '.');
+    git('-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-qm', 'New requirement');
+    const again = cli(command, x.id);
+    assert.equal(again.state, 'approval', command);
+    assert.notEqual(again.evidence.sha, x.evidence.sha);
+    assert.equal(again.evidence.approval, undefined);
+    assert.equal(again.usage.requests, x.usage.requests);
+    assert.equal(cli('runs', x.id).length, 1);
+    assert.notEqual(run('approve', x.id, '--commit', x.evidence.sha).status, 0);
+    assert.equal(git('branch', '--list', 'relais/demo/integration'), '');
+    x = again;
+  }
   cli('approve', x.id, '--commit', x.evidence.sha);
-  writeFileSync(join(cwd, 'new.txt'), 'A base change\n');
-  git('add', 'new.txt');
-  git('-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-qm', 'New requirement');
-  assert.match(run('land', x.id).stderr, /advanced/);
-  const again = cli('recheck', x.id);
-  assert.equal(again.state, 'approval');
-  assert.notEqual(again.evidence.sha, x.evidence.sha);
-  assert.equal(again.evidence.approval, undefined);
-  assert.equal(again.usage.requests, x.usage.requests);
-  assert.equal(cli('runs', x.id).length, 1);
-  assert.notEqual(run('approve', x.id, '--commit', x.evidence.sha).status, 0);
-  cli('approve', x.id, '--commit', again.evidence.sha);
   assert.equal(cli('land', x.id).state, 'delivered');
-  assert.equal(git('show', 'relais/demo/integration:new.txt'), 'A base change');
+  assert.equal(git('show', 'relais/demo/integration:new1.txt'), 'A base change');
 });
 test('The verified commands are bound to the commit and destination', (t) => {
   const { cli, run, git } = fixture(t, 'normal', false);

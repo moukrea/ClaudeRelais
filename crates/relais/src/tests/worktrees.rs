@@ -71,10 +71,10 @@ fn red_green_and_integration_preserve_local_edits() -> Result<()> {
         .contains("frozen"));
     let commit = proof.s("sha");
     assert!(assert_clean(&c, &w, commit).is_err());
-    assert!(integrate(&c, &w, commit).is_err());
+    assert!(integrate(&c, &w, commit, false).is_err());
     git(tree(&w), &["restore", "tests/answer.js"])?;
-    integrate(&c, &w, commit)?;
-    integrate(&c, &w, commit)?;
+    assert!(integrate(&c, &w, commit, false)?);
+    assert!(integrate(&c, &w, commit, false)?);
     assert_eq!(at(&root, &integration("shop")?)?, commit);
     assert_eq!(at(&root, "HEAD")?, initial);
     assert_eq!(
@@ -101,14 +101,12 @@ fn advance_requires_fresh_proof() -> Result<()> {
         &root,
         &["commit", "--allow-empty", "-m", "Simultaneous change"],
     )?;
-    assert!(integrate(&c, &w, proof.s("sha"))
-        .unwrap_err()
-        .to_string()
-        .contains("advanced"));
+    assert!(!integrate(&c, &w, proof.s("sha"), false)?);
     let mut fresh = prepare(&c, &t, &r, false)?;
     let next = check_work(&c, &mut fresh, &t, &r, true, &stop)?;
     assert_ne!(proof["sha"], next["sha"]);
-    integrate(&c, &fresh, next.s("sha"))
+    assert!(integrate(&c, &fresh, next.s("sha"), false)?);
+    Ok(())
 }
 #[test]
 fn invalid_command_and_passing_test_are_not_red() -> Result<()> {
@@ -308,6 +306,32 @@ fn a_merge_that_changes_no_file_is_still_to_record() -> Result<()> {
     assert!(dirty(path)?);
     let done = snapshot(&c, &w, "Merge")?;
     assert!(!dirty(path)? && ancestor(path, &other, &done)?);
+    Ok(())
+}
+#[test]
+fn what_has_landed_stays_so_once_another_change_rewrites_it() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        w,
+        t,
+        _tmp,
+        ..
+    } = fixture()?;
+    fs::write(tree(&w).join("answer.js"), "module.exports = 42")?;
+    let work = snapshot(&c, &w, "Work")?;
+    let t = t.with(json!({"evidence":{"sha":work,"base":w["base"]}}));
+    fs::write(root.join("other.js"), "module.exports = 1")?;
+    git(&root, &["add", "."])?;
+    git(&root, &["commit", "-m", "Other"])?;
+    assert!(!landed(&root, &t, "main")?);
+    // Squashed there by a command of the project, which says nothing of it.
+    git(&root, &["merge", "--squash", &work])?;
+    git(&root, &["commit", "-m", "Squashed"])?;
+    assert!(landed(&root, &t, "main")?);
+    fs::write(root.join("answer.js"), "module.exports = 6 * 7")?;
+    git(&root, &["commit", "-am", "Next"])?;
+    assert!(landed(&root, &t, "main")?);
     Ok(())
 }
 #[test]

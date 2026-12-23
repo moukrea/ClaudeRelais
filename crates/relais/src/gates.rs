@@ -914,7 +914,10 @@ pub(crate) fn setup(c: &State, w: &mut V, r: &V, stop: &Cancel) -> Result<()> {
     if git(tree(w), &args)?.is_empty() {
         dependencies(w, r)?;
     }
-    if !r.s("prepare").is_empty() && !w.b("prepared") {
+    // The session settles an open merge first, or one that was saved with its
+    // marks when it stopped. The checks then come back here.
+    let settled = conflicted(w).is_empty() && !midway(tree(w))?;
+    if !r.s("prepare").is_empty() && !w.b("prepared") && settled {
         let out = execute(c, w, r, r.s("prepare"), "prepare", stop, None)?;
         check!(
             out.ok,
@@ -1077,6 +1080,8 @@ pub(crate) fn check_work(
     if w.has("handed") {
         w["handed"]["sha"] = json!(commit)
     }
+    // The base may have moved since the last preparation.
+    setup(c, w, r, stop)?;
     check!(
         !changes(tree(w), w.s("base"))?.is_empty(),
         409,

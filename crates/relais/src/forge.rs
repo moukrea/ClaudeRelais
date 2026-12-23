@@ -1,4 +1,4 @@
-use crate::{common::*, git, process::capture};
+use crate::{common::*, config::State, git, process::capture};
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 fn remote(w: &V, cli: &str, args: &[&str]) -> Result<String> {
     let out = capture(
@@ -249,10 +249,10 @@ pub(crate) fn merge(w: &V, r: &V) -> Result<()> {
     Ok(())
 }
 /// Publish the verified tree as one commit that follows the project's
-/// conventions. Bundles keep their step history. Returns the request link and
-/// the delivery record to keep with the worktree.
-pub(crate) fn publish(w: &V, t: &V, r: &V) -> Result<(String, V)> {
-    let w = &whole(w);
+/// conventions. Bundles keep their step history. Returns the request link, and
+/// keeps with the worktree what was pushed.
+pub(crate) fn publish(c: &State, record: &mut V, t: &V, r: &V) -> Result<String> {
+    let w = &whole(record);
     let base = w
         .s("baseRef")
         .strip_prefix("refs/heads/")
@@ -271,7 +271,10 @@ pub(crate) fn publish(w: &V, t: &V, r: &V) -> Result<(String, V)> {
     let head = if w.has("bundle") {
         commit.to_owned()
     } else {
-        let parent = git::tip(dir, w.s("baseRef"), w.b("follow"))?;
+        // On the base that its checks ran on: it undoes nothing of what landed
+        // since, and is the same commit each time it is sent.
+        let tip = git::tip(dir, w.s("baseRef"), w)?;
+        let parent = git::git(dir, &["merge-base", &tip, commit])?;
         git::delivery_commit(dir, commit, &parent, &title)?
     };
     let branch = remote_branch(w, t, r, base, &head)?;
@@ -293,6 +296,9 @@ pub(crate) fn publish(w: &V, t: &V, r: &V) -> Result<(String, V)> {
     }
     push.extend(["origin", &target]);
     git::git(dir, &push)?;
+    // Even if the host then opens no request: the next try replaces it.
+    record["delivery"] = delivery.clone();
+    git::save(c, record)?;
     let known = w.clone().with(json!({"delivery":delivery}));
     if let Some(existing) = info(&known, r).filter(|v| !v.b("closed") && !v.b("merged")) {
         check!(
@@ -300,7 +306,7 @@ pub(crate) fn publish(w: &V, t: &V, r: &V) -> Result<(String, V)> {
             409,
             "The existing request does not match the expected commit or base."
         );
-        return Ok((existing.s("url").into(), delivery));
+        return Ok(existing.s("url").into());
     }
     let mut args = vec![if github { "pr" } else { "mr" }, "create"];
     if t["risk"] == "high" && r["merge"] == "person" {
@@ -325,13 +331,12 @@ pub(crate) fn publish(w: &V, t: &V, r: &V) -> Result<(String, V)> {
     }
     let result = remote(w, cli, &args)?;
     let link = re!(r"https://\S+/(?:pull|merge_requests)/[0-9]+").find(&result);
-    let link = link.map(|m| m.as_str().to_owned()).ok_or_else(|| {
+    link.map(|m| m.as_str().to_owned()).ok_or_else(|| {
         fault(
             409,
             "Pull or merge request URL unavailable. Check your Git host.",
         )
-    })?;
-    Ok((link, delivery))
+    })
 }
 
 #[cfg(test)]

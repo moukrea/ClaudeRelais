@@ -226,17 +226,25 @@ fn next(c: &State, id: &str) -> Result<PathBuf> {
 pub(crate) fn fingerprint(c: &State, project: &str, r: &V) -> Result<String> {
     Ok(fingerprints(c, project, r)?.swap_remove(0))
 }
+/// The one to remember comes first: it goes by the copy of this checkout, so
+/// that what others push stops nothing. Where the project follows its remote, a
+/// grant may also go by what the remote had, as an earlier release wrote it.
 fn fingerprints(c: &State, project: &str, r: &V) -> Result<Vec<String>> {
-    let base = git::current_base(c, project, r, &V::Null)?;
-    let origin = git::try_git(
-        git::source(&base),
-        &["remote", "get-url", "--push", "origin"],
-    )?;
-    let ordered=json!({"repo":base["repo"],"baseRef":base["baseRef"],"main":base["main"],"target":base["target"],"targetSha":base["targetSha"],"start":base["start"],"stageHead":base["stageHead"],"initial":base["initial"]}).compact();
-    Ok(recorded(r)
-        .iter()
-        .map(|r| signature(&json!([r, ordered, origin])))
-        .collect())
+    let mut all = vec![];
+    for follow in [false, true] {
+        if follow && !git::follows(r) {
+            break;
+        }
+        let base = git::base_by(c, project, r, &V::Null, &json!({"follow":follow}))?;
+        let origin = git::try_git(
+            git::source(&base),
+            &["remote", "get-url", "--push", "origin"],
+        )?;
+        let ordered=json!({"repo":base["repo"],"baseRef":base["baseRef"],"main":base["main"],"target":base["target"],"targetSha":base["targetSha"],"start":base["start"],"stageHead":base["stageHead"],"initial":base["initial"]}).compact();
+        let signed = |r: &V| signature(&json!([r, ordered, origin]));
+        all.extend(recorded(r).iter().map(signed))
+    }
+    Ok(all)
 }
 pub(crate) fn remember_plan(c: &Client, tickets: &[V], expected: &[String]) -> Result<bool> {
     if tickets.len() != expected.len() {
@@ -363,23 +371,38 @@ pub(crate) fn outcome(c: &State, t: &V, run: &V) -> Result<()> {
         &json!({"session":t["claim"]["session"],"sent":sent,"again":again}),
     )
 }
+/// Marks a ticket whose job ended without its session being at fault: the
+/// machine stopped, or another delivery came first. The service takes it up
+/// again as after an outage, and other starts need not wait.
+pub(crate) fn cut(c: &State, t: &V) -> Result<()> {
+    let own = cut_short(c, t.s("id"))?;
+    let sent = read_json(&own, V::Null)?.i("sent") + 1;
+    let again = jobs::permits(c, t.s("id"), "again")?;
+    write_json(
+        &own,
+        &json!({"session":t["claim"]["session"],"sent":sent,"again":again,"rev":t["rev"]}),
+    )
+}
 /// Until when the service starts no session.
 pub(crate) fn hold(c: &State) -> Result<i64> {
     Ok(read_json(outage(c), V::Null)?.i("until"))
 }
-/// Whether an outage is all that stopped this ticket. It is taken up again
-/// once for each: a launch that then fails for another reason is left to the
-/// person, like sessions cut each time they get somewhere.
+/// Whether an outage or the like is all that stopped this ticket. It is taken
+/// up again once for each: a launch that then fails for another reason is left
+/// to the person, like sessions cut each time they get somewhere.
 pub(crate) fn interrupted(c: &Client, t: &V) -> Result<bool> {
-    if t["point"]["kind"] != "machine"
-        || t["claim"]["device"] != c.device()
-        || t.b("busy")
-        || t.b("blocked")
-    {
+    if t["claim"]["device"] != c.device() || t.b("busy") || t.b("blocked") {
         return Ok(false);
     }
     let own = read_json(cut_short(c, t.s("id"))?, V::Null)?;
-    Ok(own.is_object()
+    // A person pauses a ticket too: nothing has changed on this one since.
+    let stopped = match t["point"].s("kind") {
+        "machine" => true,
+        "pause" => own["rev"] == t["rev"],
+        _ => false,
+    };
+    Ok(stopped
+        && own.is_object()
         && own["session"] == t["claim"]["session"]
         && own.i("sent") <= 3
         && own.i("again") == jobs::permits(c, t.s("id"), "again")? as i64)
@@ -389,6 +412,43 @@ pub(crate) fn interrupted(c: &Client, t: &V) -> Result<bool> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn what_others_push_leaves_a_plan_as_it_was_confirmed() -> Result<()> {
+        let (tmp, c) = crate::tests::isolated()?;
+        let (root, far) = (tmp.path().join("shop"), tmp.path().join("far"));
+        let run = |args: &[&str]| git::git(&root, args);
+        private_dir(&root)?;
+        run(&["init", "-q", "-b", "main"])?;
+        run(&["config", "user.name", "Test"])?;
+        run(&["config", "user.email", "test@localhost"])?;
+        let commit = |name: &str| run(&["commit", "-q", "--allow-empty", "-m", name]);
+        commit("Initial")?;
+        run(&["clone", "-q", "--bare", ".", &far.to_string_lossy()])?;
+        run(&["remote", "add", "origin", &far.to_string_lossy()])?;
+        run(&["fetch", "-q", "origin"])?;
+        // Someone else pushes, and this checkout only hears of it.
+        let theirs = |name: &str| -> Result<()> {
+            run(&["checkout", "-q", "--detach", "origin/main"])?;
+            commit(name)?;
+            run(&["push", "-q", "origin", "HEAD:main"])?;
+            run(&["checkout", "-q", "main"]).map(drop)
+        };
+        theirs("One")?;
+        c.bind("shop", &root, true)?;
+        let r = crate::config::defaults().with(json!({"base":"main","delivery":"github"}));
+        let known = || fingerprints(&c, "shop", &r);
+        // By this copy, then by the remote, as an earlier release could.
+        let all = known()?;
+        let (confirmed, earlier) = (&all[0], &all[all.len() / 2]);
+        assert_eq!(fingerprint(&c, "shop", &r)?, *confirmed);
+        assert_ne!(confirmed, earlier);
+        theirs("Two")?;
+        let now = known()?;
+        assert!(now.contains(confirmed) && !now.contains(earlier));
+        commit("Mine")?;
+        assert!(!known()?.contains(confirmed));
+        Ok(())
+    }
     #[test]
     fn a_grant_outlives_an_update_of_the_defaults() {
         let now = crate::config::defaults();

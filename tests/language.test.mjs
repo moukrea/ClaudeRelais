@@ -72,4 +72,6 @@ test('Only built-in prompts are localised, never a user question or an option', 
     detail: 'Pris sur Desktop',
   });
   assert.equal(eventText('note', 'Claimed on Desktop', 'fr').detail, 'Claimed on Desktop');
+  const advanced = 'The base advanced: it is merged here and the checks run again.';
+  assert.match(eventText('refresh', advanced, 'fr').detail, /^La base a avancé/);
 });

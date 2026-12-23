@@ -100,6 +100,11 @@ impl Runner<'_> {
         {
             self.set("session", json!({"session":uid()}))?
         }
+        if role == "worker" && self.w.has("handed") {
+            // What an earlier session handed in is no longer how the work stands.
+            self.w.without(&["handed"]);
+            git::save(self.c, &self.w)?
+        }
         self.ownership()?;
         // A general pause also holds the next session of a run already under way.
         check!(

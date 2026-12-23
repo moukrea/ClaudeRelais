@@ -1,4 +1,6 @@
 use super::*;
+/// How many times a delivery follows a base that keeps moving.
+const CHASES: usize = 5;
 /// The changed lines above which the work of an agent is read by another one.
 const LONG: i64 = 400;
 /// Whether a change is too long to go without a second reading. The person
@@ -36,6 +38,28 @@ fn edited(events: &[V], since: i64) -> bool {
             .any(|e| e["action"] == "edit" && e.i("rev") > since)
 }
 impl Runner<'_> {
+    /// Takes in what landed while a session worked, before the checks: they
+    /// would only have to run again on it. False when that opens a conflict,
+    /// which no mark in the files always tells: the session settles it first.
+    fn catch_up(&mut self) -> Result<bool> {
+        if !git::conflicted(&self.w).is_empty() {
+            return Ok(true);
+        }
+        if git::follows(&self.r) {
+            // Without an answer, the delivery finds out later.
+            let _ = git::fetch(source(&self.w), self.base());
+        }
+        if !git::overtaken(&self.w)? {
+            return Ok(true);
+        }
+        let name = forge::subject(&self.w, &self.t, &self.r);
+        git::record(self.c, &self.w, &self.t, &name)?;
+        // What the session had to settle is in that commit.
+        self.w.without(&["conflicts"]);
+        git::save(self.c, &self.w)?;
+        self.w = git::prepare(self.c, &self.t, &self.r, true)?;
+        Ok(!self.w.has("conflicts"))
+    }
     pub(super) fn submit(
         &mut self,
         summary: &str,
@@ -44,6 +68,9 @@ impl Runner<'_> {
         findings: &V,
         inline: bool,
     ) -> Result<()> {
+        if self.agent && !self.catch_up()? {
+            return Ok(());
+        }
         git::assert_recipe(
             self.c,
             &self.w,
@@ -247,8 +274,9 @@ impl Runner<'_> {
         self.set("review", json!({"sha":e["sha"],"ok":true,"text":text}))?;
         Ok(true)
     }
-    fn land(&mut self) -> Result<()> {
-        let (w, t, r) = (&self.w, &self.t, &self.r);
+    /// The commit to deliver, as its checks left it.
+    fn proven(&self) -> Result<String> {
+        let (w, t) = (&self.w, &self.t);
         check!(
             t["state"] == "landing" && t.has("evidence"),
             409,
@@ -264,35 +292,162 @@ impl Runner<'_> {
             409,
             "Local evidence not found. Resume the ticket."
         );
-        if intermediate(t) || r["delivery"] == "integration" {
-            git::integrate(self.c, w, commit)?;
-            let commit = commit.to_owned();
-            let stages = self.ship(&commit)?;
-            self.set(
-                "land",
-                json!({"sha":commit,"delivery":self.w.s("target").trim_start_matches("refs/heads/"),"stages":stages}).compact(),
-            )
-        } else {
-            git::assert_base(w)?;
+        Ok(commit.to_owned())
+    }
+    /// Brings a finished commit where the project wants it. When its base moved
+    /// since the checks, because another ticket or another device came first,
+    /// it is brought up to date and tried again.
+    fn land(&mut self) -> Result<()> {
+        let step = intermediate(&self.t);
+        let own = step || self.r["delivery"] == "integration";
+        // Someone who said yes to this very commit waits for no other delivery,
+        // and is shown the next commit instead of having it delivered.
+        let asked = self.opts.b("asked");
+        let turn = (own && !step && !asked).then(|| self.turn()).transpose()?;
+        let mut stages = vec![];
+        for chase in 0.. {
+            let reached = if own { self.carry()? } else { self.publish()? };
+            if let Some(reached) = reached {
+                stages = reached;
+                break;
+            }
             check!(
-                t["evidence"].has("approval"),
+                chase < CHASES && !asked,
                 409,
-                "Human approval required before publication."
+                "The base advanced. Resume to refresh the branch and checks."
             );
-            let (link, delivery) = forge::publish(w, t, r)?;
-            let commit = commit.to_owned();
-            self.w["delivery"] = delivery;
-            git::save(self.c, &self.w)?;
-            let follow = self.r["merge"] != "person";
-            self.set(
-                "published",
-                json!({"sha":commit,"link":link,"auto":follow.then_some(true)}).compact(),
-            )?;
-            if follow {
+            self.refresh()?;
+            if self.t["state"] == "review" && !self.opts.b("manual") {
+                self.review()?
+            }
+            if self.t["state"] != "landing" {
+                return Ok(());
+            }
+        }
+        // The next delivery need not wait for this one to be deployed.
+        drop(turn);
+        if !own {
+            if self.r["merge"] != "person" {
                 self.settle(Self::merge)?
             }
-            Ok(())
+            return Ok(());
         }
+        let commit = self.t["evidence"].s("sha").to_owned();
+        if self.r["merge"] == "push" && !step {
+            stages.extend(self.deploy(&commit)?)
+        }
+        let stages = self.recorded(stages)?;
+        self.set(
+            "land",
+            json!({"sha":commit,"delivery":self.w.s("target").trim_start_matches("refs/heads/"),"stages":stages}).compact(),
+        )
+    }
+    /// Puts the commit on the base of the remote, if the project says so, then
+    /// on the branch of this machine: refused there, nothing has moved here.
+    /// Nothing when the base moved.
+    fn carry(&self) -> Result<Option<Vec<V>>> {
+        let commit = self.proven()?;
+        let push = self.r["merge"] == "push" && !intermediate(&self.t);
+        let mut stages = vec![];
+        if push {
+            let Some(merged) = self.push(&commit)? else {
+                return Ok(None);
+            };
+            stages.push(merged)
+        }
+        Ok(git::integrate(self.c, &self.w, &commit, push)?.then_some(stages))
+    }
+    /// Opens the request of an approved commit, or updates the one it has. The
+    /// host merges it with what landed since. Nothing when nobody has to look
+    /// at it before Relais merges it: its checks then run on the latest base.
+    fn publish(&mut self) -> Result<Option<Vec<V>>> {
+        let commit = self.proven()?;
+        let auto = self.t["evidence"].s("approval").starts_with("auto:");
+        if auto && self.r["merge"] != "person" && git::overtaken(&self.w)? {
+            return Ok(None);
+        }
+        git::assert_base(&self.w)?;
+        check!(
+            self.t["evidence"].has("approval"),
+            409,
+            "Human approval required before publication."
+        );
+        let link = forge::publish(self.c, &mut self.w, &self.t, &self.r)?;
+        let follow = self.r["merge"] != "person";
+        self.set(
+            "published",
+            json!({"sha":commit,"link":link,"auto":follow.then_some(true)}).compact(),
+        )?;
+        Ok(Some(vec![]))
+    }
+    /// Takes the new base into a commit that waits for its delivery, and checks
+    /// the result. What needs a decision goes to a session, if this job opens
+    /// any.
+    fn refresh(&mut self) -> Result<()> {
+        let before = self.t["evidence"].clone();
+        let claim = &self.t["claim"];
+        let text = tr("The base advanced: it is merged here and the checks run again.");
+        let body = json!({"sha":before["sha"],"text":text,"work":true,"session":self.t["session"],
+            "manual":claim["manual"],"watch":claim["watched"],"managed":claim["managed"]});
+        // A store of an earlier release does not know this step.
+        self.set("refresh", body.compact()).map_err(|_| {
+            fault(
+                409,
+                "The base advanced. Resume to refresh the branch and checks.",
+            )
+        })?;
+        let done = self.renew(&before);
+        self.owing = done.is_err() && !self.agent;
+        done
+    }
+    fn renew(&mut self, before: &V) -> Result<()> {
+        self.w = git::prepare(self.c, &self.t, &self.r, self.agent)?;
+        if self.w.has("conflicts") {
+            return Ok(());
+        }
+        self.confirm(before, false)
+    }
+    /// Checks a finished work again and hands it in, without a session. The yes
+    /// a person gave to its former commit does not cover this one. A favourable
+    /// review does, as long as the change reads the same.
+    pub(super) fn confirm(&mut self, before: &V, ask: bool) -> Result<()> {
+        let same = |c: &Self, base: &str, commit: &str| {
+            git::change(tree(&c.w), base, commit).unwrap_or_else(|_| uid())
+        };
+        let read = before
+            .has("review")
+            .then(|| same(self, before.s("base"), before.s("sha")));
+        let yes = before.s("approval");
+        let ask = ask
+            || before.has("complete") && !before.b("complete")
+            || !yes.is_empty() && !yes.starts_with("auto:");
+        let assumptions = before["assumptions"]
+            .strings()
+            .into_iter()
+            .filter(|v| !finale(&self.t) || !re!("^R-[A-F0-9]{10} · ").is_match(v))
+            .collect::<Vec<_>>();
+        self.submit(
+            before.s("summary"),
+            &json!(assumptions),
+            ask,
+            &json!(before["findings"].list()),
+            false,
+        )?;
+        let e = &self.t["evidence"];
+        let now = sha(e.s("sha")).unwrap_or_default().to_owned();
+        if self.t["state"] != "review" || read != Some(same(self, e.s("base"), &now)) {
+            return Ok(());
+        }
+        // Kept once already, it says on which commit it was given.
+        let (given, review) = (tr("Given on commit "), before.s("review"));
+        let text = if review.starts_with(given) {
+            review.to_owned()
+        } else {
+            let same = tr(", whose changes are the same · ");
+            format!("{given}{}{same}{review}", cut(before.s("sha"), 12))
+        };
+        let text = fitted(&json!(text), 1600)?;
+        self.set("review", json!({"sha":now,"ok":true,"text":text}))
     }
     pub fn sync(mut self, retry: bool, reason: Option<&str>) -> Result<V> {
         let (t, r) = (&self.t, &self.r);
@@ -393,13 +548,7 @@ impl Runner<'_> {
                     s.opts
                         .merge(json!({"manual":true,"recheck":true,"machine":true}));
                     s.reserve()?;
-                    s.submit(
-                        handed.s("summary"),
-                        &handed["assumptions"],
-                        false,
-                        &handed["findings"],
-                        false,
-                    )?;
+                    s.confirm(&handed, false)?;
                     s.verify_or_land()
                 });
             }
@@ -426,8 +575,7 @@ impl Runner<'_> {
             s.reserve()?;
             if s.t["state"]=="landing"{return s.verify_or_land()}
             s.w.without(&["last"]);git::save(s.c,&s.w)?;
-            let assumptions=before["assumptions"].strings().into_iter().filter(|v|!finale(&s.t)||!re!("^R-[A-F0-9]{10} · ").is_match(v)).collect::<Vec<_>>();
-            s.submit(before.s("summary"),&json!(assumptions),pending||before.has("approval")||!before.b("complete"),&json!([]),false)?;
+            s.confirm(&before,pending)?;
             s.verify_or_land()
         })
     }

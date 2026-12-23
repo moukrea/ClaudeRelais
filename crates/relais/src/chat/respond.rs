@@ -153,7 +153,8 @@ impl Conversation {
     /// awaited instead of telling the person that their approval failed.
     pub(super) fn land(&self, approved: &V) -> Result<V> {
         let id = approved.s("id");
-        let mine = Runner::new(&self.c, approved, json!({})).and_then(|r| r.deliver(None));
+        let mine =
+            Runner::new(&self.c, approved, json!({"asked":true})).and_then(|r| r.deliver(None));
         let e = match mine {
             Ok(t) => return Ok(t),
             Err(e) => e,

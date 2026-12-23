@@ -40,7 +40,12 @@ pub(crate) fn command(cwd: &Path) -> Command {
 /// stalling disk: a command cut short there stops work that had finished.
 const LIMIT: u64 = 300;
 pub(crate) fn run(cwd: &Path, args: &[&str], allow: bool, max: usize) -> Result<String> {
-    let out = capture(command(cwd).args(args), LIMIT, max)?;
+    let mut cmd = command(cwd);
+    if matches!(args[0], "fetch" | "push") {
+        // Why a remote did not answer is read here, not only shown.
+        cmd.env("LC_ALL", "C");
+    }
+    let out = capture(cmd.args(args), LIMIT, max)?;
     check!(
         !out.truncated,
         413,
@@ -162,6 +167,53 @@ pub(crate) fn carried(cwd: &Path, commit: &str, branch: &str) -> Result<bool> {
     let again = try_git(cwd, &["merge-tree", "--write-tree", branch, commit])?;
     let tree = try_git(cwd, &["log", "-1", "--format=%T", branch])?;
     Ok(!again.is_empty() && again == tree)
+}
+/// Whether a branch has what a delivered ticket brought. Squashed by the command
+/// that merged it on another device, it goes by the commit recorded there.
+pub(crate) fn landed(cwd: &Path, t: &V, branch: &str) -> Result<bool> {
+    let (base, sha) = (t["evidence"].s("base"), t["evidence"].s("sha"));
+    if carried(cwd, sha, branch)? {
+        return Ok(true);
+    }
+    for mark in t["milestones"].list() {
+        let name = mark.s("reference");
+        if mark["stage"] == "merged" && re!("^[0-9a-f]{12,40}$").is_match(name) {
+            let commit = rev(cwd, name)?;
+            if !commit.is_empty() && ancestor(cwd, &commit, branch)? {
+                return Ok(true);
+            }
+        }
+    }
+    // Another change may have rewritten it there since. The commit that brought
+    // it still holds it whole, and is one of those that touched its files.
+    let names = ["diff", "--no-renames", "--name-only", "-z", base, sha, "--"];
+    let files = paths(&try_git(cwd, &names)?);
+    if files.is_empty() {
+        return Ok(false);
+    }
+    let range = format!("{base}..{branch}");
+    let mut since = vec![
+        "rev-list",
+        "--first-parent",
+        "--max-count=200",
+        &range,
+        "--",
+    ];
+    since.extend(files.iter().take(200).map(String::as_str));
+    for commit in try_git(cwd, &since)?.lines() {
+        if carried(cwd, sha, commit)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+/// Whether two commits change the same lines, so that nobody can merge them
+/// without a decision.
+pub(crate) fn clash(cwd: &Path, one: &str, other: &str) -> Result<bool> {
+    let args = ["merge-tree", "--write-tree", one, other];
+    let out = capture(command(cwd).args(args), LIMIT, 8 * 1024 * 1024)?;
+    // It then prints the tree it could make, and nothing on any other failure.
+    Ok(!out.ok && out.out.lines().next().is_some_and(|line| sha(line).is_ok()))
 }
 /// Whether a merge, a rebase or the like waits for its conflicts in a folder.
 pub(crate) fn midway(cwd: &Path) -> Result<bool> {
@@ -285,6 +337,30 @@ pub(crate) fn sensitive_part(cwd: &Path, base: &str, r: &V) -> Result<String> {
     ];
     args.extend(files.iter().map(String::as_str));
     Ok(digest(git(cwd, &args)?))
+}
+/// What a commit adds and removes since its base, with the lines around it and
+/// wherever they now stand in their files. A merge that settles by itself
+/// leaves it as it was.
+pub(crate) fn change(cwd: &Path, base: &str, commit: &str) -> Result<String> {
+    let args = [
+        "diff",
+        "--no-renames",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--binary",
+        base,
+        commit,
+        "--",
+    ];
+    let mut kept = String::new();
+    for line in git(cwd, &args)?.lines() {
+        if line.starts_with("index ") {
+            continue;
+        }
+        kept.push_str(if line.starts_with("@@ ") { "@@" } else { line });
+        kept.push('\n')
+    }
+    Ok(digest(kept))
 }
 pub(crate) fn is_test(path: &str, r: &V) -> bool {
     in_scope(path, &r["tests"])
@@ -413,16 +489,29 @@ fn bundle_branch(cwd: &Path, project: &str, bundle: &str) -> Result<String> {
         },
     )
 }
-/// The tip of a branch. A project whose deliveries are merged without a person
-/// follows its remote: the copy of this machine only moves when someone pulls.
-pub(crate) fn tip(dir: &Path, name: &str, follow: bool) -> Result<String> {
+/// Whether the deliveries of a project reach their base on its remote. The work
+/// then starts from there: the copy of this machine only moves when someone
+/// pulls.
+pub(crate) fn follows(r: &V) -> bool {
+    r["merge"] != "person" || r["delivery"] != "integration"
+}
+/// Which copy of its base a ticket goes by, kept with its worktree.
+fn way(t: &V, r: &V) -> V {
+    let offered = t.b("offered") || t["assignee"] == "*";
+    json!({"follow":follows(r),"offered":offered})
+}
+/// The tip of a branch, as its remote has it when the project follows it. The
+/// commits that only this machine has count as long as the remote has nothing
+/// they lack, except for a ticket offered to everyone: they are not its own.
+pub(crate) fn tip(dir: &Path, name: &str, way: &V) -> Result<String> {
     let own = rev(dir, name)?;
     if let Some(branch) = name
         .strip_prefix("refs/heads/")
-        .filter(|b| follow && !b.starts_with("relais/"))
+        .filter(|b| way.b("follow") && !b.starts_with("relais/"))
     {
         let far = rev(dir, &format!("refs/remotes/origin/{branch}"))?;
-        if !far.is_empty() && (own.is_empty() || ancestor(dir, &own, &far)?) {
+        let ahead = || Ok::<_, anyhow::Error>(!own.is_empty() && ancestor(dir, &far, &own)?);
+        if !far.is_empty() && (way.b("offered") || !ahead()?) {
             return Ok(far);
         }
     }
@@ -442,6 +531,10 @@ pub(crate) fn fetch(dir: &Path, branch: &str) -> Result<()> {
     Ok(())
 }
 pub(crate) fn current_base(c: &State, project: &str, r: &V, t: &V) -> Result<V> {
+    base_by(c, project, r, t, &way(t, r))
+}
+/// The base of a ticket, by the copy of this machine or by the remote.
+pub(crate) fn base_by(c: &State, project: &str, r: &V, t: &V, way: &V) -> Result<V> {
     let dir = c.project_path(project)?;
     check!(
         repo(&dir)?.as_ref() == Some(&dir),
@@ -461,9 +554,8 @@ pub(crate) fn current_base(c: &State, project: &str, r: &V, t: &V) -> Result<V> 
         "Set a regular base branch in project settings"
     );
     let base_ref = format!("refs/heads/{branch}");
-    let follow = r["merge"] != "person";
     at(&dir, &base_ref)?;
-    let main = tip(&dir, &base_ref, follow)?;
+    let main = tip(&dir, &base_ref, way)?;
     let normal = if r["delivery"] == "integration" {
         format!("refs/heads/{}", integration(project)?)
     } else {
@@ -479,9 +571,9 @@ pub(crate) fn current_base(c: &State, project: &str, r: &V, t: &V) -> Result<V> 
     } else {
         &normal
     };
-    let target_sha = tip(&dir, target, follow)?;
+    let target_sha = tip(&dir, target, way)?;
     let stage_head = stage.as_ref().map(|name| rev(&dir, name)).transpose()?;
-    let initial = tip(&dir, &normal, follow)?;
+    let initial = tip(&dir, &normal, way)?;
     let initial = if initial.is_empty() { &main } else { &initial };
     let start = stage_head
         .as_ref()
@@ -560,10 +652,16 @@ fn behind(w: &V, live: &V) -> Result<bool> {
 pub(crate) fn submitted(c: &State, t: &V, r: &V, w: &V, live: &V) -> Result<bool> {
     Ok(intact(c, t, r, w, live)? && !behind(w, live)?)
 }
-/// The same for a delivery, which may already have put its commit on the branch.
+/// The same for a delivery, which may already have put its commit on the branch
+/// or pushed it to the base.
 pub(crate) fn deliverable(c: &State, t: &V, r: &V, w: &V, live: &V) -> Result<bool> {
+    let (dir, commit) = (source(w), t["evidence"].s("sha"));
+    let pushed = r["merge"] == "push" && !intermediate(t);
     Ok(intact(c, t, r, w, live)?
-        && (ancestor(source(w), t["evidence"].s("sha"), live.s("targetSha"))? || !behind(w, live)?))
+        && (requested(w)
+            || ancestor(dir, commit, live.s("targetSha"))?
+            || pushed && carried(dir, commit, live.s("main"))?
+            || !behind(w, live)?))
 }
 fn intact(c: &State, t: &V, r: &V, w: &V, live: &V) -> Result<bool> {
     let commit = t["evidence"].s("sha");
@@ -634,7 +732,7 @@ pub(crate) fn prepare(c: &State, t: &V, r: &V, worker: bool) -> Result<V> {
             "combinedBase":if finale(t){&s["initial"]}else{&V::Null}}).compact();
         save(c, &w)?
     }
-    let path = tree(&w);
+    let path = &tree(&w).to_owned();
     let target = s.s("targetSha");
     if behind(&w, &s)? {
         check!(
@@ -647,10 +745,13 @@ pub(crate) fn prepare(c: &State, t: &V, r: &V, worker: bool) -> Result<V> {
         } else {
             s.s("main")
         };
+        let report = t["proof"] == "report";
         for candidate in [target, s.s("main")] {
             if candidate.is_empty() || ancestor(path, candidate, &at(path, "HEAD")?)? {
                 continue;
             }
+            // What was installed or generated goes with the former base.
+            w.without(&["prepared"]);
             let mut args: Vec<&str> = identity(path);
             args.extend(["merge", "--no-edit", "--no-gpg-sign", candidate]);
             let Err(e) = git(path, &args) else { continue };
@@ -661,8 +762,14 @@ pub(crate) fn prepare(c: &State, t: &V, r: &V, worker: bool) -> Result<V> {
             if files.is_empty() {
                 return Err(e);
             }
-            if !worker {
+            if !worker || report {
                 git(path, &["merge", "--abort"])?;
+            }
+            // Without a change to deliver, it reads what this machine has.
+            if report {
+                break;
+            }
+            if !worker {
                 return Err(fault(409, format!("{}{}", tr(CONFLICT), files.join(", "))));
             }
             w["conflicts"] = json!(files);
@@ -673,12 +780,15 @@ pub(crate) fn prepare(c: &State, t: &V, r: &V, worker: bool) -> Result<V> {
         }
         w["targetSha"] = json!(target);
         w[if finale(t) { "combinedBase" } else { "base" }] = json!(base);
+        if report {
+            w["base"] = json!(at(path, "HEAD")?)
+        }
         w.without(&["last"]);
         save(c, &w)?;
     }
-    let follow = r["merge"] != "person";
-    if w.b("follow") != follow {
-        w["follow"] = json!(follow);
+    let way = way(t, r);
+    if ["follow", "offered"].iter().any(|k| w.b(k) != way.b(k)) {
+        w.merge(way);
         save(c, &w)?
     }
     Ok(w)
@@ -878,11 +988,22 @@ pub(crate) fn assert_clean(c: &State, w: &V, commit: &str) -> Result<()> {
     );
     Ok(())
 }
+/// Whether this work leaves as a request on its host.
+fn requested(w: &V) -> bool {
+    w["target"] == w["baseRef"]
+}
 fn advanced(w: &V) -> Result<bool> {
     let dir = source(w);
-    let live = tip(dir, w.s("baseRef"), w.b("follow"))?;
-    let target = tip(dir, w.s("target"), w.b("follow"))?;
-    Ok(w["targetSha"] != target || !ancestor(dir, &live, &at(tree(w), "HEAD")?)?)
+    if w["targetSha"] != tip(dir, w.s("target"), w)? {
+        return Ok(true);
+    }
+    // A step of a bundle goes to a branch of its own. The last one takes the
+    // base in, for all of them.
+    if w.has("bundle") && !w.has("combinedBase") {
+        return Ok(false);
+    }
+    let live = tip(dir, w.s("baseRef"), w)?;
+    Ok(!ancestor(dir, &live, &at(tree(w), "HEAD")?)?)
 }
 fn same_bundle(w: &V) -> Result<bool> {
     let dir = source(w);
@@ -893,17 +1014,23 @@ fn same_bundle(w: &V) -> Result<bool> {
 pub(crate) fn overtaken(w: &V) -> Result<bool> {
     Ok(advanced(w)? && same_bundle(w)?)
 }
+/// Nothing else came first where this work goes. A request goes out on the base
+/// that its checks ran on, and its host says whether it still merges.
 pub(crate) fn assert_base(w: &V) -> Result<()> {
     at(source(w), w.s("baseRef"))?;
     check!(
-        !advanced(w)?,
+        requested(w) || !advanced(w)?,
         409,
         "The base advanced. Resume to refresh the branch and checks."
     );
     check!(same_bundle(w)?, 409, "Bundle branch changed");
     Ok(())
 }
-pub(crate) fn integrate(c: &State, w: &V, commit: &str) -> Result<()> {
+/// Moves the branch that holds the deliveries of this machine to a verified
+/// commit. False when its base moved since the checks: another delivery came
+/// first. A commit that already reached the base of its remote is delivered,
+/// whatever became of the branch here.
+pub(crate) fn integrate(c: &State, w: &V, commit: &str, pushed: bool) -> Result<bool> {
     let dir = source(w);
     let target = w.s("target");
     check!(
@@ -915,36 +1042,48 @@ pub(crate) fn integrate(c: &State, w: &V, commit: &str) -> Result<()> {
         "Project settings forbid local delivery"
     );
     assert_clean(c, w, commit)?;
-    if ancestor(dir, commit, &rev(dir, target)?)? {
-        return Ok(());
+    let now = rev(dir, target)?;
+    if ancestor(dir, commit, &now)? {
+        return Ok(true);
     }
-    assert_base(w)?;
+    if !pushed && overtaken(w)? {
+        return Ok(false);
+    }
+    check!(pushed || same_bundle(w)?, 409, "Bundle branch changed");
+    let used = git(dir, &["worktree", "list", "--porcelain"])?
+        .lines()
+        .any(|line| line.strip_prefix("branch ") == Some(target));
+    // Squashed by the command of the project, the base holds it under another
+    // commit. The next ticket starts from there: from this one, it would bring
+    // back what someone reverts there meanwhile.
+    let to = if pushed {
+        at(dir, &w.s("baseRef").replacen("heads", "remotes/origin", 1))?
+    } else {
+        commit.to_owned()
+    };
+    let divided =
+        !now.is_empty() && !ancestor(tree(w), &now, commit)? && !ancestor(dir, &now, &to)?;
+    if pushed && (used || divided) {
+        return Ok(true);
+    }
     check!(
-        !git(dir, &["worktree", "list", "--porcelain"])?
-            .lines()
-            .any(|line| line.strip_prefix("branch ") == Some(target)),
+        !used,
         409,
         "Integration branch checked out. Free it before delivery."
     );
-    let old = w.s("targetSha");
-    let previous = if old.is_empty() {
+    check!(!divided, 409, "Divergent history");
+    let previous = if now.is_empty() {
         "0".repeat(commit.len())
     } else {
-        check!(ancestor(tree(w), old, commit)?, 409, "Divergent history");
-        old.to_owned()
+        now.clone()
     };
-    git(
-        dir,
-        &[
-            "update-ref",
-            "-m",
-            &format!("Claude Relais {}", w.s("id")),
-            target,
-            commit,
-            &previous,
-        ],
-    )?;
-    Ok(())
+    let note = format!("Claude Relais {}", w.s("id"));
+    let moved = git(dir, &["update-ref", "-m", &note, target, &to, &previous]);
+    // Another delivery took the branch in the meantime.
+    if moved.is_err() && rev(dir, target)? != now {
+        return Ok(pushed);
+    }
+    moved.map(|_| true)
 }
 pub(crate) fn safe_file(base: &Path, file: &str) -> bool {
     let p = base.join(file);

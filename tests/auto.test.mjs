@@ -3,7 +3,7 @@
 // is merged then deployed. Everything here is off by default.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -57,6 +57,25 @@ const start = (t, mode = 'normal') => {
     f.git('config', 'user.name', 'Dev');
     f.git('config', 'user.email', 'dev@example.test');
     return () => f.git('ls-remote', 'origin', 'refs/heads/main').split(/\s/)[0];
+  };
+  // Someone else pushes a file to the base, that this checkout never pulls. As a
+  // script, it does so once, at the time a check calls it.
+  f.colleague = (file, text) => {
+    const there = join(f.tmp, 'colleague'),
+      script = join(f.tmp, 'push.sh');
+    f.git('clone', '-q', join(f.tmp, 'origin.git'), there);
+    const lines = [
+      'set -e',
+      `cd '${there}'`,
+      '[ ! -f .git/pushed ] || exit 0',
+      `echo '${text}' > ${file}`,
+      'git add .',
+      'git -c user.name=C -c user.email=c@localhost commit -qm Theirs',
+      'git push -q origin HEAD:main',
+      ': > .git/pushed',
+    ];
+    writeFileSync(script, lines.join('\n') + '\n');
+    return `sh '${script}'`;
   };
   return f;
 };
@@ -450,13 +469,7 @@ test('Work pushed by someone else is taken in before the next delivery', (t) => 
   const main = f.remote();
   f.rule();
   f.cli('init', '--project', 'demo', '--merge', 'push');
-  // A commit of a colleague, that this checkout never pulls.
-  const there = join(f.tmp, 'colleague');
-  f.git('clone', '-q', join(f.tmp, 'origin.git'), there);
-  writeFileSync(join(there, 'other.txt'), 'theirs\n');
-  f.git('-C', there, 'add', '.');
-  f.git('-C', there, '-c', 'user.name=C', '-c', 'user.email=c@localhost', 'commit', '-qm', 'Theirs');
-  f.git('-C', there, 'push', '-q', 'origin', 'HEAD:main');
+  execFileSync('/bin/sh', ['-c', f.colleague('other.txt', 'theirs')]);
   const ticket = f.draft('--start');
   assert.equal(ticket.state, 'delivered');
   f.git('fetch', '-q', 'origin');
@@ -464,6 +477,88 @@ test('Work pushed by someone else is taken in before the next delivery', (t) => 
   assert.match(f.git('show', 'origin/main:answer.cjs'), /42/);
   assert.deepEqual(ticket.evidence.files, ['answer.cjs']);
   assert.equal(main(), f.git('rev-parse', 'origin/main'));
+});
+
+test('What lands during the checks of a ticket is taken in, without another session', (t) => {
+  const f = start(t);
+  const main = f.remote();
+  f.rule();
+  const check = f.colleague('other.txt', 'theirs') + ' && node --check answer.cjs';
+  f.cli('init', '--project', 'demo', '--merge', 'push', '--regression', check, '--trusted', '--accept');
+  const ticket = f.draft('--start');
+  assert.equal(ticket.state, 'delivered');
+  assert.equal(main(), ticket.evidence.sha);
+  assert.equal(f.git('show', main() + ':other.txt'), 'theirs');
+  assert.match(f.git('show', main() + ':answer.cjs'), /42/);
+  // The branch of this machine has what the remote has, and never went ahead.
+  assert.equal(f.git('rev-parse', 'relais/demo/integration'), main());
+  assert.deepEqual(f.roles(ticket.id), ['worker']);
+  assert.equal(f.said(ticket.id).filter((s) => s.startsWith('refresh')).length, 1);
+  assert.equal(f.said(ticket.id).filter((s) => s.startsWith('incident')).length, 0);
+});
+
+test('What lands during the checks and does not merge alone goes back to the session', (t) => {
+  const f = start(t);
+  const main = f.remote();
+  f.rule();
+  const check = f.colleague('answer.cjs', 'module.exports = 41') + ' && node --check answer.cjs';
+  f.cli('init', '--project', 'demo', '--merge', 'push', '--regression', check, '--trusted', '--accept');
+  const ticket = f.draft('--start');
+  assert.equal(ticket.state, 'delivered');
+  assert.equal(main(), ticket.evidence.sha);
+  assert.match(f.git('log', '--format=%s', main()), /^Theirs$/m);
+  assert.match(f.git('show', main() + ':answer.cjs'), /42/);
+  const runs = f.cli('runs', ticket.id);
+  assert.deepEqual(
+    runs.map((r) => [r.role, r.resume]),
+    [
+      ['worker', false],
+      ['worker', true],
+    ],
+  );
+});
+
+test('Two tickets worked on side by side are both delivered, read once each', async (t) => {
+  for (const sensitive of [false, true]) {
+    const f = start(t, 'apart');
+    f.rule();
+    f.cli('admin', 'update-project', 'demo', '--parallel', '2');
+    // Neither check ends before the other ticket has begun its own: both stand
+    // on the same base, that the first one to land moves.
+    const meet = [
+      `for f in note*.txt; do : > '${f.tmp}/met-'"$f"; done`,
+      'n=0',
+      `while [ $(ls '${f.tmp}' | grep -c '^met-note[12]') -lt 2 ] && [ $n -lt 150 ]`,
+      'do sleep 0.1; n=$((n+1)); done',
+      'node --check answer.cjs',
+    ].join('; ');
+    const check = ['--check', 'node --check answer.cjs', '--regression', meet];
+    const auto = ['--auto-start', '--day-budget', '50', '--trusted', '--accept'];
+    f.cli(
+      'init',
+      '--project',
+      'demo',
+      ...check,
+      ...auto,
+      ...(sensitive ? ['--sensitive', '*.txt'] : []),
+    );
+    const ids = [1, 2].map(
+      (n) => f.cli('ticket', 'Note ' + n, '--criteria', 'Say OK', '--scope', `note${n}.txt`).id,
+    );
+    for (const id of ids) f.cli('launch', id);
+    const run = f.service();
+    const done = () => ids.every((id) => f.get(id).state === 'delivered');
+    await until(done, 'both deliveries · ' + run.log(), 40000);
+    for (const n of [1, 2]) assert.equal(f.git('show', `relais/demo/integration:note${n}.txt`), 'OK');
+    // The second one is checked again on what the first one has left. A review
+    // holds for the same change on another base.
+    const roles = sensitive ? ['worker', 'review'] : ['worker'];
+    for (const id of ids) assert.deepEqual(f.roles(id), roles);
+    const of = (word) => ids.flatMap((id) => f.said(id).filter((s) => s.startsWith(word)));
+    assert.equal(of('refresh').length, 1);
+    assert.equal(of('incident').length, 0);
+    assert.equal(of('review').filter((s) => /Given on commit/.test(s)).length, sensitive ? 1 : 0);
+  }
 });
 
 const forge = (f, delivery, vars = {}) => {
@@ -537,6 +632,31 @@ test('A failed pipeline merges nothing and pauses the ticket', (t) => {
   assert.equal(ticket.state, 'paused');
   assert.match(ticket.point.text, /Pipeline failed/);
   assert.equal(main(), before);
+});
+
+test('A request that conflicts with what landed since goes back to its session, then is merged', async (t) => {
+  const f = start(t);
+  const main = f.remote(),
+    request = forge(f, 'github', { RELAIS_FORGE_PENDING: '100000' });
+  f.rule();
+  f.cli('init', '--project', 'demo', '--delivery', 'github', '--merge', 'squash');
+  const push = f.colleague('answer.cjs', 'module.exports = 41');
+  const { id } = f.draft('--start', '--background');
+  await until(() => f.get(id).link, 'a published request');
+  execFileSync('/bin/sh', ['-c', push]);
+  // The checks of the host pass. Its file may be read while it is written.
+  const green = () => {
+    try {
+      const now = request();
+      if (now.pending) writeFileSync(f.env.RELAIS_FORGE_FILE, JSON.stringify({ ...now, pending: 0 }));
+    } catch (e) {
+      if (!(e instanceof SyntaxError)) throw e;
+    }
+  };
+  await until(() => (green(), f.get(id).state === 'delivered'), 'the merge', 40000);
+  assert.deepEqual(f.roles(id), ['worker', 'worker']);
+  assert.equal(main(), request().commit);
+  assert.match(f.git('show', main() + ':answer.cjs'), /42/);
 });
 
 test('A merge the host refuses is shown at once, and is not tried again alone', async (t) => {

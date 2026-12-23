@@ -170,18 +170,31 @@ pub(crate) fn recover(c: &Client, t: &V) -> Result<V> {
     jobs::unmark(c, t.s("id"))?;
     let mut text = tr("Process stopped. Inspect the worktree and use go.").to_owned();
     if git::read(c, t.s("id"))?.is_object() {
-        let w = git::checked(c, t)?;
+        let mut w = git::checked(c, t)?;
         if git::dirty(tree(&w))? {
             text = format!(
                 "Unverified snapshot · {}",
                 git::snapshot(c, &w, "Interrupted, unverified")?
             )
         }
+        hand_over(c, &mut w)
     }
     if !active(t) {
         return Ok(t.clone());
     }
     c.change(t, "incident", json!({"text":text}))
+}
+/// The session had ended and handed its answer in: what stopped came after it.
+/// Marked with its commit, the work can be checked again as it stands, without
+/// another session.
+fn hand_over(c: &State, w: &mut V) {
+    if !w["handed"].is_object() || w["handed"].has("sha") {
+        return;
+    }
+    if let Ok(commit) = git::at(tree(w), "HEAD") {
+        w["handed"]["sha"] = json!(commit);
+        let _ = git::save(c, w);
+    }
 }
 fn sanitize(s: &str, n: usize) -> String {
     excerpt(
@@ -243,6 +256,10 @@ pub(crate) struct Runner<'a> {
     /// What the checkout held when a check sent the work back.
     refused: Option<String>,
     executing: bool,
+    /// Whether this job opens sessions, and may give one what needs a decision.
+    agent: bool,
+    /// Its delivery needs a session again, and this job opens none.
+    owing: bool,
     lease: Arc<Mutex<V>>,
 }
 impl<'a> Runner<'a> {
@@ -257,6 +274,8 @@ impl<'a> Runner<'a> {
             followup: String::new(),
             refused: None,
             executing: false,
+            agent: false,
+            owing: false,
             lease: Arc::default(),
         })
     }
@@ -297,6 +316,7 @@ impl<'a> Runner<'a> {
             // The remote lease only exists for active work. A question ends
             // this job. Waiting for an answer makes no heartbeat requests.
             std::thread::spawn(move || {
+                let mut heard = Instant::now();
                 while let Err(mpsc::RecvTimeoutError::Timeout) =
                     rx.recv_timeout(Duration::from_secs(30))
                 {
@@ -305,20 +325,29 @@ impl<'a> Runner<'a> {
                         continue;
                     }
                     let id = t.s("id");
-                    let ok = if t["claim"].b("watched") {
+                    let said = if t["claim"].b("watched") {
                         c.post(
                             &format!("/api/tickets/{id}/pulse"),
                             &json!({"session":t["session"]}),
                         )
-                        .is_ok()
+                        .map(|_| true)
                     } else {
-                        c.ticket(id).is_ok_and(|v| {
+                        c.ticket(id).map(|v| {
                             v["claim"]["device"] == c.device()
                                 && v["session"] == t["session"]
                                 && active(&v)
                         })
                     };
-                    if !ok {
+                    if said.is_ok() {
+                        heard = Instant::now()
+                    }
+                    // A store out of reach takes nothing away: the claim holds,
+                    // until its silence gives its place to another ticket.
+                    let kept = said.unwrap_or_else(|e| {
+                        !matches!(status(&e), 401 | 403 | 404 | 409)
+                            && heard.elapsed() < jobs::SILENCE
+                    });
+                    if !kept {
                         let current = lease.lock().unwrap();
                         if current["session"] == t["session"] && active(&current) {
                             abort.stop();
@@ -330,31 +359,22 @@ impl<'a> Runner<'a> {
         }
         let result = work(self);
         drop(end);
-        if let Err(e) = result {
+        if let Err(e) = &result {
             if self.executing && self.t["claim"]["device"] == self.c.device() && active(&self.t) {
-                let _ = self.incident(&e, stop.stopped());
+                let _ = self.incident(e, stop.stopped());
             }
-            return Err(e);
         }
-        Ok(self.t.clone())
+        if self.owing && !self.agent && !stop.stopped() && self.t["state"] == "paused" {
+            let _ = continuation::cut(self.c, &self.t);
+        }
+        result.map(|()| self.t.clone())
     }
     fn incident(&mut self, e: &anyhow::Error, stopped: bool) -> Result<()> {
         let message = sanitize(&local_error(&e.to_string()), 1200);
         if self.w.is_object() {
-            let dir = tree(&self.w).to_owned();
-            let kept = if git::dirty(&dir).unwrap_or(false) {
-                git::snapshot(self.c, &self.w, "Stopped, unverified").ok()
-            } else {
-                git::at(&dir, "HEAD").ok()
-            };
-            // The session had ended and handed its answer in: what stopped came
-            // after it. Marked with its commit, the work can be checked again
-            // as it stands, without another session.
-            if let Some(commit) = kept {
-                if self.w["handed"].is_object() && !self.w["handed"].has("sha") {
-                    self.w["handed"]["sha"] = json!(commit);
-                    let _ = git::save(self.c, &self.w);
-                }
+            let dirty = git::dirty(tree(&self.w)).unwrap_or(false);
+            if !dirty || git::snapshot(self.c, &self.w, "Stopped, unverified").is_ok() {
+                hand_over(self.c, &mut self.w)
             }
         }
         let attention = [
@@ -364,7 +384,8 @@ impl<'a> Runner<'a> {
             "Unstructured response. Inspect the local session and resume the ticket.",
         ]
         .iter()
-        .any(|k| message.to_lowercase().contains(&tr(k).to_lowercase()));
+        .any(|k| message.to_lowercase().contains(&tr(k).to_lowercase()))
+            && !self.owing;
         let path = git::work_path(self.c, self.t.s("id"))?;
         if path.exists() {
             let _ = write_json(
@@ -402,10 +423,14 @@ impl<'a> Runner<'a> {
             "Ticket already claimed or closed. Check show before resuming."
         );
         validate_recipe(r, t)?;
-        if r["merge"] != "person" {
+        if git::follows(r) {
             let base = git::current_base(self.c, t.s("project"), r, t)?;
             let branch = base.s("baseRef").trim_start_matches("refs/heads/");
-            git::fetch(source(&base), branch)?
+            let fetched = git::fetch(source(&base), branch);
+            // Where a person merges, the work may start without the remote.
+            if r["merge"] != "person" {
+                fetched?
+            }
         }
         let live = git::current_base(self.c, t.s("project"), r, t)?;
         let mut peers = vec![];
@@ -423,11 +448,13 @@ impl<'a> Runner<'a> {
                 peers::available(self.c, &p)?;
                 peers.push(p)
             }
-            if dep["project"] == t["project"] && dep.has("evidence") && !dep.has("link") {
+            // A report brings no commit.
+            let brings = dep.has("evidence") && dep["proof"] != "report";
+            if dep["project"] == t["project"] && brings && !dep.has("link") {
                 let ok = if t.has("bundle") && t["bundle"] == dep["bundle"] {
                     live["stageHead"] == dep["evidence"]["sha"]
                 } else {
-                    git::ancestor(source(&live), dep["evidence"].s("sha"), live.s("start"))?
+                    git::landed(source(&live), &dep, live.s("start"))?
                 };
                 check!(
                     ok,
@@ -556,27 +583,38 @@ impl<'a> Runner<'a> {
         }
         Ok(true)
     }
-    /// The answer of a session that had ended when the machine stopped the
-    /// job, if the work still stands as that session left it.
+    /// What a session had handed in when the machine stopped the job, if the
+    /// work still stands as that session left it: its answer, or the evidence
+    /// of a review or a delivery that was cut short.
     fn finished(&self) -> Option<V> {
         let t = &self.t;
-        if self.opts.b("manual")
-            || t["state"] != "paused"
-            || t["point"]["kind"] != "machine"
-            || t["evidence"].is_object()
-        {
+        if self.opts.b("manual") || t["state"] != "paused" || t["point"]["kind"] != "machine" {
             return None;
         }
         let w = git::checked(self.c, t).ok()?;
-        let handed = w["handed"].clone();
-        (handed.is_object()
+        let done = if t["evidence"].is_object() {
+            t["evidence"].clone()
+        } else {
+            w["handed"].clone()
+        };
+        (done.is_object()
             && !git::dirty(tree(&w)).ok()?
-            && git::at(tree(&w), "HEAD").ok()? == handed.s("sha"))
-        .then_some(handed)
+            && git::at(tree(&w), "HEAD").ok()? == done.s("sha"))
+        .then_some(done)
+    }
+    /// The merge of a new base waits for a session in the worktree. On the plain
+    /// path, it is told so with whatever else it is told.
+    fn unsettle(&mut self, text: String) {
+        self.followup = if self.w.has("conflicts") && !plain(&self.t, &self.r) {
+            [git::unsettled(&self.w), text].join("\n\n").trim().into()
+        } else {
+            text
+        }
     }
     pub fn run(mut self) -> Result<V> {
+        self.agent = !self.opts.b("manual");
         // Such work goes straight to its checks: no other session is due.
-        let mut handed = self.finished();
+        let mut done = self.finished();
         self.protect(|s| {
             s.reserve()?;
             if s.opts.b("manual") {
@@ -584,16 +622,19 @@ impl<'a> Runner<'a> {
             }
             if s.w.has("conflicts") {
                 // Its checks would only fail: a session settles them first.
-                handed = None;
-                if !plain(&s.t, &s.r) {
-                    s.followup = git::unsettled(&s.w)
-                }
+                done = None;
+                s.unsettle(String::new())
             }
-            let mut fixes = 0;
+            let (mut fixes, mut turns) = (0, 0);
             loop {
                 // Back on a review or a delivery: the checks have passed.
                 let implement = !matches!(s.t.s("state"), "review" | "landing");
-                if implement && !plain(&s.t, &s.r) && !s.t.b("planOK") && high(&s.t, &s.r) {
+                if implement
+                    && done.is_none()
+                    && !plain(&s.t, &s.r)
+                    && !s.t.b("planOK")
+                    && high(&s.t, &s.r)
+                {
                     let answer = s.call("plan", None)?;
                     if !s.question(&answer)? {
                         s.set(
@@ -606,21 +647,23 @@ impl<'a> Runner<'a> {
                     }
                     return Ok(());
                 }
-                let step = match handed.take() {
+                let step = match done.take() {
                     _ if !implement => Ok(()),
-                    Some(h) => {
-                        s.submit(h.s("summary"), &h["assumptions"], false, &h["findings"], false)
-                    }
+                    Some(before) => s.confirm(&before, false),
                     None => s.implement(),
-                };
+                }
+                .and_then(|()| s.verify_or_land());
                 if let Err(e) = step {
-                    if !e.to_string().starts_with(tr("Failed check")) || fixes >= 2 {
+                    if !e.to_string().starts_with(tr("Failed check"))
+                        || s.t["state"] != "working"
+                        || fixes >= 2
+                    {
                         return Err(e);
                     }
                     fixes += 1;
-                    s.followup = format!(
+                    s.unsettle(format!(
                         "Quoted test output. Fix this failure without weakening the checks. If it does not come from your change, leave everything as it is, say so and stop: a person will look.\n{e}"
-                    );
+                    ));
                     // No commit holds a folder in the way of the checks: once
                     // removed, the same content is worth another run.
                     s.refused = gates::free(&s.w, &s.r)
@@ -629,17 +672,26 @@ impl<'a> Runner<'a> {
                         .transpose()?;
                     continue;
                 }
-                s.verify_or_land()?;
-                if s.t["state"] == "paused"
-                    && s.t.i("reviews") == 1
-                    && s.t["point"]["kind"] == "pause"
-                    && s.t.has("lastAnswer")
-                {
-                    s.followup = format!("Review findings · {}", s.t.s("lastAnswer"));
-                    s.reserve()?;
-                    continue;
+                let paused = s.t["state"] == "paused";
+                let sent_back = paused && s.t["point"]["kind"] == "pause" && s.t.has("lastAnswer");
+                let text = if s.t["state"] == "working" || std::mem::take(&mut s.owing) {
+                    // Something else landed first, and does not merge alone.
+                    turns += 1;
+                    check!(
+                        turns < 4,
+                        409,
+                        "The base advanced. Resume to refresh the branch and checks."
+                    );
+                    String::new()
+                } else if sent_back && s.t.i("reviews") == 1 {
+                    format!("Review findings · {}", s.t.s("lastAnswer"))
+                } else {
+                    return Ok(());
+                };
+                if paused {
+                    s.reserve()?
                 }
-                return Ok(());
+                s.unsettle(text)
             }
         })
     }

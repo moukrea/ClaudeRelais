@@ -9,6 +9,9 @@ use std::os::{
 };
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 
+/// How long a claim gives no sign before another ticket may take its place. The
+/// stores count the same.
+pub(crate) const SILENCE: Duration = Duration::from_secs(600);
 pub(crate) fn dir(c: &State, id: &str) -> Result<PathBuf> {
     let path = c.root.join("jobs").join(ticket_id(id)?);
     private_dir(&path)?;

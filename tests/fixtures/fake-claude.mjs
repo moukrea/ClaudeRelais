@@ -283,8 +283,10 @@ if (mode.startsWith('overnight-') && role === 'worker') {
     await new Promise((r) => setTimeout(r, 120000));
   } else {
     const next = mode.startsWith('series') && readFileSync(file, 'utf8').includes('42');
-    if (mode === 'queue') writeFileSync(input.match(/note[1-3]\.txt/)[0], 'OK\n');
-    writeFileSync(next ? 'notes.txt' : file, next ? '42\n' : 'module.exports = 42\n');
+    if (['queue', 'apart'].includes(mode)) writeFileSync(input.match(/note[1-9]\.txt/)[0], 'OK\n');
+    // Each session keeps to the file its ticket names.
+    if (mode !== 'apart')
+      writeFileSync(next ? 'notes.txt' : file, next ? '42\n' : 'module.exports = 42\n');
     if (mode === 'big')
       writeFileSync(file, 'module.exports = 42\n' + '// <script>alert("unsafe")</script>\n'.repeat(220));
     if (mode === 'binary') writeFileSync(join(process.cwd(), 'sample.bin'), Buffer.alloc(500, 0));

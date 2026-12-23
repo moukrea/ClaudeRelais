@@ -11,6 +11,10 @@ const gh = args[0] === 'pr';
 if (!gh && args[0] !== 'mr') process.exit(1);
 const creating = args[1] === 'create';
 if (!creating && !existsSync(path)) process.exit(1);
+if (creating && process.env.RELAIS_FORGE_DOWN) {
+  console.error('No answer from the host');
+  process.exit(1);
+}
 const branch = creating ? args[args.indexOf(gh ? '--head' : '--source-branch') + 1] : args[2];
 // A forge only knows what was pushed: read the branch on the remote.
 const current = execFileSync('git', ['ls-remote', 'origin', 'refs/heads/' + branch], {
