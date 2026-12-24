@@ -114,7 +114,7 @@ impl Conversation {
             );
         }
         let brief = json!({"title":field(&b["title"],180,1)?,"criteria":field(&b["criteria"],1200,1)?,
-            "scope":array(b.get("scope").unwrap_or(&json!([])),32,300)?,"topic":validate(b["topic"].as_str().unwrap_or("Requests"),100,1)?});
+            "scope":array(b.get("scope").unwrap_or(&json!([])),SCOPE_PATHS,300)?,"topic":validate(b["topic"].as_str().unwrap_or("Requests"),100,1)?});
         let resume = b.b("start")
             && t["point"]["kind"] == "question"
             && t["claim"]["account"] == self.c.me()?["actor"]["account"];
@@ -171,7 +171,7 @@ impl Conversation {
                 proof = json!("regression")
             }
             tasks.push(json!({"project":id,"title":field(&t["title"],180,1)?,"criteria":field(&t["criteria"],1000,1)?,
-                "scope":array(&t["scope"],32,300)?,"uses":uses,"risk":t["risk"],"proof":proof,"keepTests":turn["keepTests"]}).compact());
+                "scope":array(&t["scope"],SCOPE_PATHS,300)?,"uses":uses,"risk":t["risk"],"proof":proof,"keepTests":turn["keepTests"]}).compact());
             steps.push(json!({"project":id,"cap":r["budget"],"delivery":r["delivery"]}));
             if start {
                 total += r.n("budget")

@@ -169,9 +169,12 @@ export async function contract(send, secret, origin = 'https://relais.test') {
     change(t, 'claim', { session: randomUUID() }, auth, status);
   await create({ criteria: '' }, a, 400);
   // A long request is kept word for word.
-  const whole = 'Keep this rule. '.repeat(749) + 'The end.';
+  const whole = 'Keep this rule. '.repeat(1499) + 'The end.';
   assert.equal((await create({ origin: 'long-request', criteria: whole })).criteria, whole);
-  await create({ origin: 'too-long', criteria: 'x'.repeat(12001) }, a, 400);
+  await create({ origin: 'too-long', criteria: 'x'.repeat(24001) }, a, 400);
+  const many = Array.from({ length: 65 }, (_, i) => `lib/part-${i}.mjs`);
+  assert.equal((await create({ origin: 'wide', scope: many.slice(1) })).scope.length, 64);
+  await create({ origin: 'too-wide', scope: many }, a, 400);
   await create({}, r, 403);
   await create({ scope: ['../etc'] }, a, 400);
   const priv = await create({ title: 'Confidential', project: 'private' });

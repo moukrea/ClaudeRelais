@@ -123,10 +123,10 @@ Crée un ticket. Répond 201 avec `{"ticket":…,"events":[…]}`.
 | ----------- | --------------------------------------------------------------------------------------------- |
 | `project`   | Obligatoire. Un projet dont le compte est membre ou responsable                               |
 | `title`     | Obligatoire. 180 caractères                                                                   |
-| `criteria`  | Obligatoire. 12 000 caractères                                                                |
+| `criteria`  | Obligatoire. 24 000 caractères                                                                |
 | `origin`    | Obligatoire. 200 caractères. Ta propre clé pour le ticket                                     |
 | `proof`     | Obligatoire. `tests`, `regression`, `command`, `visual` ou `report`                           |
-| `scope`     | Jusqu’à 32 chemins relatifs, `fichier` ou `fichier:10-20`                                     |
+| `scope`     | Jusqu’à 64 chemins relatifs, `fichier` ou `fichier:10-20`                                     |
 | `topic`     | 100 caractères, `General` par défaut                                                          |
 | `route`     | `delegated` (par défaut) ou `express`                                                         |
 | `risk`      | `low` (par défaut) ou `high`. Forcé à `high` sur des chemins sensibles                        |

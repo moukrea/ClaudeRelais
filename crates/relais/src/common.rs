@@ -13,6 +13,11 @@ pub(crate) use std::{
 pub(crate) use uuid::Uuid;
 
 pub(crate) const DAY: i64 = 86_400_000;
+/// What a ticket holds of a request, in characters, and how many files it names.
+/// A conversation learns these limits from a refusal: it has then written the
+/// request for nothing, and splits it in two tickets.
+pub(crate) const REQUEST_CHARS: usize = 24000;
+pub(crate) const SCOPE_PATHS: usize = 64;
 pub(crate) fn now() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }

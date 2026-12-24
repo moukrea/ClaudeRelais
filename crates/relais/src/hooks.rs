@@ -995,7 +995,7 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
         if order && adds && !record.b("quits") {
             // One ticket holds both, in the worktree named with the first.
             let first = [seen.s("order"), seen.s("said")].join("\n\n");
-            record["order"] = json!(excerpt(first.trim(), 6000));
+            record["order"] = json!(excerpt(first.trim(), REQUEST_CHARS));
             record["tree"] = json!(seen["tree"].as_str().unwrap_or(seen.s("nonce")));
             for key in ["special", "delegate"] {
                 if seen.b(key) {

@@ -415,6 +415,28 @@ test('An order and what was typed before it began make one ticket, where the fir
   assert.match(criteria, /^Find out why[^]+Why only on Mondays\?[^]+Also fix the comment/);
 });
 
+test('A long message stays whole in the ticket it opens, and in the one it adds to', async () => {
+  const { ask, reach, tickets, drop } = await setup('opens-long');
+  const rules = (n) => 'Keep this rule. '.repeat(n) + 'The end.';
+  const order = 'Fix the value in answer.cjs: it must be 42.\n' + rules(700);
+  const added = 'Also fix the comment above it.\n' + rules(600);
+  const { tree } = await ask(order);
+  await reach(`cd ${tree} # fix: return the right value`);
+  const criteria = async () => {
+    const [{ id }] = await tickets();
+    return (await client.get(id)).ticket.criteria;
+  };
+  assert.equal(await criteria(), order);
+  await drop();
+
+  const more = await setup('opens-longer');
+  const first = await more.ask(order);
+  await more.ask(added, transcript('opens-longer', order, 'I read it first.'));
+  await more.reach(`cd ${first.tree} # fix: value and comment`);
+  const [{ id }] = await more.tickets();
+  assert.equal((await client.get(id)).ticket.criteria, `${order}\n\n${added}`);
+});
+
 test('Whatever call comes first opens the ticket, and the title may come with the second', async () => {
   const { ask, reach, end, api, tickets, cwd, branch } = await setup('opens-late');
   const { tree } = await ask('Fix the value in answer.cjs.\nIt must be 42.');

@@ -52,7 +52,7 @@ const moment = (v: unknown) => {
   return v;
 };
 export function specification(b: Data, a: Actor): TicketBody {
-  const scope = list(b.scope ?? [], 32, 300).map(pathSpec);
+  const scope = list(b.scope ?? [], 64, 300).map(pathSpec);
   const priority = Number(pick(String(b.priority ?? 2), ['1', '2', '3'])) as 1 | 2 | 3;
   // A risk the scope gave is not one the person asked for: the scope may
   // still change, and on the plain path the change itself says who reviews.
@@ -84,7 +84,7 @@ export function specification(b: Data, a: Actor): TicketBody {
   const byScope = !report && !asked && scope.some((s) => highRiskPath(s.split(':')[0]!));
   return {
     title: str(b.title, 180),
-    criteria: str(b.criteria, 12000),
+    criteria: str(b.criteria, 24000),
     origin: str(b.origin, 200),
     topic: str(b.topic ?? 'General', 100),
     route: report

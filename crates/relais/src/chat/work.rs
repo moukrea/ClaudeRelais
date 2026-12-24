@@ -583,7 +583,7 @@ impl Conversation {
                 return Ok(info(&next));
             }
             "follow" => {
-                let followup=self.c.change(&t,"follow",json!({"index":integer(&b["index"],1,12)?,"scope":array(&b["scope"],32,300)?,"criteria":validate(detail,1400,1)?,"proof":b["proof"]}).compact())?;
+                let followup=self.c.change(&t,"follow",json!({"index":integer(&b["index"],1,12)?,"scope":array(&b["scope"],SCOPE_PATHS,300)?,"criteria":validate(detail,1400,1)?,"proof":b["proof"]}).compact())?;
                 self.remember(&followup, &turn, V::Null)?;
                 return Ok(info(&followup));
             }

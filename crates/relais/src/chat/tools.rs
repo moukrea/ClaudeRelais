@@ -120,18 +120,24 @@ pub(crate) fn opens(state: &crate::config::State, project: &str) -> Result<bool>
         && !names.iter().any(|name| name.contains("{external}")))
 }
 /// What a ticket is about, in the words of the person: their message, after the
-/// proposal it answers or the order it adds to.
+/// proposal it answers or the order it adds to. Their last words take their room
+/// first.
 fn words(proposed: &str, turn: &V) -> String {
+    let proposal = match proposed {
+        "" => String::new(),
+        text => format!("Proposed to them just before:\n{text}"),
+    };
+    let mut room = REQUEST_CHARS;
     let mut parts = vec![];
-    if !proposed.is_empty() {
-        parts.push(format!("Proposed to them just before:\n{proposed}"))
-    }
-    for said in [turn.s("order"), turn.s("said")] {
-        if !said.trim().is_empty() {
-            parts.push(excerpt(said.trim(), 6000).to_owned())
+    for said in [turn.s("said"), turn.s("order"), &proposal] {
+        let part = excerpt(said.trim(), room);
+        if !part.is_empty() {
+            room = room.saturating_sub(units(part) + 2);
+            parts.push(part)
         }
     }
-    excerpt(&parts.join("\n\n"), 12000).to_owned()
+    parts.reverse();
+    parts.join("\n\n")
 }
 /// The project of the folder they work in, when a command can open the ticket of
 /// this message there. What only `draft` can say goes through it.

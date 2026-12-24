@@ -123,10 +123,10 @@ Creates a ticket. Answers 201 with `{"ticket":…,"events":[…]}`.
 | ----------- | ------------------------------------------------------------------------------------------- |
 | `project`   | Required. A project where the account is member or manager                                  |
 | `title`     | Required. 180 characters                                                                    |
-| `criteria`  | Required. 12,000 characters                                                                 |
+| `criteria`  | Required. 24,000 characters                                                                 |
 | `origin`    | Required. 200 characters. Your own key for the ticket                                       |
 | `proof`     | Required. `tests`, `regression`, `command`, `visual` or `report`                            |
-| `scope`     | Up to 32 relative paths, `file` or `file:10-20`                                             |
+| `scope`     | Up to 64 relative paths, `file` or `file:10-20`                                             |
 | `topic`     | 100 characters, `General` by default                                                        |
 | `route`     | `delegated` (default) or `express`                                                          |
 | `risk`      | `low` (default) or `high`. Forced to `high` on sensitive paths                              |
