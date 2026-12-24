@@ -35,8 +35,9 @@ function difference(plain, relais, single) {
 }
 
 // Passes of the same case, model, effort, options and absence are averaged,
-// side by side. A row without both sides, or with two versions of a tool, is
-// refused. So are two builds of Relais that go by the same version.
+// side by side. A row without both sides, with two versions of Relais, or whose
+// sides ran on other versions of Claude Code, is refused. So are two builds of
+// Relais that go by the same version.
 export function usageRows({ runs }) {
   const groups = new Map();
   const builds = new Map();
@@ -54,11 +55,14 @@ export function usageRows({ runs }) {
   }
   return [...groups.entries()].map(([key, { plain, relais }]) => {
     if (!plain.length || !relais.length) throw Error('Both sides are needed · ' + key);
-    const { case: scenario, model, effort, awayMinutes: away, extensions, claude } = plain[0];
+    const { case: scenario, model, effort, awayMinutes: away, extensions } = plain[0];
     const { version } = relais[0];
     if (relais.some((run) => run.version !== version)) throw Error('Two versions of Relais · ' + key);
-    if ([...plain, ...relais].some((run) => run.claude !== claude))
-      throw Error('Two versions of Claude Code · ' + key);
+    // Claude Code updates itself between two passes: each side needs both versions.
+    const [claude, other] = [plain, relais].map((side) =>
+      [...new Set(side.map((run) => run.claude))].sort(),
+    );
+    if (claude.join() !== other.join()) throw Error('Other versions of Claude Code · ' + key);
     const side = (list) => {
       const sum = (field) => list.reduce((n, run) => n + run[field], 0);
       const cost = (field) => {
@@ -132,7 +136,7 @@ export function usageLabels({ l, lang }) {
 // which part of the gap a setting of Claude Code gives without Relais.
 export function usageNotes({ l, lang }, rows) {
   const list = new Intl.ListFormat(lang);
-  const versions = (tool) => list.format(new Set(rows.map((row) => row[tool])));
+  const versions = (tool) => list.format([...new Set(rows.flatMap((row) => row[tool]))].sort());
   return [
     l(
       `Mesuré avec Relais ${versions('version')}, sur Claude Code ${versions('claude')}. Un ou deux passages par côté donnent un ordre de grandeur, pas une preuve. Un pourcentage n’apparaît que si les deux fourchettes ne se recoupent pas et si les deux côtés ont réussi la même part des étapes. Avec un seul passage de chaque côté, il faut aussi au moins 15\u00a0% d’écart.`,

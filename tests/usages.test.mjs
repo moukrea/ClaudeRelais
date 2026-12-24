@@ -119,7 +119,12 @@ test('A row holds both sides, one version of each tool and the same options', ()
     [...sides, pass('relais', 1, { version: '0.18.4', relais: 'other' })],
     /Two versions of Relais/,
   );
-  refused([...sides, pass('plain', 2, { claude: '2.1.356' })], /Two versions of Claude Code/);
+  const updated = { claude: '2.1.356' };
+  refused([...sides, pass('plain', 2, updated)], /Other versions of Claude Code/);
+  // An update in the middle of the passes is fine as long as both sides had it.
+  const both = usageRows({ runs: [...sides, pass('plain', 2, updated), pass('relais', 1, updated)] });
+  assert.deepEqual(both[0].claude, ['2.1.355', '2.1.356']);
+  assert.match(usageNotes(en, both)[0], /on Claude Code 2\.1\.355 and 2\.1\.356\./);
   refused([{ ...sides[0], case: 'other' }], /Unknown case/);
   // The version is typed or printed. Only the digest tells which binary ran, in any row.
   const rebuilt = [pass('plain', 6), pass('relais', 6, { relais: 'ceba4d867f0f' })];
