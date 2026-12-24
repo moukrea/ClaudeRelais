@@ -922,9 +922,9 @@ test('A commit approved elsewhere is not called a failure', async () => {
 test('The first reads can leave with the draft, in a folder that stays with its ticket', async () => {
   const { api, send, edit, end, read } = await setup('together');
   let told;
-  const named = async (words) => opening.exec((told = await send(words)))?.[1];
+  const named = async (words, more) => opening.exec((told = await send(words, more)))?.[1];
   const first = await named('Fix the value in answer.cjs.');
-  assert.doesNotMatch(told, /Delivered work is on/);
+  assert.doesNotMatch(told, /Delivered work/);
   assert.equal(existsSync(first), false);
   const job = await api.draft({ ...draft('together'), route: 'here' });
   assert.equal(realpathSync(first), job.worktree);
@@ -936,10 +936,20 @@ test('The first reads can leave with the draft, in a folder that stays with its 
   await read();
   assert.equal(await named('I reviewed and approve.'), undefined);
 
-  const second = await named('Fix the value in answer.cjs again.');
-  assert.match(told, /Delivered work is on relais\/together\/integration, not in the project folder/);
+  // The folder of the last delivery holds it whole: nothing to read through Git.
+  const second = await named('Fix the value in answer.cjs again.', { cwd: job.worktree });
+  assert.match(told, /Delivered work is in the folder your shell is in, not in the project folder/);
   assert.notEqual(second, first);
   const next = await api.draft({ ...draft('together'), route: 'here' });
   assert.equal(realpathSync(second), next.worktree);
   assert.equal(realpathSync(first), job.worktree);
+
+  assert.ok((await send('What does answer.cjs return?')).includes(`work is in ${job.worktree}, not`));
+  // Changed since, it holds something else. The folder of a ticket under way is
+  // about to.
+  writeFileSync(join(job.worktree, 'answer.cjs'), 'module.exports = 41\n');
+  assert.match(
+    await send('What does answer.cjs return?', { cwd: next.worktree }),
+    /Delivered work is on relais\/together\/integration, not in the project folder/,
+  );
 });

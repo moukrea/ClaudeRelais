@@ -409,12 +409,12 @@ test('A question is told where the delivered work is, and never how to open a ti
   assert.equal(say(question), '');
   assert.equal((await send(question)).trim(), '');
   assert.match(await send('Fix the discount.'), opening);
-  const { id } = await deliver();
+  const { id, worktree } = await deliver();
   say('yes');
   await api.respond({ id });
   const told = say(question);
-  assert.ok(told.includes(branch) && told.length < 150, told);
-  for (const words of ['Thanks.', 'Fix the discount.']) assert.ok(!say(words).includes('git show'));
+  assert.ok(told.includes(worktree) && told.replace(worktree, '').length < 150, told);
+  for (const words of ['Thanks.', 'Fix the discount.']) assert.doesNotMatch(say(words), /Delivered/);
   // Once the folder holds that work, there is nothing to tell.
   git(cwd, 'merge', '-q', '--ff-only', branch);
   assert.equal(say(question), '');

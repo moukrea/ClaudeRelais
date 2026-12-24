@@ -445,6 +445,38 @@ pub(crate) fn name(c: &State, turn: &V, w: &V) -> Result<bool> {
     }
     Ok(fs::read_link(&link)? == tree(w))
 }
+/// The worktree of a delivered ticket that holds a commit and nothing else, the
+/// one a shell is in before any other. They stay there once the work is
+/// delivered. One that has no commit of its own belongs to a ticket under way.
+pub(crate) fn holder(
+    c: &State,
+    repo: &Path,
+    commit: &str,
+    shell: &Path,
+) -> Result<Option<PathBuf>> {
+    let trees = c.root.join("trees");
+    let list = git(repo, &["worktree", "list", "--porcelain"])?;
+    let mut found = vec![];
+    for entry in list.split("\n\n") {
+        let field = |name| entry.lines().find_map(|line| line.strip_prefix(name));
+        let path = Path::new(field("worktree ").unwrap_or_default());
+        if field("HEAD ") == Some(commit) && path.starts_with(&trees) && path.exists() {
+            found.push(path)
+        }
+    }
+    found.sort_by_key(|path| !shell.starts_with(path));
+    for path in found.into_iter().take(3) {
+        let id = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+        let w = read(c, id)?;
+        if tree(&w) == path && w["base"] != commit && !dirty(path)? {
+            return Ok(Some(path.to_owned()));
+        }
+    }
+    Ok(None)
+}
 fn verify(c: &State, w: &V) -> Result<()> {
     let path = c
         .root

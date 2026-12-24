@@ -1099,7 +1099,8 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
             lines.extend(crate::chat::waits(&path, session, &record))
         }
         if hints && pending.is_empty() && record.b("asks") || ticket {
-            lines.extend(crate::chat::delivered(&state, &path, &cwd))
+            let shell = Path::new(data.s("cwd"));
+            lines.extend(crate::chat::delivered(&state, &path, &cwd, shell))
         }
         if ticket {
             let tree = typed(&crate::git::alias(&state, &record));

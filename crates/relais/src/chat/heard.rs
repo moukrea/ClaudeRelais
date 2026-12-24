@@ -397,25 +397,43 @@ pub(crate) fn places(
     Ok(ids.into_iter().filter_map(path).collect())
 }
 /// Where the delivered work is, for a question about the code: the folder the
-/// conversation reads does not hold it. Nothing before a first delivery.
-pub(crate) fn delivered(state: &crate::config::State, folder: &Path, cwd: &Path) -> Result<String> {
-    let mut branches = vec![];
+/// conversation reads does not hold it. Nothing before a first delivery. The
+/// worktree of the last one, where the shell often still is, can be searched
+/// and run. Through Git, each file is a command of its own.
+pub(crate) fn delivered(
+    state: &crate::config::State,
+    folder: &Path,
+    cwd: &Path,
+    shell: &Path,
+) -> Result<String> {
+    let (mut folders, mut branches) = (vec![], vec![]);
     for (id, path) in places(state, folder, cwd)? {
         let Ok(branch) = git::integration(&id) else {
             continue;
         };
         let sha = git::rev(&path, &branch).unwrap_or_default();
-        if !sha.is_empty() && !git::carried(&path, &sha, "HEAD").unwrap_or(true) {
-            branches.push(branch)
+        if sha.is_empty() || git::carried(&path, &sha, "HEAD").unwrap_or(true) {
+            continue;
+        }
+        match git::holder(state, &path, &sha, shell) {
+            Ok(Some(tree)) if tree == shell => folders.push("the folder your shell is in".into()),
+            Ok(Some(tree)) => folders.push(tree.display().to_string()),
+            _ => branches.push(branch),
         }
     }
-    if branches.is_empty() {
-        return Ok(String::new());
+    let mut lines = vec![];
+    for (names, link, how) in [
+        (folders, "in", "Read and run it there, and change nothing."),
+        (branches, "on", "Read it with git show BRANCH:path."),
+    ] {
+        if !names.is_empty() {
+            let names = names.join(", ");
+            lines.push(format!(
+                "Relais · Delivered work is {link} {names}, not in the project folder. {how}"
+            ))
+        }
     }
-    Ok(format!(
-        "Relais · Delivered work is on {}, not in the project folder. Read it with git show BRANCH:path.",
-        branches.join(", ")
-    ))
+    Ok(lines.join("\n"))
 }
 /// Whether a ticket of this project waits for someone to take it up, other than
 /// the ones this conversation is doing.
