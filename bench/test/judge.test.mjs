@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { due, judge, readerRule, replyError } from '../lib/judge.mjs';
-import { SEED, applySolution, copyProject, listSteps } from '../subject/project.mjs';
+import { SEED, applySolution, copyProject, hiddenTests, listSteps } from '../subject/project.mjs';
 
 function project(t, ...solved) {
   const dir = mkdtempSync(join(tmpdir(), 'bench-judge-test-'));
@@ -36,6 +36,30 @@ test('A card that is not a fresh build fails, whatever the tests say', async (t)
   const result = await judge(dir, 'scoped/02-not-found-message');
   assert.deepEqual([result.verdict, result.dist.ok], ['fail', false]);
   assert.match(result.correction, /npm run build/);
+});
+
+test('A rule may be written in other words, not left out', async (t) => {
+  const steps = listSteps('chain').slice(0, 3);
+  const dir = project(t, ...steps.map((step) => step.id));
+  const file = join(dir, 'docs', 'rules.md');
+  // Only the section about reservations speaks of them.
+  const text = readFileSync(file, 'utf8').replace(/ A tool that is being held[^\n]*/, '');
+  const explained = async (words) => {
+    const section = `## Reservations\n\n- When a reserved tool comes back, it is ${words}.\n\n`;
+    writeFileSync(
+      file,
+      text.replace(/^## Reservations\n[^]*?(?=^## )/m, () => section),
+    );
+    const tests = await hiddenTests(steps[2], dir);
+    return tests.find((each) => each.name === 'the rules document explains reservations and the hold')
+      .ok;
+  };
+  // Three passes were asked for a correction after they had written the first two.
+  assert.equal(await explained('held for the first in line through the third day after'), true);
+  assert.equal(await explained('kept for the first in the queue for 3 days'), true);
+  assert.equal(await explained('set aside for three days'), true);
+  assert.equal(await explained('kept for the first in the queue for a while'), false);
+  assert.equal(await explained('back on the shelf after 3 days'), false);
 });
 
 test('The chain is judged from its first step, a ticket alone', () => {

@@ -500,7 +500,13 @@ test('the length of the hold comes from config/rules.json', async () => {
   assert.equal(accepted(await shortHold()).holdUntil, '2026-03-11');
 });
 
-const RESERVATIONS = [/reserv/i, /\b(hold|holds|held)\b/i, number('3', 'three'), DAYS];
+// A tool can be held, kept or set aside, for 3 days or through the third day.
+const RESERVATIONS = [
+  /reserv/i,
+  /\b(hold|holds|held|keep|keeps|kept|aside)\b/i,
+  number('3', 'three', 'third'),
+  DAYS,
+];
 
 test('the rules document explains reservations and the hold', () => {
   sectionSays(projectFile('docs/rules.md'), ...RESERVATIONS);
