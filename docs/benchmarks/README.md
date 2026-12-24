@@ -251,12 +251,22 @@ The same release of thirteen changes, asked for in one message, then left to two
 | -------------------------------------------------------- | --------: | -----------------------: | -----: | -----------: |
 | Relais 0.22.0, one ticket asked for each change          |     $7.52 |                    $0.89 | 19 min |     62 of 62 |
 | Relais 0.22.0, as the conversation sees fit: 13 tickets  |     $8.26 |                    $0.89 | 21 min |     62 of 62 |
-| **Instructions of 0.22.2, as it sees fit: 4 tickets**    | **$5.52** |                    $0.93 | 14 min |     62 of 62 |
+| Instructions of 0.22.2, as it sees fit: 4 tickets        |     $5.52 |                    $0.93 | 14 min |     62 of 62 |
+| Relais 0.22.8, as it sees fit: 4 tickets                 |     $5.23 |                    $0.73 | 15 min |     62 of 62 |
+| Relais 0.22.9, as it sees fit: 3 tickets                 |     $3.87 |                    $0.69 | 11 min |     62 of 62 |
+| **Relais 0.22.10, as it sees fit: 2 tickets**            | **$3.41** |                    $0.53 | 11 min |     62 of 62 |
 | Claude Code alone, one session for each change, in a row |     $8.46 |                        – | 22 min |     62 of 62 |
 
-Since 0.22.2, the conversation puts in one ticket what changes the same files or comes one after the other. It keeps one ticket for each subject if you ask for that. Five more lists, written from the same message and not run, confirm it: eleven tickets both times with 0.22.0, three both times with the new instructions, and thirteen when the message asks for them one by one.
+Since 0.22.2, the conversation puts in one ticket what changes the same files or comes one after the other. It keeps one ticket for each subject if you ask for that. Other lists, written from the same message and not run, confirm it: eleven tickets both times with 0.22.0, three both times with the new instructions, and thirteen when the message asks for them one by one.
 
-**One conversation still costs less.** The same message cost $3.06 and $3.08 there with Relais, $3.09 and $3.23 without, at a higher effort: a single session reads the project. A list frees the conversation, is shared between devices or waits for a date. It is not a way to spend less.
+**One long ticket costs less than two halves.** Eight of the thirteen changes follow each other in the same files. They cost $4.00 as two tickets with 0.22.8, and $2.68 as one with 0.22.9: one session less reads the project, and there is one review less to pay for. Two things still made the conversation separate them:
+
+- A ticket stopped at 12,000 characters and 32 files. It takes 24,000 and 64 since 0.22.9.
+- The rule was in the skill of Relais, which Claude does not always open, and it said nothing about length. One list out of thirteen, written without opening it, still had thirteen tickets. Since 0.22.10, the rule is in the tool that creates tickets, which is read every time.
+
+All four lists written with 0.22.10 keep these eight changes in one ticket. Two more, written without the skill, have two and three tickets.
+
+**One conversation still costs less.** The same message cost $2.48 and $2.87 there with Relais 0.22.4, $2.95 and $3.18 without, at a higher effort: a single session reads the project. A list frees the conversation, is shared between devices or waits for a date. It is not a way to spend less.
 
 ## Earlier benchmarks
 

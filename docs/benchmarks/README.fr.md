@@ -251,12 +251,22 @@ La même version de treize changements, demandée en un message, puis laissée �
 | -------------------------------------------------------- | ---------: | -------------------: | -----: | ---------------: |
 | Relais 0.22.0, un ticket demandé pour chaque changement  |     7,52 $ |               0,89 $ | 19 min |        62 sur 62 |
 | Relais 0.22.0, au choix de la conversation : 13 tickets  |     8,26 $ |               0,89 $ | 21 min |        62 sur 62 |
-| **Consigne de la 0.22.2, au choix : 4 tickets**          | **5,52 $** |               0,93 $ | 14 min |        62 sur 62 |
+| Consigne de la 0.22.2, au choix : 4 tickets              |     5,52 $ |               0,93 $ | 14 min |        62 sur 62 |
+| Relais 0.22.8, au choix : 4 tickets                      |     5,23 $ |               0,73 $ | 15 min |        62 sur 62 |
+| Relais 0.22.9, au choix : 3 tickets                      |     3,87 $ |               0,69 $ | 11 min |        62 sur 62 |
+| **Relais 0.22.10, au choix : 2 tickets**                 | **3,41 $** |               0,53 $ | 11 min |        62 sur 62 |
 | Claude Code seul, une session par changement, à la suite |     8,46 $ |                    – | 22 min |        62 sur 62 |
 
-Depuis la 0.22.2, la conversation met dans un seul ticket ce qui change les mêmes fichiers ou se suit. Elle garde un ticket par sujet si tu le demandes. Cinq autres listes, écrites sur le même message sans être exécutées, le confirment : onze tickets les deux fois avec la 0.22.0, trois les deux fois avec la nouvelle consigne, et treize quand le message les demande un par un.
+Depuis la 0.22.2, la conversation met dans un seul ticket ce qui change les mêmes fichiers ou se suit. Elle garde un ticket par sujet si tu le demandes. D’autres listes, écrites sur le même message sans être exécutées, le confirment : onze tickets les deux fois avec la 0.22.0, trois les deux fois avec la nouvelle consigne, et treize quand le message les demande un par un.
 
-**Une seule conversation reste moins chère.** Le même message y a coûté 3,06 et 3,08 $ avec Relais, 3,09 et 3,23 $ sans, à un effort plus élevé : une seule session lit le projet. Une liste libère la conversation, se partage entre plusieurs postes ou attend une date. Elle ne sert pas à dépenser moins.
+**Un long ticket coûte moins cher que deux moitiés.** Huit des treize changements se suivent dans les mêmes fichiers. Ils ont coûté 4,00 $ en deux tickets avec la 0.22.8, et 2,68 $ en un seul avec la 0.22.9 : une session de moins relit le projet, et il y a une relecture de moins à payer. Deux choses les faisaient encore séparer :
+
+- Un ticket s’arrêtait à 12 000 caractères et 32 fichiers. Il en accepte 24 000 et 64 depuis la 0.22.9.
+- La règle était dans la compétence de Relais, que Claude n’ouvre pas toujours, et ne disait rien de la longueur. Une liste sur treize, écrite sans l’ouvrir, comptait encore treize tickets. Depuis la 0.22.10, la règle est dans l’outil qui crée les tickets, lu à chaque fois.
+
+Les quatre listes écrites avec la 0.22.10 gardent ces huit changements dans un seul ticket. Deux autres, écrites sans la compétence, comptent deux et trois tickets.
+
+**Une seule conversation reste moins chère.** Le même message y a coûté 2,48 et 2,87 $ avec Relais 0.22.4, 2,95 et 3,18 $ sans, à un effort plus élevé : une seule session lit le projet. Une liste libère la conversation, se partage entre plusieurs postes ou attend une date. Elle ne sert pas à dépenser moins.
 
 ## Essais antérieurs
 

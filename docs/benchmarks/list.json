@@ -67,6 +67,63 @@
       "met": 62
     },
     {
+      "side": "relais",
+      "version": "0.22.8",
+      "asked": "as many as the conversation sees fit",
+      "claude": "2.1.358",
+      "tickets": 4,
+      "sessions": 7,
+      "requests": 44,
+      "input": 94,
+      "cache5": 413387,
+      "cache60": 52133,
+      "cacheRead": 2112458,
+      "output": 115958,
+      "conversationUsd": 0.7257634,
+      "usd": 5.2260266,
+      "minutes": 15,
+      "criteria": 62,
+      "met": 62
+    },
+    {
+      "side": "relais",
+      "version": "0.22.9",
+      "asked": "as many as the conversation sees fit",
+      "claude": "2.1.358",
+      "tickets": 3,
+      "sessions": 5,
+      "requests": 29,
+      "input": 60,
+      "cache5": 281552,
+      "cache60": 50726,
+      "cacheRead": 1471677,
+      "output": 88234,
+      "conversationUsd": 0.6940862,
+      "usd": 3.8728234,
+      "minutes": 11,
+      "criteria": 62,
+      "met": 62
+    },
+    {
+      "side": "relais",
+      "version": "0.22.10",
+      "asked": "as many as the conversation sees fit",
+      "claude": "2.1.358",
+      "tickets": 2,
+      "sessions": 4,
+      "requests": 21,
+      "input": 46,
+      "cache5": 242265,
+      "cache60": 40240,
+      "cacheRead": 941915,
+      "output": 84590,
+      "conversationUsd": 0.5348412,
+      "usd": 3.413612,
+      "minutes": 11,
+      "criteria": 62,
+      "met": 62
+    },
+    {
       "side": "plain",
       "asked": "one session for each change, one after the other",
       "claude": "2.1.357",
@@ -87,20 +144,112 @@
     {
       "version": "0.22.0",
       "asked": "as many as the conversation sees fit",
-      "tickets": [11, 11],
-      "conversationUsd": [1.07, 0.92]
+      "tickets": [
+        11,
+        11
+      ],
+      "conversationUsd": [
+        1.07,
+        0.92
+      ]
     },
     {
       "version": "0.22.0 with the instructions of 0.22.2",
       "asked": "as many as the conversation sees fit",
-      "tickets": [3, 3],
-      "conversationUsd": [0.99, 1.0]
+      "tickets": [
+        3,
+        3
+      ],
+      "conversationUsd": [
+        0.99,
+        1.0
+      ]
     },
     {
       "version": "0.22.0 with the instructions of 0.22.2",
       "asked": "one ticket for each change",
-      "tickets": [13],
-      "conversationUsd": [0.89]
+      "tickets": [
+        13
+      ],
+      "conversationUsd": [
+        0.89
+      ]
+    },
+    {
+      "version": "0.22.8",
+      "asked": "as many as the conversation sees fit",
+      "tickets": [
+        4
+      ],
+      "conversationUsd": [
+        0.83
+      ]
+    },
+    {
+      "version": "0.22.9",
+      "asked": "as many as the conversation sees fit",
+      "tickets": [
+        4,
+        3,
+        4
+      ],
+      "conversationUsd": [
+        0.68,
+        0.68,
+        0.64
+      ]
+    },
+    {
+      "version": "0.22.9, whose skill also says that length is no reason to split",
+      "asked": "as many as the conversation sees fit",
+      "tickets": [
+        2,
+        13,
+        2,
+        2
+      ],
+      "conversationUsd": [
+        0.53,
+        0.8,
+        0.48,
+        0.67
+      ]
+    },
+    {
+      "version": "0.22.10",
+      "asked": "as many as the conversation sees fit",
+      "tickets": [
+        3,
+        2,
+        2
+      ],
+      "conversationUsd": [
+        0.61,
+        0.63,
+        0.58
+      ]
+    },
+    {
+      "version": "0.22.10",
+      "asked": "one ticket for each change",
+      "tickets": [
+        13
+      ],
+      "conversationUsd": [
+        0.66
+      ]
+    },
+    {
+      "version": "0.22.10 without its skill",
+      "asked": "as many as the conversation sees fit",
+      "tickets": [
+        2,
+        3
+      ],
+      "conversationUsd": [
+        0.5,
+        0.62
+      ]
     }
   ]
 }
