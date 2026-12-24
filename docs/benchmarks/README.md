@@ -155,7 +155,7 @@ Relais cost less on 13 of the 16 steps compared and more on the other three. Ste
 
 ## Other ways of working
 
-Measured with Relais 0.20.0, on Claude Code 2.1.355. One or two runs per side give an order of magnitude, not a proof. A percentage appears only when the two ranges do not overlap and both sides passed the same share of steps. With a single run on each side, the gap must also reach 15%.
+Measured with Relais 0.20.0, on Claude Code 2.1.355. A few runs per side give an order of magnitude, not a proof. A percentage appears only when the two ranges do not overlap and both sides passed the same share of steps. With a single run on each side, the gap must also reach 15%. With at least four runs per side, some prices may overlap if a statistical test makes chance unlikely (Mann-Whitney, under 5%).
 
 | Use                            | Model and effort |              Claude Code alone |                    With Relais |    Cost with Relais | Without suggested replies or compactions |        Steps passed |
 | ------------------------------ | ---------------: | -----------------------------: | -----------------------------: | ------------------: | ---------------------------------------: | ------------------: |

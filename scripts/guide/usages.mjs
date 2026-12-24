@@ -14,7 +14,7 @@ export const usageCases = {
   backlog: ['Treize travaux en un message', 'Thirteen pieces in one message'],
   chain: ['Huit tickets liés', 'Eight related tickets'],
 };
-const models = {
+export const models = {
   'claude-opus-5-6': 'Opus 5.6',
   'claude-opus-5-5': 'Opus 5.5',
   'claude-sonnet-5-6': 'Sonnet 5.6',
@@ -25,13 +25,34 @@ const models = {
 // Two passes of one side can differ by more than this.
 const chance = 0.15;
 
+// In how many ways n prices can stand above m others u times in all.
+function ways(n, m, u) {
+  if (u < 0) return 0;
+  return n && m ? ways(n - 1, m, u - m) + ways(n, m - 1, u) : Number(u === 0);
+}
+
 // When a pass of one side costs as much as one of the other, chance alone may
-// explain the gap between the averages. So it may for a small gap between two
-// single passes, which never overlap.
-function difference(plain, relais, single) {
-  if (plain.lowest <= relais.highest && relais.lowest <= plain.highest) return 'unclear';
-  const change = relais.average / plain.average - 1;
-  return single && Math.abs(change) < chance ? 'unclear' : change;
+// explain the gap between the averages. From four passes a side, their ranks
+// tell more than the extremes: the exact test of Mann and Whitney settles it
+// when chance would sort them this well less than one time in twenty.
+export function verdict(plain, relais) {
+  const pairs = relais.flatMap((usd) => plain.map((other) => usd - other));
+  const crossed = Math.min(...[1, -1].map((side) => pairs.filter((gap) => gap * side >= 0).length));
+  if (!crossed) return 'apart';
+  if (Math.min(plain.length, relais.length) < 4) return 'unclear';
+  const count = pairs.map((_, u) => ways(relais.length, plain.length, u));
+  const sum = (list) => list.reduce((n, value) => n + value, 0);
+  // Every way counts, the one where no price crosses included.
+  const all = sum(count) + ways(relais.length, plain.length, pairs.length);
+  return (2 * sum(count.slice(0, crossed + 1))) / all < 0.05 ? 'ranked' : 'unclear';
+}
+
+// Two single passes never overlap, so a small gap between them says nothing.
+export function difference(plain, relais) {
+  const [alone, helped] = [plain, relais].map((usd) => usd.reduce((n, v) => n + v, 0) / usd.length);
+  const change = helped / alone - 1;
+  const small = plain.length + relais.length === 2 && Math.abs(change) < chance;
+  return small || verdict(plain, relais) === 'unclear' ? 'unclear' : change;
 }
 
 // Passes of the same case, model, effort, options and absence are averaged,
@@ -68,6 +89,7 @@ export function usageRows({ runs }) {
       const cost = (field) => {
         const prices = list.map((run) => run[field]);
         return {
+          prices,
           average: sum(field) / list.length,
           lowest: Math.min(...prices),
           highest: Math.max(...prices),
@@ -86,8 +108,7 @@ export function usageRows({ runs }) {
     const equal = ['steps', 'passed'].every(
       (count) => alone[count] * helped.passes === helped[count] * alone.passes,
     );
-    const single = alone.passes + helped.passes === 2;
-    const change = (cost) => (equal ? difference(alone[cost], helped[cost], single) : 'unequal');
+    const change = (cost) => (equal ? difference(alone[cost].prices, helped[cost].prices) : 'unequal');
     return {
       ...{ scenario, model, effort, away, extensions, version, claude },
       ...{ plain: alone, relais: helped },
@@ -139,8 +160,8 @@ export function usageNotes({ l, lang }, rows) {
   const versions = (tool) => list.format([...new Set(rows.flatMap((row) => row[tool]))].sort());
   return [
     l(
-      `Mesuré avec Relais ${versions('version')}, sur Claude Code ${versions('claude')}. Un ou deux passages par côté donnent un ordre de grandeur, pas une preuve. Un pourcentage n’apparaît que si les deux fourchettes ne se recoupent pas et si les deux côtés ont réussi la même part des étapes. Avec un seul passage de chaque côté, il faut aussi au moins 15\u00a0% d’écart.`,
-      `Measured with Relais ${versions('version')}, on Claude Code ${versions('claude')}. One or two runs per side give an order of magnitude, not a proof. A percentage appears only when the two ranges do not overlap and both sides passed the same share of steps. With a single run on each side, the gap must also reach 15%.`,
+      `Mesuré avec Relais ${versions('version')}, sur Claude Code ${versions('claude')}. Quelques passages par côté donnent un ordre de grandeur, pas une preuve. Un pourcentage n’apparaît que si les deux fourchettes ne se recoupent pas et si les deux côtés ont réussi la même part des étapes. Avec un seul passage de chaque côté, il faut aussi au moins 15\u00a0% d’écart. Avec au moins quatre passages par côté, des prix peuvent se recouper si un test statistique rend le hasard improbable (Mann-Whitney, moins de 5\u00a0%).`,
+      `Measured with Relais ${versions('version')}, on Claude Code ${versions('claude')}. A few runs per side give an order of magnitude, not a proof. A percentage appears only when the two ranges do not overlap and both sides passed the same share of steps. With a single run on each side, the gap must also reach 15%. With at least four runs per side, some prices may overlap if a statistical test makes chance unlikely (Mann-Whitney, under 5%).`,
     ),
     l(
       'Relais désactive les réponses que Claude Code suggère en gris. Cela explique au moins la moitié de l’écart sur les demandes courtes, sauf à l’effort max. `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` apporte ce gain sans Relais.',
@@ -149,7 +170,8 @@ export function usageNotes({ l, lang }, rows) {
   ];
 }
 
-// The table of the README: the usual model and effort, and the total alone.
+// The table of the README: the usual model and effort, and the total alone. The
+// eight tickets have a section of their own there.
 export function usageBrief(kit, rows) {
   const text = usageLabels(kit);
   const head = [
@@ -158,7 +180,8 @@ export function usageBrief(kit, rows) {
     ['Avec Relais', 'With Relais'],
     ['Coût avec Relais', 'Cost with Relais'],
   ];
-  const usual = ({ model, effort }) => model === 'claude-opus-5-6' && effort === 'high';
+  const usual = ({ scenario, model, effort }) =>
+    scenario !== 'chain' && model === 'claude-opus-5-6' && effort === 'high';
   return [
     head.map((names) => kit.l(...names)),
     ...rows.filter(usual).map((row) => {

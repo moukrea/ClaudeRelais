@@ -9,6 +9,7 @@ import {
   usageNotes,
   usageRows,
   usageTable,
+  verdict,
 } from '../scripts/guide/usages.mjs';
 
 // What the pages of the guide give a table, without the icons they need built.
@@ -109,6 +110,22 @@ test('A percentage needs ranges that stay apart and the same share of steps', ()
   assert.match(table(...plain, pass('relais', 2)), /<td class="less">33% less<small>22% less without/);
   for (const other of [pass('relais', 2.68), pass('relais', 4), undone])
     assert.doesNotMatch(table(...plain, other), /class="less"/);
+});
+
+test('From four passes a side, ranks settle a gap that a few prices cross', () => {
+  const plain = [4, 5, 6, 7, 8, 9];
+  // The published table of the test: with 4 and 6 passes, two crossings at most.
+  assert.equal(verdict(plain, [1, 2, 3, 3.5]), 'apart');
+  assert.equal(verdict(plain, [1, 2, 3, 5.5]), 'ranked');
+  assert.equal(verdict(plain, [1, 2, 3, 6.5]), 'unclear');
+  assert.equal(verdict(plain, [1, 2, 4.5, 4.6]), 'ranked');
+  // A dearer side is settled the same way, and an equal price counts as crossed.
+  assert.equal(verdict([1, 2, 3, 5.5], plain), 'ranked');
+  assert.equal(verdict(plain, [1, 2, 3, 6]), 'unclear');
+  // Three passes are too few for ranks, however far apart the averages are.
+  assert.equal(verdict(plain, [1, 1, 4.5]), 'unclear');
+  assert.equal(verdict([4, 5, 6, 7], [1, 1, 1, 4.5]), 'unclear');
+  assert.equal(verdict([4, 5, 6, 7], [1, 1, 1, 3]), 'apart');
 });
 
 test('A row holds both sides, one version of each tool and the same options', () => {
