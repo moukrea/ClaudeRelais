@@ -97,6 +97,21 @@ pub(super) fn usage(o: &Opts) -> Result<V> {
             (tr("output")):u["output"],(tr("read")):u["read"],(tr("write5m")):u["write5"],(tr("write1h")):u["write60"],"total":x["totalTokens"],(tr("peak")):u["peak"],"TTL":x["suggestedTTL"]}),
         )
     }
+    for (label, k, setting) in [
+        ("Sessions", "main", "promptCacheTtl"),
+        (tr("Subcontexts"), "subagents", "subagentPromptCacheTtl"),
+    ] {
+        let x = &report[k];
+        let ttl = x.s("suggestedTTL");
+        let [five, hour] = ["write5", "write60"].map(|w| x["usage"].i(w));
+        // Most of what they wrote was kept for the other duration.
+        if (ttl == "1h" && five > hour) || (ttl == "5m" && hour > five) {
+            println!(
+                "{label} · {}\"{setting}\": \"{ttl}\"",
+                tr("another cache duration would have cost less. In the settings of Claude Code · ")
+            )
+        }
+    }
     println!(
         "{}{}{}{}",
         report.i("duplicates"),

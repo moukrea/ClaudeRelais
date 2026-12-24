@@ -377,6 +377,7 @@
   "Local usage by start date. Known costs exclude lead conversations and calls with unreported costs.": "Mesures locales par date de lancement. Les montants connus excluent les conversations et les appels sans coût retourné.",
   " unreadable line(s) skipped.": " ligne(s) illisible(s) ignorée(s).",
   "No transcript at this location": "Aucun transcript à cet emplacement",
+  "another cache duration would have cost less. In the settings of Claude Code · ": "une autre durée de cache aurait coûté moins cher. Dans les réglages de Claude Code · ",
   "Subcontexts": "Sous-contextes",
   " duplicates removed · ": " doublons exclus · ",
   " lines skipped · no prices applied": " lignes ignorées · aucun tarif appliqué",

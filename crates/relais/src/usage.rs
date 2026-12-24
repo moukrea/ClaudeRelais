@@ -149,6 +149,10 @@ struct Stats {
     heavy_cold: i64,
     growth: Vec<i64>,
     first: Vec<i64>,
+    /// The tokens both cache durations write, and those that five minutes write
+    /// again where an hour still reads them.
+    fresh: i64,
+    again: i64,
 }
 type Sample = (i64, V, String);
 impl Stats {
@@ -164,6 +168,8 @@ impl Stats {
             heavy_cold: 0,
             growth: vec![],
             first: vec![],
+            fresh: 0,
+            again: 0,
         }
     }
     fn add(&mut self, series: &[Sample]) {
@@ -173,9 +179,27 @@ impl Stats {
         self.contexts += 1;
         self.first.push(series[0].1.i("peak"));
         let mut previous: Option<(i64, i64)> = None;
+        let mut before: Option<i64> = None;
         for (ts, u, _) in series {
             add_usage(&mut self.sum, u);
             let peak = u.i("peak");
+            let written = u.i("write5") + u.i("write60");
+            let held = written + u.i("read");
+            let wait = previous.map_or(0, |(at, _)| ts - at);
+            // Of what comes after a break, an hour only writes what was added,
+            // unless a summary took the place of the rest.
+            let new = before
+                .filter(|n| wait > 300000 && held >= *n)
+                .map_or(written, |n| held - n);
+            if wait > 3600000 {
+                self.fresh += held
+            } else {
+                self.fresh += new;
+                if wait > 300000 {
+                    self.again += held - new
+                }
+            }
+            before = Some(held);
             if peak >= 100000 {
                 self.heavy += 1;
                 self.volume += tokens(u);
@@ -198,12 +222,28 @@ impl Stats {
             previous = Some((*ts, peak))
         }
     }
+    /// The duration that costs less. A token costs 1.25 to write for five
+    /// minutes, 2 for an hour, and at most 0.1 to read again. When both are
+    /// close, only a trial can tell.
+    fn cheaper(&self) -> &'static str {
+        let dearer = 0.75 * self.fresh as f64;
+        let spared = 1.15 * self.again as f64;
+        if self.gaps < 30 {
+            "insufficient"
+        } else if spared > 1.25 * dearer {
+            "1h"
+        } else if spared <= dearer {
+            "5m"
+        } else {
+            "measure"
+        }
+    }
     fn report(self) -> V {
-        let pct = (self.long - self.cold) * 100;
+        let cheaper = self.cheaper();
         json!({"usage":self.sum,"totalTokens":tokens(&self.sum),"contexts":self.contexts,"medianInitial":median(&self.first),
             "medianGrowth":median(&self.growth),"gaps":self.gaps,"gapsOver5m":self.long,"gapsOver1h":self.cold,"gapsFrom5mTo1h":self.long-self.cold,
             "requestsFrom100k":self.heavy,"tokensFrom100k":self.volume,"returnsOver1hFrom100k":self.heavy_cold,
-            "suggestedTTL":if self.gaps<30{"insufficient"}else if pct>3*self.gaps{"1h"}else if pct<2*self.gaps{"5m"}else{"measure"}})
+            "suggestedTTL":cheaper})
     }
 }
 /// Audit retains counters and one-way signatures within each context only.

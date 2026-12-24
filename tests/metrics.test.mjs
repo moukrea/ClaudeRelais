@@ -238,23 +238,48 @@ test('Local audit covers context volume, reusable breaks and repeated text witho
   assert.equal(recent.outputs.total.calls, 2);
   assert.equal(recent.outputs.total.repeated, 0);
 });
-test('Breaks longer than an hour do not justify a 60-minute cache', async (t) => {
+test('An hour of cache is suggested where it costs less than five minutes', async (t) => {
   const dir = mkdtempSync(join(home, 'relais-ttl-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, 'ttl.jsonl');
-  const history = (minutes) =>
-    Array.from({ length: 31 }, (_, i) =>
-      JSON.stringify({
+  // A request every minute, but `waits` of them, and what each one adds. A
+  // summary every so many requests leaves 50,000 tokens to write.
+  const suggested = async (waits, minutes, added, summary = Infinity) => {
+    let at = Date.UTC(2026, 1, 1);
+    let held = 0;
+    const rows = Array.from({ length: 41 }, (_, i) => {
+      at += (i && i <= waits ? minutes : 1) * 60000;
+      const whole = i % summary === 0;
+      const usage = {
+        cache_read_input_tokens: whole ? 0 : held,
+        cache_creation_input_tokens: whole ? 50000 : added,
+      };
+      held = whole ? 50000 : held + added;
+      const timestamp = new Date(at).toISOString();
+      return {
         type: 'assistant',
         requestId: 'a' + i,
-        timestamp: new Date(Date.UTC(2026, 1, 1, 0, minutes * i)).toISOString(),
-        message: { model: 'synthetic', usage: { input_tokens: 10 } },
-      }),
-    ).join('\n');
-  writeFileSync(file, history(70));
-  assert.equal((await profile(file)).total.suggestedTTL, '5m');
-  writeFileSync(file, history(8));
-  assert.equal((await profile(file)).total.suggestedTTL, '1h');
+        timestamp,
+        message: { model: 'synthetic', usage },
+      };
+    });
+    writeFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n'));
+    return (await profile(file)).total.suggestedTTL;
+  };
+  const said = () =>
+    execFileSync(bin, ['usage', '--file', file], {
+      encoding: 'utf8',
+      env: { ...process.env, ...env },
+      stdio: 'pipe',
+    });
+  assert.equal(await suggested(0, 0, 1000), '5m');
+  assert.doesNotMatch(said(), /promptCacheTtl/);
+  assert.equal(await suggested(3, 8, 1000), '1h');
+  assert.match(said(), /"promptCacheTtl": "1h"/);
+  // As many waits, but far more to write than what they would write again.
+  assert.equal(await suggested(3, 8, 10000), '5m');
+  assert.equal(await suggested(3, 8, 1000, 5), '5m');
+  assert.equal(await suggested(40, 70, 1000), '5m');
 });
 test('The four interactive benchmark paths handle visible and hidden assertions and count planning', (t) => {
   const { status } = spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', '/bin/true']);
