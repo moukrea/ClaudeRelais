@@ -25,10 +25,13 @@ pub(crate) fn transcript(id: &str) -> Option<PathBuf> {
 }
 /// The end of a transcript, the last row first.
 fn recent(path: &Path) -> Option<String> {
+    tail(path, 4 << 20)
+}
+fn tail(path: &Path, bytes: u64) -> Option<String> {
     use std::io::{Seek, SeekFrom};
     let mut file = fs::File::open(path).ok()?;
     let size = file.metadata().ok()?.len();
-    file.seek(SeekFrom::Start(size.saturating_sub(4 << 20)))
+    file.seek(SeekFrom::Start(size.saturating_sub(bytes)))
         .ok()?;
     let mut text = vec![];
     file.read_to_end(&mut text).ok()?;
@@ -107,9 +110,13 @@ pub(crate) fn subagents_wait(folder: &Path) -> bool {
         .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.into_path())))
         .collect::<Vec<_>>();
     last.sort_unstable();
+    let last = &last[last.len().saturating_sub(24)..];
+    // A person waits for this: twelve megabytes in all chose as well as eight
+    // times more on weeks of real work.
+    let share = (12 << 20) / last.len().max(3) as u64;
     let mut all = Stats::new();
-    for (_, path) in last.iter().rev().take(24) {
-        let text = recent(path).unwrap_or_default();
+    for (_, path) in last {
+        let text = tail(path, share).unwrap_or_default();
         let rows = text
             .lines()
             .filter(|line| line.contains("\"assistant\"") && line.contains("\"usage\""))
