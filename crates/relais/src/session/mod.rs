@@ -77,6 +77,64 @@ pub(crate) fn window(set: &V, model: &str) -> i64 {
     }
     found.i("autoCompactWindow")
 }
+const TTL: &str = "CLAUDE_CODE_PROMPT_CACHE_TTL";
+const SUBAGENT_TTL: &str = "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL";
+/// The settings Claude Code reads in a folder, those that win first. Linked
+/// worktrees share the local file of the main checkout.
+fn settings(folder: &Path) -> Result<[V; 5]> {
+    let managed = if cfg!(target_os = "macos") {
+        "/Library/Application Support/ClaudeCode"
+    } else {
+        "/etc/claude-code"
+    };
+    let shared = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+    let main = match git::try_git(folder, &shared).unwrap_or_default() {
+        s if s.is_empty() => folder.join(".git"),
+        s => PathBuf::from(s),
+    };
+    let near = folder.join(".claude");
+    Ok([
+        Path::new(managed).join("managed-settings.json"),
+        main.with_file_name(".claude").join("settings.local.json"),
+        near.join("settings.local.json"),
+        near.join("settings.json"),
+        usage::claude_root()?.join("settings.json"),
+    ]
+    .map(|file| read_json(file, V::Null).unwrap_or_default()))
+}
+/// How long the caches of a conversation last, and in `asks` the variables that
+/// get it from Claude Code. A variable wins over the settings: what was chosen
+/// there needs none. With no choice at all the conversation keeps its cache an
+/// hour.
+pub(crate) fn lasting(mut r: V, folder: &Path) -> Result<V> {
+    let files = settings(folder)?;
+    let known = |v: &&str| matches!(*v, "5m" | "1h");
+    let mut asks = json!({});
+    for (key, variable, name) in [
+        ("sessionTTL", TTL, "promptCacheTtl"),
+        ("subagentTTL", SUBAGENT_TTL, "subagentPromptCacheTtl"),
+    ] {
+        // Claude Code puts the variables of its settings over those of the shell.
+        let shell = envvar(variable);
+        let mut set = files.iter().map(|v| v["env"].s(variable));
+        let mut own = files.iter().map(|v| v.s(name));
+        r[key] = if let Some(v) = set.find(known).or(Some(&*shell).filter(known)) {
+            json!(v)
+        } else if r[key].is_string() {
+            asks[variable] = r[key].clone();
+            continue;
+        } else if let Some(v) = own.find(known) {
+            json!(v)
+        } else if key == "sessionTTL" {
+            asks[variable] = json!("1h");
+            json!("1h")
+        } else {
+            json!("5m")
+        }
+    }
+    r["asks"] = asks;
+    Ok(r)
+}
 pub(crate) fn environment(r: &V, role: &str) -> Result<V> {
     let lead = role == "lead";
     let mut vars = json!({});
@@ -85,15 +143,14 @@ pub(crate) fn environment(r: &V, role: &str) -> Result<V> {
             vars[&k] = json!(v)
         }
     }
+    let caches = if lead {
+        r["asks"].clone()
+    } else {
+        json!({TTL:r["agentTTL"],SUBAGENT_TTL:r["subagentTTL"]})
+    };
     for (k, v) in [
-        (
-            "CLAUDE_CODE_PROMPT_CACHE_TTL",
-            r.s(if lead { "sessionTTL" } else { "agentTTL" }).to_owned(),
-        ),
-        (
-            "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL",
-            r.s("subagentTTL").to_owned(),
-        ),
+        (TTL, caches.s(TTL).to_owned()),
+        (SUBAGENT_TTL, caches.s(SUBAGENT_TTL).to_owned()),
         (
             "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE",
             if lead && r.b("codeMode") { "1" } else { "0" }.to_owned(),
@@ -104,7 +161,13 @@ pub(crate) fn environment(r: &V, role: &str) -> Result<V> {
                 .to_string(),
         ),
     ] {
-        if !lead || vars.s(k).is_empty() {
+        if lead && !vars.s(k).is_empty() {
+            continue;
+        }
+        // Unset, Claude Code decides, not the conversation that launched this.
+        if v.is_empty() {
+            vars.without(&[k])
+        } else {
             vars[k] = json!(v)
         }
     }
@@ -600,12 +663,7 @@ impl Run {
         );
         let mut vars = environment(&self.r, self.role)?;
         if self.baseline {
-            vars.without(&[
-                "CLAUDE_CODE_PROMPT_CACHE_TTL",
-                "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL",
-                WINDOW,
-                "BASH_MAX_OUTPUT_LENGTH",
-            ])
+            vars.without(&[TTL, SUBAGENT_TTL, WINDOW, "BASH_MAX_OUTPUT_LENGTH"])
         }
         vars.merge(json!({"RELAIS_WORKDIR":self.cwd,"RELAIS_CONTEXT":self.context,"RELAIS_THREAD":self.thread,"RELAIS_FROZEN":self.frozen.to_string(),"RELAIS_WRITE_SCOPE":self.scope.to_string(),
             "RELAIS_PROTECTED_TESTS":self.keep_tests.then(||self.r["tests"].to_string()),"RELAIS_RED_FILE":self.red_file,

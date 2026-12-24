@@ -32,7 +32,11 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
         ("branch-name", "branchName"),
     ] {
         if let Some(v) = o.get(flag) {
-            changes[k] = json!(v)
+            changes[k] = match v {
+                // Leaves it to Claude Code again.
+                "default" if flag.ends_with("ttl") => config::defaults()[k].clone(),
+                _ => json!(v),
+            }
         }
     }
     // The file is named once, from the folder where the command runs.
@@ -451,12 +455,21 @@ pub(crate) fn init(c: &Client, o: &Opts, validate_only: bool) -> Result<V> {
 }
 pub(super) fn doctor(o: &Opts) -> Result<V> {
     let c = State::here()?;
+    let here = env::current_dir()?;
     let id = o
         .get("project")
         .map(str::to_owned)
-        .or(c.project_at(&env::current_dir()?)?)
+        .or(c.project_at(&here)?)
         .unwrap_or_default();
-    let r = c.recipe(&id)?;
+    // Where a conversation opened from here would work.
+    let folder = if !id.is_empty() {
+        c.project_path(&id)?
+    } else if c.space_at(&here)?.is_null() {
+        git::project(&here)?.unwrap_or(here)
+    } else {
+        c.topic_root(&here)?
+    };
+    let r = crate::session::lasting(c.recipe(&id)?, &folder)?;
     let tmux = process::version("tmux", "-V");
     let in_jaunt = process::jaunt().is_some();
     let mut data = json!({"version":env!("CARGO_PKG_VERSION"),"git":process::version("git","--version"),"claude":process::version(&process::claude(),"--version"),

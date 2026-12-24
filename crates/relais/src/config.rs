@@ -326,7 +326,10 @@ impl State {
         choice(r.s("flow"), &["plain", "guided"])?;
         choice(r.s("review"), &["auto", "always", "never"])?;
         for k in ["sessionTTL", "agentTTL", "subagentTTL"] {
-            choice(r.s(k), &["5m", "1h"])?;
+            // Left out, it is the one of Claude Code.
+            if k == "agentTTL" || !r[k].is_null() {
+                choice(r.s(k), &["5m", "1h"])?;
+            }
         }
         choice(r.s("sandbox"), &["linux", "trusted"])?;
         choice(r.s("delivery"), &["integration", "github", "gitlab"])?;
@@ -416,7 +419,7 @@ impl State {
 pub(crate) fn defaults() -> V {
     json!({"base":"","model":"","effort":"","check":"","regression":"","prepare":"","deps":[],"sensitive":[],
         "tests":["test","tests","__tests__","spec"],"timeoutSeconds":600,"maxTurns":300,"budget":12,"dossierChars":56000,
-        "sessionTTL":"1h","agentTTL":"5m","subagentTTL":"5m","flow":"plain","review":"auto","reviewLines":null,"reviewTurns":15,"generated":[],"delivery":"integration","expressPatch":true,"autoLand":false,"sandbox":"linux",
+        "sessionTTL":null,"agentTTL":"5m","subagentTTL":null,"flow":"plain","review":"auto","reviewLines":null,"reviewTurns":15,"generated":[],"delivery":"integration","expressPatch":true,"autoLand":false,"sandbox":"linux",
         "codeMode":false,"leadWindow":null,"workerWindow":null,"leadOutput":30000,"workerOutput":30000,"mcpConfig":"","keepPlugins":[],"keepTools":[],
         "agents":"open","commitSubject":"","branchName":"","maxDecisions":5,"maxRuns":3,"reviewModel":"","reviewEffort":"","instructions":""})
     .with(json!({"merge":"person","mergeCommand":"","deploy":"","autoStart":false,"takeOffered":false,"dayBudget":0}))

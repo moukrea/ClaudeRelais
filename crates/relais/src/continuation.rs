@@ -55,6 +55,8 @@ fn settled(r: &V) -> V {
         ("effort", json!("high")),
         ("leadWindow", json!(400_000)),
         ("workerWindow", json!(250_000)),
+        ("sessionTTL", json!("1h")),
+        ("subagentTTL", json!("5m")),
     ] {
         if copy[k].is_null() || copy[k] == "" {
             copy[k] = before
@@ -471,7 +473,8 @@ mod tests {
         };
         // The defaults of 0.17.3 to 0.18.4, of 0.15.0 to 0.17.2, then older ones.
         let recent = json!({"model":"opus","effort":"high","reviewLines":400,"leadOutput":20000,
-            "workerOutput":20000,"leadWindow":400000,"workerWindow":250000});
+            "workerOutput":20000,"leadWindow":400000,"workerWindow":250000,
+            "sessionTTL":"1h","subagentTTL":"5m"});
         let recent = now.clone().with(recent);
         let older = recent.clone().with(json!({"leadOutput":8000}));
         let oldest = older.clone().with(json!({"leadWindow":300000}));

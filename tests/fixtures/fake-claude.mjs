@@ -26,6 +26,11 @@ if (args.includes('--version')) {
   process.exit();
 }
 const val = (k) => args[args.indexOf(k) + 1];
+const caches = [
+  process.env.CLAUDE_CODE_PROMPT_CACHE_TTL,
+  process.env.CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL,
+  process.env.ENABLE_PROMPT_CACHING_1H,
+];
 if (!process.env.RELAIS_TTY) {
   const settings = args.includes('--settings')
     ? JSON.parse(readFileSync(val('--settings'), 'utf8'))
@@ -70,6 +75,7 @@ if (!process.env.RELAIS_TTY) {
         ? readFileSync(val('--append-system-prompt-file'), 'utf8')
         : '',
       ttl: process.env.CLAUDE_CODE_PROMPT_CACHE_TTL,
+      caches,
       moves,
       stop: stops.find((h) => h.asyncRewake),
       end: stops.find((h) => !h.asyncRewake),
@@ -133,6 +139,7 @@ if (process.env.FAKE_CLAUDE_RECORD)
       source: process.env.RELAIS_SOURCE ?? null,
       context: process.env.RELAIS_CONTEXT ?? null,
       rules: process.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS ?? null,
+      caches,
     }),
   );
 // A long dossier arrives as a file the session reads itself.

@@ -952,6 +952,68 @@ test('A conversation pays for guessed replies only when the person asked for the
   env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION = 'true';
   assert.equal(guess(), 'true');
 });
+// The variables that set how long Claude Code keeps its caches.
+const cacheVariables = [
+  'CLAUDE_CODE_PROMPT_CACHE_TTL',
+  'CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL',
+  'ENABLE_PROMPT_CACHING_1H',
+];
+const save = (value, ...path) => {
+  mkdirSync(join(...path.slice(0, -1)), { recursive: true });
+  writeFileSync(join(...path), JSON.stringify(value));
+};
+test('The cache durations chosen in Claude Code stay', (t) => {
+  const { tmp, cwd, git, cli, run, draft, env } = fixture(t);
+  for (const name of cacheVariables) delete env[name];
+  const from = (folder, ...args) =>
+    JSON.parse(execFileSync(bin, args, { cwd: folder, env, encoding: 'utf8' }));
+  const inside = join(cwd, 'src');
+  mkdirSync(inside);
+  // The diagnosis says the same, from any folder of the project.
+  const last = () => {
+    const { ttl, subagentTTL } = from(cwd, '--dry-run');
+    const said = from(inside, 'doctor', '--json');
+    assert.deepEqual([said.sessionTTL, said.subagentTTL], [ttl, subagentTTL]);
+    return [ttl, subagentTTL];
+  };
+  // What a conversation asks for: a variable wins over every setting.
+  const asked = () => JSON.parse(run('--fresh').stdout).caches;
+  const user = (own) => save(own, env.CLAUDE_CONFIG_DIR, 'settings.json');
+  assert.deepEqual(last(), ['1h', '5m']);
+  assert.deepEqual(asked(), ['1h', null, null]);
+  user({ promptCacheTtl: '5m', subagentPromptCacheTtl: '1h' });
+  assert.deepEqual(last(), ['5m', '1h']);
+  assert.deepEqual(asked(), [null, null, null]);
+  // Those of the project come before the person's.
+  save({ subagentPromptCacheTtl: '5m' }, cwd, '.claude', 'settings.json');
+  assert.deepEqual(last(), ['5m', '5m']);
+  // Linked worktrees share the local settings of the main checkout.
+  const copy = join(tmp, 'copy');
+  git('worktree', 'add', '-q', '--detach', copy);
+  save({ promptCacheTtl: '1h' }, cwd, '.claude', 'settings.local.json');
+  assert.equal(from(copy, '--dry-run').ttl, '1h');
+  rmSync(join(cwd, '.claude'), { recursive: true });
+  // Chosen in Relais, they stand until they are left to Claude Code again.
+  cli('tune', '--ttl', '1h', '--subagent-ttl', '5m', '--agent-ttl', '1h');
+  assert.deepEqual(last(), ['1h', '5m']);
+  assert.deepEqual(asked(), ['1h', '5m', null]);
+  // Claude Code puts the variables of its settings over all others.
+  user({ env: { CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' }, subagentPromptCacheTtl: '1h' });
+  assert.deepEqual(last(), ['5m', '5m']);
+  const { agentTTL } = cli(
+    'tune',
+    ...['ttl', 'subagent-ttl', 'agent-ttl'].flatMap((k) => ['--' + k, 'default']),
+  );
+  assert.equal(agentTTL, '5m');
+  assert.deepEqual(last(), ['5m', '1h']);
+  // The agent of a ticket reads the same settings: a variable left by the
+  // conversation that launched it would win over them.
+  env.FAKE_CLAUDE_RECORD = join(tmp, 'seen');
+  env.CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL = '5m';
+  cli('go', draft('--route', 'delegated').id);
+  const { caches } = JSON.parse(readFileSync(join(tmp, 'seen.worker.json'), 'utf8'));
+  assert.deepEqual(caches, ['5m', null, null]);
+});
 test('A conversation keeps the model and effort chosen in Claude Code', (t) => {
   const { cli, run, env } = fixture(t);
   const pair = (...args) => {
