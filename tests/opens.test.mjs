@@ -124,7 +124,7 @@ test('The first command of a message opens its ticket, before it runs', async ()
   assert.ok(said.includes(id) && said.includes(realpathSync(tree)), said);
   assert.match(said, /You do it, not an agent/);
   assert.match(said, /end your reply with a brief summary/);
-  assert.ok(said.replace(realpathSync(tree), 'PATH').length <= 680, `${said.length}: ${said}`);
+  assert.ok(said.replace(realpathSync(tree), 'PATH').length <= 840, `${said.length}: ${said}`);
 
   // The next ones run as they are, whatever comment they hold.
   assert.equal(await reach(`cd ${tree} && node answer.cjs`), undefined);
@@ -155,7 +155,7 @@ test('The rules are said to the first ticket of a conversation, and again once i
     cli(cwd, 'retire', id);
     await end('Done.');
   }
-  assert.ok(sizes[1][0] <= 100 && sizes[1][1] <= 230, JSON.stringify(sizes));
+  assert.ok(sizes[1][0] <= 100 && sizes[1][1] <= 260, JSON.stringify(sizes));
   assert.ok(sizes[2][0] > 100 && sizes[2][1] > 400, JSON.stringify(sizes));
 });
 

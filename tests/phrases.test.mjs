@@ -167,7 +167,7 @@ test('The text sent with each message, ticket and conversation stays short', asy
     await end('Done.');
   }
   const job = await api.draft({ ...draft('short-text'), route: 'here' });
-  assert.ok(job.instruction.length <= 600, `ticket ${job.instruction.length}`);
+  assert.ok(job.instruction.length <= 760, `ticket ${job.instruction.length}`);
   cli(cwd, 'stop', job.id);
   cli(cwd, 'retire', job.id);
   await end('Done.');

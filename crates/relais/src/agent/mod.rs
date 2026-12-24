@@ -21,6 +21,7 @@ use std::sync::{mpsc, Arc, Mutex};
 mod call;
 mod proof;
 mod ship;
+pub(crate) use call::TOGETHER;
 
 /// What a ticket needs from the settings of its project. The list asks as well,
 /// at each look: no process starts here.

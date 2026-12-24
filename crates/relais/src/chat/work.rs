@@ -1,5 +1,5 @@
 use super::{heard::signed, *};
-use crate::{backlog, commands::output};
+use crate::{agent::TOGETHER, backlog, commands::output};
 /// A commit that nothing named yet, or that adds to another, takes its title
 /// from the words that end the work.
 const NAMED: &str = "Make the last line of your reply “Commit: <title>”, for this commit alone.";
@@ -300,7 +300,7 @@ impl Conversation {
                 "{ALL} {tests} Work in this worktree, then call manage finish (id, brief text). {title}"
             )
         } else if known {
-            format!("You do it, not an agent. Edit only in this worktree{also}, with the same rules as the ticket before. {tests}")
+            format!("You do it, not an agent. Edit only in this worktree{also}, with the same rules as the ticket before: edits sent together, no cd before each command. {tests}")
         } else {
             let end = if ends {
                 "When done, end your reply with a brief summary, plus “After approval: …” if they asked for more than this commit. Relais then runs the checks, commits and shows all of it: do not announce or repeat it. A question in your last paragraph holds all this until its answer: ask only what you need. Call manage finish only when Relais says so."
@@ -309,7 +309,7 @@ impl Conversation {
             };
             // The shell of the conversation may stay there: writing the path
             // again before every command is most of what a ticket adds.
-            format!("You do it, not an agent. Edit only in this worktree{also}. After one cd your shell stays in it: run commands without cd, on relative paths. Edit and Write take absolute ones. Reuse reads at this base. {tests} Await extra tests. {end}")
+            format!("You do it, not an agent. Edit only in this worktree{also}. After one cd your shell stays in it: run commands without cd, on relative paths. Edit and Write take absolute ones. Reuse reads at this base. {TOGETHER} {tests} Await extra tests. {end}")
         };
         if w.b("untitled") && !correction {
             how = format!("{how} {title}")

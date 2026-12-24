@@ -625,6 +625,8 @@ test('Of two tickets that one message starts, only the first has its short name'
   assert.ok(second.worktree && !second.instruction.includes('also named'), JSON.stringify(second));
   // Written before every command, the path of the worktree costs more than the rest of the ticket.
   assert.match(first.instruction, /After one cd your shell stays in it: run commands without cd/);
+  // And each file sent on its own costs a read of the conversation.
+  assert.match(first.instruction, /send the code, test and doc edits together, with the test run/);
 });
 
 test('A long change made here is read by a second agent only above a limit they set', async () => {
