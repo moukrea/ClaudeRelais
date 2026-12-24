@@ -89,6 +89,42 @@ pub(crate) fn asked(path: &Path) -> Option<i64> {
     }
     timestamp(&row)
 }
+/// Whether the last subagents of a folder waited so often for more than five
+/// minutes, on a build or on other agents, that an hour of cache would have
+/// cost them less.
+pub(crate) fn subagents_wait(folder: &Path) -> bool {
+    let name = re!("[^A-Za-z0-9]")
+        .replace_all(&folder.to_string_lossy(), "-")
+        .into_owned();
+    let Ok(root) = projects() else { return false };
+    // Claude Code can remove an old session meanwhile.
+    let mut last = files(root.join(name))
+        .unwrap_or_default()
+        .iter()
+        .flat_map(|session| walkdir::WalkDir::new(session.join("subagents")))
+        .filter_map(std::result::Result::ok)
+        .filter(|entry| entry.path().extension().is_some_and(|x| x == "jsonl"))
+        .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.into_path())))
+        .collect::<Vec<_>>();
+    last.sort_unstable();
+    let mut all = Stats::new();
+    for (_, path) in last.iter().rev().take(24) {
+        let text = recent(path).unwrap_or_default();
+        let rows = text
+            .lines()
+            .filter(|line| line.contains("\"assistant\"") && line.contains("\"usage\""))
+            .filter_map(|line| serde_json::from_str::<V>(line).ok())
+            .filter_map(|row| {
+                let (key, u) = sample(&row)?;
+                Some((key.to_owned(), (timestamp(&row)?, u, String::new())))
+            })
+            .collect::<BTreeMap<_, _>>();
+        let mut series = rows.into_values().collect::<Vec<_>>();
+        series.sort_by_key(|s| s.0);
+        all.add(&series)
+    }
+    all.cheaper() == "1h"
+}
 /// The model and effort of the last request of a conversation, as the person
 /// asked for them.
 pub(crate) fn choice(path: &Path) -> Option<V> {

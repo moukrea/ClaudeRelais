@@ -79,6 +79,8 @@ pub(crate) fn window(set: &V, model: &str) -> i64 {
 }
 const TTL: &str = "CLAUDE_CODE_PROMPT_CACHE_TTL";
 const SUBAGENT_TTL: &str = "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL";
+/// An hour for all the requests nothing else was chosen for.
+const HOUR: &str = "ENABLE_PROMPT_CACHING_1H";
 /// The settings Claude Code reads in a folder, those that win first. Linked
 /// worktrees share the local file of the main checkout.
 fn settings(folder: &Path) -> Result<[V; 5]> {
@@ -105,7 +107,8 @@ fn settings(folder: &Path) -> Result<[V; 5]> {
 /// How long the caches of a conversation last, and in `asks` the variables that
 /// get it from Claude Code. A variable wins over the settings: what was chosen
 /// there needs none. With no choice at all the conversation keeps its cache an
-/// hour.
+/// hour, and its subagents theirs as well where the last ones waited enough for
+/// it to cost less. An agent that wants five minutes still gets them.
 pub(crate) fn lasting(mut r: V, folder: &Path) -> Result<V> {
     let files = settings(folder)?;
     let known = |v: &&str| matches!(*v, "5m" | "1h");
@@ -127,6 +130,9 @@ pub(crate) fn lasting(mut r: V, folder: &Path) -> Result<V> {
             json!(v)
         } else if key == "sessionTTL" {
             asks[variable] = json!("1h");
+            json!("1h")
+        } else if envvar(HOUR) == "1" || usage::subagents_wait(folder) {
+            asks[HOUR] = json!("1");
             json!("1h")
         } else {
             json!("5m")
@@ -151,6 +157,7 @@ pub(crate) fn environment(r: &V, role: &str) -> Result<V> {
     for (k, v) in [
         (TTL, caches.s(TTL).to_owned()),
         (SUBAGENT_TTL, caches.s(SUBAGENT_TTL).to_owned()),
+        (HOUR, caches.s(HOUR).to_owned()),
         (
             "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE",
             if lead && r.b("codeMode") { "1" } else { "0" }.to_owned(),

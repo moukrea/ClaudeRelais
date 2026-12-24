@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import {
   symlinkSync,
   readFileSync,
@@ -1010,9 +1011,67 @@ test('The cache durations chosen in Claude Code stay', (t) => {
   // conversation that launched it would win over them.
   env.FAKE_CLAUDE_RECORD = join(tmp, 'seen');
   env.CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL = '5m';
+  env.ENABLE_PROMPT_CACHING_1H = '1';
   cli('go', draft('--route', 'delegated').id);
   const { caches } = JSON.parse(readFileSync(join(tmp, 'seen.worker.json'), 'utf8'));
   assert.deepEqual(caches, ['5m', null, null]);
+});
+// Five minutes are cheaper to write, but the whole context is written again
+// after each longer wait.
+test('Subagents that wait for builds keep their cache an hour', (t) => {
+  const { cwd, env } = fixture(t);
+  for (const name of cacheVariables) delete env[name];
+  const open = (folder = cwd, ...args) =>
+    JSON.parse(execFileSync(bin, ['--dry-run', ...args], { cwd: folder, env, encoding: 'utf8' }));
+  const history = (folder) =>
+    join(env.CLAUDE_CONFIG_DIR, 'projects', folder.replace(/[^A-Za-z0-9]/g, '-'), randomUUID());
+  const { root } = open();
+  // Each request adds 2,000 tokens to the 100,000 of the first one.
+  const after = (requests, seconds, said = 0, folder = root) => {
+    const rows = Array.from({ length: requests }, (_, i) => ({
+      type: 'assistant',
+      isSidechain: true,
+      requestId: 'r' + i,
+      timestamp: new Date(Date.UTC(2026, 1, 1) + i * seconds * 1000).toISOString(),
+      message: {
+        model: 'synthetic',
+        content: [{ type: 'text', text: 'x'.repeat(said) }],
+        usage: {
+          cache_read_input_tokens: i && 98000 + i * 2000,
+          cache_creation_input_tokens: i ? 2000 : 100000,
+        },
+      },
+    }));
+    const session = history(folder);
+    const agents = join(session, 'subagents', 'workflows');
+    mkdirSync(agents, { recursive: true });
+    writeFileSync(join(agents, 'agent-one.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n'));
+    const { subagentTTL } = open();
+    if (folder === root) rmSync(session, { recursive: true });
+    return subagentTTL;
+  };
+  assert.equal(after(40, 30), '5m');
+  assert.equal(after(40, 600), '1h');
+  // A long transcript counts as well.
+  assert.equal(after(40, 600, 30000), '1h');
+  // Too few of them tell nothing, and neither duration outlasts longer waits.
+  assert.equal(after(20, 600), '5m');
+  assert.equal(after(40, 4000), '5m');
+  // A direct conversation works in the folder it was opened from.
+  const inside = join(root, 'src');
+  mkdirSync(inside);
+  assert.equal(after(40, 600, 0, inside), '5m');
+  assert.equal(open(inside).subagentTTL, '5m');
+  assert.equal(open(inside, '--direct').subagentTTL, '1h');
+  // The hour is only asked for where nothing else was chosen.
+  const asked = () => {
+    const out = spawnSync(bin, ['--direct'], { cwd: inside, env, encoding: 'utf8', timeout: 30000 });
+    return JSON.parse(out.stdout).caches;
+  };
+  assert.deepEqual(asked(), ['1h', null, '1']);
+  save({ subagentPromptCacheTtl: '5m' }, env.CLAUDE_CONFIG_DIR, 'settings.json');
+  assert.equal(open(inside, '--direct').subagentTTL, '5m');
+  assert.deepEqual(asked(), ['1h', null, null]);
 });
 test('A conversation keeps the model and effort chosen in Claude Code', (t) => {
   const { cli, run, env } = fixture(t);

@@ -147,8 +147,8 @@ export function proposal(lang) {
     [
       l('Durée de cache', 'Cache duration'),
       l(
-        'Une heure en conversation, cinq minutes pour les sous-agents courts. Tester une heure si plus de 3 % des pauses mesurées durent entre cinq minutes et une heure. Tester cinq minutes sous 2 %.',
-        'One hour for chat and five minutes for short subagents. Try one hour if more than 3% of gaps last between five minutes and an hour. Try five minutes below 2%.',
+        'Une heure en conversation, cinq minutes pour les sous-agents. Une heure pour eux aussi dans les dossiers où ils attendent assez pour que ce soit moins cher : Relais compare les deux prix à l’ouverture.',
+        'One hour for chat and five minutes for subagents. One hour for them too in folders where they wait enough for it to cost less: Relais compares both prices when it opens.',
       ),
     ],
     [
