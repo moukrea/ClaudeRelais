@@ -83,8 +83,8 @@ export function personal(k, page) {
       l('Et les économies ?', 'What about savings?'),
       p(
         l(
-          `Sur deux essais, huit tickets liés ont coûté en moyenne ${costs.plain} avec Claude Code seul et ${costs.relais} avec Relais ${costs.version} à la clôture. Le coût dépend du travail et des pauses.`,
-          `Across two trials, eight related tickets cost ${costs.plain} on average with Claude Code alone and ${costs.relais} with Relais ${costs.version} at session close. Cost depends on the work and the gaps between tickets.`,
+          `Cela dépend du modèle. Avec ${costs.model}, huit tickets liés coûtent en moyenne ${costs.relais} avec Relais et ${costs.plain} avec Claude Code seul${costs.settled ? '' : ', un écart que le hasard des essais peut expliquer'}. Avec ${costs.before.model}, Relais les faisait pour ${costs.before.saving} de moins. Le travail et les pauses comptent aussi.`,
+          `It depends on the model. With ${costs.model}, eight related tickets cost ${costs.relais} on average with Relais and ${costs.plain} with Claude Code alone${costs.settled ? '' : ', a gap that chance alone may explain'}. With ${costs.before.model}, Relais did them for ${costs.before.saving} less. The work and the gaps between tickets matter too.`,
         ),
       ),
       link('#savings', l('Mesurer sur mes projets', 'Measure my own projects'), 'chart'),
@@ -951,16 +951,16 @@ export function personal(k, page) {
     chainChart(k),
     p(
       l(
-        `C’est la moyenne de deux essais avec cette version. Nos dix passages sans Relais vont de ${costs.controls.lowest} à ${costs.controls.highest}, soit ${costs.controls.average} en moyenne. Par rapport à cette moyenne, Relais ${costs.version} coûte **${costs.controls.saving} de moins**.`,
-        `This is the average of two trials with this version. Our ten runs without Relais range from ${costs.controls.lowest} to ${costs.controls.highest} and average ${costs.controls.average}. Against that average, Relais ${costs.version} costs **${costs.controls.saving} less**.`,
+        `C’est la moyenne de ${costs.trials} essais avec ${costs.model}. ${costs.judged} Nos passages sans Relais vont de ${costs.controls.lowest} à ${costs.controls.highest}, soit ${costs.controls.average} en moyenne${costs.settled ? `, et Relais ${costs.version} coûte **${costs.controls.saving} de moins**` : ''}. Avec ${costs.before.model}, Relais ${costs.before.version} coûtait **${costs.before.saving} de moins**. Ce modèle envoie souvent ses fichiers un par un, et chaque envoi relit toute la conversation. Relais lui demande de les envoyer ensemble. ${costs.model} le fait de lui-même.`,
+        `This is the average of ${costs.trials} trials with ${costs.model}. ${costs.judged} Our runs without Relais range from ${costs.controls.lowest} to ${costs.controls.highest} and average ${costs.controls.average}${costs.settled ? `, and Relais ${costs.version} costs **${costs.controls.saving} less**` : ''}. With ${costs.before.model}, Relais ${costs.before.version} cost **${costs.before.saving} less**. That model often sends its files one at a time, and each one reads the whole conversation again. Relais asks it to send them together. ${costs.model} does so by itself.`,
       ),
     ),
     details(
       l('Comment lire les résultats ?', 'How to read the results'),
       p(
         l(
-          'Les deux côtés partent de la même application de prêt d’outils et tournent sur le même poste, en partie en même temps. Les huit tickets se suivent dans une conversation. Les deux utilisent Opus 5.5 avec un effort élevé.',
-          'Both sides start with the same tool library app and ran on the same machine, partly at the same time. One conversation handles eight successive tickets. Both use Opus 5.5 at high effort.',
+          `Les deux côtés partent de la même application de prêt d’outils et tournent sur le même poste, en partie en même temps. Les huit tickets se suivent dans une conversation. Les deux utilisent ${costs.model} avec un effort élevé.`,
+          `Both sides start with the same tool library app and ran on the same machine, partly at the same time. One conversation handles eight successive tickets. Both use ${costs.model} at high effort.`,
         ),
       ),
       p(

@@ -117,19 +117,19 @@ test('Savings distinguish whole conversations from implementation-only compariso
     const total = chart.locator('.chain-row b');
     await expect(chart).toHaveAttribute('data-chain', '0');
     await expect(current).not.toContainText(/0\.13\.0|0\.14\.0|Paire|Pair |Pauses/);
-    await expect(chart.locator('h2')).toContainText('0.22.4');
-    await expect(total).toHaveText(prices('9.04', '5.95'));
-    await expect(chart.locator('.chain-total strong')).toHaveText(fr ? '34,2 % de moins' : '34.2% less');
+    await expect(chart.locator('h2')).toContainText('0.22.7 · Opus 5.6');
+    await expect(total).toHaveText(prices('4.50', '3.76'));
+    await expect(chart.locator('.chain-total strong')).toHaveText(fr ? '16,5 % de moins' : '16.5% less');
     await expect(chart.locator('.chain-step')).toHaveCount(8);
-    await expect(chart.locator('.chain-step .lower')).toHaveCount(8);
-    // Each run stays in sight behind the average, and so do the other controls.
+    await expect(chart.locator('.chain-step .lower')).toHaveCount(7);
+    // Each run stays in sight behind the average, and so does the model before.
     await current.getByRole('button', { name: fr ? 'Essai 1' : 'Run 1' }).click();
-    await expect(total).toHaveText(prices('9.66', '6.14'));
+    await expect(total).toHaveText(prices('5.13', '4.09'));
     await current.getByRole('button', { name: fr ? 'Essai 2' : 'Run 2' }).click();
-    await expect(total).toHaveText(prices('8.43', '5.76'));
+    await expect(total).toHaveText(prices('3.92', '3.67'));
     const spread = page.locator('#savings .chain-cost + p');
-    for (const price of prices('7.95', '9.99', '9.17')) await expect(spread).toContainText(price);
-    await expect(spread.locator('b, strong')).toHaveText(fr ? '35,1 % de moins' : '35.1% less');
+    await expect(spread).toContainText('Opus 5.5');
+    await expect(spread.locator('b, strong').last()).toHaveText(fr ? '34,2 % de moins' : '34.2% less');
     await expect(page.locator('#savings .chart:visible')).toHaveCount(0);
     await page.goto(host.url + lang + '/#archive-cost');
     const graph = page.locator('#savings .chart:visible');
@@ -330,7 +330,7 @@ test('The full guide remains available with scripts disabled', async ({ browser 
   await expect(page.locator('#questions [data-walk=question] .walk-steps > li:visible')).toHaveCount(4);
   await expect(page.locator('#demo [data-walk=plan] .walk-steps > li:visible')).toHaveCount(5);
   await expect(page.locator('#demo [data-walk=here] .walk-steps > li:visible')).toHaveCount(7);
-  await expect(page.locator('#savings .chain-chart:visible')).toHaveCount(3);
+  await expect(page.locator('#savings .chain-chart:visible')).toHaveCount(5);
   await expect(page.locator('.walk-nav:visible')).toHaveCount(0);
   await expect(page.locator('#checkout .w-compare .w-card:visible')).toHaveCount(2);
   await expect(page.locator('#savings .measures:not(.usages)')).toContainText('35,5');

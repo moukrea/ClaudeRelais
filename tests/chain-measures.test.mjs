@@ -10,7 +10,8 @@ test('The guide prices all eight steps and only the seven gaps inside each sessi
     [
       7.9504552, 13.2077416, 9.037933, 9.137753, 9.993413, 7.8799016, 9.054741, 8.8424518, 8.5316666,
       7.6481398, 9.853194, 7.7790224, 9.4072882, 6.1758456, 9.2523766, 7.4642952, 9.2487724, 6.1407918,
-      8.0348774, 5.7608714,
+      8.0348774, 5.7608714, 3.9188524, 4.3432174, 4.2388024, 4.3031284, 4.8094696, 4.0905812, 3.7726292,
+      3.6712, 4.1450618, 3.7565946, 4.4087288, 3.5329468,
     ],
   );
   assert.deepEqual(
@@ -18,7 +19,8 @@ test('The guide prices all eight steps and only the seven gaps inside each sessi
     [
       7.9506446, 13.2077416, 9.0381224, 9.3518554, 9.9936024, 7.8799016, 9.0549304, 8.8424518, 8.9284946,
       8.320921, 10.2787766, 7.7790224, 9.8221918, 6.1758456, 9.663357, 7.6216812, 9.6553602, 6.1407918,
-      8.4299806, 5.7608714,
+      8.4299806, 5.7608714, 4.0786426, 4.3432174, 4.5274168, 4.3031284, 5.1301274, 4.0905812, 3.9243158,
+      3.6712, 4.3011654, 3.7565946, 4.6627032, 3.5329468,
     ],
   );
   assert.deepEqual(
@@ -26,14 +28,15 @@ test('The guide prices all eight steps and only the seven gaps inside each sessi
     [
       17.0456374, 17.8613698, 19.2029476, 18.9139376, 20.3336, 16.7531192, 19.2773352, 18.3031888,
       18.2024108, 17.2070242, 20.274267, 17.031749, 19.7750638, 14.0534322, 18.8145838, 16.7333238,
-      18.9669016, 14.4099228, 17.422115, 13.9608398,
+      18.9669016, 14.4099228, 17.422115, 13.9608398, 11.2975042, 12.2530258, 11.5669102, 12.1846072,
+      13.2045706, 11.6178152, 10.9341134, 10.8949204, 11.6325392, 10.8475824, 12.4602788, 10.2178978,
     ],
   );
   assert.deepEqual(
     dollars('approvals'),
     [
       0, 1.8428426, 0, 0.7777872, 0, 0.6374018, 0, 0.6889332, 0, 0.363704, 0, 0.3508872, 0, 0, 0, 0, 0,
-      0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ],
   );
   assert.deepEqual(
@@ -59,6 +62,18 @@ test('The guide prices all eight steps and only the seven gaps inside each sessi
       [63, 0, 16],
       [85, 0, 8],
       [55, 0, 16],
+      [24, 0, 8],
+      [22, 0, 17],
+      [32, 0, 8],
+      [29, 0, 16],
+      [32, 0, 8],
+      [25, 0, 17],
+      [23, 0, 8],
+      [22, 0, 16],
+      [24, 0, 8],
+      [21, 0, 16],
+      [29, 0, 8],
+      [24, 0, 17],
     ],
   );
   // The only correction was asked for by mistake: the judge refused a rule for its words.
@@ -122,13 +137,38 @@ test('Approvals take one request, then none, and no suggestion hides since 0.18.
     [a, control, b, last, c].map((run) => Math.abs(unseen(run)).toFixed(4)),
     ['0.6728', '0.4256', '0.0000', '0.4149', '0.0000'],
   );
-  const { controls, average, version } = latestChain(chainData);
-  assert.equal(version, '0.22.4');
-  assert.equal((average.total.change * 100).toFixed(1), '-34.2');
-  assert.deepEqual(
-    [controls.count, controls.lowest, controls.highest, +controls.average.toFixed(7)],
+});
+
+test('The latest result keeps to one model and says when both sides overlap', () => {
+  const read = (data) => {
+    const { model, version, average, verdict, controls } = latestChain(data);
+    const spread = [controls.count, controls.lowest, controls.highest, +controls.average.toFixed(7)];
+    return [model, version, (average.total.change * 100).toFixed(1), verdict, spread];
+  };
+  assert.deepEqual(read(chainData), [
+    'claude-opus-5-6',
+    '0.22.7',
+    '-16.5',
+    'ranked',
+    [6, 3.9243158, 5.1301274, 4.4373952],
+  ]);
+  const earlier = { ...chainData, runs: chainData.runs.filter((run) => !run.model) };
+  assert.deepEqual(read(earlier), [
+    'claude-opus-5-5',
+    '0.22.4',
+    '-34.2',
+    'apart',
     [10, 7.9506446, 9.9936024, 9.1745851],
-  );
+  ]);
+  // A control that costs no more than the dearest run with Relais.
+  const close = structuredClone(earlier);
+  const control = close.runs[18];
+  control.closingUsd = 6.1;
+  control.spentUsd = 6.1 + control.readerUsd;
+  assert.equal(latestChain(close).verdict, 'unclear');
+  const mixed = structuredClone(chainData);
+  delete mixed.runs.at(-1).model;
+  assert.throws(() => chainTotals(mixed), /same steps/);
 });
 
 test('A control does not count the online memory of the account that measured it', () => {

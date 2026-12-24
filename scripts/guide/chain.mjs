@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { models, verdict as judge } from './usages.mjs';
 
 // What a control paid for the benchmark is no cost of the work. One carried the
 // online memory of the account that measured it: the estimate is kept beside the raw
@@ -15,9 +16,13 @@ export const aside = ({ movedTokens = 0, wrongCorrection = {} }) => {
 export const own = (run) =>
   run.closingUsd - (run.memoryUsd ?? 0) - run.steps.reduce((n, step) => n + aside(step), 0);
 
+// The first pairs ran on the model of the file. The later ones name theirs.
+export const modelOf = ({ model }, run) => run.model ?? model;
+
 // Each pass has its own conversation. Between tickets we charge the previous
 // lead context once, with the historical one-hour write and read prices.
-export function chainTotals({ ratesPerMillionUsd: rates, runs }) {
+export function chainTotals(data) {
+  const { ratesPerMillionUsd: rates, runs } = data;
   const close = (x, y) => Math.abs(x - y) < 1e-8;
   const count = (x) => Number.isSafeInteger(x) && x >= 0;
   const cost = (tokens) =>
@@ -30,6 +35,7 @@ export function chainTotals({ ratesPerMillionUsd: rates, runs }) {
     if (
       run.side !== (i % 2 ? 'relais' : 'plain') ||
       run.pair !== Math.floor(i / 2) + 1 ||
+      modelOf(data, run) !== modelOf(data, runs[i ^ 1]) ||
       !Number.isFinite(run.closingUsd) ||
       run.closingUsd < 0 ||
       !(own(run) > 0) ||
@@ -124,14 +130,16 @@ function prices({ l, lang }, digits = 2) {
 }
 
 // A control only belongs to the run that started with the same project.
-// Never mix earlier releases into the latest result or average percentages.
+// Never mix earlier releases or other models into the latest result.
 export function latestChain(data) {
   chainTotals(data);
   const { runs } = data;
-  const version = runs.at(-1).version;
+  const { version } = runs.at(-1);
+  const model = modelOf(data, runs.at(-1));
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('Missing Relais version');
   const pairs = [];
-  for (let i = runs.length - 1; i > 0 && runs[i].version === version; i -= 2) {
+  const latest = (run) => run?.version === version && modelOf(data, run) === model;
+  for (let i = runs.length - 1; latest(runs[i]); i -= 2) {
     const pair = runs.slice(i - 1, i + 1);
     const corrected = (run) => run.steps.some((step) => step.corrections && !step.wrongCorrection);
     if (pair.some((run) => run.passed !== run.steps.length || corrected(run) || !run.closingUsd))
@@ -155,9 +163,10 @@ export function latestChain(data) {
     };
   };
   // One control can be unusually cheap or costly: keep all of them in sight.
-  const controls = runs.filter((run) => run.side === 'plain').map(own);
+  const controls = runs.filter((run) => run.side === 'plain' && modelOf(data, run) === model).map(own);
   return {
     version,
+    model,
     controls: {
       count: controls.length,
       lowest: Math.min(...controls),
@@ -166,6 +175,11 @@ export function latestChain(data) {
     },
     average: compare(pairs),
     trials: pairs.map((pair) => compare([pair])),
+    // Every control of this model counts, those of earlier versions included.
+    verdict: judge(
+      controls,
+      pairs.map(([, relais]) => own(relais)),
+    ),
     approvals: pairs.reduce(
       (sum, [, run]) => sum + run.steps.reduce((n, step) => n + step.approvalWindowUsd, 0),
       0,
@@ -175,13 +189,48 @@ export function latestChain(data) {
 
 export function chainComparison(kit) {
   const money = prices(kit);
-  const { average, version, controls, trials } = latestChain(chainData);
-  if (trials.length !== 2) throw Error('Review the guide: its texts describe two runs');
+  const { average, version, controls, trials, model, verdict } = latestChain(chainData);
+  const settled = verdict !== 'unclear';
+  const word = (count) => {
+    const [fr, en] = [
+      ['deux', 'trois', 'quatre', 'cinq', 'six'],
+      ['two', 'three', 'four', 'five', 'six'],
+    ].map((words) => words[count - 2]);
+    if (!fr) throw Error('Review the guide: its texts describe two to six runs');
+    return kit.l(fr, en);
+  };
   const percent = new Intl.NumberFormat(kit.lang, { style: 'percent', maximumFractionDigits: 1 });
+  // The pairs of the model before this one come first, with their own numbers.
+  const earlier = chainData.runs.filter((run) => modelOf(chainData, run) !== model);
+  const before = latestChain({ ...chainData, runs: earlier });
   return {
     plain: money(average.total.plain),
     relais: money(average.total.relais),
     version,
+    model: models[model],
+    trials: word(trials.length),
+    settled,
+    judged: kit.l(
+      ...{
+        apart: [
+          'Les prix des deux côtés ne se recoupent pas.',
+          'The prices of both sides do not overlap.',
+        ],
+        ranked: [
+          `Quelques prix se recoupent, mais un test statistique face à nos ${word(controls.count)} passages sans Relais rend le hasard improbable (Mann-Whitney, moins de 5 %).`,
+          `Some prices overlap, but a statistical test against our ${word(controls.count)} runs without Relais makes chance unlikely (Mann-Whitney, under 5%).`,
+        ],
+        unclear: [
+          'Les prix des deux côtés se recoupent : **le hasard peut expliquer cet écart**.',
+          'The prices of both sides overlap: **chance alone may explain this gap**.',
+        ],
+      }[verdict],
+    ),
+    before: {
+      model: models[before.model],
+      version: before.version,
+      saving: percent.format(-before.average.total.change),
+    },
     controls: {
       lowest: money(controls.lowest),
       highest: money(controls.highest),
@@ -204,7 +253,7 @@ const titles = {
 
 export function chainChart(kit) {
   const { l, lang, choices } = kit;
-  const { version, average, trials } = latestChain(chainData);
+  const { version, average, trials, model, verdict } = latestChain(chainData);
   const money = prices(kit);
   const precise = prices(kit, 3);
   const percent = new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: 1 });
@@ -243,8 +292,8 @@ export function chainChart(kit) {
     return [
       label,
       `<section class="chain-chart" data-chain="${i}">
-      <h2>${l('8 tickets liés', '8 related tickets')} · Relais ${version}</h2>
-      <div class="chain-total"><strong class="${sign(change)}">${difference(change)}</strong><span>${gap}</span></div>
+      <h2>${l('8 tickets liés', '8 related tickets')} · Relais ${version} · ${models[model]}</h2>
+      <div class="chain-total">${i || verdict !== 'unclear' ? `<strong class="${sign(change)}">${difference(change)}</strong><span>${gap}</span>` : `<strong>${l('Pas d’écart net', 'No clear difference')}</strong><span>${l(`${money(delta)} d’écart en moyenne. Les prix des deux côtés se recoupent.`, `${money(delta)} apart on average. The prices of both sides overlap.`)}</span>`}</div>
       ${row(l('Claude Code seul', 'Claude Code alone'), plain, 'plain')}
       ${row(l('Avec Relais', 'With Relais'), relais, 'relais')}
       <p class="chain-count">${note}</p>
