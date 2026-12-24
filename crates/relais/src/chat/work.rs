@@ -307,7 +307,9 @@ impl Conversation {
             } else {
                 "Call manage finish (id, brief text) for checks and commit."
             };
-            format!("You do it, not an agent. Edit only in this worktree{also} via absolute paths. Reuse reads at this base. {tests} Await extra tests. {end}")
+            // The shell of the conversation may stay there: writing the path
+            // again before every command is most of what a ticket adds.
+            format!("You do it, not an agent. Edit only in this worktree{also}. After one cd your shell stays in it: run commands without cd, on relative paths. Edit and Write take absolute ones. Reuse reads at this base. {tests} Await extra tests. {end}")
         };
         if w.b("untitled") && !correction {
             how = format!("{how} {title}")

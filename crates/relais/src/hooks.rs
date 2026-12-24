@@ -514,7 +514,7 @@ fn doing(state: &crate::config::State, folder: &Path, session: &str) -> String {
         if current && !work.s("path").is_empty() {
             let title = t.as_ref().map_or("", |t| t.s("title"));
             text.push_str(&format!(
-                "You are doing {id} {}\nEdit only in {} via absolute paths.\n",
+                "You are doing {id} {}\nEdit only in {} via absolute paths. One cd there is enough.\n",
                 one_line(title, 120),
                 work.s("path")
             ))
