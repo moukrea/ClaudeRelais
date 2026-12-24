@@ -11,7 +11,7 @@ const REPORT: &str = r#"This ticket asks for a written result, not a change. Do 
 const NAMES: &str = r#" Add "commit" (subject of the delivery commit) and "branch" (name of the published branch) to your JSON only when the project's rules set a convention for them."#;
 /// A model that sends one file after the other reads its whole conversation
 /// again for each. Opus 5.5 spent half of its requests that way on long tickets.
-pub(crate) const TOGETHER: &str = "Every message reads the whole conversation again: send the code, test and doc edits together, with the test run, and split only what needs the result of another.";
+pub(crate) const TOGETHER: &str = "Every message reads the whole conversation again: send all your edits together, with the test run, and split only what needs the result of another.";
 /// Claude Code caps what a hook may inject at 10,000 characters and replaces
 /// anything longer with a file path and a short preview. A longer dossier is
 /// therefore handed over as a file the session reads itself.

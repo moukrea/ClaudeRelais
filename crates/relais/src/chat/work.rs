@@ -255,10 +255,12 @@ impl Conversation {
             w["untitled"] = json!(true);
             git::save(&self.c, &w)?
         }
+        // Tests for what it changes are the choice of the model, as they are
+        // without Relais: asked for here, they came out longer.
         let tests = if t.b("keepTests") {
-            "Leave all test files unchanged."
+            " Leave all test files unchanged."
         } else {
-            "Add tests as needed."
+            ""
         };
         // Use the same allowlist as the final evidence. A custom command
         // can contain private paths or credentials.
@@ -289,18 +291,13 @@ impl Conversation {
         }
         let mut how = if correction && ends {
             // This conversation knows how such a ticket goes.
-            let tests = if t.b("keepTests") {
-                "Leave all test files unchanged. "
-            } else {
-                ""
-            };
-            format!("{ALL} {tests}Work in this worktree and end your reply with a brief summary, as before. {title}")
+            format!("{ALL}{tests} Work in this worktree and end your reply with a brief summary, as before. {title}")
         } else if correction {
             format!(
-                "{ALL} {tests} Work in this worktree, then call manage finish (id, brief text). {title}"
+                "{ALL}{tests} Work in this worktree, then call manage finish (id, brief text). {title}"
             )
         } else if known {
-            format!("You do it, not an agent. Edit only in this worktree{also}, with the same rules as the ticket before: edits sent together, no cd before each command. {tests}")
+            format!("You do it, not an agent. Edit only in this worktree{also}, with the same rules as the ticket before: edits sent together, no cd before each command.{tests}")
         } else {
             let end = if ends {
                 "When done, end your reply with a brief summary, plus “After approval: …” if they asked for more than this commit. Relais then runs the checks, commits and shows all of it: do not announce or repeat it. A question in your last paragraph holds all this until its answer: ask only what you need. Call manage finish only when Relais says so."
@@ -309,7 +306,7 @@ impl Conversation {
             };
             // The shell of the conversation may stay there: writing the path
             // again before every command is most of what a ticket adds.
-            format!("You do it, not an agent. Edit only in this worktree{also}. After one cd your shell stays in it: run commands without cd, on relative paths. Edit and Write take absolute ones. Reuse reads at this base. {TOGETHER} {tests} Await extra tests. {end}")
+            format!("You do it, not an agent. Edit only in this worktree{also}. After one cd your shell stays in it: run commands without cd, on relative paths. Edit and Write take absolute ones. Reuse reads at this base. {TOGETHER}{tests} The person gets the whole diff from Relais: print back only what you must check. Await extra tests. {end}")
         };
         if w.b("untitled") && !correction {
             how = format!("{how} {title}")

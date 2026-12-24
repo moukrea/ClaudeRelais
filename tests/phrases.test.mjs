@@ -167,7 +167,9 @@ test('The text sent with each message, ticket and conversation stays short', asy
     await end('Done.');
   }
   const job = await api.draft({ ...draft('short-text'), route: 'here' });
-  assert.ok(job.instruction.length <= 760, `ticket ${job.instruction.length}`);
+  // Twenty of these tokens say that the person gets the diff. Eight tickets
+  // printed it again for 20,000 to 30,000 tokens before.
+  assert.ok(job.instruction.length <= 805, `ticket ${job.instruction.length}`);
   cli(cwd, 'stop', job.id);
   cli(cwd, 'retire', job.id);
   await end('Done.');
