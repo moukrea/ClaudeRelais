@@ -36,7 +36,7 @@ This model compares ways to divide work that can already be separated. A one-req
 
 ## 3. What the trials show
 
-**Eight related tickets.** The [last five pairs of trials](benchmarks/README.md) start with the same tool library. Every run passed eight steps without corrections. In the latest one, the eight tickets cost **$9.82 with Claude Code alone and $6.18 with Relais 0.20.0**. Across the five pairs the saving is 18.2%, from 2.3% to 37.1%. One project cannot establish a general saving.
+**Eight related tickets.** The [last eight pairs of trials](benchmarks/README.md) start with the same tool library. Every run passed the eight steps. In the last two, the eight tickets cost **$9.04 on average with Claude Code alone and $5.95 with Relais 0.22.4**. Across the eight pairs the saving is 21.7%, from 2.3% to 37.1%. One project cannot establish a general saving.
 
 **Local approval.** Since 0.18.1, an approval in chat takes a single request. Since 0.19.0, “I reviewed and approve” takes none: the eight approvals of the latest run cost nothing. From 0.15.0 a form can collect explicit approval for a low-risk local commit. For a multi-line edit made here, the full review opens in a local browser. Without a browser or a compatible form, review continues in chat. The cost effect remains unmeasured.
 

@@ -36,7 +36,7 @@ Ce modèle compare des découpages d’un travail qu’on sait déjà découper.
 
 ## 3. Ce que montrent les essais
 
-**Huit tickets liés.** Les [cinq dernières paires d’essais](benchmarks/README.fr.md) partent du même projet de prêt d’outils. Chaque parcours réussit les huit étapes sans correction. Lors de la dernière, les huit tickets coûtent **9,82 $ avec Claude Code seul et 6,18 $ avec Relais 0.20.0**. Sur les cinq paires, l’économie est de 18,2 % et varie de 2,3 % à 37,1 %. Un seul projet ne suffit pas à généraliser.
+**Huit tickets liés.** Les [huit dernières paires d’essais](benchmarks/README.fr.md) partent du même projet de prêt d’outils. Chaque parcours réussit les huit étapes. Sur les deux dernières, les huit tickets coûtent en moyenne **9,04 $ avec Claude Code seul et 5,95 $ avec Relais 0.22.4**. Sur les huit paires, l’économie est de 21,7 % et varie de 2,3 % à 37,1 %. Un seul projet ne suffit pas à généraliser.
 
 **Accord local.** Depuis la 0.18.1, un accord dans le chat déclenche une seule requête. Depuis la 0.19.0, « J’ai relu et je valide » n’en demande aucune : les huit accords du dernier parcours n’ont rien coûté. Depuis la 0.15.0, un formulaire peut recueillir un accord explicite sur un commit local à faible risque. Pour une modification de plusieurs lignes faite ici, la revue complète s’ouvre dans le navigateur du poste. Sans navigateur ou formulaire, la conversation reprend la revue. L’effet sur le coût reste à mesurer.
 

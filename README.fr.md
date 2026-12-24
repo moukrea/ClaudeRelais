@@ -159,17 +159,20 @@ le budget restant. [Comprendre les accords](https://moukrea.github.io/ClaudeRela
 
 ## Combien coûtent huit tickets ?
 
-Sur le même projet de prêt d’outils, **huit tickets ont coûté 3,65 $ de moins avec Relais 0.20.0** lors du dernier essai. Les deux côtés ont réussi les huit tickets sans correction, à chaque essai.
+Sur le même projet de prêt d’outils, **huit tickets coûtent en moyenne 3,09 $ de moins avec Relais 0.22.4**, sur deux essais. Les deux côtés ont réussi les huit tickets à chaque essai.
 
-| Huit tickets           | Claude Code seul | Avec Relais |   Économie |
-| ---------------------- | ---------------: | ----------: | ---------: |
-| **Relais 0.20.0**      |       **9,82 $** |  **6,18 $** | **37,1 %** |
-| Relais 0.18.3          |           9,90 $ |      7,78 $ |     21,4 % |
-| Relais 0.18.1          |           8,93 $ |      8,32 $ |      6,8 % |
-| Relais 0.15.1, essai 2 |           9,05 $ |      8,84 $ |      2,3 % |
-| Relais 0.15.1, essai 1 |           9,99 $ |      7,88 $ |     21,2 % |
+| Huit tickets               | Claude Code seul | Avec Relais |   Économie |
+| -------------------------- | ---------------: | ----------: | ---------: |
+| **Relais 0.22.4, essai 2** |       **8,43 $** |  **5,76 $** | **31,7 %** |
+| **Relais 0.22.4, essai 1** |       **9,66 $** |  **6,14 $** | **36,4 %** |
+| Relais 0.22.2              |           8,97 $ |      7,62 $ |     15,1 % |
+| Relais 0.20.0              |           9,82 $ |      6,18 $ |     37,1 % |
+| Relais 0.18.3              |           9,90 $ |      7,78 $ |     21,4 % |
+| Relais 0.18.1              |           8,93 $ |      8,32 $ |      6,8 % |
+| Relais 0.15.1, essai 2     |           9,05 $ |      8,84 $ |      2,3 % |
+| Relais 0.15.1, essai 1     |           9,99 $ |      7,88 $ |     21,2 % |
 
-Le coût varie beaucoup d’un essai à l’autre, même sans Relais. **Sur ces cinq essais, l’économie est de 18,2 %.** Avec la 0.20.0, chacun des huit tickets coûte moins cher. Les montants utilisent le tarif de l’API à la clôture des sessions, accords dans le chat compris. Ces essais avec Opus 5.5 et un effort élevé ne mesurent ni le formulaire ni les relances automatiques du chat.
+Le coût varie beaucoup d’un essai à l’autre, même sans Relais. **Sur ces huit essais, l’économie est de 21,7 %.** Depuis la 0.22.4, un ticket demande au modèle d’envoyer ensemble le code, les tests et la documentation, car chaque requête relit toute la conversation. Les huit tickets ont pris 63 et 55 requêtes, contre 70 avec la 0.20.0 et 84 avec la 0.22.2. Sans Relais, les deux derniers essais en ont pris 95 et 85. Les montants utilisent le tarif de l’API à la clôture des sessions, accords dans le chat compris. Ces essais avec Opus 5.5 et un effort élevé ne mesurent ni le formulaire ni les relances automatiques du chat.
 
 [Voir les huit tickets](https://moukrea.github.io/ClaudeRelais/fr/#measured-cost) · [Méthode et archives](docs/benchmarks/README.fr.md) · [Voir les scénarios](bench/README.md)
 

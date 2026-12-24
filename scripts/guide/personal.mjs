@@ -83,8 +83,8 @@ export function personal(k, page) {
       l('Et les économies ?', 'What about savings?'),
       p(
         l(
-          `Lors du dernier essai, huit tickets liés ont coûté ${costs.plain} avec Claude Code seul et ${costs.relais} avec Relais ${costs.version} à la clôture. Le coût dépend du travail et des pauses.`,
-          `In the latest trial, eight related tickets cost ${costs.plain} with Claude Code alone and ${costs.relais} with Relais ${costs.version} at session close. Cost depends on the work and the gaps between tickets.`,
+          `Sur deux essais, huit tickets liés ont coûté en moyenne ${costs.plain} avec Claude Code seul et ${costs.relais} avec Relais ${costs.version} à la clôture. Le coût dépend du travail et des pauses.`,
+          `Across two trials, eight related tickets cost ${costs.plain} on average with Claude Code alone and ${costs.relais} with Relais ${costs.version} at session close. Cost depends on the work and the gaps between tickets.`,
         ),
       ),
       link('#savings', l('Mesurer sur mes projets', 'Measure my own projects'), 'chart'),
@@ -951,16 +951,16 @@ export function personal(k, page) {
     chainChart(k),
     p(
       l(
-        `C’est un seul essai avec cette version. Nos sept passages sans Relais vont de ${costs.controls.lowest} à ${costs.controls.highest}, soit ${costs.controls.average} en moyenne. Par rapport à cette moyenne, Relais ${costs.version} coûte **${costs.controls.saving} de moins**.`,
-        `This is a single run with this version. Our seven runs without Relais range from ${costs.controls.lowest} to ${costs.controls.highest} and average ${costs.controls.average}. Against that average, Relais ${costs.version} costs **${costs.controls.saving} less**.`,
+        `C’est la moyenne de deux essais avec cette version. Nos dix passages sans Relais vont de ${costs.controls.lowest} à ${costs.controls.highest}, soit ${costs.controls.average} en moyenne. Par rapport à cette moyenne, Relais ${costs.version} coûte **${costs.controls.saving} de moins**.`,
+        `This is the average of two trials with this version. Our ten runs without Relais range from ${costs.controls.lowest} to ${costs.controls.highest} and average ${costs.controls.average}. Against that average, Relais ${costs.version} costs **${costs.controls.saving} less**.`,
       ),
     ),
     details(
       l('Comment lire les résultats ?', 'How to read the results'),
       p(
         l(
-          'Les deux côtés partent de la même application de prêt d’outils et tournent sur le même poste, à huit heures d’écart. Les huit tickets se suivent dans une conversation. Les deux utilisent Opus 5.5 avec un effort élevé.',
-          'Both sides start with the same tool library app and ran on the same machine, eight hours apart. One conversation handles eight successive tickets. Both use Opus 5.5 at high effort.',
+          'Les deux côtés partent de la même application de prêt d’outils et tournent sur le même poste, en partie en même temps. Les huit tickets se suivent dans une conversation. Les deux utilisent Opus 5.5 avec un effort élevé.',
+          'Both sides start with the same tool library app and ran on the same machine, partly at the same time. One conversation handles eight successive tickets. Both use Opus 5.5 at high effort.',
         ),
       ),
       p(

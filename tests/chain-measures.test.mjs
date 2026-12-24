@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chainData, chainTotals, latestChain, own } from '../scripts/guide/chain.mjs';
+import { aside, chainData, chainTotals, latestChain, own } from '../scripts/guide/chain.mjs';
 
 test('The guide prices all eight steps and only the seven gaps inside each session', () => {
   const rows = chainTotals(chainData);
@@ -9,26 +9,32 @@ test('The guide prices all eight steps and only the seven gaps inside each sessi
     dollars('measured'),
     [
       7.9504552, 13.2077416, 9.037933, 9.137753, 9.993413, 7.8799016, 9.054741, 8.8424518, 8.5316666,
-      7.6481398, 9.853194, 7.7790224, 9.4072882, 6.1758456,
+      7.6481398, 9.853194, 7.7790224, 9.4072882, 6.1758456, 9.2523766, 7.4642952, 9.2487724, 6.1407918,
+      8.0348774, 5.7608714,
     ],
   );
   assert.deepEqual(
     dollars('closed'),
     [
       7.9506446, 13.2077416, 9.0381224, 9.3518554, 9.9936024, 7.8799016, 9.0549304, 8.8424518, 8.9284946,
-      8.320921, 10.2787766, 7.7790224, 9.8221918, 6.1758456,
+      8.320921, 10.2787766, 7.7790224, 9.8221918, 6.1758456, 9.663357, 7.6216812, 9.6553602, 6.1407918,
+      8.4299806, 5.7608714,
     ],
   );
   assert.deepEqual(
     dollars('paused'),
     [
       17.0456374, 17.8613698, 19.2029476, 18.9139376, 20.3336, 16.7531192, 19.2773352, 18.3031888,
-      18.2024108, 17.2070242, 20.274267, 17.031749, 19.7750638, 14.0534322,
+      18.2024108, 17.2070242, 20.274267, 17.031749, 19.7750638, 14.0534322, 18.8145838, 16.7333238,
+      18.9669016, 14.4099228, 17.422115, 13.9608398,
     ],
   );
   assert.deepEqual(
     dollars('approvals'),
-    [0, 1.8428426, 0, 0.7777872, 0, 0.6374018, 0, 0.6889332, 0, 0.363704, 0, 0.3508872, 0, 0],
+    [
+      0, 1.8428426, 0, 0.7777872, 0, 0.6374018, 0, 0.6889332, 0, 0.363704, 0, 0.3508872, 0, 0, 0, 0, 0,
+      0, 0, 0,
+    ],
   );
   assert.deepEqual(
     rows.map((r) => [r.requests, r.agents, r.messages]),
@@ -47,9 +53,17 @@ test('The guide prices all eight steps and only the seven gaps inside each sessi
       [91, 0, 16],
       [107, 0, 8],
       [70, 0, 16],
+      [98, 0, 9],
+      [84, 0, 16],
+      [95, 0, 8],
+      [63, 0, 16],
+      [85, 0, 8],
+      [55, 0, 16],
     ],
   );
-  for (const run of chainData.runs) assert.deepEqual([run.passed, run.corrections], [8, 0]);
+  // The only correction was asked for by mistake: the judge refused a rule for its words.
+  for (const { passed, corrections, steps } of chainData.runs)
+    assert.deepEqual([passed, corrections], [8, steps.filter((step) => step.wrongCorrection).length]);
 });
 
 test('The chart rejects an unpaired step or a total inconsistent with the recorded tokens', () => {
@@ -109,11 +123,11 @@ test('Approvals take one request, then none, and no suggestion hides since 0.18.
     ['0.6728', '0.4256', '0.0000', '0.4149', '0.0000'],
   );
   const { controls, average, version } = latestChain(chainData);
-  assert.equal(version, '0.20.0');
-  assert.equal((average.total.change * 100).toFixed(1), '-37.1');
+  assert.equal(version, '0.22.4');
+  assert.equal((average.total.change * 100).toFixed(1), '-34.2');
   assert.deepEqual(
     [controls.count, controls.lowest, controls.highest, +controls.average.toFixed(7)],
-    [7, 7.9506446, 9.9936024, 9.2409661],
+    [10, 7.9506446, 9.9936024, 9.1745851],
   );
 });
 
@@ -125,13 +139,34 @@ test('A control does not count the online memory of the account that measured it
   const cost = (12700 * (rate.cache60 + requests * rate.cacheRead)) / 1e6;
   assert.ok(Math.abs(cost - control.memoryUsd) < 0.005, String(cost));
   assert.equal(((run.closingUsd / own(control) - 1) * 100).toFixed(1), '-21.4');
-  const pairs = [4, 6, 8, 10, 12].map((i) => chainData.runs.slice(i, i + 2));
+  const pairs = [4, 6, 8, 10, 12, 14, 16, 18].map((i) => chainData.runs.slice(i, i + 2));
   const [alone, helped] = [0, 1].map((side) => pairs.reduce((n, pair) => n + own(pair[side]), 0));
-  assert.deepEqual([alone.toFixed(2), helped.toFixed(2)], ['47.70', '39.00']);
-  assert.equal(((helped / alone - 1) * 100).toFixed(1), '-18.2');
+  assert.deepEqual([alone.toFixed(2), helped.toFixed(2)], ['74.76', '58.52']);
+  assert.equal(((helped / alone - 1) * 100).toFixed(1), '-21.7');
   const wrong = structuredClone(chainData);
   wrong.runs[10].memoryUsd = 11;
   assert.throws(() => chainTotals(wrong), /same steps/);
+});
+
+test('A control does not count what the benchmark itself made it pay', () => {
+  const [control, run] = chainData.runs.slice(14, 16);
+  const [, step, corrected] = control.steps;
+  assert.equal(step.movedTokens, 69935);
+  // Without the change of account it would have read them.
+  const { cache60, cacheRead } = chainData.ratesPerMillionUsd;
+  const extra = (step.movedTokens * (cache60 - cacheRead)) / 1e6;
+  assert.ok(Math.abs(aside(step) - extra) < 1e-9);
+  assert.deepEqual([corrected.corrections, aside(corrected).toFixed(7)], [1, '0.1441164']);
+  assert.ok(Math.abs(control.closingUsd - own(control) - extra - aside(corrected)) < 1e-9);
+  assert.equal(((run.closingUsd / own(control) - 1) * 100).toFixed(1), '-15.1');
+  const { average } = latestChain({ ...chainData, runs: chainData.runs.slice(0, 16) });
+  assert.ok(Math.abs(average.steps[1].plain - (step.usd - extra)) < 1e-9);
+  const wrong = structuredClone(chainData);
+  wrong.runs[14].steps[1].movedTokens = step.cache60 + 1;
+  assert.throws(() => chainTotals(wrong), /prices/);
+  const unasked = structuredClone(chainData);
+  unasked.runs[14].steps[3].wrongCorrection = corrected.wrongCorrection;
+  assert.throws(() => chainTotals(unasked), /prices/);
 });
 
 test('The latest result pairs each run with its own control and keeps costly tickets visible', () => {

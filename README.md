@@ -154,17 +154,20 @@ A request in progress can exceed the remaining budget. [Review the controls](htt
 
 ## What eight tickets cost
 
-On the same tool library project, **eight tickets cost $3.65 less with Relais 0.20.0** in the latest trial. Both sides completed all eight tickets without corrections in every trial.
+On the same tool library project, **eight tickets cost $3.09 less on average with Relais 0.22.4**, across two trials. Both sides completed all eight tickets in every trial.
 
-| Eight tickets        | Claude Code alone | With Relais |   Savings |
-| -------------------- | ----------------: | ----------: | --------: |
-| **Relais 0.20.0**    |         **$9.82** |   **$6.18** | **37.1%** |
-| Relais 0.18.3        |             $9.90 |       $7.78 |     21.4% |
-| Relais 0.18.1        |             $8.93 |       $8.32 |      6.8% |
-| Relais 0.15.1, run 2 |             $9.05 |       $8.84 |      2.3% |
-| Relais 0.15.1, run 1 |             $9.99 |       $7.88 |     21.2% |
+| Eight tickets            | Claude Code alone | With Relais |   Savings |
+| ------------------------ | ----------------: | ----------: | --------: |
+| **Relais 0.22.4, run 2** |         **$8.43** |   **$5.76** | **31.7%** |
+| **Relais 0.22.4, run 1** |         **$9.66** |   **$6.14** | **36.4%** |
+| Relais 0.22.2            |             $8.97 |       $7.62 |     15.1% |
+| Relais 0.20.0            |             $9.82 |       $6.18 |     37.1% |
+| Relais 0.18.3            |             $9.90 |       $7.78 |     21.4% |
+| Relais 0.18.1            |             $8.93 |       $8.32 |      6.8% |
+| Relais 0.15.1, run 2     |             $9.05 |       $8.84 |      2.3% |
+| Relais 0.15.1, run 1     |             $9.99 |       $7.88 |     21.2% |
 
-Cost varies a lot from one run to the next, even without Relais. **Across these five trials the saving is 18.2%.** With 0.20.0, each of the eight tickets cost less. Amounts are API equivalents at session close, including chat approvals. These trials used Opus 5.5 at high effort. They did not measure the form or automatic chat turns.
+Cost varies a lot from one run to the next, even without Relais. **Across these eight trials the saving is 21.7%.** Since 0.22.4, a ticket asks the model to send the code, tests and docs together, because each request reads the whole conversation again. The eight tickets took 63 and 55 requests, against 70 with 0.20.0 and 84 with 0.22.2. Without Relais, the last two runs took 95 and 85. Amounts are API equivalents at session close, including chat approvals. These trials used Opus 5.5 at high effort. They did not measure the form or automatic chat turns.
 
 [See all eight tickets](https://moukrea.github.io/ClaudeRelais/en/#measured-cost) · [Method and archives](docs/benchmarks/README.md) · [Browse the scenarios](bench/README.md)
 

@@ -2804,7 +2804,7 @@ dialog::backdrop {
 <section class="block"><h2>When does Relais help?</h2><dl class="facts"><div><dt>Related tickets</dt><dd>When you follow the changes, the conversation can keep its context and edit a separate Git worktree for each ticket. Relais checks each result and presents it to you.</dd></div><div><dt>Small fix</dt><dd>For a small clean file, chat can supply the edit. Relais keeps the ticket and runs checks. A failed patch can trigger a full working session.</dd></div><div><dt>Long jobs</dt><dd>A question stops the agent. Relais alerts you and resumes on the device with the code. An open chat can present the question in one turn.</dd></div><div><dt>Teamwork</dt><dd>Projects share a rule and the delivered revisions. Check them together without sharing private conversations.</dd></div></dl><a class="next" href="#checkout">See how to protect a Git draft<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V4m3 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 16c0-6 12 0 12-7"/></svg></a></section>
 <span id="native-tools" data-guide-anchor></span>
 <section class="block"><h2>What Claude Code already does</h2><p>Claude Code can delegate to subagents, resume a session and work in separate Git checkouts. Relais changes none of that: its agents are real Claude Code sessions, with their tools.</p><p>What Relais adds is the ticket. The request, your answers, the evidence and the delivery order stay on it, even when the chat closes. A small local service watches dependencies and passes your answers on without calling a model.</p><a class="next" href="https://code.claude.com/docs/en/agent-teams">Native Claude Code teams<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></section>
-<section class="block"><h2>What about savings?</h2><p>In the latest trial, eight related tickets cost $9.82 with Claude Code alone and $6.18 with Relais 0.20.0 at session close. Cost depends on the work and the gaps between tickets.</p><a class="next" href="#savings">Measure my own projects<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10m8 10V4m8 16v-6"/></svg></a><a class="next" href="https://github.com/moukrea/ClaudeRelais/blob/main/docs/benchmarks/README.md">Check the measurements<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a><a class="next" href="https://github.com/moukrea/ClaudeRelais/blob/main/tests/feature.test.mjs">Check the current version<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></section>
+<section class="block"><h2>What about savings?</h2><p>Across two trials, eight related tickets cost $9.04 on average with Claude Code alone and $5.95 with Relais 0.22.4 at session close. Cost depends on the work and the gaps between tickets.</p><a class="next" href="#savings">Measure my own projects<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10m8 10V4m8 16v-6"/></svg></a><a class="next" href="https://github.com/moukrea/ClaudeRelais/blob/main/docs/benchmarks/README.md">Check the measurements<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a><a class="next" href="https://github.com/moukrea/ClaudeRelais/blob/main/tests/feature.test.mjs">Check the current version<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></section>
 <section class="block"><h2>One command in every folder</h2><div class="snippet"><div class="cap"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m8 0h8"/></svg><span>In your terminal</span><button class="copy iconBtn" aria-label="Copy commands" data-tip="Copy commands" data-copy><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8h12v13H8zM4 16V3h12"/></svg><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></button></div><pre><code>claude-relais</code></pre></div><div class="directories">
  <div><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg><code>Studio/</code><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17m-7-7 7 7-7 7"/></svg><span>Workspace · shop and api</span></div>
  <div><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 5v9l9 5 9-5V8m-9 5v9"/></svg><code>Studio/shop/</code><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17m-7-7 7 7-7 7"/></svg><span>Shop project</span></div>
@@ -3333,50 +3333,134 @@ claude-relais quick &quot;Keep zero&quot; --criteria &quot;Return 0 for a zero p
    <h1>Does Relais cost less?</h1>
    <div class="intro"><p>We gave Claude Code the same eight tickets with and without Relais. Both completed every ticket on the first attempt.</p></div>
    <span id="measured-cost" data-guide-anchor></span>
-<div class="chain-cost"><section class="chain-chart" data-chain="0">
-      <h2>8 related tickets · Relais 0.20.0</h2>
-      <div class="chain-total"><strong class="lower">37.1% less</strong><span>$3.65 saved</span></div>
-      <div class="chain-row plain"><span>Claude Code alone</span><b>$9.82</b><div aria-hidden="true"><i style="width:100.00%"></i></div></div>
-      <div class="chain-row relais"><span>With Relais</span><b>$6.18</b><div aria-hidden="true"><i style="width:62.88%"></i></div></div>
+<div class="choices chain-cost" data-switch>
+ <div role="group" aria-label="Cost of eight tickets" class="tabs" data-rail><button data-index="0" aria-pressed="true">Average</button><button data-index="1" aria-pressed="false">Run 1</button><button data-index="2" aria-pressed="false">Run 2</button></div>
+ <div data-view="0"><h3 class="fallback">Average</h3><section class="chain-chart" data-chain="0">
+      <h2>8 related tickets · Relais 0.22.4</h2>
+      <div class="chain-total"><strong class="lower">34.2% less</strong><span>$3.09 saved</span></div>
+      <div class="chain-row plain"><span>Claude Code alone</span><b>$9.04</b><div aria-hidden="true"><i style="width:100.00%"></i></div></div>
+      <div class="chain-row relais"><span>With Relais</span><b>$5.95</b><div aria-hidden="true"><i style="width:65.81%"></i></div></div>
       <p class="chain-count">Relais costs less on 8 of 8 tickets.</p>
       <h3>Cost per ticket</h3>
       <p class="chain-key">Claude Code → with Relais</p>
       <dl><div class="chain-step">
         <dt>Loan rules</dt>
-        <dd class="chain-change lower">31.6% less</dd>
-        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.33</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.91</strong></dd>
+        <dd class="chain-change lower">10.2% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.14</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.03</strong></dd>
       </div><div class="chain-step">
         <dt>Late fees</dt>
-        <dd class="chain-change lower">21.9% less</dd>
-        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.08</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.84</strong></dd>
+        <dd class="chain-change lower">32.6% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.10</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.74</strong></dd>
       </div><div class="chain-step">
         <dt>Reservations</dt>
-        <dd class="chain-change lower">34.3% less</dd>
-        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.31</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.86</strong></dd>
+        <dd class="chain-change lower">28.2% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.06</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.76</strong></dd>
       </div><div class="chain-step">
         <dt>Renewals</dt>
-        <dd class="chain-change lower">41% less</dd>
-        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.03</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.61</strong></dd>
+        <dd class="chain-change lower">32.7% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$0.77</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.52</strong></dd>
       </div><div class="chain-step">
         <dt>Printable rules</dt>
-        <dd class="chain-change lower">43.8% less</dd>
-        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$0.56</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.31</strong></dd>
+        <dd class="chain-change lower">45.9% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$0.64</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.35</strong></dd>
       </div><div class="chain-step">
         <dt>Suspensions</dt>
-        <dd class="chain-change lower">40.8% less</dd>
-        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.81</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.07</strong></dd>
+        <dd class="chain-change lower">32.4% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.72</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.16</strong></dd>
       </div><div class="chain-step">
         <dt>Account statement</dt>
-        <dd class="chain-change lower">32.9% less</dd>
-        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.00</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.67</strong></dd>
+        <dd class="chain-change lower">26.3% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$0.78</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.58</strong></dd>
       </div><div class="chain-step">
         <dt>Loan terms</dt>
-        <dd class="chain-change lower">30.2% less</dd>
-        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.28</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.89</strong></dd>
+        <dd class="chain-change lower">42.8% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.42</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.81</strong></dd>
       </div></dl>
-    </section></div>
-<p>This is a single run with this version. Our seven runs without Relais range from $7.95 to $9.99 and average $9.24. Against that average, Relais 0.20.0 costs <strong>33.2% less</strong>.</p>
-<details><summary>How to read the results<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><div><p>Both sides start with the same tool library app and ran on the same machine, eight hours apart. One conversation handles eight successive tickets. Both use Opus 5.5 at high effort.</p><p>The amounts are API equivalents in US dollars at session close. The Relais run includes its eight chat approvals. “I reviewed and approve” takes no model request, a plain “yes” takes one. The run with Claude Code alone includes the replies suggested in grey, which Relais turns off. We exclude the independent reader who checks both sides.</p><p>Each difference uses unrounded prices. Tickets build on earlier work and their cost changes from one run to the next. The amounts per ticket exclude suggested replies.</p><a class="next" href="https://github.com/moukrea/ClaudeRelais/blob/main/docs/benchmarks/README.md">Method, counters and archives<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></div></details>
+    </section></div><div data-view="1"><h3 class="fallback">Run 1</h3><section class="chain-chart" data-chain="1">
+      <h2>8 related tickets · Relais 0.22.4</h2>
+      <div class="chain-total"><strong class="lower">36.4% less</strong><span>$3.51 saved</span></div>
+      <div class="chain-row plain"><span>Claude Code alone</span><b>$9.66</b><div aria-hidden="true"><i style="width:100.00%"></i></div></div>
+      <div class="chain-row relais"><span>With Relais</span><b>$6.14</b><div aria-hidden="true"><i style="width:63.60%"></i></div></div>
+      <p class="chain-count">Relais costs less on 8 of 8 tickets.</p>
+      <h3>Cost per ticket</h3>
+      <p class="chain-key">Claude Code → with Relais</p>
+      <dl><div class="chain-step">
+        <dt>Loan rules</dt>
+        <dd class="chain-change lower">13.4% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.13</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.98</strong></dd>
+      </div><div class="chain-step">
+        <dt>Late fees</dt>
+        <dd class="chain-change lower">36.1% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.12</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.72</strong></dd>
+      </div><div class="chain-step">
+        <dt>Reservations</dt>
+        <dd class="chain-change lower">25% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.10</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.83</strong></dd>
+      </div><div class="chain-step">
+        <dt>Renewals</dt>
+        <dd class="chain-change lower">40.4% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$0.92</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.55</strong></dd>
+      </div><div class="chain-step">
+        <dt>Printable rules</dt>
+        <dd class="chain-change lower">57.2% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$0.79</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.34</strong></dd>
+      </div><div class="chain-step">
+        <dt>Suspensions</dt>
+        <dd class="chain-change lower">28.5% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.75</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.25</strong></dd>
+      </div><div class="chain-step">
+        <dt>Account statement</dt>
+        <dd class="chain-change lower">36.3% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$0.91</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.58</strong></dd>
+      </div><div class="chain-step">
+        <dt>Loan terms</dt>
+        <dd class="chain-change lower">40.9% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.53</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.90</strong></dd>
+      </div></dl>
+    </section></div><div data-view="2"><h3 class="fallback">Run 2</h3><section class="chain-chart" data-chain="2">
+      <h2>8 related tickets · Relais 0.22.4</h2>
+      <div class="chain-total"><strong class="lower">31.7% less</strong><span>$2.67 saved</span></div>
+      <div class="chain-row plain"><span>Claude Code alone</span><b>$8.43</b><div aria-hidden="true"><i style="width:100.00%"></i></div></div>
+      <div class="chain-row relais"><span>With Relais</span><b>$5.76</b><div aria-hidden="true"><i style="width:68.34%"></i></div></div>
+      <p class="chain-count">Relais costs less on 8 of 8 tickets.</p>
+      <h3>Cost per ticket</h3>
+      <p class="chain-key">Claude Code → with Relais</p>
+      <dl><div class="chain-step">
+        <dt>Loan rules</dt>
+        <dd class="chain-change lower">7.1% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.16</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.08</strong></dd>
+      </div><div class="chain-step">
+        <dt>Late fees</dt>
+        <dd class="chain-change lower">28.9% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.08</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.77</strong></dd>
+      </div><div class="chain-step">
+        <dt>Reservations</dt>
+        <dd class="chain-change lower">31.6% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.01</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.69</strong></dd>
+      </div><div class="chain-step">
+        <dt>Renewals</dt>
+        <dd class="chain-change lower">21.4% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$0.63</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.49</strong></dd>
+      </div><div class="chain-step">
+        <dt>Printable rules</dt>
+        <dd class="chain-change lower">28% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$0.50</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.36</strong></dd>
+      </div><div class="chain-step">
+        <dt>Suspensions</dt>
+        <dd class="chain-change lower">36.4% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.69</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$1.07</strong></dd>
+      </div><div class="chain-step">
+        <dt>Account statement</dt>
+        <dd class="chain-change lower">12.5% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$0.66</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.58</strong></dd>
+      </div><div class="chain-step">
+        <dt>Loan terms</dt>
+        <dd class="chain-change lower">45% less</dd>
+        <dd class="chain-figures"><span><span class="srOnly">Claude Code </span>$1.31</span><span aria-hidden="true">→</span><strong><span class="srOnly">Relais </span>$0.72</strong></dd>
+      </div></dl>
+    </section></div></div>
+<p>This is the average of two trials with this version. Our ten runs without Relais range from $7.95 to $9.99 and average $9.17. Against that average, Relais 0.22.4 costs <strong>35.1% less</strong>.</p>
+<details><summary>How to read the results<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><div><p>Both sides start with the same tool library app and ran on the same machine, partly at the same time. One conversation handles eight successive tickets. Both use Opus 5.5 at high effort.</p><p>The amounts are API equivalents in US dollars at session close. The Relais run includes its eight chat approvals. “I reviewed and approve” takes no model request, a plain “yes” takes one. The run with Claude Code alone includes the replies suggested in grey, which Relais turns off. We exclude the independent reader who checks both sides.</p><p>Each difference uses unrounded prices. Tickets build on earlier work and their cost changes from one run to the next. The amounts per ticket exclude suggested replies.</p><a class="next" href="https://github.com/moukrea/ClaudeRelais/blob/main/docs/benchmarks/README.md">Method, counters and archives<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></div></details>
 <section class="block"><h2>What about other ways of working?</h2><p>We sent the same messages on both sides, in the same app, with several models and efforts. Tests hidden from the model check every step.</p><p>Measured with Relais 0.20.0, on Claude Code 2.1.355. One or two runs per side give an order of magnitude, not a proof. A percentage appears only when the two ranges do not overlap and both sides passed the same share of steps. With a single run on each side, the gap must also reach 15%.</p><div class="tableWrap"><table class="measures usages">
   <thead><tr><th>Use</th><th>Claude Code</th><th>With Relais</th><th>Cost</th></tr></thead>
   <tbody><tr><th>Short requests and questions<small>Opus 5.6, high</small></th><td data-label="Claude Code">$1.47<small>2 runs, $1.43 to $1.52</small><small>18 of 18 steps</small></td><td data-label="With Relais">$1.17<small>1 run</small><small>9 of 9 steps</small></td><td class="less">21% less<small>6% less without suggested replies or compactions</small></td></tr><tr><th>Short requests and questions<small>Opus 5.6, xhigh</small></th><td data-label="Claude Code">$1.61<small>2 runs, $1.55 to $1.67</small><small>18 of 18 steps</small></td><td data-label="With Relais">$1.40<small>1 run</small><small>9 of 9 steps</small></td><td class="less">13% less<small>6% less without suggested replies or compactions</small></td></tr><tr><th>Short requests and questions<small>Opus 5.6, max</small></th><td data-label="Claude Code">$3.46<small>1 run</small><small>9 of 9 steps</small></td><td data-label="With Relais">$1.97<small>1 run</small><small>9 of 9 steps</small></td><td class="less">43% less<small>36% less without suggested replies or compactions</small></td></tr><tr><th>Short requests and questions<small>Opus 5.6, low</small></th><td data-label="Claude Code">$1.28<small>2 runs, $1.28 to $1.28</small><small>18 of 18 steps</small></td><td data-label="With Relais">$1.07<small>1 run</small><small>9 of 9 steps</small></td><td class="less">16% less<small>no clear difference without suggested replies or compactions</small></td></tr><tr><th>Short requests and questions<small>Fable 5.2, high</small></th><td data-label="Claude Code">$3.14<small>1 run</small><small>8 of 9 steps</small></td><td data-label="With Relais">$2.78<small>1 run</small><small>9 of 9 steps</small></td><td class="">not comparable</td></tr><tr><th>Short requests and questions<small>Sonnet 5.6, high</small></th><td data-label="Claude Code">$0.71<small>2 runs, $0.69 to $0.73</small><small>18 of 18 steps</small></td><td data-label="With Relais">$0.60<small>2 runs, $0.60 to $0.61</small><small>18 of 18 steps</small></td><td class="less">15% less<small>no clear difference without suggested replies or compactions</small></td></tr><tr><th>Short requests and questions<small>Haiku 5.5, low</small></th><td data-label="Claude Code">$0.09<small>2 runs, $0.07 to $0.11</small><small>14 of 18 steps</small></td><td data-label="With Relais">$0.06<small>2 runs, $0.06 to $0.07</small><small>18 of 18 steps</small></td><td class="">not comparable</td></tr><tr><th>Work in parallel<small>Opus 5.6, high</small></th><td data-label="Claude Code">$2.99<small>2 runs, $2.54 to $3.43</small><small>4 of 4 steps</small></td><td data-label="With Relais">$2.47<small>2 runs, $2.39 to $2.54</small><small>4 of 4 steps</small></td><td class="">no clear difference</td></tr><tr><th>Thirteen pieces in one message<small>Opus 5.6, high</small></th><td data-label="Claude Code">$3.46<small>1 run</small><small>2 of 2 steps</small></td><td data-label="With Relais">$3.24<small>1 run</small><small>2 of 2 steps</small></td><td class="">no clear difference</td></tr><tr><th>Conversation already heavy<small>Opus 5.6, high</small></th><td data-label="Claude Code">$6.42<small>1 run</small><small>3 of 3 steps</small></td><td data-label="With Relais">$6.19<small>1 run</small><small>3 of 3 steps</small></td><td class="">no clear difference</td></tr><tr><th>Long conversation<small>Opus 5.6, high</small></th><td data-label="Claude Code">$9.20<small>1 run</small><small>17 of 17 steps</small></td><td data-label="With Relais">$7.66<small>1 run</small><small>17 of 17 steps</small></td><td class="less">17% less<small>no clear difference without suggested replies or compactions</small></td></tr><tr><th>Eight related tickets<small>Haiku 5.5, low</small></th><td data-label="Claude Code">$1.13<small>3 runs, $1.01 to $1.22</small><small>24 of 24 steps</small></td><td data-label="With Relais">$0.29<small>1 run</small><small>8 of 8 steps</small></td><td class="less">74% less<small>75% less without suggested replies or compactions</small></td></tr></tbody></table></div><p>Relais turns off the replies that Claude Code suggests in grey. This explains at least half of the gap on short requests, except at max effort. <code>CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false</code> gives this saving without Relais.</p><p>The approval form, the <strong>six independent fixes</strong> and the <strong>eleven tickets in one or two repositories</strong> pass tests with scripted answers. Their cost has yet to be measured.</p><a class="next" href="https://github.com/moukrea/ClaudeRelais/blob/main/bench/README.md">See every scenario<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></section>

@@ -4,67 +4,68 @@
 
 ## Eight tickets in the same project
 
-In the latest trial, eight tickets cost **$9.82 with Claude Code alone and $6.18 with Relais 0.20.0** at session close (−37.1%). That is one run per side. The seven controls we have measured cost $7.95 to $9.99, $9.24 on average. Against that average, the difference is **−33.2%**.
+Across two trials, eight tickets cost **$9.04 on average with Claude Code alone and $5.95 with Relais 0.22.4** at session close (−34.2%). The difference is −36.4% in the first trial and −31.7% in the second. The ten controls we have measured cost $7.95 to $9.99, $9.17 on average. Against that average, the difference is **−35.1%**.
 
-Relais cost less in each of the last five pairs. Together they cost $47.70 with Claude Code alone and $39.00 with Relais (−18.2%). All ten runs passed eight steps without corrections. One project cannot predict the cost of other tasks.
+Relais cost less in each of the last eight pairs. Together they cost $74.76 with Claude Code alone and $58.52 with Relais (−21.7%). All sixteen runs passed the eight steps. One project cannot predict the cost of other tasks.
 
-| Pair and version  | Claude Code alone (USD) | Relais (USD) | Cost with Relais |
-| ----------------- | ----------------------: | -----------: | ---------------: |
-| 7 · Relais 0.20.0 |                    9.82 |         6.18 |       37.1% less |
-| 6 · Relais 0.18.3 |                  9.90 ¹ |         7.78 |       21.4% less |
-| 5 · Relais 0.18.1 |                    8.93 |         8.32 |        6.8% less |
-| 4 · Relais 0.15.1 |                    9.05 |         8.84 |        2.3% less |
-| 3 · Relais 0.15.1 |                    9.99 |         7.88 |       21.2% less |
+| Pair and version   | Claude Code alone (USD) | Relais (USD) | Cost with Relais |
+| ------------------ | ----------------------: | -----------: | ---------------: |
+| 10 · Relais 0.22.4 |                    8.43 |         5.76 |       31.7% less |
+| 9 · Relais 0.22.4  |                    9.66 |         6.14 |       36.4% less |
+| 8 · Relais 0.22.2  |                  8.97 ² |         7.62 |       15.1% less |
+| 7 · Relais 0.20.0  |                    9.82 |         6.18 |       37.1% less |
+| 6 · Relais 0.18.3  |                  9.90 ¹ |         7.78 |       21.4% less |
+| 5 · Relais 0.18.1  |                    8.93 |         8.32 |        6.8% less |
+| 4 · Relais 0.15.1  |                    9.05 |         8.84 |        2.3% less |
+| 3 · Relais 0.15.1  |                    9.99 |         7.88 |       21.2% less |
 
 ¹ This control closed at $10.28. The account that measured it had an online memory of its own, about 12,700 tokens in every request, and Relais did not load it. We take off its estimated cost, $0.38 (`memoryUsd`). Until this was found, we published a saving of 24.3% for this pair. The benchmark now turns that memory off on both sides.
 
-### Cost per ticket, pairs 6 and 7
+² This control closed at $9.66. We take off two amounts that the benchmark made it pay. The account of Claude Code changed during the second ticket: the conversation wrote to the cache again 69,935 tokens that it would have read, $0.55 (`movedTokens`). On the third, the benchmark asked for a correction by mistake, because its check refused a correct rule written in other words, $0.14 (`wrongCorrection`). That check now accepts such wordings. A control with Haiku had been asked for the same: its $0.04 still count in the table of other uses.
 
-The columns give the cost of the requests at each step, including approvals. The guide shows pair 7. Percentages use unrounded amounts.
+### Cost per ticket, pairs 9 and 10
 
-| Ticket            | Claude Code, pair 6 | Relais 0.18.3 | Difference | Claude Code, pair 7 | Relais 0.20.0 | Difference |
-| ----------------- | ------------------: | ------------: | ---------: | ------------------: | ------------: | ---------: |
-| Loan rules        |               1.227 |         1.204 |      −1.9% |               1.334 |         0.912 |     −31.6% |
-| Late fees         |               1.122 |         0.953 |     −15.0% |               1.080 |         0.843 |     −21.9% |
-| Reservations      |               1.222 |         1.086 |     −11.1% |               1.310 |         0.861 |     −34.3% |
-| Renewals          |               0.944 |         0.749 |     −20.7% |               1.031 |         0.608 |     −41.0% |
-| Printable rules   |               0.645 |         0.507 |     −21.3% |               0.557 |         0.313 |     −43.8% |
-| Suspensions       |               1.810 |         1.382 |     −23.6% |               1.814 |         1.074 |     −40.8% |
-| Account statement |               0.877 |         0.722 |     −17.6% |               1.001 |         0.671 |     −32.9% |
-| Loan terms        |               2.006 |         1.175 |     −41.4% |               1.279 |         0.892 |     −30.2% |
+The columns give the cost of the requests at each step, including approvals. The guide also shows the average of both pairs. Percentages use unrounded amounts.
 
-With 0.18.1, three of the eight tickets still cost more. With 0.18.3 and 0.20.0, all eight cost less. These amounts exclude suggested replies, which count at session close. Those of the control of pair 6 include its online memory, about $0.05 per ticket.
+| Ticket            | Claude Code, pair 9 | Relais, pair 9 | Difference | Claude Code, pair 10 | Relais, pair 10 | Difference |
+| ----------------- | ------------------: | -------------: | ---------: | -------------------: | --------------: | ---------: |
+| Loan rules        |               1.127 |          0.975 |     −13.4% |                1.163 |           1.080 |      −7.1% |
+| Late fees         |               1.120 |          0.716 |     −36.1% |                1.079 |           0.767 |     −28.9% |
+| Reservations      |               1.103 |          0.827 |     −25.0% |                1.012 |           0.693 |     −31.6% |
+| Renewals          |               0.924 |          0.550 |     −40.4% |                0.625 |           0.492 |     −21.4% |
+| Printable rules   |               0.788 |          0.338 |     −57.2% |                0.499 |           0.359 |     −28.0% |
+| Suspensions       |               1.751 |          1.253 |     −28.5% |                1.686 |           1.072 |     −36.4% |
+| Account statement |               0.910 |          0.580 |     −36.3% |                0.658 |           0.576 |     −12.5% |
+| Loan terms        |               1.525 |          0.902 |     −40.9% |                1.313 |           0.722 |     −45.0% |
+
+With 0.22.4, all eight tickets cost less in both pairs. These amounts exclude suggested replies, which count at session close.
 
 [Explore the comparison](https://moukrea.github.io/ClaudeRelais/en/#measured-cost) · [Per-step counters](chain.json) · [Protocol and commands](../../bench/README.md)
 
-Each pair starts from the same synthetic tool library. The requests cover loan periods, late fees, reservations, renewals, a printable card, suspensions, a statement and loan terms. Each change must preserve the previous ones. Both sides use Claude Code 2.1.353, or 2.1.355 in pair 7, with Opus 5.5 at high effort. Each control keeps one conversation open.
+Each pair starts from the same synthetic tool library. The requests cover loan periods, late fees, reservations, renewals, a printable card, suspensions, a statement and loan terms. Each change must preserve the previous ones. Both sides use Claude Code 2.1.353, then 2.1.355 in pair 7, 2.1.357 in pairs 8 and 9 and 2.1.358 in pair 10, with Opus 5.5 at high effort. Each control keeps one conversation open.
 
-### What accounts for the difference since 0.18?
+### What accounts for the difference since 0.20?
 
-Cost of Relais minus the cost of Claude Code alone, in USD. A negative value means Relais cost less. Pair 6 keeps the raw cost of its control.
+Cost of Relais minus the cost of Claude Code alone, in USD. A negative value means Relais cost less. Pair 8 keeps the raw cost of its control.
 
-| Component          | Pair 5 · 0.18.1 | Pair 6 · 0.18.3 | Pair 7 · 0.20.0 |
-| ------------------ | --------------: | --------------: | --------------: |
-| Uncached input     |         +0.0001 |         −0.0002 |         −0.0004 |
-| Cache writes       |         −0.9585 |         −0.1908 |         −0.4327 |
-| Cache reads        |         +0.4040 |         −1.2631 |         −1.9546 |
-| Output             |         −0.3291 |         −0.6201 |         −0.8438 |
-| Closing difference |         +0.2760 |         −0.4256 |         −0.4149 |
-| Total at close     |         −0.6076 |         −2.4998 |         −3.6463 |
+| Component          | Pair 7 · 0.20.0 | Pair 8 · 0.22.2 | Pair 9 · 0.22.4 | Pair 10 · 0.22.4 |
+| ------------------ | --------------: | --------------: | --------------: | ---------------: |
+| Uncached input     |         −0.0004 |         −0.0002 |         −0.0003 |          −0.0003 |
+| Cache writes       |         −0.4327 |         −0.6500 |         −0.4608 |          −0.2856 |
+| Cache reads        |         −1.9546 |         −0.5566 |         −1.5085 |          −1.2884 |
+| Output             |         −0.8438 |         −0.5812 |         −1.1383 |          −0.6997 |
+| Closing difference |         −0.4149 |         −0.2536 |         −0.4066 |          −0.3951 |
+| Total at close     |         −3.6463 |         −2.0417 |         −3.5146 |          −2.6691 |
 
-- **Requests.** Since 0.20.0, the first command of a message opens its ticket: the model calls no tool for it and copies nothing. The run made 70 requests, against 107 for its control. Its conversation ended at 227,000 tokens instead of 294,000. That is where most of the cache reads went.
-- **Approvals.** Each approval took one request with 0.18, or $0.36 and $0.35 for all eight. Since 0.19.0, “I reviewed and approve” integrates a local commit without any. The benchmark types those words. A plain “yes” still takes one request.
-- **Suggested replies.** Claude Code sometimes reads the whole conversation again to suggest the next message in grey. These requests only appear in the closing accounts: $0.40, $0.43 and $0.41 for the controls, $0.67 with 0.18.1. Relais turns them off since 0.18.2. Without them the difference would be −10.4% for pair 5, −21.1% for pair 6 and −34.4% for pair 7.
+- **Requests.** Since 0.20.0 the first command of a message opens its ticket: the model calls no tool for it and copies nothing. The four runs made 70, 84, 63, and 55 requests, against 107, 98, 95, and 85 for their controls. Their conversation ended at 227,000, 262,000, 237,000, and 229,000 tokens instead of 294,000, 280,000, 296,000, and 274,000. Most of the saving on cache reads comes from there.
+- **Files sent one at a time.** Opus 5.5 often writes a single file per request, and each request reads the whole conversation again. In pairs 7 and 8, 29 of the 70 requests of Relais and 40 of the 84 only wrote one more file right after another. Their controls made 40 of 107 and 46 of 98. Since 0.22.4, a ticket asks for the code, tests and docs to be sent together: 12 of 63 and 15 of 55 remain in pairs 9 and 10, against 44 of 95 and 45 of 85 for their controls.
+- **Approvals.** Since 0.19.0, “I reviewed and approve” integrates a local commit without any request. The benchmark writes that sentence. A plain “yes” still takes a request.
+- **Suggested replies.** Claude Code sometimes reads the whole conversation again to suggest the next message in grey. These requests only appear in the closing accounts: $0.40 to $0.41 per control. Relais turns them off since 0.18.2. Without them the difference would be −34.4% for pair 7, −12.8% for pair 8, −33.6% for pair 9, and −28.3% for pair 10.
+- **Summary prepared in advance.** In pair 8, Relais had a summary of the conversation prepared before it was full. Its $0.16 count at session close.
 
-One run per version cannot attribute the difference to each of these changes.
+One or two runs per version cannot attribute the difference to each of these changes.
 
-**How they ran.** In pairs 5 and 6 both sides ran at the same time on the same machine. Relais started first in pair 5 and Claude Code alone in pair 6. In pair 7 Relais ran eight hours after its control, on the same machine and account. The three pairs cost $53.04: $51.31 for the six runs at close and $1.73 for independent readers. Three abandoned attempts of pairs 5 and 6 add $4.83 and stay outside the comparisons:
-
-- a control stopped by the driver, which took a suggested reply for a dialog ($1.20);
-- a run with 0.18.2, stopped because that version lost the shared cache and read the wrong folder ($2.53). 0.18.3 fixes both defects;
-- its control, cut off by the network ($1.10).
-
-Each side then started again from scratch.
+**How they ran.** Both sides ran on the same machine and account. In pair 9 Relais started seventeen minutes after its control. In pair 10 the control started nine minutes after Relais. The two pairs cost $30.83: $29.99 for the four runs at close and $0.85 for independent readers. A control stopped after six tickets ($10.72) is left out: on the third, the benchmark was wrong to refuse how it had written a rule, then asked for the same correction at every step.
 
 ### Two runs per side with 0.15.1
 
@@ -118,22 +119,28 @@ Relais cost less on 13 of the 16 steps compared and more on the other three. Ste
 
 ### Run history and simulated pauses
 
-| Pair and session  | Requests | Messages typed | Measured USD | At close USD | With pauses, estimated USD |
-| ----------------- | -------: | -------------: | -----------: | -----------: | -------------------------: |
-| 1 · Claude Code   |       91 |              8 |         7.95 |         7.95 |                      17.05 |
-| 1 · Relais 0.13.0 |      242 |             24 |        13.21 |        13.21 |                      17.86 |
-| 2 · Claude Code   |       97 |              8 |         9.04 |         9.04 |                      19.20 |
-| 2 · Relais 0.14.0 |      121 |             16 |         9.14 |         9.35 |                      18.91 |
-| 3 · Claude Code   |      104 |              8 |         9.99 |         9.99 |                      20.33 |
-| 3 · Relais 0.15.1 |      112 |             16 |         7.88 |         7.88 |                      16.75 |
-| 4 · Claude Code   |       97 |              8 |         9.05 |         9.05 |                      19.28 |
-| 4 · Relais 0.15.1 |      121 |             16 |         8.84 |         8.84 |                      18.30 |
-| 5 · Claude Code   |       76 |              8 |         8.53 |         8.93 |                      18.20 |
-| 5 · Relais 0.18.1 |       88 |             16 |         7.65 |         8.32 |                      17.21 |
-| 6 · Claude Code   |      110 |              8 |         9.85 |        10.28 |                      20.27 |
-| 6 · Relais 0.18.3 |       91 |             16 |         7.78 |         7.78 |                      17.03 |
-| 7 · Claude Code   |      107 |              8 |         9.41 |         9.82 |                      19.78 |
-| 7 · Relais 0.20.0 |       70 |             16 |         6.18 |         6.18 |                      14.05 |
+| Pair and session   | Requests | Messages typed | Measured USD | At close USD | With pauses, estimated USD |
+| ------------------ | -------: | -------------: | -----------: | -----------: | -------------------------: |
+| 1 · Claude Code    |       91 |              8 |         7.95 |         7.95 |                      17.05 |
+| 1 · Relais 0.13.0  |      242 |             24 |        13.21 |        13.21 |                      17.86 |
+| 2 · Claude Code    |       97 |              8 |         9.04 |         9.04 |                      19.20 |
+| 2 · Relais 0.14.0  |      121 |             16 |         9.14 |         9.35 |                      18.91 |
+| 3 · Claude Code    |      104 |              8 |         9.99 |         9.99 |                      20.33 |
+| 3 · Relais 0.15.1  |      112 |             16 |         7.88 |         7.88 |                      16.75 |
+| 4 · Claude Code    |       97 |              8 |         9.05 |         9.05 |                      19.28 |
+| 4 · Relais 0.15.1  |      121 |             16 |         8.84 |         8.84 |                      18.30 |
+| 5 · Claude Code    |       76 |              8 |         8.53 |         8.93 |                      18.20 |
+| 5 · Relais 0.18.1  |       88 |             16 |         7.65 |         8.32 |                      17.21 |
+| 6 · Claude Code    |      110 |              8 |         9.85 |        10.28 |                      20.27 |
+| 6 · Relais 0.18.3  |       91 |             16 |         7.78 |         7.78 |                      17.03 |
+| 7 · Claude Code    |      107 |              8 |         9.41 |         9.82 |                      19.78 |
+| 7 · Relais 0.20.0  |       70 |             16 |         6.18 |         6.18 |                      14.05 |
+| 8 · Claude Code    |       98 |              9 |         9.25 |         9.66 |                      18.81 |
+| 8 · Relais 0.22.2  |       84 |             16 |         7.46 |         7.62 |                      16.73 |
+| 9 · Claude Code    |       95 |              8 |         9.25 |         9.66 |                      18.97 |
+| 9 · Relais 0.22.4  |       63 |             16 |         6.14 |         6.14 |                      14.41 |
+| 10 · Claude Code   |       85 |              8 |         8.03 |         8.43 |                      17.42 |
+| 10 · Relais 0.22.4 |       55 |             16 |         5.76 |         5.76 |                      13.96 |
 
 ### What changed between runs
 
@@ -142,6 +149,9 @@ Relais cost less on 13 of the 16 steps compared and more on the other three. Ste
 - **Pairs 3 and 4, Relais 0.15.1.** Relais cost 21.2% less in pair 3 and 2.3% less in pair 4. Across both Relais runs, 16 approval messages accounted for 32 requests and $1.33 of the measured cost. The driver sets `RELAIS_REVIEW=chat`. The conversation window has grown since 0.14.0. These runs cannot isolate the effect of that change or measure the cost of the interactive form.
 - **Pairs 5 and 6, Relais 0.18.1 and 0.18.3.** Relais cost 6.8% less in pair 5 and 21.4% less in pair 6, without the online memory of its control. Approvals still go through chat, with one request each.
 - **Pair 7, Relais 0.20.0.** Relais cost 37.1% less. Tickets open without a tool call and the eight approvals took no request.
+- **Pair 8, Relais 0.22.2.** Relais cost 15.1% less, once both amounts paid for the benchmark are taken off the control. This version gives tickets a shared list that runs on its own, which this run does not use. The control ran after Relais, on the same machine. A first run with 0.22.2 ($7.59) is left out: it loaded the plugins of the account and its control did not.
+- **Pairs 9 and 10, Relais 0.22.4.** Relais cost 36.4% and 31.7% less. The edits of a ticket are sent together, and the path of the worktree is no longer repeated before every command.
+- **How pairs 5 to 7 ran.** In pairs 5 and 6 both sides ran at the same time on the same machine. In pair 7 Relais ran eight hours after its control. The three pairs cost $53.04, readers included. Three abandoned attempts of pairs 5 and 6 add $4.83 and are left out: a control stopped by the runner ($1.20), a run with 0.18.2, which lost the shared cache ($2.53), and its control, cut off by the network ($1.10).
 
 ## Other ways of working
 

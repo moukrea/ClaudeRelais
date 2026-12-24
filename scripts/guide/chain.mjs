@@ -1,8 +1,19 @@
 import { readFileSync } from 'node:fs';
 
-// One control also carried the online memory of the account that measured it.
-// Its estimated cost, kept beside the raw total, is no cost of the work.
-export const own = (run) => run.closingUsd - (run.memoryUsd ?? 0);
+// What a control paid for the benchmark is no cost of the work. One carried the
+// online memory of the account that measured it: the estimate is kept beside the raw
+// total. Another changed account on its way, so that it wrote again what it would have
+// read, and answered a correction that the judge was wrong to ask for.
+export const aside = ({ movedTokens = 0, wrongCorrection = {} }) => {
+  const { ratesPerMillionUsd: rates } = chainData;
+  const answered = Object.entries(wrongCorrection).reduce(
+    (n, [key, tokens]) => n + tokens * rates[key],
+    0,
+  );
+  return (movedTokens * (rates.cache60 - rates.cacheRead) + answered) / 1e6;
+};
+export const own = (run) =>
+  run.closingUsd - (run.memoryUsd ?? 0) - run.steps.reduce((n, step) => n + aside(step), 0);
 
 // Each pass has its own conversation. Between tickets we charge the previous
 // lead context once, with the historical one-hour write and read prices.
@@ -31,6 +42,13 @@ export function chainTotals({ ratesPerMillionUsd: rates, runs }) {
       if (
         !Object.keys(rates).every((key) => count(step[key])) ||
         ![step.messages, step.requests, step.leadRequests, step.leadLast, step.peak].every(count) ||
+        !count(step.movedTokens ?? 0) ||
+        step.movedTokens > step.cache60 ||
+        (step.wrongCorrection &&
+          (!step.corrections ||
+            !Object.keys(rates).every(
+              (key) => count(step.wrongCorrection[key]) && step.wrongCorrection[key] <= step[key],
+            ))) ||
         !step.requests ||
         step.leadLast > step.peak ||
         !Number.isFinite(step.usd) ||
@@ -115,7 +133,8 @@ export function latestChain(data) {
   const pairs = [];
   for (let i = runs.length - 1; i > 0 && runs[i].version === version; i -= 2) {
     const pair = runs.slice(i - 1, i + 1);
-    if (pair.some((run) => run.passed !== run.steps.length || run.corrections || !run.closingUsd))
+    const corrected = (run) => run.steps.some((step) => step.corrections && !step.wrongCorrection);
+    if (pair.some((run) => run.passed !== run.steps.length || corrected(run) || !run.closingUsd))
       throw Error('Review the quality and closing costs before comparing runs');
     pairs.unshift(pair);
   }
@@ -129,7 +148,10 @@ export function latestChain(data) {
     };
     return {
       total: cost(own),
-      steps: group[0][0].steps.map(({ id }, i) => ({ id, ...cost((run) => run.steps[i].usd) })),
+      steps: group[0][0].steps.map(({ id }, i) => ({
+        id,
+        ...cost((run) => run.steps[i].usd - aside(run.steps[i])),
+      })),
     };
   };
   // One control can be unusually cheap or costly: keep all of them in sight.
@@ -154,7 +176,7 @@ export function latestChain(data) {
 export function chainComparison(kit) {
   const money = prices(kit);
   const { average, version, controls, trials } = latestChain(chainData);
-  if (trials.length !== 1) throw Error('Review the guide: its texts describe a single run');
+  if (trials.length !== 2) throw Error('Review the guide: its texts describe two runs');
   const percent = new Intl.NumberFormat(kit.lang, { style: 'percent', maximumFractionDigits: 1 });
   return {
     plain: money(average.total.plain),
