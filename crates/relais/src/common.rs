@@ -170,6 +170,11 @@ pub(crate) fn tr(s: &str) -> &str {
     catalog.get(s).and_then(V::as_str).unwrap_or(s)
 }
 pub(crate) fn local_error(s: &str) -> String {
+    // The words of SQLite say neither what is going on nor what to do.
+    let s = match s {
+        "database is locked" => "Another Relais command is still saving. Run this one again.",
+        _ => s,
+    };
     if !fr() || tr(s) != s {
         return tr(s).to_owned();
     }
@@ -688,6 +693,12 @@ mod tests {
             assert!(in_scope(yes, &json!([p])), "{p} · {yes}");
             assert!(!in_scope(no, &json!([p])), "{p} · {no}")
         }
+    }
+    #[test]
+    fn a_store_that_stays_busy_says_so_in_words() {
+        let code = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY);
+        let busy = rusqlite::Error::SqliteFailure(code, Some("database is locked".into()));
+        assert!(local_error(&busy.to_string()).contains("Relais"));
     }
     #[test]
     fn catalogue() {

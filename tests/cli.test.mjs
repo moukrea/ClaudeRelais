@@ -13,6 +13,7 @@ import {
   existsSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
 import { resolve, join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -335,6 +336,24 @@ test(
     assert.equal(git('show', 'relais/demo/' + id + ':answer.cjs'), 'module.exports = 41');
   },
 );
+test('A command that only reads does not wait for one that is still saving', (t) => {
+  const { cli, run, draft, dir, env } = fixture(t);
+  const { id } = draft();
+  const store = new DatabaseSync(join(dir, 'profiles/local/store.sqlite'));
+  store.exec('BEGIN IMMEDIATE');
+  try {
+    assert.equal(cli('status', '--all').total, 1);
+    for (const words of [['show', id], ['inbox'], ['where'], ['whoami'], ['projects'], ['stats']])
+      assert.equal(run(...words, '--json').status, 0, words[0]);
+  } finally {
+    store.exec('ROLLBACK');
+    store.close();
+  }
+  // A device that takes another name still tells the store.
+  assert.equal(cli('whoami').label, 'Office');
+  env.RELAIS_DEVICE = 'Laptop';
+  assert.equal(cli('whoami').label, 'Laptop');
+});
 test('Dedicated device settings are local and reversible', (t) => {
   const { run, cli } = fixture(t);
   const lead = () => JSON.parse(run('--name', 'My topic').stdout);

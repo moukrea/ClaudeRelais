@@ -297,6 +297,7 @@
   "Missing review or approval": "Revue ou accord manquant",
   "Invalid date range": "Période invalide",
   "State changed. Refresh and retry.": "État modifié entre-temps. Actualiser avant de réessayer.",
+  "Another Relais command is still saving. Run this one again.": "Une autre commande Relais enregistre encore. Relancer celle-ci.",
   "This project already runs as many tickets as it allows": "Ce projet exécute déjà autant de tickets qu’il en autorise",
   "Choose between 1 and 8 tickets at once": "Choisis entre 1 et 8 tickets à la fois",
   "A report ticket changes no file. Open a ticket with checks for these changes.": "Un ticket de rapport ne modifie aucun fichier. Ouvre un ticket avec contrôles pour ces changements.",

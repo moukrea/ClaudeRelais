@@ -62,9 +62,13 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ),
 ];
 
+/// How long a command waits for one that is saving. A disk filled by builds
+/// takes more than ten seconds, and an agent whose command fails thinks again.
+pub(crate) const PATIENCE: Duration = Duration::from_secs(30);
+
 pub(crate) fn db(path: &Path) -> Result<Connection> {
     let db = Connection::open(path)?;
-    db.busy_timeout(Duration::from_secs(10))?;
+    db.busy_timeout(PATIENCE)?;
     db.execute_batch("PRAGMA foreign_keys=ON;")?;
     Ok(db)
 }
@@ -112,11 +116,17 @@ pub(crate) fn local_profile(state: &config::State, initial: Option<&str>) -> Res
     }
     let p = read_json(&path, V::Null)?;
     check!(!p.has("url"), 400, "The local profile is reserved");
-    if conn.execute(
-        "UPDATE credentials SET label=? WHERE id=? AND label<>? AND kind='device'",
-        params![&label, p.s("device"), &label],
-    )? > 0
-    {
+    // Every command passes here and most only read. An update takes its turn
+    // behind the one that is saving even when it has nothing to change.
+    if exists(
+        &conn,
+        "SELECT 1 FROM credentials WHERE id=? AND label<>? AND kind='device'",
+        params![p.s("device"), &label],
+    )? {
+        conn.execute(
+            "UPDATE credentials SET label=? WHERE id=? AND kind='device'",
+            params![&label, p.s("device")],
+        )?;
         signal(&state.db())
     }
     Ok(p)
