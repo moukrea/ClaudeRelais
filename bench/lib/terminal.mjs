@@ -146,7 +146,8 @@ export class Terminal {
     );
   }
   // Leaves as a person would: Claude Code writes what the session cost as it closes.
-  async close(patience = 30000) {
+  // On a loaded machine that took more than half a minute.
+  async close(patience = 120000) {
     if (!this.alive()) return;
     if (!exitReady(this.screen())) {
       this.type('-l', '--', '/exit');
