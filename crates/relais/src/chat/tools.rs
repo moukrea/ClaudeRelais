@@ -15,6 +15,11 @@ fn schemas() -> &'static V {
             .expect("built-in tool schemas")
     })
 }
+/// Part of the tool itself: a conversation can write a list without opening
+/// the skill, and then made one ticket of each change.
+fn few_tickets() -> String {
+    format!("For work left to run without the person, draft few tickets: each one is a new session that reads the project again. Put together what changes the same files or follows from one another, however long: a ticket holds {REQUEST_CHARS} characters and {SCOPE_PATHS} files. Separate what can run side by side on other files, waits for a date or a person, or was asked for one by one.")
+}
 pub(super) fn select(obj: &V, names: &[&str]) -> V {
     let mut out = json!({});
     if let Some(fields) = obj.as_object() {
@@ -212,10 +217,14 @@ impl Conversation {
                     desc = "Save a draft without starting it."
                 }
             }
+            let desc = match name.as_str() {
+                "draft" => format!("{desc} {}", few_tickets()),
+                _ => desc.to_owned(),
+            };
             // All of them are looked up when needed. One tool loaded from the
             // start would change what comes first in every request, and the
             // cache shared with the other sessions of Claude Code is lost.
-            tools.push(mcp::tool(name, desc, props, &t["required"].strings()))
+            tools.push(mcp::tool(name, &desc, props, &t["required"].strings()))
         }
         Ok(tools)
     }

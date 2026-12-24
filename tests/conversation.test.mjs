@@ -345,6 +345,23 @@ test('Tickets asked for together start in their turn, and the list says what eac
   assert.equal((await client.get(first)).ticket.usage.requests, 0);
 });
 
+test('The tool itself says how many tickets to write, wherever a draft can be saved', () => {
+  const cwd = join(home, 'line');
+  for (const delegate of [true, false]) {
+    const { description } = leadTools(
+      client,
+      [{ id: 'line', role: 'member' }],
+      'Tests',
+      topicDir('Tests', cwd),
+      delegate,
+      randomUUID(),
+      undefined,
+      { root: cwd },
+    ).find((t) => t.name === 'draft');
+    assert.match(description, /draft few tickets.* 24000 characters and 64 files/);
+    assert.equal(description.includes('start=true'), delegate);
+  }
+});
 test('Where the list goes on by itself, a message starts one job and asks for the rest', async () => {
   const cwd = join(home, 'alone');
   repo(cwd);

@@ -41,8 +41,9 @@ function leadTools(c, projects, topic, folder, delegate, session, _launch, scope
       WAYLAND_DISPLAY: '',
     }));
   const available = call('tools', data, cwd);
-  const tools = available.map(({ name }) => ({
+  const tools = available.map(({ name, description }) => ({
     name,
+    description,
     run: async (input, review) => {
       const { value } = await open();
       const result = await invoke(value, name, input, review);
