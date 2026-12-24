@@ -212,33 +212,36 @@ Relais cost less on 13 of the 16 steps compared and more on the other three. Ste
 
 ## Other ways of working
 
-Measured with Relais 0.20.0, on Claude Code 2.1.355. A few runs per side give an order of magnitude, not a proof. A percentage appears only when the two ranges do not overlap and both sides passed the same share of steps. With a single run on each side, the gap must also reach 15%. With at least four runs per side, some prices may overlap if a statistical test makes chance unlikely (Mann-Whitney, under 5%).
+Measured with Relais 0.20.0, 0.22.4, and 0.22.7, on Claude Code 2.1.355, 2.1.357, and 2.1.358. A few runs per side give an order of magnitude, not a proof. A percentage appears only when the two ranges do not overlap and both sides passed the same share of steps. With a single run on each side, the gap must also reach 15%. With at least four runs per side, some prices may overlap if a statistical test makes chance unlikely (Mann-Whitney, under 5%).
 
 | Use                            | Model and effort |              Claude Code alone |                    With Relais |    Cost with Relais | Without suggested replies or compactions |        Steps passed |
 | ------------------------------ | ---------------: | -----------------------------: | -----------------------------: | ------------------: | ---------------------------------------: | ------------------: |
-| Short requests and questions   |   Opus 5.6, high | $1.47 (2 runs, $1.43 to $1.52) |                  $1.17 (1 run) |            21% less |                                  6% less |   18 of 18 · 9 of 9 |
+| Short requests and questions   |   Opus 5.6, high | $1.48 (5 runs, $1.20 to $1.61) | $1.15 (4 runs, $1.10 to $1.23) |            22% less |                                 11% less | 45 of 45 · 36 of 36 |
 | Short requests and questions   |  Opus 5.6, xhigh | $1.61 (2 runs, $1.55 to $1.67) |                  $1.40 (1 run) |            13% less |                                  6% less |   18 of 18 · 9 of 9 |
 | Short requests and questions   |    Opus 5.6, max |                  $3.46 (1 run) |                  $1.97 (1 run) |            43% less |                                 36% less |     9 of 9 · 9 of 9 |
 | Short requests and questions   |    Opus 5.6, low | $1.28 (2 runs, $1.28 to $1.28) |                  $1.07 (1 run) |            16% less |                      no clear difference |   18 of 18 · 9 of 9 |
 | Short requests and questions   |  Fable 5.2, high |                  $3.14 (1 run) |                  $2.78 (1 run) |      not comparable |                           not comparable |     8 of 9 · 9 of 9 |
 | Short requests and questions   | Sonnet 5.6, high | $0.71 (2 runs, $0.69 to $0.73) | $0.60 (2 runs, $0.60 to $0.61) |            15% less |                      no clear difference | 18 of 18 · 18 of 18 |
 | Short requests and questions   |   Haiku 5.5, low | $0.09 (2 runs, $0.07 to $0.11) | $0.06 (2 runs, $0.06 to $0.07) |      not comparable |                           not comparable | 14 of 18 · 18 of 18 |
-| Work in parallel               |   Opus 5.6, high | $2.99 (2 runs, $2.54 to $3.43) | $2.47 (2 runs, $2.39 to $2.54) | no clear difference |                      no clear difference |     4 of 4 · 4 of 4 |
-| Thirteen pieces in one message |   Opus 5.6, high |                  $3.46 (1 run) |                  $3.24 (1 run) | no clear difference |                      no clear difference |     2 of 2 · 2 of 2 |
+| Work in parallel               |   Opus 5.6, high | $2.64 (2 runs, $2.39 to $2.89) | $2.35 (2 runs, $2.25 to $2.46) | no clear difference |                      no clear difference |     4 of 4 · 4 of 4 |
+| Thirteen pieces in one message |   Opus 5.6, high | $3.32 (2 runs, $3.17 to $3.47) | $2.92 (2 runs, $2.76 to $3.08) |            12% less |                                 10% less |     4 of 4 · 4 of 4 |
 | Conversation already heavy     |   Opus 5.6, high |                  $6.42 (1 run) |                  $6.19 (1 run) | no clear difference |                      no clear difference |     3 of 3 · 3 of 3 |
-| Long conversation              |   Opus 5.6, high |                  $9.20 (1 run) |                  $7.66 (1 run) |            17% less |                      no clear difference | 17 of 17 · 17 of 17 |
+| Long conversation              |   Opus 5.6, high | $7.34 (2 runs, $6.80 to $7.88) | $7.33 (2 runs, $7.27 to $7.38) | no clear difference |                      no clear difference | 34 of 34 · 34 of 34 |
 | Eight related tickets          |   Haiku 5.5, low | $1.13 (3 runs, $1.01 to $1.22) |                  $0.29 (1 run) |            74% less |                                 75% less |   24 of 24 · 8 of 8 |
+| Eight related tickets          |   Opus 5.6, high | $4.44 (6 runs, $3.92 to $5.13) | $3.76 (4 runs, $3.53 to $4.09) |            15% less |                                 11% less | 48 of 48 · 32 of 32 |
 
 Relais turns off the replies that Claude Code suggests in grey. This explains at least half of the gap on short requests, except at max effort. `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` gives this saving without Relais.
 
 - **Short requests and questions.** Twelve messages in nine steps: vague reports, questions, changes of mind, a push, French. Relais passes all nine steps with every model.
-- **Long conversation.** Seventeen steps, with the context window brought down to 160,000 tokens on both sides to cause several compactions.
+- **Long conversation.** Seventeen steps, with the context window brought down to 160,000 tokens on both sides to cause several compactions. With 0.22.4, Relais cost $8.21 there on average. 0.22.7 brings it down to $7.33: the model prints 7,000 to 10,000 tokens of its changes again per run, instead of 35,000 to 37,000.
 - **Conversation already heavy.** A conversation that already holds 280,000 tokens, then two large changes.
-- **Work in parallel.** Four pieces handed to the subagents of Claude Code, then a follow-up. These subagents make up more than half of the cost, and Relais changes nothing there. Four older controls, with the memory of the account, cost $2.31 to $2.97: no saving is shown here.
+- **Work in parallel.** Four pieces handed to the subagents of Claude Code, then a follow-up. These subagents make up more than half of the cost, and Relais changes nothing there. The four published controls cost $2.39 to $3.43: no saving is shown here.
 - **Thirteen pieces in one message.** A whole release asked for at once, then one more request.
-- **Eight related tickets, with Haiku.** The run detailed above, with the smallest model at the lowest effort. Haiku costs five times more past 100,000 tokens of context, which the run with Relais never reached.
+- **Eight related tickets.** The run detailed above. The table counts every control measured with the same model. Haiku, at the lowest effort, costs five times more past 100,000 tokens of context, which the run with Relais never reached.
 
-“Without suggested replies or compactions” compares only the requests of the transcripts. The [counters of every run](usages.json) are published, failed steps included. Neither side has plugins or online memory. They ran on the same machine, a few hours apart.
+Two runs are left out, one on each side: the account of Claude Code changed on their way, which writes the context to the cache again. They are a control of the thirteen pieces (128,434 tokens written again, $4.34 at close) and a run with Relais of the work in parallel (81,287 tokens, $2.90).
+
+“Without suggested replies or compactions” compares only the requests of the transcripts. The [counters of every run](usages.json) are published, failed steps included. Those that newer runs replace stay there, under `earlier`. Neither side has plugins or online memory. They ran on the same machine, a few hours apart.
 
 ### A list left to two devices
 

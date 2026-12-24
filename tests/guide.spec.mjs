@@ -181,7 +181,8 @@ test('The other ways of working show their result on a phone too', async ({ page
     await page.goto(host.url + lang + '/#savings');
     const rows = page.locator('#savings .usages tbody tr');
     await expect(rows).toHaveCount(usageRows(usageData).length);
-    await expect(rows.first().locator('.less')).toContainText(lang === 'fr' ? 'de moins' : 'less');
+    // Whichever row saves the most, one of them says by how much.
+    await expect(rows.locator('.less').first()).toContainText(lang === 'fr' ? 'de moins' : 'less');
     for (const row of await rows.all()) {
       const { x, width: wide } = await row.locator('td').last().boundingBox();
       expect(x >= 0 && x + wide <= width).toBe(true);

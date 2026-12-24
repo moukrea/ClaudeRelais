@@ -212,33 +212,36 @@ Relais coûte moins cher sur 13 des 16 étapes comparées et plus cher sur les t
 
 ## Les autres façons de travailler
 
-Mesuré avec Relais 0.20.0, sur Claude Code 2.1.355. Quelques passages par côté donnent un ordre de grandeur, pas une preuve. Un pourcentage n’apparaît que si les deux fourchettes ne se recoupent pas et si les deux côtés ont réussi la même part des étapes. Avec un seul passage de chaque côté, il faut aussi au moins 15 % d’écart. Avec au moins quatre passages par côté, des prix peuvent se recouper si un test statistique rend le hasard improbable (Mann-Whitney, moins de 5 %).
+Mesuré avec Relais 0.20.0, 0.22.4 et 0.22.7, sur Claude Code 2.1.355, 2.1.357 et 2.1.358. Quelques passages par côté donnent un ordre de grandeur, pas une preuve. Un pourcentage n’apparaît que si les deux fourchettes ne se recoupent pas et si les deux côtés ont réussi la même part des étapes. Avec un seul passage de chaque côté, il faut aussi au moins 15 % d’écart. Avec au moins quatre passages par côté, des prix peuvent se recouper si un test statistique rend le hasard improbable (Mann-Whitney, moins de 5 %).
 
 | Usage                         | Modèle et effort |                      Claude Code seul |                           Avec Relais | Coût avec Relais | Sans réponses suggérées ni compactages |       Étapes réussies |
 | ----------------------------- | ---------------: | ------------------------------------: | ------------------------------------: | ---------------: | -------------------------------------: | --------------------: |
-| Demandes courtes et questions |   Opus 5.6, high | 1,47 $ (2 passages, de 1,43 à 1,52 $) |                    1,17 $ (1 passage) |    21 % de moins |                           6 % de moins |   18 sur 18 · 9 sur 9 |
+| Demandes courtes et questions |   Opus 5.6, high | 1,48 $ (5 passages, de 1,20 à 1,61 $) | 1,15 $ (4 passages, de 1,10 à 1,23 $) |    22 % de moins |                          11 % de moins | 45 sur 45 · 36 sur 36 |
 | Demandes courtes et questions |  Opus 5.6, xhigh | 1,61 $ (2 passages, de 1,55 à 1,67 $) |                    1,40 $ (1 passage) |    13 % de moins |                           6 % de moins |   18 sur 18 · 9 sur 9 |
 | Demandes courtes et questions |    Opus 5.6, max |                    3,46 $ (1 passage) |                    1,97 $ (1 passage) |    43 % de moins |                          36 % de moins |     9 sur 9 · 9 sur 9 |
 | Demandes courtes et questions |    Opus 5.6, low | 1,28 $ (2 passages, de 1,28 à 1,28 $) |                    1,07 $ (1 passage) |    16 % de moins |                        pas d’écart net |   18 sur 18 · 9 sur 9 |
 | Demandes courtes et questions |  Fable 5.2, high |                    3,14 $ (1 passage) |                    2,78 $ (1 passage) |   non comparable |                         non comparable |     8 sur 9 · 9 sur 9 |
 | Demandes courtes et questions | Sonnet 5.6, high | 0,71 $ (2 passages, de 0,69 à 0,73 $) | 0,60 $ (2 passages, de 0,60 à 0,61 $) |    15 % de moins |                        pas d’écart net | 18 sur 18 · 18 sur 18 |
 | Demandes courtes et questions |   Haiku 5.5, low | 0,09 $ (2 passages, de 0,07 à 0,11 $) | 0,06 $ (2 passages, de 0,06 à 0,07 $) |   non comparable |                         non comparable | 14 sur 18 · 18 sur 18 |
-| Travaux en parallèle          |   Opus 5.6, high | 2,99 $ (2 passages, de 2,54 à 3,43 $) | 2,47 $ (2 passages, de 2,39 à 2,54 $) |  pas d’écart net |                        pas d’écart net |     4 sur 4 · 4 sur 4 |
-| Treize travaux en un message  |   Opus 5.6, high |                    3,46 $ (1 passage) |                    3,24 $ (1 passage) |  pas d’écart net |                        pas d’écart net |     2 sur 2 · 2 sur 2 |
+| Travaux en parallèle          |   Opus 5.6, high | 2,64 $ (2 passages, de 2,39 à 2,89 $) | 2,35 $ (2 passages, de 2,25 à 2,46 $) |  pas d’écart net |                        pas d’écart net |     4 sur 4 · 4 sur 4 |
+| Treize travaux en un message  |   Opus 5.6, high | 3,32 $ (2 passages, de 3,17 à 3,47 $) | 2,92 $ (2 passages, de 2,76 à 3,08 $) |    12 % de moins |                          10 % de moins |     4 sur 4 · 4 sur 4 |
 | Conversation déjà lourde      |   Opus 5.6, high |                    6,42 $ (1 passage) |                    6,19 $ (1 passage) |  pas d’écart net |                        pas d’écart net |     3 sur 3 · 3 sur 3 |
-| Longue conversation           |   Opus 5.6, high |                    9,20 $ (1 passage) |                    7,66 $ (1 passage) |    17 % de moins |                        pas d’écart net | 17 sur 17 · 17 sur 17 |
+| Longue conversation           |   Opus 5.6, high | 7,34 $ (2 passages, de 6,80 à 7,88 $) | 7,33 $ (2 passages, de 7,27 à 7,38 $) |  pas d’écart net |                        pas d’écart net | 34 sur 34 · 34 sur 34 |
 | Huit tickets liés             |   Haiku 5.5, low | 1,13 $ (3 passages, de 1,01 à 1,22 $) |                    0,29 $ (1 passage) |    74 % de moins |                          75 % de moins |   24 sur 24 · 8 sur 8 |
+| Huit tickets liés             |   Opus 5.6, high | 4,44 $ (6 passages, de 3,92 à 5,13 $) | 3,76 $ (4 passages, de 3,53 à 4,09 $) |    15 % de moins |                          11 % de moins | 48 sur 48 · 32 sur 32 |
 
 Relais désactive les réponses que Claude Code suggère en gris. Cela explique au moins la moitié de l’écart sur les demandes courtes, sauf à l’effort max. `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` apporte ce gain sans Relais.
 
 - **Demandes courtes et questions.** Douze messages en neuf étapes : constats vagues, questions, changements d’avis, un push, du français. Relais réussit les neuf étapes avec chaque modèle.
-- **Longue conversation.** Dix-sept étapes, avec la fenêtre de contexte ramenée à 160 000 tokens des deux côtés pour provoquer plusieurs compactages.
+- **Longue conversation.** Dix-sept étapes, avec la fenêtre de contexte ramenée à 160 000 tokens des deux côtés pour provoquer plusieurs compactages. Avec la 0.22.4, Relais y coûtait 8,21 $ en moyenne. La 0.22.7 descend à 7,33 $ : le modèle y réaffiche de 7 000 à 10 000 tokens de modifications par passage, au lieu de 35 000 à 37 000.
 - **Conversation déjà lourde.** Une conversation qui contient déjà 280 000 tokens, puis deux gros changements.
-- **Travaux en parallèle.** Quatre chantiers confiés aux sous-agents de Claude Code, puis une suite. Ces sous-agents font plus de la moitié du coût, et Relais n’y change rien. Quatre témoins plus anciens, avec la mémoire du compte, ont coûté de 2,31 à 2,97 $ : aucune économie n’est démontrée ici.
+- **Travaux en parallèle.** Quatre chantiers confiés aux sous-agents de Claude Code, puis une suite. Ces sous-agents font plus de la moitié du coût, et Relais n’y change rien. Les quatre témoins publiés ont coûté de 2,39 à 3,43 $ : aucune économie n’est démontrée ici.
 - **Treize travaux en un message.** Une version entière demandée d’un coup, puis une demande de plus.
-- **Huit tickets liés, avec Haiku.** Le parcours détaillé plus haut, au plus petit modèle et à l’effort le plus bas. Haiku coûte cinq fois plus cher au-delà de 100 000 tokens de contexte, un seuil que le parcours avec Relais ne franchit pas.
+- **Huit tickets liés.** Le parcours détaillé plus haut. Le tableau compte tous les témoins mesurés avec le même modèle. Haiku, à l’effort le plus bas, coûte cinq fois plus cher au-delà de 100 000 tokens de contexte, un seuil que le parcours avec Relais ne franchit pas.
 
-« Sans réponses suggérées ni compactages » compare les seules requêtes des transcriptions. Les [compteurs de chaque passage](usages.json) sont publiés, étapes ratées comprises. Les deux côtés n’ont ni plugin ni mémoire en ligne. Ils passent sur le même poste, à quelques heures d’écart.
+Deux passages sont exclus, un de chaque côté : le compte de Claude Code y a changé en route, ce qui réécrit le contexte en cache. Il s’agit d’un témoin des treize travaux (128 434 tokens réécrits, 4,34 $ à la clôture) et d’un passage de Relais sur les travaux en parallèle (81 287 tokens, 2,90 $).
+
+« Sans réponses suggérées ni compactages » compare les seules requêtes des transcriptions. Les [compteurs de chaque passage](usages.json) sont publiés, étapes ratées comprises. Ceux que des passages plus récents remplacent y restent, sous `earlier`. Les deux côtés n’ont ni plugin ni mémoire en ligne. Ils passent sur le même poste, à quelques heures d’écart.
 
 ### Une liste laissée à deux postes
 

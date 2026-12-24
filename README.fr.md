@@ -185,13 +185,13 @@ Les mêmes messages, envoyés des deux côtés avec Opus 5.6 et un effort élev�
 
 | Usage                         | Claude Code seul | Avec Relais | Coût avec Relais |
 | ----------------------------- | ---------------: | ----------: | ---------------: |
-| Demandes courtes et questions |           1,47 $ |      1,17 $ |    21 % de moins |
-| Travaux en parallèle          |           2,99 $ |      2,47 $ |  pas d’écart net |
-| Treize travaux en un message  |           3,46 $ |      3,24 $ |  pas d’écart net |
+| Demandes courtes et questions |           1,48 $ |      1,15 $ |    22 % de moins |
+| Travaux en parallèle          |           2,64 $ |      2,35 $ |  pas d’écart net |
+| Treize travaux en un message  |           3,32 $ |      2,92 $ |    12 % de moins |
 | Conversation déjà lourde      |           6,42 $ |      6,19 $ |  pas d’écart net |
-| Longue conversation           |           9,20 $ |      7,66 $ |    17 % de moins |
+| Longue conversation           |           7,34 $ |      7,33 $ |  pas d’écart net |
 
-Un ou deux passages par côté donnent un ordre de grandeur, pas une preuve. « Pas d’écart net » signifie que les prix des deux côtés se recoupent, ou qu’un seul passage par côté montre moins de 15 % d’écart. Sur les demandes courtes, plus de la moitié du gain vient des réponses suggérées en gris, que Relais désactive. [Tous les modèles et efforts](docs/benchmarks/README.fr.md#les-autres-façons-de-travailler)
+Quelques passages par côté donnent un ordre de grandeur, pas une preuve. « Pas d’écart net » signifie que les prix des deux côtés se recoupent trop pour conclure, ou qu’un seul passage par côté montre moins de 15 % d’écart. Sur les demandes courtes, l’essentiel de l’écart vient des réponses suggérées en gris, que Relais désactive. [Tous les modèles et efforts](docs/benchmarks/README.fr.md#les-autres-façons-de-travailler)
 
 ## Travailler à plusieurs
 

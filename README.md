@@ -180,13 +180,13 @@ The same messages, sent on both sides with Opus 5.6 at high effort. No step fail
 
 | Use                            | Claude Code alone | With Relais |    Cost with Relais |
 | ------------------------------ | ----------------: | ----------: | ------------------: |
-| Short requests and questions   |             $1.47 |       $1.17 |            21% less |
-| Work in parallel               |             $2.99 |       $2.47 | no clear difference |
-| Thirteen pieces in one message |             $3.46 |       $3.24 | no clear difference |
+| Short requests and questions   |             $1.48 |       $1.15 |            22% less |
+| Work in parallel               |             $2.64 |       $2.35 | no clear difference |
+| Thirteen pieces in one message |             $3.32 |       $2.92 |            12% less |
 | Conversation already heavy     |             $6.42 |       $6.19 | no clear difference |
-| Long conversation              |             $9.20 |       $7.66 |            17% less |
+| Long conversation              |             $7.34 |       $7.33 | no clear difference |
 
-One or two runs per side give an order of magnitude, not a proof. “No clear difference” means that the prices of both sides overlap, or that a single run per side shows a gap under 15%. On short requests, more than half of the saving comes from the replies suggested in grey, which Relais turns off. [Every model and effort](docs/benchmarks/README.md#other-ways-of-working)
+A few runs per side give an order of magnitude, not a proof. “No clear difference” means that the prices of both sides overlap too much to tell, or that a single run per side shows a gap under 15%. On short requests, most of the gap comes from the replies suggested in grey, which Relais turns off. [Every model and effort](docs/benchmarks/README.md#other-ways-of-working)
 
 ## Work together
 
