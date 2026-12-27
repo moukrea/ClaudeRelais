@@ -91,7 +91,7 @@ On its own (off by default)
 Team and usage
   claude-relais dashboard [--port 8788] [--open] [--read-only] [--global] | web-code
   claude-relais-app                      The dashboard in its own window, with its update button
-  claude-relais login https://… --profile team [--bootstrap --account name]
+  claude-relais login https://… --profile team [--label name] [--bootstrap --account name]
   claude-relais admin invite account | grant account project reader|member|manager
   claude-relais admin account name | web-code name | members project
   claude-relais admin revoke account project | devices | revoke-device id

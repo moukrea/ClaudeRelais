@@ -91,7 +91,7 @@ Sans personne (désactivé par défaut)
 Équipe et mesure
   claude-relais dashboard [--port 8788] [--open] [--read-only] [--global] | web-code
   claude-relais-app                      Le tableau dans sa propre fenêtre, avec son bouton de mise à jour
-  claude-relais login https://… --profile equipe [--bootstrap --account nom]
+  claude-relais login https://… --profile equipe [--label nom] [--bootstrap --account nom]
   claude-relais admin invite compte | grant compte projet reader|member|manager
   claude-relais admin account nom | web-code nom | members projet
   claude-relais admin revoke compte projet | devices | revoke-device identifiant

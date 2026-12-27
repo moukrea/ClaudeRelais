@@ -467,3 +467,16 @@ test('A shared store that is not updated yet still lets a start be withdrawn', a
   assert.equal(f.alice.cli('launch', id, '--off').started, false);
   assert.deepEqual(turns(f.alice), [[id, 'waits', 'not launched']]);
 });
+test('A device keeps the name given when it signs in', async () => {
+  const { code } = await store.admin('invite', { account: 'dana' });
+  const own = { RELAIS_HOME: join(home, 'dana'), RELAIS_PROFILE: 'team', RELAIS_DEVICE: 'dana PC' };
+  const login = spawnSync(
+    bin,
+    ['login', url, '--profile', 'team', '--label', 'Office desktop', '--json'],
+    { env: { ...process.env, ...env, ...own }, input: code, encoding: 'utf8', timeout: 30000 },
+  );
+  assert.equal(login.status, 0, login.stderr);
+  const { device } = JSON.parse(login.stdout);
+  const named = (await store.admin('devices')).find(({ id }) => id === device);
+  assert.equal(named.label, 'Office desktop');
+});

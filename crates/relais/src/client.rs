@@ -312,15 +312,24 @@ impl Client {
         Ok(changed)
     }
 }
-pub(crate) fn login(url: &str, key: &str, account: Option<&str>, expected: &V) -> Result<V> {
+pub(crate) fn login(
+    url: &str,
+    key: &str,
+    account: Option<&str>,
+    label: Option<&str>,
+    expected: &V,
+) -> Result<V> {
     let origin = config::origin(url)?;
+    let label = match label {
+        Some(given) => validate(given, 64, 1)?.to_owned(),
+        None => config::label()?,
+    };
     let op = if account.is_some() {
         "bootstrap"
     } else {
         "enroll"
     };
-    let mut body =
-        json!({"account":account,"code":validate(key,256,1)?,"label":config::label()?}).compact();
+    let mut body = json!({"account":account,"code":validate(key,256,1)?,"label":label}).compact();
     if expected.is_object() {
         body["expected"] = json!({"account":expected["account"],"instance":expected["instance"]})
     }

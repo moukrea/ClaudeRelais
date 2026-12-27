@@ -223,8 +223,14 @@ export async function clients(tmp, url, { a, request }) {
     guest.run(['login', 'https://other.invalid', '--profile', 'collectif'], adminInvite.data.code),
     /different URL/,
   );
-  await guest.run(['login', url, '--profile', 'other'], adminInvite.data.code);
+  const named = await guest.run(
+    ['login', url, '--profile', 'other', '--label', 'Office desktop'],
+    adminInvite.data.code,
+  );
   assert.equal((await guest.cli('whoami')).account, 'alice');
+  // The name given at sign-in is the one the others read, whatever the environment says.
+  const mine = (await guest.cli('admin', 'devices')).find((x) => x.id === named.device);
+  assert.equal(mine.label, 'Office desktop');
   await guest.cli('logout');
   const replacement = await request('admin', { action: 'invite', account: 'eve' }, a);
   await guest.run(['login', url, '--profile', 'collectif'], replacement.data.code);

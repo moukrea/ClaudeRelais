@@ -54,7 +54,7 @@ pub(super) fn login(o: &Opts) -> Result<V> {
     } else {
         stdin(200000)?
     };
-    let result = client::login(&url, &secret, account, &expected)?;
+    let result = client::login(&url, &secret, account, o.get("label"), &expected)?;
     state.protect()?;
     write_json(
         identity,
