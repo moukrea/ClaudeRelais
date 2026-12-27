@@ -19,195 +19,212 @@
 </p>
 
 **Keep a change, its checks and your approval together in Claude Code.**
-Open `claude-relais` in a Git project and describe the result. A ticket keeps the request,
-test results and exact commit. Your current checkout can still hold unfinished work.
+Run `claude-relais` instead of `claude`: it is the same chat. Each change you ask for becomes a ticket.
+It is made in a copy of the project, tested, then delivered with your approval. Your own folder does not
+move, even with unfinished work in it.
 
-- **Following a change?** Keep working in the same conversation. It edits an isolated copy
-  and can reuse what it already read. [Watch a failed check get fixed](https://moukrea.github.io/ClaudeRelais/en/#in-chat).
-- **Leaving a job running?** Ask for background work. A separate Claude Code session runs
-  in Jaunt or tmux. If it needs a decision, the Questions window lets you reply and resume.
-- **Leaving a whole list running?** Launch several tickets and step away. Each one starts in its turn,
-  after those it depends on and never beside another that changes the same files. In a team, the first
-  free device takes a ticket offered to everyone. [Let a list run](docs/guide.md#let-a-project-run-on-its-own).
-- **Changing two projects?** Link the tickets and check the delivered commits together.
-  [Follow the API and shop](https://moukrea.github.io/ClaudeRelais/en/#cross-project).
+- **You follow a change.** The same conversation makes it, with what it has already read. A failed check
+  goes back to it. [Watch a fix, step by step](https://moukrea.github.io/ClaudeRelais/en/#start).
+- **You leave a job running.** Ask for background work: a separate Claude Code session does it. If a
+  choice is missing, it asks you and waits. [Follow a question](https://moukrea.github.io/ClaudeRelais/en/#questions).
+- **You leave a list running.** Launch your tickets and step away. They go on in order, within a daily
+  budget. [See the autonomous mode](https://moukrea.github.io/ClaudeRelais/en/#auto).
+- **You work with others.** Everyone sees the same tickets and keeps their own computer and access. Code
+  goes through Git. [Work as a team](https://moukrea.github.io/ClaudeRelais/en/#team).
+- **You change two projects.** Relais delivers them in order and tests them together.
+  [Follow the API and the shop](https://moukrea.github.io/ClaudeRelais/en/#cross-project).
 
-The dashboard shows progress, decisions and usage. Start locally with SQLite or share tickets
-across devices and team members. You can leave the route to Relais. It keeps the model and effort
-you chose in Claude Code.
+Relais keeps the model and effort you chose in Claude Code.
 
 <p align="center">
-  <a href="README.fr.md">Français</a> · <a href="https://moukrea.github.io/ClaudeRelais/en/">Illustrated guide</a> · <a href="https://moukrea.github.io/ClaudeRelais/en/#demo">Animated walkthrough</a> · <a href="#install">Install</a> · <a href="#your-first-ticket">First ticket</a>
+  <a href="README.fr.md">Français</a> · <a href="https://moukrea.github.io/ClaudeRelais/en/">Illustrated guide</a> · <a href="https://moukrea.github.io/ClaudeRelais/en/#demo">Animated walkthroughs</a> · <a href="#install">Install</a> · <a href="#your-first-ticket">First ticket</a> · <a href="#four-ways-to-use-it">Four ways to use it</a>
 </p>
+
+## What it saves
+
+Relais 0.22.10 costs less in 5 of the 9 situations measured, by 17% to 40%. In 3 others, the gap is too small or too variable to tell. In a last one, the two sides did not pass the same share of steps, so their prices do not compare.
+
+| Use                            | Model and effort | Claude Code alone | With Relais |    Cost with Relais |
+| ------------------------------ | ---------------: | ----------------: | ----------: | ------------------: |
+| Short requests and questions   |   Opus 5.6, high |             $1.48 |       $1.07 |            28% less |
+| Eight related tickets          |   Opus 5.6, high |             $4.44 |       $3.99 | no clear difference |
+| Thirteen pieces in one message |   Opus 5.6, high |             $3.32 |       $2.76 |            17% less |
+| Work in parallel               |   Opus 5.6, high |             $2.64 |       $2.47 | no clear difference |
+| Conversation already heavy     |   Opus 5.6, high |             $6.42 |       $5.29 |            18% less |
+| Long conversation              |   Opus 5.6, high |             $7.34 |       $6.99 | no clear difference |
+
+With other models and efforts:
+
+| Use                          | Model and effort | Claude Code alone | With Relais | Cost with Relais |
+| ---------------------------- | ---------------: | ----------------: | ----------: | ---------------: |
+| Short requests and questions |  Opus 5.6, xhigh |             $1.61 |       $1.24 |         23% less |
+| Short requests and questions |    Opus 5.6, max |             $3.46 |       $2.06 |         40% less |
+| Short requests and questions |  Fable 5.2, high |             $3.14 |       $2.79 |   not comparable |
+
+Average cost of a whole conversation, at API prices. Both sides get the same messages in the same app, and
+hidden tests check every step. “No clear difference” means that the prices of both sides overlap, or that
+the gap is too small for so few runs.
+
+[Each use explained](https://moukrea.github.io/ClaudeRelais/en/#savings) · [Method and data](docs/benchmarks/README.md) · [Run the trials](bench/README.md)
 
 ## Install
 
-The [Linux x86_64 release](https://github.com/moukrea/ClaudeRelais/releases/latest) is a Rust binary
-with SQLite and the local dashboard built in. Install Git, curl, Bubblewrap (`bwrap`) with user namespaces
-and tmux for sessions outside Jaunt. Sign in to [Claude Code](https://code.claude.com/docs/en/setup).
-The installer checks the release checksum. [Build from source](docs/development.md) on other Linux architectures.
+Relais runs on Linux x86_64. You need Git, curl and [Claude Code](https://code.claude.com/docs/en/setup),
+signed in. Bubblewrap isolates the tests of each ticket. tmux is for background agents and reviews, unless
+you use Jaunt.
 
 ```sh
+sudo apt install bubblewrap tmux   # Fedora: sudo dnf install bubblewrap tmux
 curl -fsSL https://github.com/moukrea/ClaudeRelais/releases/latest/download/install.sh | bash
+export PATH="$HOME/.local/bin:$PATH"
+claude-relais doctor
 ```
 
-The same command updates Claude Relais. It installs for your user only, in `~/.local/bin`, and leaves
-your Claude configuration alone. Then run `claude-relais doctor`. If the command is not found, add
-`~/.local/bin` to your `PATH`.
+`doctor` must show `compatible · yes` and `sandbox · yes`. If the command is not found next time, add
+`~/.local/bin` to the `PATH` of your shell. The installer checks the checksum of the
+[release](https://github.com/moukrea/ClaudeRelais/releases/latest), installs for your user only and leaves
+your Claude configuration alone. On another architecture, [build from source](docs/development.md).
 
-The release also brings `claude-relais-app`: the dashboard in its own window, for the local store or
-a team server. It joins your applications menu when WebKitGTK 4.1 is installed (`libwebkit2gtk-4.1-0`
-on Debian and Ubuntu). The window looks for a new version every hour and installs it from its update
-button. From a terminal, `claude-relais update` compares your build with the newest release and
-`claude-relais update --apply` installs it.
+It also brings `claude-relais-app`, the dashboard in its own window. The window needs WebKitGTK 4.1
+(`libwebkit2gtk-4.1-0` on Debian and Ubuntu).
 
-Permissions stay standard. Only opt in to the bypass on a dedicated computer you trust, with
-`claude-relais setup --dedicated`. This adds `--dangerously-skip-permissions` to **every** Relais
-session on that computer, including direct chats and reviews. Ordinary `claude` keeps its own
-settings. Run `claude-relais setup --standard` to turn the bypass off.
-
-## First steps
-
-**Link once, from chat.** In a trusted clone with a commit on your preferred base branch, run
-
-```sh
-claude-relais
-```
-
-> Set up this project as shop. Run node --test for checks and regression. Limit each ticket to $2.
-
-Review the folder, profile, branch, commands and budget. Reply **Confirm this folder**. Then ask
-“Verify the project before making changes.” Use checks that work offline in a fresh checkout.
-To link several repositories, start in their parent and name the folders you want.
-[Set up a workspace or join a team](https://moukrea.github.io/ClaudeRelais/en/#space).
+**Update** with `claude-relais update --apply`, once active jobs are finished. **Uninstall** with the
+install command, adding `-s -- --uninstall` after `bash`: your tickets and copies stay.
 
 ## Your first ticket
 
-Continue in the same conversation. On another day just run `claude-relais` again.
+**1. Link the project.** Go to a Git repository with at least one commit and run `claude-relais`. Then ask:
+
+> Set up this folder. Suggest the checks to run and limit each ticket to $2.
+
+Check the folder, branch, tests and budget. Reply **Confirm this folder** within five minutes, then ask
+“Verify the project before making changes.” The tests must work offline, in a clean copy.
+
+**2. Ask for a change**, in the same conversation:
 
 > Fix src/price.js so a zero price stays zero and a missing price returns null.
 > Run the existing tests without changing them.
 
-For a change you follow here, the conversation can edit a separate Git worktree itself.
-Relais runs the checks, hands back any failure for correction and prepares the commit for review.
-Ask for background work to start a separate session, or for a draft to save an idea.
-The conversation keeps your model and effort from Claude Code, and agents start with the same.
-
 ```mermaid
 flowchart TD
-    T["Ticket in an isolated Git worktree"] --> C["Same conversation"]
-    T --> A["Background session"]
-    C --> V{"Project checks pass?"}
+    T["Ticket in a copy of the project"] --> C["Same conversation, by default"]
+    T --> A["Separate agent, if you ask for background work"]
+    C --> V{"Do the checks pass?"}
     A --> V
-    V -->|No| F["Return the failure to the same ticket"]
+    V -->|No| F["The failure goes back to the same ticket"]
     F --> V
-    V -->|Yes| R["Review the diff, commit and target"]
-    R -->|Approve| B["Local integration branch"]
+    V -->|Yes| R["You review the change"]
+    R -->|Approve| B["Integration branch, on your computer"]
 ```
 
-**If the agent needs a decision**, the Questions window opens on your desktop. Choose an option or
-write your answer. **Reply and resume** wakes the right job on its original device. Without a desktop
-the question and choices appear in your terminal. You can also answer in chat.
-[Follow a question](https://moukrea.github.io/ClaudeRelais/en/#questions).
+**3. Approve.** The terminal shows a one-line change, or opens a longer one in your browser. The answer is
+**No** until you choose **Yes**. Without a desktop, the change appears under the reply and Relais shows the
+words to answer. The commit reaches `relais/shop/integration`, a branch on your computer. `main` does not
+move and nothing is pushed, unless you set the project up for it.
+[Choose where the work goes](https://moukrea.github.io/ClaudeRelais/en/#review).
 
-**In Jaunt**, run `claude-relais` in a fresh shell. Open the rich view as you would for
-`claude`. When Jaunt has rich view enabled, the orchestrator and each running agent
-use their own Claude Code tab.
+On another day, just run `claude-relais` again. From a folder that holds several linked repositories, the
+same command opens [their workspace](https://moukrea.github.io/ClaudeRelais/en/#space). In Jaunt, each
+running agent has its own tab.
 
-**To talk to a running agent**, switch to its Jaunt tab or say “Open the agent terminal.”
-In standard mode, approve tool requests there. Jaunt controls tab creation separately.
+## Four ways to use it
 
-**Read the diff, checks and target.** For a low-risk local change, a terminal form can show a one-line fix
-or point to the full review in your browser. The default **No** leaves the ticket pending.
-Choose **Yes** and accept to integrate the displayed commit into `relais/shop/integration`.
-In chat, answer the single proposal in your next message within one hour.
-Sensitive plans and publications have separate rules. [Review and delivery](docs/guide.md#5-answer-review-and-deliver).
+### On one computer
 
-[Follow a fix from your message to delivery](https://moukrea.github.io/ClaudeRelais/en/#start) · [Watch the other walkthroughs](https://moukrea.github.io/ClaudeRelais/en/#demo) · [Follow two linked projects](https://moukrea.github.io/ClaudeRelais/en/#cross-project)
+This is the default. There is no account to create and no server: the tickets live in
+`~/.local/state/claude-relais`.
 
-| Where you start                    | What `claude-relais` opens                                     |
-| ---------------------------------- | -------------------------------------------------------------- |
-| `~/Code/Studio`                    | The workspace orchestrator for accessible projects linked here |
-| `~/Code/Studio/shop` or `shop/src` | The shop orchestrator and its topics                           |
+```sh
+claude-relais dashboard --open
+claude-relais store backup ~/relais.sqlite --profile local
+```
 
-If some folders use a shared server, ask **“Remember this profile for this folder.”** Review the destination and reply **Confirm this profile**. [Switch by folder](https://moukrea.github.io/ClaudeRelais/en/#storage).
+[What stays on your computer](https://moukrea.github.io/ClaudeRelais/en/#local)
 
-Once setup is complete, the only command you need is **`claude-relais`**. Keep talking to it.
+### Without you, in autonomous mode
+
+Launched tickets start by themselves, in order, even when no conversation is open.
+
+```sh
+claude-relais setup --dedicated --accept
+claude-relais init --check 'npm test' --auto-start --day-budget 20 --budget 6
+claude-relais verify
+claude-relais service install
+loginctl enable-linger    # keeps the service running after you log out
+```
+
+> Turn this list into tickets and launch them.
+
+Each delivery waits for your approval, unless the project lets its tests approve:
+`claude-relais admin update-project shop --approval checks`. A ticket nobody launched never starts, and
+nothing starts once the daily budget is taken. `claude-relais status --plan` shows what waits, and for what.
+
+`--dedicated` lets **every** Relais session on this computer act without asking for permission. Keep it for
+a machine or an account set aside for this. `claude-relais setup --standard` goes back.
+
+[Set it up step by step](https://moukrea.github.io/ClaudeRelais/en/#auto) · [Every rule](docs/guide.md#6-let-a-project-run-on-its-own)
+
+### On several computers, with Cloudflare
+
+One person deploys the service, once, on their Cloudflare account. The free plan covers the services it
+uses, within daily limits.
+
+```sh
+git clone https://github.com/moukrea/ClaudeRelais.git && cd ClaudeRelais
+npm ci --include=dev
+npx wrangler login
+npm run deploy
+```
+
+The script then shows the command that connects your computer. The service holds the tickets, answers and
+accounts. The code stays on the computers and with your Git host.
+
+[Deploy step by step](https://moukrea.github.io/ClaudeRelais/en/#cloud) · [Operations and limits](docs/cloudflare.md)
+
+### With other people
+
+Everyone signs in from their own computer and links their own clone.
+
+```sh
+claude-relais admin invite lea --profile team              # prints a code valid for 15 minutes
+claude-relais admin grant lea shop member --profile team   # or reader, or manager
+claude-relais login URL --profile team                     # on Lea’s computer
+```
+
+Assign a ticket to someone, or offer a whole list to everyone: the first free computer takes the next one.
+A code request opened by Relais is merged by a person on GitHub or GitLab.
+
+[Invite and set roles](https://moukrea.github.io/ClaudeRelais/en/#access) · [Share a list](https://moukrea.github.io/ClaudeRelais/en/#team)
+
+## What you can say
+
+Once a project is linked, the only command you need is **`claude-relais`**.
 
 | You can say                                                 | What Relais does                                    |
 | ----------------------------------------------------------- | --------------------------------------------------- |
 | “Pick up the cart topic from the handoff note and tickets.” | Retrieves the context saved for this folder         |
 | “Draft the price fix. Don’t start it yet.” Then “Start it.” | Keeps the same ticket and runs its checks           |
+| “Do this in the background: …”                              | Hands the ticket to a separate agent                |
 | “Show me what needs a decision. Open the dashboard.”        | Finds pending items and opens the private dashboard |
-| “Link the API change to the client work.”                   | Records dependencies across your workspace          |
-| “Ask the API team to return prices in cents.”               | Previews a request for a project manager to triage  |
 | “Fix the API, then the shop. Test them together.”           | Proposes an ordered plan and its total budget       |
-| “Offer these three tickets to everyone and launch them.”    | Starts each one in its turn, on a free device       |
+| “Offer these three tickets to everyone and launch them.”    | Starts each one in its turn, on a free computer     |
+| “What is in the queue?”                                     | Lists what runs, what waits and for what            |
 | “Show my usage by role over the past week.”                 | Separates conversation, implementation and review   |
 | “Invite lea as a reader on shop.”                           | Previews access and asks for a named confirmation   |
 
-[Daily use](https://moukrea.github.io/ClaudeRelais/en/#chat) · [Collaborate](https://moukrea.github.io/ClaudeRelais/en/#team) · [Optional commands](https://moukrea.github.io/ClaudeRelais/en/#commands)
-
-Direct tools can edit your checkout. The ticket budget covers delegated execution and review.
-Conversation usage, including work done here, and requested consultations count separately.
-A request in progress can exceed the remaining budget. [Review the controls](https://moukrea.github.io/ClaudeRelais/en/#review).
-
-## What eight tickets cost
-
-On the same tool library project, at high effort, the saving depends on the model. Both sides completed all eight tickets in every trial.
-
-- **Opus 5.6: 16.5% less with Relais 0.22.7.** $3.76 on average, against $4.50 with Claude Code alone, across four trials. Some prices overlap, but a statistical test against our six runs without Relais makes chance unlikely (Mann-Whitney, under 5%). Those six runs cost $3.92 to $5.13, $4.44 on average. Against that average, the difference is −15.2%.
-- **Opus 5.5: 34.2% less with Relais 0.22.4**, across two trials. This model often sends its files one at a time, and each one reads the whole conversation again. A ticket asks it to send everything together. Opus 5.6 does so by itself.
-
-| Eight tickets     | Model        | Trials | Claude Code alone | With Relais |    Cost with Relais |
-| ----------------- | ------------ | -----: | ----------------: | ----------: | ------------------: |
-| **Relais 0.22.7** | **Opus 5.6** |  **4** |         **$4.50** |   **$3.76** |      **16.5% less** |
-| Relais 0.22.6     | Opus 5.6     |      2 |             $4.30 |       $4.32 | no clear difference |
-| Relais 0.22.4     | Opus 5.5     |      2 |             $9.04 |       $5.95 |          34.2% less |
-| Relais 0.22.2     | Opus 5.5     |      1 |             $8.97 |       $7.62 |          15.1% less |
-| Relais 0.20.0     | Opus 5.5     |      1 |             $9.82 |       $6.18 |          37.1% less |
-| Relais 0.18.3     | Opus 5.5     |      1 |             $9.90 |       $7.78 |          21.4% less |
-| Relais 0.18.1     | Opus 5.5     |      1 |             $8.93 |       $8.32 | no clear difference |
-| Relais 0.15.1     | Opus 5.5     |      2 |             $9.52 |       $8.36 |          12.2% less |
-
-Cost varies a lot from one run to the next, even without Relais. With Opus 5.6, the eight tickets take 21 to 25 requests, against 23 to 32 without Relais. With Opus 5.5 and Relais 0.22.4 they took 63 and 55, against 95 and 85. Across the last eight trials with Opus 5.5 the saving is 21.7%. Amounts are API equivalents at session close, including chat approvals. These trials did not measure the form or automatic chat turns.
-
-[See all eight tickets](https://moukrea.github.io/ClaudeRelais/en/#measured-cost) · [Method and archives](docs/benchmarks/README.md) · [Browse the scenarios](bench/README.md)
-
-## What about other ways of working?
-
-The same messages, sent on both sides with Opus 5.6 at high effort. No step failed.
-
-| Use                            | Claude Code alone | With Relais |    Cost with Relais |
-| ------------------------------ | ----------------: | ----------: | ------------------: |
-| Short requests and questions   |             $1.48 |       $1.15 |            22% less |
-| Work in parallel               |             $2.64 |       $2.35 | no clear difference |
-| Thirteen pieces in one message |             $3.32 |       $2.92 |            12% less |
-| Conversation already heavy     |             $6.42 |       $6.19 | no clear difference |
-| Long conversation              |             $7.34 |       $7.33 | no clear difference |
-
-A few runs per side give an order of magnitude, not a proof. “No clear difference” means that the prices of both sides overlap too much to tell, or that a single run per side shows a gap under 15%. On short requests, most of the gap comes from the replies suggested in grey, which Relais turns off. [Every model and effort](docs/benchmarks/README.md#other-ways-of-working)
-
-## Work together
-
-Start with local SQLite. To see the same tickets on several computers, deploy a
-[Cloudflare Worker with D1 and a Durable Object](https://moukrea.github.io/ClaudeRelais/en/#cloud) with Wrangler.
-[Invite members, grant project roles or remove access](https://moukrea.github.io/ClaudeRelais/en/#access).
-Browsers sign in with a single-use code valid for five minutes. Each device keeps its own
-clone, settings and Claude conversations.
+[Daily use](https://moukrea.github.io/ClaudeRelais/en/#chat) · [Optional commands](https://moukrea.github.io/ClaudeRelais/en/#commands)
 
 ## Questions
 
-- **When does a ticket help?** For related changes, keep the same conversation. For a small exact edit,
-  Relais can check a replacement directly. A background session buys independence and can cost more.
-- **How do I measure it?** Ask Relais to compare local sessions and ticket usage. [Explore the numbers](https://moukrea.github.io/ClaudeRelais/en/#savings).
-- **How do I change the language or theme?** By default the system decides. The fallbacks
-  are English and dark. Use `--lang fr` or `--lang en` in the CLI and the selectors on the web.
-- **A check failed.** Ask Relais to check the project settings and baseline. [Local dependencies](docs/guide.md#read-only-local-dependencies)
+- **When should I ask for a separate agent?** When you want to go on talking, or a second opinion. For
+  related changes, keep the same conversation: it already knows the code and costs less.
+- **What does the budget cover?** The work of separate agents and reviews. What the conversation does counts
+  as its own usage. A request in progress can go slightly over.
+- **How do I measure my usage?** Run `claude-relais usage --relais --days 7`. It calls no model.
+- **How do I change the language or theme?** They follow the system. Use `--lang fr` or `--lang en` in the
+  terminal and the selectors on the web.
+- **A check fails.** Ask Relais to check the project settings and baseline. [Local dependencies](docs/guide.md#read-only-local-dependencies)
   can be mounted read-only. [Troubleshooting](https://moukrea.github.io/ClaudeRelais/en/#help).
-- **How do I update or uninstall?** Finish active jobs, then run the install command again: it keeps
-  your permission choice. To remove the command link while keeping your profiles, databases and
-  worktrees, add `-s -- --uninstall` after `bash`.
 
 [Technical guide](docs/guide.md) · [HTTP API](docs/api.md) · [Cloudflare operations](docs/cloudflare.md) ·
 [Design decisions](docs/proposal.md) · [Development and tests](docs/development.md) ·

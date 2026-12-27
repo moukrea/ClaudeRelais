@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "repository": "github:moukrea/ClaudeRelais",
-  "description": "Hand off work across projects in Claude Code without sending every agent your whole conversation.",
+  "description": "Keep a change, its checks and your approval together in Claude Code.",
   "type": "module",
   "engines": {
     "node": ">=22.19.0"
