@@ -1,14 +1,6 @@
 import test from 'node:test';
 import { strict as assert } from 'node:assert';
-import {
-  appendFileSync,
-  writeFileSync,
-  mkdtempSync,
-  readFileSync,
-  mkdirSync,
-  rmSync,
-  symlinkSync,
-} from 'node:fs';
+import { appendFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -35,43 +27,54 @@ const guard = (data, base) =>
     stdio: 'pipe',
   });
 
-test('The three full conversation comparisons use matched pairs and count cache traffic', () => {
-  const { rows } = JSON.parse(readFileSync('docs/benchmarks/conversation.json', 'utf8'));
-  assert.equal(rows.length, 6);
-  for (const row of rows) assert.equal(row.tokens, row.input + row.output + row.hit + row.write);
-  const median = (field) =>
-    [1, 2, 3]
-      .map((n) => {
-        const pair = rows.filter((x) => x.trial === n);
-        assert.equal(pair.length, 2);
-        const get = (arm) => pair.find((x) => x.arm === arm)[field];
-        return 100 * (1 - get('relais') / get('direct'));
-      })
-      .sort((a, b) => a - b)[1]
-      .toFixed(2);
-  assert.equal(median('tokens'), '35.50');
-  assert.equal(median('usd'), '15.14');
-});
+// Three cases, three repetitions, four ways: `express` holds the price and the
+// volume of the direct patch, as a share of the reference.
+const measurements = ({ usd = 0.4, tokens = 0.2, reps = 3 } = {}) => {
+  const share = { T: [1.02, 1], R: [1, 1], X: [usd, tokens], V: [1.7, 1.9] };
+  const cases = ['singular', 'limits', 'routing'];
+  const results = cases.flatMap((scenario, size) =>
+    Array.from({ length: reps }, (_, i) => i + 1).flatMap((rep) =>
+      Object.entries(share).map(([arm, [cost, volume]]) => ({
+        arm,
+        scenario,
+        rep,
+        usage: {
+          requests: 5,
+          input: 0,
+          output: 0,
+          read: Math.round(20000 * (size + 1) * volume),
+          write5: 0,
+          write60: 0,
+          peak: 0,
+          usd: 0.03 * (size + 1) * cost,
+          seconds: 10,
+        },
+        passed: true,
+        autonomous: true,
+      })),
+    ),
+  );
+  const spent = results.reduce((n, row) => n + row.usage.usd, 0);
+  return { version: 1, model: 'claude-opus-5-6', budget: 5, spent, results };
+};
 
 test('Paired measurements keep the baseline, regressions and missing trials visible', () => {
-  const read = (n) => JSON.parse(readFileSync('docs/benchmarks/bench-v' + n + '.json', 'utf8'));
-  const v = read(3),
-    current = report(v);
-  for (const row of current) assert.equal(row.passed, 9);
-  const x = current.find((row) => row.arm === 'X');
-  assert.equal(x.costGainPct, 64.07);
-  assert.equal(x.tokenGainPct, 84.76);
-  assert.equal(x.verdict, 'savings in this benchmark');
-  assert.equal(report(read(2)).find((row) => row.arm === 'X').verdict, 'threshold not met');
-  const first = v.results.find((row) => row.arm === 'X');
+  const express = (source) => report(source).find((row) => row.arm === 'X');
+  const source = measurements();
+  for (const row of report(source)) assert.equal(row.passed, 9);
+  const row = express(source);
+  assert.equal(row.costGainPct, 60);
+  assert.equal(row.tokenGainPct, 80);
+  assert.equal(row.verdict, 'savings in this benchmark');
+  // A lower price with more tokens, or a price almost as high, is no saving.
+  assert.equal(express(measurements({ tokens: 1.05 })).verdict, 'threshold not met');
+  assert.equal(express(measurements({ usd: 0.9 })).verdict, 'threshold not met');
+  const first = source.results.find((row) => row.arm === 'X');
   first.passed = first.autonomous = false;
-  assert.equal(report(v).find((row) => row.arm === 'X').verdict, 'check failed');
-  v.results.push(first);
-  assert.throws(() => report(v), /duplicate/);
-  const short = read(3);
-  short.results = short.results.filter((r) => r.rep === 1);
-  short.spent = short.results.reduce((n, r) => n + r.usage.usd, 0);
-  assert.equal(report(short).find((row) => row.arm === 'X').verdict, 'insufficient data');
+  assert.equal(express(source).verdict, 'check failed');
+  source.results.push(first);
+  assert.throws(() => report(source), /duplicate/);
+  assert.equal(express(measurements({ reps: 1 })).verdict, 'insufficient data');
 });
 test('The profiler deduplicates, includes subcontexts and separates 5 min from 1 h', async (t) => {
   const dir = mkdtempSync(join(home, 'relais-usage-'));

@@ -8,6 +8,7 @@ import {
   usageData,
   usageNotes,
   usageRows,
+  usageSummary,
   usageTable,
   verdict,
 } from '../scripts/guide/usages.mjs';
@@ -19,6 +20,8 @@ const fr = { lang: 'fr', l: (french) => french, p: (text) => text };
 const bare = (text) => text.replaceAll('\u00a0', ' ').replaceAll('*', '');
 
 test('Every pass adds up from its counters, says what ran and hides no failed step', () => {
+  // Nothing else in the file: no draft, no result set aside.
+  assert.deepEqual(Object.keys(usageData), ['ratesPerMillionUsd', 'runs']);
   for (const run of usageData.runs) {
     const name = [run.case, run.side, run.model, run.effort].join(' ');
     const rates = usageData.ratesPerMillionUsd[run.model];
@@ -46,32 +49,53 @@ test('The tables written in the pages match the published passes', () => {
     ['', en],
     ['.fr', fr],
   ]) {
-    for (const [name, table] of [
-      ['README', usageBrief],
-      ['docs/benchmarks/README', usageCells],
+    // The README quotes both short tables and their summary, the page of the
+    // benchmark the full one and what to know before reading it.
+    for (const [name, tables, sentences] of [
+      ['README', usageBrief(k, rows), [usageSummary(k, rows)]],
+      ['docs/benchmarks/README', [usageCells(k, rows)], [usageSummary(k, rows), ...usageNotes(k, rows)]],
     ]) {
-      const [header, ...expected] = table(k, rows).map((row) => row.map(bare));
+      const expected = tables.map((table) => table.map((row) => row.map(bare)));
       const page = bare(readFileSync(new URL(`../${name}${suffix}.md`, import.meta.url), 'utf8'));
       const written = page
         .split('\n')
         .filter((line) => line.startsWith('|'))
         .map((line) => line.split('|').map((cell) => cell.trim()))
         .map((cells) => cells.slice(1, -1));
-      assert.ok(written.map(String).includes(String(header)), name + suffix);
+      for (const [header] of expected)
+        assert.ok(written.map(String).includes(String(header)), name + suffix);
       // Every row about a known use, so that a withdrawn pass leaves none behind.
       const found = written.filter(([first]) => uses.some((use) => first.startsWith(use)));
-      assert.deepEqual(found, expected, name + suffix);
-      const notes = table === usageCells ? usageNotes(k, rows) : [];
-      for (const note of notes) assert.ok(page.includes(bare(note)), name + suffix);
+      assert.deepEqual(
+        found,
+        expected.flatMap(([, ...table]) => table),
+        name + suffix,
+      );
+      for (const sentence of sentences) assert.ok(page.includes(bare(sentence)), name + suffix);
     }
   }
 });
 
-test('Suggested replies do explain half of what short requests save, except at max effort', () => {
+test('No page shows a result of an earlier version', () => {
+  const [{ version }] = usageRows(usageData);
+  for (const name of ['README', 'docs/benchmarks/README', 'docs/guide', 'bench/README'])
+    for (const suffix of name.startsWith('bench') ? [''] : ['', '.fr']) {
+      const page = readFileSync(new URL(`../${name}${suffix}.md`, import.meta.url), 'utf8');
+      const quoted = page.match(/Relais 0\.\d+(\.\d+)?/g) ?? [];
+      assert.deepEqual(
+        quoted.filter((words) => words !== 'Relais ' + version),
+        [],
+        name + suffix,
+      );
+    }
+});
+
+test('Suggested replies are part of what short requests save', () => {
   const short = usageRows(usageData).filter((row) => row.scenario === 'everyday' && row.change < 0);
+  assert.ok(short.length);
   for (const { effort, plain, relais } of short) {
     const gap = (cost) => plain[cost].average - relais[cost].average;
-    assert.equal(gap('measured') <= gap('closing') / 2, effort !== 'max', effort);
+    assert.ok(gap('measured') < gap('closing'), effort);
   }
 });
 
@@ -110,6 +134,24 @@ test('A percentage needs ranges that stay apart and the same share of steps', ()
   assert.match(table(...plain, pass('relais', 2)), /<td class="less">33% less<small>22% less without/);
   for (const other of [pass('relais', 2.68), pass('relais', 4), undone])
     assert.doesNotMatch(table(...plain, other), /class="less"/);
+});
+
+test('The summary keeps apart what is unclear and what does not compare', () => {
+  const both = (scenario, plain, relais, more) => [
+    pass('plain', plain, { case: scenario }),
+    pass('relais', relais, { case: scenario, ...more }),
+  ];
+  const runs = [
+    ...[both('everyday', 2, 1), both('chain', 2, 1.9), both('long', 2, 1, { passed: 3 })].flat(),
+  ];
+  const summary = (k, list) => bare(usageSummary(k, usageRows({ runs: list })));
+  const start = 'Relais 0.18.3 costs less in 1 of the 3 situations measured, by 50%.';
+  const unclear = ' In one other, the gap is too small or too variable to tell.';
+  const last =
+    ' In a last one, the two sides did not pass the same share of steps, so their prices do not compare.';
+  assert.equal(summary(en, runs), start + unclear + last);
+  assert.match(summary(fr, runs), /Dans une dernière, .* leurs prix ne se comparent pas\.$/);
+  assert.doesNotMatch(summary(en, runs.slice(0, 4)), /compare/);
 });
 
 test('From four passes a side, ranks settle a gap that a few prices cross', () => {

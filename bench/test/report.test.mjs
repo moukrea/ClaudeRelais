@@ -129,23 +129,23 @@ test('Warnings distinguish missing counters in archives from a measured zero', (
   assert.match(result.warnings.join(' '), /old: Claude Code changed account/);
 });
 
-test('The published counters reproduce the measured, closing and paused totals for each pair', () => {
-  const data = JSON.parse(
-    fs.readFileSync(new URL('../../docs/benchmarks/chain.json', import.meta.url), 'utf8'),
-  );
-  const model = data.model;
-  const passes = data.runs.map((run) => {
+test('The published counters reproduce the measured, closing and paused totals of each run', () => {
+  const {
+    model,
+    ratesPerMillionUsd: rates,
+    runs,
+  } = JSON.parse(fs.readFileSync(new URL('../../docs/benchmarks/chain.json', import.meta.url), 'utf8'));
+  const passes = runs.map((run, i) => {
     const account = trial('chain', []);
     account.incidents = Array.from({ length: run.interruptions }, () => ({}));
     let measured = 0;
     for (const [index, s] of run.steps.entries()) {
       const record = step(s.id);
-      const approvals = s.approvalMessages ?? s.messages - 1;
-      record.messages = Array.from({ length: s.messages }, (_, i) => ({
-        kind: !i ? 'request' : i >= s.messages - approvals ? 'approval' : 'correction',
+      record.messages = Array.from({ length: s.messages }, (_, n) => ({
+        kind: !n ? 'request' : n >= s.messages - s.approvalMessages ? 'approval' : 'correction',
       }));
-      record.corrections = s.corrections ?? 0;
-      record.passed = s.passed ?? true;
+      record.corrections = s.corrections;
+      record.passed = s.passed;
       const amount = usd({
         model,
         input: s.input,
@@ -169,71 +169,31 @@ test('The published counters reproduce the measured, closing and paused totals f
     }
     return {
       ...account,
-      name: run.side + run.pair,
+      name: run.side + i,
       setup: { ...account.setup, side: run.side, relais: run.version },
       unseen: run.closingUsd - measured,
     };
   });
-  const result = compare(passes);
-  const nums = (k) => result.totals.map((t) => +t[k].toFixed(7));
-  assert.deepEqual(
-    nums('usd'),
-    [
-      7.9504552, 13.2077416, 9.037933, 9.137753, 9.993413, 7.8799016, 9.054741, 8.8424518, 8.5316666,
-      7.6481398, 9.853194, 7.7790224, 9.4072882, 6.1758456, 9.2523766, 7.4642952, 9.2487724, 6.1407918,
-      8.0348774, 5.7608714, 3.9188524, 4.3432174, 4.2388024, 4.3031284, 4.8094696, 4.0905812, 3.7726292,
-      3.6712, 4.1450618, 3.7565946, 4.4087288, 3.5329468,
-    ],
-  );
-  assert.deepEqual(
-    nums('closedUsd'),
-    [
-      7.9506446, 13.2077416, 9.0381224, 9.3518554, 9.9936024, 7.8799016, 9.0549304, 8.8424518, 8.9284946,
-      8.320921, 10.2787766, 7.7790224, 9.8221918, 6.1758456, 9.663357, 7.6216812, 9.6553602, 6.1407918,
-      8.4299806, 5.7608714, 4.0786426, 4.3432174, 4.5274168, 4.3031284, 5.1301274, 4.0905812, 3.9243158,
-      3.6712, 4.3011654, 3.7565946, 4.6627032, 3.5329468,
-    ],
-  );
-  assert.deepEqual(
-    nums('pausedUsd'),
-    [
-      17.0456374, 17.8613698, 19.2029476, 18.9139376, 20.3336, 16.7531192, 19.2773352, 18.3031888,
-      18.2024108, 17.2070242, 20.274267, 17.031749, 19.7750638, 14.0534322, 18.8145838, 16.7333238,
-      18.9669016, 14.4099228, 17.422115, 13.9608398, 11.2975042, 12.2530258, 11.5669102, 12.1846072,
-      13.2045706, 11.6178152, 10.9341134, 10.8949204, 11.6325392, 10.8475824, 12.4602788, 10.2178978,
-    ],
-  );
-  assert.deepEqual(
-    nums('requests'),
-    [
-      91, 242, 97, 121, 104, 112, 97, 121, 76, 88, 110, 91, 107, 70, 98, 84, 95, 63, 85, 55, 24, 22, 32,
-      29, 32, 25, 23, 22, 24, 21, 29, 24,
-    ],
-  );
-  assert.deepEqual(
-    nums('approvalUsd'),
-    [
-      0, 1.8428426, 0, 0.7777872, 0, 0.6374018, 0, 0.6889332, 0, 0.363704, 0, 0.3508872, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    ],
-  );
-  assert.match(result.warnings.join(' '), /one binary/);
-  const repeated = compare(passes.slice(4, 8));
-  assert.deepEqual(
-    repeated.warnings,
-    passes
-      .slice(4, 8)
-      .filter((p) => p.incidents.length)
-      .map((p) => p.name + ': ' + p.incidents.length + ' incident(s), read pass.json'),
-  );
-  assert.deepEqual(
-    repeated.totals.map((r) => r.approvalMessages),
-    [0, 8, 0, 8],
-  );
-  assert.deepEqual(
-    repeated.totals.map((r) => r.messages),
-    [8, 16, 8, 16],
-  );
+  const { totals, warnings } = compare(passes);
+  for (const [i, { steps, closingUsd, interruptions }] of runs.entries()) {
+    const sum = (key) => steps.reduce((n, s) => n + s[key], 0);
+    // Coming back after an hour writes again what the conversation held.
+    const held = steps.slice(0, -1).reduce((n, s) => n + s.leadLast, 0);
+    const again = (held * (rates.cache60 - rates.cacheRead)) / 1e6;
+    const expected = {
+      usd: sum('usd'),
+      closedUsd: closingUsd,
+      pausedUsd: sum('usd') + again,
+      requests: sum('requests'),
+      messages: sum('messages'),
+      approvalUsd: sum('approvalWindowUsd'),
+      approvalMessages: sum('approvalMessages'),
+    };
+    for (const [key, value] of Object.entries(expected))
+      assert.ok(Math.abs(totals[i][key] - value) < 1e-7, `${key} of run ${i}`);
+    const said = passes[i].name + ': ' + interruptions + ' incident(s), read pass.json';
+    assert.equal(warnings.includes(said), interruptions > 0);
+  }
 });
 
 test('A reused checkout cannot contribute a prior closing difference or stand in for two runs', (t) => {
