@@ -66,7 +66,7 @@ impl Conversation {
     }
     fn addressed(&self, b: &V, turn: &V) -> Result<V> {
         let subject = turn["addressed"].s("subject");
-        let index = integer(&turn["addressed"]["index"], 0, 3)? as usize;
+        let index = integer(&turn["addressed"]["index"], 0, 5)? as usize;
         let projects = self.projects.iter().map(|p| p.s("id")).collect::<Vec<_>>();
         check!(
             !projects.is_empty(),
@@ -621,7 +621,7 @@ impl Conversation {
             "Approval not recognised. Do not start. Present the decision again if requested."
         );
         check!(
-            copied || !said.is_empty() && !re!("^[1-4]$").is_match(given),
+            copied || !said.is_empty() && !re!("^[1-6]$").is_match(given),
             403,
             "Pass the latest reply verbatim, without paraphrasing it."
         );
@@ -639,7 +639,7 @@ impl Conversation {
             409,
             "Awaiting a decision. No job started."
         );
-        let answer = if re!("^[1-4]$").is_match(text) {
+        let answer = if re!("^[1-6]$").is_match(text) {
             check!(kind == "question", 400, "Clarify the reply.");
             t["point"]["choices"][text.parse::<usize>()? - 1]
                 .as_str()

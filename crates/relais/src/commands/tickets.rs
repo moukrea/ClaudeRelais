@@ -902,7 +902,7 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
                 400,
                 "Use approve ID for a plan or answer ID to request changes."
             );
-            let answer = if re!("^[1-4]$").is_match(value) {
+            let answer = if re!("^[1-6]$").is_match(value) {
                 p["choices"][value.parse::<usize>()? - 1]
                     .as_str()
                     .unwrap_or(value)

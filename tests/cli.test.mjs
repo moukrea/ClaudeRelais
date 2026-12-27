@@ -91,6 +91,14 @@ test('A question frees the project. Choosing by number resumes work.', (t) => {
   assert.equal(answer.state, 'delivered');
   assert.equal(answer.lastAnswer, 'Choice forty-two');
 });
+test('Each of the six options a question may have is chosen by its number', (t) => {
+  const { cli, draft } = fixture(t);
+  const { id } = draft();
+  cli('go', id, '--manual');
+  const options = ['CSV', 'JSON', 'XML', 'YAML', 'TOML', 'Parquet'];
+  cli('ask', id, 'Which format?', ...options.flatMap((name) => ['--choice', name]));
+  assert.equal(cli('answer', id, '6').lastAnswer, 'Parquet');
+});
 test('An answer written after a sentence is read where it stands', (t) => {
   const { cli, draft } = fixture(t, 'prose');
   cli('tune', '--flow', 'guided');

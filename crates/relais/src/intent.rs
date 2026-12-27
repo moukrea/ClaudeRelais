@@ -12,7 +12,7 @@ pub(crate) fn subject_key(text: &str) -> String {
     key_for(&re!(r"\s+").replace_all(&stripped, " "))
 }
 fn addressed_reply(text: &str) -> V {
-    let Some(c)=re!(r"(?i)^(?:réponds?|reponds?|reply|answer)\s+([1-4])\s+(?:à|a|to|for)\s+(?:(?:la question sur|the question about)\s+)?([^?!\r\n]{1,180}?)\.?$").captures(text)else{return V::Null};
+    let Some(c)=re!(r"(?i)^(?:réponds?|reponds?|reply|answer)\s+([1-6])\s+(?:à|a|to|for)\s+(?:(?:la question sur|the question about)\s+)?([^?!\r\n]{1,180}?)\.?$").captures(text)else{return V::Null};
     json!({"index":c[1].as_bytes()[0]-b'1',"subject":subject_key(&c[2])})
 }
 /// A line some program wrote: a log, a stack, the top of a generated file.
@@ -1010,7 +1010,7 @@ fn assent(parts: &[(&str, bool)], own: bool, text: &str, turn: &V) -> V {
         && !turn.b("reviewed")
         && !parts.iter().any(|(s, asks)| *asks || put_off(s) || enough(s))
         && !their_turn(&body)
-        && (mere || turn["decision"] == "approve" || re!(r"^(?:(?:oui|yes|ok|d'accord|go ahead|go on|vas-y|allez-y|do it|fais-le|proceed|continue|poursuis)\b|[1-4]$)").is_match(&body))
+        && (mere || turn["decision"] == "approve" || re!(r"^(?:(?:oui|yes|ok|d'accord|go ahead|go on|vas-y|allez-y|do it|fais-le|proceed|continue|poursuis)\b|[1-6]$)").is_match(&body))
         && !re!(r"\b(?:but|mais|except|sauf|unless|if|si|wait|attends|attendez|hold|later|plus tard|not|don't|never|no|non|pas|ne|jamais|thanks?|merci|d'abord|before|avant|instead|plutot|nothing|rien|cancel|discard|skip|forget|drop|abandon\w*|annul\w*|oubli\w*|laisse\w* tomber|refus\w*|reject|revert|undo)\b").is_match(&body);
     let off = parts.iter().any(|(s, asks)| *asks || put_off(s)) || their_turn(&body);
     // "Yes, but not the footer" agrees, within a limit.
@@ -1274,7 +1274,7 @@ pub(crate) fn flags(text: &str) -> V {
         && decision.is_null()
         && !folder
         && !profile
-        && !re!("^[1-4]$").is_match(text);
+        && !re!("^[1-6]$").is_match(text);
     let resume=re!(r"\b(?:lance|lancer|demarre|demarrer|reprends|reprendre|relance|relancer|poursuis|continue|execute|executer|confie|delegue|vas-y|mets?(?:-le)? en route|implemente|fais-le|occupe-toi|go ahead with|start|run|resume|restart|try again|launch|pick up|implement|go for it|do it|work on|proceed)\b").is_match(&request);
     let stop = parts.iter().any(|(s, _)| stops(s))
         && !re!(r"\b(?:ne |n')?(?:stop|arrete|interromps|suspends)\w* pas\b|\b(?:don't|do not|never) (?:stop|pause)|^(?:why|how|comment|pourquoi)\b").is_match(&request);

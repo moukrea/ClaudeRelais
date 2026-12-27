@@ -508,12 +508,12 @@ test('Topic delivery stays private to the subscribing session and an exact cross
   const left = conversation(scope.projects, base, true, scope),
     right = conversation(scope.projects, base, true, scope);
   saveScope(left.folder, 'Tests', scope.projects, client.profile.device, scope.space);
-  const ask = async (project, topic) => {
+  const ask = async (project, topic, choices = ['CSV', 'JSON']) => {
     let t = await client.create({ ...draft(project), origin: 'test', topic });
     t = await client.change(t, 'claim', { session: randomUUID() });
     return client.change(t, 'ask', {
       text: 'Which output?',
-      choices: ['CSV', 'JSON'],
+      choices,
       recommendation: 'CSV',
       audience: 'holder',
     });
@@ -535,6 +535,10 @@ test('Topic delivery stays private to the subscribing session and an exact cross
   await assert.rejects(right.api.respond({ id: other.id }), /ambiguous/);
   right.say('Reply 1 to ' + second.id);
   assert.equal((await right.api.respond({ id: second.id })).answer, 'CSV');
+  // A question may have up to six options.
+  const third = await ask('front', 'Colours', ['Red', 'Blue', 'Green', 'Pink', 'Black', 'White']);
+  right.say('Reply 6 to ' + third.id);
+  assert.equal((await right.api.respond({ id: third.id })).answer, 'White');
   assert.equal((await client.get(other.id)).ticket.usage.requests, 0);
 });
 test('Technical issues go to the holder. Product decisions go to a manager without conferring a right to spend the holder’s quota', async () => {
