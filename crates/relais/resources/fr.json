@@ -484,7 +484,7 @@
   "Destination store administrator required": "Un administrateur du magasin distant est requis",
   "Remote definition differs for ": "Définition distante différente pour ",
   "No data written. Review shared fields before --apply.": "Aucune écriture. Vérifier les champs partagés avant --apply.",
-  "For D1, use wrangler d1 export. Select --profile local for SQLite.": "Pour D1, utiliser wrangler d1 export. Choisir --profile local pour SQLite.",
+  "This command backs up local stores only. Add --profile local, or see the backup section of docs/cloudflare.md for a shared store.": "Cette commande sauvegarde seulement les magasins locaux. Ajouter --profile local, ou voir la partie sur les sauvegardes de docs/cloudflare.fr.md pour un magasin partagé.",
   "destination path": "chemin de destination",
   "Destination already exists": "La destination existe déjà",
   "Verify the backup": "Copie à vérifier",

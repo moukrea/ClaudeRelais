@@ -19,7 +19,7 @@ fn backup(c: &Client, o: &Opts) -> Result<V> {
     check!(
         c.local(),
         400,
-        "For D1, use wrangler d1 export. Select --profile local for SQLite."
+        "This command backs up local stores only. Add --profile local, or see the backup section of docs/cloudflare.md for a shared store."
     );
     let file = absolute(o.need(1, tr("destination path"))?)?;
     check!(

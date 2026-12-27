@@ -156,20 +156,18 @@ try {
       ),
     );
     console.log(
-      'claude-relais login URL --profile cloud --bootstrap --account ' +
-        msg('account', 'compte') +
+      'claude-relais login URL --profile ' +
+        msg('team --bootstrap --account account', 'equipe --bootstrap --account compte') +
         ' < ' +
         JSON.stringify(secretPath),
     );
     console.log(
       msg(
-        'After connecting, delete this file and remove the secret with ',
-        'Après connexion, supprimer ce fichier et retirer le secret avec ',
-      ) +
-        'wrangler secret delete RELAIS_BOOTSTRAP --config ' +
-        prod +
-        '.',
+        '\nOnce whoami says admin · yes, delete this file and run the following command.',
+        '\nDès que whoami affiche administrateur · oui, supprimer ce fichier et lancer la commande suivante.',
+      ),
     );
+    console.log('npx wrangler secret delete RELAIS_BOOTSTRAP --config ' + prod);
   }
 } finally {
   rmSync(tmp, { force: true, recursive: true });
