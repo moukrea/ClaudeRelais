@@ -29,13 +29,22 @@ const freshFor = (p) => (p.localCommit === true ? 59 : 14) * 60000;
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 const contains = (cwd, sha, older) =>
   spawnSync('git', ['merge-base', '--is-ancestor', older, sha], { cwd }).status === 0;
+// A build or a test may remove a file while Git reads the folder: read it again a moment later.
+function addAll(cwd, env) {
+  for (let left = 10; ; left--) {
+    const { status, stderr } = spawnSync('git', ['add', '-A'], { cwd, env, encoding: 'utf8' });
+    if (status === 0) return;
+    if (!left) throw Error('git add -A in ' + cwd + ': ' + stderr);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+  }
+}
 // The tree of a checkout as it stands on disk, committed or not. The index is left alone.
 function snapshot(cwd) {
   const index = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bench-index-')), 'index');
   const env = { ...process.env, GIT_INDEX_FILE: index };
   try {
     execFileSync('git', ['read-tree', 'HEAD'], { cwd, env });
-    execFileSync('git', ['add', '-A'], { cwd, env, stdio: 'ignore' });
+    addAll(cwd, env);
     return execFileSync('git', ['write-tree'], { cwd, env, encoding: 'utf8' }).trim();
   } finally {
     fs.rmSync(path.dirname(index), { recursive: true, force: true });

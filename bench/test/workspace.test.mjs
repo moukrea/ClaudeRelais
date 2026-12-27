@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -49,6 +49,16 @@ test('Plain commits only the active checkout and the judge sees just that projec
   fs.writeFileSync(join(depot, 'count.txt'), 'wrong');
   await assert.rejects(side.delivered(join(root, 'other')), /Unexpected edits in depot/);
   await assert.rejects(side.accept(), /Unexpected edits in depot/);
+});
+
+test('A file that Git cannot read for a moment does not end the pass', (t) => {
+  const { side, depot } = workspace(t, Plain);
+  side.select({ target: 'depot' });
+  const file = join(depot, 'count.txt');
+  fs.writeFileSync(file, 'seven', { mode: 0 });
+  // As when a build writes its files again while the folder is being read.
+  spawn('sh', ['-c', 'sleep 0.4; chmod 600 "$1"', 'sh', file], { stdio: 'ignore' });
+  assert.equal(side.changed(), true);
 });
 
 test('Relais starts in the workspace and follows the right integration branch across switches', async (t) => {
