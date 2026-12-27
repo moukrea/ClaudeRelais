@@ -2056,6 +2056,11 @@ fieldset input:focus-visible + span {
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+  /* A transform also places the marker of the current tab. */
+  *:not(.rail-indicator),
+  *::before,
+  *::after {
     transform: none !important;
   }
 }

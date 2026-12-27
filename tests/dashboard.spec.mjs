@@ -390,12 +390,20 @@ test('Custom controls keep focus, slide the marker and respect reduced motion', 
   await page.keyboard.press('Escape');
   await expect(page.locator('dialog[open]')).toHaveCount(0);
   const indicator = page.locator('.tabs .rail-indicator');
+  // How far the marker stands from the current tab.
+  const gap = () =>
+    indicator.evaluate((el) => {
+      const from = el.getBoundingClientRect();
+      const to = el.parentElement.querySelector('[aria-current]').getBoundingClientRect();
+      return Math.max(Math.abs(from.left - to.left), Math.abs(from.width - to.width));
+    });
   await page.locator('[data-action=inbox]').click();
   await expect(page.locator('.inbox-help')).toHaveAttribute(
     'href',
     'https://moukrea.github.io/ClaudeRelais/fr/#question-inbox',
   );
   expect(await indicator.evaluate((el) => el.getAnimations().length)).toBe(0);
+  expect(await gap()).toBeLessThan(1.6);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const timing = await page.evaluate(() => {
     document.querySelector('[data-action=projects]').click();
@@ -403,15 +411,7 @@ test('Custom controls keep focus, slide the marker and respect reduced motion', 
     return animation?.effect.getTiming().duration;
   });
   expect(timing).toBe(380);
-  await expect
-    .poll(() =>
-      indicator.evaluate((el) => {
-        const from = el.getBoundingClientRect();
-        const to = el.parentElement.querySelector('[aria-current]').getBoundingClientRect();
-        return Math.max(Math.abs(from.left - to.left), Math.abs(from.width - to.width));
-      }),
-    )
-    .toBeLessThan(1.6);
+  await expect.poll(gap).toBeLessThan(1.6);
   expect(issues).toEqual([]);
 });
 
