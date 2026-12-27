@@ -1,10 +1,10 @@
 # Utiliser Claude Relais
 
-[English](guide.md) · [Guide illustré](https://moukrea.github.io/ClaudeRelais/fr/) · [Installation](../README.fr.md#installation) · [Premier ticket](../README.fr.md#premier-ticket) · [Droits et Cloudflare](cloudflare.fr.md) · [Choix de conception](proposal.fr.md) · [Lire les mesures](benchmarks/README.fr.md)
+[English](guide.md) · [Guide illustré](https://moukrea.github.io/ClaudeRelais/fr/) · [Installation](../README.fr.md#installation) · [Premier ticket](../README.fr.md#premier-ticket) · [Équipes](cloudflare.fr.md) · [Choix de conception](proposal.fr.md) · [Mesures](benchmarks/README.fr.md)
 
 ## 1. Ouvrir ton projet
 
-[Installe Relais sur Linux](../README.fr.md#installation) et connecte-toi à Claude Code. Depuis la branche de départ d’un dépôt de confiance avec au moins un commit, lance
+[Installer Relais sous Linux](../README.fr.md#installation) et connecter Claude Code. Ouvrir un dépôt de confiance sur la branche de départ voulue, avec au moins un commit. Lancer
 
 ```sh
 claude-relais
@@ -14,43 +14,107 @@ Cette commande ouvre une session interactive de Claude Code. Relais y ajoute les
 
 > Configure ce projet comme boutique. Propose les contrôles à exécuter et limite chaque ticket à 2 $.
 
-Vérifie le dossier, la branche, les tests et le plafond avant de confirmer. Quand `node_modules` ou `vendor` y est installé avec son fichier de verrouillage, les contrôles peuvent s’en servir, et l’aperçu le dit. Il prévient aussi quand le programme d’un contrôle est hors de leur portée. Pour plusieurs dépôts, ouvre le [dossier parent](#lier-plusieurs-dépôts). Pour un projet partagé, connecte-toi d’abord au [magasin de ton équipe](cloudflare.fr.md).
+Vérifier le dossier, la branche, les contrôles et le budget avant de confirmer. Quand `node_modules` ou `vendor` y est installé avec son fichier de verrouillage, les contrôles peuvent s’en servir, et l’aperçu le dit. Il prévient aussi quand le programme d’un contrôle est hors de leur portée. Pour plusieurs dépôts, partir du [dossier parent](#lier-plusieurs-dépôts). Pour un projet partagé, se connecter d’abord au [magasin de l’équipe](cloudflare.fr.md).
 
-À chaque ouverture, Relais retrouve le projet ou l’espace depuis le dossier courant. Tu peux demander « Ouvre le tableau de bord ». Dans **Projets**, choisis ton espace. **À traiter** regroupe les décisions par sujet. **Consommation** permet de comparer les parcours et les reprises.
+À chaque ouverture, Relais retrouve le projet ou l’espace depuis le dossier courant. Demander « Ouvre le tableau de bord ». Choisir l’espace dans **Projets**. **À traiter** regroupe les décisions par sujet. **Consommation** compare les parcours et les reprises.
 
 [Projets](screenshots/projects-fr.png) · [Consommation](screenshots/usage-fr.png) · [Tickets](https://moukrea.github.io/ClaudeRelais/fr/#tickets)
 
-Le terminal et le navigateur suivent la langue du système. Si le français est indisponible, Relais utilise l’anglais. Le thème suit le système avec un repli sombre. La roue dentée donne accès à la langue, au thème et aux huit couleurs d’accent.
+Le terminal et le tableau de bord suivent la langue du système, ou prennent l’anglais s’ils ne l’ont pas. `claude-relais --lang en`, ou `RELAIS_LANG=en`, en choisit une autre. Le thème suit aussi le système, ou reste sombre. Les réglages permettent de changer la langue, le thème ou la couleur d’accent, parmi huit.
+
+### Rester sur un seul poste
+
+C’est ainsi que Relais commence. Il ne faut ni compte Relais ni serveur, seulement Claude Code connecté. La première commande crée un profil nommé `local`, et tu en es l’administrateur.
+
+**Ce qui est gardé, et où.** Tout est dans `~/.local/state/claude-relais`, que seul ton compte sur cet ordinateur peut lire. `RELAIS_HOME` choisit un autre dossier. Tes tickets et tes réglages sont dans son dossier `profiles/local/`.
+
+| Fichier ou dossier               | Ce qu’il contient                                        |
+| -------------------------------- | -------------------------------------------------------- |
+| `store.sqlite`                   | Tes tickets, leur historique, les réponses et les images |
+| `recipes/` et `defaults.json`    | Tes réglages : contrôles, budgets, livraison             |
+| `projects.json` et `spaces.json` | L’emplacement de tes clones et de tes espaces            |
+| `topics/`                        | Les notes de tes conversations                           |
+| `jobs/` et `trees/`              | Les journaux et les worktrees de tes tickets             |
+| `profile.json`                   | La clé qui ouvre ce magasin                              |
+
+**Ce qui sort du poste.** Relais n’envoie tes tickets nulle part. Trois choses utilisent le réseau :
+
+- Claude Code, pour ses propres requêtes.
+- Ta forge Git, avec `--delivery github` ou `gitlab`, ou un `--merge` autre que `person`.
+- GitHub, pour chercher une nouvelle version de Relais. Cela arrive avec `claude-relais update`, et toutes les heures tant que `claude-relais-app` est ouvert. « Rechercher les mises à jour » se désactive dans les réglages de cette fenêtre.
+
+**Le tableau de bord ne s’ouvre que sur ce poste.** Demander « Ouvre le tableau de bord », ou lancer `claude-relais dashboard --open`. La commande affiche aussi l’adresse, `http://127.0.0.1:8788`, et un code à usage unique pour se connecter. Elle tourne jusqu’à Ctrl+C. La même page est refusée sous le nom `localhost`, et ni un téléphone ni un autre ordinateur ne peuvent l’atteindre. `--port 9000` choisit un autre port.
+
+**Sauvegarder.** Relais peut continuer à tourner pendant ce temps.
+
+```sh
+claude-relais store backup ./relais.sqlite --profile local
+```
+
+La copie contient tes tickets et leur historique. Elle ne contient ni les réglages, ni les notes, ni les worktrees, ni tes branches Git. Relais vérifie la copie et n’écrase jamais un fichier existant. La garder privée : tes tickets s’y lisent en clair.
+
+**Restaurer, ou changer d’ordinateur**
+
+1. Finir les tickets en cours, ou les rendre avec `claude-relais release ID`. Leur travail inachevé n’est pas dans la copie.
+2. Sur l’autre ordinateur, avant toute commande `claude-relais`, placer la copie sous le nom `~/.local/state/claude-relais/profiles/local/store.sqlite`.
+3. Dans chaque clone, lier à nouveau le projet avec ses réglages : `claude-relais init --project boutique --check 'npm test'`.
+4. Regarder le résultat avec `claude-relais status --global --all`.
+
+Si Relais a déjà tourné sur cet ordinateur, la copie remplace les tickets qui s’y trouvent. Avant l’étape 2, retirer de ce dossier `profile.json` et tous les fichiers dont le nom commence par `store.sqlite`. Sinon, chaque commande répond « Session expirée ou révoquée ».
+
+Pour garder aussi les réglages et les notes, arrêter Relais et copier plutôt tout le dossier `profiles/local`. Si les clones ne sont pas au même endroit sur l’autre ordinateur, corriger leurs chemins comme ci-dessous.
+
+**Un clone a changé de place ?** Relais le cherche encore à l’ancienne, et `init` répond « Association existante différente pour boutique ».
+
+1. Corriger le chemin dans `profiles/local/projects.json`.
+2. Lancer `claude-relais init --project boutique` dans le clone.
+3. Si un [profil était retenu](#lier-plusieurs-dépôts) pour ce dossier, le retenir à nouveau.
+
+Pour le dossier d’un espace, lancer `claude-relais init --space Studio` à sa nouvelle place.
+
+**Plus tard, un deuxième ordinateur ou d’autres personnes ?** Il faut un [magasin partagé](cloudflare.fr.md). Tes tickets locaux peuvent y être [copiés](cloudflare.fr.md#4-lier-les-clones-et-copier-le-magasin-local).
 
 ## 2. Travailler au quotidien
 
-- [Un ticket fait dans la conversation](https://moukrea.github.io/ClaudeRelais/fr/#in-chat) montre un contrôle en échec, la reprise et l’accord local. [Le parcours délégué](https://moukrea.github.io/ClaudeRelais/fr/#start) montre comment un agent travaille à part pendant que tu gardes ton brouillon.
-- [Les autres parcours](https://moukrea.github.io/ClaudeRelais/fr/#demo) couvrent [un fichier sensible avec plan et revue](https://moukrea.github.io/ClaudeRelais/fr/#protected), [une faute de frappe](https://moukrea.github.io/ClaudeRelais/fr/#express), [la question d’un agent](https://moukrea.github.io/ClaudeRelais/fr/#remote-reply), [un accord donné depuis le tableau de bord](https://moukrea.github.io/ClaudeRelais/fr/#review), [un ticket sans code](https://moukrea.github.io/ClaudeRelais/fr/#report-ticket), [deux projets liés](https://moukrea.github.io/ClaudeRelais/fr/#cross-project) et [le travail à plusieurs](https://moukrea.github.io/ClaudeRelais/fr/#team).
-- [Huit tickets liés](https://moukrea.github.io/ClaudeRelais/fr/#measured-cost) donne le coût avec et sans Relais lors du dernier essai. Pour chaque ticket, tu vois ce que tu économises ou ce que tu paies en plus. Les [archives](benchmarks/README.fr.md) conservent les anciennes versions et les pauses simulées.
+- [Un correctif, du message à la livraison](https://moukrea.github.io/ClaudeRelais/fr/#start) montre tout le chemin dans une seule conversation. [Quand un test échoue](https://moukrea.github.io/ClaudeRelais/fr/#in-chat) suit un contrôle rouge jusqu’à sa correction et ton accord.
+- [Les autres parcours](https://moukrea.github.io/ClaudeRelais/fr/#demo) montrent [une faute de frappe](https://moukrea.github.io/ClaudeRelais/fr/#express), [un fichier sensible avec une seconde relecture](https://moukrea.github.io/ClaudeRelais/fr/#protected), [la question d’un agent](https://moukrea.github.io/ClaudeRelais/fr/#remote-reply), [un accord depuis le tableau de bord](https://moukrea.github.io/ClaudeRelais/fr/#review), [un ticket sans code](https://moukrea.github.io/ClaudeRelais/fr/#report-ticket), [deux projets liés](https://moukrea.github.io/ClaudeRelais/fr/#cross-project), [une liste qui avance sans toi](https://moukrea.github.io/ClaudeRelais/fr/#auto), [un ticket pour un collègue](https://moukrea.github.io/ClaudeRelais/fr/#team) et [une liste pour toute l’équipe](https://moukrea.github.io/ClaudeRelais/fr/#list).
+- [Comparer les coûts](https://moukrea.github.io/ClaudeRelais/fr/#savings) montre chaque usage avec et sans Relais. [Les mesures](benchmarks/README.fr.md) disent comment ils ont été relevés.
 
-Un parcours se lit une fois tout seul et attend tant que le pointeur reste dessus. **Suivant** et **Précédent**, les repères entre les deux ou les flèches ← et → avancent d’une étape à la fois. Sans animation ou sans JavaScript, les mêmes étapes se lisent comme une liste numérotée. Tu peux aussi [comparer deux copies de travail](https://moukrea.github.io/ClaudeRelais/fr/#checkout), [voir où une question te parvient](https://moukrea.github.io/ClaudeRelais/fr/#question-routes) et [préparer le test commun](https://moukrea.github.io/ClaudeRelais/fr/#joint-check).
+Un parcours se joue une fois tout seul et attend tant que le pointeur reste dessus. **Suivant** et **Précédent**, les repères entre les deux ou les flèches ← et → avancent d’une étape à la fois. Il ne part pas seul si le système demande moins d’animations. Sans JavaScript, les étapes se lisent comme une liste. Tu peux aussi [comparer deux copies de travail](https://moukrea.github.io/ClaudeRelais/fr/#checkout), [voir où une question te parvient](https://moukrea.github.io/ClaudeRelais/fr/#question-routes) et [préparer le test commun](https://moukrea.github.io/ClaudeRelais/fr/#joint-check).
 
-Ouvrir un terminal dans le dossier voulu. Un seul lancement suffit. Les deux exemples ci-dessous montrent deux points de départ.
+Depuis l’espace
 
-```bash
+```sh
 cd ~/Code/Studio
 claude-relais
 ```
 
 > Qu’est-ce qui attend une décision dans mes projets ? Ne lance rien.
 
-```bash
+Depuis un projet ou un sous-dossier
+
+```sh
 cd ~/Code/Studio/boutique/src
 claude-relais
 ```
 
 > Corrige le calcul dans src/prix.js pour conserver un prix de zéro. Si le prix manque, renvoie null. Vérifie avec les tests existants sans les modifier.
 
-L’orchestrateur distingue une question, un brouillon et une demande de travail. Pour une tâche précise, il peut créer le ticket et l’exécuter dans le même échange. L’express essaie d’abord une correction courte lorsque le contrat le permet. L’implémenteur avec outils peut prendre la suite sous le même numéro. Le coût de la conversation s’ajoute à celui du ticket.
+**Un changement demandé dans le chat est fait par cette même conversation**, dans une copie séparée du projet. Elle te montre ensuite le changement, ses contrôles et son commit, et tu donnes ton accord. Aucun autre agent ne démarre. [Voir comment cela se passe](#suivre-un-changement-dans-la-conversation).
 
-L’orchestrateur interprète le texte. Les refus courants de lancement sont aussi contrôlés par la CLI. Pour désactiver tout lancement par les outils de la conversation, utiliser `--no-delegate`. L’option historique `--delegate` et les préfixes ne sont plus nécessaires. Un message autorise au plus un lancement ou une confirmation de groupe, tant que la réponse est en cours ou dans les quinze minutes. Un simple « oui, vas-y » lance ce que la réponse précédente proposait. Un brouillon doit être neuf, inchangé et issu de ce message. Tout autre travail du message est gardé en brouillon, à lancer ensuite. Pour un brouillon déjà présenté, réponds « Lance-le ». Sinon, parle du sujet, par exemple « Retrouve la correction du prix et reprends-la ». L’orchestrateur retrouve lui-même le numéro. Pour des projets indépendants, il peut proposer un groupe de deux à trois travaux, avec confirmation du budget total.
+Une autre session Claude fait le travail dans trois cas :
 
-Pour le suivi, la reprise, les coûts ou le tableau, décris ta demande à Relais. Par exemple, « Garde une note de reprise sur le panier » puis, dans une nouvelle conversation, « Reprends le panier avec la note et les tickets ». Pour une question au précédent implémenteur, Relais propose une consultation séparée avec son propre budget.
+- tu demandes de le laisser tourner en arrière-plan, ou avec un autre modèle
+- tu [lances des tickets](#plusieurs-tickets)
+- le projet [avance seul](#6-laisser-un-projet-avancer-seul)
+
+Cette session a le budget de son ticket. La conversation se paie en plus.
+
+**C’est toi qui décides du départ.** Relais distingue une question, un brouillon et une demande de travail. Il ne lance rien quand ton message le refuse, et rien du tout depuis une conversation ouverte avec `--no-delegate`. Un message lance un seul travail, pendant sa réponse ou dans les 15 minutes. Les autres restent en brouillon, ou rejoignent la liste si le projet démarre ses tickets seul. Pour des projets indépendants, Relais peut proposer deux ou trois travaux côte à côte. Tu confirmes leur budget total.
+
+**Aucun numéro de ticket à retenir.** Un simple « oui, vas-y » lance ce que la réponse précédente proposait, si son brouillon n’a pas changé depuis. Dire « Lance-le » pour un brouillon que tu viens de voir, ou nommer son sujet : « Retrouve la correction du prix et reprends-la ».
+
+Pour le travail, la consommation ou le tableau de bord, demander directement à Relais. Par exemple, « Garde une note de reprise sur le panier » puis, dans une nouvelle conversation, « Reprends le panier avec la note et les tickets ». Pour une question au précédent implémenteur, Relais propose une consultation séparée avec son propre budget.
 
 ### Options facultatives du terminal
 
@@ -64,17 +128,18 @@ Pour le suivi, la reprise, les coûts ou le tableau, décris ta demande à Relai
 | Travailler sans les outils MCP ni le plugin de Relais                | `claude-relais --direct`         |
 | Garder mes intégrations Claude habituelles                           | `claude-relais --full --chrome`  |
 | Conserver le texte des messages dans le journal local                | `claude-relais --journal`        |
+| Lire Relais dans une autre langue                                    | `claude-relais --lang en`        |
 | Ouvrir le guide illustré                                             | `claude-relais guide --open`     |
 
 Le mode normal charge les outils Relais, son plugin et le MCP explicitement configuré dans la recette. Il limite les plugins utilisateur désactivables à la liste à conserver. Le journal garde par défaut les empreintes des messages et leurs métadonnées. Ton dernier message reste sur ce poste jusqu’au suivant, pour qu’une correction arrive mot pour mot à l’agent. Une réponse qui te propose un travail y reste de même. Un ticket local ouvert par la conversation garde les mots qui l’ont demandé. Claude Code gère indépendamment ses propres transcripts.
 
-**Les outils directs peuvent modifier le dossier courant**, y compris avec `--no-delegate`. Quand la conversation commence à y modifier les fichiers d’un projet sans ticket, Relais lui rappelle une fois par message d’en ouvrir un. Elle peut refaire la modification si c’est ce que tu as demandé. Seuls les tickets exécutés par le lanceur disposent du worktree séparé et des contrôles de livraison. Sur un poste dédié ayant accepté le contournement, `--dangerously-skip-permissions` s’applique à toutes les sessions Relais. `claude-relais setup --standard` rétablit les permissions normales pour les lancements suivants sur ce poste. Les commandes de preuve ont un réglage d’isolation distinct.
+**Les outils directs peuvent modifier le dossier courant**, y compris avec `--no-delegate`. Quand la conversation commence à y modifier les fichiers d’un projet sans ticket, Relais lui rappelle une fois par message d’en ouvrir un. Elle peut refaire la modification si c’est ce que tu as demandé. Seul un ticket a un worktree séparé et des contrôles de livraison. Sur un poste dédié ayant accepté le contournement, `--dangerously-skip-permissions` s’applique à toutes les sessions Relais. `claude-relais setup --standard` rétablit les permissions normales pour les lancements suivants sur ce poste. Les commandes de preuve ont un réglage d’isolation distinct.
 
 ### Ce que peut faire un agent
 
 Un agent qui réalise, relit, planifie ou répond à une consultation est une session Claude Code ordinaire, ouverte dans le worktree du ticket. Elle dispose du shell, des skills, des règles du projet (`CLAUDE.md`, `AGENTS.md`, `.claude/`) et de la mémoire du dépôt. Elle charge les mêmes plugins et serveurs MCP que l’orchestrateur : ceux de `--plugins` et de `--mcp`. Relais lui donne le ticket et le dossier de travail. Il ne remplace pas le harnais de Claude Code.
 
-Une nouvelle session paie d’abord la description de ses outils. Elle démarre donc sans ceux qu’un ticket n’utilise pas : `Artifact`, `AskUserQuestion`, `ListAgents`, `ReportFindings`, `ScheduleWakeup` et `Workflow`. `Artifact` représente à lui seul la moitié de cette description. Un ticket qui parle d’un artifact retrouve cet outil. `--tools Artifact` le garde pour tout un projet, `--tools '*'` les garde tous. Un relecteur reçoit les outils de lecture et le shell, sans les skills.
+Une nouvelle session paie d’abord la description de ses outils. Elle démarre donc sans ceux qu’un ticket n’utilise pas : `Artifact`, `AskUserQuestion`, `ListAgents`, `ReportFindings`, `ScheduleWakeup` et `Workflow`. `Artifact` représente à lui seul une grande partie de cette description. Un ticket qui parle d’un artifact retrouve cet outil. `--tools Artifact` le garde pour tout un projet, `--tools '*'` les garde tous. Un relecteur reçoit les outils de lecture et le shell, sans les skills.
 
 | Réglage                             | Effet                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -88,7 +153,7 @@ Une nouvelle session paie d’abord la description de ses outils. Elle démarre 
 
 Ces réglages se posent avec `tune` pour le profil ou avec `init` pour un dépôt.
 
-Un worktree vit sous l’état de Relais, hors de tes dossiers. Un `CLAUDE.md` rangé dans un dossier au-dessus du dépôt n’y est donc pas lu. Nomme ce fichier avec `--instructions` : chaque agent reçoit son texte avec son rôle, et le fichier est relu à chaque session. Un fichier absent ou trop long arrête le lancement avant la prise du ticket.
+Un worktree vit sous l’état de Relais, hors de tes dossiers. Un `CLAUDE.md` rangé dans un dossier au-dessus du dépôt n’y est donc pas lu. Nommer ce fichier avec `--instructions` : chaque agent reçoit son texte avec son rôle, et le fichier est relu à chaque session. Un fichier absent ou trop long arrête le lancement avant la prise du ticket.
 
 Quatre garde-fous subsistent en mode ouvert, parce qu’ils tiennent le contrat du ticket :
 
@@ -99,13 +164,13 @@ Quatre garde-fous subsistent en mode ouvert, parce qu’ils tiennent le contrat 
 
 Ces refus sont des rappels pour l’agent, pas un bac à sable : une session ouverte a un shell. Le lanceur revérifie ensuite ce qui compte, sur le commit exact : tests gelés et fichiers sensibles. Le périmètre dit où le changement est attendu. Sur le parcours guidé, un changement en dehors envoie la livraison en relecture. Sur un poste qui n’est pas dédié, Claude Code demande ses permissions habituelles dans le terminal de l’agent. Pour un dépôt jamais ouvert dans Claude Code, la première session pose aussi la question de confiance du dossier : y répondre une fois dans ce terminal.
 
-**Ce que l’agent lit.** Par défaut, un agent reçoit le ticket comme tu l’aurais tapé : le titre, les critères, les fichiers attendus, ce qui a été dit sur le ticket, et les messages de fin de trois tickets au plus, livrés avant lui sur le même sujet. Relais ajoute trois phrases : rester sur cette branche sans pousser, comment te poser une question, comment conclure. Pas de plan, pas de test à écrire d’abord, pas de format de réponse, pas d’outil en plus. Son dernier message devient le résumé de la livraison, et ce que lira le ticket suivant du sujet.
+**Ce que l’agent lit.** Par défaut, un agent reçoit le ticket comme tu l’aurais tapé : le titre, les critères, les fichiers attendus, ce qui a été dit sur le ticket, et les messages de fin de trois tickets au plus, livrés avant lui sur le même sujet. Relais ajoute quelques règles. L’agent reste sur sa branche et ne pousse rien. Il ne joue que les tests dont il a besoin, car Relais joue ensuite toute la suite. Il suit l’effet de son changement jusqu’à l’utilisateur, attend la fin de ses tests et arrête ses serveurs. Relais lui dit aussi comment te poser une question et comment conclure. Pas de plan, pas de test à écrire d’abord, pas de format de réponse, pas d’outil en plus. Son dernier message devient le résumé de la livraison, et ce que lira le ticket suivant du sujet.
 
 **Ce qui tourne sans modèle.** Une fois la session finie, Relais commite le travail, joue les contrôles et lit un échec avant d’appeler qui que ce soit. Un test qui échouait déjà sur la base, ou qui passe deux fois quand son fichier est rejoué seul, est noté sur le ticket et n’arrête rien. Seul un échec nouveau revient à l’agent, dans la même session. Pour comparer, il faut un lanceur de tests qui affiche le nom de chaque test en échec et finit sur leur nombre, comme Node, Jest, Vitest, Playwright, pytest, unittest et cargo.
 
 Une suite qui s’arrête avant ce nombre, tuée ou bloquée, ne dit rien de sûr sur le travail. Relais la rejoue une fois, puis rejoue les fichiers des échecs affichés. Si aucun nouvel échec n’est confirmé, le ticket s’arrête et t’attend, avec la dernière ligne et le chemin du journal, et aucun agent n’est appelé. `claude-relais recheck ID` rejoue les contrôles sans modèle une fois la machine libre.
 
-**Qui relit.** Le lanceur décide d’après le changement lui-même : un second agent le relit s’il touche un chemin sensible, ou si un agent a modifié plus de 400 lignes de code. Les tests, la documentation, les fichiers de verrou et ceux marqués `linguist-generated` ne comptent pas, et le relecteur ne reçoit que le nom des fichiers générés, sauf s’ils sont sensibles. Ce que la conversation a écrit elle-même t’est montré avant ton accord, quelle que soit sa longueur : une seconde lecture coûte autant qu’un petit ticket, et Claude Code seul n’en fait aucune. `--review-lines 400` fait aussi relire ces changements, et `--review-lines default` revient au réglage d’origine. Là où les contrôles valident seuls, personne ne verrait le changement : les 400 lignes y valent pour tous, et un changement sensible est relu même avec `--review never`. Une livraison relue attend ton accord. Quand tu corriges un changement fait dans la conversation et que ses fichiers sensibles restent les mêmes, la relecture qu’ils ont eue est gardée, avec le commit sur lequel elle a été donnée.
+**Qui relit.** Le lanceur décide d’après le changement lui-même : un second agent le relit s’il touche un chemin sensible, ou si un agent a modifié plus de 400 lignes de code. Les tests, la documentation, les fichiers de verrou et ceux marqués `linguist-generated` ne comptent pas, et le relecteur ne reçoit que le nom des fichiers générés, sauf s’ils sont sensibles. Ce que la conversation a écrit elle-même t’est montré avant ton accord, quelle que soit sa longueur : une seconde lecture coûte autant qu’un petit ticket, et Claude Code seul n’en fait aucune. `--review-lines 400` fait aussi relire ces changements, et `--review-lines default` revient au réglage d’origine. Là où les contrôles valident seuls, personne ne verrait le changement : les 400 lignes y valent pour tous, et un changement sensible est relu même avec `--review never`. Une livraison relue attend ensuite ton accord, sauf si le projet [laisse ses contrôles valider](#qui-valide-et-qui-fusionne). Quand tu corriges un changement fait dans la conversation et que ses fichiers sensibles restent les mêmes, la relecture qu’ils ont eue est gardée, avec le commit sur lequel elle a été donnée.
 
 | Réglage                    | Effet                                                                                                                                                 |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -125,25 +190,25 @@ Sur le parcours guidé, une réponse est lue là où la session l’a écrite da
 
 ### Travailler dans le terminal d’un agent
 
-Si tu as activé la vue enrichie dans Jaunt, ouvre-la sur l’orchestrateur ou sur un agent en cours de travail comme avec `claude`. Pars d’un nouvel onglet de terminal. Une session déjà ouverte garde son ancienne version de Relais jusqu’à sa fermeture. Aucune option à ajouter.
+Avec la vue enrichie de Jaunt activée, l’ouvrir sur l’orchestrateur ou sur un agent en cours de travail comme avec `claude`. Partir d’un nouvel onglet de terminal. Une session déjà ouverte garde la version avec laquelle elle a démarré jusqu’à sa fermeture. Aucune option à ajouter.
 
-Lance `claude-relais` directement dans un onglet Jaunt. Chaque agent lancé a sa propre session Claude Code, avec le numéro du ticket et son rôle dans le titre. Une petite correction déjà fournie dans le chat peut éviter cette session. Si tu veux ajouter une consigne à un agent en cours d’exécution, écris directement dans son onglet. Ces échanges utilisent le budget du travail en cours.
+Lancer `claude-relais` directement dans un onglet Jaunt. Un travail délégué ouvre son propre onglet Claude Code, avec le numéro du ticket et le rôle dans le titre. Un changement que la conversation fait elle-même n’en ouvre aucun. Pour parler à l’agent lui-même, aller dans son onglet pendant qu’il travaille et y écrire la correction. Ces échanges utilisent le budget du même travail.
 
-Hors Jaunt, Relais crée des sessions interactives sur un serveur tmux distinct. Demande « Ouvre la session de l’agent ». Relais ouvre un terminal graphique si possible ou affiche la commande exacte. `tmux -L claude-relais list-sessions` liste les agents actifs. Pour te détacher, utilise **Ctrl+B**, puis **D**. Fermer le terminal de l’agent interrompt le travail. La session se termine quand l’agent finit ou pose une question bloquante. Réponds alors dans [Questions](#5-répondre-valider-et-livrer).
+Hors Jaunt, Relais crée des sessions interactives sur un serveur tmux distinct. Dire « Ouvre la session de l’agent ». Relais ouvre un terminal graphique si possible ou affiche la commande exacte. `tmux -L claude-relais list-sessions` liste les agents actifs. Se détacher avec **Ctrl+B**, puis **D**. Fermer le terminal d’un agent interrompt le travail. L’agent quitte quand il a fini ou qu’il pose une question bloquante. Répondre au ticket dans [Questions](#5-répondre-valider-et-livrer).
 
-- **Permissions normales.** Claude Code conserve ses demandes d’autorisation. L’alerte et la ligne d’état indiquent l’outil et le terminal. Lis la demande dans le terminal de l’agent. Accepte ou refuse à cet endroit. Relais ne donne pas ton accord à ta place.
-- **Poste dédié.** Le contournement s’applique à toutes les sessions Relais. Jaunt contrôle séparément le droit d’ouvrir un onglet. Un refus suspend le lancement. Vérifie les droits Jaunt ou démarre une nouvelle session dans un terminal classique.
-- **Choix du terminal.** La détection est automatique. `RELAIS_TERMINAL=tmux` impose tmux. `RELAIS_TERMINAL=jaunt` exige une conversation Jaunt active. Garde tmux disponible pour une reprise après fermeture de la session Jaunt d’origine.
+- **Permissions normales.** Claude Code conserve ses demandes d’autorisation. L’alerte et la ligne d’état indiquent l’outil et le terminal. Lire la demande dans le terminal de l’agent, puis l’accepter ou la refuser à cet endroit. Un silence n’autorise jamais rien.
+- **Poste dédié.** Le contournement s’applique à toutes les sessions Relais. Jaunt contrôle toujours qui peut ouvrir un onglet. Un refus suspend le lancement. Corriger ce droit dans Jaunt ou démarrer une nouvelle session dans un terminal classique.
+- **Choix du terminal.** Il est automatique. `RELAIS_TERMINAL=tmux` impose tmux. `RELAIS_TERMINAL=jaunt` exige une conversation Jaunt active. Garder tmux disponible pour une reprise après fermeture de la session Jaunt d’origine.
 
 ### Ce que couvre le budget
 
-Tous les rôles sont interactifs. La [référence de Claude Code](https://code.claude.com/docs/en/cli-reference) réserve ses limites intégrées de coût et de tours au mode d’impression. Relais suit les requêtes du journal local et le coût cumulé transmis par Claude Code. Après une reprise, il ne compte que les nouvelles requêtes. Il suspend la suite si le coût final manque. Une réponse ou un appel d’outil en cours peut dépasser le seuil. Ni le budget du ticket ni le seuil du banc d’essai ne constituent une garantie de facturation.
+Tous les rôles sont interactifs. La [référence de Claude Code](https://code.claude.com/docs/en/cli-reference) réserve ses limites intégrées de coût et de tours au mode d’impression. Relais suit les requêtes du journal local et le coût cumulé transmis par Claude Code. Après une reprise, il ne compte que les nouvelles requêtes. Il suspend la suite si le coût final manque. Une réponse ou un appel d’outil en cours peut dépasser le seuil. Le budget d’un ticket n’est pas un plafond de facturation garanti.
 
-Le budget porte sur l’exécution du ticket. La conversation et les consultations en lecture seule que tu confirmes sont comptées séparément. Les montants en dollars sont des équivalents API. Ils ne prédisent pas ton quota d’abonnement. En cas d’interruption, vérifie `claude-relais runs ID` et `claude-relais usage --relais`.
+Le budget couvre ce que des sessions d’agent font sur un ticket. Un changement que la conversation fait elle-même compte dans la conversation. Une consultation en lecture seule que tu confirmes est comptée à part, elle aussi. Les montants en dollars sont des équivalents API. Ils ne prédisent pas ton quota d’abonnement. Si le client s’est arrêté sans raison visible, regarder `claude-relais runs ID` et `claude-relais usage --relais`.
 
 ### Retrouver un sujet long
 
-```bash
+```sh
 claude-relais topics
 claude-relais topics interface
 claude-relais --name interface -c --dry-run
@@ -151,21 +216,21 @@ claude-relais topics interface --save "Le format UTC est validé. Voir src/date.
 claude-relais --name interface --fresh
 ```
 
-Les quatre premières commandes sont locales. La dernière démarre une conversation avec la note. Pour écrire une note sans laisser son texte dans l’historique du shell, utiliser `claude-relais topics interface --stdin < note.txt`. La note appartient au **profil, à la racine du projet ou de l’espace et au sujet**. Elle accepte 3 800 caractères et 60 lignes. Elle remplace la précédente. Une bonne note garde les décisions, les endroits où vérifier, les numéros de tickets et ce qui manque. Ne pas y copier de secrets.
+Seule la dernière commande démarre Claude. Pour ne pas laisser le texte dans l’historique du shell, utiliser `claude-relais topics interface --stdin < note.txt`. Chaque profil, racine de projet ou d’espace et sujet a sa propre note. Chaque enregistrement remplace la note précédente. La garder sous 3 800 caractères et 60 lignes. Y noter les décisions, les fichiers, les numéros de tickets et ce qui reste à faire. Ne pas y copier de secrets.
 
-La reprise est proposée si le contexte est inférieur à 100 000 tokens ou si la dernière requête laisse présumer un cache chaud. Sinon, choisir entre `--fresh` avec la note et `--resume-explicit` pour le transcript entier. Le cache réel dépend du fournisseur. `-c --dry-run` affiche `hasNote` et `needsChoice`. Si le transcript demandé manque, la reprise s’arrête. Si le contexte est froid et sans note, la confirmation interactive propose de conserver la conversation complète. Pour récupérer une ancienne conversation de la liste de ce même sujet, remplacer `UUID` par son identifiant complet dans `claude-relais --name interface --from-session UUID`. Cette sélection explicite assume le coût d’une reprise à froid. Une note et un identifiant ne transportent pas le transcript entre postes.
+La reprise est proposée sous 100 000 tokens, ou tant qu’un cache chaud paraît probable. Le cache réel dépend du fournisseur. Pour un long transcript froid, choisir `--fresh` avec une note, ou `--resume-explicit` pour tout le contexte. `-c --dry-run` affiche `hasNote` et `needsChoice`. Un transcript manquant arrête la reprise. Avec un contexte froid et sans note, la question posée propose de garder toute la conversation. `--name interface --from-session UUID` choisit une ancienne conversation précise, avec son coût entier. Une note ou un identifiant de session ne transporte pas le transcript entre postes.
 
 `/clear`, `/resume` et `/branch` ouvrent une autre session dans la même fenêtre. Relais t’y suit : ses outils lisent ce que tu y écris, et `claude-relais -c` reprend celle-là la fois suivante. Une modification présentée avant le changement doit l’être à nouveau avant que tu la valides.
 
 ## 3. Déclarer le projet et sa preuve
 
-Pour une première configuration guidée, lance `claude-relais` dans le dépôt ou son dossier parent. Demande « Configure boutique et api dans Studio avec 2 $ par ticket ». Tu peux préciser des contrôles différents par projet. Vérifie les chemins, les branches, le profil et les commandes. Dans un espace partagé, un administrateur peut créer les projets manquants. Réponds **Je confirme ce dossier** dans les cinq minutes, puis demande à Relais de vérifier la base. Tu peux commencer à travailler dans la même conversation.
+Pour une configuration guidée, lancer `claude-relais` dans le dépôt ou son dossier parent. Demander « Configure boutique et api dans Studio avec 2 $ par ticket ». Tu peux préciser des contrôles différents pour chaque projet. Vérifier chaque dossier, branche, profil et commande proposés. Sur un magasin partagé, un administrateur peut créer les projets manquants. Répondre **Je confirme ce dossier** dans les cinq minutes, puis demander à Relais de vérifier la base. Tu peux commencer à travailler dans la même conversation.
 
-La configuration guidée utilise l’isolation Linux et exige un accord de livraison. Chaque aperçu peut couvrir douze dépôts enfants directs, hors liens symboliques et worktrees secondaires. Les contrôles existants sont conservés. Les commandes ci-dessous fonctionnent aussi hors ligne sur un profil local. Elles permettent de modifier une recette déjà définie ou de lier une arborescence particulière.
+La configuration guidée utilise le bac à sable Linux et exige un accord de livraison. Chaque aperçu peut couvrir douze dépôts enfants directs, sans les worktrees secondaires ni les liens symboliques. Les contrôles déjà configurés sont gardés. Les commandes ci-dessous marchent aussi hors ligne sur un profil local. Elles servent à modifier une recette déjà définie ou à lier une autre arborescence.
 
-Exemple pour un petit utilitaire Node sans dépendances externes. À adapter au dépôt. Lancer depuis sa racine sur la branche de base voulue, avec au moins un commit.
+Partir d’un dépôt de confiance avec au moins un commit, sur la branche de base voulue. Cet exemple suppose un petit projet Node sans dépendance externe. Le remplacer par des commandes qui marchent sur une copie neuve, hors ligne.
 
-```bash
+```sh
 claude-relais init --project catalogue --name Catalogue --space Produit \
   --check 'node --test tests/*.test.js' \
   --regression 'node --test' \
@@ -176,81 +241,97 @@ claude-relais projects
 claude-relais verify
 ```
 
-Avant le premier ticket, `verify` exécute la préparation et les contrôles de la recette sur une copie détachée de la base d’intégration courante. Deux commandes de test identiques ne sont jouées qu’une fois. L’essai utilise le même environnement que les preuves, sans modèle. La copie jetable est retirée à la fin, les journaux restent sur le poste. Une commande rouge sur cette base signale un problème d’environnement ou un défaut déjà présent. Corriger la recette ou choisir une preuve de référence adaptée avant de payer un appel.
+`verify` crée une copie détachée de la base d’intégration courante. Il y joue la préparation et les contrôles sans appeler de modèle, une seule fois pour deux commandes identiques. Il retire ensuite la copie et garde les journaux sur le poste. Corriger une base en échec avant de payer un lancement.
 
-Le projet partagé a un identifiant stable en minuscules. La commande lie le chemin du clone local à cet identifiant. Le premier `init` retient la branche courante. `init --project catalogue --base main` la modifie. Répéter `init` complète la recette existante. Sur le service partagé, un administrateur crée le projet, puis les autres postes lient leur clone avec le même `--project`. Les commandes restent locales.
+Un projet a besoin d’un contrôle avant qu’un agent puisse le modifier. Sans contrôle, seuls les [tickets `report`](#un-changement-plus-important) démarrent.
+
+L’identifiant en minuscules désigne le projet partagé. Le chemin, les commandes et la branche de base restent sur ce poste. Le premier `init` retient la branche courante. Le répéter ne change que les réglages donnés, par exemple `init --project catalogue --base main`. Sur un magasin partagé, un administrateur crée le projet. Chaque membre utilise ensuite le même `--project` dans son clone.
 
 ### Lier plusieurs dépôts
 
-Dans un dossier parent hors Git, déclarer l’espace avant de lier ses projets. Ce réglage est local au profil. Si tous les dépôts utilisent les mêmes commandes, procéder ainsi.
+Déclarer un dossier parent hors de Git. Quand ses dépôts utilisent les mêmes commandes, y prévisualiser puis appliquer la découverte.
 
-```bash
+```sh
 cd ~/Code/Studio
 claude-relais init --space Studio
 claude-relais init --discover
-# Après vérification des dépôts, des identifiants et des commandes
+# Vérifier les chemins, les identifiants et les commandes avant d’appliquer.
 claude-relais init --discover --apply --check 'node --test' --regression 'node --test'
 claude-relais where
 claude-relais space list
 ```
 
-La découverte cible les dépôts enfants directs et ignore les worktrees secondaires. Pour des recettes différentes ou des projets imbriqués, entrer dans chaque clone et lancer `init` avec ses propres options. Un nouveau projet hérite de l’espace le plus proche. Un projet partagé existant garde les espaces du magasin. Pour modifier cette liste, l’administrateur utilise `admin update-project catalogue --space Produit,Studio`.
+La découverte regarde les enfants directs et ignore les worktrees secondaires. Pour des commandes différentes ou des dépôts plus profonds, lancer `init` dans chaque clone. Un nouveau projet hérite de l’espace déclaré le plus proche. Un projet partagé existant garde les espaces du magasin. Un administrateur peut remplacer la liste avec `admin update-project catalogue --space Produit,Studio`.
 
-La racine liée la plus proche détermine le contexte. Dans l’espace, l’orchestrateur voit les dépôts liés, accessibles, dans cet espace et sous cette racine, en excluant les espaces imbriqués. Depuis un ancien dossier parent, Relais peut déduire un espace si ses projets enfants directs ont exactement un espace en commun. En cas d’ambiguïté, lier ce dossier explicitement. Pour retirer un lien d’espace, vérifier `space detach Studio` puis `space detach Studio --apply`. Les projets et tickets sont conservés.
+La racine la plus proche l’emporte. Une conversation de projet te suit dans les sous-dossiers. Une conversation d’espace voit les projets accessibles de cet espace liés sous son dossier, sans les espaces imbriqués. Un dossier parent que tu n’as pas déclaré marche aussi quand les projets placés juste dessous ont exactement un espace en commun. Sinon, le déclarer. Prévisualiser le retrait d’une racine locale avec `space detach Studio`, puis lancer `space detach Studio --apply`. Les projets et les tickets sont conservés.
 
-**Retenir un profil par dossier.** Dans un projet lié ou un espace enregistré, demander « Retiens ce profil pour ce dossier ». Vérifier le chemin, le profil et la destination. Répondre **Je confirme ce profil** dans les cinq minutes. Pour revenir en arrière, demander d’oublier ce choix. Le poste conserve ces préférences dans `$RELAIS_HOME/folder-profiles`. Elles restent hors du dépôt et n’affectent pas les sessions ouvertes.
+**Retenir un profil par dossier.** Dans un projet lié ou un espace déclaré, demander « Retiens ce profil pour ce dossier ». Vérifier le chemin, le profil actif et la destination. Répondre **Je confirme ce profil** dans les cinq minutes. Pour revenir en arrière, demander d’oublier ce choix. Ces choix sont rangés dans `$RELAIS_HOME/folder-profiles` sur ce poste. Ils ne voyagent pas avec le dépôt et ne changent pas les sessions ouvertes.
 
-Au terminal, utiliser `claude-relais profile pin equipe` à la racine liée et `claude-relais profile unpin` au même endroit pour retirer la préférence. `--profile NOM` est prioritaire, suivi de `RELAIS_PROFILE`, de la racine épinglée la plus proche et enfin du profil par défaut du poste (`profile use NOM`). Si le profil est déconnecté, le reconnecter ou retirer le choix explicitement. `profiles` indique le profil actif, le profil par défaut et la racine retenue. [Voir les exemples](https://moukrea.github.io/ClaudeRelais/fr/#storage).
+Au terminal, utiliser `claude-relais profile pin equipe` à la racine liée exacte, et `claude-relais profile unpin` au même endroit pour revenir en arrière. `--profile NOM` passe avant `RELAIS_PROFILE`, puis viennent la racine retenue la plus proche et le profil par défaut du poste (`profile use NOM`). Un profil retenu mais déconnecté demande une nouvelle connexion ou un retrait explicite. `profiles` indique le profil actif, le profil par défaut et la racine retenue. [Voir les exemples](https://moukrea.github.io/ClaudeRelais/fr/#storage).
 
-`status`, `inbox`, `triage`, `stats` et `dashboard --open` suivent le projet ou filtrent sur l’espace. Utiliser `--global` pour tout le profil, `--project catalogue` pour cibler un projet précis. Le tableau permet de changer de filtre entre les projets autorisés. Pour une commande d’exécution sans numéro depuis l’espace, préciser le projet.
+`status`, `inbox`, `stats`, `triage` et `dashboard --open` filtrent sur le projet ou l’espace. Ajouter `--global` pour tout le profil, ou `--project catalogue` pour un projet précis. Les filtres se changent dans le tableau de bord. Pour un lancement sans numéro de ticket depuis un espace, préciser le projet.
 
-Une session de projet suit ses tickets. Depuis le dossier parent, elle peut suivre tous les projets accessibles de l’espace. Demande « Suis aussi le sujet Exports » pour recevoir ses changements dans ce chat. En option, `--name Exports` sur la conversation et `--topic Exports` sur un ticket permettent d’imposer le même nom. Les alertes à l’écran et les résumés envoyés au modèle sont indépendants.
+`status` a d’autres filtres, qui se combinent.
 
-| Paramètre de `init`      | Comportement                                                                                                                                                                                                                           |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--check`                | Commande rapide. `{tests}` y désigne les fichiers de test que le changement touche : `node --test {tests}`.                                                                                                                            |
-| `--regression`           | Vérification globale, obligatoire pour les chantiers, une livraison automatique et un `--check` avec `{tests}`.                                                                                                                        |
-| `--prepare`              | Préparation du worktree. Elle doit réussir sans modifier de fichier suivi ni laisser de nouveau fichier non ignoré.                                                                                                                    |
-| `--test-paths`           | Dossiers de tests supplémentaires selon le dépôt. Les conventions usuelles sont aussi détectées.                                                                                                                                       |
-| `--sensitive`            | Chemins toujours relus, puis validés par toi, séparés par des virgules. Un dossier vaut pour tout ce qu’il contient, et les motifs marchent : `src/**/auth`, `*.sql`. La CI, l’infrastructure, `auth` et les dépendances le sont déjà. |
-| `--budget` et `--turns`  | Budget cumulé du ticket en équivalent API et seuil de requêtes par session d’agent. Par défaut, 12 $ et 300 : c’est le budget qui retient un long ticket. Réduis-les pour débuter.                                                     |
-| `--timeout`              | Durée maximale en secondes pour chaque commande de preuve.                                                                                                                                                                             |
-| `--max-decisions`        | Décisions en attente pour ton compte avant que ce projet suspende les nouveaux départs. Par défaut, 5.                                                                                                                                 |
-| `--review-all`           | Conserver un accord humain de livraison, comportement par défaut.                                                                                                                                                                      |
-| `--auto-land`            | Autoriser l’intégration locale automatique à bas risque si la recette contient une non-régression et des chemins sensibles, sans hypothèse ni exigence visuelle.                                                                       |
-| `--delivery integration` | Branches locales dédiées. `github` et `gitlab` demandent une publication explicite après accord.                                                                                                                                       |
-| `--no-patch` / `--patch` | Désactiver ou réactiver la correction directe pour les tickets express.                                                                                                                                                                |
-| `--sandbox`              | Lancer les commandes de preuve via Bubblewrap. Les commandes s’exécutent sous `/work` sans réseau ni dossier personnel. `localhost` s’y résout, pour un test qui lance son propre serveur.                                             |
-| `--trusted --accept`     | Exception explicite qui exécute la recette hors du bac à sable. Réserver aux dépôts maîtrisés.                                                                                                                                         |
+| Filtre                   | Ce qu’il montre                                                                       |
+| ------------------------ | ------------------------------------------------------------------------------------- |
+| `--mine`                 | Tes tickets                                                                           |
+| `--ready`                | Les tickets lancés qui pourraient démarrer maintenant                                 |
+| `--q "prix zéro"`        | Les tickets avec tous ces mots dans leur numéro, titre, critères, référence ou sujet  |
+| `--topic Recherche`      | Un seul sujet                                                                         |
+| `--state waiting,paused` | Ces états seulement. `--all` montre aussi ce qui est livré ou retiré                  |
+| `--risk high`            | Les tickets sensibles                                                                 |
+| `--route here`           | Les tickets faits par une conversation. `delegated` et `express` sont les deux autres |
+| `--order priority`       | Les plus urgents d’abord                                                              |
+| `--limit 20 --offset 20` | Les 20 tickets suivants. Une page en montre 40 par défaut, et 100 au plus             |
 
-Par défaut, un worktree neuf ne réutilise pas les dépendances ignorées du checkout principal. Bubblewrap ne donne pas accès au cache npm personnel. Prévoir des dépendances livrées avec le code ou une préparation hors ligne adaptée. Si l’environnement exige des identifiants de production, privilégier une session pilotée avec permissions normales.
+Une session de projet suit ses propres tickets. Une session d’espace peut suivre tous les projets accessibles liés ici. Demander « Suis aussi le sujet Exports » pour recevoir ses nouvelles dans ce chat. Au terminal, utiliser `--name Exports` pour une conversation et `--topic Exports` pour un ticket. Les alertes à l’écran et les résumés envoyés au modèle sont indépendants.
 
-**Une suite longue.** Donne la suite à `--regression` et vise les tests touchés avec `--check`. L’agent apprend un premier échec en quelques secondes, quand son cache est encore chaud, et la suite ne part qu’une fois ces tests verts.
+| Option de `init`         | Effet                                                                                                                                                                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--check`                | Commande rapide. `{tests}` y désigne les fichiers de test que le changement touche : `node --test {tests}`                                                                                                                            |
+| `--regression`           | Contrôle complet, obligatoire pour les chantiers, une livraison automatique et un `--check` avec `{tests}`                                                                                                                            |
+| `--prepare`              | Préparation hors ligne. Ne modifier aucun fichier suivi et ne créer aucun fichier non ignoré                                                                                                                                          |
+| `--test-paths`           | Dossiers de tests supplémentaires, en plus des conventions usuelles                                                                                                                                                                   |
+| `--sensitive`            | Chemins toujours relus, puis validés par toi, séparés par des virgules. Un dossier vaut pour tout ce qu’il contient, et les motifs marchent : `src/**/auth`, `*.sql`. La CI, l’infrastructure, `auth` et les dépendances le sont déjà |
+| `--budget` et `--turns`  | Budget cumulé du ticket en équivalent API, en USD, et seuil de requêtes par session d’agent. Par défaut, 12 $ et 300 : c’est le budget qui retient un long ticket. Commencer plus bas                                                 |
+| `--timeout`              | Secondes permises à chaque contrôle. 600 par défaut, 7 200 au plus                                                                                                                                                                    |
+| `--max-decisions`        | Décisions en attente pour ton compte avant que ce projet suspende les nouveaux départs. 5 par défaut                                                                                                                                  |
+| `--review-all`           | Exiger un accord humain de livraison, ce qui est le réglage par défaut                                                                                                                                                                |
+| `--auto-land`            | Intégrer les changements à faible risque sur la branche locale sans ton accord. Demande `--regression` et `--sensitive`. [Comparaison avec `--approval checks`](#qui-valide-et-qui-fusionne)                                          |
+| `--delivery integration` | Par défaut. Branche locale d’intégration. `github` ou `gitlab` ouvre une demande une fois ton accord donné                                                                                                                            |
+| `--no-patch` / `--patch` | Désactiver ou activer l’essai express en une requête                                                                                                                                                                                  |
+| `--sandbox`              | Jouer les contrôles avec Bubblewrap dans `/work`, sans réseau ni dossier personnel. `localhost` s’y résout, pour un test qui lance son propre serveur                                                                                 |
+| `--trusted --accept`     | Jouer la recette hors du bac à sable. À réserver au code que tu maîtrises                                                                                                                                                             |
 
-```bash
+Les options qui laissent un projet avancer sans toi sont au [chapitre 6](#6-laisser-un-projet-avancer-seul).
+
+**Une suite longue.** Donner la suite à `--regression` et viser les tests touchés avec `--check`. L’agent apprend un premier échec en quelques secondes, quand son cache est encore chaud, et la suite ne part qu’une fois ces tests verts.
+
+```sh
 claude-relais init --project catalogue \
   --check 'node --test {tests}' --regression 'node --test'
 ```
+
+Quand la suite échoue dans huit fichiers ou moins, Relais ne rejoue que ces fichiers : deux fois seuls, puis une fois sur la base. Avec plus de fichiers, ou sans `{tests}` dans `--check`, toute la commande tourne une fois sur la base. Seul un échec que la base n’a pas revient à l’agent.
 
 **Une session qui ne répond plus.** Un agent peut travailler des heures : seuls son budget et `--turns` le bornent, et douze heures dans tous les cas. Après une demi-heure sans signe, ou trois fois `--timeout` si c’est plus long, Relais arrête la session et la reprend une fois là où elle en était. Si elle se bloque encore, le ticket attend `go ID`.
 
 **Une commande longue de l’agent.** Un cache de cinq minutes expirerait pendant ce temps, et toute la conversation serait réécrite. Au bout de 3 min 45, la commande continue en arrière-plan. Tant qu’elle tourne, un tour d’un mot toutes les 3 min 45 garde le cache, huit fois au plus. Un serveur oublié ne retient pas le résultat : au bout d’une demi-heure, Relais prend le dernier message comme réponse. Le ticket montre combien de ces tours il a fallu. Il n’y en a aucun tant qu’un ticket attend une personne.
 
-Un échec de la suite est ensuite vérifié sur ses seuls fichiers : rejoués deux fois seuls, puis une fois sur la base. La suite entière ne tourne jamais sur la base quand le lanceur de tests nomme le fichier de chaque échec.
-
 ### Dépendances locales en lecture seule
 
-Sur un dépôt connu, installer les dépendances dans le checkout principal selon les instructions du projet, puis choisir explicitement les dossiers nécessaires aux tests. Pour un projet Node, par exemple.
+Un worktree neuf ne contient pas les dépendances ignorées par Git. Bubblewrap ne donne pas accès au cache npm personnel. Installer d’abord les dépendances dans le checkout principal, puis choisir les dossiers de confiance.
 
-```bash
+```sh
 claude-relais init --project catalogue --deps node_modules \
   --check 'npm test' --regression 'npm test'
-claude-relais doctor
+claude-relais verify
 ```
 
-Sous Linux, `--deps node_modules`, `--deps vendor` pour Composer ou `--deps node_modules,vendor` ajoutent les répertoires à la recette locale. Le montage est limité aux commandes de préparation et de preuve dans Bubblewrap. Les dossiers doivent être ignorés par Git à la racine du clone, sans lien symbolique à leur racine et sans contenu à masquer dans le worktree : celui qui fait le travail est prévenu qu’il doit retirer ce qu’il y a installé. Les manifestes et au moins un fichier de verrouillage doivent être versionnés. Clone et worktree doivent demander les mêmes paquets. Dans `package.json`, un nouveau script ou une nouvelle version du projet ne compte pas. Pour une autre dépendance, la vérification s’arrête jusqu’à ce que le dossier du projet l’ait aussi, ou que `init --no-deps` retire les montages. Quand un contrôle ne trouve pas son programme dans le bac à sable, l’erreur dit si ces montages ou une installation pour toute la machine le lui donneraient.
+Sous Linux, `--deps node_modules`, `--deps vendor` pour Composer ou `--deps node_modules,vendor` montent des dossiers ignorés de la racine, pour la préparation et les contrôles dans le bac à sable seulement. Ces dossiers ne peuvent pas être des liens symboliques. Le montage ne peut pas masquer un contenu du worktree : celui qui fait le travail est prévenu qu’il doit retirer ce qu’il y a installé. Versionner les manifestes et au moins un fichier de verrouillage. Les deux copies doivent demander les mêmes paquets. Dans `package.json`, un nouveau script ou une nouvelle version du projet ne compte pas. Pour une autre dépendance, le contrôle s’arrête jusqu’à ce que le dossier du projet l’ait aussi, ou que `init --no-deps` retire les montages. Quand un contrôle ne trouve pas son programme dans le bac à sable, l’erreur dit si ces montages ou une installation pour toute la machine le lui donneraient.
 
-La lecture seule protège ces dossiers des écritures. Les scripts exécutés peuvent lire leur contenu. N’y stocker aucun secret. Le lanceur ne vérifie pas que les paquets déjà installés correspondent à leur verrou, ni les manifestes de chaque sous-projet. Adapter les recettes de monorepo et les caches qui écrivent dans `node_modules`. Les runtimes nécessaires doivent être présents dans le bac à sable. Toujours tester les commandes sur un checkout neuf.
+Les scripts peuvent lire le contenu monté. N’y garder aucun secret. Relais ne vérifie pas que les paquets installés correspondent à leur verrou, ni le manifeste de chaque sous-projet. Adapter les commandes de monorepo, les environnements d’exécution et les caches qui écrivent dans `node_modules`. Pour un travail qui demande des identifiants de production, préférer une session pilotée avec les permissions normales.
 
 ## 4. Choisir le parcours
 
@@ -258,37 +339,48 @@ La lecture seule protège ces dossiers des écritures. Les scripts exécutés pe
 
 > Corrige le calcul du prix ici. Ajoute un test pour zéro et montre-moi le résultat.
 
-La conversation peut traiter elle-même un ticket unique avec les contrôles du projet (`route=here`, `proof=command`). Relais réserve le ticket et prépare une copie de travail Git isolée, le _worktree_. La conversation y modifie les fichiers, et son shell reste dans ce dossier. Elle garde ce qu’elle a déjà lu. Tu peux demander ce parcours en une phrase, sans choisir de mode, de modèle ou d’effort.
+C’est ce qui se passe par défaut quand tu demandes un changement. La conversation fait le travail elle-même, sur un seul ticket, avec les contrôles du projet (`route=here`, `proof=command`). Relais réserve le ticket et prépare une copie de travail Git isolée, le _worktree_. La conversation y modifie les fichiers, et son shell reste dans ce dossier. Elle peut réutiliser ce qu’elle a déjà lu. Tu n’as à nommer ni parcours, ni modèle, ni effort.
 
-Sur un profil local, dans le dossier d’un projet, le ticket s’ouvre sans appel d’outil. Relais annonce sous ton message l’emplacement du futur worktree, et la première commande qui le nomme crée le ticket et le dossier avant de s’exécuter. Tes mots servent de critères. Si ton message répond à une proposition, elle est jointe. Le titre donné avec la commande nomme le commit. Sans ce titre, ou pour une correction, la réponse finit par une ligne « Commit : … ». Si tu demandes un autre titre, seul le nom du commit change et ses contrôles ne sont pas relancés. En mode plan, le ticket s’ouvre une fois le plan accepté. La conversation rédige le ticket avec l’outil `draft` quand ton message nomme un modèle, un agent, une revue ou plusieurs tickets. Elle le fait aussi sur le service partagé, où d’autres personnes le lisent, pour un projet guidé ou scellé, pour un projet sans contrôle ou dont les noms de commit et de branche utilisent `{external}`, dans une conversation lancée avec `--full`, et dans un dossier qui contient plusieurs projets.
+**Comment le ticket s’ouvre.** Sur un profil local, dans le dossier d’un seul projet, aucun appel d’outil n’est nécessaire. Relais annonce sous ton message l’emplacement du futur worktree, et la première commande qui le nomme crée le ticket et le dossier avant de s’exécuter. Tes mots servent de critères. Si ton message répond à une proposition, elle est jointe. En mode plan, le ticket s’ouvre une fois le plan accepté.
+
+**Comment le commit est nommé.** Le titre donné avec cette commande le nomme. Sans ce titre, ou pour une correction, la réponse finit par une ligne « Commit : … ». Si tu demandes un autre titre, seul le nom du commit change : ses contrôles ne sont pas relancés.
+
+**Dans les autres cas**, la conversation écrit le ticket avec l’outil `draft` :
+
+- ton message nomme un modèle, un agent, une relecture ou plusieurs tickets
+- le ticket va sur le service partagé, où d’autres personnes le lisent
+- le projet est guidé ou scellé, n’a pas de contrôle, ou utilise `{external}` dans les noms de ses commits et de ses branches
+- la conversation a été lancée avec `--full`, ou dans un dossier qui contient plusieurs projets
 
 Quand la conversation termine sa réponse, Relais lance les contrôles du projet sur cette copie. En cas d’échec, il lui rend la sortie et le même dossier pour corriger. Une fois les contrôles réussis, Relais enregistre le commit, organise la revue éventuelle et affiche sous la réponse le diff, les contrôles, le commit et la destination. Cette étape ne demande aucune requête de plus au modèle. Une revue peut ouvrir une session payante. Les requêtes de la conversation comptent dans son propre usage, en dehors du budget d’exécution du ticket.
 
-Une question dans le dernier paragraphe d’une réponse attend la tienne avant tout contrôle et tout commit. Si la modification a laissé un travail en arrière-plan, la conversation décide une fois s’il faut l’attendre. La touche Échap arrête les contrôles et le travail reprend dans la même copie. Des changements pas encore livrés le sont à la fin d’une réponse suivante. Une modification longue affiche le lien de sa revue complète à la place du diff. Un message envoyé avant l’affichage du changement n’approuve rien. Dis « ne commit pas » et aucun ticket ne s’ouvre : la modification se fait dans le dossier du projet. Dit pendant un ticket, le changement reste dans sa copie jusqu’à ce que tu demandes le commit. Quand les contrôles d’un projet valent accord, l’étape reste explicite : la conversation appelle `manage finish`, car terminer revient alors à intégrer.
+Une question dans le dernier paragraphe d’une réponse attend la tienne avant tout contrôle et tout commit. Si la modification a laissé un travail en arrière-plan, la conversation décide une fois s’il faut l’attendre. La touche Échap arrête les contrôles et le travail reprend dans la même copie. Des changements pas encore livrés le sont à la fin d’une réponse suivante. Une modification longue affiche le lien de sa revue complète à la place du diff. Un message envoyé avant l’affichage du changement n’approuve rien. Dire « ne commit pas », et aucun ticket ne s’ouvre : la modification se fait dans le dossier du projet. Dit pendant un ticket, le changement reste dans sa copie jusqu’à ce que tu demandes le commit. Quand les contrôles d’un projet valent accord, l’étape reste explicite : la conversation appelle `manage finish`, car terminer revient alors à intégrer.
 
-Pour une tâche indépendante que tu veux laisser tourner, demande un travail en arrière-plan. Relais peut lancer une autre session dans sa propre copie de travail. Un autre modèle, une investigation indépendante ou plusieurs étapes peuvent aussi justifier cette séparation. Pour l’effort seul, utilise `/effort` dans la conversation.
+**Quand une autre session fait le travail.** Demander un travail en arrière-plan pour laisser tourner une tâche. Relais démarre une session Claude séparée dans son propre worktree, avec le budget du ticket. Il peut aussi le faire pour un autre modèle, une enquête indépendante ou une suite d’étapes. Pour l’effort seul, utiliser `/effort` dans la conversation.
 
-Pour plusieurs parties d’un même travail à mener en parallèle, demande-le simplement. La conversation ouvre un seul ticket et confie les parties aux sous-agents de Claude Code. Leurs copies partent de celle du ticket et contiennent donc ce que Relais a déjà livré. Tu reçois une seule modification, avec un seul contrôle et une seule approbation.
+Pour plusieurs parties d’un même travail à mener en parallèle, le demander simplement. La conversation ouvre un seul ticket et confie les parties aux sous-agents de Claude Code. Leurs copies partent de celle du ticket et contiennent donc ce que Relais a déjà livré. Tu reçois une seule modification, avec un seul contrôle et une seule approbation.
 
 ### Petite modification indépendante
 
-```bash
+```sh
 claude-relais quick "Conserver le zéro" --scope src/valeur.js \
   --criteria "Retourner 0 quand la valeur est 0 et null si elle est absente" \
   --budget 0.50 --dry-run
 ```
 
-La simulation indique le parcours probable et la preuve disponible. Elle ne crée ni ticket ni worktree. Retirer `--dry-run` pour créer et traiter le ticket, ou le remplacer par `--no-run` pour le garder ouvert. Donner un ou plusieurs fichiers précis. À défaut de `--criteria`, le titre sert de critère. Un simple libellé vague ne suffit pas pour garantir un bon résultat.
+L’aperçu ne crée ni ticket ni worktree. Retirer `--dry-run` pour lancer, ou utiliser `--no-run` pour garder un brouillon. Donner des chemins exacts. Sans `--criteria`, le titre sert de critère.
 
 **Réutiliser une correction du chat.** Sur un poste dédié, une demande courte qui désigne un seul fichier source peut joindre ce fichier à la conversation. Utiliser `boutique/src/prix.js` à la racine de l’espace ou `src/prix.js` dans le projet. Le fichier doit être suivi, propre, identique à la base du ticket, hors des chemins sensibles et des tests, et faire au plus 1 800 octets. Un nom ambigu, des identifiants probables, un ticket ouvert avec le même périmètre ou des consignes `CLAUDE.md` ou `AGENTS.md` écartent ce raccourci. Aucun filtre ne repère tous les secrets. `init --no-patch` désactive les deux raccourcis. Le mode standard désactive l’ajout automatique de fichiers.
 
 La modification proposée reste hors du service de tickets. Relais vérifie à nouveau le commit et l’extrait d’origine dans le worktree et lance les contrôles du projet. Si la base a changé ou si un contrôle échoue, le même ticket peut mobiliser le budget restant pour un correctif séparé ou les outils. Les tokens de la conversation restent comptés.
 
-Le chemin à une requête reçoit jusqu’à cinq fichiers courts suivis et leurs conventions. Un remplacement doit être unique et non ambigu. Si le contexte ou la réponse ne convient pas, l’implémenteur avec outils reprend le même ticket. Le budget, les preuves et les droits ne changent pas. `--proof tests` emploie directement l’implémenteur avec outils pour écrire un test.
+Le chemin à une requête reçoit jusqu’à cinq fichiers courts suivis et leurs conventions. Chaque remplacement doit correspondre exactement une fois. Si le contexte ou la réponse ne convient pas, l’implémenteur avec outils peut reprendre le même ticket avec son budget restant et ses contrôles. `--proof tests` passe directement par les outils pour écrire un test en échec.
 
-### Travail autonome
+### Un changement plus important
 
-```bash
+Au terminal, `ticket` écrit la demande et `go` démarre un agent dessus, dans une session à part.
+
+```sh
 claude-relais ticket "Filtrer les résultats" \
   --criteria "Une recherche vide conserve la liste et les accents sont ignorés" \
   --scope src/recherche.js --scope tests/recherche.test.js \
@@ -297,19 +389,24 @@ claude-relais go ID --dry-run
 claude-relais go ID --budget 2
 ```
 
-Remplacer `ID` par le numéro `R-…` renvoyé. Un ticket normal reste ouvert tant qu’il n’est pas pris. `--start` sur la création permet un lancement immédiat. `--background` rend la main et indique le journal de lancement. `--scope src/fichier.js:80-120` cible un extrait du dossier, sans créer de restriction Git ligne par ligne. Le périmètre est facultatif : sans lui, l’agent trouve l’endroit lui-même.
+Remplacer `ID` par le numéro `R-…` renvoyé. Ajouter `--start` à la création pour un lancement immédiat. `--background` rend la main et affiche l’emplacement du journal. `--scope src/fichier.js:80-120` désigne un extrait. Il ne crée pas de restriction Git ligne par ligne. Il est facultatif : sans lui, l’agent trouve l’endroit lui-même.
 
-- `command` exige une preuve locale configurée. `regression` exige la commande de non-régression.
-- `report` sert au travail dont le résultat est un texte : une analyse, une enquête, une comparaison, une décision à préparer. La session travaille comme d’habitude et ne modifie aucun fichier. Son rapport, jusqu’à 12 000 caractères, se lit dans le chat, dans le tableau de bord ou dans le fichier local que Relais indique. Ton accord clôt le ticket : rien n’est commité, contrôlé ni livré, et le projet n’a besoin d’aucune commande de contrôle. Une session qui a modifié un fichier est refusée : ouvre un ticket avec contrôles pour ce changement.
+`--proof` dit ce qui doit prouver le travail :
+
+- `command` est la valeur par défaut : la commande `--check` du projet passe. `regression` demande sa commande `--regression`.
+- `report` sert au travail dont le résultat est un texte : une analyse, une enquête, une comparaison, une décision à préparer. La session travaille comme d’habitude et ne modifie aucun fichier. Son rapport, jusqu’à 12 000 caractères, se lit dans le chat, dans le tableau de bord ou dans le fichier local que Relais indique. Ton accord clôt le ticket : rien n’est commité, contrôlé ni livré, et le projet n’a besoin d’aucune commande de contrôle. Une session qui a modifié un fichier est refusée : ouvrir un ticket avec contrôles pour ce changement.
 - `tests` exige un test en échec avant la correction. Les fichiers concernés sont figés pour la suite. Ce choix suit le parcours guidé et coûte plus cher. Sans lui, un agent écrit quand même les tests que le changement demande.
-- `visual` conserve la preuve automatisée disponible et exige le constat humain. Relais ne certifie pas le rendu.
+- `visual` conserve la preuve automatisée disponible et exige un constat humain.
+
+D’autres options d’un ticket :
+
 - `--risk high` demande une relecture indépendante et une validation du commit, et celle d’un plan sur le parcours guidé.
-- `--depends ID1,ID2` attend les livraisons. Sur un même dépôt, le commit d’une intégration locale doit être disponible. `--external` conserve une référence externe sans synchronisation.
-- `--assignee compte` permet à un responsable d’affecter un ticket. `--assignee '*'` le [propose à tous](#une-liste-pour-plusieurs-personnes). `--priority 1` passe avant 2 puis 3.
+- `--depends ID1,ID2` attend les livraisons. Sur un même projet, une intégration locale doit être disponible sur ce poste. `--external` garde une référence sans synchronisation.
+- Un responsable peut affecter un ticket avec `--assignee compte` ou le [proposer à tous](#une-liste-pour-plusieurs-personnes) avec `--assignee '*'`. `--priority 1` passe avant 2, puis 3.
 
 ### Plusieurs tickets
 
-```bash
+```sh
 claude-relais launch ID1 ID2     # ou launch --all : les tiens, et ceux proposés à tous si tu gères le projet
 claude-relais status --plan      # ce qui tourne, ce qui part ensuite, ce que chacun des autres attend
 claude-relais launch ID --off    # changer d’avis, tant que rien n’a commencé
@@ -317,54 +414,43 @@ claude-relais go
 claude-relais queue --project catalogue --limit 3 --budget 2
 ```
 
-Dans la conversation, dis « Lance ces tickets » ou « Qu’est-ce qu’il y a dans la file ? ».
+Dans la conversation, dire « Lance ces tickets » ou « Qu’est-ce qu’il y a dans la file ? ».
 
-`launch` demande le départ d’un ticket, ou d’un lot entier. Si le projet [lance ses tickets seul](#laisser-un-projet-avancer-seul), ton poste prend ensuite chacun à son tour. Sinon c’est toi : `go` sans ID lance le prochain, et `queue` en enchaîne plusieurs avec un budget commun. Elle s’arrête à une décision, à la limite du lot ou quand rien ne peut partir. Les deux prennent d’abord tes tickets, puis ceux proposés à tous si [leur résultat arrive chez les autres](#une-liste-pour-plusieurs-personnes).
+`launch` demande le départ d’un ticket, ou d’un lot entier. Si le projet [démarre ses tickets seul](#6-laisser-un-projet-avancer-seul), ton poste prend ensuite chacun à son tour. Sinon c’est toi : `go` sans ID lance le prochain, et `queue` en enchaîne plusieurs avec un budget commun. Elle s’arrête à une décision, à la limite du lot ou quand rien ne peut partir. Les deux prennent d’abord tes tickets, puis ceux proposés à tous si [leur résultat arrive chez les autres](#une-liste-pour-plusieurs-personnes).
 
-Changer ce qu’un ticket demande retire son départ : redemande-le avec `launch`. Claude le redemande lui-même quand il corrige un ticket qu’il vient d’écrire et de lancer pour toi.
+Changer ce qu’un ticket demande retire son départ : le redemander avec `launch`. Claude le redemande lui-même quand il corrige un ticket qu’il vient d’écrire et de lancer pour toi.
 
 **À qui le tour ?** Les mêmes règles valent pour le service, `go` et `queue` :
 
 - Ce qu’une panne a coupé passe d’abord, et continue dans sa propre session.
-- Vient ensuite la priorité, puis l’ancienneté. Un ticket prête sa priorité à ceux qu’il attend : ce dont un ticket urgent a besoin se fait en premier.
+- Tes propres tickets passent avant ceux proposés à tous.
+- Vient ensuite la priorité, puis l’ancienneté. Un ticket prête sa priorité à ceux qu’il attend : ce dont un ticket urgent a besoin se fait en premier. À priorité égale, un ticket qui nomme les fichiers d’un travail pas encore livré passe après les autres.
 - Un ticket qui dépend d’autres part quand ils sont livrés, sur quelque poste que ce soit.
 - Deux tickets qui changent les mêmes fichiers ne partent pas côte à côte. Relais compare ce qu’ils nomment avec `--scope`, y compris un fichier et le dossier qui le contient. Sans `--scope`, il n’y a rien à comparer : le conflit éventuel se règle à la livraison.
 - Au départ, un seul ticket du projet tourne à la fois. `claude-relais admin update-project ID --parallel 3` ouvre trois places, pour tout le monde ensemble.
 
 Ces règles ne retiennent rien quand tu nommes un ticket : `go ID` le lance tout de suite, sauf s’il manque une dépendance ou une place.
 
-**Un ticket ou plusieurs ?** Chacun de ces tickets est une session à part, qui relit le projet. Ce qui touche les mêmes fichiers, ou se fait l’un après l’autre, coûte moins cher en un seul ticket, même long : il accepte 24 000 caractères et 64 fichiers. Fais-en plusieurs quand ils peuvent avancer côte à côte, aller à des personnes différentes ou être livrés à part. La conversation regroupe ainsi d’elle-même ce que tu lui demandes de laisser tourner, sauf si tu veux un ticket par sujet. [Dans nos mesures](benchmarks/README.fr.md#une-liste-laissée-à-deux-postes), une version de treize changements partagée entre deux postes a coûté 7,52 et 8,26 $ en treize tickets, 5,23 et 5,52 $ en quatre, 3,87 $ en trois et 3,41 $ en deux. Faite dans une seule conversation, elle a coûté 2,48 et 2,87 $. Tous les critères étaient remplis à chaque fois.
+**Un ticket ou plusieurs ?** Chaque ticket est une session à part, qui relit le projet. C’est le nombre de tickets qui pèse le plus sur le coût.
 
-Pour une livraison commune, partir de [l’exemple de chantier](../examples/bundle.json). Adapter les chemins et les critères à la recette. Garder la première exécution en simulation de travail humain si nécessaire, avec `go ID --manual` sur une étape.
+- Mettre dans un seul ticket ce qui touche les mêmes fichiers, ou se fait l’un après l’autre. Un ticket peut être long : il accepte 24 000 caractères et 64 fichiers.
+- En faire plusieurs quand ils peuvent avancer côte à côte, aller à des personnes différentes ou être livrés à part.
 
-```bash
+La conversation regroupe ainsi ce que tu lui demandes de laisser tourner, sauf si tu veux un ticket par sujet. [Les mesures](benchmarks/README.fr.md) donnent le coût d’une version entière demandée en un message, et celui de la même version laissée en liste à deux postes.
+
+Pour une seule livraison, adapter [l’exemple de chantier](../examples/bundle.json) au projet, l’enregistrer sous `bundle.json` et lancer les commandes suivantes. `go ID --manual` reste possible sur une étape.
+
+```sh
 claude-relais bundle ./bundle.json --project catalogue
 claude-relais bundle ID --start --budget 3
 claude-relais bundle ID
 ```
 
-Le numéro du chantier est celui de son dernier ticket. Deux à douze étapes sont créées ensemble. Elles avancent sur le même poste dans l’ordre, sur une branche de chantier locale. Une étape assemblée est disponible uniquement à la suivante. Seul le numéro final peut servir de dépendance externe. Le dernier ticket porte le diff complet, les hypothèses, la non-régression et la livraison du groupe. Reprendre avec `bundle ID --start` après avoir traité un point. Une livraison qui traverse des dépôts se représente par des tickets dépendants distincts.
-
-### Une liste pour plusieurs personnes
-
-Sur un [magasin partagé](cloudflare.fr.md), un ticket appartient à une personne, ou il est proposé à tous. Un responsable le propose avec `--assignee '*'` et demande son départ avec `launch`. Dans la conversation : « Propose-le à tous et lance-le ».
-
-```bash
-claude-relais init --auto-start --day-budget 20 --merge push --take-offered --accept
-```
-
-Un poste réglé ainsi prend aussi les tickets proposés, après ceux de sa propre personne. Le ticket porte alors son nom, et les autres postes passent au suivant : aucun ticket n’est fait deux fois. `release ID` le rend à tous.
-
-- **Tes accès, ton quota.** `--take-offered` exécute ici ce que d’autres ont écrit, d’où le `--accept` obligatoire. Pour la même raison, seuls la personne à qui il est attribué ou un responsable peuvent demander le départ d’un ticket.
-- **Le résultat doit arriver chez les autres.** Le réglage est refusé si ce poste garde ses livraisons pour lui : ajouter `--merge push`, ou `--delivery github` ou `gitlab`.
-- **Tes commits non poussés restent à toi.** Un ticket proposé à tous part de ce que le dépôt distant contient, pas de ce que ce poste y ajoute.
-- **Les questions** vont à qui tient le ticket. Son auteur peut y répondre aussi, ou renvoyer une livraison avec ce qu’il faut corriger, et le travail continue où il est.
-- **Le jour a une limite par poste.** Deux postes avec `--day-budget 20` peuvent dépenser 40 USD à eux deux.
-- **Un poste ne répond plus ?** Sa place est libérée après dix minutes. Son ticket lui reste, puisque le travail s’y trouve : `status --plan` le dit, et ce poste le reprend à son retour.
+Un chantier crée ensemble deux à douze tickets. Son numéro est celui du dernier. Les étapes avancent dans l’ordre sur un seul poste, sur une branche de chantier locale. Une étape assemblée est disponible pour la suivante. Seul le dernier ticket peut servir de dépendance externe. Il porte le diff complet, les hypothèses, la non-régression et la livraison. Reprendre avec `bundle ID --start` après une décision. Entre plusieurs dépôts, utiliser des tickets dépendants.
 
 ### Un sujet entre deux projets
 
-Ouvre `claude-relais` à la racine de l’espace. [Voir le scénario API et boutique](https://moukrea.github.io/ClaudeRelais/fr/#cross-project).
+Ouvrir `claude-relais` à la racine de l’espace. [Voir le scénario API et boutique](https://moukrea.github.io/ClaudeRelais/fr/#cross-project).
 
 | Ton besoin                          | Ce que tu peux dire                                                                               |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -374,13 +460,13 @@ Ouvre `claude-relais` à la racine de l’espace. [Voir le scénario API et bout
 | Éviter la relecture du dépôt voisin | « Donne à l’agent la fiche de l’API. »                                                            |
 | Tester les deux ensemble            | « Prépare et lance un chantier pour l’API puis la boutique. Vérifie les deux versions ensemble. » |
 
-**Ordre.** Par défaut, la livraison locale ou la fusion confirmée lève la dépendance. Pour exiger la fusion, une publication de version ou un déploiement, précise l’étape. Une demande de fusion ouverte ne suffit pas. Relais sait constater la fusion lors de la synchronisation avec la forge. Pour une étape externe, un responsable peut dire « Atteste le déploiement du ticket API avec la référence prod-142 ». Vérifie le commit et la référence avant de confirmer. Cette attestation humaine ne lance aucune publication ni aucun déploiement.
+**Ordre.** Par défaut, la livraison locale ou la fusion confirmée lève la dépendance. Pour exiger la fusion, une publication de version ou un déploiement, préciser l’étape. Une demande de fusion ouverte ne suffit pas. Relais sait constater la fusion lors de la synchronisation avec la forge. Pour une étape externe, un responsable peut dire « Atteste le déploiement du ticket API avec la référence prod-142 ». Vérifier le commit et la référence avant de confirmer. Cette attestation humaine ne lance aucune publication ni aucun déploiement.
 
-**Fiche.** Depuis l’espace, un responsable peut demander « Publie la fiche de l’API pour la boutique et autorise ses demandes. GET /items renvoie price en centimes. Zéro est valide. null signifie prix inconnu. » Vérifie le destinataire avant de confirmer. La fiche de 1 200 caractères au plus devient lisible dans le projet consommateur. Les tickets qui la demandent la chargent au démarrage. Pour la retirer, demande « Retire la fiche de l’API partagée avec la boutique ». Si un des deux projets quitte l’espace, le partage cesse. Il faudra republier la fiche pour le rétablir.
+**Fiche.** Depuis l’espace, un responsable peut demander « Publie la fiche de l’API pour la boutique et autorise ses demandes. GET /items renvoie price en centimes. Zéro est valide. null signifie prix inconnu. » Vérifier le destinataire avant de confirmer. La fiche de 1 200 caractères au plus devient lisible dans le projet consommateur. Les tickets qui la demandent la chargent au démarrage. Pour la retirer, demander « Retire la fiche de l’API partagée avec la boutique ». Si un des deux projets quitte l’espace, le partage cesse. Il faudra republier la fiche pour le rétablir.
 
 **Demande.** Un projet autorisé peut déposer un besoin depuis un brouillon ou une question bloquante. Relais présente le texte à partager avec le compte et le projet source. Le responsable destinataire accepte le brouillon ou le refuse. L’acceptation ne déclenche aucune dépense. Le refus signale le blocage. Sans droit de lecture sur le projet destinataire, tu vois l’état du lien uniquement.
 
-**Chantier d’espace.** Deux à douze projets, chacun avec son ticket, son budget, ses contrôles et sa livraison. Le sujet et la note commune sont partagés. Relis le tout avant de confirmer le lancement. Le prochain ticket démarre après livraison si sa recette, sa destination et ta copie de sa branche de départ n’ont pas changé. Ce que d’autres poussent entre-temps ne l’arrête pas. En cas de suspension, demande « Où en est le chantier ? » sur le poste d’origine.
+**Chantier d’espace.** Deux à douze projets, chacun avec son ticket, son budget, ses contrôles et sa livraison. Le sujet et la note commune sont partagés. Relire le tout avant de confirmer le lancement. Le prochain ticket démarre après livraison si sa recette, sa destination et ta copie de sa branche de départ n’ont pas changé. Ce que d’autres poussent entre-temps ne l’arrête pas. Après une interruption, demander « Où en est le chantier ? » sur le poste d’origine.
 
 Le dernier projet doit disposer des commits et d’une commande de non-régression utilisant `RELAIS_PROJECTS`. Exemple si `test/contract.cjs` vérifie réellement la boutique avec le dossier API indiqué en argument.
 
@@ -392,44 +478,76 @@ Le test reçoit des copies temporaires, sans métadonnées Git, liens symbolique
 
 ## 5. Répondre, valider et livrer
 
-**La question arrive toute seule.** L’agent enregistre son travail et s’arrête. Sur un bureau graphique, [Questions](https://moukrea.github.io/ClaudeRelais/fr/#question-window) s’ouvre dans ton navigateur. Vérifie le projet et le ticket, puis choisis une option ou écris ta réponse. Aucun choix n’est coché au départ. Chaque question conserve son brouillon dans cette fenêtre. **Répondre et reprendre** demande une seule reprise. **Envoyer la réponse** enregistre uniquement la décision.
+**La question arrive toute seule.** L’agent enregistre son travail et s’arrête. Sur un bureau graphique, [Questions](https://moukrea.github.io/ClaudeRelais/fr/#question-window) s’ouvre dans le navigateur. Vérifier le projet et le ticket, puis choisir une option ou écrire une réponse. Rien n’est coché au départ. Chaque question garde son brouillon dans cette fenêtre. **Répondre et reprendre** demande une seule reprise. **Envoyer la réponse** enregistre seulement la décision.
 
 **Images et son.** Une question peut montrer jusqu’à six images et un son de 1 Mo chacun : PNG, JPEG, WebP ou GIF, et MP3, OGG ou WAV. Ils s’affichent dans la fenêtre Questions et sur le tableau de bord. Dans le chat et au terminal, Relais nomme les fichiers, et `claude-relais media ID` les enregistre dans un dossier. Ils restent avec le ticket jusqu’à la réponse. Sur un magasin partagé ils lui sont envoyés, contrairement à ton code.
 
-**Tu peux en renvoyer.** Joins jusqu’à sept images ou sons à une réponse ou à une correction sur le tableau de bord, ou avec `--image` et `--sound` sur `answer`, `correct` et `note`. Le tableau de bord réduit une photo trop lourde. L’agent les ouvre avec ton texte, et ils restent dans l’historique du ticket.
+**Tu peux en renvoyer.** Joindre jusqu’à sept images ou sons à une réponse ou à une correction sur le tableau de bord, ou avec `--image` et `--sound` sur `answer`, `correct` et `note`. Le tableau de bord réduit une photo trop lourde. L’agent les ouvre avec ton texte, et ils restent dans l’historique du ticket.
 
-| Où                                                                                | Ce qui se passe                                                                                                                                                                                                 |
-| --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Jaunt ou bureau](https://moukrea.github.io/ClaudeRelais/fr/#question-background) | Une alerte signale le ticket. Sous Linux, Relais peut utiliser `notify-send` et, à défaut, le terminal.                                                                                                         |
-| [Terminal](https://moukrea.github.io/ClaudeRelais/fr/#question-chat)              | La ligne d’état conserve tes informations habituelles. Sans fenêtre connectée, elle affiche la question en attente et les choix numérotés.                                                                      |
-| Chat                                                                              | Demande « Rouvre les questions » ou « Réponds 2 à la question sur les exports ». Le sujet doit désigner une seule question visible. Au prochain message, le chat peut recevoir jusqu’à dix lignes de nouvelles. |
-| [À traiter](https://moukrea.github.io/ClaudeRelais/fr/#question-inbox)            | Le tableau se met à jour à chaque événement. Tu y relis les questions, plans, contrôles et livraisons par sujet et projet, puis tu réponds, valides ou renvoies depuis le ticket.                               |
+| Où                                                                                | Ce qui se passe                                                                                                                                                                                              |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [Jaunt ou bureau](https://moukrea.github.io/ClaudeRelais/fr/#question-background) | Une alerte signale le ticket. Sous Linux, Relais peut utiliser `notify-send` et, à défaut, le terminal.                                                                                                      |
+| [Terminal](https://moukrea.github.io/ClaudeRelais/fr/#question-chat)              | La ligne d’état garde tes informations habituelles. Sans fenêtre connectée, elle affiche la question en attente et les choix numérotés.                                                                      |
+| Chat                                                                              | Dire « Rouvre les questions » ou « Réponds 2 à la question sur les exports ». Le sujet doit désigner une seule question visible. Au prochain message, le chat peut recevoir jusqu’à dix lignes de nouvelles. |
+| [À traiter](https://moukrea.github.io/ClaudeRelais/fr/#question-inbox)            | Le tableau se met à jour à chaque événement. Relire les questions, plans, contrôles et livraisons par sujet et projet, puis répondre, valider ou renvoyer depuis le ticket.                                  |
 
-**Quand tu t’absentes.** Le chat peut présenter une nouvelle décision en un tour. Avec le cache d’une heure, il surveille les 53 minutes qui suivent chaque tour. Il peut ensuite répondre « Waiting » pour rafraîchir le cache : jusqu’à quatre fois par message de ta part tant qu’un travail suivi tourne vraiment, une fois pour une décision qu’il vient de te présenter. Un ticket arrêté, une pull request ouverte ou une vieille question ne rafraîchit rien. Chaque tour consomme du quota, même si tu ne reviens jamais. Il ne valide rien et ne prolonge aucun délai d’approbation. Avec le cache de cinq minutes, la surveillance dure 3 min 45 s sans relance. Si tu désactives le cache avec `DISABLE_PROMPT_CACHING=1`, la ligne d’état et le prochain message restent disponibles.
+**Quand tu t’absentes.** Le chat peut présenter une nouvelle décision en un tour. Avec le cache d’une heure, il surveille les 53 minutes qui suivent chaque tour. Il peut ensuite répondre « Waiting » pour rafraîchir le cache : jusqu’à quatre fois par message de ta part tant qu’un travail suivi tourne vraiment, une fois pour une décision qu’il vient de te présenter. Un ticket arrêté, une demande de fusion ouverte ou une vieille question ne rafraîchit rien. Chaque tour consomme du quota, même si tu ne reviens jamais. Il ne valide rien et ne prolonge aucun délai d’approbation. Avec le cache de cinq minutes, la surveillance dure 3 minutes 45 secondes, sans relance. Avec le cache désactivé par `DISABLE_PROMPT_CACHING=1`, la ligne d’état et le prochain message peuvent encore porter les nouvelles.
 
-**Depuis le tableau de bord**, ouvre le ticket, dans le navigateur ou dans `claude-relais-app`. Choisis une option ou écris ta réponse, valide ou refuse un plan, approuve une livraison ou renvoie-la avec ce qu’il faut corriger. La page montre le commit et le nombre de fichiers, jamais le diff : lis-le avec `claude-relais diff ID` sur le poste qui exécute le ticket avant d’approuver. Ton compte garde les droits qu’il a dans une session, et le même code de connexion à usage unique ouvre la page. Une fois approuvée, la livraison part du poste qui exécute le ticket dès que Relais y est ouvert avec délégation, sinon avec `claude-relais land ID`. Renvoyé, un ticket que le [service](#laisser-un-projet-avancer-seul) avait lancé y reprend seul avec tes mots. Tout autre attend `go ID`, ou ton ordre dans sa conversation. Lance la page avec `claude-relais dashboard --read-only` pour afficher les décisions sans les prendre.
+**Depuis le tableau de bord**, ouvrir le ticket, dans le navigateur ou dans `claude-relais-app`. Choisir une option ou écrire une réponse, accepter ou refuser un plan, approuver une livraison ou la renvoyer avec ce qu’il faut corriger. La page montre le commit et le nombre de fichiers, jamais le diff : le lire avec `claude-relais diff ID` sur le poste du travail avant d’approuver. Ton compte garde les droits qu’il a dans une session, et le même code de connexion à usage unique ouvre la page.
 
-**[Depuis l’autre poste](https://moukrea.github.io/ClaudeRelais/fr/#question-device)**, ouvre Relais avec le même compte et le même service partagé. Tu peux répondre ici. Le code reprend sur le poste d’origine. Le titulaire répond aux questions techniques. Un responsable peut trancher une décision produit. Si un autre compte répond, le titulaire choisit quand relancer le travail. Un ticket qui était proposé à tous reprend seul.
+Une fois approuvée, la livraison part seule du poste du travail, si le [service](#6-laisser-un-projet-avancer-seul) y tourne ou si Relais y est ouvert sans `--no-delegate`. Sinon, y lancer `claude-relais land ID`. Renvoyé, un ticket que le service avait démarré y reprend seul avec tes mots. Tout autre attend `go ID`, ou ton ordre dans sa conversation. Lancer la page avec `claude-relais dashboard --read-only` pour montrer les décisions sans les prendre.
 
-**Qu’est-ce qui réveille l’agent ?** Un service local par profil et par poste reçoit un événement de fichier avec SQLite, ou un signal WebSocket authentifié avec Cloudflare. Une question en attente peut rester suivie après la fermeture du chat. Avant de relancer, le service vérifie la version du ticket, le poste, les droits, les fichiers, les contrôles du projet, le budget restant et les places libres. Le service local ne consomme aucun token. Les tours du chat et la reprise de l’agent consomment du quota. La livraison garde ses propres contrôles et ses accords.
+**[Un autre poste](https://moukrea.github.io/ClaudeRelais/fr/#question-device)** peut répondre, depuis une session Relais liée au même magasin et au même compte. Le travail reprend sur le poste d’origine. Les questions techniques vont au titulaire. Un responsable du projet peut trancher une décision produit. Après une réponse d’un autre compte, le titulaire choisit quand continuer. Un ticket qui était proposé à tous reprend seul.
 
-En cas d’arrêt du poste, de perte de session ou de changement de configuration, rouvre `claude-relais` sur le poste d’origine. Relais retrouve les décisions en attente et les livraisons manquées sur les sept derniers jours. La réponse reste enregistrée si la reprise automatique est impossible. Tu peux aussi répondre par numéro avec `claude-relais inbox`. Entrée laisse le ticket en attente.
+**Qu’est-ce qui réveille l’agent ?** Un petit service local par profil et par poste reçoit un événement de fichier avec SQLite, ou un signal WebSocket authentifié avec Cloudflare. Il peut encore suivre une question en attente une fois le chat fermé. Avant de relancer, il vérifie la version du ticket, le poste, les droits, le worktree, les contrôles du projet, le budget et les places libres. Il n’appelle aucun modèle. Les tours du chat et la reprise de l’agent consomment du quota. La livraison garde ses propres contrôles et l’accord prévu.
 
-**Discrétion.** Les titres peuvent apparaître dans les notifications. `RELAIS_QUESTIONS=terminal` garde les choix dans le terminal. `RELAIS_QUESTIONS=window` demande la fenêtre locale. `RELAIS_QUESTIONS=off` désactive l’aperçu des questions. `RELAIS_NOTIFY=terminal` réserve l’alerte au terminal. `RELAIS_NOTIFY=off` coupe les alertes et l’ouverture automatique sauf demande explicite de la fenêtre. `RELAIS_STATUS_LINE=off` conserve ta ligne d’état. Le lien à usage unique appartient au poste. Ne le partage pas.
+En cas d’arrêt du poste, de perte de la session ou de changement de configuration, rouvrir `claude-relais` sur ce poste. Relais retrouve les décisions en attente et les livraisons manquées des sept derniers jours. La réponse reste sur le ticket si la reprise automatique est impossible. `claude-relais inbox` permet aussi de répondre par numéro. Entrée laisse le ticket en attente.
 
-**Accord local dans le terminal.** Pour une correction d’une ligne à faible risque, Claude Code peut montrer les deux versions de la ligne, le fichier, les contrôles et la cible dans un formulaire lié au commit. Si la conversation modifie davantage de texte, Relais peut ouvrir une page privée en lecture seule dans le navigateur local. Lis le diff complet, les contrôles et la revue éventuelle. Compare le commit et la cible avec ceux du formulaire.
+**Discrétion.** Ces réglages valent pour les prochains lancements. Les titres peuvent apparaître dans les alertes.
 
-Le choix initial est **No**. Sélectionne **Yes** puis valide pour intégrer en local. Relais vérifie à nouveau la session, la révision du ticket, le commit, les fichiers, les réglages et la base. Un refus, une annulation ou un délai dépassé laisse le ticket en attente. Le formulaire attend deux minutes au maximum. Tu peux reprendre la revue dans la conversation. Les changements sensibles, les fichiers binaires et les publications gardent leur propre validation.
+| Variable                    | Effet                                                                        |
+| --------------------------- | ---------------------------------------------------------------------------- |
+| `RELAIS_QUESTIONS=terminal` | Garde les choix dans le terminal                                             |
+| `RELAIS_QUESTIONS=window`   | Demande la fenêtre locale                                                    |
+| `RELAIS_QUESTIONS=off`      | Désactive l’aperçu des questions                                             |
+| `RELAIS_NOTIFY=desktop`     | Utilise les alertes du bureau, même dans Jaunt                               |
+| `RELAIS_NOTIFY=terminal`    | Garde les alertes dans le terminal                                           |
+| `RELAIS_NOTIFY=off`         | Coupe les alertes et l’ouverture automatique, sauf si tu demandes la fenêtre |
+| `RELAIS_STATUS_LINE=off`    | Garde ta propre ligne d’état                                                 |
 
-Pour garder les accords dans le chat, utilise `RELAIS_REVIEW=chat` ou `--full`. Les réglages `RELAIS_NOTIFY=off` et `RELAIS_NOTIFY=terminal` empêchent l’ouverture automatique du navigateur. Sans formulaire compatible, ou sans navigateur pour une revue longue, l’accord passe par la conversation. Les hooks d’élicitation de Claude Code peuvent répondre aux formulaires. Utilise une configuration de confiance. Voir [les formulaires MCP](https://code.claude.com/docs/en/mcp#respond-to-mcp-elicitation-requests).
+Le lien à usage unique appartient au poste. Ne pas le partager.
 
-**Dans la conversation**, demande à voir le ticket. Devant une question, réponds par le numéro de l’option ou le choix précis. Pour un plan sensible ou une livraison locale, lis la proposition puis réponds **oui** au message qui présente cette seule décision. La livraison doit montrer le diff complet, les contrôles, le commit et la cible. Une demande de fusion distante exige **publie**. Si le projet utilise `--merge push`, approuver l’intégration déclenche aussi l’envoi sur la branche distante.
+**Accord local dans le terminal.** Pour une correction d’une ligne à faible risque, Claude Code peut montrer les deux versions de la ligne, le fichier, les contrôles et la cible dans un formulaire lié au commit. Pour un texte plus long modifié dans la conversation, Relais peut ouvrir une page privée en lecture seule dans le navigateur local. Y lire le diff complet, les contrôles et la relecture éventuelle. Comparer le commit et la cible avec ceux du formulaire avant de confirmer.
 
-Dans la même session, donne ton accord au message suivant. Tu as **une heure** après la présentation pour intégrer un commit sur la branche locale sans publication. Pour un plan, un rapport, une revue humaine séparée ou une publication (y compris `--merge push`), tu as **quinze minutes**. Une fois le délai passé, demande à revoir le ticket. Tu peux demander une correction à tout moment. Décris-la en entier dans un seul message : l’agent reçoit exactement tes mots, quelle que soit leur longueur. « Oui, et aussi… » approuve le commit, puis lance la suite. « Oui, mais… » est une correction. Si la conversation a fait le changement elle-même, une correction claire rouvre le ticket dès l’arrivée de ton message. « LGTM », « vas-y » ou « ok pour moi » approuve un commit qui reste sur cette machine, comme « oui ». Un simple compliment, comme « parfait », ne suffit pas. Un simple « fais-le » confirme le lancement ou l’action qui vient d’être proposé, pas un commit. La revue et la livraison demandent le poste qui exécute le ticket. Une modification ou une autre décision peut invalider l’accord. Demander à revoir le ticket. Si la base a avancé sous un commit qui reste local, Relais la fusionne, rejoue les contrôles sans modèle et montre le nouveau commit, qui demande son propre accord. Pour un changement volumineux, demande « Ouvre la revue complète ». Cette page locale privée reste en lecture seule. Inspecte les fichiers binaires dans le worktree indiqué. Après vérification, réponds « J’ai relu et je valide », avec un merci ou un 👍 si tu veux. Si le commit reste local, Relais l’intègre dès l’arrivée de ce message. S’il ne reste rien à faire ni à te dire, l’échange s’arrête là, avec une ligne et sans requête au modèle. Si tu avais aussi demandé un push, ou si la réponse gardait quelque chose pour après ton accord, la conversation continue avec cela. Si une revue humaine est requise, elle précède l’accord de livraison. Un accord sur le plan ne vaut jamais accord de livraison.
+Le choix de départ est **No**. Sélectionner **Yes** puis accepter pour intégrer en local. Relais vérifie à nouveau la session, la révision du ticket, le commit, le worktree, les réglages et la base. Un refus, une annulation ou un délai dépassé laisse le ticket en attente. Le formulaire attend deux minutes au plus. Le ticket peut se reprendre dans le chat. Les changements sensibles, les fichiers binaires et les publications ne passent pas par ce raccourci.
+
+Pour garder les accords dans le chat, utiliser `RELAIS_REVIEW=chat` ou `--full`. `RELAIS_NOTIFY=off` et `RELAIS_NOTIFY=terminal` empêchent l’ouverture automatique du navigateur. Sans formulaire compatible, ou sans navigateur pour un changement plus long, l’accord passe par le chat. Les hooks d’élicitation de Claude Code peuvent répondre aux formulaires. N’utiliser qu’une configuration de confiance. Voir [les formulaires MCP](https://code.claude.com/docs/en/mcp#respond-to-mcp-elicitation-requests).
+
+**Dans le chat**, demander à voir le ticket. Lire ce que Relais montre, puis répondre dans le message suivant, dans la même session.
+
+| Ce que Relais montre                               | Ce que tu réponds                                                       | Durée               |
+| -------------------------------------------------- | ----------------------------------------------------------------------- | ------------------- |
+| Une question                                       | Le numéro de l’option, de 1 à 6, ou tes propres mots                    | 15 minutes          |
+| Un plan sensible                                   | **oui**. Cela approuve le plan, jamais la livraison                     | 15 minutes          |
+| Un rapport                                         | **oui**                                                                 | 15 minutes          |
+| Un commit qui reste sur ce poste                   | **oui**, après lecture du diff, des contrôles, du commit et de la cible | Une heure           |
+| Un commit dans un projet réglé avec `--merge push` | **oui**. Il est aussi poussé dans la base distante                      | 15 minutes          |
+| Une demande de fusion à ouvrir                     | **publie**                                                              | 15 minutes          |
+| Un long changement, sur sa propre page             | **J’ai relu et je valide**, une fois tout lu                            | Celle de son commit |
+
+Passé ce délai, demander à revoir le ticket. Faire de même si le ticket a changé ou si une autre décision est passée entre-temps. Une question peut recevoir sa réponse à tout moment si tu nommes son sujet : « Réponds 2 à la question sur les exports ». La relecture et la livraison demandent le poste qui a fait le travail.
+
+**Comment tes mots sont lus.** Pour un commit qui reste sur ce poste, « LGTM », « vas-y » ou « ok pour moi » approuve comme « oui ». Un simple compliment, comme « parfait », ne suffit pas. Un simple « fais-le » confirme le départ ou l’action qui vient d’être proposé, pas un commit. « Oui, et aussi… » approuve le commit, puis lance la suite. « Oui, mais… » est une correction.
+
+**Pour corriger un changement**, tout décrire dans un seul message. C’est possible à tout moment. L’agent reçoit exactement tes mots, quelle que soit leur longueur. Si la conversation a fait le changement elle-même, une correction claire rouvre le ticket dès l’arrivée de ton message.
+
+**Pour un changement volumineux**, demander « Ouvre la revue complète ». Cette page est privée et en lecture seule. Pour un fichier binaire, regarder dans le dossier qu’elle indique. Répondre ensuite « J’ai relu et je valide », avec un merci ou un 👍 si tu veux. Si le commit reste local, Relais l’intègre dès l’arrivée de ce message. S’il ne reste rien à faire ni à te dire, l’échange s’arrête là, avec une ligne et sans requête au modèle. Si tu avais aussi demandé un push, ou si la réponse gardait quelque chose pour après ton accord, la conversation continue avec cela. Quand une relecture par une personne est exigée, l’accord de livraison vient ensuite, à part.
+
+**Quand la base a avancé** sous un commit qui reste local, Relais la fusionne et rejoue les contrôles sans modèle. Il montre ensuite le nouveau commit, qui demande son propre accord.
 
 **Au terminal**, remplacer `ID` par le numéro du ticket et `SHA` par le hash complet vérifié.
 
-```bash
+```sh
 claude-relais status --mine
 claude-relais inbox
 claude-relais show ID
@@ -437,172 +555,507 @@ claude-relais runs ID
 claude-relais diff ID
 ```
 
-| Situation                     | Commande suivante                                                                                                                                                         |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Question avec choix           | `answer ID 2 --start` ou `answer ID "Conserver la saisie"` puis `go ID`                                                                                                   |
-| Plan en attente               | `approve ID --start` ou `answer ID "Modifier le plan sur ce point"`                                                                                                       |
-| Correction avant livraison    | `correct ID "Garder aussi les accents"` puis `go ID`                                                                                                                      |
-| Validation du résultat        | Lire les preuves et `diff ID` sur le poste du travail, puis `approve ID --commit SHA` avec le hash complet                                                                |
-| Accord reçu                   | `land ID` sur le poste détenteur                                                                                                                                          |
-| Arrêt volontaire              | `stop ID` puis `go ID` après examen. `edit ID --criteria "…"` invalide la préparation devenue obsolète                                                                    |
-| Crash du processus            | Le poste détenteur le voit au prochain lancement et libère la place, ou tout de suite avec `recover ID`. Les modifications sont conservées. Relire, puis `go ID`          |
-| Base avancée pendant l’accord | Redemander la livraison, ou après l’arrêt `recheck ID` : la nouvelle base est reprise et les contrôles sont rejoués sans modèle. Une nouvelle revue peut rester à faire   |
-| Conflit                       | `go ID` : la session du ticket le règle. Un agent dont la livraison ne demande pas ton accord le fait de lui-même                                                         |
-| Prise à rendre                | Une fois arrêté, `release ID`. Transférer les changements Git séparément. Ne pas s’approprier une prise qui pourrait encore être active                                   |
-| Demande abandonnée            | `retire ID --reason "…"`. `reopen ID` la rouvre sans démarrer de travail                                                                                                  |
-| Échecs répétés                | `show ID`, lire les logs locaux, corriger la recette ou les critères. `go ID --retry` remet à zéro le compteur des vérifications rouges. La dépense cumulée reste comptée |
-| Quota épuisé                  | `go ID` après la réouverture annoncée par Claude. Le service attend, puis reprend ce qu’il avait lancé lui-même                                                           |
+| Situation            | Suite après `claude-relais`                                                                                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Question             | `answer ID 2 --start` ou `answer ID "Garder la saisie"` puis `go ID`                                                                                                                       |
+| Plan en attente      | `approve ID --start` ou `answer ID "Garder le format précédent"`                                                                                                                           |
+| Correction attendue  | `correct ID "Garder aussi les accents"` puis `go ID`                                                                                                                                       |
+| Livraison en attente | Lire les preuves et `diff ID` sur le poste du travail, puis `approve ID --commit SHA`                                                                                                      |
+| Accord donné         | `land ID` sur le poste qui tient le ticket                                                                                                                                                 |
+| Pause                | `stop ID`, examiner, puis `go ID`. `edit ID --criteria "…"` invalide un travail devenu obsolète                                                                                            |
+| Processus mort       | Le poste qui tient le ticket le voit au prochain départ et libère la place, ou tout de suite avec `recover ID`. Les modifications sont gardées. Les relire, puis `go ID`                   |
+| Base avancée         | Demander à revoir la livraison, ou l’arrêter puis lancer `recheck ID` : la nouvelle base est reprise et les contrôles sont rejoués sans modèle. Une nouvelle relecture peut rester à faire |
+| Conflit              | `go ID` : la session du ticket le règle. Un agent dont la livraison ne demande pas ton accord le fait de lui-même                                                                          |
+| Ticket à rendre      | Une fois arrêté, `release ID`. Transférer les changements Git à part. Vérifier que le processus précédent est arrêté                                                                       |
+| Demande abandonnée   | `retire ID --reason "…"`. `reopen ID` la rouvre sans démarrer de travail                                                                                                                   |
+| Échecs répétés       | Lire `show ID` et les journaux locaux. Corriger les réglages ou les critères. `go ID --retry` remet à zéro le compte des contrôles rouges, pas ce que le ticket a dépensé                  |
+| Quota épuisé         | `go ID` après la réouverture annoncée par Claude. Le service attend, puis reprend ce qu’il avait démarré lui-même                                                                          |
 
-Une question laisse une prise nominative et libère le projet. Un ticket peut poser deux questions, ou le nombre réglé avec `claude-relais admin update-project ID --questions 10`, jusqu’à 100. Une de plus demande une reformulation. Deux refus de revue arrêtent la correction automatique. Après huit vérifications rouges, un retour humain est requis. À partir de cinq points en attente pour le compte, aucun autre agent ne démarre : traiter la file, ou relever le seuil avec `--max-decisions` sur un projet ou dans `tune`. Un seul ticket confié à un agent est en exécution ou en revue à la fois par projet. Un ticket qui t’attend ne tient aucune place, et un commit approuvé n’en demande pas pour être livré. Aucune de ces deux limites ne vise un ticket fait à la main par une conversation, ou avec `go ID --manual`. Un administrateur du magasin ouvre d’autres places avec `claude-relais admin update-project ID --parallel 3`, jusqu’à 8 : chaque ticket garde son worktree, et une livraison qui trouve la base déplacée la reprend et rejoue ses contrôles. Sur le poste, trois exécutions de tickets peuvent tourner simultanément pour un même répertoire d’état, tous profils confondus, ou le nombre réglé avec `claude-relais tune --max-runs`, jusqu’à 16. Un processus mort libère de la capacité sans transférer sa prise.
+**Quand Relais s’arrête et te demande.** Un ticket peut poser deux questions. À la troisième, il s’arrête et te demande de reformuler la demande. Un contrôle rouge revient tout seul à l’agent deux fois. Deux relectures défavorables, ou huit contrôles rouges en tout, arrêtent le ticket jusqu’à ce que tu le regardes. Avec cinq décisions qui t’attendent, aucun autre agent ne démarre : en traiter quelques-unes d’abord.
 
-`consult ID "Pourquoi ce choix ?"` démarre une consultation locale en lecture seule. Elle est facturable séparément, avec un budget de 0,75 $ par défaut, au maximum 3 $. La consultation utilise une copie de la session si une reprise est possible, sinon la note et le code. `show`, `runs`, `diff` et `note ID "…"` ne lancent aucun modèle. Une note admet 12 000 caractères, sur la ligne de commande ou avec `note ID --file notes.md`, et se pose aussi sur un ticket livré ou retiré.
+Un ticket qui t’attend ne tient aucune place, donc les autres continuent, et un commit approuvé n’en demande pas pour être livré. Les cinq décisions et les places ne comptent pas pour un ticket fait à la main, par une conversation ou par toi avec `go ID --manual`. [Toutes ces limites se changent](#ce-qui-limite-la-dépense).
 
-**Pause générale.** `claude-relais admin pause` retient tout lancement et toute reprise du magasin, sur tous les postes, et `admin pause --off` la lève. Elle revient à l’administrateur. Les réponses, les notes et les corrections restent enregistrées, et le travail qu’elles libèrent démarre à la fin de la pause. Une session déjà en cours va jusqu’à son terme, puis son ticket attend. `status` et le tableau de bord montrent la pause.
+`consult ID "Pourquoi ce choix ?"` démarre une consultation en lecture seule, payée à part, 0,75 $ par défaut et 3 $ au plus. Elle utilise une copie de la session si possible, sinon la note et le code. `show`, `runs`, `diff` et `note ID "…"` ne démarrent aucun modèle. Une note accepte 12 000 caractères, sur la ligne de commande ou avec `note ID --file notes.md`, et se pose aussi sur un ticket livré ou retiré.
+
+**Pause générale.** `claude-relais admin pause` retient tout départ sur tous les postes, et `admin pause --off` la lève. [Ce qu’elle arrête, et ce qu’elle n’arrête pas](#arrêter-un-ticket-ou-tout-arrêter).
 
 ### Relecture d’un changement volumineux
 
-`review ID` lance le relecteur Claude en lecture seule sur le poste détenteur. Il reçoit la demande, le message de fin de l’auteur et le changement, dans son premier message si tout y tient, sinon dans un fichier. Sur le parcours guidé, il lit le changement par blocs de 5 500 caractères au plus, et une réponse favorable n’est acceptée qu’après transmission du dernier. Cela vérifie la couverture du transport. La pertinence de l’avis reste à apprécier. Un fichier binaire ou un diff qui dépasse le nombre de tours possible y impose une revue humaine sans démarrer le modèle. Un avis incomplet laisse le ticket « En revue » dans `inbox`.
+`review ID` démarre un relecteur Claude en lecture seule sur le poste du travail. Il reçoit la demande, le message de fin de l’auteur et le changement, dans son premier message si tout y tient, sinon dans un fichier. Sur le parcours guidé, il lit le changement par blocs de 5 500 caractères au plus, et un avis favorable n’est accepté qu’après l’envoi du dernier. Là, un fichier binaire ou un diff trop long pour les tours prévus demande la relecture d’une personne, et aucun modèle ne démarre. Un avis incomplet laisse le ticket dans `inbox`.
 
-Après revue complète du diff, des fichiers et des contrôles, choisir une seule des commandes suivantes sur le poste du travail. L’avis est inscrit dans l’historique. Faire vérifier le risque par une autre personne quand le dépôt l’exige.
+Après avoir vérifié tous les fichiers, le diff complet et les preuves, choisir une seule commande sur le poste du travail. La décision est inscrite dans l’historique. Faire vérifier le risque par une autre personne quand le dépôt l’exige.
 
-```bash
-claude-relais review ID --manual --commit SHA --summary "Suppression et compatibilité vérifiées sur les deux formats"
+```sh
+claude-relais review ID --manual --commit SHA --summary "Compatibilité vérifiée avec les deux formats"
 claude-relais review ID --manual --commit SHA --reason "Le cas zéro est absent des tests"
 ```
 
-L’avis humain ne consomme aucun quota. Un refus demande une correction. Pour une livraison sensible, l’accord de livraison sur le SHA reste nécessaire après un avis positif. Une étape intermédiaire de chantier peut être assemblée. Le projet reste occupé pendant la revue. `stop ID` permet de suspendre le travail si la revue doit attendre.
+La relecture par une personne ne consomme aucun quota. Un refus demande une correction. Un changement sensible demande encore l’accord de livraison sur son hash. Une étape intermédiaire de chantier peut être assemblée. Un ticket en relecture garde sa place dans le projet. `stop ID` la libère si la relecture doit attendre.
 
 ### Intégration locale
 
-Le changement validé arrive sur `relais/PROJET/integration`. La commande `land` laisse la branche de base et son checkout à leur place. Pour examiner le résultat depuis le dépôt, adapter les noms de branches.
+`land` fait avancer `relais/PROJET/integration`. La branche de base et son checkout ne bougent pas. Adapter ces noms de branches.
 
-```bash
+```sh
 git log --oneline main..relais/catalogue/integration
 git diff main...relais/catalogue/integration
 ```
 
 Un commit livré est nommé comme celui d’une demande, décrit plus bas : par le modèle `--commit-subject`, sinon par le nom que l’agent a tiré des règles du projet, sinon par le titre du ticket. Sa ligne `Relais-Ticket` donne le numéro du ticket. Relais ne signe pas ses commits, même quand `commit.gpgsign` est activé. Si le dépôt exige des signatures, signer au moment de la fusion.
 
-La décision de fusionner ensuite cette branche de travail selon les usages du dépôt t’appartient. Éviter de garder la branche d’intégration extraite, car Relais refuse alors de la déplacer. Sur un autre poste, le magasin ne remplace ni `git fetch` ni le transport des commits. Si les deux machines doivent enchaîner des changements sur la même branche, préférer une forge partagée.
+Fusionner selon les usages du dépôt. Éviter d’extraire la branche d’intégration, car Relais refuse alors de la déplacer. Un magasin partagé ne transporte pas les commits : utiliser `git fetch` et pousser entre les postes. Préférer une forge partagée pour des changements qui s’enchaînent d’une machine à l’autre.
 
 ### Découvertes hors périmètre
 
-L’implémenteur avec outils peut signaler une anomalie distincte en fin de travail. En mode manuel, répéter `--finding "Constat précis"` avec `finish`. Les constats sont visibles dans le détail du ticket et signalés à sa livraison. Un constat n’affecte ni la preuve ni la file de travail. Un problème qui empêche de satisfaire les critères du ticket reste bloquant.
+L’implémenteur peut signaler une anomalie sans rapport avec son ticket. En mode manuel, répéter `--finding "Constat précis"` avec `finish`. Les découvertes sont visibles dans le détail du ticket et à sa livraison. Une découverte ne change ni la preuve ni la liste de travail. Ce qui empêche de satisfaire les critères bloque toujours le ticket.
 
-```bash
+```sh
 claude-relais status --findings
 claude-relais show ID
 claude-relais follow ID 1 --scope src --criteria "Afficher la date du second rappel"
 ```
 
-`follow` transforme une découverte d’un ticket livré en un unique brouillon du même projet. Dans un chantier, le nouveau travail dépend du ticket final. Préciser éventuellement `--title` et `--proof` puis utiliser `go` séparément.
+`follow` transforme la découverte d’un ticket livré en un seul brouillon du même projet. Dans un chantier, il dépend du ticket final. Ajouter au besoin `--title` ou `--proof`. Le lancer à part.
 
 ### Demande de fusion
 
-Définir `init --project catalogue --delivery github` ou `--delivery gitlab`. Installer et connecter respectivement [GitHub CLI](https://cli.github.com/manual/gh_pr_create) ou [GitLab CLI](https://docs.gitlab.com/cli/mr/create/). Vérifier que le dépôt a un `origin` correct, que sa base locale est à jour et que le compte peut y publier une branche. Une approbation sur le commit est requise avant la publication.
+Régler `init --project catalogue --delivery github` ou `--delivery gitlab`. Installer et connecter [GitHub CLI](https://cli.github.com/manual/gh_pr_create) ou [GitLab CLI](https://docs.gitlab.com/cli/mr/create/). Vérifier `origin`, la base locale et ton droit de pousser une branche. Approuver le commit exact avant de publier.
 
-`land ID` publie le contenu vérifié en un seul commit posé sur la base, à ton identité Git, ouvre une demande et garde son URL. Le sujet du commit sert aussi de titre à la demande. Il vient, dans cet ordre, du modèle `--commit-subject`, du nom que l’agent a tiré des règles du projet, puis du titre du ticket. La branche publiée suit la même règle avec `--branch-name`. Sans convention, c’est la branche du ticket. Un nom mal formé, égal à la base ou déjà pris sur le dépôt distant est écarté. Exemple : `tune --commit-subject "fix: {external} {title}" --branch-name "fix/{external}-{slug}"`. `{slug}` est le titre en minuscules, accents repliés : « Garder le prix zéro » donne `garder-le-prix-zero`. Les commits de travail restent sur la branche locale du ticket. Une livraison corrigée remplace la précédente sur sa branche, uniquement si celle-ci porte encore le commit publié par Relais. Un chantier garde l’historique de ses étapes.
+`land ID` publie le contenu vérifié en un seul commit posé sur la base, sous ton identité Git, ouvre une demande et garde son adresse. Les commits de travail restent sur la branche locale du ticket. Une livraison corrigée remplace la précédente sur sa branche, seulement tant que celle-ci porte encore le commit publié par Relais. Un chantier garde l’historique de ses étapes.
 
-Les hooks Git du dépôt ne s’exécutent pas sur les commits de Relais. Placer leurs vérifications dans la commande `--check`. Un changement sensible part en brouillon. `sync ID` consulte l’état de la demande à la demande. Si la forge indique une fusion du bon commit vers la bonne base, le ticket est livré. Par défaut, Relais ne fusionne aucune PR ou MR : [`--merge`](#laisser-un-projet-avancer-seul) change cela. Si le pipeline est rouge ou qu’une revue exige une modification, utiliser `sync ID --retry --reason "Correction attendue"` puis `go ID`. La correction repasse les contrôles et redemande une validation avant publication. Le suivi des pipelines n’est pas continu.
-
-### Laisser un projet avancer seul
-
-Quatre réglages retirent chacun la personne d’une étape. Tous sont désactivés par défaut, et chacun marche sans les autres.
-
-| Étape     | Réglage                                                                        | Ce que Relais fait alors                                                                              |
-| --------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| Démarrer  | `init --auto-start --day-budget 20`, et `service install` une fois par machine | Lance les tickets que tu as demandés dès qu’ils sont prêts, jusqu’à 20 USD par jour pour le projet    |
-| Valider   | `admin update-project boutique --approval checks`                              | Valide une livraison dont les contrôles sont passés, et une sensible quand sa relecture est favorable |
-| Fusionner | `init --merge push`, ou `squash`, `merge` ou `rebase` pour une demande         | Fait avancer la base sur `origin`, ou fusionne la demande dès que ses contrôles sont passés           |
-| Déployer  | `init --deploy 'npm run deploy' --accept`                                      | Lance ta commande après la fusion, sur une copie propre de la base telle que `origin` l’a             |
-
-Une question, une hypothèse du parcours guidé et une preuve `visual` t’attendent toujours. L’historique dit quelle règle a validé, jamais ton nom.
-
-Tout d’un coup, pour un projet qui pousse directement dans sa base :
+**Noms.** Le sujet du commit est aussi le titre de la demande. Il vient du modèle `--commit-subject`, sinon du nom que l’agent a tiré des règles du projet, sinon du titre du ticket. La branche publiée suit la même règle avec `--branch-name`, et c’est la branche du ticket quand il n’y a pas de convention. Un nom mal formé, égal à la base ou déjà pris sur le dépôt distant est écarté.
 
 ```sh
-claude-relais init --check 'npm test' --auto-start --day-budget 20 --budget 6 --merge push
-claude-relais admin update-project boutique --approval checks --parallel 3
-claude-relais service install
+claude-relais tune --commit-subject "fix: {external} {title}" --branch-name "fix/{external}-{slug}"
 ```
 
-Demande ensuite le départ des tickets avec `launch`, ou dans la conversation : « Lance-les ». À plusieurs, chaque poste peut aussi prendre [ce qui est proposé à tous](#une-liste-pour-plusieurs-personnes).
+| Dans un modèle | Ce qui le remplace                                                                                                |
+| -------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `{title}`      | Le titre du ticket                                                                                                |
+| `{slug}`       | Le titre en minuscules, sans accents, 48 caractères au plus : « Garder le prix zéro » donne `garder-le-prix-zero` |
+| `{id}`         | Le numéro du ticket                                                                                               |
+| `{external}`   | La référence donnée avec `--external`                                                                             |
+| `{project}`    | L’identifiant du projet                                                                                           |
 
-**Démarrer.** Le service prend les tickets marqués avec `launch`, ou créés avec `--start` pour plus tard, [chacun à son tour](#plusieurs-tickets). `status --plan` montre la liste comme il la voit. Il se réveille sur un événement, suit aussitôt un réglage modifié et ne coûte rien tant qu’il attend. Quand le quota est épuisé ou que Claude ne répond plus, il ne lance rien jusqu’à l’heure de réouverture, ou réessaie après 5 minutes, puis jusqu’à une heure. Il reprend ensuite le ticket interrompu dans sa propre session. Toute session qui obtient une réponse met fin à l’attente. `--not-before 02:00` (ou `+3h`, ou `2026-12-31T02:00`) garde un ticket pour plus tard. Chaque départ met de côté le plus que son ticket peut coûter, 12 USD sauf si `--budget` dit autre chose : avec 20 USD par jour, deux tournent à la fois, et `--budget 6` fait de la place pour trois. Ce qui reste du jour doit couvrir un quart du budget habituel d’un ticket, ou un quart du jour s’il est plus petit. Sinon les tickets attendent la fin de ce qui tourne, ou demain une fois le budget du jour dépensé. Un départ refusé avant tout travail, parce que le réseau manque par exemple, est réessayé après 1 minute, puis 5, puis 30, et sa raison est affichée.
+Les hooks Git du dépôt ne s’exécutent pas sur les commits de Relais. Mettre leurs vérifications dans la commande `--check`. Un changement sensible part en brouillon.
 
-```sh
-claude-relais service install   # un service systemd de ton compte, relancé avec ta session
-claude-relais service status    # ce qu’il peut faire pour chaque projet, et ce qui manque
-claude-relais ticket "Ménage de nuit" --criteria "..." --not-before 02:00 --start
-```
-
-Le poste doit être dédié : sinon un agent s’arrête à sa première permission. `admin pause` retient tout d’un coup. Une mise à jour relance le service avec la nouvelle version, et les tickets qu’il a lancés continuent.
-
-**Fusionner.** `--merge push` va avec la livraison locale et ne fait jamais qu’avancer la base. Si quelqu’un a poussé entre-temps, son travail est repris, le projet est préparé à nouveau et les contrôles sont rejoués. Un conflit retourne à la session du ticket. Tes commits pas encore poussés partent avec tes propres tickets, tant que le dépôt distant n’en a pas qui te manquent. Avec `--delivery github` ou `gitlab`, la demande part sur la base de ses contrôles, et Relais la surveille pendant deux heures. Un pipeline en échec met le ticket en pause. Une demande encore ouverte ensuite t’attend. Avec `--merge person`, le service regarde de temps en temps les demandes que tu fusionnes toi-même, pour que les tickets qui les suivent continuent. Une fusion refusée par la forge, ou un déploiement qui échoue après elle, t’arrive aussitôt avec sa raison et n’est pas retenté seul : règle la cause, puis lance `sync ID`.
-
-Un projet qui ne fusionne que par son propre script ajoute `--merge-command 'tools/merge.sh' --accept`. Relais le lance à la place de sa fusion, puis vérifie que la base contient bien le travail, regroupé ou non en un commit.
-
-**Déployer.** La commande tourne hors du bac à sable avec tes propres accès, d’où `--accept`. Comme la commande de fusion, elle reçoit `RELAIS_TICKET`, `RELAIS_COMMIT`, `RELAIS_BASE`, `RELAIS_BRANCH`, `RELAIS_REQUEST` et `RELAIS_REPO`. Un seul déploiement à la fois par projet, toujours le dernier état de la base, jamais un plus ancien. S’il échoue, le ticket s’arrête avec la fin du journal : corrige la cause, puis `recheck ID` déploie à nouveau sans retravailler le ticket.
+**Une fois la demande ouverte.** Par défaut, Relais ne la fusionne jamais. [`--merge`](#qui-valide-et-qui-fusionne) change cela, et Relais surveille alors la demande pendant deux heures. Une demande qu’une personne fusionne est regardée de temps en temps quand le [service](#6-laisser-un-projet-avancer-seul) tourne. Sans le service, `sync ID` cherche la fusion du bon commit dans la bonne base. Si la CI ou un relecteur demande un changement, utiliser `sync ID --retry --reason "Correction attendue"` puis `go ID`. La correction repasse par les contrôles et l’accord.
 
 ### Mode manuel
 
-```bash
+```sh
 claude-relais go ID --manual
 claude-relais plan ID "Reproduire le défaut puis le corriger"   # parcours guidé seulement
 # Écrire le test dans le worktree indiqué par go.
 claude-relais red ID
 # Modifier le code dans ce même worktree.
 claude-relais check ID
-claude-relais finish ID "Correction et vérifications effectuées"
+claude-relais finish ID "Correction vérifiée"
 ```
 
 Un ticket rapport se termine par son texte, après son plan sur le parcours guidé : `finish ID "Résumé" --report "Texte"` ou `--file rapport.md`. `show ID` affiche ensuite le rapport à approuver. Avec un texte de plus de 12 000 caractères, ou sans ce plan, `finish` refuse et laisse le ticket tel quel. Le rapport trop long d’un agent est coupé, et sa dernière ligne le dit. `ask ID "Quelle mise en page ?" --choice "Deux colonnes" --choice "Une colonne" --image avant.png` pose une question à une personne, avec jusqu’à six `--image` et un `--sound`.
 
 Un script peut faire la même chose par le magasin : voir l’[API HTTP](api.fr.md).
 
-`red` concerne les seuls tickets `tests`. Si le test gelé est lui-même faux, corrige-le dans le worktree, fais un commit, puis lance `red ID --commit SHA` : le ticket garde son plan, sa session et la preuve du premier échec. Seul le titulaire le peut, quand aucune session ne tourne. Un plan haut risque passe par `approve ID` puis `go ID --manual`. Si le résultat passe à l’état « En revue », `review ID` lance **explicitement** le relecteur Claude. Les autres étapes ci-dessus ne nécessitent aucune inférence. Une commande de recette reste du code exécutable.
+N’utiliser `red` qu’avec `tests`. Si le test gelé est lui-même faux, le corriger dans le worktree, faire un commit, puis lancer `red ID --commit SHA` : le ticket garde son plan, sa session et la preuve du premier échec. Seul le titulaire le peut, quand aucune session ne tourne. Pour un plan sensible, lancer `approve ID` puis `go ID --manual`. Si une relecture est exigée, `review ID` démarre explicitement Claude. Les étapes manuelles ci-dessus ne demandent aucun modèle. Les commandes de la recette exécutent quand même du code.
 
-## 6. Mesurer, adapter, sauvegarder
+## 6. Laisser un projet avancer seul
 
-Demande « Combien de tickets ont nécessité une réponse cette semaine ? Combien de tokens ont consommé les reprises, dont les lectures en cache ? » Le tableau **Consommation → Questions et reprises** compte les questions bloquantes, les renvois pour trop de questions et les tickets livrés après une question. Les demandes entre projets et les étapes d’un chantier sont comptées séparément.
+Écrire une liste de tickets, la lancer et partir. Relais démarre chaque ticket à son tour et joue ses contrôles. Il peut ensuite valider le résultat, le fusionner et le déployer. Tu choisis jusqu’où il va sans toi. [Voir une liste avancer seule](https://moukrea.github.io/ClaudeRelais/fr/#auto).
 
-Une reprise mesurée correspond au premier lancement de l’implémenteur ou de la planification après une réponse à une question bloquante. Elle peut comprendre plusieurs requêtes et du travail sur le code. Les tokens et l’équivalent API sont déjà inclus dans le total du ticket. Les exécutions antérieures à l’ajout de ce compteur restent sans mesure de reprise. La période porte sur la création des tickets.
+### Ce qu’il fait, et ce qu’il ne fait jamais seul
 
-```bash
-claude-relais usage --days 30
-claude-relais usage --audit --days 7
-claude-relais usage --audit --session UUID
-claude-relais usage --session UUID
-claude-relais usage ID
-claude-relais stats --space Produit --days 30
-claude-relais triage --project catalogue
-claude-relais tune
-claude-relais tune --ttl 1h --subagent-ttl 5m --lead-output 30000
-claude-relais store backup ./relais-local.sqlite --profile local
+Tout est désactivé au départ. Chaque étape a son propre réglage.
+
+| Étape     | Au départ                                                                      | Ce que tu peux permettre                                                 | Réglage                                                     |
+| --------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| Démarrer  | Tu démarres chaque ticket                                                      | Ce poste démarre les tickets lancés, dans un budget par jour             | `init --auto-start --day-budget 20`, puis `service install` |
+| Valider   | Une personne approuve chaque livraison                                         | Les contrôles valident ce qui les passe                                  | `admin update-project boutique --approval checks`           |
+| Fusionner | Le travail reste sur une branche locale, ou sa demande de fusion reste ouverte | Relais pousse le travail dans la branche de base, ou fusionne la demande | `init --merge push`, ou `squash`, `merge` ou `rebase`       |
+| Déployer  | Rien n’est déployé                                                             | Relais lance ta commande après la fusion                                 | `init --deploy 'npm ci && npm run deploy' --accept`         |
+
+Une étape peut être permise sans les autres. Seul le déploiement a besoin d’une autre : la fusion.
+
+Certaines choses n’arrivent jamais seules :
+
+- **Un ticket que personne n’a lancé ne démarre pas.** Écrire un ticket n’est pas le lancer.
+- **Relais n’ajoute aucun travail à la liste.** Ce qu’un agent remarque à côté de son ticket reste une [découverte](#découvertes-hors-périmètre) jusqu’à ce que tu en fasses un ticket.
+- **La branche de base ne fait qu’avancer.** Relais ne la réécrit jamais.
+- **Rien n’est approuvé en ton nom.** L’historique dit « Validé par la règle du projet : les contrôles sont passés. »
+
+### Le mettre en place sur un poste
+
+Il faut
+
+- Linux avec systemd, pour le service qui démarre les tickets
+- Claude Code connecté, tmux, et Bubblewrap pour les contrôles
+- un clone sur la branche qui reçoit le travail, appelée la base, avec un dépôt distant nommé `origin` où tu peux pousser
+- une commande qui contrôle le projet. Sans elle, seuls les [tickets `report`](#un-changement-plus-important) démarrent
+
+Cet exemple pousse dans la base tout ce qui passe les contrôles.
+
+1. Laisser les agents travailler sans demander d’autorisation.
+
+   ```sh
+   claude-relais setup --dedicated
+   ```
+
+   Lire l’avertissement, puis écrire `POSTE DÉDIÉ`. Ajouter `--accept` à la commande revient au même. Dès lors, dans **toutes** les sessions Relais de ce poste, Claude modifie des fichiers et utilise les accès de la machine sans te demander. Réserver une machine ou un compte à cet usage, sans accès sensible. En mode standard, chaque agent s’arrête à sa première demande d’autorisation et t’attend.
+
+2. Dans le projet, donner le contrôle, le budget et la destination.
+
+   ```sh
+   claude-relais init --check 'npm test' --auto-start --day-budget 20 --budget 6 --merge push
+   ```
+
+   Ce poste a maintenant le droit de démarrer seul les tickets lancés. Il dépense au plus 20 USD par jour sur ce projet, et 6 USD par ticket. Un changement approuvé part directement dans la base sur `origin`. Le projet prend le nom de son dossier, ici `boutique`.
+
+3. S’assurer que les contrôles passent avant tout changement.
+
+   ```sh
+   claude-relais verify
+   ```
+
+   Relais les joue sur une copie propre de la base. C’est gratuit : aucun modèle n’est appelé. S’ils échouent ici, ils échoueraient pour chaque ticket. S’ils ne trouvent pas les paquets du projet, [leur laisser lire les tiens](#dépendances-locales-en-lecture-seule).
+
+4. Laisser les contrôles valider, et trois tickets avancer côte à côte.
+
+   ```sh
+   claude-relais admin update-project boutique --approval checks --parallel 3
+   ```
+
+   Sans cela, chaque livraison t’attend et un seul ticket tourne à la fois. Avec cela, ce sont tes contrôles qui décident : s’assurer qu’ils couvrent ce qui compte. Seul un administrateur peut le faire. Sur ta propre machine, tu l’es.
+
+5. Installer le service.
+
+   ```sh
+   claude-relais service install
+   ```
+
+   Il démarre les tickets, même sans conversation ouverte, et ne coûte rien tant qu’il attend. L’installer une fois par machine. Il suit le profil actif à ce moment-là : pour en suivre un autre, l’installer à nouveau.
+
+6. Garder le service en marche après ta déconnexion, et après un redémarrage.
+
+   ```sh
+   loginctl enable-linger
+   ```
+
+7. Lire le résultat. La première ligne nomme le profil utilisé dans ce dossier.
+
+   ```sh
+   claude-relais service status
+   ```
+
+   ```text
+   profil · local
+   installé · oui
+   actif · oui
+   tourne sans session · oui
+   boutique · par jour ici, au plus 20 USD · à la fois, pour tout le monde : 3 · validé par ses contrôles · poussé dans sa base
+   ```
+
+**Pour commencer plus doucement**, sauter l’étape 4. Relais démarre alors les tickets et les contrôle, et chaque livraison attend ton accord.
+
+### Lancer une liste et la suivre
+
+Dans le chat, donner sa liste et dire « Fais des tickets de cette liste et lance-les ». Au terminal :
+
+```sh
+claude-relais ticket "Garder les prix à zéro" --criteria "Rendre 0 pour zéro et null pour un prix absent" --scope src/prix.js
+claude-relais ticket "Écrire Gratuit pour un prix à zéro" --criteria "Afficher Gratuit au lieu de 0" --depends ID
+claude-relais ticket "Ménage de nuit" --criteria "Retirer les vieux paniers" --not-before 02:00
+claude-relais launch --all
 ```
 
-`usage --days` lit les transcripts disponibles localement et déduplique les identifiants de requête. Il sépare la conversation principale des sous-contextes et propose la durée de cache qui aurait coûté le moins. `usage ID` se limite au ticket. `stats` regroupe les exécutions des tickets créés pendant la période. Les coûts sont les équivalents API transmis par Claude Code. Les données manquantes lors d’un arrêt brutal peuvent sous-estimer le total. Le plafond de lancement réduit le risque de dépassement sans constituer un verrou de facturation.
+`--depends ID` attend le ticket qui porte ce numéro, ici le premier. `--not-before` prend une heure, un délai comme `+3h`, ou une date comme `2026-12-31T02:00`. `launch` demande le départ. `claude-relais status --plan` montre ensuite la liste comme le service la suit, ici avec trois tickets de plus.
 
-**Réponses suggérées.** À partir de la deuxième réponse, Claude Code peut relire toute la conversation pour te suggérer en gris le message suivant. Sur un parcours mesuré de huit tickets, cela a ajouté environ 0,67 $, soit 8 % de la conversation. Relais désactive ces suggestions dans ses conversations, sauf avec `--direct`. Pour les garder, ajoute `"promptSuggestionEnabled": true` à tes réglages Claude Code ou lance avec `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true`.
+```text
+boutique · places prises : 0/3
+Cet appareil les démarre automatiquement, dans cet ordre. Dépensé aujourd’hui : 0.00/20.00 USD
+Ce qui passe ses contrôles est livré sans attendre personne, sauf s’il reste quelque chose à juger.
+  R-6722CD26DE · Prochain · Garder les prix à zéro
+  R-46D9F721C7 · Prochain · Arrondir le total du panier
+  R-C08E89E856 · Attend · mêmes fichiers, après R-6722CD26DE · Exporter le panier
+  R-2F3B30AED5 · Prochain · Comparer deux services de paiement
+  R-1401AEA434 · Attend · après R-6722CD26DE · Écrire Gratuit pour un prix à zéro
+  R-15B60F1B73 · Attend · pas avant 02:00 · Ménage de nuit
+```
 
-Avec `--audit`, le rapport donne la part du volume sur les requêtes d’au moins 100 000 tokens et le nombre de retours après une heure. Il classe les sorties textuelles par famille d’outils, signale les réponses de plus de 8 000 caractères et les répétitions exactes d’au moins 1 024 caractères par famille dans un même fichier de session. Les pièces non textuelles sont exclues de la taille. La comparaison utilise des empreintes en mémoire. Aucun texte, chemin, nom de serveur MCP ou contenu des commandes n’est affiché par ce classement ou envoyé au magasin. Les caractères observés dans le transcript peuvent différer du contenu réellement lu. Une seconde lecture peut être indispensable après une modification ou un compactage.
+| Ce que tu lis                      | Ce que cela veut dire                                                                                  |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `En cours`                         | Un agent y travaille. La ligne nomme le compte et le poste                                             |
+| `Prochain`                         | Il démarre quand vient son tour. Le mot reste le même quand le service est arrêté ou pendant une pause |
+| `Attend · après …`                 | Il dépend d’un ticket pas encore livré                                                                 |
+| `Attend · mêmes fichiers, après …` | Un ticket avant lui nomme les mêmes fichiers avec `--scope`                                            |
+| `Attend · pas de place libre`      | Autant de tickets tournent que le projet en permet                                                     |
+| `Attend · pas avant …`             | Tu as demandé une heure plus tardive                                                                   |
+| `Attend · À répondre`              | Son agent a posé une question. `À valider` t’attend de la même façon                                   |
 
-Le délai de cache proposé est celui qui aurait coûté le moins. Une heure coûte plus cher à écrire. Avec cinq minutes, tout le contexte est réécrit après chaque pause plus longue. `measure` signale un écart trop faible pour trancher, `insufficient` moins de trente intervalles. Une pause de plus d’une heure ne profite à aucune des deux durées. Quand l’autre durée aurait coûté moins cher, `usage` nomme le réglage de Claude Code à changer.
+[Plusieurs tickets](#plusieurs-tickets) donne les règles de l’ordre, et dit quand un seul ticket vaut mieux que plusieurs. Si une liste n’avance pas, `status --plan` et `service status` disent ce qui manque, avec la commande qui le règle.
 
-`claude-relais usage --relais --days 7` répond à une autre question. Sur ce poste et pour ce profil, quelle part du volume revient aux conversations, au mode direct, aux sous-contextes, à l’express, aux plans, aux implémenteurs, aux revues et aux consultations ? Le bilan regroupe les appels terminés par date de lancement. Il relit les compteurs produits à la fermeture de chaque conversation et le fichier `runs.jsonl` des tickets. La reprise d’une conversation ne recompte pas les requêtes des lancements précédents. Les sous-contextes sont regroupés sous leur session principale. Une conversation interrompue sans fermeture normale peut manquer. Une ligne marquée `—` n’a pas de prix confirmé. La somme des prix connus peut donc couvrir une fraction des requêtes.
+**Quand quelque chose échoue autour des tickets**, le service attend, puis continue seul.
 
-Ajouter `--project catalogue` pour les tickets de ce projet et les conversations ouvertes depuis ce dépôt lié. Les conversations ouvertes depuis un dossier parent restent dans le total du profil. Les compteurs de conversation ne sont pas envoyés au Worker. `--json` donne le détail sans le contenu des messages. Éviter d’additionner `usage`, `usage --relais` et `stats`, leurs périmètres se recouvrent.
+| Ce qui arrive                                                | Ce que fait le service                                                                                    |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| Ton quota est épuisé                                         | Il ne démarre rien avant l’heure de réouverture, puis reprend le ticket interrompu dans sa propre session |
+| Claude ne répond pas                                         | Il réessaie après 5 minutes, puis attend plus longtemps chaque fois, jusqu’à une heure                    |
+| Un départ échoue avant tout travail, sans réseau par exemple | Il réessaie après 1 minute, 5 minutes, puis toutes les 30 minutes. La liste donne la raison               |
+| La machine ou une session s’arrête                           | Il reprend le ticket où il en était, trois fois au plus                                                   |
+| Tu mets Relais à jour                                        | Il redémarre avec la nouvelle version. Les tickets en cours continuent                                    |
 
-Dans le tableau local, **Sur ce poste** compte les tokens par rôle selon la date de démarrage. La conversation qui ouvre le tableau est incluse si la transcription est disponible. Seul un navigateur connecté depuis le poste du propriétaire local voit ces totaux. Ils ne partent pas vers le Worker. Les compteurs du poste et des tickets se recoupent, éviter de les additionner.
+### Qui valide et qui fusionne
 
-Dans `stats --json` et la page Consommation, `inline` compte les corrections vérifiées fournies par le chat sans autre appel d’implémentation. `tried` compte les tickets pour lesquels une correction directe a été tentée. `fallback` compte ceux qui ont aussi demandé un implémenteur avec outils, y compris les reprises. Le taux de retour vaut `fallback / tried`. `single` se limite aux tickets déjà livrés en une requête avec une mesure complète. Un ticket express envoyé directement aux outils, par exemple pour écrire un test, ne compte pas comme un retour. La rubrique inclut les travaux en cours et en attente d’accord. Comparer les périodes à file d’attente comparable.
+**L’accord.** Une personne approuve chaque livraison, sauf avec l’un de ces réglages.
 
-`partial` compte les tickets dont une exécution n’a pas de coût final connu. Relais lit le coût dans la ligne d’état de Claude Code, puis dans le total que Claude Code écrit en fermant la session. Sans l’un ni l’autre, il estime les requêtes non couvertes d’après le coût des autres et marque l’exécution comme incomplète. Un travail fini passe quand même à ses contrôles. Une extinction brutale du processus ou une coupure réseau peut aussi laisser un coût inconnu : examiner `runs ID` et les journaux locaux avant de reprendre. Le serveur ne reçoit pas les transcripts.
+|                                                     | `init --auto-land`                                    | `admin update-project boutique --approval checks` |
+| --------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------- |
+| Où il s’applique                                    | Ce projet, sur ce poste                               | Ce projet, sur tous les postes                    |
+| Qui peut le choisir                                 | Toi                                                   | Un administrateur                                 |
+| Ce qu’il approuve                                   | Les changements à faible risque                       | Tout ce qui passe ses contrôles                   |
+| Un fichier sensible, ou plus de 400 lignes changées | Un second agent relit le changement, puis il t’attend | Un second agent relit le changement et décide     |
+| Ce qu’il lui faut                                   | La livraison locale, `--regression` et `--sensitive`  | Un contrôle                                       |
 
-La fenêtre de compactage automatique vaut par défaut 300 000 tokens dans la conversation et 250 000 pour les agents. Sur Haiku 5.5 elle vaut 130 000 : au-delà de 100 000 tokens, ce modèle coûte cinq fois plus cher. Une fenêtre plus courte choisie avec `/autocompact` est gardée, modèle par modèle. Une fenêtre plus longue peut retarder un résumé entre tickets liés. Elle laisse aussi davantage de contexte à relire aux tours suivants. Vérifie la valeur effective avec `claude-relais --dry-run` : `window` est celle de ton modèle actuel, `windows` donne les autres. Compare l’usage total à travail égal.
+`--approval checks` est celui d’un projet qui avance seul. Avec l’un comme avec l’autre, une question, une preuve `visual` et une hypothèse du parcours guidé t’attendent toujours. Le second agent est payé sur le budget du ticket.
 
-Les valeurs de `tune` s’appliquent au profil actif. Les réglages de `init` sur un projet les remplacent. Une variable Claude déjà exportée peut prévaloir dans la conversation. Contrôler `--dry-run`. Sans `--ttl` ni `--subagent-ttl`, les durées de cache choisies dans les réglages de Claude Code s’appliquent, avec `promptCacheTtl` et `subagentPromptCacheTtl` ou leurs variables dans `env`. Sans choix non plus, le cache de la conversation dure une heure. Celui de ses sous-agents dure cinq minutes, ou une heure si les derniers de ce dossier ont assez attendu des builds ou d’autres agents pour que ce soit moins cher : Relais compare les deux prix à l’ouverture, d’après la fin de leurs transcripts. Un sous-agent dont le fichier demande cinq minutes les garde. `--lead-window`, `--worker-window`, `--worker-output` et `--max-chars` ajustent les bornes. `default` à la place d’un nombre ou d’une durée rend le choix à Relais. Évaluer un changement à la fois. [Variables Claude Code](https://code.claude.com/docs/en/env-vars) et [référence CLI](https://code.claude.com/docs/en/cli-reference).
+**La fusion.** `--merge` dit ce que devient une livraison approuvée.
 
-Le répertoire local est `$RELAIS_HOME`, ou `$XDG_STATE_HOME/claude-relais`, par défaut `~/.local/state/claude-relais`. Sous `profiles/NOM/` se trouvent `recipes/`, `projects.json`, `spaces.json`, `topics/`, `jobs/ID/` et `trees/PROJET/ID/`. Les dossiers de travail, diffs et journaux peuvent contenir du code confidentiel. Ne pas les versionner. Les worktrees persistent pour inspection après une livraison. Vérifier leur état et la présence de leurs commits avant toute suppression manuelle.
+| Réglage                                                                    | Ce que fait Relais                                                                                                                   |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `--merge person`                                                           | Par défaut. Le travail reste sur la branche locale `relais/PROJET/integration`, ou sa demande attend qu’une personne la fusionne     |
+| `--merge push`                                                             | Il pousse le commit dans la base sur `origin`. Cela va avec la livraison locale                                                      |
+| `--merge squash`, `merge` ou `rebase`                                      | Il ouvre une demande, attend ses contrôles et la fusionne de cette façon. Ajouter `--delivery github` ou `gitlab` à la même commande |
+| `--merge-command 'tools/merge.sh' --accept`, avec l’un des deux précédents | Il lance ton script à la place de sa fusion, puis vérifie que la base contient le travail                                            |
 
-La sauvegarde SQLite crée un fichier privé neuf et vérifie son intégrité. Elle contient aussi les empreintes des accès. Elle ne contient pas les branches Git, fichiers de recette ni les secrets locaux en clair. Conserver les sauvegardes chiffrées et à accès restreint. Restaurer d’abord dans un `RELAIS_HOME` distinct, dans `profiles/local/store.sqlite`, sans importer d’ancien fichier WAL. Vérifier avec `status --global --all`. Garder les processus arrêtés pendant une restauration. Pour la migration depuis SQLite vers une équipe, suivre le [guide Cloudflare](cloudflare.fr.md).
+Avec `--merge push`
+
+- Le travail poussé par d’autres entre-temps est repris, et les contrôles sont rejoués. Relais le fait cinq fois au plus, puis le ticket t’attend.
+- Un conflit retourne à la session du ticket, qui le règle.
+- Tes commits pas encore poussés partent avec tes propres tickets, sauf si `origin` en a qui te manquent.
+
+Avec une demande
+
+- Relais a besoin de [`gh` ou `glab`](#demande-de-fusion), connecté.
+- Il surveille la demande pendant deux heures et ne fusionne que le commit qu’il a contrôlé. Des contrôles rouges mettent le ticket en pause. Après deux heures, la demande ouverte t’attend.
+- Avec `--merge person`, le service regarde de temps en temps les demandes que tu fusionnes toi-même. Les tickets qui les suivent continuent alors.
+
+### Déployer après la fusion
+
+```sh
+claude-relais init --deploy 'npm ci && npm run deploy' --accept
+```
+
+Cela s’ajoute aux réglages que tu as déjà. Relais lance ensuite la commande une fois le travail dans la base.
+
+- **Il faut une fusion.** Avec la livraison locale, c’est `--merge push` : sans lui, la commande est refusée. Avec une demande, le déploiement suit la fusion, quel qu’en soit l’auteur.
+- **Elle tourne sur une copie propre de la base.** Il n’y a ni `node_modules` ni `.env` dedans : la commande installe ce qu’il lui faut, comme `npm ci` ici.
+- **Elle tourne hors du bac à sable, avec tes accès.** C’est pourquoi `--accept` est obligatoire.
+- **Elle a le temps d’un contrôle**, 600 secondes sauf si `--timeout` dit autre chose.
+- **Un seul déploiement tourne à la fois** pour un projet sur ce poste. Il prend toujours le dernier état de la base, jamais un plus ancien.
+
+La commande reçoit `RELAIS_TICKET`, `RELAIS_COMMIT`, `RELAIS_BASE`, `RELAIS_BRANCH`, `RELAIS_REQUEST` pour l’adresse de la demande, et `RELAIS_REPO` pour le dossier de ton clone. Une commande de fusion reçoit la même chose.
+
+En cas d’échec, le ticket s’arrête avec la fin du journal. Corriger la cause, puis déployer à nouveau sans retravailler le ticket : `claude-relais recheck ID` après un push, `claude-relais sync ID` après une demande.
+
+### Ce qui t’attend
+
+Un ticket qui a besoin de toi s’arrête, garde son travail et libère sa place. Les autres continuent.
+
+| Pourquoi il s’arrête                                                                                                                                                 | Que faire                                                        |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| L’agent pose une question                                                                                                                                            | Répondre                                                         |
+| La livraison demande une personne : la règle est `person`, la preuve est `visual`, ou l’agent a fait une hypothèse sur le parcours guidé                             | La lire, puis l’approuver ou la renvoyer                         |
+| Les contrôles échouent encore après deux corrections automatiques, une seconde relecture refuse, la session n’a rien changé, ou les contrôles d’une demande échouent | Lire `show ID`, dire quoi faire avec `note ID "…"`, puis `go ID` |
+| Le ticket a épuisé son budget                                                                                                                                        | Le relever avec `init --budget 10`, puis `go ID`                 |
+| Sa session a été coupée plus de trois fois                                                                                                                           | `go ID`                                                          |
+| La forge refuse la fusion, la demande est encore ouverte après deux heures, ou le déploiement échoue                                                                 | Corriger la cause, puis `sync ID`, ou `recheck ID` après un push |
+
+**Où le voir.** Quand seul le service tourne, rien ne sonne et aucune fenêtre ne s’ouvre. Regarder au retour :
+
+```sh
+claude-relais status --plan   # toute la liste
+claude-relais inbox           # seulement ce qui a besoin de toi
+```
+
+**À traiter**, dans le tableau de bord, montre la même chose, tout comme le prochain message d’une conversation.
+
+**Comment répondre pour que le travail reprenne**
+
+| Où                    | Que faire                                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Le tableau de bord    | Répondre, approuver ou renvoyer. Le poste qui tient le ticket continue seul                                                    |
+| `claude-relais inbox` | Taper le numéro de l’option ou tes propres mots. Le travail reprend                                                            |
+| Une conversation      | Dire « Réponds 2 à la question sur les exports »                                                                               |
+| Le terminal           | `claude-relais answer ID 2 --start` sur le poste qui tient le ticket. Sans `--start`, la réponse est gardée et rien ne reprend |
+
+### Ce qui limite la dépense
+
+| Limite                    | Au départ                         | Comment la changer                             | Ce qu’elle couvre                                 |
+| ------------------------- | --------------------------------- | ---------------------------------------------- | ------------------------------------------------- |
+| Budget d’un ticket        | 12 USD                            | `init --budget 6`                              | Un ticket, avec ses corrections et ses relectures |
+| Budget d’un jour          | Aucun. `--auto-start` en exige un | `init --day-budget 20`                         | Un projet sur un poste, à l’heure de ce poste     |
+| Tickets côte à côte       | 1, 8 au plus                      | `admin update-project boutique --parallel 3`   | Un projet, tous postes confondus                  |
+| Tickets sur une machine   | 3, 16 au plus                     | `tune --max-runs 5`                            | Tous les projets et profils de cette machine      |
+| Décisions qui t’attendent | 5                                 | `init --max-decisions 10`, ou avec `tune`      | Ton compte. Au-delà, rien de nouveau ne démarre   |
+| Questions d’un ticket     | 2, 100 au plus                    | `admin update-project boutique --questions 10` | Un ticket                                         |
+| Requêtes d’une session    | 300, 500 au plus                  | `init --turns 200`                             | Une session d’agent                               |
+| Durée d’une session       | 12 heures                         | Fixe                                           | Une session d’agent                               |
+
+**Comment le jour se partage.** Le vrai coût d’un ticket n’est connu qu’à sa fin, donc chaque départ met tout son budget de côté. Avec 20 USD par jour et trois places, deux tickets tournent à la fois à 12 USD chacun, et trois avec `--budget 6`. Un ticket a besoin d’au moins un quart de son budget pour démarrer. S’il reste moins, il attend la fin d’un autre, ou demain une fois l’argent dépensé.
+
+Les montants sont des équivalents API. Une requête déjà partie peut dépasser un peu : voir [ce que couvre le budget](#ce-que-couvre-le-budget).
+
+**Une liste libère ton temps. Ce n’est pas la façon la moins chère de travailler.** Chaque ticket est une session qui relit le projet. Les mêmes changements demandés dans une seule conversation coûtent moins.
+
+### Une liste pour plusieurs personnes
+
+Sur un [magasin partagé](cloudflare.fr.md), plusieurs machines peuvent avancer dans la même liste. Chaque machine libre prend le ticket suivant. [Voir une équipe partager une liste](https://moukrea.github.io/ClaudeRelais/fr/#list).
+
+1. **Un administrateur, une fois,** laisse les contrôles valider et ouvre les places.
+
+   ```sh
+   claude-relais admin update-project boutique --approval checks --parallel 3 --profile equipe
+   ```
+
+   `equipe` est le nom du magasin partagé sur son poste. Sans `--parallel`, un seul ticket tourne à la fois pour toute l’équipe, et les autres machines attendent.
+
+2. **Chaque personne, sur chaque poste,** lance ces commandes dans son propre clone, une fois connectée au magasin. Ce sont celles de la [mise en place sur un poste](#le-mettre-en-place-sur-un-poste), avec deux ajouts. La première ligne rend le magasin partagé actif. Avec `--take-offered`, le poste prend aussi les tickets proposés à tous.
+
+   ```sh
+   claude-relais profile use equipe
+   claude-relais setup --dedicated
+   claude-relais init --project boutique --check 'npm test' --auto-start --day-budget 20 --merge push --take-offered --accept
+   claude-relais verify
+   claude-relais service install
+   loginctl enable-linger
+   ```
+
+3. **Un responsable** du projet propose les tickets et les lance. Dans le chat, dire « Propose ces tickets à tous et lance-les ». Au terminal, `--assignee '*'` propose un ticket, avec `ticket` ou `edit`, et `launch` demande son départ.
+
+**Qui prend quoi ?** Un poste prend d’abord les tickets de sa propre personne, puis ceux proposés à tous. Deux postes ne travaillent jamais sur le même ticket : le premier l’obtient, l’autre est refusé avant tout travail et passe au suivant. Le ticket porte alors le nom de la personne dont le poste l’a pris. Un ticket confié à une personne ne démarre que sur les postes de cette personne.
+
+- **Tes accès, ton quota.** `--take-offered` exécute ici ce que d’autres ont écrit, c’est pourquoi `--accept` est obligatoire. Pour la même raison, seuls la personne affectée ou un responsable peuvent lancer un ticket.
+- **Le résultat doit atteindre les autres.** Le réglage est refusé si ce poste garde ses livraisons pour lui : ajouter `--merge push`, ou `--delivery github` ou `gitlab`.
+- **Tes commits non poussés restent à toi.** Un ticket proposé à tous part de ce que le dépôt distant contient, pas de ce que ce poste y ajoute.
+- **Les questions** vont à qui tient le ticket. Son auteur peut aussi y répondre, ou renvoyer une livraison avec ce qu’il faut corriger, et le travail continue où il est.
+- **Une livraison qui attend un accord** prévient son auteur et qui tient le ticket. Les responsables ne reçoivent pas d’alerte : ils la trouvent dans **À traiter**, sur le tableau de bord.
+- **Un jour a une limite sur chaque poste.** Deux postes avec `--day-budget 20` peuvent dépenser 40 USD ensemble.
+- **Aucune seconde personne n’est obligatoire.** Qui a fait le travail peut aussi l’approuver. Pour exiger quelqu’un d’autre, protéger la branche sur la forge Git.
+
+**Un poste ne répond plus.** Après dix minutes, sa place est libre pour un autre ticket. Son propre ticket reste à lui, puisque le travail est là, et `status --plan` dit « aucun signe de son appareil ». Le poste le reprend à son retour. Pour confier le ticket à un autre sans attendre, un responsable lance
+
+```sh
+claude-relais stop ID      # retirer le travail au poste muet
+claude-relais release ID   # rendre le ticket, qui n’est plus lancé
+claude-relais launch ID    # le prochain poste libre le prend
+```
+
+Le travail recommence depuis la base. Ce que le poste muet n’avait pas livré reste chez lui. Si le ticket était confié à une personne, ajouter `claude-relais edit ID --assignee '*'` avant `launch`.
+
+**Donner à chaque poste un nom clair**, celui que les autres lisent dans la liste : ajouter `--label "Fixe du bureau"` à `login`. Si le magasin utilise une autorité de certification privée, donner son fichier PEM à `RELAIS_CA_CERT` avant `login` et `service install`. Pour ne plus prendre les tickets proposés à tous, lancer `claude-relais init --no-take-offered`.
+
+### Arrêter un ticket ou tout arrêter
+
+| Ce que tu veux arrêter                | Commande               | Ce qui se passe                                                           |
+| ------------------------------------- | ---------------------- | ------------------------------------------------------------------------- |
+| Un ticket qui n’a pas démarré         | `launch ID --off`      | Il reste écrit et ne démarre plus                                         |
+| Un ticket en cours                    | `stop ID`              | Sa session s’arrête et son travail est gardé. `go ID` le reprend          |
+| Les départs d’un projet, sur ce poste | `init --no-auto-start` | Ce qui tourne va jusqu’à son terme                                        |
+| Tous les départs de ce poste          | `service remove`       | Ce qui tourne va jusqu’à son terme                                        |
+| Tous les départs, sur tous les postes | `admin pause`          | Voir ci-dessous. `admin pause --off` la lève. Réservé à un administrateur |
+
+**Une pause n’est pas un arrêt d’urgence.** Elle retient tout départ et toute reprise. Les réponses, les notes et les corrections restent enregistrées, et le travail qu’elles libèrent démarre à la fin de la pause. Mais une session déjà en cours va jusqu’à son terme. Si son travail passe les contrôles et ne demande l’accord de personne, il est quand même poussé, fusionné et déployé. S’il lui faut une autre session, pour une correction ou une relecture, cette session est refusée. Le ticket reste alors en pause jusqu’à ton `go ID`, après la pause.
+
+Pour tout arrêter maintenant, lancer `admin pause`, puis `stop ID` pour chaque ticket que `status --plan` montre `En cours`. `status`, `status --plan` et le tableau de bord montrent la pause. `service status` ne la montre pas.
+
+### Tout désactiver
+
+Dans chaque projet, sur chaque poste :
+
+```sh
+claude-relais init --no-auto-start --no-take-offered --merge person --deploy ''
+```
+
+Garder ces options dans une seule commande : un déploiement sans fusion est refusé. Si une commande de fusion est réglée, ajouter `--merge-command ''`.
+
+Puis, pour le projet et pour la machine :
+
+```sh
+claude-relais admin update-project boutique --approval person   # une personne approuve à nouveau
+claude-relais service remove                                    # plus rien ne démarre ici
+claude-relais setup --standard                                  # les agents redemandent les autorisations
+```
+
+## 7. Mesurer, adapter, sauvegarder
+
+### Voir ce qui a été consommé
+
+Demander « Combien de tickets ont nécessité une réponse cette semaine ? Combien de tokens ont consommé les reprises, dont les lectures en cache ? » Le tableau **Consommation → Questions et reprises** compte les questions bloquantes, les arrêts pour trop de questions et les tickets livrés après une question. Les demandes entre projets et les étapes d’un plan sont comptées à part.
+
+Une reprise mesurée est le premier lancement d’implémentation ou de planification après la réponse à une question bloquante. Elle peut comprendre plusieurs requêtes et du travail sur le code. Ces tokens et l’équivalent API sont déjà dans le total du ticket. Les filtres de date portent sur la création des tickets.
+
+```sh
+claude-relais usage --days 30
+claude-relais usage ID
+claude-relais usage --session UUID
+claude-relais usage --audit --days 7
+claude-relais usage --audit --session UUID
+claude-relais usage --relais --days 7
+claude-relais stats --space Produit --days 30
+```
+
+Choisir une vue par question. Leurs périmètres se recouvrent : ne jamais les additionner.
+
+- **`usage`** lit les transcripts disponibles sur ce poste et compte chaque requête une fois. Il sépare la conversation principale des sous-contextes et propose la durée de cache qui aurait coûté le moins. `usage ID` se limite à un ticket.
+- **`usage --audit`** donne la part des requêtes d’au moins 100 000 tokens et le nombre de retours après une heure. Il classe les sorties textuelles par famille d’outils. Il signale celles de plus de 8 000 caractères, et les répétitions exactes d’au moins 1 024 caractères par famille et par fichier de session. Il compare des empreintes en mémoire et laisse de côté ce qui n’est pas du texte. Il n’affiche et n’envoie aucun contenu, chemin, nom de serveur ou commande. Une seconde lecture peut être nécessaire après une modification ou un compactage.
+- **`usage --relais`** répartit la consommation de ce poste et de ce profil entre conversations, sessions directes, sous-contextes, express, plans, implémenteurs, relectures et consultations. Il compte les appels terminés par date de lancement, d’après les compteurs écrits à la fermeture de chaque conversation et le `runs.jsonl` des tickets. Une conversation reprise ne recompte pas ses lancements précédents. Les sous-contextes suivent leur parent. Une conversation interrompue peut manquer. Un tiret signale un prix non confirmé, donc une somme peut ne couvrir qu’une partie des requêtes. `--project catalogue` garde les tickets de ce projet et les conversations ouvertes depuis lui, sans celles ouvertes depuis un dossier parent. Les compteurs restent sur ce poste. `--json` donne le détail sans le texte des messages.
+- **`stats`** regroupe le travail des tickets créés pendant la période. Les coûts sont les équivalents API transmis par Claude Code. Un arrêt brutal peut en laisser de côté.
+
+`claude-relais triage --project catalogue` regarde les tickets ouverts eux-mêmes : doublons possibles, tickets sans activité depuis une semaine, postes qui ne répondent plus.
+
+**Réponses suggérées.** Après chaque réponse à partir de la deuxième, Claude Code peut relire toute la conversation pour suggérer en gris ton prochain message. Ces requêtes se paient comme les autres. Relais les désactive dans ses conversations, sauf avec `--direct`. Pour les garder, mettre `"promptSuggestionEnabled": true` dans les réglages de Claude Code ou lancer avec `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true`.
+
+**Sur ce poste**, dans le tableau de bord local, montre les tokens par rôle. Le filtre porte sur la date de démarrage de la session. La conversation qui ouvre le tableau est incluse si son transcript est disponible. Seul un navigateur connecté depuis le poste du propriétaire local voit ces totaux. Ils ne sont pas envoyés au magasin partagé.
+
+Dans `stats --json` et **Consommation**, `inline` compte les corrections vérifiées fournies par le chat sans autre appel d’implémentation. `tried` compte les tickets avec un essai de correction directe. `fallback` compte ceux qui ont aussi demandé les outils, reprises comprises. Le taux vaut `fallback / tried`. `single` compte les tickets livrés en une requête avec une mesure complète. Un ticket envoyé directement aux outils ne compte pas comme un retour. Comparer des périodes où le travail en attente se ressemble.
+
+`partial` compte les tickets dont une exécution n’a pas de coût final connu. Relais lit le coût dans la ligne d’état de Claude Code, puis dans le total que Claude Code écrit en fermant la session. Sans l’un ni l’autre, il estime les requêtes manquantes d’après le coût des autres et marque l’exécution comme incomplète. Un travail fini passe quand même à ses contrôles. Un arrêt brutal ou une coupure réseau peut aussi laisser un coût inconnu : regarder `runs ID` et les journaux locaux avant de reprendre. Le serveur ne reçoit aucun transcript.
+
+### Régler le cache et le contexte
+
+```sh
+claude-relais tune   # les réglages actuels
+claude-relais tune --ttl 1h --subagent-ttl 5m --lead-output 30000
+```
+
+**Cache.** La durée que propose `usage` est celle qui aurait coûté le moins. Une heure coûte plus cher à écrire. Avec cinq minutes, tout le contexte est réécrit après chaque pause plus longue. `measure` signale un écart trop faible pour trancher, `insufficient` moins de 30 intervalles. Une pause de plus d’une heure ne profite à aucune des deux. Quand l’autre durée aurait coûté moins cher, `usage` nomme le réglage de Claude Code à changer.
+
+**Fenêtre de contexte.** La fenêtre de compactage automatique vaut par défaut 300 000 tokens dans la conversation et 250 000 pour les agents. Sur Haiku 5.5 elle vaut 130 000, car ce modèle applique un tarif plus élevé au-delà de 100 000 tokens. Une fenêtre plus courte choisie avec `/autocompact` est gardée, modèle par modèle. Une fenêtre plus longue peut retarder un résumé entre tickets liés. Elle laisse aussi plus de contexte à relire aux tours suivants. Vérifier la valeur réelle avec `claude-relais --dry-run` : `window` est celle du modèle actuel, `windows` donne les autres. Comparer la consommation totale à travail égal.
+
+**Ce qui l’emporte.** `tune` s’applique au profil choisi, et les réglages d’un projet le remplacent. Des variables Claude déjà exportées peuvent passer avant dans le chat : vérifier avec `--dry-run`. Sans `--ttl` ni `--subagent-ttl`, les durées de cache choisies dans les réglages de Claude Code s’appliquent, avec `promptCacheTtl` et `subagentPromptCacheTtl` ou leurs variables dans `env`. Sans choix là non plus, le cache de la conversation dure une heure. Celui de ses sous-agents dure cinq minutes, ou une heure si les derniers de ce dossier ont assez attendu des builds ou d’autres agents pour que ce soit moins cher : Relais compare les deux prix à l’ouverture, d’après la fin de leurs transcripts. Un sous-agent dont le fichier demande cinq minutes les garde.
+
+Régler `--lead-window`, `--worker-window`, `--worker-output` et `--max-chars` un à la fois. `default` à la place d’un nombre ou d’une durée rend le choix à Relais. Voir les [variables de Claude Code](https://code.claude.com/docs/en/env-vars) et la [référence CLI](https://code.claude.com/docs/en/cli-reference).
+
+### Fichiers et sauvegardes
+
+Relais garde tout dans `$RELAIS_HOME`, ou `$XDG_STATE_HOME/claude-relais`, ou sinon `~/.local/state/claude-relais`. Chaque profil a son propre dossier sous `profiles/`. [Ce que contient chaque fichier](#rester-sur-un-seul-poste) est le même pour tous, mais les tickets d’un magasin partagé sont sur son serveur.
+
+Les journaux, les diffs et les worktrees peuvent contenir du code privé. Ne pas les versionner. Les worktrees restent pour inspection après une livraison. Vérifier leur état et leurs commits avant de les supprimer.
+
+Pour un profil local, `claude-relais store backup` copie les tickets pendant que Relais tourne. Voir [comment sauvegarder, restaurer et déménager](#rester-sur-un-seul-poste). La copie contient aussi les empreintes de tes clés d’accès : la chiffrer et limiter qui peut la lire. Essayer d’abord une restauration dans un `RELAIS_HOME` séparé. Un magasin partagé a [ses propres sauvegardes](cloudflare.fr.md#5-exploitation-et-sauvegardes).
+
+### Variables d’environnement
+
+Les définir dans le shell qui démarre Relais.
+
+| Variable                                                                   | Effet                                                                                                                                   |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `RELAIS_HOME`                                                              | Dossier où Relais garde tout                                                                                                            |
+| `RELAIS_PROFILE`                                                           | Profil à utiliser, sauf si `--profile` en nomme un autre                                                                                |
+| `RELAIS_LANG`                                                              | Langue : `en`, `fr` ou `system`. `--lang` passe avant                                                                                   |
+| `RELAIS_DEVICE`                                                            | Nom de ce poste quand il se connecte, sauf si `login --label` en donne un                                                               |
+| `RELAIS_CA_CERT`                                                           | Fichier PEM de l’autorité de certification du magasin partagé, si elle est privée                                                       |
+| `RELAIS_BIN_DIR`                                                           | Dossier où l’installateur place le programme, `~/.local/bin` sauf indication contraire. Une mise à jour garde le dossier qu’elle trouve |
+| `RELAIS_TERMINAL`                                                          | [Où s’ouvrent les agents](#travailler-dans-le-terminal-dun-agent) : `tmux` ou `jaunt`                                                   |
+| `RELAIS_QUESTIONS`, `RELAIS_NOTIFY`, `RELAIS_STATUS_LINE`, `RELAIS_REVIEW` | [Où apparaissent questions, alertes et accords](#5-répondre-valider-et-livrer)                                                          |
+
+Le [service](#6-laisser-un-projet-avancer-seul) garde les valeurs que `PATH`, `LANG`, `CLAUDE_CONFIG_DIR`, `RELAIS_HOME`, `RELAIS_LANG` et `RELAIS_CA_CERT` avaient à son installation. Il ne voit pas tes autres variables. Après un changement, lancer à nouveau `claude-relais service install`.

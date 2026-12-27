@@ -246,7 +246,7 @@ claude-relais whoami
 claude-relais projects
 ```
 
-Saisir le code quand le terminal le demande. Le magasin devient le profil par défaut de ce poste. Les tickets déjà présents restent dans le profil `local`. Si `projects` n’affiche aucun projet, demander un rôle. Ensuite, [lier son clone](#lier-un-clone).
+Saisir le code quand le terminal le demande. Les autres voient ce poste sous le nom de l’ordinateur : ajouter `--label "Fixe du bureau"` à `login` pour en choisir un autre. Le magasin devient le profil par défaut de ce poste. Les tickets déjà présents restent dans le profil `local`. Si `projects` n’affiche aucun projet, demander un rôle. Ensuite, [lier son clone](#lier-un-clone).
 
 **Un code web reçu ?** Ouvrir l’adresse dans un navigateur et y saisir le code. Il dure 5 minutes.
 
@@ -419,7 +419,7 @@ La copie peut être relancée. Elle ajoute ce qui est nouveau et ignore ce qui e
 
 - les chemins nommés par un ticket, les noms des fichiers modifiés, les empreintes des commits et les liens des demandes de fusion,
 - les noms des contrôles courants comme `node --test`, et les noms des tests déjà en échec avant le changement,
-- le modèle, les jetons, les coûts et les identifiants de session,
+- le modèle, les tokens, les coûts et les identifiants de session,
 - les noms des postes et le journal des accès,
 - les fiches d’interface, les demandes entre projets et les chantiers d’espace.
 

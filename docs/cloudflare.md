@@ -246,7 +246,7 @@ claude-relais whoami
 claude-relais projects
 ```
 
-Type the code when asked. The store becomes the default profile of this device. Tickets you already had stay in the `local` profile. If `projects` shows nothing, ask for a role on a project. Then [link your clone](#link-your-clone).
+Type the code when asked. The others see this device under the name of the computer: add `--label "Office desktop"` to `login` to choose another one. The store becomes the default profile of this device. Tickets you already had stay in the `local` profile. If `projects` shows nothing, ask for a role on a project. Then [link your clone](#link-your-clone).
 
 **You received a web code?** Open the address in a browser and type the code there. It lasts 5 minutes.
 
