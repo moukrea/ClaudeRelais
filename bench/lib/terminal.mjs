@@ -230,7 +230,7 @@ export class Terminal {
   }
   // Waits until the screen shows what was just typed. On a loaded machine the keys would otherwise
   // reach Claude Code all at once, which is how it recognises a paste.
-  async shows(part, patience = 20000) {
+  async shows(part, patience = 90000) {
     const bare = (text) => text.replace(/[\s│|]/g, '');
     const end = bare(part).slice(-20);
     for (const until = Date.now() + patience; Date.now() < until; await delay(40))
