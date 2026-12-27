@@ -10,15 +10,17 @@ test.use({ locale: 'fr-FR', colorScheme: 'dark', reducedMotion: 'reduce' });
 
 // Where each walkthrough lives, and the station of each of its steps.
 const walks = {
+  fix: ['start', ['Toi', 'Ticket', 'Chat', 'Contrôles', 'Accord', 'Livré']],
   here: ['demo', ['Toi', 'Ticket', 'Chat', 'Contrôles', 'Chat', 'Accord', 'Livré']],
-  fix: ['start', ['Toi', 'Ticket', 'Agent', 'Contrôles', 'Accord', 'Livré']],
-  question: ['questions', ['Agent', 'Toi', 'Toi', 'Agent']],
+  typo: ['demo', ['Toi', 'Chat', 'Contrôles', 'Accord']],
+  sensitive: ['demo', ['Toi', 'Chat', 'Contrôles', 'Accord', 'Livré']],
+  question: ['questions', ['Toi', 'Agent', 'Toi', 'Toi', 'Agent']],
   approve: ['review', ['Contrôles', 'Accord', 'Livré']],
   report: ['chat', ['Toi', 'Ticket', 'Agent', 'Accord', 'Livré']],
   cross: ['cross-project', ['Toi', 'Ticket', 'Livré', 'Agent', 'Contrôles', 'Livré']],
+  auto: ['auto', ['Toi', 'Ticket', 'Agent', 'Contrôles', 'Livré', 'Accord', 'Toi']],
   team: ['team', ['L’équipe', 'Ticket', 'Agent', 'Accord', 'Livré']],
-  plan: ['demo', ['Ticket', 'Toi', 'Agent', 'Contrôles', 'Accord']],
-  express: ['demo', ['Toi', 'Ticket', 'Contrôles', 'Accord']],
+  list: ['team', ['L’équipe', 'Ticket', 'Agent', 'Livré', 'Agent', 'L’équipe']],
 };
 const find = (page, kind) => page.locator(`#${walks[kind][0]} [data-walk=${kind}]`);
 const shown = (walk) => walk.locator('.walk-steps > li.on');
@@ -58,7 +60,7 @@ test('A fix goes from the message to an intact draft, in six plain steps', async
   const titles = [
     'Tu décris ce que tu veux',
     'Relais en fait un ticket',
-    'Un agent code dans une copie du projet',
+    'Claude code dans une copie du projet',
     'Relais lance les contrôles',
     'Tu relis et tu donnes ton accord',
     'C’est livré, ton brouillon est intact',
@@ -70,8 +72,7 @@ test('A fix goes from the message to an intact draft, in six plain steps', async
     expect(words).toBeLessThan(32);
     if (i === 0) await expect(shown(walk).locator('.w-bubble')).toContainText('livraison gratuite');
     if (i === 2) await expect(shown(walk)).toContainText('brouillon intact');
-    if (i === 4)
-      await expect(shown(walk).locator('.w-bubble')).toHaveText(/Je valide cette livraison\./);
+    if (i === 4) await expect(shown(walk).locator('.w-row').last()).toHaveText(/No → Yes/);
     if (i < titles.length - 1) await walk.locator('.walk-next').click();
   }
   await expect(shown(walk)).toContainText('relais/boutique/integration');
@@ -85,7 +86,9 @@ test('A question brings the work back to the reader, then to the agent', async (
   await page.goto(host.url + 'fr/#questions');
   const walk = find(page, 'question');
   const at = () => walk.evaluate((el) => el.style.getPropertyValue('--at'));
-  // The request and its ticket are already behind when the story starts.
+  await expect(shown(walk).locator('.w-bubble')).toContainText('Fais-le en arrière-plan');
+  await walk.locator('.walk-next').click();
+  // The request and its ticket are behind once the agent asks.
   await expect(walk.locator('.walk-track li.done')).toHaveText(['Toi', 'Ticket']);
   expect(await at()).toBe('2');
   await expect(shown(walk).locator('.w-bubble.asking')).toContainText('Le port est offert ?');
@@ -107,8 +110,14 @@ test('A story marks the station it never visits', async ({ page }) => {
   await expect(report.locator('.walk-track li.done')).toHaveCount(4);
   await expect(report.locator('.walk-track li.skipped')).not.toHaveClass(/done/);
   await expect(shown(report)).toContainText('aucun');
-  await page.goto(host.url + 'fr/#express');
-  await expect(find(page, 'express').locator('.walk-track li.skipped')).toHaveText('Agent');
+});
+
+test('Work done by the conversation never shows an agent', async ({ page }) => {
+  for (const kind of ['fix', 'here', 'typo', 'sensitive', 'question', 'auto']) {
+    await page.goto(host.url + 'fr/#' + walks[kind][0]);
+    const third = find(page, kind).locator('.walk-track li').nth(2);
+    await expect(third).toHaveText(['question', 'auto'].includes(kind) ? 'Agent' : 'Chat');
+  }
 });
 
 test('The keyboard steps through a walkthrough and the search opens the matching step', async ({
@@ -119,10 +128,8 @@ test('The keyboard steps through a walkthrough and the search opens the matching
   await walk.locator('.walk-next').focus();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
-  await expect(shown(walk).locator('small')).toHaveText('3 / 6 · Agent');
-  await expect(walk.locator('.walk-status')).toHaveText(
-    '3 / 6 · Un agent code dans une copie du projet',
-  );
+  await expect(shown(walk).locator('small')).toHaveText('3 / 6 · Chat');
+  await expect(walk.locator('.walk-status')).toHaveText('3 / 6 · Claude code dans une copie du projet');
   await page.keyboard.press('ArrowLeft');
   await expect(shown(walk).locator('small')).toHaveText('2 / 6 · Ticket');
   await page.goto(host.url + 'fr/#install');
@@ -130,10 +137,10 @@ test('The keyboard steps through a walkthrough and the search opens the matching
   await page.locator('#query').fill('une revue indépendante');
   await page.keyboard.press('Enter');
   await expect(page.locator('#demo')).toBeVisible();
-  await expect(shown(find(page, 'plan')).locator('h3')).toHaveText(
+  await expect(shown(find(page, 'sensitive')).locator('h3')).toHaveText(
     'Après les tests, une revue indépendante',
   );
-  await expect(find(page, 'plan')).toBeInViewport();
+  await expect(find(page, 'sensitive')).toBeInViewport();
 });
 
 test('With reduced motion nothing moves until the reader asks', async ({ page }) => {
@@ -175,7 +182,7 @@ test.describe('with motion', () => {
     await page.mouse.move(2, 2);
     await expect(walk).not.toHaveAttribute('data-held', '');
     await page.clock.runFor(6600);
-    await expect(step()).toHaveText('3 / 6 · Agent');
+    await expect(step()).toHaveText('3 / 6 · Chat');
     // Any step the reader chooses ends the automatic play.
     await walk.locator('.walk-prev').click();
     await page.mouse.move(2, 2);
@@ -198,12 +205,12 @@ test.describe('with motion', () => {
     await page.setViewportSize({ width: 1100, height: 620 });
     await page.goto(host.url + 'fr/#demo');
     const first = page.locator('#demo [data-walk=fix]'),
-      express = find(page, 'express');
+      typo = find(page, 'typo');
     await expect(first).toHaveAttribute('data-playing', '');
     await expect(first).not.toHaveAttribute('data-held', '');
-    await expect(express).not.toHaveAttribute('data-playing', '');
-    await express.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-    await expect(express).toHaveAttribute('data-playing', '');
+    await expect(typo).not.toHaveAttribute('data-playing', '');
+    await typo.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await expect(typo).toHaveAttribute('data-playing', '');
     await expect(first).toHaveAttribute('data-held', '');
     // A screen too short to hold a whole walkthrough still starts it.
     await page.setViewportSize({ width: 700, height: 360 });
@@ -218,8 +225,8 @@ test('Links published before the redo still open the right place', async ({ page
   for (const [hash, target] of [
     ['in-chat', '#demo [data-walk=here]'],
     ['solo', '#demo [data-walk=fix]'],
-    ['protected', '#demo [data-walk=plan]'],
-    ['express', '#demo [data-walk=express]'],
+    ['protected', '#demo [data-walk=sensitive]'],
+    ['express', '#demo [data-walk=typo]'],
     ['report-ticket', '#chat [data-walk=report]'],
     ['native-tools', '#start'],
     ['checkout', '#checkout .w-compare'],

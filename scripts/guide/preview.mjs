@@ -20,7 +20,7 @@ export async function preview() {
     if (
       pathname.startsWith(base) &&
       type &&
-      /^((en|fr)\/)?index\.html$|^proposal(\.fr)?\.html$|^(ui|screenshots)\/[a-z0-9/-]+\.[a-z0-9]+$/.test(
+      /^((en|fr)\/)?index\.html$|^propos(al(\.fr)?|ition)\.html$|^(ui|screenshots)\/[a-z0-9/-]+\.[a-z0-9]+$/.test(
         file,
       )
     ) {

@@ -89,9 +89,49 @@ export function reference(k, page) {
         ],
         [
           'claude-relais usage --relais --days 7',
-          l('Mesurer les sessions du poste', 'Measure sessions on this machine'),
+          l('Mesurer les sessions du poste', 'Measure sessions on this computer'),
         ],
         ['claude-relais stats --days 7', l('Mesurer les tickets', 'Measure tickets')],
+      ],
+    ],
+    [
+      l('Mode autonome', 'Autonomous mode'),
+      [
+        [
+          'claude-relais init --auto-start --day-budget 20',
+          l(
+            'Démarrer seul les tickets lancés, dans une limite par jour',
+            'Start launched tickets alone, within a daily limit',
+          ),
+        ],
+        [
+          'claude-relais init --merge push',
+          l(
+            'Pousser ce qui est validé sur la branche de base',
+            'Push what is approved to the base branch',
+          ),
+        ],
+        [
+          'claude-relais admin update-project boutique --approval checks',
+          l('Laisser les tests valider les livraisons', 'Let the tests approve deliveries'),
+        ],
+        [
+          'claude-relais admin update-project boutique --parallel 3',
+          l('Ouvrir trois places pour tout le monde', 'Open three places for everyone'),
+        ],
+        [
+          'claude-relais init --take-offered --accept',
+          l('Prendre aussi les tickets proposés à tous', 'Also take the tickets offered to everyone'),
+        ],
+        [
+          'claude-relais service install',
+          l('Continuer sans session ouverte', 'Go on with no session open'),
+        ],
+        ['claude-relais launch ID --off', l('Retirer un départ demandé', 'Withdraw a requested start')],
+        [
+          'claude-relais init --no-auto-start',
+          l('Ne plus rien démarrer seul ici', 'Start nothing alone here any more'),
+        ],
       ],
     ],
     [
@@ -126,9 +166,13 @@ export function reference(k, page) {
         [
           'claude-relais admin pause',
           l(
-            'Retenir tout lancement et toute reprise, `--off` pour lever',
-            'Hold every launch and resumption, `--off` to lift',
+            'Retenir tout lancement et toute reprise (--off pour lever)',
+            'Hold every launch and resumption (--off to lift)',
           ),
+        ],
+        [
+          'claude-relais store backup ~/relais.sqlite --profile local',
+          l('Sauvegarder les tickets locaux', 'Back up the local tickets'),
         ],
         [
           'claude-relais admin log',
@@ -199,7 +243,7 @@ export function reference(k, page) {
       p(
         l(
           'Vérifie les filtres et le profil. Le code web ne fonctionne qu’une fois et pendant cinq minutes. Sur un poste connecté, génère un nouveau code. Un lecteur web le demande à l’administrateur.',
-          'Check filters and profile. A web code works once within five minutes. Generate another from an enrolled machine. Browser-only readers ask the administrator.',
+          'Check filters and profile. A web code works once within five minutes. Generate another from a linked device. Browser-only readers ask the administrator.',
         ),
       ),
       sh('claude-relais web-code'),
@@ -221,8 +265,8 @@ export function reference(k, page) {
       l('Le ticket ne démarre pas', 'The ticket will not start'),
       p(
         l(
-          'Vérifie la recette, le rôle, les dépendances, le budget et la prise. Un dépôt sans commit ou sans preuve ne peut pas exécuter un ticket. Cinq décisions en attente peuvent bloquer les nouveaux départs.',
-          'Check project commands, role, dependencies, budget and claim. A repository needs a commit and a check command to run tickets. Five pending decisions can block new starts.',
+          'Vérifie les commandes du projet, ton rôle, les dépendances, le budget et qui tient le ticket. Le dépôt doit avoir un commit, et une commande de test pour tout ticket qui change du code. Cinq décisions en attente bloquent les nouveaux départs.',
+          'Check the project commands, your role, dependencies, budget and who holds the ticket. The repository needs a commit, and a check command for any ticket that changes code. Five pending decisions block new starts.',
         ),
       ),
       k.say(
@@ -230,6 +274,34 @@ export function reference(k, page) {
           'Que manque-t-il pour lancer ce ticket ? Vérifie les dépendances et les décisions en attente.',
           'What is blocking this ticket? Check dependencies and pending decisions.',
         ),
+      ),
+    ),
+    details(
+      l('Une liste lancée n’avance pas', 'A launched list does not move'),
+      p(
+        l(
+          '`status --plan` dit ce que chaque ticket attend. `service status` dit ce que ce poste a le droit de démarrer, et ce qui manque : le service, un budget du jour, le mode dédié.',
+          '`status --plan` says what each ticket waits for. `service status` says what this computer may start, and what is missing: the service, a daily budget, dedicated mode.',
+        ),
+      ),
+      sh('claude-relais status --plan\nclaude-relais service status'),
+      link(
+        '#auto',
+        l('Revoir les réglages du mode autonome', 'Review the settings of the autonomous mode'),
+        'play',
+      ),
+    ),
+    details(
+      l('J’ai déplacé mon dépôt', 'I moved my repository'),
+      p(
+        l(
+          'Relais retient le chemin complet de chaque clone. Corrige-le dans le fichier `projects.json` de ton profil, puis relie le dossier depuis son nouvel emplacement.',
+          'Relais remembers the full path of each clone. Correct it in the `projects.json` file of your profile, then link the folder again from its new location.',
+        ),
+      ),
+      sh(
+        'nano ~/.local/state/claude-relais/profiles/local/projects.json\nclaude-relais init --project boutique',
+        l('Profil local', 'Local profile'),
       ),
     ),
     details(
@@ -250,8 +322,8 @@ export function reference(k, page) {
       l('Le chat refuse mon accord', 'The chat rejected my approval'),
       p(
         l(
-          'Demande le détail d’un seul ticket. Vérifie la dernière version, puis réponds directement. Si le diff est trop long ou le poste différent, relis-le sur la machine détentrice.',
-          'Ask for a single ticket. Check its latest version, then reply directly. For a large diff or a different device, review on the owning machine.',
+          'Demande à revoir un seul ticket, puis réponds avec les mots que Relais affiche. « Oui » suffit sous un diff. Après une revue complète, il faut « J’ai relu et je valide ». Un accord vaut pour la version montrée, sur le poste qui a le code.',
+          'Ask to see a single ticket again, then answer with the words Relais shows. “Yes” is enough under a diff. After a full review it takes “I reviewed and approve”. An approval holds for the version shown, on the device that has the code.',
         ),
       ),
       link('#review', l('Relire et livrer', 'Review and deliver')),

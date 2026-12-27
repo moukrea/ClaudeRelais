@@ -1,4 +1,4 @@
-import { icon, esc } from './kit.mjs';
+import { icon } from './kit.mjs';
 
 function machine(kind) {
   const shape = { database: 'layers', terminal: 'terminal', cloud: 'cloud' }[kind];
@@ -27,42 +27,50 @@ export function topology({ l, choices, list, link }) {
     l('Mode de stockage', 'Storage mode'),
     [
       [
-        l('Sur un poste', 'One machine'),
-        `<div class="network">${post(l('Mon poste', 'My machine'))}${join}${box('SQLite', 'database', l('Tickets locaux', 'Local tickets'))}</div>`,
+        l('Sur un poste', 'One computer'),
+        `<div class="network">${post(l('Mon poste', 'My computer'))}${join}${box('SQLite', 'database', l('Tickets locaux', 'Local tickets'))}</div>`,
         list(
           [
             l('Accès', 'Access'),
             l(
-              'Ton profil local est prêt dès le premier lancement.',
-              'Your local profile is ready on first launch.',
+              'Rien à créer. Ton profil local est prêt dès le premier lancement.',
+              'Nothing to create. Your local profile is ready on first launch.',
             ),
           ],
           [
-            l('Navigateur', 'Browser'),
+            l('Tableau de bord', 'Dashboard'),
             l(
-              'Le serveur local s’arrête avec Ctrl+C dans le terminal.',
-              'Press Ctrl+C in the terminal to stop the local server.',
+              'Sur cet ordinateur uniquement, à `http://127.0.0.1:8788`.',
+              'On this computer only, at `http://127.0.0.1:8788`.',
             ),
           ],
+          [l('Mode autonome', 'Autonomous mode'), l('Oui, sur ce poste.', 'Yes, on this computer.')],
         ),
-        link('#space', l('Lier mes dépôts', 'Link repositories')),
+        link('#local', l('Rester sur un seul poste', 'Stay on one computer'), 'monitor'),
       ],
       [
-        l('Plusieurs postes', 'Multiple machines'),
+        l('Plusieurs postes', 'Several computers'),
         `<div class="network group">${post(l('Maison', 'Home'))}${join}${box('Worker + D1', 'cloud', l('Tickets et droits', 'Tickets and roles'))}${join}${post(l('Bureau', 'Work'))}</div>`,
         list(
           [
             l('Partagé', 'Shared'),
             l(
-              'Comptes, droits par projet, tickets, états, preuves et journal.',
-              'Accounts, project roles, tickets, status, evidence and history.',
+              'Tickets, questions, réponses, résultats, coûts, comptes et droits par projet.',
+              'Tickets, questions, answers, results, costs, accounts and roles per project.',
             ),
           ],
           [
-            l('Sur chaque poste', 'On each machine'),
+            l('Sur chaque poste', 'On each computer'),
             l(
-              'Clone Git, tests, recettes, sessions Claude et notes. Partage le code via ta forge.',
-              'Git clone, tests, checks, Claude sessions and notes. Share code via your Git host.',
+              'Code, tests, réglages du projet, sessions Claude et notes. Le code passe par ton hébergeur Git.',
+              'Code, tests, project settings, Claude sessions and notes. Code goes through your Git host.',
+            ),
+          ],
+          [
+            l('Mode autonome', 'Autonomous mode'),
+            l(
+              'Oui, et plusieurs postes peuvent se partager une liste.',
+              'Yes, and several computers can share a list.',
             ),
           ],
         ),
@@ -71,31 +79,5 @@ export function topology({ l, choices, list, link }) {
       ],
     ],
     'map',
-  );
-}
-export function graph({ l, choices }, chat = false) {
-  const metrics = chat
-    ? [
-        ['Tokens', '35,50', '64.50', 'chat-tokens'],
-        [l('Coût API', 'API cost'), '15,14', '84.86', 'chat-cost'],
-      ]
-    : [
-        ['Tokens', '84,76', '15.24', 'tokens'],
-        [l('Coût API', 'API cost'), '64,07', '35.93', 'cost'],
-        [l('Durée', 'Time'), '44,52', '55.48', 'time'],
-      ];
-  return choices(
-    chat
-      ? l('Mesure avec la conversation', 'Chat comparison')
-      : l('Choisir une mesure', 'Choose a metric'),
-    metrics.map(([label, gain, left, id]) => [
-      label,
-      `<div class="chart ${id}"><strong>−${l(gain, gain.replace(',', '.'))} %</strong>
- <p>${chat ? l('Version 0.1 · Médiane de 3 paires · conversation et accord inclus', 'Version 0.1 · Median of 3 pairs · chat and approval included') : l('Version 0.1 · Médiane de 9 paires · exécution seule', 'Version 0.1 · Median of 9 pairs · execution only')}</p>
- <div class="barLabel">${chat ? l('Claude Code seul', 'Claude Code alone') : l('Implémenteur avec outils', 'Implementer with tools')}<b>100</b></div><div class="bar"><span></span></div>
- <div class="barLabel">${chat ? 'Claude Relais' : 'Express'}<b>${esc(l(left.replace('.', ','), left))}</b></div><div class="bar express"><span></span></div>
- </div>`,
-    ]),
-    'metrics',
   );
 }

@@ -15,6 +15,8 @@
   --edge: color-mix(in srgb, var(--ink) 9%, transparent);
   --reading: light-dark(#343432, #d8d8d5);
   --sub: light-dark(#63635e, #adada8);
+  /* Claude Code alone in the charts, told apart from the Relais bar at a glance. */
+  --alone: light-dark(#51514d, #85857f);
   background: var(--bg);
   color: var(--ink);
   scroll-padding-top: calc(var(--top) + 24px);
@@ -533,7 +535,7 @@ details .facts,
 .steps h2 {
   font-size: 19px;
 }
-.block:has(.cards) {
+.block:has(> :is(.cards, .steps)) {
   box-shadow: none;
   background: none;
   padding: 9px 0 0;
@@ -963,7 +965,7 @@ dialog::backdrop {
   font-size: 14px;
 }
 
-/* Storage diagram and measured savings */
+/* Storage diagram */
 .network {
   display: flex;
   align-items: center;
@@ -972,68 +974,6 @@ dialog::backdrop {
   border-radius: 14px;
   background: var(--hover);
   padding: 24px 16px;
-}
-.chart strong {
-  font-size: 34px;
-  letter-spacing: -0.04em;
-  line-height: 1.2;
-  color: var(--go-ink);
-}
-.chart p {
-  color: var(--sub);
-  font-size: 14px;
-}
-.barLabel {
-  display: flex;
-  gap: 12px;
-  justify-content: space-between;
-  font-size: 14px;
-  margin: 17px 0 5px;
-}
-.barLabel b {
-  font: 500 14px var(--mono);
-}
-.chart .bar {
-  display: block;
-  background: var(--track);
-  height: 13px;
-  padding: 0;
-  min-height: 0;
-  border-radius: 10px;
-  overflow: hidden;
-}
-.chart .bar span {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: 10px;
-  background: var(--ink-2);
-  transform-origin: left;
-  animation: fill 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.chart .express span {
-  background: var(--go);
-  animation: shorten 0.92s cubic-bezier(0.35, 0.8, 0.2, 1) 0.25s backwards;
-}
-.chat-tokens .express span {
-  width: 64.5%;
-}
-.chat-cost .express span {
-  width: 84.86%;
-}
-.tokens .express span {
-  width: 15.24%;
-}
-.cost .express span {
-  width: 35.93%;
-}
-.time .express span {
-  width: 55.48%;
-}
-@keyframes shorten {
-  from {
-    width: 100%;
-  }
 }
 @keyframes fill {
   from {
@@ -1254,10 +1194,6 @@ dialog::backdrop {
   .tabs button:only-of-type {
     width: 100%;
   }
-  .metrics .tabs button {
-    flex-basis: auto;
-    white-space: nowrap;
-  }
   .tabs:has(button:nth-child(4)) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1333,12 +1269,6 @@ dialog::backdrop {
   .bar #modes a {
     padding: 5px 4px;
     font-size: 12.5px;
-  }
-  .dir svg {
-    width: 15px;
-  }
-  .dir {
-    padding-inline: 4px !important;
   }
   .tabs button {
     font-size: 12px;
@@ -1662,6 +1592,107 @@ dialog::backdrop {
   }
 }
 
+/* The cost of each use. A bar starts from the dearer side, and the amounts and
+   words beside it stand on their own. */
+.uses {
+  container-type: inline-size;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.uses-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  color: var(--sub);
+  font-size: 14px;
+}
+.uses-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.uses-key i {
+  width: 14px;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--alone);
+}
+:is(.uses, .uses-key) i.relais {
+  background: var(--teal);
+}
+.uses li {
+  border-top: 1px solid var(--edge);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 16px;
+  align-items: center;
+  padding: 12px 0;
+  break-inside: avoid;
+}
+.uses li:last-child {
+  padding-bottom: 0;
+}
+.use-name b {
+  display: block;
+  font-weight: 600;
+}
+.use-name small {
+  color: var(--sub);
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+.use-bar {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 2px;
+}
+.use-bar i {
+  display: block;
+  height: 8px;
+  border-radius: 0 4px 4px 0;
+  background: var(--alone);
+  transform-origin: left;
+}
+.use-cost {
+  color: var(--sub);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.use-cost b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.use-change {
+  grid-row: 1;
+  grid-column: 2;
+  align-self: start;
+  max-width: 9.5em;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: right;
+}
+.use-change.less {
+  color: var(--go-ink);
+}
+.use-change.more {
+  color: var(--stop);
+}
+@container (min-width: 600px) {
+  .uses li {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 7.5em 8.5em;
+  }
+  .use-bar,
+  .use-change {
+    grid-column: auto;
+    grid-row: auto;
+    align-self: center;
+  }
+  .use-cost {
+    text-align: right;
+  }
+}
+
 /* One scale per comparison. The amounts and words also stand on their own. */
 .chain-chart {
   container-type: inline-size;
@@ -1711,7 +1742,7 @@ dialog::backdrop {
 }
 .chain-row i {
   display: block;
-  background: var(--ink-2);
+  background: var(--alone);
   height: 100%;
   border-radius: inherit;
   transform-origin: left;
@@ -1782,7 +1813,8 @@ dialog::backdrop {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .chain-row i {
+  .chain-row i,
+  .use-bar i {
     animation: fill 0.45s ease-out;
   }
 }

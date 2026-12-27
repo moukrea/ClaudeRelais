@@ -8,8 +8,8 @@ export function cross(k, page) {
     l('Entre projets', 'Across projects'),
     l('Un sujet, deux dépôts', 'One topic, two repositories'),
     l(
-      'Ouvre `claude-relais` à la racine de l’espace. Décris le résultat voulu et les projets concernés. Relais demande ton accord avant de partager le travail.',
-      'Open `claude-relais` at the workspace root. Describe the outcome and name the projects involved. Relais asks before sharing work.',
+      'Ouvre `claude-relais` à la racine de l’espace. Décris le résultat voulu et les projets concernés. Relais demande ton accord avant de partager le travail. Le dernier projet doit avoir un test commun, sinon Relais refuse le plan.',
+      'Open `claude-relais` at the workspace root. Describe the outcome and name the projects involved. Relais asks before sharing work. The last project needs a joint test, otherwise Relais refuses the plan.',
     ),
     walk(k, 'cross'),
     `<div class="after">${link('#shared-contract', l('Ce qui passe entre projets', 'What crosses projects'), 'people')}${link('#joint-check', l('Préparer le test commun', 'Set up the joint test'), 'branch')}</div>`,

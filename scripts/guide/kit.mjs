@@ -34,9 +34,16 @@ export const esc = (t) =>
 export function kit(lang, prefix) {
   const en = lang === 'en',
     l = (fr, english) => (en ? english : fr);
+  // An amount, a French quote or a mark never starts or ends a line alone.
+  const fine = (t) => {
+    const kept = t.replaceAll(/(\d) (?=[€%$])/g, '$1\u00a0');
+    return en ? kept : kept.replaceAll('« ', '«\u00a0').replaceAll(/ (?=[»:;?!])/g, '\u00a0');
+  };
   const text = (t) =>
     esc(t)
-      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .split('`')
+      .map((part, i) => (i % 2 ? `<code>${part}</code>` : fine(part)))
+      .join('')
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   const copy = (label) =>
     `<button class="copy iconBtn" aria-label="${esc(label)}" data-tip="${esc(label)}" data-copy>${icon('copy', 16)}${icon('check', 16)}</button>`;
@@ -94,6 +101,7 @@ export function kit(lang, prefix) {
     choices,
     list,
     cards,
+    fine,
     text,
   };
 }

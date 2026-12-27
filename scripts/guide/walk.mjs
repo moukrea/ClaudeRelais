@@ -1,6 +1,5 @@
 // Every walkthrough uses the same track of six stations and one panel per
 // step. A story only chooses which station is active and what the panel shows.
-import { readFileSync } from 'node:fs';
 import { esc, icon } from './kit.mjs';
 
 const order = ['you', 'ticket', 'agent', 'checks', 'approval', 'delivered'];
@@ -12,7 +11,6 @@ const shapes = {
   approval: 'eye',
   delivered: 'box',
 };
-const nbsp = (text) => text.replaceAll(/(\d) (€|%|\$)/g, '$1 $2');
 
 // The sentences a reader may type. tests/walkthrough.test.mjs sends them to
 // the real command, so a bubble can never show words the product refuses.
@@ -23,13 +21,15 @@ export function script(lang) {
       'Je veux la livraison gratuite dès 50 € d’achats. Garde les 5 € en dessous et teste les deux cas.',
       'Make shipping free on orders of $50 or more. Keep the $5 fee below that and test both cases.',
     ),
+    background: l(
+      'Fais-le en arrière-plan : livraison gratuite dès 50 € d’achats, 5 € en dessous, et un test pour les deux cas.',
+      'Do this in the background: free shipping on orders of $50 or more, the $5 fee below that, and a test for both cases.',
+    ),
     question: l(
       'Un panier de 52 € passe à 48 € après remise. Le port est offert ?',
       'A coupon cuts a $52 order to $48. Does it still ship free?',
     ),
     answer: l('Utilise le montant après remise.', 'Use the discounted amount.'),
-    opinion: l('Demande un second avis.', 'Get a second opinion.'),
-    plan: l('Je valide le plan.', 'I approve the plan.'),
     delivery: l('Je valide cette livraison.', 'I approve this delivery.'),
     yes: l('Oui.', 'Yes.'),
     price: l(
@@ -44,49 +44,157 @@ export function script(lang) {
       'Dès 50 € d’achats, offre le port dans l’API et affiche-le dans la boutique. Teste les deux ensemble.',
       'Make shipping free from $50 in the API and show it in the shop. Test them together.',
     ),
+    launch: l(
+      'Fais des tickets de cette liste et lance-les.',
+      'Turn this list into tickets and launch them.',
+    ),
+    offer: l(
+      'Écris un ticket pour chacun de ces trois changements, propose-les à tous et lance-les.',
+      'Write a ticket for each of these three changes, offer them to everyone and launch them.',
+    ),
   };
 }
 
 function stories(k) {
-  const { l, lang, text } = k;
+  const { l, lang, text, fine } = k;
   const say = script(lang);
-  const you = l('Toi', 'You');
+  const you = l('Toi', 'You'),
+    lea = l('Léa', 'Lea');
   const cart = l('panier.js', 'cart.js'),
     cartTest = l('panier.test.js', 'cart.test.js'),
     home = l('accueil.js', 'home.js'),
     shop = l('boutique', 'shop');
   const price = l('prix.js', 'price.js');
+  const integration = `relais/${shop}/integration`;
   const passed = l('réussi', 'passed'),
     changed = l('modifié', 'changed');
+  const free = l('Livraison gratuite dès 50 €', 'Free shipping from $50');
+  const zero = l('Garder les prix à zéro', 'Keep zero prices'),
+    total = l('Total du panier', 'Total of the cart'),
+    exporting = l('Export du panier', 'Export the cart'),
+    gratis = l('Afficher « Gratuit »', 'Show “Free”');
   // Small, concrete objects. Each panel shows one or two of them.
   const bubble = (who, words, tone = '') =>
-    `<div class="w-bubble ${tone}"><b>${esc(who)}</b><span>${nbsp(esc(words))}</span></div>`;
+    `<div class="w-bubble ${tone}"><b>${esc(who)}</b><span>${fine(esc(words))}</span></div>`;
   const row = (label, value, tone = '') =>
-    `<div class="w-row ${tone}">${tone === 'ok' ? icon('check', 15) : ''}<span>${nbsp(text(label))}</span><b>${nbsp(text(value))}</b></div>`;
+    `<div class="w-row ${tone}">${tone === 'ok' ? icon('check', 15) : ''}<span>${text(label)}</span><b>${text(value)}</b></div>`;
   const card = (shape, title, ...rows) =>
-    `<div class="w-card"><div class="w-cap">${icon(shape, 16)}<b>${nbsp(esc(title))}</b></div>${rows.join('')}</div>`;
+    `<div class="w-card"><div class="w-cap">${icon(shape, 16)}<b>${fine(esc(title))}</b></div>${rows.join('')}</div>`;
   const pair = (...cards) => `<div class="w-pair">${cards.join('')}</div>`;
   const action = (label, primary = false) =>
     `<span class="w-action${primary ? ' primary' : ''}">${esc(label)}</span>`;
   const tests = (...rows) =>
     card('check', l('Contrôles', 'Checks'), ...rows.map(([n, v]) => row(n, v ?? passed, 'ok')));
-  const copy = (...rows) => card('folder', l('Copie de l’agent', 'The agent’s copy'), ...rows);
+  const copy = (...rows) => card('folder', l('Copie du ticket', 'The ticket’s copy'), ...rows);
+  const form = row(l('Accord', 'Approval'), 'No → Yes');
+  const diff = (file, before, after, ...rows) =>
+    `<div class="w-card w-diff"><div class="w-cap">${icon('tickets', 16)}<b>${file}</b></div><code class="minus">− ${before}</code><code class="plus">+ ${after}</code>${rows.join('')}</div>`;
+  const misspelt = [l('libelles.js', 'labels.js'), l('Livraion', 'Shiping'), l('Livraison', 'Shipping')];
+  // By default the conversation itself does the work.
+  const chat = { agent: 'Chat' };
 
   return {
-    here: {
-      title: l('Un ticket dans la conversation', 'A ticket in the conversation'),
+    fix: {
+      title: l('Un correctif, du message à la livraison', 'A fix, from your message to delivery'),
       lede: l(
-        'Un prix à zéro disparaît. Tu suis la correction dans le chat, du premier test raté à l’accord local.',
-        'A zero price disappears. Follow the fix in chat from a failed check to local approval.',
+        'Tu veux la livraison gratuite dès 50 €. Tu as un brouillon en cours dans le même dossier.',
+        'You want free shipping from $50. You have a draft in progress in the same folder.',
       ),
-      names: { agent: 'Chat' },
+      names: chat,
+      steps: [
+        [
+          'you',
+          l('Tu décris ce que tu veux', 'You say what you want'),
+          l(
+            'Dans le chat de `claude-relais`, avec tes mots. Aucune commande à apprendre.',
+            'In the `claude-relais` chat, in your own words. No command to learn.',
+          ),
+          bubble(you, say.request, 'mine'),
+        ],
+        [
+          'ticket',
+          l('Relais en fait un ticket', 'Relais turns it into a ticket'),
+          l(
+            'Il s’ouvre tout seul et garde tes mots. Il reste là si tu fermes le chat.',
+            'It opens by itself and keeps your own words. It stays when you close the chat.',
+          ),
+          card(
+            'tickets',
+            free,
+            row(l('Ta demande', 'Your request'), l('gardée mot pour mot', 'kept word for word')),
+            row(l('Copie du projet', 'Copy of the project'), l('créée', 'created'), 'ok'),
+          ),
+        ],
+        [
+          'agent',
+          l('Claude code dans une copie du projet', 'Claude codes in a copy of the project'),
+          l(
+            'C’est la même conversation : elle sait déjà ce que vous avez dit. Ton dossier ne bouge pas.',
+            'It is the same conversation, so it knows what you discussed. Your folder is untouched.',
+          ),
+          pair(
+            card(
+              'folder',
+              l('Ton dossier', 'Your folder'),
+              row(home, l('brouillon intact', 'draft untouched')),
+            ),
+            copy(row(cart, changed), row(cartTest, changed)),
+          ),
+        ],
+        [
+          'checks',
+          l('Relais lance les contrôles', 'Relais runs the checks'),
+          l(
+            'À la fin de la réponse, les tests du projet tournent dans la copie, sans ton brouillon. Un test rouge repart dans la conversation.',
+            'When the reply ends, the project’s tests run in the copy, without your draft. A failing test goes back to the conversation.',
+          ),
+          tests(['node --test'], ['node --check ' + cart]),
+        ],
+        [
+          'approval',
+          l('Tu relis et tu donnes ton accord', 'You review and approve'),
+          l(
+            'Le changement complet s’ouvre dans ton navigateur. Le formulaire du terminal part sur **No** : choisis **Yes** pour livrer.',
+            'The full change opens in your browser. The form in the terminal starts at **No**: choose **Yes** to deliver.',
+          ),
+          card(
+            'eye',
+            l('2 fichiers modifiés', '2 files changed'),
+            row(cart, '+1 −1'),
+            row(cartTest, '+9'),
+            form,
+          ),
+        ],
+        [
+          'delivered',
+          l('C’est livré, ton brouillon est intact', 'Delivered, and your draft is intact'),
+          l(
+            'Le commit testé arrive sur une branche d’intégration. `main` ne bouge pas : la fusion finale reste ta décision.',
+            'The tested commit lands on an integration branch. `main` does not move: the final merge stays your call.',
+          ),
+          card('branch', integration, row('a41c9e2', free, 'ok')) +
+            card(
+              'folder',
+              l('Ton dossier', 'Your folder'),
+              row(home, l('brouillon toujours là', 'draft still there')),
+            ),
+        ],
+      ],
+    },
+    here: {
+      title: l('Quand un test échoue', 'When a test fails'),
+      lede: l(
+        'Un prix à zéro disparaît. La première correction casse autre chose : la conversation la reprend avant de te demander ton accord.',
+        'A zero price disappears. The first fix breaks something else: the conversation corrects it before asking for your approval.',
+      ),
+      names: chat,
       steps: [
         [
           'you',
           l('Tu décris le cas à corriger', 'Describe the failing case'),
           l(
-            'La conversation connaît déjà le calcul des prix. Tu peux continuer ici sans choisir de modèle ni d’effort.',
-            'The conversation already knows the price calculation. Keep going here without choosing a model or effort.',
+            'La conversation connaît déjà le calcul des prix. Tu gardes ton modèle et ton effort habituels.',
+            'The conversation already knows the price calculation. You keep your usual model and effort.',
           ),
           bubble(you, say.price, 'mine'),
         ],
@@ -97,9 +205,7 @@ function stories(k) {
             'Le ticket a sa propre copie Git. La conversation y travaille avec ce qu’elle a déjà lu. Tes fichiers en cours restent en place.',
             'The ticket gets a separate Git worktree. The conversation reuses what it has read. Your current files stay in place.',
           ),
-          card(
-            'folder',
-            l('Copie du ticket', 'Ticket worktree'),
+          copy(
             row(price, 'p || null'),
             row(l('Test existant', 'Existing test'), l('absent → null', 'missing → null')),
           ),
@@ -108,13 +214,13 @@ function stories(k) {
           'agent',
           l('Le chat essaie une correction', 'Chat tries a fix'),
           l(
-            'La première tentative affiche bien zéro. La conversation ajoute le test demandé puis passe la main à Relais pour les contrôles du projet.',
-            'The first attempt shows zero. The conversation adds the requested test and asks Relais to run the project checks.',
+            'La première tentative affiche bien zéro. La conversation ajoute le test demandé et termine sa réponse.',
+            'The first attempt shows zero. The conversation adds the requested test and ends its reply.',
           ),
           card(
             'terminal',
             price,
-            row(l('Essai', 'Attempt'), 'p || 0'),
+            row(l('Essai', 'Attempt'), '`p || 0`'),
             row(l('Nouveau test', 'New test'), '0 → 0'),
           ),
         ],
@@ -134,7 +240,7 @@ function stories(k) {
         ],
         [
           'agent',
-          l('La conversation corrige et vérifie', 'Chat fixes it and checks again'),
+          l('La conversation corrige, Relais revérifie', 'Chat fixes it, Relais checks again'),
           l(
             'Le changement conserve zéro et réserve null aux valeurs absentes. Les contrôles passent. Relais prépare le commit.',
             'The fix keeps zero and returns null for missing values. Both checks pass. Relais prepares the commit.',
@@ -142,7 +248,7 @@ function stories(k) {
           card(
             'terminal',
             price,
-            row(l('Correction', 'Fix'), 'p ?? null'),
+            row(l('Correction', 'Fix'), '`p ?? null`'),
             row('0', '0', 'ok'),
             row(l('Absent', 'Missing'), 'null', 'ok'),
           ),
@@ -151,133 +257,158 @@ function stories(k) {
           'approval',
           l('Tu relis avant de valider', 'Review before approving'),
           l(
-            'La revue complète s’ouvre sur ton poste. Vérifie les deux fichiers, les contrôles et la cible. Le formulaire attend sur **No**. Tu choisis **Yes** puis tu valides.',
-            'The full review opens locally. Inspect both files, the checks and the target. The form starts at **No**. Choose **Yes** and confirm.',
+            'La revue complète s’ouvre sur ton poste. Vérifie les deux fichiers, les contrôles et la cible, puis choisis **Yes**.',
+            'The full review opens on your computer. Check both files, the checks and the target, then choose **Yes**.',
           ),
           card(
             'eye',
-            'relais/' + shop + '/integration',
+            integration,
             row('node --test', passed, 'ok'),
             row(l('Commit relu', 'Reviewed commit'), 'fb5e782cb292'),
-            row(l('Accord', 'Approval'), 'No → Yes'),
+            form,
           ),
         ],
         [
           'delivered',
           l('Le commit relu est intégré', 'The reviewed commit lands'),
           l(
-            'Relais vérifie à nouveau la base et la révision du ticket. Le commit rejoint la branche locale. Tu peux poursuivre la conversation sans message d’accord supplémentaire.',
-            'Relais checks the base and ticket revision again. The commit lands on the local branch. You can continue without another approval message.',
+            'Le commit rejoint la branche locale. Tu peux poursuivre la conversation, sans autre message d’accord.',
+            'The commit lands on the local branch. You can go on with the conversation, without another approval message.',
           ),
           card(
             'branch',
-            'relais/' + shop + '/integration',
+            integration,
             row('fb5e782cb292', l('intégré', 'integrated'), 'ok'),
             row('main', l('inchangée', 'unchanged')),
           ),
         ],
       ],
     },
-    fix: {
-      title: l('Un correctif, du message à la livraison', 'A fix, from your message to delivery'),
+    sensitive: {
+      title: l('Un fichier sensible : une relecture en plus', 'A sensitive file: one more review'),
       lede: l(
-        'Tu veux la livraison gratuite dès 50 €. Tu as un brouillon en cours dans le même dossier.',
-        'You want free shipping from $50. You have a draft in progress in the same folder.',
+        'Le projet déclare le panier sensible. Pour la même livraison gratuite, un second agent relit le changement.',
+        'The project marks the cart as sensitive. For the same free shipping, a second agent reviews the change.',
       ),
+      names: chat,
       steps: [
         [
           'you',
-          l('Tu décris ce que tu veux', 'You say what you want'),
+          l('Tu demandes comme d’habitude', 'You ask as usual'),
           l(
-            'Dans le chat de `claude-relais`, avec tes mots. Aucune commande à apprendre.',
-            'In the `claude-relais` chat, in your own words. No command to learn.',
+            'Tu n’as rien de spécial à écrire. Relais reconnaît le fichier.',
+            'There is nothing special to type. Relais recognises the file.',
           ),
           bubble(you, say.request, 'mine'),
         ],
         [
-          'ticket',
-          l('Relais en fait un ticket', 'Relais turns it into a ticket'),
-          l(
-            'Le ticket garde la demande, ce qui prouvera que c’est réussi et les fichiers concernés. Il reste là si tu fermes le chat.',
-            'The ticket keeps the request, what will prove it works and the files involved. It stays when you close the chat.',
-          ),
-          card(
-            'tickets',
-            l('Livraison gratuite dès 50 €', 'Free shipping from $50'),
-            row(
-              l('Réussi si', 'Done when'),
-              l('49 € paie 5 €, 50 € ne paie rien', '$49 pays $5, $50 pays nothing'),
-            ),
-            row(l('Fichiers', 'Files'), cart + ', ' + cartTest),
-          ),
-        ],
-        [
           'agent',
-          l('Un agent code dans une copie du projet', 'An agent codes in a copy of the project'),
-          l(
-            'Il reçoit le ticket, pas ta conversation. Ton dossier ne bouge pas : ton brouillon reste comme tu l’as laissé.',
-            'It gets the ticket, not your conversation. Your folder is untouched: your draft stays as you left it.',
-          ),
-          pair(
-            card(
-              'folder',
-              l('Ton dossier', 'Your folder'),
-              row(home, l('brouillon intact', 'draft untouched')),
-            ),
-            copy(row(cart, changed), row(cartTest, changed)),
-          ),
+          l('Claude change le fichier dans la copie', 'Claude changes the file in the copy'),
+          l('Comme pour n’importe quel ticket.', 'As for any other ticket.'),
+          copy(row(cart, l('sensible, modifié', 'sensitive, changed')), row(cartTest, changed)),
         ],
         [
           'checks',
-          l('Relais lance les contrôles', 'Relais runs the checks'),
+          l('Après les tests, une revue indépendante', 'After the tests, an independent review'),
           l(
-            'Les tests du projet tournent dans la copie de l’agent, sans ton brouillon. S’ils échouent, rien n’est livré.',
-            'The project’s tests run in the agent’s copy, without your draft. If they fail, nothing is delivered.',
+            'Un second agent relit. Ce n’est pas lui qui a écrit le code. Ses remarques repartent dans la conversation.',
+            'A second agent reviews. It did not write the code. Its remarks go back to the conversation.',
           ),
-          tests(['node --test'], ['node --check ' + cart]),
+          tests(
+            ['node --test'],
+            [l('Relecture indépendante', 'Independent review'), l('validée', 'approved')],
+          ),
         ],
         [
           'approval',
-          l('Tu relis et tu donnes ton accord', 'You review and approve'),
+          l('Tu lis la relecture et le changement', 'You read the review and the change'),
           l(
-            'Relais te montre les fichiers modifiés et les contrôles réussis. Par défaut, rien n’est livré sans ton oui.',
-            'Relais shows the changed files and the passed checks. By default nothing is delivered without your yes.',
+            'Les deux s’affichent sous la réponse. Rien n’est livré avant ton accord.',
+            'Both appear under the reply. Nothing is delivered before you approve.',
           ),
           card(
             'eye',
-            l('2 fichiers modifiés', '2 files changed'),
+            l('Relecture indépendante', 'Independent review'),
+            row(l('Défauts', 'Defects'), l('aucun', 'none'), 'ok'),
             row(cart, '+1 −1'),
-            row(cartTest, '+9'),
-          ) + bubble(you, say.delivery, 'mine'),
+          ) + bubble(you, say.yes, 'mine'),
         ],
         [
           'delivered',
-          l('C’est livré, ton brouillon est intact', 'Delivered, and your draft is intact'),
+          l('Le commit relu est livré', 'The reviewed commit is delivered'),
           l(
-            'Le commit testé arrive sur une branche d’intégration. `main` ne bouge pas : la fusion finale reste ta décision.',
-            'The tested commit lands on an integration branch. `main` does not move: the final merge stays your call.',
+            'Le ticket garde la demande, la relecture, les contrôles et ton accord.',
+            'The ticket keeps the request, the review, the checks and your approval.',
           ),
-          card(
-            'branch',
-            `relais/${shop}/integration`,
-            row('a41c9e2', l('Livraison gratuite dès 50 €', 'Free shipping from $50'), 'ok'),
-          ) +
-            card(
-              'folder',
-              l('Ton dossier', 'Your folder'),
-              row(home, l('brouillon toujours là', 'draft still there')),
-            ),
+          card('branch', integration, row('c07b1fd', free, 'ok')),
+        ],
+      ],
+    },
+    typo: {
+      title: l('Une faute de frappe', 'A typo'),
+      lede: l(
+        'Même un mot passe par les tests et laisse une trace. Tu réponds dans le terminal, sans autre message.',
+        'Even one word goes through the tests and leaves a record. You answer in the terminal, without another message.',
+      ),
+      names: chat,
+      steps: [
+        [
+          'you',
+          l('Tu nommes le fichier et la correction', 'You name the file and the fix'),
+          l(
+            'Plus la demande est précise, plus le chemin est court.',
+            'The more precise the request, the shorter the path.',
+          ),
+          bubble(you, say.typo, 'mine'),
+        ],
+        [
+          'agent',
+          l('Claude corrige la ligne dans la copie', 'Claude fixes the line in the copy'),
+          l(
+            'Le ticket s’est ouvert tout seul. Ton dossier ne bouge pas.',
+            'The ticket opened by itself. Your folder is untouched.',
+          ),
+          diff(...misspelt),
+        ],
+        [
+          'checks',
+          l('Les tests passent à la fin de la réponse', 'The tests run when the reply ends'),
+          l(
+            'Un échec repart dans la conversation, qui corrige.',
+            'A failure goes back to the conversation, which fixes it.',
+          ),
+          tests(['node --test']),
+        ],
+        [
+          'approval',
+          l(
+            'Le terminal montre la ligne avant et après',
+            'The terminal shows the line before and after',
+          ),
+          l(
+            'Choisis **Yes** et c’est livré. Le ticket garde la demande, les contrôles et le commit.',
+            'Choose **Yes** and it is delivered. The ticket keeps the request, the checks and the commit.',
+          ),
+          diff(...misspelt, form),
         ],
       ],
     },
     question: {
       title: l('Quand l’agent a une question', 'When the agent has a question'),
       lede: l(
-        'Tu as demandé la livraison gratuite dès 50 €. L’agent tombe sur un cas que tu n’as pas précisé.',
-        'You asked for free shipping from $50. The agent meets a case you did not specify.',
+        'Tu laisses un travail en arrière-plan. L’agent tombe sur un cas que tu n’as pas précisé.',
+        'You leave some work in the background. The agent meets a case you did not specify.',
       ),
-      before: ['you', 'ticket'],
       steps: [
+        [
+          'you',
+          l('Tu confies le travail à un agent', 'You hand the work to an agent'),
+          l(
+            'Demande-le « en arrière-plan ». Un agent séparé prend le ticket et tu continues à discuter.',
+            'Ask for it “in the background”. A separate agent takes the ticket and you go on talking.',
+          ),
+          bubble(you, say.background, 'mine'),
+        ],
         [
           'agent',
           l('L’agent s’arrête au lieu de deviner', 'The agent stops instead of guessing'),
@@ -320,14 +451,14 @@ function stories(k) {
           'agent',
           l('Le poste qui a le code reprend', 'The device with the code resumes'),
           l(
-            'La même session reprend avec ta réponse, là où elle s’était arrêtée. Ensuite : contrôles, accord, livraison.',
-            'The same session resumes with your answer, where it stopped. Then: checks, approval, delivery.',
+            'L’agent repart dans la même copie avec ta réponse. Ensuite : contrôles, accord, livraison.',
+            'The agent goes on in the same copy with your answer. Then: checks, approval, delivery.',
           ),
           pair(
             card(
               'monitor',
               l('Bureau', 'Work'),
-              row(l('Même session', 'Same session'), l('reprise', 'resumed'), 'ok'),
+              row(l('Copie du ticket', 'The ticket’s copy'), l('reprise', 'resumed'), 'ok'),
             ),
             card(
               'inbox',
@@ -341,14 +472,14 @@ function stories(k) {
     approve: {
       title: l('Donner son accord depuis le tableau de bord', 'Approve from the dashboard'),
       lede: l(
-        'Tu n’es pas dans le chat, ou pas sur le poste qui a le code. Le ticket t’attend sur le tableau de bord.',
-        'You are out of the chat, or away from the device with the code. The ticket waits on the dashboard.',
+        'Tu n’es pas dans le chat. Le ticket t’attend sur le tableau de bord, et même sur un autre appareil avec un service partagé.',
+        'You are out of the chat. The ticket waits on the dashboard, and even on another device with a shared service.',
       ),
       before: ['you', 'ticket', 'agent'],
       steps: [
         [
           'checks',
-          l('L’agent a fini, les contrôles passent', 'The agent is done and the checks pass'),
+          l('Le travail est fait, les contrôles passent', 'The work is done and the checks pass'),
           l(
             'Le ticket attend ton accord. Tant que tu n’as rien dit, rien n’est livré.',
             'The ticket waits for your approval. Until you speak, nothing is delivered.',
@@ -356,7 +487,7 @@ function stories(k) {
           tests(['node --test']) +
             card(
               'tickets',
-              l('Livraison gratuite dès 50 €', 'Free shipping from $50'),
+              free,
               row(l('État', 'Status'), l('attend ton accord', 'waits for your approval')),
             ),
         ],
@@ -364,8 +495,8 @@ function stories(k) {
           'approval',
           l('Tu décides depuis le tableau de bord', 'You decide from the dashboard'),
           l(
-            'Dans l’app ou le navigateur, ouvre le ticket dans **À traiter**. Tu approuves, ou tu demandes une correction qui repart vers l’agent.',
-            'In the app or the browser, open the ticket under **Inbox**. You approve, or you ask for a correction that goes back to the agent.',
+            'Ouvre le ticket dans **À traiter**. Tu approuves, ou tu écris une correction. La page ne montre pas le code : lis-le avant avec `claude-relais diff`.',
+            'Open the ticket under **Inbox**. You approve, or you write a correction. The page does not show the code: read it first with `claude-relais diff`.',
           ),
           card(
             'inbox',
@@ -409,14 +540,14 @@ function stories(k) {
           'you',
           l('Tu demandes un rapport', 'You ask for a report'),
           l(
-            'Dis clairement que tu attends un écrit et qu’aucun fichier ne doit changer.',
-            'Say plainly that you expect a written result and that no file may change.',
+            'Dis que tu attends un écrit et que le travail se fait en arrière-plan.',
+            'Say that you expect a written result and that the work happens in the background.',
           ),
           bubble(
             you,
             l(
-              'Analyse pourquoi le calcul du port est lent et rends-moi un rapport. Ne modifie aucun fichier.',
-              'Analyse why the shipping calculation is slow and give me a report. Do not change any file.',
+              'Analyse pourquoi le calcul du port est lent et écris-moi un rapport, dans un ticket en arrière-plan.',
+              'Analyse why the shipping calculation is slow and write me a report, in a background ticket.',
             ),
             'mine',
           ),
@@ -516,13 +647,13 @@ function stories(k) {
           'agent',
           l('La boutique part de l’API livrée', 'The shop starts from the delivered API'),
           l(
-            'Son agent reçoit la règle publiée par l’API et le commit livré. Pas le reste du code, pas tes conversations.',
-            'Its agent gets the rule published by the API and the delivered commit. Not the rest of the code, not your conversations.',
+            'Son agent reçoit la note commune, le résumé du ticket de l’API, ses fichiers et le commit livré. Pas tes conversations.',
+            'Its agent gets the shared note, the summary of the API ticket, its files and the delivered commit. Not your conversations.',
           ),
           card(
             'link',
             l('Ce que reçoit l’agent de la boutique', 'What the shop agent receives'),
-            row(l('Règle de l’API', 'API rule'), l('port offert dès 50 €', 'free shipping from $50')),
+            row(l('Note commune', 'Shared note'), l('port offert dès 50 €', 'free shipping from $50')),
             row(l('Version de l’API', 'API revision'), 'a41c9e2'),
           ),
         ],
@@ -551,17 +682,120 @@ function stories(k) {
         ],
       ],
     },
+    auto: {
+      title: l('Une liste qui avance sans toi', 'A list that goes on without you'),
+      lede: l(
+        'Ce poste est réglé pour travailler seul, et le projet laisse ses contrôles valider. Ce soir, tu lances quatre tickets.',
+        'This device is set up to work alone, and the project lets its checks approve. Tonight you launch four tickets.',
+      ),
+      steps: [
+        [
+          'you',
+          l('Tu lances la liste, puis tu fermes', 'You launch the list, then close'),
+          l(
+            'Un ticket que personne n’a lancé ne part jamais seul. Une fois lancé, il attend son tour.',
+            'A ticket that nobody launched never starts alone. Once launched, it waits for its turn.',
+          ),
+          bubble(you, say.launch, 'mine'),
+        ],
+        [
+          'ticket',
+          l('Relais fixe l’ordre', 'Relais sets the order'),
+          l(
+            'La priorité, puis l’ancienneté. Deux tickets qui changent les mêmes fichiers passent l’un après l’autre.',
+            'Priority, then age. Two tickets that change the same files go one after the other.',
+          ),
+          card(
+            'tickets',
+            l('La file', 'The queue'),
+            row(zero, l('Prochain', 'Next')),
+            row(total, l('Prochain', 'Next')),
+            row(exporting, l('Attend · mêmes fichiers', 'Waits · same files')),
+            row(gratis, l('Attend · les prix à zéro', 'Waits · the zero prices')),
+          ),
+        ],
+        [
+          'agent',
+          l('Le poste travaille, dans une limite', 'The device works, within a limit'),
+          l(
+            'Le service ouvre une session par ticket, chacune dans sa copie. Il ne démarre plus rien quand le budget du jour est pris.',
+            'The service opens one session per ticket, each in its own copy. It starts nothing more once the day’s budget is taken.',
+          ),
+          card(
+            'monitor',
+            l('Ce poste', 'This device'),
+            row(l('Places prises', 'Places taken'), '2/3'),
+            row(l('Budget du jour', 'Daily budget'), l('20 $ au plus', '$20 at most')),
+          ),
+        ],
+        [
+          'checks',
+          l('Les contrôles décident', 'The checks decide'),
+          l(
+            'Un test rouge repart vers l’agent, deux fois au plus. Un fichier sensible ou un long changement passe aussi par une relecture.',
+            'A failing test goes back to the agent, twice at most. A sensitive file or a long change also gets a review.',
+          ),
+          tests(['npm test']) +
+            card(
+              'eye',
+              l('Validé par', 'Approved by'),
+              row(l('Règle du projet', 'The project’s rule'), l('ses contrôles', 'its checks'), 'ok'),
+            ),
+        ],
+        [
+          'delivered',
+          l('Livré, et le suivant démarre', 'Delivered, and the next one starts'),
+          l(
+            'Le commit vérifié est poussé sur la branche de base. Le ticket qui l’attendait part de cette version.',
+            'The checked commit is pushed to the base branch. The ticket that waited for it starts from this version.',
+          ),
+          card('branch', 'main', row('a41c9e2', zero, 'ok')) +
+            card('tickets', l('La file', 'The queue'), row(gratis, l('Démarre', 'Starts'))),
+        ],
+        [
+          'approval',
+          l(
+            'Un doute t’attend, sans bloquer le reste',
+            'A doubt waits for you, without blocking the rest',
+          ),
+          l(
+            'L’agent pose sa question et libère sa place. Les autres tickets continuent.',
+            'The agent asks its question and frees its place. The other tickets go on.',
+          ),
+          card(
+            'inbox',
+            l('À traiter', 'Inbox'),
+            row(exporting, l('1 question', '1 question')),
+            row(total, l('livré', 'delivered'), 'ok'),
+          ),
+        ],
+        [
+          'you',
+          l('Le matin, tu réponds et tu lis le bilan', 'In the morning you answer and read the result'),
+          l(
+            '`claude-relais status --plan` dit ce qui reste. Réponds à la question : le travail repart où il en était.',
+            '`claude-relais status --plan` says what is left. Answer the question: the work goes on where it stopped.',
+          ),
+          card(
+            'tickets',
+            l('Pendant la nuit', 'Overnight'),
+            row(l('Livrés', 'Delivered'), '3', 'ok'),
+            row(l('Attend ta réponse', 'Waits for your answer'), '1'),
+          ),
+        ],
+      ],
+    },
     team: {
-      title: l('À plusieurs sur un projet', 'Several people on one project'),
+      title: l('Un ticket pour quelqu’un', 'A ticket for someone'),
       lede: l(
         'Sam répartit le travail, Léa le fait sur son poste. Seul le ticket est partagé.',
-        'Sam hands out the work, Léa does it on her device. Only the ticket is shared.',
+        'Sam hands out the work, Lea does it on another device. Only the ticket is shared.',
       ),
       names: { you: l('L’équipe', 'The team') },
       steps: [
         [
           'you',
-          l('Sam prépare un ticket pour Léa', 'Sam prepares a ticket for Léa'),
+          l('Sam prépare un ticket pour Léa', 'Sam prepares a ticket for Lea'),
           l(
             'Un responsable du projet peut attribuer un ticket avant qu’il soit pris.',
             'A project manager can assign a ticket before it is claimed.',
@@ -570,14 +804,14 @@ function stories(k) {
             'Sam',
             l(
               'Prépare un ticket pour que src/prix.cjs conserve un prix de zéro. Attribue-le à Léa, son compte est lea.',
-              'Prepare a ticket for keeping zero prices in src/price.cjs. Assign it to Léa, account lea.',
+              'Prepare a ticket for keeping zero prices in src/price.cjs. Assign it to Lea, account lea.',
             ),
             'mine',
           ),
         ],
         [
           'ticket',
-          l('Le ticket dit qui travaille, et où', 'The ticket says who works, and where'),
+          l('Le ticket dit qui s’en occupe', 'The ticket says who does the work'),
           l(
             'Toute l’équipe voit son état sur le service partagé. Pas le code, pas les conversations.',
             'The whole team sees its status on the shared service. Not the code, not the conversations.',
@@ -585,19 +819,19 @@ function stories(k) {
           card(
             'tickets',
             l('Conserver un prix de zéro', 'Keep zero prices'),
-            row(l('Attribué à', 'Assignee'), 'Léa'),
-            row(l('Poste', 'Device'), l('portable de Léa', 'Léa’s laptop')),
+            row(l('Attribué à', 'Assignee'), lea),
+            row(l('État', 'Status'), l('à faire', 'to do')),
           ),
         ],
         [
           'agent',
-          l('Le travail tourne sur le poste de Léa', 'The work runs on Léa’s device'),
+          l('Le travail tourne sur le poste de Léa', 'The work runs on Lea’s device'),
           l(
-            'Léa lance `claude-relais` dans son clone. L’agent, les tests et la conversation restent chez elle.',
-            'Léa runs `claude-relais` in her clone. The agent, the tests and the conversation stay with her.',
+            'Léa lance `claude-relais` dans son clone. Le code, les tests et la conversation y restent.',
+            'Lea runs `claude-relais` in their clone. The code, the tests and the conversation stay there.',
           ),
           bubble(
-            'Léa',
+            lea,
             l(
               'Retrouve le ticket qui m’est attribué sur les prix à zéro. Lance-le et montre-moi le résultat après les tests.',
               'Find the ticket assigned to me about zero prices. Start it and show me the result after the checks.',
@@ -607,12 +841,12 @@ function stories(k) {
         ],
         [
           'approval',
-          l('Léa relit, puis publie', 'Léa reviews, then publishes'),
+          l('Léa relit, puis publie', 'Lea reviews, then publishes'),
           l(
             'Avec une forge configurée, « publie » ouvre la demande de fusion. C’est Git qui transporte le code.',
             'With a Git host configured, “publish” opens the merge request. Git carries the code.',
           ),
-          bubble('Léa', l('Publie.', 'Publish.'), 'mine') +
+          bubble(lea, l('Publie.', 'Publish.'), 'mine') +
             card(
               'branch',
               l('Demande de fusion', 'Merge request'),
@@ -623,8 +857,8 @@ function stories(k) {
           'delivered',
           l('Quelqu’un fusionne, le ticket suit', 'Someone merges, the ticket follows'),
           l(
-            'Une personne fusionne sur la forge. Relais le vérifie depuis le poste de Léa et met le ticket à jour pour tous.',
-            'A person merges on the Git host. Relais checks it from Léa’s device and updates the ticket for everyone.',
+            'Une personne fusionne sur la forge. Léa demande à Relais de vérifier, et le ticket se met à jour pour tous.',
+            'A person merges on the Git host. Lea asks Relais to check it, and the ticket is updated for everyone.',
           ),
           card(
             'tickets',
@@ -635,112 +869,93 @@ function stories(k) {
         ],
       ],
     },
-    plan: {
-      title: l('Un fichier sensible : plan, puis revue', 'A sensitive file: plan, then review'),
+    list: {
+      title: l('Une liste pour toute l’équipe', 'One list for the whole team'),
       lede: l(
-        'Le projet protège le panier et demande un plan. Pour la même livraison gratuite, deux garde-fous s’ajoutent.',
-        'The project protects the cart and asks for a plan. For the same free shipping, two safeguards are added.',
+        'Sam propose trois tickets à tous. Les postes de Léa et de Camille prennent ce qui est libre, sans se marcher dessus.',
+        'Sam offers three tickets to everyone. The devices of Lea and Camille take what is free, without stepping on each other.',
       ),
-      before: ['you'],
+      names: { you: l('L’équipe', 'The team') },
       steps: [
         [
-          'ticket',
-          l('Avant de coder, un plan', 'A plan before any code'),
+          'you',
+          l('Sam propose les tickets et les lance', 'Sam offers the tickets and launches them'),
           l(
-            'Sur un fichier protégé, un agent propose d’abord ce qu’il compte changer et tester.',
-            'On a protected file, an agent first proposes what it means to change and test.',
+            'Il faut être responsable du projet. Personne n’est nommé : le travail ira au premier poste libre.',
+            'This takes a manager of the project. Nobody is named: the work goes to the first free device.',
+          ),
+          bubble('Sam', say.offer, 'mine'),
+        ],
+        [
+          'ticket',
+          l('Le premier poste libre prend un ticket', 'The first free device takes a ticket'),
+          l(
+            'Il y met le nom de sa personne et les autres passent au suivant. Aucun ticket n’est fait deux fois.',
+            'It puts its person’s name on it and the others move on. No ticket is done twice.',
           ),
           card(
             'tickets',
-            'Plan',
-            row(l('Changer', 'Change'), l('le seuil dans ' + cart, 'the threshold in ' + cart)),
-            row(l('Tester', 'Test'), l('49 €, 50 € et avec remise', '$49, $50 and with a coupon')),
+            l('Proposés à tous', 'Offered to everyone'),
+            row(zero, lea),
+            row(total, 'Camille'),
+            row(gratis, l('Attend · les prix à zéro', 'Waits · the zero prices')),
           ),
-        ],
-        [
-          'you',
-          l('Tu valides ce plan précis', 'You approve this exact plan'),
-          l(
-            `Tu peux aussi le corriger. Ou écrire « ${say.opinion} » avant de répondre.`,
-            `You can also correct it. Or write “${say.opinion}” before you reply.`,
-          ),
-          bubble(you, say.plan, 'mine'),
         ],
         [
           'agent',
-          l('L’agent applique le plan validé', 'The agent applies the approved plan'),
+          l('Chaque poste fait le sien', 'Each device does its own'),
           l(
-            'Il code dans sa copie, comme pour n’importe quel ticket.',
-            'It codes in its copy, as for any other ticket.',
+            'Avec les accès et le quota de sa personne. Le travail part de ce que contient la branche distante.',
+            'With the access and quota of its person. The work starts from what the remote branch holds.',
           ),
-          copy(row(cart, changed), row(cartTest, changed)),
-        ],
-        [
-          'checks',
-          l('Après les tests, une revue indépendante', 'After the tests, an independent review'),
-          l(
-            'Un autre agent relit le changement. Ce n’est pas lui qui a écrit le code.',
-            'Another agent reviews the change. It did not write the code.',
-          ),
-          tests(
-            ['node --test'],
-            [l('Revue indépendante', 'Independent review'), l('validée', 'approved')],
+          pair(
+            card('monitor', l('Poste de Léa', 'Lea’s device'), row(zero, l('en cours', 'running'))),
+            card(
+              'monitor',
+              l('Poste de Camille', 'Camille’s device'),
+              row(total, l('en cours', 'running')),
+            ),
           ),
         ],
         [
-          'approval',
-          l('Puis ton accord, comme d’habitude', 'Then your approval, as usual'),
+          'delivered',
+          l('Ce qui est vérifié est poussé', 'What is checked is pushed'),
           l(
-            'Tu vois le plan, les contrôles et la revue avant de livrer.',
-            'You see the plan, the checks and the review before delivering.',
+            'Le commit rejoint la branche commune. Relais y reprend d’abord ce que les autres ont poussé, puis revérifie.',
+            'The commit joins the common branch. Relais first takes in what others pushed, then checks again.',
           ),
-          bubble(you, say.delivery, 'mine'),
+          card('branch', 'main', row('a41c9e2', zero, 'ok')),
         ],
-      ],
-    },
-    express: {
-      title: l('Une faute de frappe', 'A typo'),
-      lede: l(
-        'Pour un mot dans un petit fichier, lancer un agent serait disproportionné.',
-        'For one word in a small file, starting an agent would be out of proportion.',
-      ),
-      skip: ['agent'],
-      steps: [
+        [
+          'agent',
+          l('Le ticket qui attendait démarre ailleurs', 'The waiting ticket starts on another device'),
+          l(
+            'Camille a une place libre : son poste continue à partir du travail de Léa.',
+            'Camille’s device has a free place: it goes on from the work Lea’s device pushed.',
+          ),
+          pair(
+            card('monitor', l('Poste de Léa', 'Lea’s device'), row(zero, l('livré', 'delivered'), 'ok')),
+            card(
+              'monitor',
+              l('Poste de Camille', 'Camille’s device'),
+              row(total, l('livré', 'delivered'), 'ok'),
+              row(gratis, l('en cours', 'running')),
+            ),
+          ),
+        ],
         [
           'you',
-          l('Tu nommes le fichier et la correction', 'You name the file and the fix'),
+          l('Sam suit la liste et répond', 'Sam follows the list and answers'),
           l(
-            'Plus la demande est précise, plus le chemin est court.',
-            'The more precise the request, the shorter the path.',
+            'Une question va à qui tient le ticket. Sam peut répondre aussi, depuis son poste ou le tableau de bord.',
+            'A question goes to whoever holds the ticket. Sam can answer too, from their device or the dashboard.',
           ),
-          bubble(you, say.typo, 'mine'),
-        ],
-        [
-          'ticket',
-          l('Le chat fournit la correction avec le ticket', 'The chat supplies the fix with the ticket'),
-          l(
-            'Fichier court, propre et sans risque : aucun autre agent ne démarre.',
-            'A short, clean, low-risk file: no other agent starts.',
+          card(
+            'inbox',
+            l('La liste', 'The list'),
+            row(l('Livrés', 'Delivered'), '2', 'ok'),
+            row(l('En cours', 'Running'), '1'),
           ),
-          `<div class="w-card w-diff"><div class="w-cap">${icon('tickets', 16)}<b>${l('libelles.js', 'labels.js')}</b></div><code class="minus">− ${l('Livraion', 'Shiping')}</code><code class="plus">+ ${l('Livraison', 'Shipping')}</code></div>`,
-        ],
-        [
-          'checks',
-          l('Relais applique la ligne et lance les tests', 'Relais applies the line and runs the tests'),
-          l(
-            'Si la correction ne s’applique pas ou si un test échoue, un agent reprend le ticket.',
-            'If the fix does not apply or a test fails, an agent picks up the ticket.',
-          ),
-          tests([l('Correction appliquée', 'Fix applied'), l('1 ligne', '1 line')], ['node --test']),
-        ],
-        [
-          'approval',
-          l('Tu valides : même un mot laisse une trace', 'You approve: even one word leaves a record'),
-          l(
-            'Le ticket garde la demande, les contrôles et le commit.',
-            'The ticket keeps the request, the checks and the commit.',
-          ),
-          bubble(you, say.delivery, 'mine'),
         ],
       ],
     },
@@ -748,15 +963,17 @@ function stories(k) {
 }
 
 export const kinds = [
-  'here',
   'fix',
+  'here',
+  'sensitive',
+  'typo',
   'question',
   'approve',
   'report',
   'cross',
+  'auto',
   'team',
-  'plan',
-  'express',
+  'list',
 ];
 
 // Without scripts every step is a readable numbered list. The script turns
@@ -788,8 +1005,8 @@ export function walk(k, kind, id = '') {
       ([at, title, body, art], i) => `<li data-at="${order.indexOf(at)}">
       <div class="walk-text">
         <small>${i + 1} / ${total} · ${esc(names[at])}</small>
-        <h3>${nbsp(text(title))}</h3>
-        <p>${nbsp(text(body))}</p>
+        <h3>${text(title)}</h3>
+        <p>${text(body)}</p>
       </div>
       <div class="walk-art">${art}</div>
     </li>`,
@@ -798,7 +1015,7 @@ export function walk(k, kind, id = '') {
   const prev = l('Précédent', 'Previous'),
     next = l('Suivant', 'Next');
   return `<section class="walk" data-walk="${kind}"${id ? ` id="${id}" data-guide-anchor` : ''} aria-label="${esc(story.title)}">
-  <div class="walk-head"><h2>${nbsp(text(story.title))}</h2><p>${nbsp(text(story.lede))}</p></div>
+  <div class="walk-head"><h2>${text(story.title)}</h2><p>${text(story.lede)}</p></div>
   <div class="walk-track" aria-hidden="true"><ol>${track}</ol><i class="walk-baton"></i></div>
   <ol class="walk-steps">${steps}</ol>
   <div class="walk-nav" hidden>
@@ -846,34 +1063,4 @@ export function compare(k) {
     l('réussi', 'passed'),
     'ok',
   )}</div>`;
-}
-
-// The savings chapter states the three published pairs as a plain table.
-export function measured(k) {
-  const { l, lang } = k;
-  const { rows } = JSON.parse(
-    readFileSync(new URL('../../docs/benchmarks/conversation.json', import.meta.url)),
-  );
-  const pairs = rows
-    .filter((r) => r.arm === 'direct')
-    .map((d) => [d, rows.find((r) => r.trial === d.trial && r.arm === 'relais')]);
-  if (rows.length !== 6 || pairs.length !== 3 || pairs.some(([d, r]) => !r || r.tokens >= d.tokens))
-    throw new Error('Review the savings table against the published conversation trials');
-  const n = (v) => v.toLocaleString(lang);
-  const usd = (v) => {
-    const s = v.toLocaleString(lang, { minimumFractionDigits: 4, maximumFractionDigits: 4 });
-    return l(s + ' $', '$' + s);
-  };
-  const cut = (d, r) =>
-    '−' +
-    (100 * (1 - r / d)).toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) +
-    l(' %', '%');
-  return `<div class="tableWrap"><table class="measures">
-  <thead><tr><th>${l('Essai', 'Trial')}</th><th>Claude Code</th><th>Claude Relais</th><th>${l('Écart', 'Change')}</th></tr></thead>
-  <tbody>${pairs
-    .map(
-      ([d, r]) =>
-        `<tr><th>${d.trial}</th><td>${n(d.tokens)} tokens<small>${usd(d.usd)}</small></td><td>${n(r.tokens)} tokens<small>${usd(r.usd)}</small></td><td>${cut(d.tokens, r.tokens)}<small>${cut(d.usd, r.usd)}</small></td></tr>`,
-    )
-    .join('')}</tbody></table></div>`;
 }

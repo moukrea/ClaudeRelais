@@ -12,8 +12,8 @@ export function questions(k, page) {
     l('Questions des agents', 'Agent questions'),
     l('Comment arrive une question ?', 'How does a question reach me?'),
     l(
-      'Tu n’as rien à demander. Sur ton bureau, la fenêtre **Questions** s’ouvre quand un agent a besoin de toi. Choisis une option ou écris ta réponse. L’agent s’arrête pendant l’attente.',
-      'No need to ask for updates. On desktop, the **Questions** window opens when an agent needs you. Pick an option or write your own answer. The agent stops while it waits.',
+      'Quand la conversation fait le travail, elle te pose ses questions dans le chat. Un agent en arrière-plan ouvre la fenêtre **Questions** sur ton bureau. Choisis une option ou écris ta réponse. L’agent s’arrête pendant l’attente.',
+      'When the conversation does the work, it asks its questions in the chat. A background agent opens the **Questions** window on your desktop. Pick an option or write your own answer. The agent stops while it waits.',
     ),
     `<span id="overnight" data-guide-anchor></span>`,
     walk(k, 'question', 'remote-reply'),
@@ -127,7 +127,7 @@ export function questions(k, page) {
           l('Limites', 'Limits'),
           l(
             'Un ticket pose deux questions, ou le nombre réglé avec `claude-relais admin update-project boutique --questions 10`. Une de plus le renvoie en clarification. Cinq décisions en attente suspendent les nouveaux départs, un seuil que tu peux relever.',
-            'A ticket asks two questions, or the number set with `claude-relais admin update-project boutique --questions 10`. One more sends it back for clarification. Five open decisions pause new starts, a threshold you can raise.',
+            'A ticket asks two questions, or the number set with `claude-relais admin update-project shop --questions 10`. One more sends it back for clarification. Five open decisions pause new starts, a threshold you can raise.',
           ),
         ],
         [

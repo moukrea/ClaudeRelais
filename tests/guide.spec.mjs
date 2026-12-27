@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { pick } from './pick.mjs';
 import { test, expect } from '@playwright/test';
 import { preview } from '../scripts/guide/preview.mjs';
-import { usageData, usageRows } from '../scripts/guide/usages.mjs';
+import { chainData, chainResult } from '../scripts/guide/chain.mjs';
+import { usageData, usageLabels, usageRows, usageSummary } from '../scripts/guide/usages.mjs';
 
 let host;
 test.beforeAll(async () => {
@@ -77,7 +78,7 @@ test('Folder map, walkthrough, filters, copy and search use only local resources
   await expect(page.locator('#demo .walk')).toHaveCount(4);
   await expect(page.locator('#demo .walk-steps > li:visible')).toHaveCount(4);
   await expect(page.locator('#demo [data-walk=fix]')).toContainText('relais/boutique/integration');
-  await expect(page.locator('#demo [data-walk=express]')).toContainText('Livraion');
+  await expect(page.locator('#demo [data-walk=typo]')).toContainText('Livraion');
   // A step is something to read: its only controls are the ones under it.
   await expect(
     page.locator('.walk-steps :is(button,input,select,a,[role=button],[tabindex])'),
@@ -105,69 +106,47 @@ test('Folder map, walkthrough, filters, copy and search use only local resources
   expect(issues).toEqual([]);
 });
 
-test('Savings distinguish whole conversations from implementation-only comparisons', async ({
+test('The savings page shows one version of Relais, straight from the measurements', async ({
   page,
 }) => {
+  const rows = usageRows(usageData);
+  const chain = chainResult(chainData);
   for (const lang of ['en', 'fr']) {
-    const fr = lang === 'fr';
+    const l = (fr, en) => (lang === 'fr' ? fr : en);
+    const text = usageLabels({ l, lang });
+    // The page keeps an amount and its unit together, the data does not.
+    const seen = (words) => words.replace(/\s+/g, ' ');
     await page.goto(host.url + lang + '/#savings');
-    const current = page.locator('#savings .chain-cost');
-    const chart = current.locator('[data-chain]:visible');
-    const prices = (...values) => values.map((v) => (fr ? v.replace('.', ',') + ' $' : '$' + v));
-    const total = chart.locator('.chain-row b');
-    await expect(chart).toHaveAttribute('data-chain', '0');
-    await expect(current).not.toContainText(/0\.13\.0|0\.14\.0|Paire|Pair |Pauses/);
-    await expect(chart.locator('h2')).toContainText('0.22.7 · Opus 5.6');
-    await expect(total).toHaveText(prices('4.50', '3.76'));
-    await expect(chart.locator('.chain-total strong')).toHaveText(fr ? '16,5 % de moins' : '16.5% less');
-    await expect(chart.locator('.chain-step')).toHaveCount(8);
-    await expect(chart.locator('.chain-step .lower')).toHaveCount(7);
-    // Each run stays in sight behind the average, and so does the model before.
-    await current.getByRole('button', { name: fr ? 'Essai 1' : 'Run 1' }).click();
-    await expect(total).toHaveText(prices('5.13', '4.09'));
-    await current.getByRole('button', { name: fr ? 'Essai 2' : 'Run 2' }).click();
-    await expect(total).toHaveText(prices('3.92', '3.67'));
-    const spread = page.locator('#savings .chain-cost + p');
-    await expect(spread).toContainText('Opus 5.5');
-    await expect(spread.locator('b, strong').last()).toHaveText(fr ? '34,2 % de moins' : '34.2% less');
-    await expect(page.locator('#savings .chart:visible')).toHaveCount(0);
-    await page.goto(host.url + lang + '/#archive-cost');
-    const graph = page.locator('#savings .chart:visible');
-    await expect(graph).toHaveCount(1);
-    await expect(graph).toContainText('Version 0.1');
-    await expect(page.locator('#savings')).toContainText(fr ? 'Une seule reprise' : 'One resumption');
-    await expect(graph).toContainText(fr ? '35,50' : '35.50');
-    await expect(graph).toContainText('Claude Code');
-    await page
-      .locator('#savings .metrics')
+    const savings = page.locator('#savings');
+    await expect(savings).toContainText(seen(usageSummary({ l, lang })));
+    // One bar per way of working, each with both amounts and its result.
+    const uses = savings.locator('.uses li');
+    await expect(uses).toHaveCount(rows.length);
+    const written = await savings.locator('.uses').allInnerTexts();
+    for (const row of rows)
+      for (const words of [text.usd(row.relais.closing.average), text.change(row.change)])
+        expect(seen(written.join(' '))).toContain(seen(words));
+    // The longer bar of each pair fills the line, the other keeps its share.
+    const [plain, relais] = await uses
       .first()
-      .getByRole('button', { name: fr ? 'Coût API' : 'API cost' })
-      .click();
-    await expect(graph).toContainText(fr ? '15,14' : '15.14');
-    await expect(page.locator('#savings .notice')).toContainText(fr ? '40 265' : '40,265');
-    await page.locator('#savings summary').last().click();
-    await expect(page.locator('#savings details .chart:visible').last()).toContainText(
-      fr ? '84,76' : '84.76',
+      .locator('.use-bar i')
+      .evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect().width));
+    const [alone, helped] = [rows[0].plain, rows[0].relais].map((side) => side.closing.average);
+    expect(relais / plain).toBeCloseTo(helped / alone, 1);
+    const chart = savings.locator('.chain-chart');
+    await expect(chart.locator('h2')).toContainText(chain.version + ' · Opus 5.6');
+    await expect(chart.locator('.chain-row b')).toHaveText(
+      [chain.total.plain, chain.total.relais].map(text.usd),
     );
-    // The three published pairs are a plain table, with both units.
-    const rows = page.locator('#savings .measures:not(.usages) tbody tr');
-    await expect(rows).toHaveCount(3);
-    await expect(rows.first()).toContainText(fr ? '29 745 tokens' : '29,745 tokens');
-    await expect(rows.first()).toContainText(fr ? '−35,5 %' : '−35.5%');
-    await page.locator('#archive-cost + details > summary').click();
-    await expect(page.locator('#savings .notice')).toBeHidden();
-    for (const id of ['measured-cost', 'extra-turn']) {
+    await expect(chart.locator('.chain-step')).toHaveCount(8);
+    // Both files hold the same version, and no older one is quoted.
+    expect(chain.version).toBe(rows[0].version);
+    const versions = (await savings.innerText()).match(/\b0\.\d+\.\d+\b/g);
+    expect([...new Set(versions)]).toEqual([chain.version]);
+    for (const id of ['measured-cost', 'archive-cost', 'extra-turn']) {
       await page.goto(host.url + lang + '/#' + id);
-      await expect(page.locator('#savings')).toBeVisible();
+      await expect(savings).toBeVisible();
     }
-    await expect(page.locator('#savings .notice')).toBeVisible();
-    await page.goto(host.url + lang + '/#savings');
-    await page.locator('#savings a[href="#express"]').click();
-
-    await expect(page.locator('#express')).toBeInViewport();
-    await expect(page.locator('#express')).toContainText(fr ? 'libelles.js' : 'labels.js');
-    await page.reload();
-    await expect(page.locator('#express')).toBeInViewport();
   }
 });
 
@@ -179,6 +158,12 @@ test('The other ways of working show their result on a phone too', async ({ page
   ]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(host.url + lang + '/#savings');
+    const bars = page.locator('#savings .use-change');
+    for (const bar of await bars.all()) {
+      const { x, width: wide } = await bar.boundingBox();
+      expect(x >= 0 && x + wide <= width).toBe(true);
+    }
+    await page.locator('#savings details:has(.usages) > summary').click();
     const rows = page.locator('#savings .usages tbody tr');
     await expect(rows).toHaveCount(usageRows(usageData).length);
     // Whichever row saves the most, one of them says by how much.
@@ -328,13 +313,13 @@ test('The full guide remains available with scripts disabled', async ({ browser 
   await expect(page.locator('#access [data-view="2"]')).toBeVisible();
   // Every step of every walkthrough is a numbered list item, with no control.
   await expect(page.locator('#start [data-walk=fix] .walk-steps > li:visible')).toHaveCount(6);
-  await expect(page.locator('#questions [data-walk=question] .walk-steps > li:visible')).toHaveCount(4);
-  await expect(page.locator('#demo [data-walk=plan] .walk-steps > li:visible')).toHaveCount(5);
+  await expect(page.locator('#questions [data-walk=question] .walk-steps > li:visible')).toHaveCount(5);
+  await expect(page.locator('#demo [data-walk=sensitive] .walk-steps > li:visible')).toHaveCount(5);
   await expect(page.locator('#demo [data-walk=here] .walk-steps > li:visible')).toHaveCount(7);
-  await expect(page.locator('#savings .chain-chart:visible')).toHaveCount(5);
+  await expect(page.locator('#savings .uses li:visible')).toHaveCount(usageRows(usageData).length);
+  await expect(page.locator('#savings .chain-chart:visible')).toHaveCount(1);
   await expect(page.locator('.walk-nav:visible')).toHaveCount(0);
   await expect(page.locator('#checkout .w-compare .w-card:visible')).toHaveCount(2);
-  await expect(page.locator('#savings .measures:not(.usages)')).toContainText('35,5');
   await expect(page.locator('#questions .channel-row:visible')).toHaveCount(5);
   await expect(page.locator('#switchLanguage')).toHaveAttribute('href', '../en/');
   await page.close();

@@ -1,13 +1,14 @@
-import { chainChart, chainComparison } from './chain.mjs';
-import { usageTable } from './usages.mjs';
-import { tree, graph } from './scenes.mjs';
-import { walk, compare, measured } from './walk.mjs';
-import { questions } from './questions.mjs';
-import { cross } from './cross.mjs';
 import { gh } from './kit.mjs';
+import { auto } from './auto.mjs';
+import { cross } from './cross.mjs';
+import { local } from './local.mjs';
+import { questions } from './questions.mjs';
+import { savings } from './savings.mjs';
+import { tree } from './scenes.mjs';
+import { usageSummary } from './usages.mjs';
+import { compare, script, walk } from './walk.mjs';
 export function personal(k, page) {
   const { l, section, p, link, docs, terminal: sh, note, steps, choices, cards, details, say, list } = k;
-  const costs = chainComparison(k);
   page(
     'start',
     0,
@@ -15,40 +16,47 @@ export function personal(k, page) {
     l('Premiers pas', 'Start here'),
     l('Qu’ajoute Relais à Claude Code ?', 'What does Relais add to Claude Code?'),
     l(
-      'Une fois le projet configuré, lance `claude-relais`. Tu retrouves le chat de Claude Code. Relais suit le travail jusqu’à la validation, même si tu fermes le chat.',
-      'Once your project is set up, run `claude-relais`. You get the Claude Code chat. Relais tracks the work through approval, even after you close the chat.',
+      'Lance `claude-relais` à la place de `claude` : c’est le même chat. Chaque changement que tu demandes devient un ticket. Il est fait dans une copie du projet, testé, puis livré avec ton accord.',
+      'Run `claude-relais` instead of `claude`: it is the same chat. Each change you ask for becomes a ticket. It is made in a copy of the project, tested, then delivered with your approval.',
     ),
     walk(k, 'fix'),
-    `<div class="after">${link('#install', l('Installer Relais', 'Install Relais'), 'download')}${link('#in-chat', l('Travailler dans le chat', 'Work in chat'), 'play')}${link('#measured-cost', l('Voir les chiffres', 'Jump to results'), 'chart')}</div>`,
+    `<div class="after">${link('#install', l('Installer Relais', 'Install Relais'), 'download')}${link('#demo', l('Voir les autres parcours', 'See the other walkthroughs'), 'play')}${link('#savings', l('Voir les économies', 'See the savings'), 'chart')}</div>`,
     section(
-      l('Quand utiliser Relais ?', 'When does Relais help?'),
+      l('À quoi ça sert ?', 'What does it help with?'),
       list(
+        [
+          l('Petit correctif', 'Small fix'),
+          l(
+            'Le terminal montre la ligne avant et après. Choisis **Yes** et c’est livré.',
+            'The terminal shows the line before and after. Choose **Yes** and it is delivered.',
+          ),
+        ],
         [
           l('Tickets liés', 'Related tickets'),
           l(
-            'Quand tu suis les changements, la conversation peut garder le fil et travailler dans une copie Git par ticket. Relais contrôle chaque résultat et te le présente.',
-            'When you follow the changes, the conversation can keep its context and edit a separate Git worktree for each ticket. Relais checks each result and presents it to you.',
+            'Une seule conversation les enchaîne et garde ce qu’elle a déjà lu. Chaque changement est testé et livré à part.',
+            'One conversation does them in a row and keeps what it has already read. Each change is tested and delivered on its own.',
           ),
         ],
         [
-          l('Correctif précis', 'Small fix'),
+          l('Travail de fond', 'Background work'),
           l(
-            'Pour un fichier court et propre, le chat peut fournir la modification. Relais garde le ticket et lance les tests. Un échec peut déclencher une vraie session de travail.',
-            'For a small clean file, chat can supply the edit. Relais keeps the ticket and runs checks. A failed patch can trigger a full working session.',
+            'Un agent séparé s’en charge pendant que tu continues. S’il manque un choix, il te pose la question et attend.',
+            'A separate agent does it while you go on. If a choice is missing, it asks you and waits.',
           ),
         ],
         [
-          l('Travail de fond', 'Long jobs'),
+          l('Liste sans toi', 'A list without you'),
           l(
-            'Une question interrompt l’agent. Relais t’alerte et reprend sur le poste qui a le code. Le chat ouvert peut te la présenter en un tour.',
-            'A question stops the agent. Relais alerts you and resumes on the device with the code. An open chat can present the question in one turn.',
+            'Lance tes tickets et pars. Une fois le projet réglé pour ça, ils avancent dans l’ordre, avec un budget par jour.',
+            'Launch your tickets and leave. Once the project is set up for it, they go on in order, with a daily budget.',
           ),
         ],
         [
-          l('Travail en équipe', 'Teamwork'),
+          l('À plusieurs', 'Several people'),
           l(
-            'Les projets partagent une règle et les versions livrées. Tu peux vérifier les deux ensemble sans partager les conversations privées.',
-            'Projects share a rule and the delivered revisions. Check them together without sharing private conversations.',
+            'Chacun travaille sur son ordinateur, avec ses accès. Les tickets, les réponses et les résultats sont partagés. Le code passe par Git.',
+            'Everyone works on their own computer, with their own access. Tickets, answers and results are shared. Code goes through Git.',
           ),
         ],
       ),
@@ -58,44 +66,11 @@ export function personal(k, page) {
         'branch',
       ),
     ),
-    `<span id="native-tools" data-guide-anchor></span>`,
     section(
-      l('Ce que Claude Code fait déjà', 'What Claude Code already does'),
-      p(
-        l(
-          'Claude Code sait déléguer à des sous-agents, reprendre une session et travailler sur des copies Git séparées. Relais n’y change rien : ses agents sont de vraies sessions Claude Code, avec leurs outils.',
-          'Claude Code can delegate to subagents, resume a session and work in separate Git checkouts. Relais changes none of that: its agents are real Claude Code sessions, with their tools.',
-        ),
-      ),
-      p(
-        l(
-          'Ce que Relais ajoute, c’est le ticket. La demande, tes réponses, les preuves et l’ordre de livraison y restent, même quand le chat se ferme. Un petit service local surveille les dépendances et transmet tes réponses sans appeler de modèle.',
-          'What Relais adds is the ticket. The request, your answers, the evidence and the delivery order stay on it, even when the chat closes. A small local service watches dependencies and passes your answers on without calling a model.',
-        ),
-      ),
-      link(
-        'https://code.claude.com/docs/en/agent-teams',
-        l('Équipes natives Claude Code', 'Native Claude Code teams'),
-        'external',
-      ),
+      l('Est-ce que ça coûte moins cher ?', 'Does it cost less?'),
+      p(usageSummary(k)),
+      link('#savings', l('Voir chaque situation', 'See each situation'), 'chart'),
     ),
-    section(
-      l('Et les économies ?', 'What about savings?'),
-      p(
-        l(
-          `Cela dépend du modèle. Avec ${costs.model}, huit tickets liés coûtent en moyenne ${costs.relais} avec Relais et ${costs.plain} avec Claude Code seul${costs.settled ? '' : ', un écart que le hasard des essais peut expliquer'}. Avec ${costs.before.model}, Relais les faisait pour ${costs.before.saving} de moins. Le travail et les pauses comptent aussi.`,
-          `It depends on the model. With ${costs.model}, eight related tickets cost ${costs.relais} on average with Relais and ${costs.plain} with Claude Code alone${costs.settled ? '' : ', a gap that chance alone may explain'}. With ${costs.before.model}, Relais did them for ${costs.before.saving} less. The work and the gaps between tickets matter too.`,
-        ),
-      ),
-      link('#savings', l('Mesurer sur mes projets', 'Measure my own projects'), 'chart'),
-      docs('benchmarks/README.md', l('Vérifier les mesures', 'Check the measurements')),
-      link(
-        gh + '/blob/main/tests/feature.test.mjs',
-        l('Vérification de la version actuelle', 'Check the current version'),
-        'external',
-      ),
-    ),
-    section(l('Une commande, quel que soit le dossier', 'One command in every folder'), tree(k)),
     section(
       l('Tu commences par où ?', 'Where do I start?'),
       cards(
@@ -109,7 +84,19 @@ export function personal(k, page) {
           'space',
           'layers',
           l('Lier mes projets', 'Link my projects'),
-          l('Configurer un espace', 'Set up a workspace'),
+          l('Un dépôt ou un espace', 'One repository or a workspace'),
+        ],
+        [
+          'local',
+          'monitor',
+          l('Rester sur un poste', 'Stay on one computer'),
+          l('Sans compte ni serveur', 'No account, no server'),
+        ],
+        [
+          'cloud',
+          'cloud',
+          l('Partager les tickets', 'Share the tickets'),
+          l('Déployer sur Cloudflare', 'Deploy on Cloudflare'),
         ],
         [
           'access',
@@ -117,6 +104,34 @@ export function personal(k, page) {
           l('Rejoindre une équipe', 'Join a team'),
           l('Accepter une invitation', 'Accept an invitation'),
         ],
+        [
+          'auto',
+          'play',
+          l('Laisser avancer une liste', 'Let a list go on'),
+          l('Le mode autonome', 'The autonomous mode'),
+        ],
+      ),
+    ),
+    section(l('Une commande, quel que soit le dossier', 'One command in every folder'), tree(k)),
+    `<span id="native-tools" data-guide-anchor></span>`,
+    section(
+      l('Ce que Claude Code fait déjà', 'What Claude Code already does'),
+      p(
+        l(
+          'Claude Code sait déléguer à des sous-agents, reprendre une session et travailler sur des copies Git séparées. Relais garde tout cela : il ouvre de vraies sessions Claude Code, avec leurs outils, ton modèle et ton effort.',
+          'Claude Code can delegate to subagents, resume a session and work in separate Git checkouts. Relais keeps all of that: it opens real Claude Code sessions, with their tools, your model and your effort.',
+        ),
+      ),
+      p(
+        l(
+          'Relais ajoute le ticket. La demande, tes réponses, les tests et ton accord y restent, même quand le chat se ferme. Ton poste gère les tests, le commit, l’ordre des tickets et les alertes sans appeler de modèle.',
+          'Relais adds the ticket. The request, your answers, the tests and your approval stay on it, even when the chat closes. Your computer handles the tests, the commit, the order of the tickets and the alerts without calling a model.',
+        ),
+      ),
+      link(
+        'https://code.claude.com/docs/en/agent-teams',
+        l('Équipes natives Claude Code', 'Native Claude Code teams'),
+        'external',
       ),
     ),
   );
@@ -131,7 +146,7 @@ export function personal(k, page) {
       'Léa is working on the home page when a cart bug comes in. Her draft breaks a test. With `claude-relais`, she can ask for the fix in the same chat and have it tested separately.',
     ),
     compare(k),
-    `<div class="after">${link('#demo', l('Voir le travail des agents', 'Watch the agents work'), 'play')}${link('#install', l('Installer Relais', 'Install Relais'), 'download')}</div>`,
+    `<div class="after">${link('#start', l('Voir le parcours complet', 'See the whole walkthrough'), 'play')}${link('#install', l('Installer Relais', 'Install Relais'), 'download')}</div>`,
     section(
       l('Pourquoi le résultat change ?', 'Why do the results differ?'),
       p(
@@ -158,8 +173,8 @@ export function personal(k, page) {
         [
           l('Coût en tokens', 'Token use'),
           l(
-            'L’agent reçoit les consignes utiles. L’agent s’arrête en attendant ta réponse. Sur une petite tâche, déléguer peut coûter plus cher.',
-            'The agent gets a focused brief. The agent stops while waiting for your reply. On a small task, delegation can cost more.',
+            'La conversation fait le travail avec ce qu’elle a déjà lu. Un agent séparé part du ticket seul et peut coûter plus cher sur une petite tâche.',
+            'The conversation does the work with what it has already read. A separate agent starts from the ticket alone and can cost more on a small task.',
           ),
         ],
       ),
@@ -184,24 +199,33 @@ export function personal(k, page) {
     ),
     steps(
       [
-        l('Vérifie les prérequis', 'Check prerequisites'),
+        l('Vérifie les prérequis', 'Check what you need'),
         p(
           l(
-            'Sur Linux x86_64, le binaire Rust inclut le tableau de bord. Prévois Git, curl et Bubblewrap avec les espaces de noms utilisateur. Installe aussi tmux pour les sessions hors Jaunt.',
-            'On Linux x86_64 the Rust binary includes the dashboard. Use Git, curl and Bubblewrap with user namespaces. Install tmux for sessions outside Jaunt.',
+            'Il faut Linux x86_64, Git, curl et Claude Code. Bubblewrap isole les tests de chaque ticket. tmux sert aux agents en arrière-plan et aux relectures, sauf si tu utilises Jaunt.',
+            'You need Linux x86_64, Git, curl and Claude Code. Bubblewrap isolates the tests of each ticket. tmux is for background agents and reviews, unless you use Jaunt.',
           ),
         ),
         sh('git --version\nclaude --version\nbwrap --version\ntmux -V'),
+        p(l('S’il manque Bubblewrap ou tmux :', 'If Bubblewrap or tmux is missing:')),
+        sh('sudo apt install bubblewrap tmux', 'Debian, Ubuntu'),
+        sh('sudo dnf install bubblewrap tmux', 'Fedora'),
       ],
       [
-        l('Choisis un dossier pour le programme', 'Choose where to install the program'),
+        l('Installe le programme', 'Install the program'),
         sh(
-          `curl -fsSL ${gh}/releases/latest/download/install.sh | bash\nexport PATH="$HOME/.local/bin:$PATH"`,
+          `curl -fsSL ${gh}/releases/latest/download/install.sh | bash\nexport PATH="$HOME/.local/bin:$PATH"\nclaude-relais doctor`,
+        ),
+        p(
+          l(
+            '`doctor` doit afficher `compatible · oui` et `isolation · oui`. La ligne `export` ne vaut que pour ce terminal. Si la commande est introuvable la fois suivante, ajoute cette ligne à ton `~/.bashrc` ou `~/.zshrc`.',
+            '`doctor` must show `compatible · yes` and `sandbox · yes`. The `export` line is for this terminal only. If the command is not found next time, add that line to your `~/.bashrc` or `~/.zshrc`.',
+          ),
         ),
         note(
           l(
-            'Les permissions restent normales. Le mode dédié, activé avec `claude-relais setup --dedicated`, contourne les permissions de toutes les sessions Relais. Réserve-le à un poste isolé de confiance.',
-            'Permissions stay standard. Dedicated mode, enabled with `claude-relais setup --dedicated`, bypasses prompts for all Relais sessions. Reserve it for an isolated, trusted machine.',
+            'Claude Code continue de demander ses autorisations. Le mode dédié, activé avec `claude-relais setup --dedicated`, les accorde toutes dans les sessions Relais. Réserve-le à un poste isolé de confiance.',
+            'Claude Code keeps asking for permissions. Dedicated mode, enabled with `claude-relais setup --dedicated`, grants them all in Relais sessions. Reserve it for an isolated, trusted computer.',
           ),
           true,
         ),
@@ -210,8 +234,8 @@ export function personal(k, page) {
         l('Ouvre ton projet', 'Open your project'),
         p(
           l(
-            'Dans le terminal, place-toi dans ton dépôt Git ou dans le dossier qui contient tes projets.',
-            'In a terminal, open your Git repository or the directory containing your projects.',
+            'Place-toi dans ton dépôt Git, qui doit avoir au moins un commit. Pour plusieurs dépôts, pars du dossier qui les contient.',
+            'Go to your Git repository, which needs at least one commit. For several repositories, start in the folder that holds them.',
           ),
         ),
         sh('claude-relais'),
@@ -223,19 +247,60 @@ export function personal(k, page) {
         ),
         p(
           l(
-            'Vérifie le dossier, la branche, les tests et le budget avant de confirmer. À la prochaine ouverture, décris directement ton besoin.',
-            'Check the directory, branch, tests and budget before confirming. Next time, start with your request.',
+            'Vérifie le dossier, la branche, les tests et le budget. Réponds **Je confirme ce dossier** dans les cinq minutes, puis demande :',
+            'Check the folder, branch, tests and budget. Reply **Confirm this folder** within five minutes, then ask:',
           ),
         ),
-        link('#space', l('Configurer un ou plusieurs projets', 'Set up one or more projects')),
+        say(
+          l('Vérifie le projet avant toute modification.', 'Verify the project before making changes.'),
+        ),
+        p(
+          l(
+            'Si les tests passent, décris ton premier changement. Les prochaines fois, `claude-relais` ouvre directement le chat du dossier.',
+            'If the tests pass, describe your first change. Next time, `claude-relais` opens the chat of the folder directly.',
+          ),
+        ),
+        link('#chat', l('Que demander au quotidien ?', 'What to ask day to day?'), 'chat'),
+        link('#space', l('Régler un ou plusieurs projets', 'Set up one or more projects'), 'layers'),
       ],
+    ),
+    details(
+      l('Si quelque chose bloque', 'If something gets stuck'),
+      list(
+        [
+          l('Commande introuvable', 'Command not found'),
+          l('Ajoute `~/.local/bin` à ton `PATH`.', 'Add `~/.local/bin` to your `PATH`.'),
+        ],
+        [
+          l('`isolation · non`', '`sandbox · no`'),
+          l(
+            'Installe Bubblewrap. S’il est déjà là, ton système bloque peut-être les espaces de noms utilisateur dont il a besoin.',
+            'Install Bubblewrap. If it is already there, your system may block the user namespaces it needs.',
+          ),
+        ],
+        [
+          l('Un test ne trouve pas un programme', 'A test cannot find a program'),
+          l(
+            'Les tests tournent sans réseau dans une copie propre. Ils ne voient pas ce qui est installé dans ton dossier personnel, sauf Node et npm. Pour les paquets du projet, ajoute `claude-relais init --deps node_modules`.',
+            'Tests run without network in a clean copy. They do not see what is installed in your home folder, except Node and npm. For the packages of the project, add `claude-relais init --deps node_modules`.',
+          ),
+        ],
+        [
+          l('Une commande mal tapée', 'A mistyped command'),
+          l(
+            'Relais envoie tout mot inconnu à Claude, comme un message. Ferme cette conversation avec `/exit`.',
+            'Relais sends any unknown word to Claude, as a message. Close that conversation with `/exit`.',
+          ),
+        ],
+      ),
+      link('#help', l('Dépannage', 'Troubleshooting'), 'help'),
     ),
     details(
       l('Que télécharge le programme ?', 'What does the installer download?'),
       p(
         l(
-          'Le script récupère la version Linux x86_64 sur GitHub, vérifie sa somme SHA-256 et installe `claude-relais` pour ton compte. Le poste n’a besoin de Node.js que si ton projet l’utilise ou si tu compiles ou déploies le service.',
-          'The script fetches the Linux x86_64 release from GitHub, checks its SHA-256 checksum and installs `claude-relais` for your account. You need Node.js only for projects that use it, for building from source or for deploying the shared service.',
+          'Le script récupère la version Linux x86_64 sur GitHub, vérifie sa somme SHA-256 et installe `claude-relais` pour ton compte. Il ajoute `claude-relais-app`, le tableau de bord dans sa propre fenêtre. Node.js ne sert que si ton projet l’utilise, ou pour déployer le service partagé.',
+          'The script fetches the Linux x86_64 release from GitHub, checks its SHA-256 checksum and installs `claude-relais` for your account. It adds `claude-relais-app`, the dashboard in its own window. You need Node.js only if your project uses it, or to deploy the shared service.',
         ),
       ),
       link(gh + '/releases/latest', l('Télécharger le binaire', 'Download the binary'), 'download'),
@@ -273,7 +338,6 @@ export function personal(k, page) {
       'external',
     ),
   );
-
   page(
     'space',
     0,
@@ -418,6 +482,7 @@ export function personal(k, page) {
       ),
     ),
   );
+  local(k, page);
 
   page(
     'chat',
@@ -443,11 +508,26 @@ export function personal(k, page) {
           ),
           p(
             l(
-              'Relais ouvre un ticket, exécute la correction dans une copie séparée, lance les contrôles et te montre le résultat. Depuis l’espace, indique le chemin complet, par exemple `boutique/src/prix.cjs`.',
-              'Relais opens a ticket, works in a separate checkout, runs checks and shows you the result. From the workspace, give the full path, such as `shop/src/price.cjs`.',
+              'Claude fait le changement dans une copie, avec ce qu’il sait déjà. À la fin de sa réponse, Relais lance les tests et te montre le résultat. Depuis l’espace, indique le chemin complet, par exemple `boutique/src/prix.cjs`.',
+              'Claude makes the change in a copy, with what it already knows. When its reply ends, Relais runs the tests and shows you the result. From the workspace, give the full path, such as `shop/src/price.cjs`.',
             ),
           ),
-          link('#express', l('Voir un exemple Express', 'See an Express edit'), 'play'),
+          link('#express', l('Voir un petit correctif', 'See a small fix'), 'play'),
+        ],
+        [
+          l('En arrière-plan', 'In the background'),
+          say(script(k.lang).background),
+          p(
+            l(
+              'Un agent séparé prend le ticket et tu continues à discuter. Il part du ticket seul : donne-lui tout ce qu’il doit savoir. Nommer un autre modèle, un effort ou une relecture lance aussi un agent à part.',
+              'A separate agent takes the ticket and you go on talking. It starts from the ticket alone: tell it all it must know. Naming another model, an effort or a review also starts a separate agent.',
+            ),
+          ),
+          link(
+            '#questions',
+            l('Voir l’agent poser une question', 'See the agent ask a question'),
+            'play',
+          ),
         ],
         [
           l('Comprendre', 'Understand'),
@@ -459,8 +539,8 @@ export function personal(k, page) {
           ),
           p(
             l(
-              'L’orchestrateur examine le problème avec toi. Le diagnostic reste dans la conversation.',
-              'The orchestrator investigates with you. The diagnosis stays in the conversation.',
+              'Claude cherche avec toi. Aucun ticket ne s’ouvre et la réponse reste dans la conversation.',
+              'Claude looks into it with you. No ticket opens and the answer stays in the conversation.',
             ),
           ),
         ],
@@ -494,14 +574,25 @@ export function personal(k, page) {
               'From the workspace, Relais can propose parallel work in two or three independent projects. Check the tasks and total budget before confirming. In one repository, several steps can share one delivery.',
             ),
           ),
+          link(
+            '#auto',
+            l('Laisser avancer une liste de tickets', 'Let a list of tickets go on'),
+            'play',
+          ),
         ],
       ]),
+    ),
+    note(
+      l(
+        'Demander un changement ouvre un ticket. Pour modifier directement ton dossier, ajoute « sans commit ». Relais ne teste et ne livre alors rien.',
+        'Asking for a change opens a ticket. To change your own folder instead, add “but don’t commit”. Relais then tests and delivers nothing.',
+      ),
     ),
     walk(k, 'report', 'report-ticket'),
     sh(
       l(
-        'claude-relais ticket "Pourquoi le calcul du port est lent" --criteria "Donner la cause et deux pistes" --proof report',
-        'claude-relais ticket "Why the shipping calculation is slow" --criteria "Give the cause and two options" --proof report',
+        'claude-relais ticket "Pourquoi le calcul du port est lent" --criteria "Donner la cause et deux pistes" --proof report --start',
+        'claude-relais ticket "Why the shipping calculation is slow" --criteria "Give the cause and two options" --proof report --start',
       ),
       l('Le même ticket, sans passer par le chat', 'The same ticket, without the chat'),
     ),
@@ -526,8 +617,8 @@ export function personal(k, page) {
       l('Voir la session d’un agent', 'See an agent session'),
       p(
         l(
-          'Dans un nouvel onglet Jaunt, lance `claude-relais`. Si tu as activé la vue enrichie, ouvre-la comme avec `claude`. Chaque agent a son onglet avec le numéro du ticket. Hors Jaunt, Relais ouvre une session tmux. Tes messages à l’agent consomment le budget du ticket.',
-          'Run `claude-relais` in a fresh Jaunt shell. If you have rich view enabled, open it as you would for `claude`. Each agent gets a tab named after its ticket. Outside Jaunt, Relais opens a tmux session. Messages to the agent count against the ticket budget.',
+          'Un agent en arrière-plan a son propre terminal : un onglet au numéro du ticket dans Jaunt, une session tmux ailleurs. Tu peux le regarder travailler et lui écrire. Tes messages consomment le budget du ticket.',
+          'A background agent has its own terminal: a tab named after the ticket in Jaunt, a tmux session elsewhere. You can watch it work and write to it. Your messages count against the ticket budget.',
         ),
       ),
       say(l('Ouvre la session de l’agent.', 'Open the agent terminal.')),
@@ -566,13 +657,6 @@ export function personal(k, page) {
         ),
       ),
     ),
-    note(
-      l(
-        'Une demande de travail peut consommer le budget du projet. Les outils directs de Claude peuvent écrire dans ton dossier. Pour une modification suivie et vérifiée, demande un ticket.',
-        'A work request can use the project budget. Claude’s direct tools can change your checkout. Ask for a ticket when you want tracked, verified work.',
-      ),
-      true,
-    ),
     details(
       l('Options facultatives de lancement', 'Optional launch controls'),
       list(
@@ -601,30 +685,39 @@ export function personal(k, page) {
     l('Démonstration', 'Walkthrough'),
     l('Les parcours animés', 'The animated walkthroughs'),
     l(
-      'Suis le travail de la demande à la livraison. La conversation peut écrire le code ou le confier à un agent. Avance avec **Suivant** ou laisse défiler.',
-      'Follow the work from request to delivery. The conversation can write the code or hand the ticket to an agent. Step through with **Next** or let it play.',
+      'Par défaut, la conversation écrit le code elle-même. Demande un travail en arrière-plan et un agent séparé s’en charge. Avance avec **Suivant** ou laisse défiler.',
+      'By default the conversation writes the code itself. Ask for background work and a separate agent does it. Step through with **Next** or let it play.',
     ),
     `<span id="solo" data-guide-anchor></span>`,
     walk(k, 'fix'),
+    p(
+      l(
+        'Sans bureau graphique, le changement s’affiche sous la réponse et tu réponds « oui ». Relais indique toujours les mots attendus.',
+        'Without a desktop, the change appears under the reply and you answer “yes”. Relais always shows the words it expects.',
+      ),
+    ),
     walk(k, 'here', 'in-chat'),
-    p(
-      l(
-        'Le travail fait ici compte dans la consommation du chat. Un agent en arrière-plan ou une revue séparée utilise le budget du ticket. Tu peux demander l’un ou l’autre en une phrase.',
-        'Work done here counts towards chat usage. A background agent or a separate review uses the ticket budget. Ask for either in plain language.',
+    walk(k, 'typo', 'express'),
+    details(
+      l('Sur un poste dédié, un chemin plus court', 'On a dedicated computer, a shorter path'),
+      p(
+        l(
+          'Quand ton message commence par un verbe comme « Corrige » et nomme un seul petit fichier, Relais le joint à la demande. Claude renvoie la ligne corrigée et Relais l’applique, sans ouvrir d’outil. En cas d’échec, le même ticket continue avec les outils.',
+          'When your message starts with a verb such as “Fix” and names a single small file, Relais attaches it to the request. Claude sends back the corrected line and Relais applies it, without opening a tool. If that fails, the same ticket goes on with the tools.',
+        ),
+      ),
+      p(
+        l(
+          'Le fichier doit être suivi par Git, sans changement en cours, non sensible et faire au plus 1 800 octets. Aucune consigne locale ni aucun ticket ouvert ne doit le concerner. `claude-relais init --no-patch` désactive ce raccourci pour un projet.',
+          'The file must be tracked by Git, unchanged, not sensitive and at most 1,800 bytes. No local instructions and no open ticket may concern it. `claude-relais init --no-patch` turns this shortcut off for a project.',
+        ),
       ),
     ),
-    walk(k, 'plan', 'protected'),
+    walk(k, 'sensitive', 'protected'),
     p(
       l(
-        'Un projet déclare ses fichiers sensibles une fois, avec `claude-relais init --sensitive`. La revue s’applique alors d’elle-même. Le plan est en option : `--flow guided`.',
-        'A project declares its sensitive files once, with `claude-relais init --sensitive`. The review then applies by itself. The plan is an option: `--flow guided`.',
-      ),
-    ),
-    walk(k, 'express', 'express'),
-    p(
-      l(
-        'Si la correction échoue, un agent reprend le même ticket avec ses outils. Pour désactiver ce raccourci sur un projet : `claude-relais init --no-patch`.',
-        'If the fix fails, an agent picks up the same ticket with its tools. To turn this shortcut off for a project: `claude-relais init --no-patch`.',
+        'La CI, l’infrastructure, la connexion et les dépendances sont sensibles sans aucun réglage. Ajoute tes fichiers avec `claude-relais init --sensitive src/panier.js`. Avec `--flow guided`, l’agent te soumet aussi un plan avant de commencer.',
+        'CI, infrastructure, sign-in and dependency files are sensitive without any setting. Add yours with `claude-relais init --sensitive src/cart.js`. With `--flow guided`, the agent also submits a plan before it starts.',
       ),
     ),
     section(
@@ -655,10 +748,16 @@ export function personal(k, page) {
           l('Livrés dans l’ordre, testés ensemble', 'Delivered in order, tested together'),
         ],
         [
+          'auto',
+          'clock',
+          l('Une liste qui avance sans toi', 'A list that goes on without you'),
+          l('Le mode autonome, du soir au matin', 'The autonomous mode, overnight'),
+        ],
+        [
           'team',
           'people',
           l('À plusieurs', 'With a team'),
-          l('Seul le ticket est partagé', 'Only the ticket is shared'),
+          l('Un ticket pour quelqu’un, une liste pour tous', 'A ticket for someone, a list for all'),
         ],
       ),
     ),
@@ -715,8 +814,8 @@ export function personal(k, page) {
     link('#questions', l('Voir comment les questions te parviennent', 'See how questions reach you')),
     note(
       l(
-        'Depuis un ticket du tableau, tu réponds à une question, valides un plan et approuves une livraison. Le reste se fait dans une session. En local, garde le terminal ouvert. L’URL avec le code de connexion est privée.',
-        'From a ticket on the dashboard you answer a question, approve a plan and approve a delivery. Everything else happens in a session. Keep the terminal open for local use. Treat the URL containing the sign-in code as private.',
+        'Depuis un ticket du tableau, tu réponds à une question, acceptes ou refuses un plan, approuves une livraison ou demandes une correction. Le reste se fait dans une session. En local, garde le terminal ouvert. L’URL avec le code de connexion est privée.',
+        'From a ticket on the dashboard you answer a question, accept or refuse a plan, approve a delivery or ask for a correction. Everything else happens in a session. Keep the terminal open for local use. Treat the URL containing the sign-in code as private.',
       ),
     ),
     details(
@@ -738,8 +837,8 @@ export function personal(k, page) {
       l('Combien de tickets à la fois ?', 'How many tickets at once?'),
       p(
         l(
-          'Trois limites gardent le rythme sous ton contrôle. Chacune se relève quand elle te freine.',
-          'Three limits keep the pace in your hands. Raise one when it slows you down.',
+          'Trois limites s’appliquent aux agents séparés. Chacune se relève quand elle te freine. Un ticket fait dans la conversation n’en tient aucune.',
+          'Three limits apply to separate agents. Raise one when it slows you down. A ticket done in the conversation counts for none of them.',
         ),
       ),
       list(
@@ -751,7 +850,7 @@ export function personal(k, page) {
           ),
         ],
         [
-          l('Par poste', 'Per machine'),
+          l('Par poste', 'Per computer'),
           l(
             'Trois exécutions en même temps, tous projets confondus. Tu peux monter jusqu’à 16.',
             'Three runs at the same time across all projects. You can go up to 16.',
@@ -808,8 +907,8 @@ export function personal(k, page) {
     l('Répondre et livrer', 'Reply and deliver'),
     l('Donner son accord', 'Give approval'),
     l(
-      'Relais attend ton avis quand un choix manque, qu’un plan est sensible ou qu’une livraison demande ton accord.',
-      'Relais pauses for missing details, a sensitive plan or a delivery that needs approval.',
+      'Relais s’arrête quand un choix manque ou qu’une livraison attend ton accord. Tu réponds dans le terminal, dans le chat ou sur le tableau de bord.',
+      'Relais stops when a choice is missing or a delivery waits for your approval. You answer in the terminal, in the chat or on the dashboard.',
     ),
     walk(k, 'approve'),
     choices(l('Type de décision', 'Decision type'), [
@@ -817,16 +916,16 @@ export function personal(k, page) {
         l('Une ligne', 'One line'),
         p(
           l(
-            'Sur un poste dédié, le terminal peut afficher les deux versions de la ligne, les contrôles réussis, la cible et le commit. Par défaut, la réponse est **No**.',
-            'On a dedicated machine, the terminal can show both versions of the line, passed checks, target and commit. The default is **No**.',
+            'Le terminal montre la ligne avant et après, les tests réussis et la branche visée. La réponse est **No** tant que tu ne la changes pas.',
+            'The terminal shows the line before and after, the passed checks and the target branch. The answer is **No** until you change it.',
           ),
         ),
         list(
           [
             l('Intégrer', 'Integrate'),
             l(
-              'Appuie sur **Espace** pour choisir **Yes**, descends sur **Accept**, puis valide. Seule la branche d’intégration locale avance.',
-              'Press **Space** to select **Yes**, move down to **Accept** and confirm. Only the local integration branch advances.',
+              'Appuie sur **Espace** pour choisir **Yes**, descends sur **Accept**, puis valide.',
+              'Press **Space** to select **Yes**, move down to **Accept** and confirm.',
             ),
           ],
           [
@@ -838,6 +937,36 @@ export function personal(k, page) {
           ],
         ),
         link('#express', l('Voir la correction', 'See the fix'), 'play'),
+      ],
+      [
+        l('Un changement plus long', 'A longer change'),
+        p(
+          l(
+            'Ton navigateur ouvre le changement complet, en lecture seule. Lis-le, compare le commit avec celui du formulaire, puis choisis **Yes**.',
+            'Your browser opens the full change, read-only. Read it, compare the commit with the one in the form, then choose **Yes**.',
+          ),
+        ),
+        p(
+          l(
+            'Sans bureau graphique, tout s’affiche sous la réponse. Réponds avec les mots que Relais indique :',
+            'Without a desktop, everything appears under the reply. Answer with the words Relais shows:',
+          ),
+        ),
+        list(
+          [l('Sous un diff', 'Under a diff'), l('« oui »', '“yes”')],
+          [
+            l('Après une revue complète', 'After a full review'),
+            l('« J’ai relu et je valide »', '“I reviewed and approve”'),
+          ],
+          [
+            l('Pour une correction', 'For a correction'),
+            l(
+              'Dis ce qui ne va pas, à la place de l’accord.',
+              'Say what is wrong instead of approving.',
+            ),
+          ],
+        ),
+        link('#solo', l('Voir le formulaire en situation', 'See the form in context'), 'play'),
       ],
       [
         l('Question', 'Question'),
@@ -856,30 +985,20 @@ export function personal(k, page) {
         ),
       ],
       [
-        l('Plan sensible', 'Sensitive plan'),
+        l('Fichier sensible', 'Sensitive file'),
         p(
           l(
-            'Relis le plan et les contrôles prévus. Réponds « oui » si tu veux lancer ce plan précis ou donne la correction nécessaire. Une revue indépendante suivra le travail.',
-            'Read the plan and proposed checks. Reply “yes” to start this exact plan or explain what to change. An independent review follows the work.',
+            'Après les tests, un second agent relit le changement. Sa relecture et le diff s’affichent sous la réponse. Lis les deux, puis réponds « oui ».',
+            'After the checks, a second agent reviews the change. Its review and the diff appear under the reply. Read both, then answer “yes”.',
           ),
         ),
-        say(l('Oui, je valide le plan.', 'Yes.')),
-      ],
-      [
-        l('Livraison', 'Delivery'),
         p(
           l(
-            'Lis le diff, les contrôles réussis et la destination. Si tout convient, « oui » intègre le commit présenté sur la branche locale. Une demande de fusion distante exige « publie ». Avec `--merge push`, l’accord envoie aussi le commit sur la branche distante.',
-            'Review the diff, passed checks and destination. If satisfied, “yes” integrates the displayed commit into the local branch. A remote request requires “publish”. With `--merge push`, your approval also pushes the commit to the remote base.',
+            'Avec `--flow guided`, l’agent envoie d’abord un plan. « Oui » lance ce plan précis. Sinon, dis ce qu’il faut changer.',
+            'With `--flow guided`, the agent sends a plan first. “Yes” starts this exact plan. Otherwise say what to change.',
           ),
         ),
-        say(l('Oui', 'Yes')),
-        p(
-          l(
-            'Par défaut, `main` reste intacte. La fusion finale t’appartient. Pour demander une correction, explique-la à la place de l’accord.',
-            'By default, `main` stays untouched. You choose the final merge. To request a correction, explain it instead of approving.',
-          ),
-        ),
+        link('#protected', l('Voir le parcours', 'See the walkthrough'), 'play'),
       ],
     ]),
     note(
@@ -889,35 +1008,77 @@ export function personal(k, page) {
       ),
     ),
     section(
-      l('Valider dans le terminal', 'Approve in the terminal'),
+      l('Où va le travail validé ?', 'Where does approved work go?'),
       p(
         l(
-          'Pour une correction locale à faible risque, le formulaire montre la ligne avant et après. Pour un changement plus long fait ici, le navigateur peut ouvrir la revue complète en lecture seule. Lis les contrôles et compare le commit et la cible au formulaire. Le choix initial est **No**. Sélectionne **Yes** puis valide pour intégrer.',
-          'For a low-risk local fix, the form shows the line before and after. For a longer change made here, your browser can open the full read-only review. Check the tests, commit and target against the form. It starts at **No**. Choose **Yes** and accept to integrate.',
+          'Par défaut, sur `relais/boutique/integration`, une branche de ton ordinateur. Les tickets suivants partent de là. `main` ne bouge pas et rien n’est poussé.',
+          'By default, to `relais/shop/integration`, a branch on your computer. The next tickets start from there. `main` does not move and nothing is pushed.',
+        ),
+      ),
+      sh(
+        'git log --oneline main..relais/boutique/integration\ngit switch main\ngit merge relais/boutique/integration',
+        l('Reprendre ce travail dans main', 'Take this work into main'),
+      ),
+      p(
+        l(
+          'Tu peux choisir une autre destination, projet par projet :',
+          'You can choose another destination, project by project:',
+        ),
+      ),
+      list(
+        [
+          l('Une demande de fusion', 'A merge request'),
+          l(
+            '`claude-relais init --delivery github` ou `gitlab`. Réponds « publie » pour l’ouvrir. Une personne la fusionne.',
+            '`claude-relais init --delivery github` or `gitlab`. Reply “publish” to open it. A person merges it.',
+          ),
+        ],
+        [
+          l('Directement sur la branche de base', 'Straight to the base branch'),
+          l(
+            '`claude-relais init --merge push`. Ton accord pousse aussi le commit sur `origin`.',
+            '`claude-relais init --merge push`. Your approval also pushes the commit to `origin`.',
+          ),
+        ],
+        [
+          l('Sans ton accord', 'Without your approval'),
+          l(
+            'Les tests décident à ta place. C’est le mode autonome.',
+            'The tests decide for you. This is the autonomous mode.',
+          ),
+        ],
+      ),
+      link('#auto', l('Régler le mode autonome', 'Set up the autonomous mode'), 'play'),
+    ),
+    section(
+      l('Quand le formulaire n’apparaît pas', 'When the form does not appear'),
+      p(
+        l(
+          'Il sert aux changements faits dans la conversation, en texte, peu risqués, qui restent sur ce poste. Dans les autres cas, tu réponds dans le chat : résultat d’un agent en arrière-plan, fichier sensible ou binaire, projet qui pousse après ton accord.',
+          'It is for changes made in the conversation, in text, low risk, that stay on this computer. In the other cases you answer in the chat: the result of a background agent, a sensitive or binary file, a project that pushes after your approval.',
         ),
       ),
       p(
         l(
-          'Après deux minutes, un refus ou une annulation, le ticket reste en attente. Tu peux reprendre dans le chat. Pour toujours valider par message, utilise `RELAIS_REVIEW=chat`. Une publication ou un fichier binaire exige une autre validation.',
-          'After two minutes, a refusal or a cancellation, the ticket stays pending. Return to it in chat. Set `RELAIS_REVIEW=chat` to always use messages. Publications and binary files require a separate decision.',
+          'Après deux minutes ou un **No**, le ticket reste en attente. Demande à le revoir. Pour toujours répondre dans le chat, utilise `RELAIS_REVIEW=chat`.',
+          'After two minutes or a **No**, the ticket stays pending. Ask to see it again. To always answer in the chat, set `RELAIS_REVIEW=chat`.',
         ),
       ),
-      link('#in-chat', l('Voir le formulaire en situation', 'See the review in context'), 'play'),
     ),
     section(
       l('Changements volumineux ou binaires', 'Large or binary changes'),
       say(l('Ouvre la revue complète de la correction.', 'Open the full review of this fix.')),
       p(
         l(
-          'Sur le poste qui exécute le ticket, Relais ouvre une page privée en lecture seule. Elle affiche le diff complet, les contrôles et le commit. Vérifie les fichiers binaires et le rendu dans la copie indiquée. Si tout convient, confirme dans la conversation.',
-          'On the working device, Relais opens a private read-only sheet with the full diff, checks and commit. Inspect binaries and visual changes in the listed checkout. If satisfied, confirm in the conversation.',
+          'Sur le poste qui exécute le ticket, Relais ouvre une page privée en lecture seule, avec le diff complet, les contrôles et le commit. Vérifie les fichiers binaires et le rendu dans la copie indiquée. Si tout convient :',
+          'On the working device, Relais opens a private read-only sheet with the full diff, checks and commit. Inspect binaries and visual changes in the listed checkout. If all is well:',
         ),
       ),
       say(l('J’ai relu et je valide.', 'I reviewed and approve.')),
       p(
         l(
-          'Si une revue humaine a été demandée, ce message confirme la revue. L’accord de livraison vient séparément.',
-          'When a manual review is required, this records the review. Delivery approval is separate.',
+          'Ces mots valident et intègrent le commit. Si le projet exige une revue humaine, ils l’enregistrent seulement, et l’accord de livraison vient ensuite.',
+          'These words approve and integrate the commit. If the project requires a human review, they only record it, and delivery approval comes next.',
         ),
       ),
     ),
@@ -925,8 +1086,8 @@ export function personal(k, page) {
       l('Laisser passer les petits changements vérifiés', 'Allow verified low-risk changes through'),
       p(
         l(
-          'Option par projet. Depuis le dépôt, configure une non-régression et des chemins sensibles adaptés. L’intégration automatique reste limitée à la branche locale et aux travaux éligibles.',
-          'Optional per repository. Set a regression check and the right sensitive paths for this project. Automatic integration is limited to eligible jobs and the local branch.',
+          'Par projet, `--auto-land` intègre seul les petits changements peu risqués, sur ta branche locale uniquement. Il demande une commande de non-régression et des chemins sensibles adaptés. Pour toutes les livraisons d’un projet, utilise plutôt les réglages du mode autonome.',
+          'Per project, `--auto-land` integrates small low-risk changes by itself, on your local branch only. It needs a regression command and the right sensitive paths. For all the deliveries of a project, use the settings of the autonomous mode instead.',
         ),
       ),
       sh("claude-relais init --regression 'node --test' --sensitive 'infra,src/auth' --auto-land"),
@@ -936,209 +1097,6 @@ export function personal(k, page) {
       ),
     ),
   );
-
-  page(
-    'savings',
-    1,
-    'chart',
-    l('Comparer les coûts', 'Compare costs'),
-    l('Relais coûte-t-il moins cher ?', 'Does Relais cost less?'),
-    l(
-      'On a demandé à Claude Code de réaliser les mêmes huit tickets avec et sans Relais. Les deux ont tout réussi du premier coup.',
-      'We gave Claude Code the same eight tickets with and without Relais. Both completed every ticket on the first attempt.',
-    ),
-    `<span id="measured-cost" data-guide-anchor></span>`,
-    chainChart(k),
-    p(
-      l(
-        `C’est la moyenne de ${costs.trials} essais avec ${costs.model}. ${costs.judged} Nos passages sans Relais vont de ${costs.controls.lowest} à ${costs.controls.highest}, soit ${costs.controls.average} en moyenne${costs.settled ? `, et Relais ${costs.version} coûte **${costs.controls.saving} de moins**` : ''}. Avec ${costs.before.model}, Relais ${costs.before.version} coûtait **${costs.before.saving} de moins**. Ce modèle envoie souvent ses fichiers un par un, et chaque envoi relit toute la conversation. Relais lui demande de les envoyer ensemble. ${costs.model} le fait de lui-même.`,
-        `This is the average of ${costs.trials} trials with ${costs.model}. ${costs.judged} Our runs without Relais range from ${costs.controls.lowest} to ${costs.controls.highest} and average ${costs.controls.average}${costs.settled ? `, and Relais ${costs.version} costs **${costs.controls.saving} less**` : ''}. With ${costs.before.model}, Relais ${costs.before.version} cost **${costs.before.saving} less**. That model often sends its files one at a time, and each one reads the whole conversation again. Relais asks it to send them together. ${costs.model} does so by itself.`,
-      ),
-    ),
-    details(
-      l('Comment lire les résultats ?', 'How to read the results'),
-      p(
-        l(
-          `Les deux côtés partent de la même application de prêt d’outils et tournent sur le même poste, en partie en même temps. Les huit tickets se suivent dans une conversation. Les deux utilisent ${costs.model} avec un effort élevé.`,
-          `Both sides start with the same tool library app and ran on the same machine, partly at the same time. One conversation handles eight successive tickets. Both use ${costs.model} at high effort.`,
-        ),
-      ),
-      p(
-        l(
-          `Les montants indiquent le coût en dollars au tarif de l’API à la fermeture de la conversation. Avec Relais, les huit accords dans le chat sont compris. « J’ai relu et je valide » ne demande aucune requête au modèle, un simple « oui » en demande une. Avec Claude Code seul, le total comprend les réponses suggérées en gris, que Relais désactive. On exclut le lecteur indépendant qui vérifie le résultat des deux côtés.`,
-          `The amounts are API equivalents in US dollars at session close. The Relais run includes its eight chat approvals. “I reviewed and approve” takes no model request, a plain “yes” takes one. The run with Claude Code alone includes the replies suggested in grey, which Relais turns off. We exclude the independent reader who checks both sides.`,
-        ),
-      ),
-      p(
-        l(
-          'On calcule chaque écart sur les prix avant arrondi. Un ticket profite du travail des précédents et son coût change d’un essai à l’autre. Les montants par ticket excluent les réponses suggérées.',
-          'Each difference uses unrounded prices. Tickets build on earlier work and their cost changes from one run to the next. The amounts per ticket exclude suggested replies.',
-        ),
-      ),
-      docs('benchmarks/README.md', l('Méthode, compteurs et archives', 'Method, counters and archives')),
-    ),
-    section(
-      l('Et les autres façons de travailler ?', 'What about other ways of working?'),
-      p(
-        l(
-          'Les mêmes messages ont été envoyés des deux côtés, dans la même application, avec plusieurs modèles et efforts. Des tests que le modèle ne voit pas vérifient chaque étape.',
-          'We sent the same messages on both sides, in the same app, with several models and efforts. Tests hidden from the model check every step.',
-        ),
-      ),
-      usageTable(k),
-      p(
-        l(
-          'Le formulaire de validation, les **six correctifs indépendants** et les **onze tickets dans un ou deux dépôts** passent des tests avec des réponses préparées. Leur coût reste à mesurer.',
-          'The approval form, the **six independent fixes** and the **eleven tickets in one or two repositories** pass tests with scripted answers. Their cost has yet to be measured.',
-        ),
-      ),
-      link(
-        gh + '/blob/main/bench/README.md',
-        l('Voir tous les scénarios', 'See every scenario'),
-        'external',
-      ),
-    ),
-    section(
-      l('Mesure ton propre usage', 'Measure your own usage'),
-      say(
-        l(
-          'Compare ma consommation des sept derniers jours par rôle. Combien de tickets express ont ensuite eu besoin des outils ?',
-          'Break down my usage by role over the past seven days. How many express tickets also needed tools?',
-        ),
-      ),
-      p(
-        l(
-          'Dans **Consommation**, le tableau local affiche les sessions du poste et l’exécution des tickets. Ces nombres se recoupent. Le tableau partagé ne reçoit pas les compteurs de conversation.',
-          'Under **Usage**, the local dashboard shows device sessions and ticket runs. These numbers overlap. Conversation counters stay off the shared dashboard.',
-        ),
-      ),
-    ),
-    section(
-      l('Quand un agent te pose une question', 'When an agent asks a question'),
-      list(
-        [
-          l('Pendant l’attente', 'While waiting'),
-          l(
-            'L’agent s’arrête. Le poste écoute les changements du ticket, même si tu fermes le chat.',
-            'The agent stops. The device listens for ticket changes even if you close the chat.',
-          ),
-        ],
-        [
-          l('Après ta réponse', 'After your reply'),
-          l(
-            'Une seule reprise sur le poste d’origine. L’autre poste a transmis la réponse sans démarrer de session Claude.',
-            'One resumption on the original device. The other device sent the reply without starting a Claude session.',
-          ),
-        ],
-      ),
-      p(
-        l(
-          'Avec un chat ouvert, Claude peut te présenter une décision pendant ton absence. Avec un cache d’une heure, le chat peut ensuite se relancer pour garder le contexte en cache : jusqu’à quatre fois si un travail tourne, une fois pour une décision présentée. Ces tours consomment du quota et ne donnent aucun accord.',
-          'With chat open, Claude can present a decision while you are away. With a one-hour cache, chat can take more turns to keep the context cached: up to four while a job runs, one for a decision it has shown you. These turns use quota and never approve anything.',
-        ),
-      ),
-      p(
-        l(
-          'Ce test de la version 0.2 utilise deux postes et un agent simulé. Il compte les reprises. Le coût en tokens dépend du travail qui suit.',
-          'This version 0.2 test uses two devices and a scripted agent to count resumptions. The token cost depends on what the agent does next.',
-        ),
-      ),
-      link('#remote-reply', l('Voir la réponse arriver', 'Watch a reply arrive'), 'play'),
-      link(
-        gh + '/blob/main/tests/remote-reply.mjs',
-        l('Test sur deux postes', 'Two-device test'),
-        'external',
-      ),
-    ),
-    `<span id="archive-cost" data-guide-anchor></span>`,
-    details(
-      l('Archives · un correctif en 0.1', 'Archive · one fix in 0.1'),
-      graph(k, true),
-      p(
-        l(
-          'Mesures de la version 0.1, avant les sessions interactives. Même prix à corriger, même modèle et cache chaud. Les six essais ont produit le même code vérifié. Chaque paire compare Relais à Claude Code seul, en base 100.',
-          'Measurements from version 0.1, before interactive agents. Same price fix, same model, warm cache. All six runs produced identical verified code. Each pair compares Relais with Claude Code alone, indexed to 100.',
-        ),
-      ),
-      measured(k),
-      p(
-        l(
-          'Tokens de toute la conversation, chat et accord compris. Sous chaque nombre, l’équivalent au tarif de l’API.',
-          'Tokens for the whole conversation, chat and approval included. Under each number, the equivalent at API prices.',
-        ),
-      ),
-      link('#express', l('Voir le parcours d’une correction express', 'Watch an express fix'), 'play'),
-      `<span id="extra-turn" data-guide-anchor></span>`,
-      note(
-        l(
-          'Un seul cas ne prédit pas ton quota. Sur un autre essai, la validation par message a porté le total à 40 265 tokens, contre 29 575 pour Claude Code seul.',
-          'One case cannot predict your quota. In an earlier trial, a chat approval brought the total to 40,265 tokens against 29,575 for Claude Code alone.',
-        ),
-      ),
-    ),
-    details(
-      l('Quand Relais peut réutiliser la correction', 'When Relais can reuse an edit'),
-      p(
-        l(
-          'Sur un poste dédié, Relais peut inclure dans la conversation le fichier source que tu nommes. Il doit être suivi par Git, propre, non sensible, sans consigne locale applicable, faire au plus 1 800 octets et ne pas chevaucher un ticket actif. La modification doit s’appliquer à un seul endroit.',
-          'On a dedicated machine, Relais may include the named source in the conversation. It must be tracked, clean, low-risk, at most 1,800 bytes, with no applicable local instructions or overlapping open work. The replacement must match once.',
-        ),
-      ),
-      p(
-        l(
-          'Sinon, Relais peut faire un essai express distinct, puis passer aux outils sur le même ticket. Pour désactiver ces raccourcis sur le projet, utilise `claude-relais init --no-patch`.',
-          'Otherwise, Relais can try a separate express patch and fall back to tools on the same ticket. Disable these shortcuts for the project with `claude-relais init --no-patch`.',
-        ),
-      ),
-    ),
-    details(
-      l('Comparer les exécutants seuls', 'Compare implementation only'),
-      graph(k),
-      p(
-        l(
-          'Sur la version 0.1, trois petits cas synthétiques répétés trois fois. Les 36 exécutions ont passé les tests visibles et cachés. Cette comparaison exclut la conversation.',
-          'Version 0.1 ran three small synthetic tasks, each repeated three times. All 36 runs passed visible and hidden checks. This comparison excludes the conversation.',
-        ),
-      ),
-    ),
-    link(
-      k.prefix + l('proposal.fr.html#results', 'proposal.html?lang=en#results'),
-      l('Simuler une journée de travail', 'Simulate a working day'),
-    ),
-    section(
-      l('Combien coûtent les échanges entre agents ?', 'How much do agent messages cost?'),
-      say(
-        l(
-          'Sur les tickets créés cette semaine, combien de questions et de reprises ? Combien de tokens après réponse, dont les lectures du cache ?',
-          'For tickets created this week, how many questions and resumes were there? How many tokens did runs after a reply use, including cache reads?',
-        ),
-      ),
-      p(
-        l(
-          'Dans **Consommation → Questions et reprises**, tu vois la première exécution après chaque réponse. Cela inclut son travail sur le code. Ces tokens figurent déjà dans le total.',
-          'Under **Usage → Questions and resumes**, you see the first run after each reply, including the implementation work. Those tokens already count toward the total.',
-        ),
-      ),
-      p(
-        l(
-          'Une notification, le compteur et la vérification d’une dépendance ne font aucun appel à Claude. Lorsque tu reparles à l’orchestrateur, il reçoit au plus dix lignes sur les sujets suivis. La suite du travail consomme le budget du ticket.',
-          'Alerts, the counter and dependency checks make no Claude calls. When you next message the orchestrator, it receives up to ten lines about followed topics. Resuming work uses the ticket budget.',
-        ),
-      ),
-      p(
-        l(
-          'Sur tes anciennes sessions, compte les requêtes qui envoient un message et celles qui suivent sa réception. Une même requête peut aussi lire du code ou écrire un test. Ne compte pas tous ses tokens comme une économie.',
-          'In earlier sessions, count requests that send messages and those that follow receipt. The same request may also read code or write a test. Treating every token as a saving would overstate the benefit.',
-        ),
-      ),
-      docs(
-        l('development.md#mesure-locale-des-échanges', 'development.md#local-coordination-accounting'),
-        l('Mesurer sur mes propres journaux', 'Measure my own logs'),
-      ),
-    ),
-    docs(
-      'benchmarks/README.md',
-      l('Consulter le protocole et les résultats', 'Read the protocol and results'),
-    ),
-  );
+  auto(k, page);
+  savings(k, page);
 }
