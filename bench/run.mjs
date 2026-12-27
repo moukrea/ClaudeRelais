@@ -46,10 +46,10 @@ const { values } = parseArgs({
   },
 });
 const budget = Number(values.budget);
-// The published cases keep the settings of their results. The others follow the person's own, and
-// put both sides on the same footing.
+// The cases with precise requests start on the usual model and effort. The others follow the person's
+// own, and put both sides on the same footing.
 const old = published.includes(values.case);
-const model = values.model ?? (old ? 'claude-opus-5-5' : 'native');
+const model = values.model ?? (old ? 'claude-opus-5-6' : 'native');
 const effort = values.effort ?? (old ? 'high' : 'native');
 const extensions = values.extensions ?? (old ? 'own' : 'none');
 // Small enough for the long conversation to be summarised several times. With 100000, what Claude

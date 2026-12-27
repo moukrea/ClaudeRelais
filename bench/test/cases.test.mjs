@@ -183,9 +183,9 @@ test('Previewing any plan on either side writes nothing and invokes no model', (
   }
   assert.throws(() => run('relais', 'chain', '--only', 'stock/01-transfers'), /no such step/);
   assert.throws(() => run('plain', 'chain', '--budget', 'Infinity', '--real'), /Usage/);
-  // The published cases keep their settings, the others follow the person's own.
+  // The cases with precise requests name a model, the others follow the person's own.
   const title = (...args) => run('plain', ...args).split('\n')[0];
-  assert.match(title('chain'), /· chain · claude-opus-5-5 at high · in/);
+  assert.match(title('chain'), /· chain · claude-opus-5-6 at high · in/);
   assert.match(title('everyday'), /· native at native · no plugins, no memory · in/);
   assert.match(title('long'), /· no plugins, no memory · window of 160000 tokens · in/);
   const mixed = ['--model', 'claude-haiku-5-5', '--effort', 'low', '--extensions', 'none'];
