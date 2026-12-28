@@ -139,6 +139,20 @@ test('The first command of a message opens its ticket, before it runs', async ()
   assert.equal(git(cwd, 'log', '-1', '--format=%s', branch), title);
 });
 
+test('Commands on the line of a title stay out of it, and the model hears that none ran', async () => {
+  const { ask, reach, tickets } = await setup('opens-line');
+  const { tree } = await ask('Fix the value in answer.cjs: it must be 42.');
+  const title = 'Fix the value; keep the rest';
+  const { additionalContext } = await reach(`cd ${tree} # ${title} && git status --short && cat a.js`);
+  assert.deepEqual(
+    (await tickets()).map((t) => t.title),
+    [title],
+  );
+  assert.match(additionalContext, /You do it, not an agent[^]*none of those commands ran/);
+  // The next line is where they go.
+  assert.equal(await reach(`cd ${tree} # look around\ngit status --short && cat a.js`), undefined);
+});
+
 test('The rules are said to the first ticket of a conversation, and again once it is compacted', async () => {
   const { ask, reach, end, compact, tickets, cwd } = await setup('opens-rules');
   const sizes = [];

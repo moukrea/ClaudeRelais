@@ -703,8 +703,9 @@ fn astray(
 }
 /// The title a command gives to the work it begins: `cd PATH # title`. Any
 /// other comment tells what the command does, unless it starts as many commits
-/// do, with the kind of change.
-fn titled(command: &str, tree: &str) -> String {
+/// do, with the kind of change. Some models go on with commands on that line:
+/// they are no part of the title, and a shell runs none of them.
+fn titled(command: &str, tree: &str) -> (String, bool) {
     let at = command.find(tree).unwrap_or_default();
     let line = command[at..].lines().next().unwrap_or_default();
     let (mut quote, mut before) = (None, ' ');
@@ -733,12 +734,13 @@ fn titled(command: &str, tree: &str) -> String {
             .and_then(|text| text.lines().next())
             .unwrap_or_default()
     }
+    let more = re!(r"\s&&\s+(?:cd|pwd|ls|cat|echo|git|head|tail|sed|grep|rg|find|wc|npm|npx|pnpm|yarn|node|python3?|cargo|make)(?:\s|$)").find(said);
+    let said = more.map_or(said, |more| &said[..more.start()]);
     let said = crate::chat::bare(said.trim_start_matches(['#', ' ', '\t']));
     // Copied as it was told, it names nothing.
-    if said == "commit title" || !direct && crate::forge::untyped(said).is_none() {
-        return String::new();
-    }
-    said.to_owned()
+    let named = said != "commit title" && (direct || crate::forge::untyped(said).is_some());
+    let title = if named { said } else { "" };
+    (title.to_owned(), more.is_some())
 }
 /// The places of earlier messages that a call names.
 fn earlier<'a>(state: &crate::config::State, call: &'a str) -> Vec<&'a str> {
@@ -765,7 +767,7 @@ fn over(state: &crate::config::State, data: &V, seen: &V, old: &[&str]) -> Resul
         let begins = crate::chat::starts(seen) && !crate::git::alias(state, seen).is_symlink();
         let command = input.s("command");
         old.iter()
-            .find(|tree| begins && !titled(command, tree).is_empty())
+            .find(|tree| begins && !titled(command, tree).0.is_empty())
             .map(Path::new)
     };
     let Some(place) = place.and_then(|place| place.canonicalize().ok()) else {
@@ -833,7 +835,7 @@ fn enter(
         };
         return deny(&format!("{why} {next}"));
     }
-    let title = titled(input.s("command"), &name);
+    let (title, lost) = titled(input.s("command"), &name);
     let open = tree.is_symlink();
     if !open && data["permission_mode"] == "plan" {
         return deny("In plan mode the ticket opens once they accept the plan. Until then, read the project folder.");
@@ -856,13 +858,18 @@ fn enter(
     if data.has("agent_id") {
         return Ok(V::Null);
     }
-    Ok(match fs::read_to_string(&untold) {
-        Ok(text) => {
-            crate::ipc::forget(&untold);
-            json!({"hookEventName":"PreToolUse","additionalContext":text})
-        }
-        Err(_) => V::Null,
-    })
+    let mut lines = vec![];
+    if let Ok(text) = fs::read_to_string(&untold) {
+        crate::ipc::forget(&untold);
+        lines.push(text)
+    }
+    if lost {
+        lines.push("Relais · The shell takes all that follows # on its line for a comment: none of those commands ran. Put them on the next line.".into())
+    }
+    if lines.is_empty() {
+        return Ok(V::Null);
+    }
+    Ok(json!({"hookEventName":"PreToolUse","additionalContext":lines.join("\n")}))
 }
 fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
     use crate::{alerts, config::State, intent, short, topics};
@@ -1181,6 +1188,15 @@ mod tests {
             ),
             ("cd TREE  #  Fix the total. ", "Fix the total"),
             ("cd \"TREE\" # fix: total && more", "fix: total && more"),
+            (
+                "cd TREE # fix: total && git status --short && ls",
+                "fix: total",
+            ),
+            (
+                "cd TREE # Fix total; update docs && pwd",
+                "Fix total; update docs",
+            ),
+            ("cd TREE # <commit title> && cat a.js", ""),
             ("cd 'TREE' && ls # fix: total", "fix: total"),
             (
                 "cd TREE && grep -n '#include' a.c # fix: header",
@@ -1214,7 +1230,7 @@ mod tests {
             ("cat a.js", ""),
         ] {
             assert_eq!(
-                titled(&command.replace("TREE", tree), tree),
+                titled(&command.replace("TREE", tree), tree).0,
                 title,
                 "{command}"
             );
