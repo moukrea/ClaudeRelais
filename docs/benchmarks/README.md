@@ -6,36 +6,44 @@ The same messages are typed into Claude Code alone, then into Relais, with the s
 
 ## Results
 
-Relais 0.22.10 costs less in 5 of the 9 situations measured, by 17% to 40%. In 3 others, the gap is too small or too variable to tell. In a last one, the two sides did not pass the same share of steps, so their prices do not compare.
+Relais 0.22.10 costs less in 9 of the 15 situations measured, by 17% to 75%. In 4 others, the gap is too small or too variable to tell. In the last 2, Claude Code alone missed steps and Relais none, so their prices do not compare.
 
 Measured with Relais 0.22.10, on Claude Code 2.1.355, 2.1.357, and 2.1.358. A few runs per side give an order of magnitude, not a proof. A percentage appears only when the two ranges do not overlap and both sides passed the same share of steps. With a single run on each side, the gap must also reach 15%. With at least four runs per side, some prices may overlap if a statistical test makes chance unlikely (Mann-Whitney, under 5%).
 
 | Use                            | Model and effort |              Claude Code alone |                    With Relais |    Cost with Relais | Without suggested replies or compactions |        Steps passed |
 | ------------------------------ | ---------------: | -----------------------------: | -----------------------------: | ------------------: | ---------------------------------------: | ------------------: |
 | Short requests and questions   |   Opus 5.6, high | $1.48 (5 runs, $1.20 to $1.61) |                  $1.07 (1 run) |            28% less |                                 17% less |   45 of 45 · 9 of 9 |
+| Six separate fixes             |   Opus 5.6, high |                  $1.55 (1 run) |                  $1.37 (1 run) | no clear difference |                      no clear difference |     6 of 6 · 6 of 6 |
 | Eight related tickets          |   Opus 5.6, high | $4.44 (6 runs, $3.92 to $5.13) | $3.99 (2 runs, $3.87 to $4.11) | no clear difference |                      no clear difference | 48 of 48 · 16 of 16 |
 | Thirteen pieces in one message |   Opus 5.6, high | $3.32 (2 runs, $3.17 to $3.47) | $2.76 (2 runs, $2.73 to $2.78) |            17% less |                                 15% less |     4 of 4 · 4 of 4 |
 | Work in parallel               |   Opus 5.6, high | $2.64 (2 runs, $2.39 to $2.89) | $2.47 (2 runs, $2.45 to $2.48) | no clear difference |                      no clear difference |     4 of 4 · 4 of 4 |
 | Conversation already heavy     |   Opus 5.6, high |                  $6.42 (1 run) |                  $5.29 (1 run) |            18% less |                      no clear difference |     3 of 3 · 3 of 3 |
 | Long conversation              |   Opus 5.6, high | $7.34 (2 runs, $6.80 to $7.88) |                  $6.99 (1 run) | no clear difference |                      no clear difference | 34 of 34 · 17 of 17 |
+| List left to two devices       | Opus 5.6, medium | $8.39 (2 runs, $8.32 to $8.46) | $3.21 (2 runs, $2.97 to $3.46) |            62% less |                                 62% less | 26 of 26 · 26 of 26 |
+| Short requests and questions   |    Opus 5.6, low |        $1.28 (2 runs at $1.28) |                  $1.02 (1 run) |            20% less |                                  4% less |   18 of 18 · 9 of 9 |
 | Short requests and questions   |  Opus 5.6, xhigh | $1.61 (2 runs, $1.55 to $1.67) |                  $1.24 (1 run) |            23% less |                                 17% less |   18 of 18 · 9 of 9 |
 | Short requests and questions   |    Opus 5.6, max |                  $3.46 (1 run) |                  $2.06 (1 run) |            40% less |                                 33% less |     9 of 9 · 9 of 9 |
 | Short requests and questions   |  Fable 5.2, high |                  $3.14 (1 run) |                  $2.79 (1 run) |      not comparable |                           not comparable |     8 of 9 · 9 of 9 |
-
-Not measured yet with this version: six separate fixes, a list left to two devices, low effort, Sonnet 5.6, and Haiku 5.5.
+| Short requests and questions   | Sonnet 5.6, high | $0.71 (2 runs, $0.69 to $0.73) |                  $0.54 (1 run) |            24% less |                                 10% less |   18 of 18 · 9 of 9 |
+| Short requests and questions   |   Haiku 5.5, low | $0.09 (2 runs, $0.07 to $0.11) |                  $0.06 (1 run) |      not comparable |                           not comparable |   14 of 18 · 9 of 9 |
+| Eight related tickets          |   Haiku 5.5, low | $1.13 (3 runs, $1.01 to $1.22) |                  $0.28 (1 run) |            75% less |                                 76% less |   24 of 24 · 8 of 8 |
 
 Relais turns off the replies that Claude Code suggests in grey: this is part of the saving on short requests. The table also gives the gap without them. To get this part without Relais, set `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false`.
 
 Prices are the averages of whole conversations, at API prices. “Without suggested replies or compactions” leaves out what Claude Code only adds to its total when it closes.
 
+Haiku 5.5 costs five times more for a request over 100,000 tokens. Relais summarises the conversation before that point. With this model, the whole gap on the eight related tickets comes from there.
+
 ## What each use contains
 
 - **Short requests and questions.** Twelve messages in nine steps: a vague bug report, questions, a change of mind, three changes in one message, a push, and one message in French.
+- **Six separate fixes.** Six small unrelated bugs. Each one gets its own conversation, and the prices are added up.
 - **Eight related tickets.** Eight requests in a row in the same conversation. Each one builds on the ones before.
 - **Thirteen pieces in one message.** A whole release asked for at once, then one more request.
 - **Work in parallel.** Four pieces handed to the subagents of Claude Code, then a follow-up. Relais does not change how these subagents work.
 - **Conversation already heavy.** The conversation first reads a year of notes, up to 280,000 tokens. Then come two large changes.
 - **Long conversation.** Seventeen steps. The context window is brought down to 160,000 tokens on both sides, so that the conversation is summarised several times.
+- **List left to two devices.** The same thirteen pieces, written as tickets by a conversation, then done by two devices with nobody at the keyboard. The price includes that conversation. It picks the number of tickets and the effort of each: two tickets in both runs, one of them at high effort in the second. In the trial, both devices are separate installations on the same machine. Against it, Claude Code alone runs one session for each piece, in a row.
 
 ## Eight related tickets, one by one
 

@@ -111,10 +111,17 @@ export function savings(k, page) {
           ),
         ],
         [
+          l('Travaux regroupés', 'Work grouped'),
+          l(
+            'D’une longue liste, Relais fait peu de tickets : ce qui touche les mêmes fichiers va ensemble. Moins de sessions relisent le projet.',
+            'Relais makes few tickets out of a long list: what touches the same files goes together. Fewer sessions read the project again.',
+          ),
+        ],
+        [
           l('Résumé plus tôt', 'Earlier summary'),
           l(
-            'La conversation est résumée à 300 000 tokens : une longue session reste moins chère à relire. Un seuil plus bas réglé dans Claude Code est gardé.',
-            'The conversation is summarised at 300,000 tokens: a long session stays cheaper to read again. A lower threshold set in Claude Code is kept.',
+            'La conversation est résumée à 300 000 tokens : une longue session reste moins chère à relire. Un seuil plus bas réglé dans Claude Code est gardé. Avec Haiku 5.5, le résumé vient avant 100 000 tokens : une requête plus longue y coûte cinq fois plus cher.',
+            'The conversation is summarised at 300,000 tokens: a long session stays cheaper to read again. A lower threshold set in Claude Code is kept. With Haiku 5.5 the summary comes before 100,000 tokens: a longer request costs five times more there.',
           ),
         ],
       ),

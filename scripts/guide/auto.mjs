@@ -327,8 +327,8 @@ export function auto(k, page) {
       shared && chat
         ? p(
             l(
-              `Treize changements laissés à deux postes, à l’effort ${shared.effort} : ${usd(shared.relais)} avec Relais, contre ${usd(shared.plain)} avec une session de Claude Code pour chacun. Demandés d’un coup dans une conversation que tu suis, à l’effort ${chat.effort}, ils coûtent ${usd(chat.relais)}. Une liste libère ton temps. Ce n’est pas la façon la moins chère de travailler.`,
-              `Thirteen changes left to two computers, at ${shared.effort} effort: ${usd(shared.relais)} with Relais, against ${usd(shared.plain)} with a Claude Code session for each. Asked for at once in a conversation you follow, at ${chat.effort} effort, they cost ${usd(chat.relais)}. A list frees your time. It is not the cheapest way to work.`,
+              `Treize changements laissés à deux postes, à l’effort ${shared.effort} : ${usd(shared.relais)} avec Relais, qui les a regroupés en deux tickets, contre ${usd(shared.plain)} avec une session de Claude Code pour chacun. Demandés d’un coup dans une conversation que tu suis, à l’effort ${chat.effort}, ils coûtent ${usd(chat.relais)}. Une liste libère ton temps. Ce n’est pas la façon la moins chère de travailler.`,
+              `Thirteen changes left to two computers, at ${shared.effort} effort: ${usd(shared.relais)} with Relais, which grouped them into two tickets, against ${usd(shared.plain)} with a Claude Code session for each. Asked for at once in a conversation you follow, at ${chat.effort} effort, they cost ${usd(chat.relais)}. A list frees your time. It is not the cheapest way to work.`,
             ),
           )
         : '',

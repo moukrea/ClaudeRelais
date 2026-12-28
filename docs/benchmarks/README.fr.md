@@ -6,36 +6,44 @@ Les mêmes messages sont tapés dans Claude Code seul, puis dans Relais, avec le
 
 ## Résultats
 
-Relais 0.22.10 coûte moins cher dans 5 des 9 situations mesurées, de 17 % à 40 %. Dans 3 autres, l’écart est trop petit ou trop variable pour conclure. Dans une dernière, les deux côtés n’ont pas réussi la même part des étapes : leurs prix ne se comparent pas.
+Relais 0.22.10 coûte moins cher dans 9 des 15 situations mesurées, de 17 % à 75 %. Dans 4 autres, l’écart est trop petit ou trop variable pour conclure. Dans les 2 dernières, Claude Code seul a manqué des étapes et Relais aucune : leurs prix ne se comparent pas.
 
 Mesuré avec Relais 0.22.10, sur Claude Code 2.1.355, 2.1.357 et 2.1.358. Quelques passages par côté donnent un ordre de grandeur, pas une preuve. Un pourcentage n’apparaît que si les deux fourchettes ne se recoupent pas et si les deux côtés ont réussi la même part des étapes. Avec un seul passage de chaque côté, il faut aussi au moins 15 % d’écart. Avec au moins quatre passages par côté, des prix peuvent se recouper si un test statistique rend le hasard improbable (Mann-Whitney, moins de 5 %).
 
 | Usage                         | Modèle et effort |                      Claude Code seul |                           Avec Relais | Coût avec Relais | Sans réponses suggérées ni compactages |       Étapes réussies |
 | ----------------------------- | ---------------: | ------------------------------------: | ------------------------------------: | ---------------: | -------------------------------------: | --------------------: |
 | Demandes courtes et questions |   Opus 5.6, high | 1,48 $ (5 passages, de 1,20 à 1,61 $) |                    1,07 $ (1 passage) |    28 % de moins |                          17 % de moins |   45 sur 45 · 9 sur 9 |
+| Six correctifs séparés        |   Opus 5.6, high |                    1,55 $ (1 passage) |                    1,37 $ (1 passage) |  pas d’écart net |                        pas d’écart net |     6 sur 6 · 6 sur 6 |
 | Huit tickets liés             |   Opus 5.6, high | 4,44 $ (6 passages, de 3,92 à 5,13 $) | 3,99 $ (2 passages, de 3,87 à 4,11 $) |  pas d’écart net |                        pas d’écart net | 48 sur 48 · 16 sur 16 |
 | Treize travaux en un message  |   Opus 5.6, high | 3,32 $ (2 passages, de 3,17 à 3,47 $) | 2,76 $ (2 passages, de 2,73 à 2,78 $) |    17 % de moins |                          15 % de moins |     4 sur 4 · 4 sur 4 |
 | Travaux en parallèle          |   Opus 5.6, high | 2,64 $ (2 passages, de 2,39 à 2,89 $) | 2,47 $ (2 passages, de 2,45 à 2,48 $) |  pas d’écart net |                        pas d’écart net |     4 sur 4 · 4 sur 4 |
 | Conversation déjà lourde      |   Opus 5.6, high |                    6,42 $ (1 passage) |                    5,29 $ (1 passage) |    18 % de moins |                        pas d’écart net |     3 sur 3 · 3 sur 3 |
 | Longue conversation           |   Opus 5.6, high | 7,34 $ (2 passages, de 6,80 à 7,88 $) |                    6,99 $ (1 passage) |  pas d’écart net |                        pas d’écart net | 34 sur 34 · 17 sur 17 |
+| Liste laissée à deux postes   | Opus 5.6, medium | 8,39 $ (2 passages, de 8,32 à 8,46 $) | 3,21 $ (2 passages, de 2,97 à 3,46 $) |    62 % de moins |                          62 % de moins | 26 sur 26 · 26 sur 26 |
+| Demandes courtes et questions |    Opus 5.6, low |          1,28 $ (2 passages à 1,28 $) |                    1,02 $ (1 passage) |    20 % de moins |                           4 % de moins |   18 sur 18 · 9 sur 9 |
 | Demandes courtes et questions |  Opus 5.6, xhigh | 1,61 $ (2 passages, de 1,55 à 1,67 $) |                    1,24 $ (1 passage) |    23 % de moins |                          17 % de moins |   18 sur 18 · 9 sur 9 |
 | Demandes courtes et questions |    Opus 5.6, max |                    3,46 $ (1 passage) |                    2,06 $ (1 passage) |    40 % de moins |                          33 % de moins |     9 sur 9 · 9 sur 9 |
 | Demandes courtes et questions |  Fable 5.2, high |                    3,14 $ (1 passage) |                    2,79 $ (1 passage) |   non comparable |                         non comparable |     8 sur 9 · 9 sur 9 |
-
-Pas encore mesurés avec cette version : six correctifs séparés, une liste laissée à deux postes, l’effort low, Sonnet 5.6 et Haiku 5.5.
+| Demandes courtes et questions | Sonnet 5.6, high | 0,71 $ (2 passages, de 0,69 à 0,73 $) |                    0,54 $ (1 passage) |    24 % de moins |                          10 % de moins |   18 sur 18 · 9 sur 9 |
+| Demandes courtes et questions |   Haiku 5.5, low | 0,09 $ (2 passages, de 0,07 à 0,11 $) |                    0,06 $ (1 passage) |   non comparable |                         non comparable |   14 sur 18 · 9 sur 9 |
+| Huit tickets liés             |   Haiku 5.5, low | 1,13 $ (3 passages, de 1,01 à 1,22 $) |                    0,28 $ (1 passage) |    75 % de moins |                          76 % de moins |   24 sur 24 · 8 sur 8 |
 
 Relais désactive les réponses que Claude Code suggère en gris : c’est une partie du gain sur les demandes courtes. Le tableau donne aussi l’écart sans elles. Pour avoir cette partie sans Relais, règle `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false`.
 
 Les prix sont des moyennes par conversation entière, au tarif de l’API. « Sans réponses suggérées ni compactages » retire ce que Claude Code n’ajoute à son total qu’à la fermeture.
 
+Haiku 5.5 coûte cinq fois plus cher pour une requête de plus de 100 000 tokens. Relais résume la conversation avant ce seuil. Avec ce modèle, tout l’écart des huit tickets liés vient de là.
+
 ## Ce que contient chaque usage
 
 - **Demandes courtes et questions.** Douze messages en neuf étapes : un bug mal décrit, des questions, un changement d’avis, trois changements dans un seul message, un envoi, et un message en français.
+- **Six correctifs séparés.** Six petits bugs sans lien. Chacun a sa propre conversation, et les prix s’additionnent.
 - **Huit tickets liés.** Huit demandes à la suite dans la même conversation. Chacune s’appuie sur les précédentes.
 - **Treize travaux en un message.** Toute une version demandée d’un coup, puis une dernière demande.
 - **Travaux en parallèle.** Quatre morceaux confiés aux sous-agents de Claude Code, puis une suite. Relais ne change pas la façon dont ces sous-agents travaillent.
 - **Conversation déjà lourde.** La conversation lit d’abord un an de notes, jusqu’à 280 000 tokens. Viennent ensuite deux gros changements.
 - **Longue conversation.** Dix-sept étapes. La fenêtre de contexte est ramenée à 160 000 tokens des deux côtés, pour que la conversation soit résumée plusieurs fois.
+- **Liste laissée à deux postes.** Les mêmes treize travaux, écrits en tickets par une conversation, puis faits par deux postes sans personne au clavier. Le prix comprend cette conversation. Elle choisit le nombre de tickets et l’effort de chacun : deux tickets dans les deux passages, l’un d’eux à l’effort high dans le second. Pour l’essai, les deux postes sont deux installations séparées sur la même machine. En face, Claude Code seul ouvre une session par travail, l’une après l’autre.
 
 ## Les huit tickets liés, un par un
 

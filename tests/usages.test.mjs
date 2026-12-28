@@ -120,6 +120,9 @@ test('A percentage needs ranges that stay apart and the same share of steps', ()
     ...['2,99 $ (2 passages, de 2,54 à 3,43 $)', '2,00 $ (1 passage)'],
     ...['33 % de moins', '22 % de moins', '18 sur 18 · 9 sur 9'],
   ]);
+  // Two runs at the same price have no range to show.
+  const [same] = cells(en, pass('plain', 1.276), pass('plain', 1.278), pass('relais', 1));
+  assert.equal(same[2], '$1.28 (2 runs at $1.28)');
   const undone = pass('relais', 2, { passed: 3 });
   assert.deepEqual(cells(en, ...plain, undone)[0].slice(4, 6), Array(2).fill('not comparable'));
   assert.deepEqual(cells(fr, ...plain, undone)[0].slice(4, 6), Array(2).fill('non comparable'));
@@ -150,7 +153,19 @@ test('The summary keeps apart what is unclear and what does not compare', () => 
   const last =
     ' In a last one, the two sides did not pass the same share of steps, so their prices do not compare.';
   assert.equal(summary(en, runs), start + unclear + last);
-  assert.match(summary(fr, runs), /Dans une dernière, .* leurs prix ne se comparent pas\.$/);
+  assert.match(
+    summary(fr, runs),
+    /Dans une dernière, les deux côtés .* leurs prix ne se comparent pas\.$/,
+  );
+  // When every step passed on one side, the sentence says which.
+  const missed = [...runs.slice(0, 4), ...both('long', 2, 1)].map((run) =>
+    run.case === 'long' && run.side === 'plain' ? { ...run, passed: run.steps - 1 } : run,
+  );
+  assert.match(
+    summary(en, missed),
+    /In a last one, Claude Code alone missed steps and Relais none, so /,
+  );
+  assert.match(summary(fr, missed), /Claude Code seul a manqué des étapes et Relais aucune/);
   assert.doesNotMatch(summary(en, runs.slice(0, 4)), /compare/);
 });
 

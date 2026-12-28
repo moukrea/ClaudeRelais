@@ -194,10 +194,12 @@ export function usageLabels({ l, lang }) {
     passes: ({ passes, closing: { lowest, highest } }) =>
       passes === 1
         ? l('1 passage', '1 run')
-        : l(
-            `${passes} passages, de ${number.format(lowest)} à ${usd(highest)}`,
-            `${passes} runs, ${usd(lowest)} to ${usd(highest)}`,
-          ),
+        : number.format(lowest) === number.format(highest)
+          ? l(`${passes} passages à ${usd(lowest)}`, `${passes} runs at ${usd(lowest)}`)
+          : l(
+              `${passes} passages, de ${number.format(lowest)} à ${usd(highest)}`,
+              `${passes} runs, ${usd(lowest)} to ${usd(highest)}`,
+            ),
     change: (n) =>
       without[n] ??
       (Math.abs(n) < 0.005
@@ -215,7 +217,9 @@ export function usageSummary(kit, rows = usageRows(usageData)) {
   const text = usageLabels(kit);
   const saved = rows.filter(({ change }) => change < -0.005).map(({ change }) => -change);
   const dearer = rows.filter(({ change }) => change > 0.005).length;
-  const unequal = rows.filter(({ change }) => change === 'unequal').length;
+  const incomplete = rows.filter(({ change }) => change === 'unequal');
+  const unequal = incomplete.length;
+  const complete = incomplete.every(({ relais }) => relais.passed === relais.steps);
   const others = rows.length - saved.length - dearer - unequal;
   if (!saved.length) throw Error('Review the guide: its texts announce a saving');
   const [low, high] = [Math.min(...saved), Math.max(...saved)].map(text.percent);
@@ -241,8 +245,8 @@ export function usageSummary(kit, rows = usageRows(usageData)) {
       : '',
     unequal
       ? l(
-          `Dans ${unequal === 1 ? 'une dernière' : `${unequal} dernières`}, les deux côtés n’ont pas réussi la même part des étapes\u00a0: leurs prix ne se comparent pas.`,
-          `In ${unequal === 1 ? 'a last one' : `the last ${unequal}`}, the two sides did not pass the same share of steps, so their prices do not compare.`,
+          `Dans ${unequal === 1 ? 'une dernière' : `les ${unequal} dernières`}, ${complete ? 'Claude Code seul a manqué des étapes et Relais aucune' : 'les deux côtés n’ont pas réussi la même part des étapes'}\u00a0: leurs prix ne se comparent pas.`,
+          `In ${unequal === 1 ? 'a last one' : `the last ${unequal}`}, ${complete ? 'Claude Code alone missed steps and Relais none' : 'the two sides did not pass the same share of steps'}, so their prices do not compare.`,
         )
       : '',
   ]
