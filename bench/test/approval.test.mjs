@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { APPROVE, SHOW, Relais, asks } from '../lib/sides.mjs';
+import { APPROVE, SHOW, Plain, Relais, asks } from '../lib/sides.mjs';
 import { encoded } from '../lib/terminal.mjs';
 
 function fixture(t) {
@@ -258,6 +258,59 @@ test('What the conversation left in the background is waited for', async (t) => 
   };
   assert.equal((await side.settle()).kind, 'done');
   assert.equal(turns, 3);
+});
+
+test('A command that never ends does not hold the pass once nobody writes any more', async (t) => {
+  const { root, side } = fixture(t);
+  const old = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = join(root, 'config');
+  t.after(() => {
+    if (old === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = old;
+  });
+  const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', encoded(side.project));
+  mkdirSync(join(dir, 's', 'subagents'), { recursive: true });
+  // The files of the session and of one of its agents, last written that many minutes ago.
+  const written = (session, agent) => {
+    for (const [name, minutes] of [
+      ['s.jsonl', session],
+      ['s/subagents/agent-a.jsonl', agent],
+    ]) {
+      writeFileSync(join(dir, name), '');
+      utimesSync(join(dir, name), new Date(), new Date(Date.now() - minutes * 60000));
+    }
+  };
+  const note = join(side.home, 'profiles', 'local', 'topics', 'sample', 'key.tasks.json');
+  const stops = join(root, 'stops.jsonl');
+  Object.assign(side, { poll: 1, tickets: () => [] });
+  const plain = new Plain({ root, sockets: root });
+  for (const each of [side, plain]) {
+    Object.assign(each, { before: [], state: () => ['delivered'], seen: 0 });
+    const left = (...ids) => {
+      writeFileSync(note, JSON.stringify(ids));
+      writeFileSync(stops, JSON.stringify({ background_tasks: ids.map((id) => ({ id })) }) + '\n');
+    };
+    let looks;
+    each.terminal.idle = async (busy = () => false) => {
+      do {
+        looks += 1;
+        // Its agent still works on the first look, and has been silent for long on the third.
+        written(20, looks < 3 ? 2 : 16);
+      } while (busy());
+      return { text: 'Delivered.' };
+    };
+    const settle = async () => {
+      looks = 0;
+      assert.equal((await each.settle()).kind, 'done');
+      return looks;
+    };
+    left('b1');
+    assert.equal(await settle(), 3);
+    // Left there for good, it is not waited for again. Another one is.
+    assert.equal(await settle(), 1);
+    left('b1', 'b2');
+    assert.equal(await settle(), 3);
+  }
 });
 
 test('An approval can be typed in the words the delivery asks for', (t) => {

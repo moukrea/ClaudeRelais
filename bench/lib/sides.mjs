@@ -26,6 +26,8 @@ function mutedPlugins() {
 }
 // Older binaries have a single 15-minute window. Leave a minute for the reply.
 const freshFor = (p) => (p.localCommit === true ? 59 : 14) * 60000;
+// How long nothing is written before a command still open counts as one that never ends.
+const FORGOTTEN = 15 * 60000;
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 const contains = (cwd, sha, older) =>
   spawnSync('git', ['merge-base', '--is-ancestor', older, sha], { cwd }).status === 0;
@@ -151,6 +153,7 @@ class Workspace {
     this.target = 'toolshed';
     this.checkout = this.repos.toolshed;
     this.origin = path.join(root, 'origin.git');
+    this.forgotten = new Set();
   }
   // Read by Claude Code on one side, and by Relais for its conversation on the other. Without
   // extensions its own memory goes too: kept online for some folders and in files for others, it
@@ -185,6 +188,26 @@ class Workspace {
   say(text) {
     this.before = this.state();
     return this.terminal.say(text);
+  }
+  // How long ago the session or one of its agents last wrote.
+  silence() {
+    const files = transcriptsUnder(this.root).flatMap((dir) =>
+      fs
+        .readdirSync(dir, { recursive: true })
+        .filter((name) => name.endsWith('.jsonl'))
+        .map((name) => fs.statSync(path.join(dir, name), { throwIfNoEntry: false })?.mtimeMs ?? 0),
+    );
+    return files.length ? Date.now() - Math.max(...files) : 0;
+  }
+  // What is left in the background is waited for: its end opens another turn. A command that never
+  // ends, such as a `cat` that reads the keyboard, is left there, as a person would leave it.
+  waits(tasks) {
+    const open = tasks.filter((id) => !this.forgotten.has(id));
+    if (!open.length) return false;
+    if (this.silence() < FORGOTTEN) return true;
+    for (const id of open) this.forgotten.add(id);
+    console.log(`Left in the background, it never ends: ${open.join(', ')}`);
+    return false;
   }
   outcome(text) {
     const changed = this.changed();
@@ -284,7 +307,7 @@ export class Plain extends Workspace {
       const records = this.records();
       if (records.length <= this.seen) return true;
       try {
-        return (JSON.parse(records.at(-1)).background_tasks ?? []).length > 0;
+        return this.waits((JSON.parse(records.at(-1)).background_tasks ?? []).map((task) => task.id));
       } catch {
         return true;
       }
@@ -453,8 +476,7 @@ export class Relais extends Workspace {
     for (const end = Date.now() + this.limit; Date.now() < end; await delay(this.poll)) {
       const last = await this.terminal.idle();
       const text = last?.text ?? '';
-      // Its own sub-agents: their end opens another turn.
-      if (this.notes('.tasks.json').some((tasks) => tasks.length)) continue;
+      if (this.waits(this.notes('.tasks.json').flat())) continue;
       const open = this.tickets().filter((t) => !['delivered', 'retired'].includes(t.state));
       // Work stopped on request, or held after a review, is left there. Anything else is a failure.
       const stuck = open.find(
