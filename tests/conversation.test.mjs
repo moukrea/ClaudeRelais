@@ -1189,8 +1189,31 @@ test('Opening the dashboard in chat passes the one-use code only to the browser'
   await workspace({ action: 'dashboard' });
   assert.equal(opened()[0].origin, opened()[1].origin);
   assert.notEqual(opened()[0].hash, opened()[1].hash);
-  await workspace({ action: 'guide' });
-  assert.equal(opened()[2].host, 'moukrea.github.io');
+});
+
+test('The guide opens in the browser only for someone who asks to see it', async () => {
+  const view = { path: join(home, 'guide-opened') };
+  const opened = () => readFileSync(view.path, 'utf8').split('\n').filter(Boolean);
+  writeFileSync(view.path, '');
+  const cwd = join(home, 'handbook');
+  repo(cwd);
+  cli(cwd, 'init', ...checks);
+  const { projects } = await resolveScope(client, cwd);
+  const { say, api } = conversation(projects, cwd, true, undefined, view);
+  // Claude looks there for help of its own, or the person only wants the address.
+  for (const words of ['Put these two fixes in the list and launch it.', 'Where is the guide?']) {
+    say(words);
+    const { opened: shown, guide, hint } = await api.workspace({ action: 'guide' });
+    assert.equal(shown, false, words);
+    assert.equal(new URL(guide).host, 'moukrea.github.io');
+    assert.match(hint, /Give them its address/);
+  }
+  assert.deepEqual(opened(), []);
+  say('Open the Relais guide.');
+  const { opened: shown, guide, hint } = await api.workspace({ action: 'guide' });
+  assert.equal(shown, true);
+  assert.equal(hint, undefined);
+  assert.deepEqual(opened(), [guide]);
 });
 
 test('Review choices and test protection preserve explicit negative instructions', () => {

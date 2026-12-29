@@ -175,7 +175,11 @@ impl Conversation {
         match action {
             "guide" => {
                 let url = process::guide();
-                return Ok(json!({"opened":process::browser(&url),"guide":url}));
+                // Claude also comes here for help of its own. A page opens in
+                // someone's browser only when they asked to see it.
+                let asked = self.latest().is_ok_and(|turn| turn.b("openGuide"));
+                let opened = asked && process::browser(&url);
+                return Ok(json!({"opened":opened,"guide":url,"hint":(!opened).then_some("The guide is written for people. Give them its address if they want it.")}).compact());
             }
             "follow" | "unfollow" => {
                 let turn = self.latest()?;

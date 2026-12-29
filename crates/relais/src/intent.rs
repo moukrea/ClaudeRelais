@@ -1292,6 +1292,7 @@ pub(crate) fn flags(text: &str) -> V {
     let terminal = open
         && re!(r"\b(?:terminal|session|agent|tmux|jaunt|worker|implementeur)\b").is_match(&norm);
     let questions = open && re!(r"\bquestions?\b").is_match(&norm);
+    let guide = open && re!(r"\b(?:guide|docs?|documentation|manual|manuel)\b").is_match(&norm);
     let open_to = !refused && !live && !folder && !profile && access.is_none();
     let approval = json!({"decision":decision,"approvalFor":target,"reviewed":reviewed});
     let mut accord = V::Null;
@@ -1397,7 +1398,7 @@ pub(crate) fn flags(text: &str) -> V {
     json!({"decision":decision,"confirmFolder":folder,"confirmProfile":profile,"reviewed":reviewed,
         "canCorrect":correct,"approvalFor":target,"refs":refs,"keepTests":free_of_tests(&norm)!=norm&&!tests_wanted(&free_of_tests(&norm)),
         "canAnswer":!folder&&!profile&&(!blocked||decision=="approve"&&!reviewed),
-        "canStart":start,"resume":start&&resume,"stop":stop,"openTerminal":terminal,"openQuestions":questions,
+        "canStart":start,"resume":start&&resume,"stop":stop,"openTerminal":terminal,"openQuestions":questions,"openGuide":guide.then_some(true),
         "addressed":addressed_reply(text),"accessHash":access,"delegate":dispatch_order(text),
         "go":goes(&norm).then_some(true),"changes":changes,"fixes":fixes.then_some(true),"asks":answers.then_some(true),"live":live.then_some(true),"delivers":delivers.then_some(true),
         "beyond":onward(&after).then_some(true),"slash":slash.then_some(true),
@@ -1740,5 +1741,21 @@ mod tests {
         assert!(!flags("N’ouvre pas la session de l’agent").b("openTerminal"));
         assert!(!flags("Why did you open the terminal?").b("openTerminal"));
         assert!(flags("Rouvre les questions").b("openQuestions"));
+        for msg in [
+            "Ouvre le guide",
+            "Montre-moi la doc de Relais.",
+            "Open the Relais guide.",
+            "Can you show me the documentation?",
+        ] {
+            assert!(flags(msg).b("openGuide"), "{msg}");
+        }
+        for msg in [
+            "N’ouvre pas le guide",
+            "Mets ces deux correctifs dans la liste et lance-la.",
+            "Write the guide of the new route.",
+            "Where is the guide?",
+        ] {
+            assert!(!flags(msg).b("openGuide"), "{msg}");
+        }
     }
 }
