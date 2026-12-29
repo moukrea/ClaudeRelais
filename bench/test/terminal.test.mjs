@@ -247,6 +247,39 @@ test('A resume hint can outlive the exit menu without needing another keystroke'
   assert.deepEqual(writes, ['Enter']);
 });
 
+test('Leaving stops the command that never ends, and answers no other question', async () => {
+  const term = new Terminal({ name: 'relais', cwd: '.', sockets: '.' });
+  const exit = [rule, '❯ /exit', rule];
+  const ask = (choice) =>
+    [
+      ...[...exit, '  Background work is running', '  The following will stop when you exit:'],
+      ...['  shell · Write the code and run the tests', ...choice],
+      '  enter to confirm · esc to cancel',
+    ].join('\n');
+  const stop = ask(['  ❯ 1. Exit and stop tasks', '    2. Move to background and exit', '    3. Stay']);
+  const writes = [];
+  term.tmux = (...args) => {
+    writes.push(args.at(-1));
+    return { status: 0 };
+  };
+  term.alive = () => writes.length < 2;
+  term.screen = () => (writes.length ? stop : exit.join('\n'));
+  await term.close(2000);
+  assert.deepEqual(writes, ['Enter', 'Enter']);
+  // Asked once, whatever stays on the screen. Another choice is a person's to make.
+  for (const [shown, typed] of [
+    [stop, 2],
+    [ask(['    1. Exit and stop tasks', '  ❯ 2. Move to background and exit']), 1],
+    [ask(['  ❯ 1. Yes']), 1],
+  ]) {
+    writes.length = 0;
+    term.alive = () => true;
+    term.screen = () => (writes.length ? shown : exit.join('\n'));
+    await assert.rejects(term.close(600), /person has to finish/);
+    assert.equal(writes.length, typed);
+  }
+});
+
 test('Tool results and compaction summaries never count as a new message from the person', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'bench-turn-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

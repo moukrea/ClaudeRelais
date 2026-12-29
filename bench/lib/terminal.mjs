@@ -74,6 +74,11 @@ function exitReady(screen) {
   );
 }
 
+// What Claude Code asks on its way out while a command is still open. The runner has waited for all
+// that ends: only a command that never does is left.
+const stops = (screen) =>
+  /Background work is running/.test(screen) && /^\s*❯\s+1\. Exit and stop tasks\s*$/m.test(screen);
+
 // The last thing a transcript says about its own turn: 'ended' when the model has finished and
 // nothing was typed or returned since, and when that was.
 export function turn(file) {
@@ -158,7 +163,11 @@ export class Terminal {
     // Nothing else will be typed. While the client is exiting it can print
     // a resume hint below the old menu before tmux removes the pane.
     const end = Date.now() + patience;
-    while (this.alive() && Date.now() < end) await delay(250);
+    for (let asked = false; this.alive() && Date.now() < end; await delay(250)) {
+      if (asked || !stops(this.screen())) continue;
+      asked = true;
+      this.#write(['Enter'], stops);
+    }
     if (!this.alive()) return;
     const screen = this.screen();
     if (waiting(screen) === 'dialog' && !exitReady(screen))
