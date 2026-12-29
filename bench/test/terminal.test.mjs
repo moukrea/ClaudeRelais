@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -44,6 +44,22 @@ test('The window grows for the one message that does not fit in it', { skip: !tm
   assert.equal(rows(), 50);
   term.fit(steps('orchestration')[0].request);
   assert.ok(rows() > 70, String(rows()));
+});
+
+test('A page that a session opens never reaches the browser of whoever runs the bench', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bench-terminal-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const own = join(dir, 'own');
+  mkdirSync(own);
+  const pages = join(dir, 'pages');
+  const { PATH } = process.env;
+  t.after(() => (process.env.PATH = PATH));
+  process.env.PATH = `${own}:${PATH}`;
+  for (const name of ['open', 'xdg-open']) {
+    writeFileSync(join(own, name), `#!/bin/sh\necho "$1" >> '${pages}'\n`, { mode: 0o700 });
+    assert.equal(spawnSync(name, ['https://example.invalid/'], { env: cleanEnv() }).status, 0);
+  }
+  assert.ok(!existsSync(pages));
 });
 
 const rule = '─'.repeat(60);

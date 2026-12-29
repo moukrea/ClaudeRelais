@@ -1,0 +1,3 @@
+#!/bin/sh
+# A page that a session opens would come up in the browser of whoever runs the bench, signed in as
+# them, and keep it running. This takes the place of the command: it succeeds, and opens nothing.

@@ -13,7 +13,11 @@ export const projects = () =>
   path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
 export const encoded = (dir) => path.resolve(dir).replace(/[^A-Za-z0-9]/g, '-');
 
-// The environment of the person's shell, without what a surrounding session left in it.
+// Stand in for the commands that open a page.
+const programs = path.join(import.meta.dirname, 'programs');
+
+// The environment of the person's shell, without what a surrounding session left in it, and
+// without a way to their browser.
 export function cleanEnv(more = {}) {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(
@@ -23,7 +27,7 @@ export function cleanEnv(more = {}) {
         ),
     ),
   );
-  return { ...env, DISABLE_AUTOUPDATER: '1', ...more };
+  return { ...env, PATH: `${programs}:${env.PATH}`, DISABLE_AUTOUPDATER: '1', ...more };
 }
 
 const quote = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`;
