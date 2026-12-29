@@ -42,30 +42,30 @@ Relais garde le modèle et l’effort que tu as choisis dans Claude Code.
 
 ## Ce que tu économises
 
-Relais 0.22.10 coûte moins cher dans 9 des 15 situations mesurées, de 17 % à 75 %. Dans 4 autres, l’écart est trop petit ou trop variable pour conclure. Dans les 2 dernières, Claude Code seul a manqué des étapes et Relais aucune : leurs prix ne se comparent pas.
+Relais 0.22.10 coûte moins cher dans 10 des 15 situations mesurées, de 13 % à 75 %. Dans 3 autres, l’écart est trop petit ou trop variable pour conclure. Dans les 2 dernières, Claude Code seul a manqué des étapes et Relais aucune : leurs prix ne se comparent pas.
 
 | Usage                         | Modèle et effort | Claude Code seul | Avec Relais | Coût avec Relais |
 | ----------------------------- | ---------------: | ---------------: | ----------: | ---------------: |
-| Demandes courtes et questions |   Opus 5.6, high |           1,48 $ |      1,07 $ |    28 % de moins |
-| Six correctifs séparés        |   Opus 5.6, high |           1,55 $ |      1,37 $ |  pas d’écart net |
+| Demandes courtes et questions |   Opus 5.6, high |           1,48 $ |      1,09 $ |    26 % de moins |
+| Six correctifs séparés        |   Opus 5.6, high |           1,60 $ |      1,40 $ |    13 % de moins |
 | Huit tickets liés             |   Opus 5.6, high |           4,44 $ |      3,99 $ |  pas d’écart net |
 | Treize travaux en un message  |   Opus 5.6, high |           3,32 $ |      2,76 $ |    17 % de moins |
 | Travaux en parallèle          |   Opus 5.6, high |           2,64 $ |      2,47 $ |  pas d’écart net |
-| Conversation déjà lourde      |   Opus 5.6, high |           6,42 $ |      5,29 $ |    18 % de moins |
-| Longue conversation           |   Opus 5.6, high |           7,34 $ |      6,99 $ |  pas d’écart net |
+| Conversation déjà lourde      |   Opus 5.6, high |           6,58 $ |      5,08 $ |    23 % de moins |
+| Longue conversation           |   Opus 5.6, high |           7,34 $ |      7,63 $ |  pas d’écart net |
 | Liste laissée à deux postes   | Opus 5.6, medium |           8,39 $ |      3,21 $ |    62 % de moins |
 
 Avec d’autres modèles et efforts :
 
 | Usage                         | Modèle et effort | Claude Code seul | Avec Relais | Coût avec Relais |
 | ----------------------------- | ---------------: | ---------------: | ----------: | ---------------: |
-| Demandes courtes et questions |    Opus 5.6, low |           1,28 $ |      1,02 $ |    20 % de moins |
-| Demandes courtes et questions |  Opus 5.6, xhigh |           1,61 $ |      1,24 $ |    23 % de moins |
-| Demandes courtes et questions |    Opus 5.6, max |           3,46 $ |      2,06 $ |    40 % de moins |
-| Demandes courtes et questions |  Fable 5.2, high |           3,14 $ |      2,79 $ |   non comparable |
-| Demandes courtes et questions | Sonnet 5.6, high |           0,71 $ |      0,54 $ |    24 % de moins |
+| Demandes courtes et questions |    Opus 5.6, low |           1,28 $ |      1,09 $ |    14 % de moins |
+| Demandes courtes et questions |  Opus 5.6, xhigh |           1,61 $ |      1,23 $ |    24 % de moins |
+| Demandes courtes et questions |    Opus 5.6, max |           3,54 $ |      2,38 $ |    33 % de moins |
+| Demandes courtes et questions |  Fable 5.2, high |           3,14 $ |      2,90 $ |   non comparable |
+| Demandes courtes et questions | Sonnet 5.6, high |           0,71 $ |      0,53 $ |    25 % de moins |
 | Demandes courtes et questions |   Haiku 5.5, low |           0,09 $ |      0,06 $ |   non comparable |
-| Huit tickets liés             |   Haiku 5.5, low |           1,13 $ |      0,28 $ |    75 % de moins |
+| Huit tickets liés             |   Haiku 5.5, low |           1,13 $ |      0,29 $ |    75 % de moins |
 
 Coût moyen d’une conversation entière, au tarif de l’API. Les deux côtés reçoivent les mêmes messages dans la
 même application, et des tests cachés vérifient chaque étape. « Pas d’écart net » signifie que les prix des

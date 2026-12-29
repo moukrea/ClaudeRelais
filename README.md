@@ -42,30 +42,30 @@ Relais keeps the model and effort you chose in Claude Code.
 
 ## What it saves
 
-Relais 0.22.10 costs less in 9 of the 15 situations measured, by 17% to 75%. In 4 others, the gap is too small or too variable to tell. In the last 2, Claude Code alone missed steps and Relais none, so their prices do not compare.
+Relais 0.22.10 costs less in 10 of the 15 situations measured, by 13% to 75%. In 3 others, the gap is too small or too variable to tell. In the last 2, Claude Code alone missed steps and Relais none, so their prices do not compare.
 
 | Use                            | Model and effort | Claude Code alone | With Relais |    Cost with Relais |
 | ------------------------------ | ---------------: | ----------------: | ----------: | ------------------: |
-| Short requests and questions   |   Opus 5.6, high |             $1.48 |       $1.07 |            28% less |
-| Six separate fixes             |   Opus 5.6, high |             $1.55 |       $1.37 | no clear difference |
+| Short requests and questions   |   Opus 5.6, high |             $1.48 |       $1.09 |            26% less |
+| Six separate fixes             |   Opus 5.6, high |             $1.60 |       $1.40 |            13% less |
 | Eight related tickets          |   Opus 5.6, high |             $4.44 |       $3.99 | no clear difference |
 | Thirteen pieces in one message |   Opus 5.6, high |             $3.32 |       $2.76 |            17% less |
 | Work in parallel               |   Opus 5.6, high |             $2.64 |       $2.47 | no clear difference |
-| Conversation already heavy     |   Opus 5.6, high |             $6.42 |       $5.29 |            18% less |
-| Long conversation              |   Opus 5.6, high |             $7.34 |       $6.99 | no clear difference |
+| Conversation already heavy     |   Opus 5.6, high |             $6.58 |       $5.08 |            23% less |
+| Long conversation              |   Opus 5.6, high |             $7.34 |       $7.63 | no clear difference |
 | List left to two devices       | Opus 5.6, medium |             $8.39 |       $3.21 |            62% less |
 
 With other models and efforts:
 
 | Use                          | Model and effort | Claude Code alone | With Relais | Cost with Relais |
 | ---------------------------- | ---------------: | ----------------: | ----------: | ---------------: |
-| Short requests and questions |    Opus 5.6, low |             $1.28 |       $1.02 |         20% less |
-| Short requests and questions |  Opus 5.6, xhigh |             $1.61 |       $1.24 |         23% less |
-| Short requests and questions |    Opus 5.6, max |             $3.46 |       $2.06 |         40% less |
-| Short requests and questions |  Fable 5.2, high |             $3.14 |       $2.79 |   not comparable |
-| Short requests and questions | Sonnet 5.6, high |             $0.71 |       $0.54 |         24% less |
+| Short requests and questions |    Opus 5.6, low |             $1.28 |       $1.09 |         14% less |
+| Short requests and questions |  Opus 5.6, xhigh |             $1.61 |       $1.23 |         24% less |
+| Short requests and questions |    Opus 5.6, max |             $3.54 |       $2.38 |         33% less |
+| Short requests and questions |  Fable 5.2, high |             $3.14 |       $2.90 |   not comparable |
+| Short requests and questions | Sonnet 5.6, high |             $0.71 |       $0.53 |         25% less |
 | Short requests and questions |   Haiku 5.5, low |             $0.09 |       $0.06 |   not comparable |
-| Eight related tickets        |   Haiku 5.5, low |             $1.13 |       $0.28 |         75% less |
+| Eight related tickets        |   Haiku 5.5, low |             $1.13 |       $0.29 |         75% less |
 
 Average cost of a whole conversation, at API prices. Both sides get the same messages in the same app, and
 hidden tests check every step. “No clear difference” means that the prices of both sides overlap, or that
