@@ -8,7 +8,9 @@ use crate::{
     common::*,
     continuation,
     desk::service,
-    git, jobs, process, usage,
+    git, jobs, process,
+    session::terminals,
+    usage,
 };
 use chrono::{Local, NaiveTime, TimeZone};
 use std::collections::{BTreeMap, BTreeSet};
@@ -621,12 +623,16 @@ fn view(c: &Client, project: &str, me: &V, tickets: &[V], asked: i64) -> Result<
     let hand = !r.b("autoStart");
     let rows = plan(c, project, &r, me, tickets, hand)?;
     let running = rows.iter().filter(|row| row.turn == Turn::Runs).count();
+    let asking = terminals::asking(c, &[project]);
     let shown = rows.iter().map(|row| {
         let claim = &row.t["claim"];
         let (turn, why) = match row.turn {
             Turn::Runs if claim.is_object() => {
-                let who = [claim.s("account"), tr(" on "), claim.s("label")];
-                ("runs", who.concat())
+                let mut who = [claim.s("account"), tr(" on "), claim.s("label")].concat();
+                if let Some(asks) = asking.get(row.t.s("id")) {
+                    who.push_str(&format!(" · {asks}"))
+                }
+                ("runs", who)
             }
             Turn::Runs => ("runs", tr("starting").to_owned()),
             Turn::Again if corrected(row.t) => {

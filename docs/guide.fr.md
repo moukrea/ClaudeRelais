@@ -781,15 +781,16 @@ Ce qui passe ses contrôles est livré sans attendre personne, sauf s’il reste
   R-15B60F1B73 · Attend · pas avant 02:00 · Ménage de nuit
 ```
 
-| Ce que tu lis                      | Ce que cela veut dire                                                                                  |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `En cours`                         | Un agent y travaille. La ligne nomme le compte et le poste                                             |
-| `Prochain`                         | Il démarre quand vient son tour. Le mot reste le même quand le service est arrêté ou pendant une pause |
-| `Attend · après …`                 | Il dépend d’un ticket pas encore livré                                                                 |
-| `Attend · mêmes fichiers, après …` | Un ticket avant lui nomme les mêmes fichiers avec `--scope`                                            |
-| `Attend · pas de place libre`      | Autant de tickets tournent que le projet en permet                                                     |
-| `Attend · pas avant …`             | Tu as demandé une heure plus tardive                                                                   |
-| `Attend · À répondre`              | Son agent a posé une question. `À valider` t’attend de la même façon                                   |
+| Ce que tu lis                          | Ce que cela veut dire                                                                                                                     |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `En cours`                             | Un agent y travaille. La ligne nomme le compte et le poste                                                                                |
+| `En cours · … · attend ta réponse : …` | Son agent demande une autorisation, ou Claude Code pose une question avant de démarrer. La ligne donne la commande qui ouvre son terminal |
+| `Prochain`                             | Il démarre quand vient son tour. Le mot reste le même quand le service est arrêté ou pendant une pause                                    |
+| `Attend · après …`                     | Il dépend d’un ticket pas encore livré                                                                                                    |
+| `Attend · mêmes fichiers, après …`     | Un ticket avant lui nomme les mêmes fichiers avec `--scope`                                                                               |
+| `Attend · pas de place libre`          | Autant de tickets tournent que le projet en permet                                                                                        |
+| `Attend · pas avant …`                 | Tu as demandé une heure plus tardive                                                                                                      |
+| `Attend · À répondre`                  | Son agent a posé une question. `À valider` t’attend de la même façon                                                                      |
 
 [Plusieurs tickets](#plusieurs-tickets) donne les règles de l’ordre, et dit quand un seul ticket vaut mieux que plusieurs. Si une liste n’avance pas, `status --plan` et `service status` disent ce qui manque, avec la commande qui le règle.
 

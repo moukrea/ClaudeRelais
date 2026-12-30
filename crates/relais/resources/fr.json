@@ -894,5 +894,6 @@
   "To take the tickets offered to everyone too: claude-relais init --take-offered": "Pour prendre aussi les tickets proposés à tous : claude-relais init --take-offered",
   "offered to everyone, once the shared store is updated": "proposé à tous, dès que le magasin partagé sera à jour",
   "Resume with claude-relais go ": "Reprendre avec claude-relais go ",
-  "Goes on by itself on ": "Reprend de lui-même sur "
+  "Goes on by itself on ": "Reprend de lui-même sur ",
+  "waits for your answer: ": "attend ta réponse : "
 }

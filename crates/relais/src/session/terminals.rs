@@ -3,6 +3,7 @@
 //! create an independent, attachable tmux session per delegated role.
 use super::Run;
 use crate::{common::*, config::State, ipc, notify, process};
+use std::collections::BTreeMap;
 use std::os::unix::fs::FileTypeExt;
 const SERVER: &str = "claude-relais";
 
@@ -208,6 +209,19 @@ pub(crate) fn terminals(c: &State, projects: &[&str]) -> Result<Vec<V>> {
         items.push(t)
     }
     Ok(items)
+}
+/// What each ticket whose session waits for a person on this device asks them,
+/// and where they answer.
+pub(crate) fn asking(c: &State, projects: &[&str]) -> BTreeMap<String, String> {
+    let open = terminals(c, projects).unwrap_or_default();
+    let asking = open.iter().filter(|t| t.has("permission"));
+    let said = |t: &V| {
+        let text = tr("waits for your answer: ");
+        format!("{text}{} · {}", t.s("permission"), describe(t))
+    };
+    asking
+        .map(|t| (t.s("ticket").to_owned(), said(t)))
+        .collect()
 }
 pub(super) fn identity(run: &Run, folder: &Path) -> Result<V> {
     let ticket = re!("^R-[0-9A-F]{10}").find(&run.name).map(|m| m.as_str());

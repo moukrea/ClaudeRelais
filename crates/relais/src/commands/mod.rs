@@ -322,6 +322,7 @@ fn connected(cmd: &str, o: &mut Opts) -> Result<V> {
         "status" | "list" if o.has("plan") => tickets::plan(&c, o),
         "status" | "list" => {
             let mut page = tickets::listing(&c, o, false)?;
+            tickets::asking(&c, &mut page)?;
             // Said with the list: a paused store explains why nothing moves.
             if c.me()?.b("paused") {
                 page["paused"] = json!(true)

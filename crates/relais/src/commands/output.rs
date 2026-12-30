@@ -141,6 +141,9 @@ pub(crate) fn line(t: &V) -> String {
             t["claim"].s("label")
         ))
     }
+    if t.has("asks") {
+        rows.push(t.s("asks").into())
+    }
     rows.join(" · ")
 }
 fn pair(k: &str, v: &V) -> String {

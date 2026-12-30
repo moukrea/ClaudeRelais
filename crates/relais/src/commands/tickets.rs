@@ -3,7 +3,7 @@ use crate::{
     agent::{self, Runner},
     backlog::{self, Turn},
     continuation, express, gates, git, jobs,
-    session::{self, Run},
+    session::{self, terminals, Run},
     store, usage,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -373,6 +373,19 @@ pub(super) fn listing(c: &Client, o: &Opts, inbox: bool) -> Result<V> {
         "state":o.get("state").unwrap_or(if o.has("all")||o.has("findings"){""}else{"active"}),
         "route":o.get("route"),"risk":o.get("risk"),"inbox":i64::from(inbox),"findings":i64::from(o.has("findings")),
         "ready":i64::from(o.has("ready")),"order":o.get("order"),"offset":o.int("offset",0,0,i64::MAX)?,"limit":o.int("limit",40,1,100)?,"mine":account}))
+}
+/// Marks the tickets whose agent waits for the person on this device: their
+/// state only says that they run.
+pub(super) fn asking(c: &Client, page: &mut V) -> Result<()> {
+    let projects = c.links()?.into_keys().collect::<Vec<_>>();
+    let projects = projects.iter().map(String::as_str).collect::<Vec<_>>();
+    let mut asking = terminals::asking(c, &projects);
+    for t in page["tickets"].as_array_mut().into_iter().flatten() {
+        if let Some(asks) = asking.remove(t.s("id")) {
+            t["asks"] = json!(asks)
+        }
+    }
+    Ok(())
 }
 fn words(title: &str) -> BTreeSet<String> {
     let norm = title

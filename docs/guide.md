@@ -781,15 +781,16 @@ What passes its checks is delivered without waiting for anyone, unless it leaves
   R-AF2B8E6BA4 · Waits · not before 02:00 · Nightly cleanup
 ```
 
-| What you read                 | What it means                                                                                     |
-| ----------------------------- | ------------------------------------------------------------------------------------------------- |
-| `Runs`                        | An agent works on it. The line names the account and the device                                   |
-| `Next`                        | It starts when its turn comes. The word stays the same while the service is off or during a pause |
-| `Waits · after …`             | It depends on a ticket that is not delivered yet                                                  |
-| `Waits · same files, after …` | A ticket before it names the same files with `--scope`                                            |
-| `Waits · no free place`       | As many tickets run as the project allows                                                         |
-| `Waits · not before …`        | You asked for a later time                                                                        |
-| `Waits · Needs a reply`       | Its agent asked a question. `Needs approval` waits for you in the same way                        |
+| What you read                         | What it means                                                                                                                       |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `Runs`                                | An agent works on it. The line names the account and the device                                                                     |
+| `Runs · … · waits for your answer: …` | Its agent asks for a permission, or Claude Code asks something before it starts. The line gives the command that opens its terminal |
+| `Next`                                | It starts when its turn comes. The word stays the same while the service is off or during a pause                                   |
+| `Waits · after …`                     | It depends on a ticket that is not delivered yet                                                                                    |
+| `Waits · same files, after …`         | A ticket before it names the same files with `--scope`                                                                              |
+| `Waits · no free place`               | As many tickets run as the project allows                                                                                           |
+| `Waits · not before …`                | You asked for a later time                                                                                                          |
+| `Waits · Needs a reply`               | Its agent asked a question. `Needs approval` waits for you in the same way                                                          |
 
 [Multiple tickets](#multiple-tickets) gives the rules of the order, and says when one ticket is better than several. If a list does not move, `status --plan` and `service status` say what is missing, with the command that sets it.
 
