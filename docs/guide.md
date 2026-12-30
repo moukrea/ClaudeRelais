@@ -562,6 +562,7 @@ claude-relais diff ID
 | Correction needed | `correct ID "Keep accents too"` then `go ID`                                                                                                    |
 | Delivery waiting  | Inspect the evidence and `diff ID` on the working device, then `approve ID --commit SHA`                                                        |
 | Approved          | `land ID` on the device holding the claim                                                                                                       |
+| Delivery stopped  | `go ID` takes it up where it stopped. A request that was merged meanwhile closes the ticket                                                     |
 | Pause             | `stop ID`, inspect, then `go ID`. `edit ID --criteria "…"` invalidates outdated work                                                            |
 | Process crashed   | The holding device notices at the next start and frees the place, or at once with `recover ID`. Edits are kept. Inspect, then `go ID`           |
 | Base moved        | Ask to see it again, or stop and run `recheck ID`: the new base is taken in and the checks run again without inference. A new review may be due |

@@ -379,21 +379,30 @@ impl Runner<'_> {
     /// host merges it with what landed since. Nothing when nobody has to look
     /// at it before Relais merges it: its checks then run on the latest base.
     fn publish(&mut self, commit: &str) -> Result<Option<Vec<V>>> {
-        if self.ruled() && self.r["merge"] != "person" && git::overtaken(&self.w)? {
+        let follow = self.r["merge"] != "person";
+        let merged = forge::merged(&self.w, &self.t, &self.r)?;
+        if merged.is_none() && self.ruled() && follow && git::overtaken(&self.w)? {
             return Ok(None);
         }
-        git::assert_base(&self.w)?;
         check!(
             self.t["evidence"].has("approval"),
             409,
             "Human approval required before publication."
         );
-        let link = forge::publish(self.c, &mut self.w, &self.t, &self.r)?;
-        let follow = self.r["merge"] != "person";
+        let request = match merged {
+            Some(request) => request,
+            None => {
+                git::assert_base(&self.w)?;
+                forge::publish(self.c, &mut self.w, &self.t, &self.r, &self.stop)?
+            }
+        };
         self.set(
             "published",
-            json!({"sha":commit,"link":link,"auto":follow.then_some(true)}).compact(),
+            json!({"sha":commit,"link":request["url"],"auto":follow.then_some(true)}).compact(),
         )?;
+        if request.b("merged") && !follow {
+            self.settle(|s| s.merged(&request))?
+        }
         Ok(Some(vec![]))
     }
     /// Whether the rule of the project has approved this delivery: no person has
@@ -430,7 +439,7 @@ impl Runner<'_> {
     fn arrived(&self) -> Result<bool> {
         let (t, r) = (&self.t, &self.r);
         if !intermediate(t) && r["delivery"] != "integration" {
-            return Ok(false);
+            return Ok(forge::merged(&self.w, t, r)?.is_some());
         }
         let live = git::current_base(self.c, t.s("project"), r, t)?;
         git::arrived(t, r, &self.w, &live)
@@ -503,6 +512,11 @@ impl Runner<'_> {
     }
     pub fn sync(mut self, retry: bool, reason: Option<&str>) -> Result<V> {
         let (t, r) = (&self.t, &self.r);
+        check!(
+            t["state"] != "paused" || t["point"]["step"] != "landing",
+            409,
+            "The delivery was cut short. Take it up again with go ID."
+        );
         let w = git::checked(self.c, t)?;
         git::assert_recipe(self.c, &w, t, r)?;
         check!(

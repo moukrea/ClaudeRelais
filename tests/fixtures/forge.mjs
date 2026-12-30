@@ -48,12 +48,16 @@ if (args[1] === 'merge') {
 }
 // The checks of a request take a moment: each look brings them closer.
 const waiting = !creating && data.pending > 0;
-if (waiting) writeFileSync(path, JSON.stringify({ ...data, pending: data.pending - 1 }));
+if (waiting) data.pending--;
+// So does the commit that its branch has just received.
+const late = !creating && data.shown !== current && (data.late ?? +(process.env.RELAIS_FORGE_LATE || 0));
+if (late) data.late = late - 1;
+else Object.assign(data, { shown: current, late: undefined });
+if (creating || waiting || process.env.RELAIS_FORGE_LATE) writeFileSync(path, JSON.stringify(data));
 if (creating) {
-  writeFileSync(path, JSON.stringify(data));
   console.log(data.url);
 } else {
-  const sha = data.sha || current,
+  const sha = data.sha || data.shown,
     merged = data.status === 'merged',
     failed = data.status === 'red';
   const info = gh

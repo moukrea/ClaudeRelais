@@ -1,4 +1,9 @@
-use crate::{common::*, config::State, git, process::capture};
+use crate::{
+    common::*,
+    config::State,
+    git,
+    process::{capture, Cancel},
+};
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 fn remote(w: &V, cli: &str, args: &[&str]) -> Result<String> {
     let out = capture(
@@ -18,6 +23,18 @@ fn remote(w: &V, cli: &str, args: &[&str]) -> Result<String> {
         one_line(&out.err, 600)
     );
     Ok(out.out.trim().into())
+}
+/// How long a host is left before it is asked again.
+pub(crate) fn pace() -> Duration {
+    Duration::from_millis(envvar("RELAIS_TEST_FORGE_MS").parse().unwrap_or(15_000))
+}
+pub(crate) fn rest(stop: &Cancel, time: Duration) -> Result<()> {
+    let wait = Instant::now();
+    while wait.elapsed() < time {
+        check!(!stop.stopped(), 409, "Stopped");
+        std::thread::sleep(Duration::from_millis(100).min(time));
+    }
+    Ok(())
 }
 /// A single printable line, or nothing. Used for names a session proposes.
 pub(crate) fn line(text: &str) -> Option<String> {
@@ -248,10 +265,38 @@ pub(crate) fn merge(w: &V, r: &V) -> Result<()> {
     }
     Ok(())
 }
+/// The commit that goes out for a verified one.
+fn outgoing(w: &V, t: &V, r: &V) -> Result<String> {
+    let commit = sha(t["evidence"].s("sha"))?;
+    if w.has("bundle") {
+        return Ok(commit.to_owned());
+    }
+    // On the base that its checks ran on: it undoes nothing of what landed
+    // since, and is the same commit each time it is sent.
+    let dir = git::source(w);
+    let tip = git::tip(dir, w.s("baseRef"), w)?;
+    let parent = git::git(dir, &["merge-base", &tip, commit])?;
+    git::delivery_commit(dir, commit, &parent, &subject(w, t, r))
+}
+/// The request of a delivery that went out before it was cut short, once
+/// someone has merged that very commit.
+pub(crate) fn merged(record: &V, t: &V, r: &V) -> Result<Option<V>> {
+    let w = &whole(record);
+    let sent = &w["delivery"]["sha"];
+    if sent.is_null() || *sent != outgoing(w, t, r)? {
+        return Ok(None);
+    }
+    let ours = |v: &V| {
+        v.b("merged")
+            && v["sha"] == *sent
+            && format!("refs/heads/{}", v.s("base")) == w.s("baseRef")
+    };
+    Ok(info(w, r).filter(ours))
+}
 /// Publish the verified tree as one commit that follows the project's
-/// conventions. Bundles keep their step history. Returns the request link, and
-/// keeps with the worktree what was pushed.
-pub(crate) fn publish(c: &State, record: &mut V, t: &V, r: &V) -> Result<String> {
+/// conventions. Bundles keep their step history. Returns the request, which may
+/// be merged already, and keeps with the worktree what was pushed.
+pub(crate) fn publish(c: &State, record: &mut V, t: &V, r: &V, stop: &Cancel) -> Result<V> {
     let w = &whole(record);
     let base = w
         .s("baseRef")
@@ -268,15 +313,7 @@ pub(crate) fn publish(c: &State, record: &mut V, t: &V, r: &V) -> Result<String>
     let commit = sha(t["evidence"].s("sha"))?;
     let dir = git::source(w);
     let title = subject(w, t, r);
-    let head = if w.has("bundle") {
-        commit.to_owned()
-    } else {
-        // On the base that its checks ran on: it undoes nothing of what landed
-        // since, and is the same commit each time it is sent.
-        let tip = git::tip(dir, w.s("baseRef"), w)?;
-        let parent = git::git(dir, &["merge-base", &tip, commit])?;
-        git::delivery_commit(dir, commit, &parent, &title)?
-    };
+    let head = outgoing(w, t, r)?;
     let branch = remote_branch(w, t, r, base, &head)?;
     let delivery = json!({"sha":head,"branch":branch});
     let body = format!(
@@ -300,13 +337,24 @@ pub(crate) fn publish(c: &State, record: &mut V, t: &V, r: &V) -> Result<String>
     record["delivery"] = delivery.clone();
     git::save(c, record)?;
     let known = w.clone().with(json!({"delivery":delivery}));
-    if let Some(existing) = info(&known, r).filter(|v| !v.b("closed") && !v.b("merged")) {
+    // Closed, or merged with another commit, a request does not carry this one.
+    let over = |v: &V| v.b("closed") || v.b("merged") && v["sha"] != head;
+    let late = |v: &V| !over(v) && v["sha"] != head;
+    let mut request = info(&known, r);
+    // A host takes a moment to show the commit that a branch has just received.
+    for wait in [1, 2, 4, 8, 15, 30] {
+        if request.as_ref().is_some_and(late) {
+            rest(stop, pace() * wait / 15)?;
+            request = info(&known, r).or(request)
+        }
+    }
+    if let Some(existing) = request.filter(|v| !over(v)) {
         check!(
             existing["sha"] == head && existing["base"] == base,
             409,
             "The existing request does not match the expected commit or base."
         );
-        return Ok(existing.s("url").into());
+        return Ok(existing);
     }
     let mut args = vec![if github { "pr" } else { "mr" }, "create"];
     if t["risk"] == "high" && r["merge"] == "person" {
@@ -331,7 +379,7 @@ pub(crate) fn publish(c: &State, record: &mut V, t: &V, r: &V) -> Result<String>
     }
     let result = remote(w, cli, &args)?;
     let link = re!(r"https://\S+/(?:pull|merge_requests)/[0-9]+").find(&result);
-    link.map(|m| m.as_str().to_owned()).ok_or_else(|| {
+    link.map(|m| json!({"url":m.as_str()})).ok_or_else(|| {
         fault(
             409,
             "Pull or merge request URL unavailable. Check your Git host.",

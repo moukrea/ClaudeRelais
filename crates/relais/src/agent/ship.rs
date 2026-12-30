@@ -1,15 +1,13 @@
 //! What follows an approved delivery when the project asks for it: the merge
 //! into its base, then its deployment. Off by default. No model is involved.
 use super::*;
+use crate::forge::{pace, rest};
 
 /// How long a merge request is watched before it is left to a person.
 const WATCH: Duration = Duration::from_secs(2 * 3600);
 /// The time a host may take before it reports the first check.
 const LATE: Duration = Duration::from_secs(90);
 
-fn pace() -> Duration {
-    Duration::from_millis(envvar("RELAIS_TEST_FORGE_MS").parse().unwrap_or(15_000))
-}
 /// Whether a remote gave no answer, as opposed to one that refuses.
 fn silent(e: &anyhow::Error) -> bool {
     re!(r"(?i)could not resolve host|name resolution|connection (refused|reset|timed out)|operation timed out|network is unreachable|no route to host|early eof|unexpected disconnect|returned error: 5\d\d")
@@ -20,7 +18,7 @@ impl Runner<'_> {
     fn insist<T>(&self, work: impl Fn() -> Result<T>) -> Result<T> {
         for wait in [2, 10, 30, 60] {
             match work() {
-                Err(e) if silent(&e) => self.rest(Duration::from_secs(wait))?,
+                Err(e) if silent(&e) => rest(&self.stop, Duration::from_secs(wait))?,
                 other => return other,
             }
         }
@@ -212,7 +210,7 @@ impl Runner<'_> {
                 // The host may not answer for a moment.
                 Err(_) if misses < 4 => {
                     misses += 1;
-                    self.rest(pace())?;
+                    rest(&self.stop, pace())?;
                     continue;
                 }
                 Err(e) => return Err(e),
@@ -259,7 +257,7 @@ impl Runner<'_> {
                 }
                 _ => {}
             }
-            self.rest(pace())?
+            rest(&self.stop, pace())?
         }
     }
     /// The base has what conflicts with this request: the host would refuse to
@@ -269,13 +267,5 @@ impl Runner<'_> {
         git::fetch(dir, self.base())
             .and_then(|()| git::clash(dir, &self.tip()?, commit))
             .unwrap_or(false)
-    }
-    fn rest(&self, time: Duration) -> Result<()> {
-        let wait = Instant::now();
-        while wait.elapsed() < time {
-            check!(!self.stop.stopped(), 409, "Stopped");
-            std::thread::sleep(Duration::from_millis(100).min(time));
-        }
-        Ok(())
     }
 }

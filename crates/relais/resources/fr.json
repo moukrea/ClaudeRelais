@@ -734,6 +734,7 @@
   "Local evidence not found. Resume the ticket.": "Preuve locale introuvable. Reprendre le ticket.",
   "Human approval required before publication.": "Accord humain requis avant publication.",
   "No pending merge": "Aucune fusion attendue",
+  "The delivery was cut short. Take it up again with go ID.": "La livraison a été interrompue. La reprendre avec go ID.",
   "Merge request changed or unavailable. Review again.": "Demande de fusion modifiée ou indisponible. Relecture requise.",
   "A failing pipeline or a correction request with --reason is required.": "Il faut un pipeline en échec ou une demande de correction avec --reason.",
   "Pipeline failed. Read the Git host logs and describe the correction before resuming.": "Pipeline en échec. Lire les journaux de la forge et préciser la correction avant de reprendre.",

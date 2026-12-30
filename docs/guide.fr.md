@@ -562,6 +562,7 @@ claude-relais diff ID
 | Correction attendue  | `correct ID "Garder aussi les accents"` puis `go ID`                                                                                                                                       |
 | Livraison en attente | Lire les preuves et `diff ID` sur le poste du travail, puis `approve ID --commit SHA`                                                                                                      |
 | Accord donné         | `land ID` sur le poste qui tient le ticket                                                                                                                                                 |
+| Livraison arrêtée    | `go ID` la reprend où elle s’est arrêtée. Une demande fusionnée entre-temps ferme le ticket                                                                                                |
 | Pause                | `stop ID`, examiner, puis `go ID`. `edit ID --criteria "…"` invalide un travail devenu obsolète                                                                                            |
 | Processus mort       | Le poste qui tient le ticket le voit au prochain départ et libère la place, ou tout de suite avec `recover ID`. Les modifications sont gardées. Les relire, puis `go ID`                   |
 | Base avancée         | Demander à revoir la livraison, ou l’arrêter puis lancer `recheck ID` : la nouvelle base est reprise et les contrôles sont rejoués sans modèle. Une nouvelle relecture peut rester à faire |

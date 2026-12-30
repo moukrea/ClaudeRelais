@@ -1602,6 +1602,74 @@ test('A request a person approved goes out as they read it, whatever landed mean
   assert.equal(f.git('diff', '--name-only', base, sha), 'answer.cjs');
 });
 
+// A request that its person has sent back, or a failed pipeline when Relais
+// merges, and that is corrected since. The command that sends the new commit
+// out is left to the test.
+const resent = (t, merge = 'person') => {
+  const f = start(t);
+  f.remote();
+  const alone = merge !== 'person';
+  const request = forge(f, 'github', alone ? { RELAIS_FORGE_STATUS: 'red' } : {});
+  if (alone) f.rule();
+  const checks = join(f.tmp, 'checks');
+  f.count = () => readFileSync(checks, 'utf8').length;
+  const check = [
+    '--regression',
+    `printf . >> '${checks}'; node --check answer.cjs`,
+    '--trusted',
+    '--accept',
+  ];
+  f.cli('init', '--project', 'demo', '--delivery', 'github', '--merge', merge, ...check);
+  const approve = ({ id, evidence }) => f.cli('approve', id, '--commit', evidence.sha);
+  const ticket = f.draft('--start');
+  const { id } = ticket;
+  if (!alone) {
+    approve(ticket);
+    f.cli('land', id);
+    f.cli('sync', id, '--retry', '--reason', 'Say why');
+  }
+  const { worktree } = f.cli('go', id, '--manual');
+  writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42 // The answer\n');
+  const finish = ['finish', id, 'Says why'];
+  if (!alone) approve(f.cli(...finish));
+  return { f, id, request, send: alone ? finish : ['land', id] };
+};
+
+test('A corrected request goes out, even if its host takes a moment to show the new commit', (t) => {
+  const { f, id, request, send } = resent(t);
+  f.env.RELAIS_FORGE_LATE = '4';
+  const { point, link } = f.cli(...send);
+  assert.deepEqual([point.kind, link], ['forge', request().url]);
+  assert.equal(f.cli('sync', id).state, 'open');
+});
+
+for (const merge of ['person', 'squash'])
+  test(`A request merged by hand while its delivery is cut short closes the ticket · ${merge}`, (t) => {
+    const { f, id, request, send } = resent(t, merge);
+    // The host shows the former commit for too long.
+    f.env.RELAIS_FORGE_LATE = '1000';
+    assert.match(f.run(...send).stderr, /does not match the expected commit/);
+    assert.equal(f.get(id).state, 'paused');
+    assert.match(f.run('sync', id).stderr, /go ID/);
+    const heads = () => f.git('ls-remote', '--heads', 'origin').split('\n');
+    const [sha, ref] = heads()
+      .find((line) => !line.endsWith('/main'))
+      .split('\t');
+    const branch = ref.replace('refs/heads/', '');
+    const how = ['pr', 'merge', branch, '--match-head-commit', sha];
+    execFileSync('gh', how, { cwd: f.cwd, env: f.env });
+    f.git('push', '-q', 'origin', '--delete', branch);
+    f.git('fetch', '-q', 'origin');
+    // Too late for this delivery, a note opens no session.
+    f.cli('note', id, 'Also say why');
+    const checks = f.count();
+    const done = f.cli('go', id);
+    assert.deepEqual([done.state, done.delivery], ['delivered', request().url]);
+    // Nothing is checked, sent or asked for again.
+    assert.deepEqual([f.count(), f.roles(id)], [checks, ['worker']]);
+    assert.deepEqual([heads().length, request().status], [1, 'merged']);
+  });
+
 test('A request its person merges on the host is noticed, and what follows it starts', async (t) => {
   const f = start(t, 'apart');
   const main = f.remote();
