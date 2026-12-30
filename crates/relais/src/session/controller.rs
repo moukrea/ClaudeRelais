@@ -34,6 +34,10 @@ const WAITS: usize = 8;
 const LAST_REQUEST: &str = "This session has one request left, so no more tools. Answer now with the JSON object your instructions ask for, from what you have already read. Say in it what you could not check.";
 /// A session may work for hours. Without a sign from it for that long, it hangs.
 const QUIET: u64 = 1_800_000;
+/// How long a session that nobody watches waits at its opening. Claude Code
+/// gives no sign while it asks something there, such as whether a repository is
+/// trusted, and only a person may answer.
+const ANSWER: u64 = 300_000;
 /// No session outlives this, whatever it does.
 const LONGEST: u64 = 12 * 3_600_000;
 fn interrupted() -> &'static str {
@@ -92,6 +96,8 @@ struct Controller<'a> {
     failure: String,
     opening: Option<Instant>,
     onboarding: Option<Instant>,
+    /// When it is closed, watched by nobody and still not started.
+    unanswered: Option<Instant>,
     settle: Option<Instant>,
     /// The end of the wait for a next turn.
     hold: Option<Instant>,
@@ -229,6 +235,10 @@ impl Controller<'_> {
         self.host = Some(socket);
         self.opening = None;
         self.onboarding = Some(after(12000));
+        self.unanswered = self.run.alone.then(|| {
+            let test = envvar("RELAIS_TEST_ANSWER_MS").parse().ok();
+            after(test.unwrap_or(ANSWER))
+        });
         Ok(())
     }
     fn hook(&mut self, data: V) -> Option<V> {
@@ -241,6 +251,9 @@ impl Controller<'_> {
         if data.s("session") != self.session {
             return None;
         }
+        // It has started. What follows may take its time, such as a hook of the
+        // project.
+        self.unanswered = None;
         let tx = self.tx.clone();
         self.meter
             .follow(data.s("transcript"), &self.session, move || {
@@ -417,6 +430,10 @@ impl Controller<'_> {
                 .into();
                 break;
             }
+            if self.unanswered.is_some_and(|t| t <= now) {
+                self.failure = tr(super::UNANSWERED).into();
+                break;
+            }
             if self.onboarding.is_some_and(|t| t <= now) {
                 self.onboarding = None;
                 if !self.terminal.has("permission") {
@@ -443,6 +460,7 @@ impl Controller<'_> {
             let next = [
                 self.opening,
                 self.onboarding,
+                self.unanswered,
                 self.settle,
                 self.hold,
                 sleeper,
@@ -559,8 +577,10 @@ impl Controller<'_> {
             let reset = self.reset.filter(|_| self.failure == quota());
             reset.unwrap_or(0)
         });
-        // A cost that stays unknown is marked, and the work goes on.
-        let partial = !limited && !exact;
+        // A cost that stays unknown is marked, and the work goes on. A session
+        // closed before its first message has none.
+        let unsent = self.failure == tr(super::UNANSWERED);
+        let partial = !limited && !unsent && !exact;
         let answer = if idle(&self.answer) && !self.said.is_empty() {
             &self.said
         } else {
@@ -618,6 +638,7 @@ pub(super) fn execute(run: &Run, mut start: V) -> Result<V> {
         failure: String::new(),
         opening: Some(after(205000)),
         onboarding: None,
+        unanswered: None,
         settle: None,
         hold: None,
         patience: None,

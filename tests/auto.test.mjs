@@ -42,6 +42,12 @@ const start = (t, mode = 'normal') => {
   f.get = (id) => f.cli('show', id).ticket;
   f.said = (id) => f.cli('show', id).events.map((e) => e.action + ' · ' + e.detail);
   f.rule = () => f.cli('admin', 'update-project', 'demo', '--approval', 'checks');
+  // What Claude Code keeps of the person's answer about this repository.
+  f.trust = (accepted) => {
+    const projects = { [f.cwd]: { hasTrustDialogAccepted: accepted } };
+    mkdirSync(f.env.CLAUDE_CONFIG_DIR, { recursive: true });
+    writeFileSync(join(f.env.CLAUDE_CONFIG_DIR, '.claude.json'), JSON.stringify({ projects }));
+  };
   // What the service has set aside today for each ticket or bundle.
   f.grants = () =>
     JSON.parse(readFileSync(join(f.dir, 'profiles', 'local', 'service.json'), 'utf8')).demo;
@@ -322,6 +328,40 @@ test('A limit holds the account that met it, and no other one', async (t) => {
     [false, true, true, true].map((resume) => [resume, true]),
   );
   assert.ok(!existsSync(outage));
+});
+
+test('A question Claude Code asks before it starts is left to a person, and holds the next tickets', async (t) => {
+  const f = start(t, 'report');
+  // Long enough for the list to say what the agent waits for.
+  f.env.RELAIS_TEST_ANSWER_MS = '16000';
+  f.rule();
+  f.trust(false);
+  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '50');
+  const ids = ['One', 'Two'].map((topic) => f.draft('--proof', 'report', '--topic', topic).id);
+  for (const id of ids) f.cli('launch', id);
+  const run = f.service();
+  const list = () => f.run('status', '--plan').stdout;
+  const asks =
+    / · waits for your answer: Claude Code startup · tmux -L claude-relais attach-session -t =R-/;
+  await until(() => asks.test(list()), 'the question in the list', 40000);
+  assert.match(f.run('status').stdout, asks);
+  const cut = await until(() => ids.find((id) => f.get(id).state === 'paused'), 'the pause', 40000);
+  const next = ids.find((id) => id !== cut);
+  const { point, usage, calls } = f.get(cut);
+  assert.equal(point.kind, 'return');
+  assert.match(point.text, /^Claude Code asks something before it starts\. Open claude once /);
+  // Nothing was sent: that cost is known.
+  assert.deepEqual([usage.requests, usage.usd, calls.partial], [0, 0, 0]);
+  // The next one would meet the same question.
+  const held = `The next tickets wait for ${cut}, stopped by a question of Claude Code. Answer it, then: claude-relais go ${cut}`;
+  await until(() => run.log().includes('demo · ' + held), 'the hold');
+  assert.ok(list().split('\n').includes(held), list());
+  await pause(1500);
+  assert.deepEqual([f.get(next).state, f.get(next).attempts], ['open', 0]);
+  // Answered in Claude Code, then resumed by the person.
+  f.trust(true);
+  f.cli('go', cut);
+  await until(() => ids.every((id) => f.get(id).state === 'delivered'), 'both tickets', 40000);
 });
 
 test('A bundle cut in its second step is taken up again by the service that started it', async (t) => {

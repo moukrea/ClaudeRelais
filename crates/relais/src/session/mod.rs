@@ -434,6 +434,9 @@ pub(crate) fn warm() -> u64 {
     envvar("RELAIS_TEST_WARM_MS").parse().unwrap_or(225_000)
 }
 
+/// Why a session that nobody watches was closed before its first message. It
+/// names nothing of the person: a shared store keeps it as it is.
+pub(crate) const UNANSWERED: &str = "Claude Code asks something before it starts. Open claude once in this project, answer it, then resume this ticket.";
 pub(crate) struct Run {
     pub state: State,
     pub project: Option<String>,
@@ -443,6 +446,8 @@ pub(crate) struct Run {
     /// The session ends on a message in its own words: none of them tells an
     /// answer from a pause while something still runs.
     pub plain: bool,
+    /// Nobody started it in person, and nobody watches its terminal.
+    pub alone: bool,
     pub fork: bool,
     pub name: String,
     pub prompt: String,
@@ -472,6 +477,7 @@ impl Run {
             session: uid(),
             resume: false,
             plain: false,
+            alone: false,
             fork: false,
             name: "Relais".into(),
             prompt: String::new(),

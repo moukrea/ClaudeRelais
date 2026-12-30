@@ -117,6 +117,10 @@ impl Service {
         for row in rows.iter().filter(|row| row.until > 0) {
             self.wake(row.until.max(now() + 1000))
         }
+        if let Some(why) = backlog::unanswered(&self.c, &tickets) {
+            self.say(project, format!("{project} · {why}"));
+            return Ok(());
+        }
         let due = |row: &&backlog::Row| matches!(row.turn, Turn::Again | Turn::Start);
         let mut asked = None;
         for row in rows.iter().filter(due) {

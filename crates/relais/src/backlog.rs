@@ -9,7 +9,7 @@ use crate::{
     continuation,
     desk::service,
     git, jobs, process,
-    session::terminals,
+    session::{self, terminals},
     usage,
 };
 use chrono::{Local, NaiveTime, TimeZone};
@@ -351,6 +351,21 @@ pub(crate) fn unchecked(c: &Client, project: &str, r: &V) -> Result<Option<Strin
         tr(text)
     )))
 }
+/// Why nothing more starts in a project: a session of this device was closed on
+/// a question of Claude Code, which would ask the next ones the same.
+pub(crate) fn unanswered(c: &Client, tickets: &[V]) -> Option<String> {
+    let closed = |t: &&V| {
+        t["state"] == "paused"
+            && t["claim"]["device"] == c.device()
+            && t["point"]["text"] == tr(session::UNANSWERED)
+    };
+    let id = tickets.iter().find(closed)?.s("id");
+    let (wait, text) = (
+        tr("The next tickets wait for "),
+        tr(", stopped by a question of Claude Code. Answer it, then: claude-relais go "),
+    );
+    Some(format!("{wait}{id}{text}{id}"))
+}
 /// Why the launch of a ticket whose turn has come would end for nothing.
 fn spoiled(c: &Client, project: &str, r: &V, row: &Row) -> Option<String> {
     let t = row.t;
@@ -660,6 +675,7 @@ fn view(c: &Client, project: &str, me: &V, tickets: &[V], asked: i64) -> Result<
         notes.push(format!("{}{project} --parallel {more}", tr(text)))
     }
     if !hand {
+        notes.extend(unanswered(c, tickets));
         // The steps of a bundle follow each other without an approval.
         let follows = |t: &V| t.b("started") && t.i("blocked") > 0 && t.i("step") < 2;
         notes.extend(landing(me, project, &r, tickets.iter().any(follows)))

@@ -306,6 +306,10 @@ impl<'a> Runner<'a> {
         self.stop = stop.clone();
         self
     }
+    /// Whether nobody started it in person: the service or the queue did.
+    fn alone(&self) -> bool {
+        self.opts.b("auto") || envvar("RELAIS_AUTO") == "1"
+    }
     fn budget(&self) -> f64 {
         let cap = self.r.n("budget");
         cap.min(self.opts["budget"].as_f64().unwrap_or(cap)) - self.t["usage"].n("usd")
@@ -399,11 +403,13 @@ impl<'a> Runner<'a> {
                 hand_over(self.c, &mut self.w)
             }
         }
+        let asked = message == tr(session::UNANSWERED);
         let attention = [
             "Failed check",
             "budget",
             "Eight failed checks. Intervention required.",
             "Unstructured response. Inspect the local session and resume the ticket.",
+            session::UNANSWERED,
         ]
         .iter()
         .any(|k| message.to_lowercase().contains(&tr(k).to_lowercase()))
@@ -418,7 +424,7 @@ impl<'a> Runner<'a> {
         if stopped {
             return self.set("stop", json!({}));
         }
-        let text = if self.c.local() {
+        let text = if self.c.local() || asked {
             message
         } else {
             format!(
@@ -536,7 +542,7 @@ impl<'a> Runner<'a> {
         let combined = joint(t);
         // Nobody named this ticket: it does not start beside another one that
         // changes the same files.
-        let auto = !paused && (self.opts.b("auto") || envvar("RELAIS_AUTO") == "1");
+        let auto = !paused && self.alone();
         self.set(if paused{"resume"}else{"claim"},json!({"session":id,"auto":auto.then_some(true),"review":review.then_some(true),"landing":landing.then_some(true),"manual":(manual&&(self.opts.b("chat")||!self.opts.b("recheck"))).then_some(true),"watch":!manual&&!self.c.local(),"managed":!manual&&envvar("RELAIS_MANAGED")=="1"}).compact())?;
         self.executing = true;
         if self.t.has("bundle") {

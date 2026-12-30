@@ -98,6 +98,19 @@ if (!process.env.RELAIS_TTY) {
 }
 const channel = process.env.RELAIS_TTY;
 assert.ok(process.stdin.isTTY && process.stdout.isTTY);
+// Before anything else, Claude Code asks whether a repository it does not know
+// is trusted, and keeps the answer in its own file. Only the tests that write
+// that file meet the question.
+const own = join(process.env.CLAUDE_CONFIG_DIR ?? '.', '.claude.json');
+if (existsSync(own)) {
+  const where = ['rev-parse', '--path-format=absolute', '--git-common-dir'];
+  const root = dirname(execFileSync('git', where, { encoding: 'utf8' }).trim());
+  if (!JSON.parse(readFileSync(own, 'utf8')).projects[root]?.hasTrustDialogAccepted) {
+    console.log('Trust this repository?');
+    setInterval(() => {}, 60_000);
+    await new Promise(() => {});
+  }
+}
 for (const flag of ['--max-budget-usd', '-p', '--print', '--max-turns']) assert.ok(!args.includes(flag));
 function exchange(data) {
   return new Promise((resolve, reject) => {

@@ -861,14 +861,15 @@ When it fails, the ticket stops with the end of the log. Fix the cause, then dep
 
 A ticket that needs you stops, keeps its work and frees its place. The others go on.
 
-| Why it stops                                                                                                                           | What to do                                                      |
-| -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| The agent asks a question                                                                                                              | Answer it                                                       |
-| The delivery needs a person: the rule is `person`, the proof is `visual`, or the agent has assumed something on the guided path        | Read it, then approve it or send it back                        |
-| The checks still fail after two automatic fixes, a second review refuses, the session changed nothing, or the checks of a request fail | Read `show ID`, say what to do with `note ID "…"`, then `go ID` |
-| The ticket has used up its budget                                                                                                      | Raise it with `init --budget 10`, then `go ID`                  |
-| Its session was cut more than three times                                                                                              | `go ID`                                                         |
-| The host refuses the merge, the request is still open after two hours, or the deployment fails                                         | Fix the cause, then `sync ID`, or `recheck ID` after a push     |
+| Why it stops                                                                                                                           | What to do                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| The agent asks a question                                                                                                              | Answer it                                                                                                     |
+| The delivery needs a person: the rule is `person`, the proof is `visual`, or the agent has assumed something on the guided path        | Read it, then approve it or send it back                                                                      |
+| The checks still fail after two automatic fixes, a second review refuses, the session changed nothing, or the checks of a request fail | Read `show ID`, say what to do with `note ID "…"`, then `go ID`                                               |
+| The ticket has used up its budget                                                                                                      | Raise it with `init --budget 10`, then `go ID`                                                                |
+| Its session was cut more than three times                                                                                              | `go ID`                                                                                                       |
+| Claude Code asked something before it started, such as whether you trust the project, and nobody answered within 5 minutes             | Open `claude` once in the project and answer, then `go ID`. The next tickets of the project wait for this one |
+| The host refuses the merge, the request is still open after two hours, or the deployment fails                                         | Fix the cause, then `sync ID`, or `recheck ID` after a push                                                   |
 
 **Where you see it.** When only the service runs, nothing rings and no window opens. Look when you come back:
 

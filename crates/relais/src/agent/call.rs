@@ -277,6 +277,7 @@ impl Runner<'_> {
         let work = Arc::new(Mutex::new(w.clone()));
         let page = Arc::new(AtomicUsize::new(0));
         run.plain = plain && role == "worker";
+        run.alone = self.alone();
         if plain {
             // Nothing is added to the tools of the session.
         } else if role == "worker" {
