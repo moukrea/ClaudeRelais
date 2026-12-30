@@ -579,10 +579,12 @@ impl<'a> Runner<'a> {
         }
         let old = git::read(self.c, t.s("id"))?;
         let paused = t["state"] == "paused";
-        // A review cut short is taken up again on the same commit.
+        // A review cut short is taken up again on the same commit, unless its
+        // session has a note to read that no person would read after it.
         let review = paused
             && !manual
             && t["point"]["step"] == "review"
+            && !(self.noted() && (intermediate(t) || init::unattended(self.c, t.s("project"), r)?))
             && git::submitted(self.c, t, r, &old, &live).unwrap_or(false);
         // So is a delivery cut short, even once its commit is on the branch.
         let landing = paused
@@ -687,12 +689,15 @@ impl<'a> Runner<'a> {
     /// of a review or a delivery that was cut short.
     fn finished(&mut self) -> Option<V> {
         let t = &self.t;
-        if self.opts.b("manual") || t["state"] != "paused" || t["point"]["kind"] != "machine" {
+        if self.opts.b("manual") || t["state"] != "paused" {
             return None;
         }
         let w = git::checked(self.c, t).ok()?;
         // Added since the session ended, a note is for it.
         self.noted = unheard(&self.c.get(t.s("id")).ok()?, w["told"].as_i64());
+        if t["point"]["kind"] != "machine" {
+            return None;
+        }
         let before = &t["evidence"];
         if !before.is_object() {
             return left(t, &w, &self.r).ok()?.filter(|_| !self.noted());

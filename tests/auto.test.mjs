@@ -775,6 +775,7 @@ const held = async (f, role, launch = f.draft) => {
 };
 // What the last session that worked on a ticket was told first.
 const told = (f) => JSON.parse(readFileSync(join(f.tmp, 'seen.worker.json'), 'utf8')).opening;
+const marker = (f, id) => join(f.dir, 'profiles', 'local', 'jobs', id, 'running.json');
 
 test('Notes added while an agent works reach its session, and nothing is done twice', async (t) => {
   for (const flow of ['plain', 'guided']) {
@@ -923,6 +924,29 @@ test('A note added while a delivery waits for its turn reaches the session', asy
   await until(() => f.get(id).state === 'delivered', 'the delivery');
   assert.deepEqual(f.roles(id), ['worker', 'worker']);
   assert.ok(told(f).includes('Also say why'), told(f));
+});
+
+test('A note added to a review that stopped reaches the session before the next one', async (t) => {
+  for (const how of ['stopped', 'died']) {
+    const f = start(t);
+    f.rule();
+    f.cli('init', '--project', 'demo', '--sensitive', '*.cjs');
+    const [id, go] = await held(f, 'review');
+    if (how === 'stopped') f.cli('stop', id);
+    else {
+      process.kill(JSON.parse(readFileSync(marker(f, id), 'utf8')).pid, 'SIGKILL');
+      await until(() => f.run('recover', id).status === 0, 'the ticket to be freed');
+    }
+    await until(() => f.get(id).state === 'paused' && !existsSync(marker(f, id)), 'the end of the job');
+    go();
+    assert.equal(f.get(id).point.step, 'review');
+    const before = f.roles(id).length;
+    f.cli('note', id, 'Also say why');
+    assert.equal(f.cli('go', id).state, 'delivered');
+    assert.ok(told(f).includes('Also say why'), told(f));
+    // Only what its session hands in next is read again.
+    assert.deepEqual(f.roles(id).slice(before), ['worker', 'review'], how);
+  }
 });
 
 test('A conflict its session has settled does not come back with a note', async (t) => {
