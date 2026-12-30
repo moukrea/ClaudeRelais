@@ -227,12 +227,18 @@ pub(crate) fn shortened(notes: &[String]) -> bool {
     notes.iter().any(|text| text.ends_with(CUT.trim()))
 }
 /// Whether someone has answered since the last session of the ticket ended. An
-/// older answer is already behind a session that resumes after an incident.
+/// older answer is already behind a session that resumes after an incident. A
+/// review that found nothing to fix is no answer.
 pub(crate) fn answered(details: &V) -> bool {
+    let last = details["ticket"].s("lastAnswer");
     latest(details)
         .into_iter()
         .take_while(|e| e["action"] != "usage")
-        .any(|e| matches!(e.s("action"), "answer" | "correct" | "review" | "revision"))
+        .any(|e| match e.s("action") {
+            "answer" | "correct" | "revision" => true,
+            "review" => e.s("detail").ends_with(last),
+            _ => false,
+        })
 }
 /// The latest entries of the thread that carry a word, oldest first. Those of
 /// anyone but the person the agent works for say whose they are.

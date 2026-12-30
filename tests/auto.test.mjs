@@ -962,6 +962,26 @@ test('A note too long for a message says where the session reads it whole', asyn
   assert.ok(readFileSync(file, 'utf8').includes(end));
 });
 
+test('What a session already took into account does not come back with a note', async (t) => {
+  const f = start(t, 'ask');
+  f.rule();
+  f.cli('init', '--project', 'demo', '--sensitive', '*.cjs');
+  const { id, state } = f.draft('--start');
+  assert.equal(state, 'waiting');
+  f.cli('answer', id, 'Choice forty-two, for good');
+  const [, go] = await held(f, 'review', (...args) => {
+    f.cli('go', id, args.at(-1));
+    return { id };
+  });
+  assert.ok(told(f).includes('for good'), told(f));
+  f.cli('note', id, 'Say that Choice forty-two is final');
+  go();
+  await until(() => f.get(id).state === 'delivered', 'the delivery');
+  assert.ok(told(f).includes('is final') && !told(f).includes('for good'), told(f));
+  // Its closing message is the one that is kept.
+  assert.match(told(f), /write your closing message in full/);
+});
+
 test('A conflict its session has settled does not come back with a note', async (t) => {
   const f = start(t);
   f.remote();
