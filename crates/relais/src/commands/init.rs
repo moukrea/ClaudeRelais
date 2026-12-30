@@ -417,6 +417,8 @@ pub(crate) fn init(c: &Client, o: &Opts, validate_only: bool) -> Result<V> {
         if let Some((body, next)) = plan {
             let path = Path::new(row.s("path"));
             let inherited = c.space_at(path)?;
+            let mut notices = vec![];
+            notices.extend(backlog::untrusted(row.s("id"), path, &next));
             if !validate_only {
                 if let Some(data) = body {
                     c.admin("project", data)?;
@@ -434,19 +436,22 @@ pub(crate) fn init(c: &Client, o: &Opts, validate_only: bool) -> Result<V> {
                 .filter(|p| !files.split('\0').any(|f| in_scope(f, &json!([p]))))
                 .collect::<Vec<_>>();
             if !idle.is_empty() && !files.is_empty() {
-                row["notice"] = json!(format!(
+                notices.push(format!(
                     "{}{}",
                     tr("No file matches these sensitive paths yet: "),
                     idle.join(", ")
                 ))
             }
             if inherited.is_object() && !row["spaces"].list().contains(&inherited["name"]) {
-                row["notice"] = json!(format!(
+                notices.push(format!(
                     "{}{}{}",
                     tr("Outside workspace "),
                     inherited.s("name"),
                     tr(". Check workspaces with projects and admin update-project.")
                 ))
+            }
+            if !notices.is_empty() {
+                row["notice"] = json!(notices.join("\n"))
             }
         }
         rows.push(row)
@@ -483,8 +488,12 @@ pub(super) fn doctor(o: &Opts) -> Result<V> {
         }
     }
     if !id.is_empty() {
-        data.merge(json!({"project":id,"path":c.project_path(&id)?,"recipe":c.recipe_path(&id)?,
-        "proof":!r.s("check").is_empty()||!r.s("regression").is_empty(),"dependencies":r["deps"],"delivery":r["delivery"],"automatic":automatic(&r)}))
+        let path = c.project_path(&id)?;
+        data.merge(json!({"project":id,"path":path,"recipe":c.recipe_path(&id)?,
+        "proof":!r.s("check").is_empty()||!r.s("regression").is_empty(),"dependencies":r["deps"],"delivery":r["delivery"],"automatic":automatic(&r)}));
+        if let Some(text) = backlog::untrusted(&id, &path, &r) {
+            data["notice"] = json!(text)
+        }
     }
     Ok(data)
 }

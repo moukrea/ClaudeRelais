@@ -690,6 +690,7 @@ Il faut
 - Linux avec systemd, pour le service qui démarre les tickets
 - Claude Code connecté, tmux, et Bubblewrap pour les contrôles
 - un clone sur la branche qui reçoit le travail, appelée la base, avec un dépôt distant nommé `origin` où tu peux pousser
+- ce clone approuvé dans Claude Code : y ouvrir `claude` une fois et répondre à sa question. Relais n’y répond jamais à ta place
 - une commande qui contrôle le projet. Sans elle, seuls les [tickets `report`](#un-changement-plus-important) démarrent
 
 Cet exemple pousse dans la base tout ce qui passe les contrôles.

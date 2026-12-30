@@ -11,6 +11,26 @@ pub(crate) fn claude_root() -> Result<PathBuf> {
 pub(crate) fn projects() -> Result<PathBuf> {
     Ok(claude_root()?.join("projects"))
 }
+/// Whether a person has told Claude Code to trust a repository, when its own
+/// file says. It asks before anything else, once for the main folder of each,
+/// and documents where it keeps the answer.
+pub(crate) fn trusted(repo: &Path) -> Option<bool> {
+    let root = claude_root().ok()?;
+    let named = env::var_os("CLAUDE_CONFIG_DIR").is_some_and(|s| !s.is_empty());
+    let file = if named {
+        root.join(".claude.json")
+    } else {
+        root.with_file_name(".claude.json")
+    };
+    let known = read_json(file, V::Null).ok()?;
+    let known = known["projects"].as_object()?;
+    let common = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+    let common = PathBuf::from(crate::git::git(repo, &common).ok()?);
+    // A submodule keeps its data elsewhere, and is a main folder itself.
+    let main = common.parent().filter(|_| common.ends_with(".git"));
+    let own = known.get(main.unwrap_or(repo).to_str()?);
+    Some(own.is_some_and(|p| p.b("hasTrustDialogAccepted")))
+}
 pub(crate) fn transcript(id: &str) -> Option<PathBuf> {
     if uuid(id).is_err() {
         return None;

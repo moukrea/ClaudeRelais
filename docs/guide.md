@@ -690,6 +690,7 @@ You need
 - Linux with systemd, for the service that starts the tickets
 - Claude Code signed in, tmux, and Bubblewrap for the checks
 - a clone on the branch that receives the work, called the base, with a remote named `origin` where you can push
+- this clone trusted in Claude Code: open `claude` in it once and answer its question. Relais never answers it for you
 - a command that checks the project. Without one, only [`report` tickets](#a-larger-change) start
 
 This example pushes to the base whatever passes the checks.

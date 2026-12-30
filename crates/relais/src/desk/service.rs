@@ -498,7 +498,7 @@ fn automatic(c: &Client) -> Result<Vec<V>> {
     // Said all the same when the store does not answer.
     let me = c.me().unwrap_or_default();
     let mut on = vec![];
-    for id in c.links()?.into_keys() {
+    for (id, path) in c.links()? {
         let Ok(r) = c.recipe(&id) else { continue };
         if !r.b("autoStart") {
             continue;
@@ -506,7 +506,7 @@ fn automatic(c: &Client) -> Result<Vec<V>> {
         on.push(
             json!({"id":id,"dayBudget":r["dayBudget"],"places":backlog::places(&me,&id),
             "offered":backlog::takes_offered(c,&r,false),"alone":init::unattended(c,&id,&r).unwrap_or(false),
-            "missing":backlog::unchecked(c,&id,&r)?,
+            "missing":backlog::unchecked(c,&id,&r)?,"untrusted":backlog::untrusted(&id,&path,&r),
             "delivery":r["delivery"],"merge":r["merge"],"deploy":!r.s("deploy").is_empty()}),
         )
     }
@@ -546,10 +546,13 @@ pub(crate) fn command(c: &Client, action: &str) -> Result<V> {
             if projects.is_empty() {
                 hints.push(tr("No project starts its tickets alone yet: claude-relais init --auto-start --day-budget 20").to_owned())
             }
-            hints.extend(
-                ways.iter()
-                    .filter_map(|p| Some(p["missing"].as_str()?.to_owned())),
-            );
+            for p in &ways {
+                hints.extend(
+                    ["missing", "untrusted"]
+                        .into_iter()
+                        .filter_map(|k| Some(p[k].as_str()?.to_owned())),
+                )
+            }
             if installed && !lingers {
                 hints.push(format!(
                     "{}loginctl enable-linger",

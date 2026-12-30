@@ -351,6 +351,14 @@ pub(crate) fn unchecked(c: &Client, project: &str, r: &V) -> Result<Option<Strin
         tr(text)
     )))
 }
+/// What a project that starts its tickets alone lacks for its agents to open,
+/// and how a person gives it: Claude Code asks them once, before it starts.
+pub(crate) fn untrusted(project: &str, path: &Path, r: &V) -> Option<String> {
+    let asks = r.b("autoStart") && usage::trusted(path) == Some(false);
+    let path = process::quote(&path.to_string_lossy());
+    let text = " is not trusted in Claude Code yet: its agents would find the question with nobody to answer. To answer it now: cd ";
+    asks.then(|| format!("{project}{}{path} && claude", tr(text)))
+}
 /// Why nothing more starts in a project: a session of this device was closed on
 /// a question of Claude Code, which would ask the next ones the same.
 pub(crate) fn unanswered(c: &Client, tickets: &[V]) -> Option<String> {
@@ -567,6 +575,8 @@ fn notes(c: &Client, project: &str, r: &V, me: &V, asked: i64) -> Result<Vec<Str
     let most = r.n("dayBudget");
     all.push(format!("{}{spent:.2}/{most:.2} USD", tr(text)));
     all.extend(unchecked(c, project, r)?);
+    let path = c.links()?.get(project).cloned().unwrap_or_default();
+    all.extend(untrusted(project, &path, r));
     if let Some(text) = dry(r, left, spent) {
         all.push(tr(text).to_owned());
         let places = places(me, project);

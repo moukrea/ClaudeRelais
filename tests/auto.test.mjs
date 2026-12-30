@@ -364,6 +364,26 @@ test('A question Claude Code asks before it starts is left to a person, and hold
   await until(() => ids.every((id) => f.get(id).state === 'delivered'), 'both tickets', 40000);
 });
 
+test('A project Claude Code does not trust yet is told so before its agents open', (t) => {
+  const f = start(t);
+  const init = (...args) => f.cli('init', '--project', 'demo', ...args)[0].notice;
+  const way = `demo is not trusted in Claude Code yet: its agents would find the question with nobody to answer. To answer it now: cd '${f.cwd}' && claude`;
+  f.trust(false);
+  // Its tickets start by hand: whoever starts them answers.
+  assert.equal(init(), undefined);
+  assert.equal(init('--auto-start', '--day-budget', '5'), way);
+  // Another notice does not hide it.
+  const idle = 'No file matches these sensitive paths yet: absent/**';
+  assert.equal(init('--sensitive', 'absent/**'), `${way}\n${idle}`);
+  assert.equal(f.cli('doctor').notice, way);
+  const said = () => [f.run('service', 'status'), f.run('status', '--plan')].map((r) => r.stdout);
+  for (const text of said()) assert.ok(text.split('\n').includes(way), text);
+  f.trust(true);
+  assert.equal(init(), undefined);
+  assert.equal(f.cli('doctor').notice, undefined);
+  for (const text of said()) assert.doesNotMatch(text, /not trusted/);
+});
+
 test('A bundle cut in its second step is taken up again by the service that started it', async (t) => {
   const f = start(t, 'series-quota');
   f.rule();

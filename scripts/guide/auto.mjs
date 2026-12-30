@@ -60,8 +60,8 @@ export function auto(k, page) {
           l('Prépare le poste', 'Prepare the computer'),
           p(
             l(
-              'Il faut Linux avec systemd, Bubblewrap et tmux. Sans personne pour répondre, les agents ne peuvent pas demander d’autorisation : passe le poste en mode dédié.',
-              'You need Linux with systemd, Bubblewrap and tmux. With nobody to answer, agents cannot ask for permission: put the computer in dedicated mode.',
+              'Il faut Linux avec systemd, Bubblewrap et tmux. Ouvre `claude` une fois dans le dépôt : il demande si tu fais confiance à ce dossier, et Relais ne répond jamais à ta place. Sans personne devant, les agents ne peuvent pas non plus demander d’autorisation : passe le poste en mode dédié.',
+              'You need Linux with systemd, Bubblewrap and tmux. Open `claude` once in the repository: it asks whether you trust this folder, and Relais never answers for you. With nobody there, agents cannot ask for permission either: put the computer in dedicated mode.',
             ),
           ),
           sh('claude-relais setup --dedicated --accept'),
