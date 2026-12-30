@@ -700,6 +700,27 @@ impl<'a> Runner<'a> {
         (!git::dirty(tree(&w)).ok()? && git::at(tree(&w), "HEAD").ok()? == before.s("sha"))
             .then(|| before.clone())
     }
+    /// Sends the plan of sensitive work. False when a person reads it first: the
+    /// rule of the project may accept it, and the work then goes on.
+    fn plan(&mut self, text: &str) -> Result<bool> {
+        self.set("plan", json!({"text":text,"high":true}))?;
+        let accepted = self.t["state"] == "working" && self.t.b("planOK");
+        if !accepted && envvar("RELAIS_MANAGED") == "1" {
+            self.hold()?
+        }
+        Ok(accepted)
+    }
+    /// The store takes no sensitive work on the guided path before its plan is
+    /// accepted. What its own change has made sensitive was planned already:
+    /// that plan is sent again, and no session writes another one.
+    fn planned(&mut self) -> Result<bool> {
+        let t = &self.t;
+        if plain(t, &self.r) || !high(t, &self.r) || t.b("planOK") || !t.has("plan") {
+            return Ok(true);
+        }
+        let text = t.s("plan").to_owned();
+        self.plan(&text)
+    }
     /// A session that ended without leaving a mark in the files has settled their
     /// conflicts: what sends the work back to it does not ask for that again.
     fn settled(&mut self) {
@@ -740,17 +761,24 @@ impl<'a> Runner<'a> {
                     && !s.t.b("planOK")
                     && high(&s.t, &s.r)
                 {
-                    let answer = s.call("plan", None)?;
-                    if !s.question(&answer)? {
-                        s.set(
-                            "plan",
-                            json!({"text":fitted(&answer["plan"],1600)?,"high":true}),
-                        )?;
-                        if envvar("RELAIS_MANAGED") == "1" {
-                            s.hold()?
+                    // Its own change has raised the risk of a ticket that goes
+                    // back to its session: that one has written the plan.
+                    let own = s.t["session"] == s.w["session"];
+                    if own && s.t.has("plan") {
+                        if !s.planned()? {
+                            return Ok(());
                         }
+                        continue;
                     }
-                    return Ok(());
+                    if own || std::mem::take(&mut s.patched) {
+                        s.set("session", json!({"session":uid()}))?
+                    }
+                    let answer = s.call("plan", None)?;
+                    if s.question(&answer)? || !s.plan(&fitted(&answer["plan"], 1600)?)? {
+                        return Ok(());
+                    }
+                    s.set("session", json!({"session":uid()}))?;
+                    continue;
                 }
                 let step = match done.take() {
                     _ if !implement => Ok(()),

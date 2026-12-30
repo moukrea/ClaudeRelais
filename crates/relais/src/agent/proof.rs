@@ -199,6 +199,11 @@ impl Runner<'_> {
             "files":files,"complete":!force&&init::automatic(r),"high":high,"plain":plain.then_some(true),
             "red":w["red"]["sha"]
         }).compact());
+        // Work that its own change has made sensitive comes back here without a
+        // session when its base has moved.
+        if self.t["risk"] == "high" && !self.planned()? {
+            return Ok(());
+        }
         if !self.hand_in(&body)? {
             self.settled();
             return Ok(());

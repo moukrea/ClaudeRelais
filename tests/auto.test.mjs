@@ -855,6 +855,8 @@ test('A note added during the review reaches the session, unless a person reads 
   for (const [approval, ...asked] of [
     ['checks', '--sensitive', '*.cjs'],
     ['person', '--sensitive', '*.cjs'],
+    // Nobody plans again what the change itself made sensitive.
+    ['checks', '--review', 'always', '--flow', 'guided'],
   ]) {
     const f = start(t);
     if (approval === 'checks') f.rule();
@@ -942,6 +944,28 @@ test('A conflict its session has settled does not come back with a note', async 
   await until(() => f.get(id).state === 'delivered', 'the delivery');
   assert.deepEqual(f.roles(id), ['worker', 'worker', 'worker']);
   assert.ok(told(f).includes('Also say why') && !/settle the conflicts/.test(told(f)), told(f));
+});
+
+test('A plan that the rule of the project accepts is followed at once', (t) => {
+  const f = start(t);
+  f.rule();
+  f.cli('init', '--project', 'demo', '--flow', 'guided', '--sensitive', '*.cjs');
+  const { id, state } = f.draft('--start');
+  assert.deepEqual([state, f.roles(id)], ['delivered', ['plan', 'worker', 'review']]);
+});
+
+test('Work that its own change made sensitive keeps its plan when its base moves', async (t) => {
+  const f = start(t);
+  f.remote();
+  f.rule();
+  const asked = ['--flow', 'guided', '--review', 'always', '--merge', 'push', '--accept'];
+  f.cli('init', '--project', 'demo', ...asked);
+  f.colleague('notes.txt', 'Theirs');
+  const [id, go] = await held(f, 'review');
+  execFileSync('sh', [join(f.tmp, 'push.sh')]);
+  go();
+  await until(() => f.get(id).state === 'delivered', 'the delivery');
+  assert.deepEqual(f.roles(id), ['worker', 'review']);
 });
 
 test('A note added while the work of a person is checked leaves it as it is', async (t) => {
