@@ -1146,6 +1146,21 @@ test('A review that refuses such work sends it back to its session, not to a new
   assert.equal(runs[0].session, runs[2].session);
 });
 
+test('A plan shown while a new base is being merged leaves the work where it can go on', (t) => {
+  const f = start(t, 'spread');
+  f.remote();
+  f.cli('init', '--project', 'demo', '--flow', 'guided', '--merge', 'push', '--accept');
+  const push = f.colleague('answer.cjs', 'module.exports = 41');
+  const { id } = f.draft('--start');
+  execFileSync('/bin/sh', ['-c', push]);
+  f.cli('correct', id, 'Say why');
+  assert.equal(f.cli('go', id).point.kind, 'plan');
+  f.cli('approve', id);
+  const { state, point } = f.cli('go', id);
+  assert.deepEqual([state, point.kind], ['approval', 'delivery']);
+  assert.deepEqual(f.roles(id), ['worker', 'review', 'plan', 'worker', 'review']);
+});
+
 test('A note added while the work of a person is checked leaves it as it is', async (t) => {
   const f = start(t);
   const [began, gate] = ['began', 'gate'].map((name) => join(f.tmp, name));

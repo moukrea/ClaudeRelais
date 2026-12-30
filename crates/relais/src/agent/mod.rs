@@ -817,8 +817,14 @@ impl<'a> Runner<'a> {
     fn plan(&mut self, text: &str) -> Result<bool> {
         self.set("plan", json!({"text":text,"high":true}))?;
         let accepted = self.t["state"] == "working" && self.t.b("planOK");
-        if !accepted && envvar("RELAIS_MANAGED") == "1" {
-            self.hold()?
+        if !accepted {
+            // The merge of a new base may be open there.
+            if git::dirty(tree(&self.w))? {
+                git::snapshot(self.c, &self.w, "Plan, unverified")?;
+            }
+            if envvar("RELAIS_MANAGED") == "1" {
+                self.hold()?
+            }
         }
         Ok(accepted)
     }
