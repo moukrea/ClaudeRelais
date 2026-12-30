@@ -267,6 +267,12 @@ pub(crate) fn fitted(v: &V, max: usize) -> Result<String> {
     let room = max.saturating_sub(units(&notice));
     Ok(format!("{}{notice}", excerpt(&text, room).trim_end()))
 }
+/// Whether a shared store is out of reach for now. It may have done what it was
+/// asked all the same: only its answer is lost.
+fn away(e: &anyhow::Error) -> bool {
+    let told = |f: &Fault| f.0 == 429 || !(400..500).contains(&f.0);
+    e.is::<reqwest::Error>() || e.downcast_ref::<Fault>().is_some_and(told)
+}
 pub(crate) struct Runner<'a> {
     c: &'a Client,
     t: V,
@@ -278,6 +284,8 @@ pub(crate) struct Runner<'a> {
     /// What the checkout held when a check sent the work back.
     refused: Option<String>,
     executing: bool,
+    /// Someone hands their own work in, and can do it again as it stands.
+    by_hand: bool,
     /// Whether this job opens sessions, and may give one what needs a decision.
     agent: bool,
     /// Its delivery needs a session again, and this job opens none.
@@ -288,6 +296,8 @@ pub(crate) struct Runner<'a> {
     noted: i64,
     /// The id of its session went to a one-request patch.
     patched: bool,
+    /// The store was out of reach for a step of this job.
+    silent: bool,
     lease: Arc<Mutex<V>>,
 }
 impl<'a> Runner<'a> {
@@ -302,11 +312,13 @@ impl<'a> Runner<'a> {
             followup: String::new(),
             refused: None,
             executing: false,
+            by_hand: false,
             agent: false,
             owing: false,
             told: 0,
             noted: 0,
             patched: false,
+            silent: false,
             lease: Arc::default(),
         })
     }
@@ -327,10 +339,38 @@ impl<'a> Runner<'a> {
         *self.lease.lock().unwrap() = t.clone();
         self.t = t
     }
+    /// Asks the store, and again while it is out of reach for a moment: the work
+    /// of this job is paid for. Says whether it had to.
+    fn patient(&self, ask: impl Fn(&Self) -> Result<V>) -> (Result<V>, bool) {
+        let mut waits = [2, 10, 30, 60].into_iter();
+        let mut again = false;
+        loop {
+            let answer = ask(self);
+            let cut = !self.c.local() && answer.as_ref().is_err_and(away);
+            let Some(wait) = waits.next().filter(|_| cut) else {
+                return (answer, again);
+            };
+            if forge::rest(&self.stop, forge::pace() * wait / 15).is_err() {
+                return (answer, again);
+            }
+            again = true
+        }
+    }
+    fn details(&self) -> Result<V> {
+        self.patient(|s| s.c.get(s.t.s("id"))).0
+    }
+    /// Who this device speaks for, and what their projects allow.
+    fn me(&self) -> Result<V> {
+        self.patient(|s| s.c.me()).0
+    }
+    /// Whether its change can land before anyone has seen it.
+    fn unattended(&self) -> Result<bool> {
+        init::unattended(|| self.me(), self.t.s("project"), &self.r)
+    }
     /// Reads the ticket again. False when it is no longer as this job left it.
     /// Notes added since change nothing to the work, which goes on with them.
     fn follow(&mut self) -> Result<bool> {
-        let mut details = self.c.get(self.t.s("id"))?;
+        let mut details = self.details()?;
         let since = self.t.i("rev");
         if changed(&details, since) != 0 {
             return Ok(false);
@@ -342,13 +382,18 @@ impl<'a> Runner<'a> {
     /// Records a step of the work, unless a note came first: false, and this
     /// job knows the note.
     fn offer(&mut self, action: &str, body: &V) -> Result<bool> {
-        let refused = match self.c.change(&self.t, action, body.clone()) {
+        let (answer, again) = self.patient(|s| s.c.change(&s.t, action, body.clone()));
+        self.silent |= again;
+        let refused = match answer {
             Ok(t) => {
                 self.keep(t);
                 return Ok(true);
             }
             Err(e) => e,
         };
+        if again && !away(&refused) && self.taken(action, body)? {
+            return Ok(true);
+        }
         let before = self.t.i("rev");
         let noted =
             status(&refused) == 409 && self.follow().unwrap_or(false) && self.t.i("rev") > before;
@@ -357,6 +402,31 @@ impl<'a> Runner<'a> {
         } else {
             Err(refused)
         }
+    }
+    /// Whether the store took a step whose answer was lost. Asked for on one
+    /// revision of the ticket, such a step is the very next entry of its thread.
+    fn taken(&mut self, action: &str, body: &V) -> Result<bool> {
+        let mut details = self.details()?;
+        let next = self.t.i("rev") + 1;
+        let ticket = &details["ticket"];
+        let ours = !body.has("session") || ticket["claim"]["session"] == body["session"];
+        let step = |e: &V| {
+            e.i("rev") == next
+                && e["action"] == action
+                && (action != "note" || e["detail"] == body["text"])
+        };
+        if !ours || !details["events"].list().iter().any(step) {
+            return Ok(false);
+        }
+        if !active(ticket) && changed(&details, next) != 0 {
+            // Stopped or sent back since then, it is no longer for this job,
+            // which stops at its next step. What its session cost counts once.
+            return Ok(action == "usage");
+        }
+        self.noted = self.noted.max(unheard(&details, Some(next)));
+        self.keep(details["ticket"].take());
+        self.c.changed(&self.t, action);
+        Ok(true)
     }
     fn set(&mut self, action: &str, body: V) -> Result<()> {
         while !self.offer(action, &body)? {}
@@ -441,12 +511,21 @@ impl<'a> Runner<'a> {
         }
         let result = work(self);
         drop(end);
+        let mut cut = self.owing && !self.agent;
         if let Err(e) = &result {
-            if self.executing && self.t["claim"]["device"] == self.c.device() && active(&self.t) {
+            let away = away(e);
+            let again = self.by_hand && away && self.t["state"] == "working";
+            let ours = self.t["claim"]["device"] == self.c.device() && active(&self.t);
+            if self.executing && ours && !again {
+                self.silent = false;
                 let _ = self.incident(e, stop.stopped());
+                // Still out of reach at that point, the store is all that
+                // stopped this work. A person looks at a step it refuses alone,
+                // and at what they had started without a session.
+                cut |= self.silent && away && self.t["claim"].b("watched");
             }
         }
-        if self.owing && !self.agent && !stop.stopped() && self.t["state"] == "paused" {
+        if cut && !stop.stopped() && self.t["state"] == "paused" {
             let _ = continuation::cut(self.c, &self.t);
         }
         result.map(|()| self.t.clone())
@@ -478,7 +557,7 @@ impl<'a> Runner<'a> {
             );
         }
         if stopped {
-            return self.set("stop", json!({}));
+            return self.end("stop", json!({}));
         }
         let text = if self.c.local() || asked {
             message
@@ -493,10 +572,27 @@ impl<'a> Runner<'a> {
                 tr("Read the local log on this device.")
             )
         };
-        self.set(
+        self.end(
             "incident",
             json!({"reason":if attention{"return"}else{"machine"},"text":text}),
         )
+    }
+    /// The last step of a job that stops here. The one before may have reached
+    /// the store without its answer: the ticket is not left at work for that.
+    fn end(&mut self, action: &str, body: V) -> Result<()> {
+        let Err(refused) = self.set(action, body.clone()) else {
+            return Ok(());
+        };
+        if status(&refused) == 409 {
+            let t = self.details()?["ticket"].take();
+            // One job at a time holds a ticket here. Its session may be the new
+            // one of that last step.
+            if active(&t) && t["claim"]["device"] == self.c.device() {
+                self.keep(t);
+                return self.set(action, body);
+            }
+        }
+        Err(refused)
     }
     fn reserve(&mut self) -> Result<()> {
         let t = &self.t;
@@ -584,7 +680,7 @@ impl<'a> Runner<'a> {
         let review = paused
             && !manual
             && t["point"]["step"] == "review"
-            && !(self.noted() && (intermediate(t) || init::unattended(self.c, t.s("project"), r)?))
+            && !(self.noted() && (intermediate(t) || self.unattended()?))
             && git::submitted(self.c, t, r, &old, &live).unwrap_or(false);
         // So is a delivery cut short, even once its commit is on the branch.
         let landing = paused
@@ -603,6 +699,10 @@ impl<'a> Runner<'a> {
         let auto = !paused && self.alone();
         self.set(if paused{"resume"}else{"claim"},json!({"session":id,"auto":auto.then_some(true),"review":review.then_some(true),"landing":landing.then_some(true),"manual":(manual&&(self.opts.b("chat")||!self.opts.b("recheck"))).then_some(true),"watch":!manual&&!self.c.local(),"managed":!manual&&envvar("RELAIS_MANAGED")=="1"}).compact())?;
         self.executing = true;
+        if manual {
+            // In a person's hands, it is no longer what was cut short.
+            continuation::leave(self.c, &self.t)?
+        }
         if self.t.has("bundle") {
             jobs::begins(self.c, self.t.s("bundle"))?
         }
@@ -687,23 +787,27 @@ impl<'a> Runner<'a> {
     /// What a session had handed in when the machine stopped the job, if the
     /// work still stands as that session left it: its answer, or the evidence
     /// of a review or a delivery that was cut short.
-    fn finished(&mut self) -> Option<V> {
-        let t = &self.t;
-        if self.opts.b("manual") || t["state"] != "paused" {
-            return None;
+    fn finished(&mut self) -> Result<Option<V>> {
+        if self.opts.b("manual") || self.t["state"] != "paused" {
+            return Ok(None);
         }
-        let w = git::checked(self.c, t).ok()?;
+        let Ok(w) = git::checked(self.c, &self.t) else {
+            return Ok(None);
+        };
         // Added since the session ended, a note is for it.
-        self.noted = unheard(&self.c.get(t.s("id")).ok()?, w["told"].as_i64());
+        let details = self.details()?;
+        self.noted = unheard(&details, w["told"].as_i64());
+        let (t, before) = (&self.t, &self.t["evidence"]);
         if t["point"]["kind"] != "machine" {
-            return None;
+            return Ok(None);
         }
-        let before = &t["evidence"];
         if !before.is_object() {
-            return left(t, &w, &self.r).ok()?.filter(|_| !self.noted());
+            let handed = left(t, &w, &self.r).unwrap_or_default();
+            return Ok(handed.filter(|_| !self.noted()));
         }
-        (!git::dirty(tree(&w)).ok()? && git::at(tree(&w), "HEAD").ok()? == before.s("sha"))
-            .then(|| before.clone())
+        let clean = git::dirty(tree(&w)).is_ok_and(|dirty| !dirty);
+        let same = clean && git::at(tree(&w), "HEAD").is_ok_and(|head| head == before.s("sha"));
+        Ok(same.then(|| before.clone()))
     }
     /// Sends the plan of sensitive work. False when a person reads it first: the
     /// rule of the project may accept it, and the work then goes on.
@@ -745,7 +849,7 @@ impl<'a> Runner<'a> {
     pub fn run(mut self) -> Result<V> {
         self.agent = !self.opts.b("manual");
         // Such work goes straight to its checks: no other session is due.
-        let mut done = self.finished();
+        let mut done = self.finished()?;
         self.protect(|s| {
             s.reserve()?;
             if s.opts.b("manual") {

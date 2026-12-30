@@ -3,32 +3,6 @@ use super::*;
 const CHASES: usize = 5;
 /// The changed lines above which the work of an agent is read by another one.
 const LONG: i64 = 400;
-/// Whether a change is too long to go without a second reading. The person
-/// follows what their conversation writes and approves it: its length alone
-/// calls nobody, unless they set a limit or let the checks approve. Such a
-/// reading costs as much as a small ticket, and Claude Code alone has none.
-fn long(c: &Client, t: &V, w: &V, r: &V, files: &[String]) -> Result<bool> {
-    let limit = if !r["reviewLines"].is_null() {
-        r.i("reviewLines")
-    } else if t["route"] != "here" || init::unattended(c, t.s("project"), r)? {
-        LONG
-    } else {
-        return Ok(false);
-    };
-    let base = w["combinedBase"].as_str().unwrap_or(w.s("base"));
-    Ok(handover::weight(tree(w), base, files, r)? > limit)
-}
-/// Whether a delivery is read by someone else before it lands. The launcher
-/// decides from the change itself, without asking a model.
-fn due(c: &Client, t: &V, w: &V, r: &V, files: &[String]) -> Result<bool> {
-    Ok(match r.s("review") {
-        "always" => true,
-        // Without a review, the person sees it before they approve. Where
-        // nobody has to, a sensitive change still needs one reader.
-        "never" => git::sensitive(r, files) && init::unattended(c, t.s("project"), r)?,
-        _ => git::sensitive(r, files) || long(c, t, w, r, files)?,
-    })
-}
 /// Whether a ticket may have been edited since this entry. The store gives its
 /// latest entries, the last one first: those it leaves out may hold an edit.
 fn edited(events: &[V], since: i64) -> bool {
@@ -38,6 +12,34 @@ fn edited(events: &[V], since: i64) -> bool {
             .any(|e| e["action"] == "edit" && e.i("rev") > since)
 }
 impl Runner<'_> {
+    /// Whether a change is too long to go without a second reading. The person
+    /// follows what their conversation writes and approves it: its length alone
+    /// calls nobody, unless they set a limit or let the checks approve. Such a
+    /// reading costs as much as a small ticket, and Claude Code alone has none.
+    fn long(&self, files: &[String]) -> Result<bool> {
+        let (w, r) = (&self.w, &self.r);
+        let limit = if !r["reviewLines"].is_null() {
+            r.i("reviewLines")
+        } else if self.t["route"] != "here" || self.unattended()? {
+            LONG
+        } else {
+            return Ok(false);
+        };
+        let base = w["combinedBase"].as_str().unwrap_or(w.s("base"));
+        Ok(handover::weight(tree(w), base, files, r)? > limit)
+    }
+    /// Whether a delivery is read by someone else before it lands. The launcher
+    /// decides from the change itself, without asking a model.
+    fn due(&self, files: &[String]) -> Result<bool> {
+        let r = &self.r;
+        Ok(match r.s("review") {
+            "always" => true,
+            // Without a review, the person sees it before they approve. Where
+            // nobody has to, a sensitive change still needs one reader.
+            "never" => git::sensitive(r, files) && self.unattended()?,
+            _ => git::sensitive(r, files) || self.long(files)?,
+        })
+    }
     /// Takes in what landed while a session worked, before the checks: they
     /// would only have to run again on it. False when that opens a conflict,
     /// which no mark in the files always tells: the session settles it first.
@@ -158,7 +160,9 @@ impl Runner<'_> {
             individual.clone()
         };
         if t.has("bundle") && t.i("step") > 1 {
-            let page = self.c.list(json!({"bundle":t["bundle"]}))?;
+            let page = self
+                .patient(|s| s.c.list(json!({"bundle":t["bundle"]})))
+                .0?;
             for prior in page["tickets"]
                 .list()
                 .iter()
@@ -187,7 +191,7 @@ impl Runner<'_> {
             .filter(|cmd| reportable(cmd))
             .collect::<Vec<_>>();
         let plain = plain(t, r);
-        let high = due(self.c, t, w, r, &files)?
+        let high = self.due(&files)?
             || !plain
                 && (removed
                     || git::sensitive(r, &files)
@@ -266,7 +270,7 @@ impl Runner<'_> {
             || !w.has("raised")
             || before.s("part").is_empty()
             || before["part"] != git::sensitive_part(tree(w), e.s("base"), r)?
-            || long(self.c, t, w, r, &strings(&e["files"]))?
+            || self.long(&strings(&e["files"]))?
         {
             return Ok(false);
         }
@@ -451,7 +455,10 @@ impl Runner<'_> {
         let before = self.t["evidence"].clone();
         let text = "The base advanced: it is merged here and the checks run again.";
         // A store of an earlier release does not know this step.
-        self.reopen(text).map_err(|_| {
+        self.reopen(text).map_err(|e| {
+            if away(&e) {
+                return e;
+            }
             fault(
                 409,
                 "The base advanced. Resume to refresh the branch and checks.",
@@ -577,7 +584,7 @@ impl Runner<'_> {
         self.protect(|s| {
             s.w = git::checked(s.c, &s.t)?;
             s.ownership()?;
-            s.executing = true;
+            (s.executing, s.by_hand) = (true, true);
             // A report ticket has no check to run: its result is the text,
             // already checked for its length by the command.
             if s.t["proof"] == "report" {
@@ -652,8 +659,10 @@ impl Runner<'_> {
                 git::assert_clean(s.c,&s.w,&commit)?;
                 git::assert_recipe(s.c,&s.w,&s.t,&s.c.recipe(s.t.s("project"))?)?;
                 gates::frozen(&s.w)?;
-                s.executing=true;
+                // Until the store has what this person said, the ticket still
+                // waits for them.
                 s.set("review",json!({"sha":commit,"ok":h.b("ok"),"text":format!("{}{}",tr("Manual review · "),field(&h["text"],1500,1)?)}))?;
+                s.executing=true;
                 if s.t["state"]=="landing"{s.land()?}
                 return Ok(())
             }

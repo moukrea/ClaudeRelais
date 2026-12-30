@@ -56,7 +56,8 @@ export function suite(name, cleanup = after) {
   const hosts = new Set();
   cleanup(async () => {
     await Promise.all([...hosts].map((stop) => stop()));
-    rmSync(home, { recursive: true, force: true });
+    // A job in the background may still write there as it ends.
+    rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   const call = (op, input = {}, cwd = home, extra = {}) => {
     const text = execFileSync(driver, args, {

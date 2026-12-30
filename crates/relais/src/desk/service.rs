@@ -509,7 +509,7 @@ fn automatic(c: &Client) -> Result<Vec<V>> {
         }
         on.push(
             json!({"id":id,"dayBudget":r["dayBudget"],"places":backlog::places(&me,&id),
-            "offered":backlog::takes_offered(c,&r,false),"alone":init::unattended(c,&id,&r).unwrap_or(false),
+            "offered":backlog::takes_offered(c,&r,false),"alone":init::unattended(|| c.me(),&id,&r).unwrap_or(false),
             "missing":backlog::unchecked(c,&id,&r)?,"untrusted":backlog::untrusted(&id,&path,&r),
             "delivery":r["delivery"],"merge":r["merge"],"deploy":!r.s("deploy").is_empty()}),
         )

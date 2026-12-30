@@ -211,8 +211,8 @@ pub(crate) fn identify(c: &State, o: &Opts) -> Result<String> {
     Ok(slug(&id)?.to_owned())
 }
 /// Whether a change of this project can land before anyone has seen it.
-pub(crate) fn unattended(c: &Client, project: &str, r: &V) -> Result<bool> {
-    Ok(automatic(r) || by_checks(&c.me()?, project))
+pub(crate) fn unattended(me: impl FnOnce() -> Result<V>, project: &str, r: &V) -> Result<bool> {
+    Ok(automatic(r) || by_checks(&me()?, project))
 }
 /// Whether the checks of a project approve what they let through.
 pub(crate) fn by_checks(me: &V, project: &str) -> bool {

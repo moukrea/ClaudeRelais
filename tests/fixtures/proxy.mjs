@@ -3,34 +3,48 @@
 // takes any edit for that, and does not compare the files of two tickets. This
 // runs on a thread of its own: tests wait for their commands without an event
 // loop.
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 
 /**
- * `fail` names an action and which of its requests, counted from one, fails.
- * `late` names one and how long, in milliseconds, each of its requests waits.
+ * `fail` names an action and the first and last of its requests, counted from
+ * one, that fail. `lost` names one and which of its requests the store takes
+ * while its answer goes nowhere. `late` names one and how long, in
+ * milliseconds, each of its requests waits. The file `down`, once a test or a
+ * command writes it, says how many of the next requests fail, whatever they ask.
  */
-export async function proxy(t, url, { older = false, fail = {}, late = {} }) {
-  const given = { workerData: { url, older, fail, late } };
+export async function proxy(t, url, { older = false, fail = {}, lost = {}, late = {}, down }) {
+  const given = { workerData: { url, older, fail, lost, late, down } };
   const worker = new Worker(fileURLToPath(import.meta.url), given);
   t.after(() => worker.terminate());
   const [port] = await once(worker, 'message');
   return 'http://127.0.0.1:' + port;
 }
 const seen = {};
+function silent(down) {
+  if (!down || !existsSync(down)) return false;
+  // Empty, it is still being written.
+  const left = readFileSync(down, 'utf8').trim();
+  if (left === '1') rmSync(down);
+  else if (left) writeFileSync(down, String(left - 1));
+  return true;
+}
 function answer(res, status, data) {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(data));
 }
 async function serve(req, res) {
-  const { url, older, fail, late } = workerData;
+  const { url, older, fail, lost, late, down } = workerData;
   let body = '';
   for await (const part of req) body += part;
   const action = req.url.split('/').at(-1);
   seen[action] = (seen[action] ?? 0) + 1;
-  if (fail[action] === seen[action]) return answer(res, 503, { error: 'Store unavailable' });
+  const [first, last] = fail[action] ?? [];
+  if ((first <= seen[action] && seen[action] <= last) || silent(down))
+    return answer(res, 503, { error: 'Store unavailable' });
   if (late[action]) await new Promise((done) => setTimeout(done, late[action]));
   if (older && action === 'hold') return answer(res, 403, { error: 'Another device owns this claim' });
   const { rev, ...changes } = body ? JSON.parse(body) : {};
@@ -41,6 +55,7 @@ async function serve(req, res) {
     body: req.method === 'POST' ? JSON.stringify({ ...changes, rev }) : undefined,
   });
   const text = await there.text();
+  if (lost[action] === seen[action]) return req.socket.destroy();
   const known = (key, value) => (older && key === 'overlap' ? undefined : value);
   answer(res, there.status, JSON.parse(text, known));
 }

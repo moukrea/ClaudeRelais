@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { bin, until } from './fixtures/native.mjs';
 import { suite, invoke } from './fixtures/bridge.mjs';
@@ -31,12 +31,13 @@ async function team(t, project, options = {}) {
     origin = join(root, 'origin.git'),
     seed = join(root, 'seed');
   const services = [];
+  const end = async (child) => {
+    if (child.exitCode !== null || child.signalCode) return;
+    child.kill();
+    await once(child, 'exit');
+  };
   t.after(async () => {
-    for (const child of services)
-      if (child.exitCode === null && !child.signalCode) {
-        child.kill();
-        await once(child, 'exit');
-      }
+    for (const child of services) await end(child);
   });
   mkdirSync(seed, { recursive: true });
   git(seed, 'init', '-q', '-b', 'main');
@@ -87,10 +88,11 @@ async function team(t, project, options = {}) {
       services.push(child);
       let log = '';
       for (const s of [child.stdout, child.stderr]) s.on('data', (d) => (log += d));
-      return () => account + '\n' + log;
+      return Object.assign(() => account + '\n' + log, { stop: () => end(child) });
     };
-    // The same person in a conversation of Claude Code, on this device.
-    const talk = async () => {
+    // The same person in a conversation of Claude Code, on this device, where
+    // the end of a reply may deliver.
+    const talk = async (atEnd = false) => {
       const [topic, session] = ['Team', randomUUID()];
       const key = createHash('sha256').update(cwd + '\n' + topic);
       const folder = join(own, 'state', 'profiles', 'team', 'topics', key.digest('hex').slice(0, 20));
@@ -98,7 +100,7 @@ async function team(t, project, options = {}) {
       const scope = { ...call('scope', {}, cwd, vars), root: cwd };
       const { value } = await serve(
         'chat',
-        { topic, folder, session, scope, delegate: true },
+        { topic, folder, session, scope, delegate: true, atEnd },
         cwd,
         vars,
       );
@@ -109,7 +111,15 @@ async function team(t, project, options = {}) {
           input: JSON.stringify({ session_id: session, prompt }),
           env: { ...hook, RELAIS_JOURNAL: '0', RELAIS_PREVIEW: '', RELAIS_TICKET_HINTS: '1' },
         });
-      return { say, use: (name, input) => invoke(value, name, input) };
+      // Claude Code has finished its reply. What its Stop hook prints, if anything.
+      const end = (text, active = false) => {
+        const stop = { hook_event_name: 'Stop', stop_hook_active: active, background_tasks: [] };
+        const input = JSON.stringify({ session_id: session, last_assistant_message: text, ...stop });
+        const rpc = value.args.at(-1);
+        const out = execFileSync(bin, ['__turn-end', rpc], { cwd, input, env: hook, encoding: 'utf8' });
+        return out ? JSON.parse(out) : undefined;
+      };
+      return { say, end, use: (name, input) => invoke(value, name, input) };
     };
     return { cwd, cli, run: (...args) => run(args), service, talk };
   };
@@ -119,13 +129,30 @@ async function team(t, project, options = {}) {
     alice.cli('ticket', 'Note ' + n, '--criteria', `Write note${n}.txt`, ...args).id;
   const events = async (id, action) => (await store.get(id)).events.filter((e) => e.action === action);
   const get = async (id) => (await store.get(id)).ticket;
+  // What the last job of a ticket said on a device, and the end of that job.
+  const kept = (id, account, file) => join(root, account, 'state', 'profiles', 'team', 'jobs', id, file);
+  const said = (id, account = 'alice') => {
+    const log = kept(id, account, 'launcher.log');
+    return existsSync(log) ? readFileSync(log, 'utf8') : 'nothing said';
+  };
+  const reaches = (id, state, account) =>
+    until(
+      async () => (await get(id)).state === state,
+      () => state + ' · ' + said(id, account),
+      40000,
+    );
+  const over = (id, account = 'alice') =>
+    until(
+      () => !existsSync(kept(id, account, 'running.json')),
+      () => 'the end of its job · ' + said(id, account),
+    );
   const delivered = (ids, logs) =>
     until(
       async () => {
         const all = await Promise.all(ids.map(get));
         return all.every((ticket) => ticket.state === 'delivered');
       },
-      'the deliveries · ' + logs.map((log) => log()).join('\n'),
+      () => 'the deliveries · ' + logs.map((log) => log()).join('\n'),
       60000,
     );
   const main = (file) => {
@@ -140,7 +167,7 @@ async function team(t, project, options = {}) {
     git(there, ...identity, 'commit', '-qm', 'Theirs');
     git(there, 'push', '-q', 'origin', 'HEAD:main');
   };
-  return { alice, bob, note, events, get, delivered, main, push };
+  return { alice, bob, note, events, get, said, reaches, over, delivered, main, push };
 }
 // The turn of each ticket, as this device shows it.
 const turns = (device) =>
@@ -311,7 +338,9 @@ test('A device that keeps its work to itself is not given what is offered to eve
 });
 
 test('A step whose delivery the store did not hear of goes on from there', async (t) => {
-  const f = await team(t, 'unheard', { at: await proxy(t, url, { fail: { land: 2 } }) });
+  // The first step lands, and the store is then away for longer than a moment.
+  const at = await proxy(t, url, { fail: { land: [2, 6] } });
+  const f = await team(t, 'unheard', { at, more: { RELAIS_TEST_FORGE_MS: '30' } });
   const tasks = [1, 2, 3].map((n) => ({
     title: 'Note ' + n,
     criteria: `Write note${n}.txt`,
@@ -480,7 +509,29 @@ test('Work answered before its date goes on at once, or in its time if it was pu
   }
 });
 
-test('A store that fails for a moment leaves no ticket at work with nobody on it', async (t) => {
+const each = (value) =>
+  Object.fromEntries(['claim', 'usage', 'submit', 'review', 'land'].map((step) => [step, value]));
+for (const [project, name, how] of [
+  ['refused', 'does not take', { fail: each([1, 2]) }],
+  ['unsaid', 'takes without a word', { lost: each(1) }],
+])
+  test(`A step that the store ${name} is recorded once it answers again, and once only`, async (t) => {
+    const at = await proxy(t, url, how);
+    const f = await team(t, project, { at, more: { RELAIS_TEST_FORGE_MS: '30' } });
+    f.alice.cli('init', '--project', project, '--sensitive', '*.txt');
+    const id = f.note(1, '--scope', 'note1.txt');
+    assert.equal(f.alice.cli('go', id).state, 'delivered');
+    const { usage, attempts } = await f.get(id);
+    assert.deepEqual([usage.requests, attempts], [2, 1]);
+    assert.deepEqual(await f.events(id, 'incident'), []);
+    assert.deepEqual(
+      f.alice.cli('runs', id).map((r) => r.role),
+      ['worker', 'review'],
+    );
+    assert.equal(f.main('note1.txt'), 'OK');
+  });
+
+test('A store that fails for longer leaves no ticket at work with nobody on it', async (t) => {
   // The cost of a session cannot be recorded, or its note cannot be given back.
   for (const [action, step] of [
     ['usage', undefined],
@@ -488,8 +539,9 @@ test('A store that fails for a moment leaves no ticket at work with nobody on it
   ]) {
     const project = 'brief-' + action,
       gate = join(home, project + '-agent');
-    const at = await proxy(t, url, { fail: { [action]: 1 } });
-    const f = await team(t, project, { at, more: { FAKE_CLAUDE_GATE: gate } });
+    const at = await proxy(t, url, { fail: { [action]: [1, 5] } });
+    const more = { FAKE_CLAUDE_GATE: gate, RELAIS_TEST_FORGE_MS: '30' };
+    const f = await team(t, project, { at, more });
     f.alice.cli('init', '--project', project, '--sensitive', '*.txt');
     writeFileSync(gate + '.review', '');
     const id = f.note(1, '--scope', 'note1.txt');
@@ -499,14 +551,266 @@ test('A store that fails for a moment leaves no ticket at work with nobody on it
       f.alice.cli('note', id, 'Also say why');
     }
     rmSync(gate + '.review');
-    await until(async () => (await f.get(id)).state === 'paused', 'the pause · ' + action, 40000);
+    await f.reaches(id, 'paused');
     assert.deepEqual([(await f.get(id)).point.kind, (await f.get(id)).point.step], ['machine', step]);
-    const job = join(home, project, 'alice', 'state', 'profiles', 'team', 'jobs', id, 'running.json');
-    await until(() => !existsSync(job), 'the end of its job');
+    await f.over(id);
     f.alice.cli('go', id);
     const { state, calls } = await f.get(id);
     assert.deepEqual([state, calls.worker], ['delivered', step ? 2 : 1], action);
   }
+});
+
+test('Nor does a store that took the last step without a word', async (t) => {
+  // Its plan accepted, the ticket moves to a new session.
+  const at = await proxy(t, url, { lost: { session: 1 }, fail: { session: [2, 5] } });
+  const f = await team(t, 'wordless', { at, more: { RELAIS_TEST_FORGE_MS: '30' } });
+  f.alice.cli('init', '--project', 'wordless', '--flow', 'guided', '--sensitive', '*.txt');
+  const id = f.note(1, '--scope', 'note1.txt');
+  assert.match(f.alice.run('go', id).stderr, /Store unavailable/);
+  assert.equal((await f.get(id)).state, 'paused');
+  assert.equal(f.alice.cli('go', id).state, 'delivered');
+  assert.deepEqual(
+    f.alice.cli('runs', id).map((r) => r.role),
+    ['plan', 'worker', 'review'],
+  );
+});
+
+test('Work that a silent store stopped goes on by itself once it answers', async (t) => {
+  // It misses a result, a base that moved during the review, or a delivery. It
+  // is still out when the job says that it stops.
+  for (const action of ['submit', 'refresh', 'land']) {
+    const project = 'again-' + action,
+      gate = join(home, project + '-agent');
+    const at = await proxy(t, url, { fail: { [action]: [1, 5], incident: [1, 1] } });
+    const more = { FAKE_CLAUDE_GATE: gate, RELAIS_TEST_FORGE_MS: '30' };
+    const f = await team(t, project, { at, more });
+    f.alice.cli('init', '--project', project, '--sensitive', '*.txt');
+    writeFileSync(gate + '.review', '');
+    const id = f.note(1, '--scope', 'note1.txt');
+    f.alice.cli('launch', id);
+    const log = f.alice.service();
+    await until(() => existsSync(gate + '.review.open'), 'the review · ' + action + log(), 40000);
+    if (action === 'refresh') f.push('other.txt', 'Theirs');
+    rmSync(gate + '.review');
+    await f.delivered([id], [log]);
+    const { calls } = await f.get(id);
+    assert.deepEqual([calls.worker, calls.review], [1, 1], action);
+    assert.equal((await f.events(id, 'incident')).length, 1, action);
+  }
+});
+
+test('A step that the store refuses alone is left to a person', async (t) => {
+  const at = await proxy(t, url, { fail: { submit: [1, 5] } });
+  const f = await team(t, 'stubborn', { at, more: { RELAIS_TEST_FORGE_MS: '30' } });
+  const [id, next] = [1, 2].map((n) => f.note(n, '--scope', `note${n}.txt`));
+  for (const one of [id, next]) f.alice.cli('launch', one);
+  // Work that was cut would go before what has not begun.
+  await f.delivered([next], [f.alice.service()]);
+  const { state, calls } = await f.get(id);
+  assert.deepEqual([state, calls.worker], ['paused', 1]);
+  // Only so many tickets may wait for the same person, in all these tests.
+  f.alice.cli('retire', id);
+});
+
+const turn = (device) => turns(device).map((row) => row.slice(0, 2));
+test('Work that a person has taken by hand since is not taken up by the service', async (t) => {
+  const at = await proxy(t, url, { fail: { submit: [1, 5], incident: [1, 1] } });
+  const f = await team(t, 'inhand', { at, more: { RELAIS_TEST_FORGE_MS: '30' } });
+  const id = f.note(1, '--scope', 'note1.txt');
+  f.alice.cli('launch', id);
+  const log = f.alice.service();
+  await f.reaches(id, 'working');
+  await log.stop();
+  await f.reaches(id, 'paused');
+  await f.over(id);
+  assert.deepEqual(turn(f.alice), [[id, 'next']]);
+  f.alice.cli('go', id, '--manual');
+  // Something else than the store stops it this time.
+  f.alice.cli('init', '--project', 'inhand', '--check', 'true');
+  assert.match(f.alice.run('finish', id, 'Write the note').stderr, /Project commands/);
+  assert.equal((await f.get(id)).point.kind, 'machine');
+  assert.deepEqual(turn(f.alice), [[id, 'waits']]);
+  f.alice.cli('retire', id);
+});
+
+test('Nor are the checks that they asked for again, without a session', async (t) => {
+  const at = await proxy(t, url, { fail: { submit: [2, 6], incident: [1, 1] } });
+  const more = { RELAIS_TEST_FORGE_MS: '30' };
+  const f = await team(t, 'rechecked', { at, more, approval: 'person' });
+  const id = f.note(1, '--scope', 'note1.txt');
+  f.alice.cli('launch', id);
+  const log = f.alice.service();
+  await f.reaches(id, 'approval');
+  await log.stop();
+  assert.match(f.alice.run('recheck', id).stderr, /Store unavailable/);
+  assert.equal((await f.get(id)).point.kind, 'machine');
+  assert.deepEqual(turn(f.alice), [[id, 'waits']]);
+  f.alice.cli('retire', id);
+});
+
+for (const [step, state] of [
+  ['submit', 'working'],
+  ['review', 'review'],
+])
+  test(`Nothing changes for a person whose ${step} the store does not take: they ask again`, async (t) => {
+    const at = await proxy(t, url, { fail: { [step]: [1, 5] } });
+    const project = 'byhand-' + step;
+    const f = await team(t, project, { at, more: { RELAIS_TEST_FORGE_MS: '30' } });
+    f.alice.cli('init', '--project', project, '--sensitive', '*.txt');
+    const id = f.note(1, '--scope', 'note1.txt');
+    const { worktree } = f.alice.cli('go', id, '--manual');
+    writeFileSync(join(worktree, 'note1.txt'), 'OK\n');
+    const refused = async (...args) => {
+      assert.match(f.alice.run(...args).stderr, /Store unavailable/);
+      assert.equal((await f.get(id)).state, state);
+    };
+    const finish = ['finish', id, 'Write the note'];
+    if (step === 'submit') await refused(...finish);
+    const { evidence } = f.alice.cli(...finish);
+    const read = ['review', id, '--manual', '--commit', evidence.sha, '--summary', 'Read'];
+    if (step === 'review') await refused(...read);
+    assert.equal(f.alice.cli(...read).state, 'delivered');
+  });
+
+test('What they did and approved is not left at work with nobody on it', async (t) => {
+  const at = await proxy(t, url, { fail: { submit: [2, 6] } });
+  const more = { RELAIS_TEST_FORGE_MS: '30' };
+  const f = await team(t, 'approved', { at, more, approval: 'person' });
+  const id = f.note(1, '--scope', 'note1.txt');
+  const { worktree } = f.alice.cli('go', id, '--manual');
+  writeFileSync(join(worktree, 'note1.txt'), 'OK\n');
+  const { evidence } = f.alice.cli('finish', id, 'Write the note');
+  // Its new base asks for other checks, which nobody hands in.
+  f.push('other.txt', 'Theirs\n');
+  await store.change(await f.get(id), 'approve', { sha: evidence.sha });
+  f.alice.service();
+  await f.reaches(id, 'paused');
+  await f.over(id);
+  assert.equal(f.alice.cli('go', id).state, 'approval');
+  assert.deepEqual(await f.events(id, 'usage'), []);
+});
+
+// A conversation does a ticket itself, and its answer is now 42.
+async function replied(t, project, faults, ...options) {
+  const at = await proxy(t, url, faults);
+  const more = { RELAIS_TEST_FORGE_MS: '30' };
+  const f = await team(t, project, { at, more, approval: 'person' });
+  if (options.length) f.alice.cli('init', '--project', project, ...options);
+  const { say, use, end } = await f.alice.talk(true);
+  say('Fix the value in answer.cjs.');
+  const asked = { title: 'Fix the answer', criteria: 'Return 42', scope: ['answer.cjs'] };
+  const here = { proof: 'command', route: 'here', start: true };
+  const { id, worktree } = await use('draft', { project, ...asked, ...here });
+  writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42\n');
+  return { f, id, say, end };
+}
+
+test('A reply whose delivery the store does not take is delivered after a later one', async (t) => {
+  const down = join(home, 'again.down');
+  const check = `mkdir '${down}.once' && echo 1000 > '${down}' || true`;
+  const { f, id, say, end } = await replied(t, 'again', { down }, '--check', check);
+  const { decision, reason } = end('It returns 42.');
+  assert.equal(decision, 'block');
+  assert.match(reason, /Store unavailable\s+Nothing is delivered yet/);
+  // The model tells them, and nothing is tried again before they speak.
+  assert.equal(end('The store does not answer.', true), undefined);
+  rmSync(down);
+  assert.equal((await f.get(id)).state, 'working');
+  say('What happened?');
+  assert.match(end('The store was away. Shall I go on?').systemMessage, new RegExp(id));
+  assert.equal((await f.get(id)).state, 'working');
+  say('Yes.');
+  end('Here it is.');
+  const { state, evidence } = await f.get(id);
+  assert.deepEqual([state, evidence.summary], ['approval', 'It returns 42.']);
+});
+
+test('A store that is silent for a moment stops no delivery at the end of a reply', async (t) => {
+  const down = join(home, 'moment.down');
+  const { f, id, end } = await replied(t, 'moment', { down }, '--check', `echo 3 > '${down}'`);
+  assert.equal(end('It returns 42.').decision, undefined);
+  assert.equal((await f.get(id)).state, 'approval');
+});
+
+test('A store that a deployment restarts hears of that delivery all the same', async (t) => {
+  const down = join(home, 'restart.down');
+  const at = await proxy(t, url, { down });
+  const f = await team(t, 'restart', { at, more: { RELAIS_TEST_FORGE_MS: '30' } });
+  f.alice.cli('init', '--project', 'restart', '--deploy', `echo 3 > '${down}'`, '--accept');
+  const id = f.note(1, '--scope', 'note1.txt');
+  const { state, milestones } = f.alice.cli('go', id);
+  assert.deepEqual([state, milestones.at(-1).stage], ['delivered', 'deployed']);
+  assert.deepEqual(await f.events(id, 'incident'), []);
+});
+
+// Its requests are merged on a host that these tests imitate.
+async function hosted(t, project, fail) {
+  const programs = join(home, project + '.bin');
+  mkdirSync(programs);
+  symlinkSync(resolve('tests/fixtures/forge.mjs'), join(programs, 'gh'));
+  const more = {
+    PATH: programs + ':' + env.PATH,
+    RELAIS_FORGE_FILE: join(home, project + '.request.json'),
+    RELAIS_TEST_FORGE_MS: '30',
+  };
+  const f = await team(t, project, { at: await proxy(t, url, { fail }), more });
+  const host = ['--delivery', 'github', '--merge', 'squash', '--accept'];
+  f.alice.cli('init', '--project', project, ...host);
+  const id = f.note(1, '--scope', 'note1.txt');
+  f.alice.cli('launch', id);
+  return { f, id, log: f.alice.service() };
+}
+
+test('A request merged while the store is silent closes its ticket later', async (t) => {
+  // Nor does it hear that its silence has stopped that merge.
+  const { f, id, log } = await hosted(t, 'hosted', { merged: [1, 5], note: [1, 1] });
+  await f.delivered([id], [log]);
+  assert.deepEqual(await f.events(id, 'note'), []);
+  assert.equal((await f.get(id)).calls.worker, 1);
+});
+
+test('A merge that the store refuses alone says so and waits for a person', async (t) => {
+  const { f, id } = await hosted(t, 'unmerged', { merged: [1, 5] });
+  const told = async () => (await f.events(id, 'note')).length;
+  await until(told, () => 'the reason · ' + f.said(id), 40000);
+  await f.over(id);
+  const { state, point } = await f.get(id);
+  assert.deepEqual([state, point.text, point.until], ['approval', 'Store unavailable', undefined]);
+  assert.equal(f.alice.cli('sync', id).state, 'delivered');
+});
+
+// The store takes a step of a job, which does not hear the answer: another
+// device stops its ticket meanwhile.
+async function stoppedAfter(t, project, mode, action, nth) {
+  const bobAt = await proxy(t, url, { lost: { [action]: nth } });
+  const more = { RELAIS_TEST_FORGE_MS: '30000' };
+  const f = await team(t, project, { bobAt, more, mode });
+  f.bob.cli('init', '--project', project, '--sensitive', '*.cjs');
+  const asked = ['--criteria', 'Return 42', '--scope', 'answer.cjs', '--assignee', '*'];
+  const { id } = f.alice.cli('ticket', 'Answer', ...asked);
+  f.bob.cli('go', id, '--background');
+  const taken = async () => (await f.events(id, action)).length;
+  await until(async () => (await taken()) === nth, 'the step · ' + action, 40000);
+  assert.equal(f.alice.cli('stop', id).state, 'paused');
+  await f.over(id, 'bob');
+  const { state, calls } = await f.get(id);
+  assert.equal(state, 'paused');
+  return { f, id, calls: [calls.worker, calls.review] };
+}
+
+test('A ticket stopped while its job waits for the store is not taken up by that job', async (t) => {
+  // Its first review has sent it back.
+  const { calls } = await stoppedAfter(t, 'meanwhile', 'reject', 'submit', 2);
+  assert.deepEqual(calls, [2, 1]);
+});
+
+test('Nor is the cost of its session counted twice, nor its work left without a commit', async (t) => {
+  const { f, id, calls } = await stoppedAfter(t, 'once', 'normal', 'usage', 1);
+  assert.deepEqual(calls, [1, 0]);
+  // Something else lands before it is taken up again.
+  f.push('other.txt', 'Theirs');
+  assert.equal(f.bob.cli('go', id).state, 'delivered');
+  assert.match(f.main('answer.cjs'), /42/);
 });
 
 test('What a session cost stays on a ticket that another device has stopped', async (t) => {
@@ -522,8 +826,7 @@ test('What a session cost stays on a ticket that another device has stopped', as
   await until(async () => (await f.get(id)).usage.requests === 1, 'its cost · ' + log());
   assert.equal((await f.get(id)).state, 'paused');
   // The session is known: what it has read is not paid for again.
-  const job = join(home, 'stopped', 'bob', 'state', 'profiles', 'team', 'jobs', id, 'running.json');
-  await until(() => !existsSync(job), 'the end of its job');
+  await f.over(id, 'bob');
   f.bob.cli('go', id);
   assert.equal((await f.get(id)).state, 'delivered');
   const runs = f.bob.cli('runs', id);

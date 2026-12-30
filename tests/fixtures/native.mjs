@@ -74,6 +74,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { setTimeout as pause } from 'node:timers/promises';
 
+/** `label` may be a function, which then tells how things stand at the end. */
 export async function until(check, label, timeout = 20000) {
   const limit = Date.now() + timeout;
   do {
@@ -81,7 +82,7 @@ export async function until(check, label, timeout = 20000) {
     if (result) return result;
     await pause(50);
   } while (Date.now() < limit);
-  assert.fail('Timed out waiting for ' + label);
+  assert.fail('Timed out waiting for ' + (typeof label === 'function' ? label() : label));
 }
 export function desk(t, mode = 'ask') {
   const fixtureState = fixture(t, mode, false);

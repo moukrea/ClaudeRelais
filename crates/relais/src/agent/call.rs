@@ -111,11 +111,11 @@ impl Runner<'_> {
         self.ownership()?;
         // A general pause also holds the next session of a run already under way.
         check!(
-            !self.c.me()?.b("paused"),
+            !self.me()?.b("paused"),
             409,
             "Launches are paused. Lift the pause with claude-relais admin pause --off."
         );
-        let mut details = self.c.get(self.t.s("id"))?;
+        let mut details = self.details()?;
         let mut patch = String::new();
         if let Some(packet) = fast {
             // Its one request opens no file: it holds all that was said on the

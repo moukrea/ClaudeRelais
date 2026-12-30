@@ -106,7 +106,7 @@ impl Runner<'_> {
     /// Only a manager says that a commit is released, or a project that lets
     /// its checks approve. The steps run all the same.
     pub(super) fn recorded(&self, stages: Vec<V>) -> Result<V> {
-        let me = self.c.me()?;
+        let me = self.me()?;
         let may = me["projects"].list().iter().any(|p| {
             p["id"] == self.t["project"] && (p["role"] == "manager" || p["approval"] == "checks")
         });
@@ -187,13 +187,19 @@ impl Runner<'_> {
     }
     /// What stops a merge or the deployment after it goes to a person at once,
     /// and nothing tries again until they ask: a command that fails would
-    /// otherwise run in a loop. A watch that is only cut short goes on later.
+    /// otherwise run in a loop. A watch that is only cut short goes on later,
+    /// and so does what a silent store stops: that note is lost as well.
     pub(super) fn settle(&mut self, work: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
         let done = work(self);
         if let Err(e) = &done {
             if !self.stop.stopped() && self.t["state"] == "approval" {
-                let text = fitted(&json!(local_error(&e.to_string())), 1600)?.to_owned();
-                self.set("note", json!({"text":text,"stuck":true}))?
+                let text = fitted(&json!(local_error(&e.to_string())), 1600)?;
+                let note = json!({"text":text,"stuck":true});
+                if away(e) {
+                    let _ = self.c.change(&self.t, "note", note);
+                } else {
+                    self.set("note", note)?
+                }
             }
         }
         done

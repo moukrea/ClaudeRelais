@@ -304,7 +304,8 @@ impl Conversation {
     /// Where the checks approve on their own, finishing is also delivering.
     /// The model asks for it: the end of a reply never does.
     pub(super) fn concludes(&self, project: &str, recipe: &V) -> Result<bool> {
-        Ok(self.at_end && !crate::commands::init::unattended(&self.c, project, recipe)?)
+        let me = || self.c.me();
+        Ok(self.at_end && !crate::commands::init::unattended(me, project, recipe)?)
     }
     fn ours(&self, t: &V) -> bool {
         t["route"] == "here" && t["state"] == "working" && t["claim"]["device"] == self.c.device()
@@ -950,7 +951,12 @@ impl Conversation {
         let failed = handed_back(e);
         let error = output(&local_error(&e.to_string()));
         let gone = form.gone();
-        let mine = self.ours(&self.ticket(id)?);
+        let mine = match self.ticket(id) {
+            Ok(t) => self.ours(&t),
+            // Silent to the end, the store has heard of nothing.
+            Err(_) if !gone && !failed => true,
+            Err(e) => return Err(e),
+        };
         let back = if mine || !gone && !failed {
             Ok(V::Null)
         } else {
@@ -977,10 +983,11 @@ impl Conversation {
             }));
         }
         let error = cut(&error, 2000);
-        // Refused before any work, as when the machine is busy.
+        // Refused before any work, as when the machine is busy, or by a store
+        // that does not answer.
         if mine {
             self.hold(id, turn, &mark)?;
-            return Ok(again(&format!("{id} · {error}\nNothing was checked or committed. Relais tries again at the end of your reply to their next message. Tell the person what is in the way.")));
+            return Ok(again(&format!("{id} · {error}\nNothing is delivered yet. Relais tries again at the end of your reply to their next message. Tell the person what is in the way.")));
         }
         self.unfollow(id);
         // Someone stopped it, or took it over: that is no work for the model.

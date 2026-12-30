@@ -428,8 +428,9 @@ pub(crate) fn outcome(c: &State, t: &V, run: &V, began: &str) -> Result<()> {
     )
 }
 /// Marks a ticket whose job ended without its session being at fault: the
-/// machine stopped, or another delivery came first. The service takes it up
-/// again as after an outage, and other starts need not wait.
+/// machine stopped, the store was out of reach, or another delivery came first.
+/// The service takes it up again as after an outage, and other starts need not
+/// wait.
 pub(crate) fn cut(c: &State, t: &V) -> Result<()> {
     let own = cut_short(c, t.s("id"))?;
     let sent = read_json(&own, V::Null)?.i("sent") + 1;

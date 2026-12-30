@@ -301,15 +301,19 @@ impl Client {
         let path = format!("/api/tickets/{id}/{action}");
         let mut result = self.post(&path, &b.with(json!({"rev":t["rev"]})))?;
         let changed = result["ticket"].take();
-        let _ = crate::alerts::on_change(self, &changed, action);
+        self.changed(&changed, action);
+        Ok(changed)
+    }
+    /// What this device does once it has changed a ticket.
+    pub fn changed(&self, t: &V, action: &str) {
+        let _ = crate::alerts::on_change(self, t, action);
         if envvar("RELAIS_MANAGED") == "1"
-            && changed.has("workspacePlan")
-            && changed["state"] == "delivered"
+            && t.has("workspacePlan")
+            && t["state"] == "delivered"
             && matches!(action, "land" | "merged")
         {
-            let _ = crate::continuation::advance(self, &changed);
+            let _ = crate::continuation::advance(self, t);
         }
-        Ok(changed)
     }
 }
 pub(crate) fn login(
