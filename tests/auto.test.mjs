@@ -1781,23 +1781,30 @@ test('A corrected request goes out, even if its host takes a moment to show the 
   assert.equal(f.cli('sync', id).state, 'open');
 });
 
+// Such a request, whose delivery was cut short once its new commit was out. Its
+// person has then merged that very commit, and the host has removed the branch.
+const byHand = (t, merge) => {
+  const { f, id, request, send } = resent(t, merge);
+  // The host shows the former commit for too long.
+  f.env.RELAIS_FORGE_LATE = '1000';
+  assert.match(f.run(...send).stderr, /does not match the expected commit/);
+  assert.equal(f.get(id).state, 'paused');
+  assert.match(f.run('sync', id).stderr, /go ID/);
+  const heads = () => f.git('ls-remote', '--heads', 'origin').split('\n');
+  const [sha, ref] = heads()
+    .find((line) => !line.endsWith('/main'))
+    .split('\t');
+  const branch = ref.replace('refs/heads/', '');
+  const how = ['pr', 'merge', branch, '--match-head-commit', sha];
+  execFileSync('gh', how, { cwd: f.cwd, env: f.env });
+  f.git('push', '-q', 'origin', '--delete', branch);
+  f.git('fetch', '-q', 'origin');
+  return { f, id, request, heads };
+};
+
 for (const merge of ['person', 'squash'])
   test(`A request merged by hand while its delivery is cut short closes the ticket · ${merge}`, (t) => {
-    const { f, id, request, send } = resent(t, merge);
-    // The host shows the former commit for too long.
-    f.env.RELAIS_FORGE_LATE = '1000';
-    assert.match(f.run(...send).stderr, /does not match the expected commit/);
-    assert.equal(f.get(id).state, 'paused');
-    assert.match(f.run('sync', id).stderr, /go ID/);
-    const heads = () => f.git('ls-remote', '--heads', 'origin').split('\n');
-    const [sha, ref] = heads()
-      .find((line) => !line.endsWith('/main'))
-      .split('\t');
-    const branch = ref.replace('refs/heads/', '');
-    const how = ['pr', 'merge', branch, '--match-head-commit', sha];
-    execFileSync('gh', how, { cwd: f.cwd, env: f.env });
-    f.git('push', '-q', 'origin', '--delete', branch);
-    f.git('fetch', '-q', 'origin');
+    const { f, id, request, heads } = byHand(t, merge);
     // Too late for this delivery, a note opens no session.
     f.cli('note', id, 'Also say why');
     const checks = f.count();
@@ -1806,6 +1813,21 @@ for (const merge of ['person', 'squash'])
     // Nothing is checked, sent or asked for again.
     assert.deepEqual([f.count(), f.roles(id)], [checks, ['worker']]);
     assert.deepEqual([heads().length, request().status], [1, 'merged']);
+  });
+
+for (const silent of ['once', 'for longer'])
+  test(`A host that gives no answer ${silent} is not taken for one that has no request`, (t) => {
+    const { f, id, request, heads } = byHand(t, 'person');
+    f.env.RELAIS_FORGE_SILENT = silent === 'once' ? '1' : '2';
+    if (silent !== 'once') {
+      // This delivery is for later.
+      assert.match(f.run('go', id).stderr, /No answer from the host/);
+      assert.equal(f.get(id).state, 'paused');
+    }
+    const done = f.cli('go', id);
+    assert.deepEqual([done.state, done.delivery], ['delivered', request().url]);
+    // The branch it has removed is not sent again.
+    assert.equal(heads().length, 1);
   });
 
 test('A request its person merges on the host is noticed, and what follows it starts', async (t) => {

@@ -278,6 +278,19 @@ fn outgoing(w: &V, t: &V, r: &V) -> Result<String> {
     let parent = git::git(dir, &["merge-base", &tip, commit])?;
     git::delivery_commit(dir, commit, &parent, &subject(w, t, r))
 }
+/// The request of a branch, unless it has none. A host that gives no answer
+/// says neither: it is asked for what it always has.
+fn known(w: &V, r: &V) -> Result<Option<V>> {
+    let found = info(w, r);
+    if found.is_some() {
+        return Ok(found);
+    }
+    match r.s("delivery") {
+        "github" => remote(w, "gh", &["pr", "list", "--limit", "1"]),
+        _ => remote(w, "glab", &["mr", "list", "--per-page", "1"]),
+    }?;
+    Ok(info(w, r))
+}
 /// The request of a delivery that went out before it was cut short, once
 /// someone has merged that very commit.
 pub(crate) fn merged(record: &V, t: &V, r: &V) -> Result<Option<V>> {
@@ -291,7 +304,7 @@ pub(crate) fn merged(record: &V, t: &V, r: &V) -> Result<Option<V>> {
             && v["sha"] == *sent
             && format!("refs/heads/{}", v.s("base")) == w.s("baseRef")
     };
-    Ok(info(w, r).filter(ours))
+    Ok(known(w, r)?.filter(ours))
 }
 /// Publish the verified tree as one commit that follows the project's
 /// conventions. Bundles keep their step history. Returns the request, which may

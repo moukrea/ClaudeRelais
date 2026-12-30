@@ -9,6 +9,16 @@ if (args.includes('--version')) {
 }
 const gh = args[0] === 'pr';
 if (!gh && args[0] !== 'mr') process.exit(1);
+// The host is out of reach for the first looks at it.
+const looks = path + '.looks';
+const past = existsSync(looks) ? readFileSync(looks, 'utf8') : '';
+if (['view', 'list'].includes(args[1]) && past.length < +(process.env.RELAIS_FORGE_SILENT || 0)) {
+  writeFileSync(looks, past + '.');
+  console.error('No answer from the host');
+  process.exit(1);
+}
+// What there is to list tells nothing more than that it answers.
+if (args[1] === 'list') process.exit(0);
 const creating = args[1] === 'create';
 if (!creating && !existsSync(path)) process.exit(1);
 if (creating && process.env.RELAIS_FORGE_DOWN) {
