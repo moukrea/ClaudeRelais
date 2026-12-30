@@ -949,6 +949,19 @@ test('A note added to a review that stopped reaches the session before the next 
   }
 });
 
+test('A note too long for a message says where the session reads it whole', async (t) => {
+  const f = start(t);
+  f.rule();
+  const [id, go] = await held(f, 'worker');
+  const end = 'Keep the name of the constant.';
+  f.cli('note', id, 'One more detail. '.repeat(200) + end);
+  go();
+  await until(() => f.get(id).state === 'delivered', 'the delivery');
+  const [, file] = /in full in the file (.+?): read it there/.exec(told(f)) ?? [];
+  assert.ok(file && !told(f).includes(end), told(f));
+  assert.ok(readFileSync(file, 'utf8').includes(end));
+});
+
 test('A conflict its session has settled does not come back with a note', async (t) => {
   const f = start(t);
   f.remote();

@@ -1,5 +1,5 @@
 use super::*;
-use crate::dossier::{answered, change, dossier, fresh_notes, said, thread, whole};
+use crate::dossier::{answered, change, dossier, fresh_notes, said, shortened, thread, whole};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const QUESTION: &str = r#"If blocked, stop with {"question":"context and question","choices":["option and effect","alternative and effect"],"recommendation":"option and reason","audience":"holder"}. Use manager for product decisions, holder for technical ones. If another project must change, name the need here. Never message another session. Keep it under 250 tokens, in the ticket’s language. Only when the person must see or hear something to decide, add "images":["/absolute/path.png"] (up to 6 PNG, JPEG, WebP or GIF files) or "sound":"/absolute/path.mp3" (MP3, OGG or WAV), 1 MB each, saved outside the project folder."#;
@@ -408,6 +408,12 @@ impl Runner<'_> {
                     "Added to the ticket since you last read it:\n{}",
                     notes.join("\n")
                 ));
+                if let Some(file) = history.as_ref().filter(|_| shortened(&notes)) {
+                    parts.push(format!(
+                        "What ends with […] is in full in the file {}: read it there.",
+                        file.display()
+                    ))
+                }
                 if alone {
                     parts.push(handover::again(t).into())
                 }

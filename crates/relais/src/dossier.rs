@@ -222,6 +222,10 @@ pub(crate) fn put_off(details: &V) -> bool {
     let last = latest(details).into_iter().find(|e| e["action"] != "note");
     details["ticket"].i("notBefore") > now() && last.is_some_and(|e| e["action"] == "edit")
 }
+/// Whether some of these notes are not whole.
+pub(crate) fn shortened(notes: &[String]) -> bool {
+    notes.iter().any(|text| text.ends_with(CUT.trim()))
+}
 /// Whether someone has answered since the last session of the ticket ended. An
 /// older answer is already behind a session that resumes after an incident.
 pub(crate) fn answered(details: &V) -> bool {
