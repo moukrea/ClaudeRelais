@@ -184,7 +184,7 @@ Une suite qui s’arrête avant ce nombre, tuée ou bloquée, ne dit rien de sû
 
 Un ticket avec `--proof tests`, ou un projet avec `--agents sealed`, suit toujours le parcours guidé.
 
-Un ticket long, au-delà de 9 000 caractères, passe par un fichier que l’agent lit lui-même : Claude Code tronque à 10 000 caractères ce qu’un hook lui fournit. Les six dernières entrées du fil sont citées, 500 caractères chacune, et le fichier du fil entier est nommé. Une session qui reprend reçoit ta réponse et les notes ajoutées pendant son arrêt, rien d’autre.
+Un ticket long, au-delà de 9 000 caractères, passe par un fichier que l’agent lit lui-même : Claude Code tronque à 10 000 caractères ce qu’un hook lui fournit. Les six dernières entrées du fil sont citées, 500 caractères chacune, et le fichier du fil entier est nommé. Une session qui reprend reçoit ta réponse et les notes ajoutées depuis sa dernière lecture du ticket, rien d’autre.
 
 Sur le parcours guidé, une réponse est lue là où la session l’a écrite dans son dernier message. Une session qui finit sans elle se la voit redemander une fois, dans la même conversation. Un plan ou une relecture de plus de 1 600 caractères, ou un résumé de plus de 2 000, est coupé avec une note finale qui le dit. Rien de cela n’arrête un ticket dont le travail est fait.
 
@@ -576,6 +576,8 @@ claude-relais diff ID
 Un ticket qui t’attend ne tient aucune place, donc les autres continuent, et un commit approuvé n’en demande pas pour être livré. Les cinq décisions et les places ne comptent pas pour un ticket fait à la main, par une conversation ou par toi avec `go ID --manual`. [Toutes ces limites se changent](#ce-qui-limite-la-dépense).
 
 `consult ID "Pourquoi ce choix ?"` démarre une consultation en lecture seule, payée à part, 0,75 $ par défaut et 3 $ au plus. Elle utilise une copie de la session si possible, sinon la note et le code. `show`, `runs`, `diff` et `note ID "…"` ne démarrent aucun modèle. Une note accepte 12 000 caractères, sur la ligne de commande ou avec `note ID --file notes.md`, et se pose aussi sur un ticket livré ou retiré.
+
+**Une note ajoutée pendant qu’un agent travaille** n’interrompt rien : la même session la lit dès qu’elle s’arrête, avant de rendre son travail. Pendant une relecture, la note renvoie le travail à cette session, sauf si tu approuves la livraison toi-même : tu la lis alors dans l’historique, et `correct ID "…"` renvoie la livraison. Une note ajoutée quand le travail est déjà sur sa base arrive trop tard : ouvre un autre ticket.
 
 **Pause générale.** `claude-relais admin pause` retient tout départ sur tous les postes, et `admin pause --off` la lève. [Ce qu’elle arrête, et ce qu’elle n’arrête pas](#arrêter-un-ticket-ou-tout-arrêter).
 

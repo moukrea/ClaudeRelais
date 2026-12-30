@@ -2,7 +2,9 @@ use super::*;
 use crate::{
     agent::{self, Runner},
     backlog::{self, Turn},
-    continuation, express, gates, git, jobs,
+    continuation,
+    dossier::changed,
+    express, gates, git, jobs,
     session::{self, terminals, Run},
     store, usage,
 };
@@ -592,8 +594,10 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
     let details = c.get(&id)?;
     let t = &details["ticket"];
     if o.has("expected-rev") {
+        let rev = o.int("expected-rev", 0, 1, i64::MAX)?;
+        // A session reads the notes added since with the rest.
         check!(
-            t.i("rev") == o.int("expected-rev", 0, 1, i64::MAX)?,
+            t.i("rev") == rev || cmd == "go" && changed(&details, rev) == 0,
             409,
             "Ticket changed before dispatch."
         )

@@ -184,7 +184,7 @@ A suite that stops before that count, killed or stuck, says nothing sure about t
 
 A ticket with `--proof tests`, or a project with `--agents sealed`, always takes the guided path.
 
-A long ticket, above 9,000 characters, goes through a file the agent reads itself: Claude Code truncates what a hook supplies at 10,000 characters. The six latest entries of the thread are quoted, 500 characters each, and the file that holds the whole thread is named. A session that resumes receives your answer and the notes added while it was stopped, nothing else.
+A long ticket, above 9,000 characters, goes through a file the agent reads itself: Claude Code truncates what a hook supplies at 10,000 characters. The six latest entries of the thread are quoted, 500 characters each, and the file that holds the whole thread is named. A session that resumes receives your answer and the notes added since it last read the ticket, nothing else.
 
 On the guided path an answer is read wherever the session wrote it in its last message. A session that ends without it is asked once, in the same conversation. A plan or a review above 1,600 characters, or a summary above 2,000, is cut with a closing note that says so. None of these stops a ticket whose work is done.
 
@@ -576,6 +576,8 @@ claude-relais diff ID
 A ticket that waits for you holds no place, so the others go on, and an approved commit needs none to be delivered. The five decisions and the places do not count for a ticket done by hand, by a conversation or by you with `go ID --manual`. [All these limits can be changed](#what-limits-the-spending).
 
 `consult ID "Why this approach?"` starts a separately billed read-only consultation, $0.75 by default and $3 maximum. It uses a session fork when possible, otherwise the note and code. `show`, `runs`, `diff` and `note ID "…"` do not start a model. A note takes 12,000 characters, from the command line or with `note ID --file notes.md`, and also goes on a delivered or retired ticket.
+
+**A note added while an agent works** interrupts nothing: the same session reads it as soon as it stops, before it hands its work in. During a review, the note sends the work back to that session, unless you approve the delivery yourself: it is then in the history for you to read, and `correct ID "…"` sends the delivery back. A note added once the work is on its base comes too late: open another ticket.
 
 **General pause.** `claude-relais admin pause` holds every start on every device, and `admin pause --off` lifts it. [What it stops, and what it does not](#stop-one-ticket-or-everything).
 

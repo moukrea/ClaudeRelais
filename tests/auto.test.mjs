@@ -16,9 +16,14 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as pause } from 'node:timers/promises';
 import { bin, fixture, until } from './fixtures/native.mjs';
 import { waitForEdit } from './fixtures/worktree.mjs';
+
+// The smallest picture there is.
+const PIXEL =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
 const start = (t, mode = 'normal') => {
   // Stopped before the folder it writes in is removed.
@@ -739,6 +744,205 @@ const died = async (f, args = [], ...named) => {
   return id;
 };
 
+// A ticket whose agent has done its work, in this role, and does not end before
+// the test lets it.
+const held = async (f, role, launch = f.draft) => {
+  const gate = join(f.tmp, 'agent');
+  Object.assign(f.env, { FAKE_CLAUDE_GATE: gate, FAKE_CLAUDE_RECORD: join(f.tmp, 'seen') });
+  writeFileSync(`${gate}.${role}`, '');
+  const { id } = launch('--start', '--background');
+  await until(() => existsSync(`${gate}.${role}.open`), 'the ' + role);
+  return [id, () => rmSync(`${gate}.${role}`)];
+};
+// What the last session that worked on a ticket was told first.
+const told = (f) => JSON.parse(readFileSync(join(f.tmp, 'seen.worker.json'), 'utf8')).opening;
+
+test('Notes added while an agent works reach its session, and nothing is done twice', async (t) => {
+  for (const flow of ['plain', 'guided']) {
+    const f = start(t);
+    f.rule();
+    f.cli('init', '--project', 'demo', '--flow', flow);
+    const [id, go] = await held(f, 'worker');
+    const picture = join(f.tmp, 'value.png');
+    writeFileSync(picture, Buffer.from(PIXEL, 'base64'));
+    f.cli('note', id, 'Use the constant of the config file');
+    f.cli('note', id, 'Its value is on this picture', '--image', picture);
+    // Nothing else can be changed meanwhile, and trying to stops no work.
+    assert.match(f.run('edit', id, '--priority', '1').stderr, /unavailable/);
+    go();
+    await until(() => f.get(id).state === 'delivered', 'the delivery · ' + flow);
+    const runs = f.cli('runs', id);
+    assert.deepEqual(
+      runs.map((r) => [r.role, r.resume]),
+      [
+        ['worker', false],
+        ['worker', true],
+      ],
+    );
+    assert.equal(runs[0].session, runs[1].session);
+    assert.match(told(f), /[Aa]dded to the ticket since you last read it/);
+    for (const part of [
+      'Use the constant of the config file',
+      'Its value is on this picture',
+      '-value.png',
+    ])
+      assert.ok(told(f).includes(part), told(f));
+    // One ticket counts both parts of the work.
+    const { usage, attempts } = f.get(id);
+    assert.deepEqual([usage.requests, attempts], [2, 1]);
+    assert.ok(!f.said(id).some((s) => s.startsWith('incident')));
+  }
+});
+
+test('A question asked without knowing a note goes back to its session before anyone reads it', async (t) => {
+  for (const [note, state] of [
+    ['Choice forty-two', 'delivered'],
+    ['Take your time', 'waiting'],
+  ]) {
+    const f = start(t, 'ask');
+    f.rule();
+    const [id, go] = await held(f, 'worker');
+    f.cli('note', id, note);
+    go();
+    await until(() => f.get(id).state === state, note);
+    assert.deepEqual(f.roles(id), ['worker', 'worker']);
+    assert.ok(told(f).includes('Which value?') && told(f).includes(note), told(f));
+    const asked = f.said(id).filter((s) => s.startsWith('ask · '));
+    assert.equal(asked.length, state === 'waiting' ? 1 : 0);
+  }
+});
+
+test('A note added during the checks reaches the session before the delivery', async (t) => {
+  const f = start(t);
+  f.rule();
+  const [began, gate] = ['began', 'gate'].map((name) => join(f.tmp, name));
+  writeFileSync(gate, '');
+  const check = `echo once >> '${began}'; while [ -e '${gate}' ]; do sleep 0.1; done; node --check answer.cjs`;
+  f.cli('init', '--project', 'demo', '--regression', check, '--trusted', '--accept');
+  f.env.FAKE_CLAUDE_RECORD = join(f.tmp, 'seen');
+  const { id } = f.draft('--start', '--background');
+  await until(() => existsSync(began), 'the checks');
+  f.cli('note', id, 'Also say why');
+  rmSync(gate);
+  await until(() => f.get(id).state === 'delivered', 'the delivery');
+  assert.deepEqual(f.roles(id), ['worker', 'worker']);
+  assert.ok(told(f).includes('Also say why'), told(f));
+  // The session had nothing to change: its commit keeps the checks it passed.
+  assert.equal(readFileSync(began, 'utf8'), 'once\n');
+  assert.ok(!f.said(id).some((s) => s.startsWith('incident')));
+});
+
+test('A note added during the review reaches the session, unless a person reads the delivery', async (t) => {
+  for (const [approval, ...asked] of [
+    ['checks', '--sensitive', '*.cjs'],
+    ['person', '--sensitive', '*.cjs'],
+  ]) {
+    const f = start(t);
+    if (approval === 'checks') f.rule();
+    f.cli('init', '--project', 'demo', ...asked);
+    const [id, go] = await held(f, 'review');
+    f.cli('note', id, 'Also say why');
+    go();
+    const last = approval === 'checks' ? 'delivered' : 'approval';
+    await until(() => f.get(id).state === last, 'the delivery · ' + approval + ' ' + asked);
+    // What it hands in next is read again.
+    const once = ['worker', 'review'];
+    assert.deepEqual(f.roles(id), approval === 'checks' ? [...once, ...once] : once);
+    assert.equal(told(f).includes('Also say why'), approval === 'checks');
+    assert.equal(f.get(id).attempts, 1);
+    assert.ok(!f.said(id).some((s) => s.startsWith('incident')));
+  }
+});
+
+test('A note added during a one-request patch or its review opens a session', async (t) => {
+  for (const [role, roles] of [
+    ['patch', ['patch', 'worker', 'review']],
+    ['review', ['patch', 'review', 'worker', 'review']],
+  ]) {
+    const f = start(t);
+    f.rule();
+    f.cli('init', '--project', 'demo', '--review', 'always');
+    const quick = (...args) => f.cli('quick', 'Return 42', '--scope', 'answer.cjs', ...args);
+    const [id, go] = await held(f, role, quick);
+    f.cli('note', id, 'Also say why');
+    go();
+    await until(() => f.get(id).state === 'delivered', 'the delivery · ' + role);
+    assert.deepEqual(f.roles(id), roles);
+    assert.ok(told(f).includes('Also say why'), told(f));
+  }
+});
+
+test('A note added to a step of a bundle during its review reaches its session, whoever approves', async (t) => {
+  const f = start(t, 'series');
+  const [first] = f.bundle('--review', 'always');
+  const [id, go] = await held(f, 'review', (...args) => {
+    f.cli('go', first.id, args.at(-1));
+    return first;
+  });
+  f.cli('note', id, 'Also say why');
+  go();
+  await until(() => f.get(id).state === 'delivered', 'the first step');
+  assert.deepEqual(f.roles(id), ['worker', 'review', 'worker', 'review']);
+});
+
+test('A note added while a delivery waits for its turn reaches the session', async (t) => {
+  const f = start(t);
+  f.cli('init', '--project', 'demo', '--auto-land');
+  f.env.FAKE_CLAUDE_RECORD = join(f.tmp, 'seen');
+  // Another ticket of the project is being delivered.
+  const folder = join(f.dir, 'profiles', 'local', 'land');
+  mkdirSync(folder, { mode: 0o700 });
+  const other = new DatabaseSync(join(folder, 'demo.sqlite'));
+  other.exec('BEGIN IMMEDIATE');
+  const { id } = f.draft('--start', '--background');
+  await until(() => f.get(id).state === 'landing', 'its turn');
+  f.cli('note', id, 'Also say why');
+  other.exec('COMMIT');
+  other.close();
+  await until(() => f.get(id).state === 'delivered', 'the delivery');
+  assert.deepEqual(f.roles(id), ['worker', 'worker']);
+  assert.ok(told(f).includes('Also say why'), told(f));
+});
+
+test('A conflict its session has settled does not come back with a note', async (t) => {
+  const f = start(t);
+  f.remote();
+  f.rule();
+  const gate = join(f.tmp, 'agent');
+  // What lands during the checks does not merge alone. The session that settles
+  // it is held.
+  const push = f.colleague('answer.cjs', 'module.exports = 41', `: > '${gate}.worker'`);
+  const check = push + ' && node --check answer.cjs';
+  f.cli('init', '--project', 'demo', '--merge', 'push', '--regression', check, '--trusted', '--accept');
+  Object.assign(f.env, { FAKE_CLAUDE_GATE: gate, FAKE_CLAUDE_RECORD: join(f.tmp, 'seen') });
+  const { id } = f.draft('--start', '--background');
+  await until(() => existsSync(gate + '.worker.open'), 'the conflict');
+  assert.match(told(f), /settle the conflicts in answer\.cjs/);
+  f.cli('note', id, 'Also say why');
+  rmSync(gate + '.worker');
+  await until(() => f.get(id).state === 'delivered', 'the delivery');
+  assert.deepEqual(f.roles(id), ['worker', 'worker', 'worker']);
+  assert.ok(told(f).includes('Also say why') && !/settle the conflicts/.test(told(f)), told(f));
+});
+
+test('A note added while the work of a person is checked leaves it as it is', async (t) => {
+  const f = start(t);
+  const [began, gate] = ['began', 'gate'].map((name) => join(f.tmp, name));
+  writeFileSync(gate, '');
+  const check = `: > '${began}'; while [ -e '${gate}' ]; do sleep 0.1; done; node --check answer.cjs`;
+  f.cli('init', '--project', 'demo', '--regression', check, '--trusted', '--accept');
+  const { id } = f.draft();
+  const { worktree } = f.cli('go', id, '--manual');
+  writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42\n');
+  const finish = spawn(bin, ['finish', id, 'The answer is 42'], { cwd: f.cwd, env: f.env });
+  const done = once(finish, 'exit');
+  await until(() => existsSync(began), 'the checks');
+  f.cli('note', id, 'Also say why');
+  rmSync(gate);
+  assert.equal((await done)[0], 0);
+  assert.deepEqual([f.get(id).state, f.roles(id)], ['approval', []]);
+});
+
 for (const [what, flow, command, ...args] of [
   ['the request changed', 'plain', 'edit', '--criteria', 'Return 42 as a number'],
   ['an edit took its plan back', 'guided', 'edit', '--effort', 'high'],
@@ -891,6 +1095,23 @@ test('A failed deployment pauses the ticket, and resuming it takes up from there
     ['merged', 'deployed'],
   );
   assert.equal(f.cli('runs', ticket.id).length, 1);
+});
+
+test('A note added once the work is on its base opens no session, and the delivery ends', (t) => {
+  const f = start(t);
+  const main = f.remote();
+  const flag = join(f.tmp, 'ready');
+  f.rule();
+  const deploy = ['--merge', 'push', '--deploy', `test -f '${flag}'`, '--accept'];
+  f.cli('init', '--project', 'demo', ...deploy);
+  const out = f.run('ticket', 'Answer', '--criteria', 'Return 42', '--start');
+  assert.match(out.stderr, /Deployment failed/);
+  const [{ id, evidence }] = f.cli('status').tickets;
+  assert.equal(main(), evidence.sha);
+  f.cli('note', id, 'Also say why');
+  writeFileSync(flag, '');
+  assert.equal(f.cli('go', id).state, 'delivered');
+  assert.deepEqual(f.roles(id), ['worker']);
 });
 
 test('Work pushed by someone else is taken in before the next delivery', (t) => {

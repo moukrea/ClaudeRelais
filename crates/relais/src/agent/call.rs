@@ -1,5 +1,5 @@
 use super::*;
-use crate::dossier::{answered, change, dossier, fresh_notes, said, thread};
+use crate::dossier::{answered, change, dossier, fresh_notes, said, thread, whole};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const QUESTION: &str = r#"If blocked, stop with {"question":"context and question","choices":["option and effect","alternative and effect"],"recommendation":"option and reason","audience":"holder"}. Use manager for product decisions, holder for technical ones. If another project must change, name the need here. Never message another session. Keep it under 250 tokens, in the ticket’s language. Only when the person must see or hear something to decide, add "images":["/absolute/path.png"] (up to 6 PNG, JPEG, WebP or GIF files) or "sound":"/absolute/path.mp3" (MP3, OGG or WAV), 1 MB each, saved outside the project folder."#;
@@ -116,6 +116,26 @@ impl Runner<'_> {
             "Launches are paused. Lift the pause with claude-relais admin pause --off."
         );
         let mut details = self.c.get(self.t.s("id"))?;
+        let mut patch = String::new();
+        if let Some(packet) = fast {
+            // Its one request opens no file: it holds all that was said on the
+            // ticket, or a session does the work.
+            patch.push_str(&packet.prompt);
+            let said = whole(&details).map(|said| said.join("\n"));
+            let long = said
+                .as_ref()
+                .is_none_or(|said| !said.is_empty() && units(&patch) + units(said) > INLINE);
+            if long {
+                return Ok(json!({"needWorker":true}));
+            }
+            if let Some(said) = said.filter(|said| !said.is_empty()) {
+                patch.push_str(&format!("\nSaid on this ticket, oldest first:\n{said}"))
+            }
+            self.patched = true
+        }
+        if role == "worker" || fast.is_some() {
+            self.told = details["ticket"].i("rev")
+        }
         if details.has("files") {
             let dir = jobs::dir(self.c, self.t.s("id"))?.join("files");
             let answer = self.c.with_files(&mut details, &dir)?;
@@ -165,8 +185,8 @@ impl Runner<'_> {
             let (text, file) =
                 self.spoken(role, &details, &parents, cards.list(), &history, resume)?;
             (text, Some(file), vec![], false)
-        } else if let Some(packet) = fast {
-            (packet.prompt.clone(), None, vec![], false)
+        } else if fast.is_some() {
+            (patch, None, vec![], false)
         } else {
             let pack = dossier(
                 self.c,
@@ -227,11 +247,11 @@ impl Runner<'_> {
                 "interfaces":(!interfaces.is_empty()).then_some(interfaces),"dependencies":(!dependencies.is_empty()).then_some(dependencies),"retry":self.followup}).compact();
             // This session wrote its last message before these notes existed.
             let room = INLINE.saturating_sub(units(&prompt) + units(&summary.to_string()) + 400);
-            let notes = fresh_notes(&details, room);
+            let notes = fresh_notes(&details, w["told"].as_i64(), room);
             if !notes.is_empty() {
                 summary["notes"] = json!(notes);
                 summary["thread"] = json!(history);
-                prompt.push_str(" \"notes\" holds what was added to the ticket while you were stopped: take it into account. A note that ends with […] is in full in the file named in \"thread\".")
+                prompt.push_str(" \"notes\" holds what was added to the ticket since you last read it: take it into account. A note that ends with […] is in full in the file named in \"thread\".")
             }
             if answer.len() < t.s("lastAnswer").len() {
                 summary["thread"] = json!(history);
@@ -381,12 +401,16 @@ impl Runner<'_> {
             } else if !t.s("lastAnswer").is_empty() && answered(details) {
                 parts.push(t.s("lastAnswer").to_owned())
             }
-            let notes = fresh_notes(details, INLINE / 2);
+            let notes = fresh_notes(details, w["told"].as_i64(), INLINE / 2);
             if !notes.is_empty() {
+                let alone = parts.is_empty();
                 parts.push(format!(
-                    "Added to the ticket while you were stopped:\n{}",
+                    "Added to the ticket since you last read it:\n{}",
                     notes.join("\n")
-                ))
+                ));
+                if alone {
+                    parts.push(handover::again(t).into())
+                }
             }
             if parts.is_empty() {
                 parts.push("Go on with this ticket from where you stopped.".into())
@@ -463,15 +487,23 @@ impl Runner<'_> {
             &json!({"at":started,"project":self.t["project"],"role":role,"session":result["session"],"resume":resume,"characters":sent,
             "usage":result["usage"],"waits":result["waits"],"partial":result.b("partial"),"ok":!result.has("error")}).compact(),
         )?;
-        self.set(
-            "usage",
-            json!({"usage":result["usage"],"role":role,"waits":result["waits"],"partial":result.b("partial")}).compact(),
-        )?;
         // A session that was cut can go on. One that never got an answer
         // leaves the one before it as it was.
         if role == "worker" && result["usage"].i("requests") > 0 {
-            self.w.merge(json!({"session":result["session"],"lastRequest":result["last"],"peak":result["usage"]["peak"]}));
+            self.w.merge(json!({"session":result["session"],"lastRequest":result["last"],"peak":result["usage"]["peak"],"told":self.told}));
             git::save(self.c, &self.w)?
+        }
+        let spent = json!({"usage":result["usage"],"role":role,"waits":result["waits"],"partial":result.b("partial")}).compact();
+        if let Err(e) = self.set("usage", spent.clone()) {
+            // Stopped from another device, the ticket still counts what its
+            // session has cost.
+            if status(&e) == 409 {
+                let now = self.c.ticket(&id).unwrap_or_default();
+                if now["claim"]["session"] == self.t["claim"]["session"] {
+                    let _ = self.c.change(&now, "usage", spent);
+                }
+            }
+            return Err(e);
         }
         let account = account.join().unwrap_or_default();
         continuation::outcome(self.c, &self.t, &result, &account)?;

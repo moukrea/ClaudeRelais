@@ -1,6 +1,6 @@
 //! Only selected excerpts travel to an agent. The reviewer can request
 //! the remaining diff in order, without losing long lines or deletions.
-use crate::{common::*, config::State, git::*};
+use crate::{common::*, config::State, git::*, store::lifecycle::MOVED};
 use std::collections::BTreeSet;
 
 pub(crate) struct Dossier {
@@ -166,15 +166,38 @@ pub(crate) fn thread(c: &State, details: &V) -> Result<Option<PathBuf>> {
     atomic(&path, &text)?;
     Ok(Some(path))
 }
-/// Notes added since the last session of the ticket ended. A resumed session
-/// has not seen them: what it knows was written before.
-pub(crate) fn fresh_notes(details: &V, room: usize) -> Vec<String> {
-    let mut left = room;
-    let mut notes = latest(details)
+/// How many times a ticket has changed since a revision. A note changes neither
+/// its state nor what it asks for, and neither does its place in the list. What
+/// the store no longer lists counts as a change.
+pub(crate) fn changed(details: &V, since: i64) -> i64 {
+    let aside = |e: &&V| {
+        e.i("rev") > since
+            && (e["action"] == "note" || e["action"] == "edit" && e["detail"] == MOVED)
+    };
+    let events = details["events"].list();
+    details["ticket"].i("rev") - since - events.iter().filter(aside).count() as i64
+}
+/// The notes a session has not read, latest first: those added since the
+/// revision it was told of. An earlier release did not keep it: then those that
+/// came after the end of the last session.
+fn unread(details: &V, told: Option<i64>) -> Vec<&V> {
+    latest(details)
         .into_iter()
-        .take_while(|e| e["action"] != "usage")
+        .take_while(|e| match told {
+            Some(rev) => e.i("rev") > rev,
+            None => e["action"] != "usage",
+        })
         .filter(|e| e["action"] == "note" && spoken(e))
-        .collect::<Vec<_>>();
+        .collect()
+}
+/// The revision of the latest of them. Zero when it has read them all.
+pub(crate) fn unheard(details: &V, told: Option<i64>) -> i64 {
+    unread(details, told).first().map_or(0, |e| e.i("rev"))
+}
+/// The same notes as a resumed session gets them, oldest first.
+pub(crate) fn fresh_notes(details: &V, told: Option<i64>, room: usize) -> Vec<String> {
+    let mut left = room;
+    let mut notes = unread(details, told);
     notes.reverse();
     let mut out = vec![];
     for e in notes {
@@ -222,6 +245,14 @@ pub(crate) fn said(details: &V) -> Vec<String> {
         .collect::<Vec<_>>();
     out.reverse();
     out
+}
+/// The same for a model that opens no file. None when this is not all that was
+/// said, or when it came with a file.
+pub(crate) fn whole(details: &V) -> Option<Vec<String>> {
+    let said = said(details);
+    let all = latest(details).into_iter().filter(|e| spoken(e)).count() == said.len();
+    let cut = said.iter().any(|line| line.ends_with(CUT));
+    (all && !cut && !details.has("files")).then_some(said)
 }
 /// The change of a delivery, as a reviewer gets it.
 pub(crate) struct Change {

@@ -13,6 +13,8 @@ pub(crate) const NOTE: usize = 4000;
 const RULES: &str = r#"Stay on this branch. Do not push or open a request. Once you stop, Relais runs the project checks including the full suite, then commits and delivers. Run only the targeted tests you need. Read related files or sections together to avoid repeated requests. Trace the effect of your change through to the user. Wait for any tests you started to finish and stop your background servers before replying."#;
 const QUESTION: &str = r#"If you cannot go on without a decision from the person, stop and end your message with {"question":"context and question","choices":["option and effect","other option and effect"],"recommendation":"option and reason"}. Only when they must see or hear something to decide, add "images":["/absolute/path.png"] (up to 6) or "sound":"/absolute/path.mp3", 1 MB each, saved outside this folder."#;
 const CLOSING: &str = r#"Close with a message for whoever takes the subject up next, under 1,800 characters and entirely in the language of the request above: first what is left to do, then what is done and decided, what you tried that did not work, and where it is in the code."#;
+const AGAIN: &str = "Take it into account and finish the ticket. Then write your closing message in full, even if you had closed already: only your last message is kept.";
+const REPORT_AGAIN: &str = "Take it into account, then write your report in full, even if you had written it already: only your last message is kept.";
 const REPORT: &str = r#"This asks for a written result, not a change: leave every file as you found it. Your last message is the report the person reads, in Markdown, up to 10,000 characters. It must stand alone, with what you checked and how."#;
 const REVIEW: &str = r#"Review this delivery independently. Check the entire diff against the criteria, trace what could break and look for tests that prove nothing. Read any context you need together. Change no file. Skip rerunning a full suite that already passed. End with only {"ok":true,"text":"what you checked, or the blocking defects"}, under 1,500 characters in the language of the request. Use false only for a defect that must be fixed before delivery."#;
 
@@ -149,6 +151,15 @@ pub(crate) fn opening(t: &V, request: &str, started: bool, said: &str) -> String
         format!("{RULES} {QUESTION}\n{CLOSING}")
     };
     format!("{text}\n\n---\n{end}")
+}
+/// How a session ends once it was told more about its ticket. It may have
+/// closed its work before: its last message is all it hands over.
+pub(crate) fn again(t: &V) -> &'static str {
+    if t["proof"] == "report" {
+        REPORT_AGAIN
+    } else {
+        AGAIN
+    }
 }
 /// The bytes of a change that a reviewer reads before choosing anything, about
 /// 45,000 tokens.

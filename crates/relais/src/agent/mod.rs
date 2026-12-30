@@ -7,7 +7,7 @@ use crate::{
     common::*,
     config::State,
     continuation,
-    dossier::fresh_notes,
+    dossier::{changed, unheard},
     express, forge, gates,
     git::{self, source, tree},
     handover, jobs,
@@ -282,6 +282,12 @@ pub(crate) struct Runner<'a> {
     agent: bool,
     /// Its delivery needs a session again, and this job opens none.
     owing: bool,
+    /// The revision of the ticket its session was last told of, and the one of
+    /// the latest note this job knows.
+    told: i64,
+    noted: i64,
+    /// The id of its session went to a one-request patch.
+    patched: bool,
     lease: Arc<Mutex<V>>,
 }
 impl<'a> Runner<'a> {
@@ -298,6 +304,9 @@ impl<'a> Runner<'a> {
             executing: false,
             agent: false,
             owing: false,
+            told: 0,
+            noted: 0,
+            patched: false,
             lease: Arc::default(),
         })
     }
@@ -314,15 +323,62 @@ impl<'a> Runner<'a> {
         let cap = self.r.n("budget");
         cap.min(self.opts["budget"].as_f64().unwrap_or(cap)) - self.t["usage"].n("usd")
     }
+    fn keep(&mut self, t: V) {
+        *self.lease.lock().unwrap() = t.clone();
+        self.t = t
+    }
+    /// Reads the ticket again. False when it is no longer as this job left it.
+    /// Notes added since change nothing to the work, which goes on with them.
+    fn follow(&mut self) -> Result<bool> {
+        let mut details = self.c.get(self.t.s("id"))?;
+        let since = self.t.i("rev");
+        if changed(&details, since) != 0 {
+            return Ok(false);
+        }
+        self.noted = self.noted.max(unheard(&details, Some(since)));
+        self.keep(details["ticket"].take());
+        Ok(true)
+    }
+    /// Records a step of the work, unless a note came first: false, and this
+    /// job knows the note.
+    fn offer(&mut self, action: &str, body: &V) -> Result<bool> {
+        let refused = match self.c.change(&self.t, action, body.clone()) {
+            Ok(t) => {
+                self.keep(t);
+                return Ok(true);
+            }
+            Err(e) => e,
+        };
+        let before = self.t.i("rev");
+        let noted =
+            status(&refused) == 409 && self.follow().unwrap_or(false) && self.t.i("rev") > before;
+        if noted {
+            Ok(false)
+        } else {
+            Err(refused)
+        }
+    }
     fn set(&mut self, action: &str, body: V) -> Result<()> {
-        self.t = self.c.change(&self.t, action, body)?;
-        *self.lease.lock().unwrap() = self.t.clone();
+        while !self.offer(action, &body)? {}
         Ok(())
     }
-    fn ownership(&self) -> Result<()> {
-        let t = self.c.ticket(self.t.s("id"))?;
+    /// Whether a note waits for the session of this job. Nobody else would read
+    /// it before the delivery.
+    fn noted(&self) -> bool {
+        self.agent && self.noted > self.told
+    }
+    /// Hands the work in, unless a note came first: its session reads it before.
+    fn hand_in(&mut self, body: &V) -> Result<bool> {
+        while !self.noted() {
+            if self.offer("submit", body)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    fn ownership(&mut self) -> Result<()> {
         check!(
-            t["rev"] == self.t["rev"] && t["claim"]["device"] == self.c.device() && active(&t),
+            self.follow()? && self.t["claim"]["device"] == self.c.device() && active(&self.t),
             409,
             "Ticket changed. Stopping execution."
         );
@@ -628,21 +684,28 @@ impl<'a> Runner<'a> {
     }
     /// What a session had handed in when the machine stopped the job, if the
     /// work still stands as that session left it: its answer, or the evidence
-    /// of a review or a delivery that was cut short. A note added since is for
-    /// a session: nobody else would read it before the delivery.
-    fn finished(&self) -> Option<V> {
+    /// of a review or a delivery that was cut short.
+    fn finished(&mut self) -> Option<V> {
         let t = &self.t;
         if self.opts.b("manual") || t["state"] != "paused" || t["point"]["kind"] != "machine" {
             return None;
         }
         let w = git::checked(self.c, t).ok()?;
+        // Added since the session ended, a note is for it.
+        self.noted = unheard(&self.c.get(t.s("id")).ok()?, w["told"].as_i64());
         let before = &t["evidence"];
         if !before.is_object() {
-            let notes = fresh_notes(&self.c.get(t.s("id")).ok()?, 80);
-            return left(t, &w, &self.r).ok()?.filter(|_| notes.is_empty());
+            return left(t, &w, &self.r).ok()?.filter(|_| !self.noted());
         }
         (!git::dirty(tree(&w)).ok()? && git::at(tree(&w), "HEAD").ok()? == before.s("sha"))
             .then(|| before.clone())
+    }
+    /// A session that ended without leaving a mark in the files has settled their
+    /// conflicts: what sends the work back to it does not ask for that again.
+    fn settled(&mut self) {
+        if git::conflicted(&self.w).is_empty() {
+            self.w.without(&["conflicts"])
+        }
     }
     /// The merge of a new base waits for a session in the worktree. On the plain
     /// path, it is told so with whatever else it is told.
@@ -716,7 +779,10 @@ impl<'a> Runner<'a> {
                 }
                 let paused = s.t["state"] == "paused";
                 let sent_back = paused && s.t["point"]["kind"] == "pause" && s.t.has("lastAnswer");
-                let text = if s.t["state"] == "working" || std::mem::take(&mut s.owing) {
+                let text = if s.t["state"] == "working" && s.noted() {
+                    // Its session has a note to read before the delivery.
+                    String::new()
+                } else if s.t["state"] == "working" || std::mem::take(&mut s.owing) {
                     // Something else landed first, and does not merge alone.
                     turns += 1;
                     check!(
@@ -742,7 +808,7 @@ impl<'a> Runner<'a> {
         })
     }
     fn implement(&mut self) -> Result<()> {
-        if self.followup.is_empty() {
+        if self.followup.is_empty() && !self.noted() {
             if let Some(packet) = express::packet(&self.t, &self.w, &self.r)? {
                 let edit = &self.opts["edit"];
                 let inline = edit["sha"] == packet.sha
@@ -755,7 +821,8 @@ impl<'a> Runner<'a> {
                     self.call("patch", Some(&packet))?
                 };
                 self.ownership()?;
-                if !out.b("needWorker") {
+                // A note that came meanwhile is for a session.
+                if !out.b("needWorker") && !self.noted() {
                     match express::apply(&self.w, &packet, &out) {
                         Ok(accepted) => {
                             let submit = self.submit(
@@ -766,7 +833,8 @@ impl<'a> Runner<'a> {
                                 inline,
                             );
                             match submit {
-                                Ok(()) => return Ok(()),
+                                Ok(()) if !self.noted() => return Ok(()),
+                                Ok(()) => {}
                                 Err(e) if e.to_string().starts_with(tr("Failed check")) => {
                                     self.followup = format!(
                                         "Initial patch insufficient. Quoted test output · {e}"
@@ -784,10 +852,24 @@ impl<'a> Runner<'a> {
                         }
                     }
                 }
-                self.set("session", json!({"session":uid()}))?;
             }
         }
-        let data = self.call("worker", None)?;
+        if std::mem::take(&mut self.patched) {
+            self.set("session", json!({"session":uid()}))?
+        }
+        let mut data = self.call("worker", None)?;
+        // Added while it worked, a note is for its session first: what it asks
+        // or hands in may no longer be right.
+        while self.noted() {
+            if data.s("question").is_empty() {
+                self.settled()
+            }
+            self.unsettle(match data.s("question") {
+                "" => String::new(),
+                asked => format!("This question came before the latest notes, and nobody has read it. Ask it again if they do not settle it:\n{asked}"),
+            });
+            data = self.call("worker", None)?
+        }
         if self.question(&data)? {
             return Ok(());
         }

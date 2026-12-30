@@ -315,7 +315,9 @@ if (mode.startsWith('overnight-') && role === 'worker') {
     await new Promise((r) => setTimeout(r, 120000));
   } else {
     const next = mode.startsWith('series') && readFileSync(file, 'utf8').includes('42');
-    if (['queue', 'apart'].includes(mode)) writeFileSync(input.match(/note[1-9]\.txt/)[0], 'OK\n');
+    // A resumed session has written its file, and is not told its name again.
+    if (['queue', 'apart'].includes(mode))
+      for (const name of input.match(/note[1-9]\.txt/) ?? []) writeFileSync(name, 'OK\n');
     // Each session keeps to the file its ticket names.
     if (mode !== 'apart')
       writeFileSync(next ? 'notes.txt' : file, next ? '42\n' : 'module.exports = 42\n');
@@ -511,6 +513,12 @@ if (mode.startsWith('background') && role === 'worker')
     queue('dequeue');
     await pulse('UserPromptSubmit', { prompt: turn });
   }
+// Its work done, a session waits there for as long as a test holds its role.
+const gate = `${process.env.FAKE_CLAUDE_GATE}.${role}`;
+if (process.env.FAKE_CLAUDE_GATE && existsSync(gate)) {
+  writeFileSync(gate + '.open', '');
+  while (existsSync(gate)) await wait(50);
+}
 // A server left running holds the end of the session. Relais wakes it now and
 // then to keep its cache, and it has nothing to add.
 if (mode.startsWith('server') && role === 'worker') {

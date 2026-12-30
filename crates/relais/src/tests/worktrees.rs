@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     config::defaults,
-    dossier::{dossier, fresh_notes, review_diff, thread},
+    dossier::{changed, dossier, fresh_notes, review_diff, thread, unheard},
     express,
     gates::*,
     git::*,
@@ -576,25 +576,52 @@ fn the_thread_is_whole_in_its_file_and_the_dossier_says_where() -> Result<()> {
     Ok(())
 }
 #[test]
-fn a_resumed_session_gets_the_notes_added_since_it_stopped() {
+fn a_resumed_session_gets_the_notes_it_has_not_read() {
     let events = json!({"events":[
         {"rev":7,"action":"resume","detail":""},
         {"rev":6,"action":"note","detail":"Second note"},
         {"rev":5,"action":"note","detail":format!("First note {}", "y".repeat(3000))},
         {"rev":4,"action":"usage","detail":"{}"},
-        {"rev":3,"action":"note","detail":"Seen before"}
+        {"rev":3,"action":"note","detail":"Added while it worked"},
+        {"rev":2,"action":"note","detail":"Told at first"}
     ]});
-    let notes = fresh_notes(&events, 6000);
-    assert_eq!(notes.len(), 2);
-    assert!(notes[0].starts_with("First note") && notes[0].ends_with(" […]"));
-    assert_eq!(notes[1], "Second note");
+    let notes = fresh_notes(&events, Some(2), 6000);
+    assert_eq!(notes.len(), 3);
+    assert_eq!(
+        [&notes[0], &notes[2]],
+        ["Added while it worked", "Second note"]
+    );
+    assert!(notes[1].starts_with("First note") && notes[1].ends_with(" […]"));
+    assert_eq!(
+        [unheard(&events, Some(2)), unheard(&events, Some(6))],
+        [6, 0]
+    );
+    // An earlier release did not keep what the session was told of.
+    assert_eq!(fresh_notes(&events, None, 6000).len(), 2);
     // Without room the notes are still announced, and read in the thread file.
-    assert_eq!(fresh_notes(&events, 0), vec!["[…]"]);
-    assert!(fresh_notes(
-        &json!({"events":[{"rev":2,"action":"usage","detail":"{}"}]}),
-        6000
-    )
-    .is_empty());
+    assert_eq!(fresh_notes(&events, Some(4), 0), vec!["[…]"]);
+    let read = json!({"events":[{"rev":2,"action":"usage","detail":"{}"}]});
+    assert!(fresh_notes(&read, None, 6000).is_empty());
+    assert_eq!(unheard(&read, None), 0);
+}
+#[test]
+fn a_note_or_a_new_place_changes_nothing_to_a_ticket() {
+    let since = |rev: i64, events: V| changed(&json!({"ticket":{"rev":rev},"events":events}), 4);
+    let entry =
+        |rev: i64, action: &str, detail: &str| json!({"rev":rev,"action":action,"detail":detail});
+    let (note, moved) = (
+        entry(5, "note", "x"),
+        entry(6, "edit", crate::store::lifecycle::MOVED),
+    );
+    assert_eq!(since(4, json!([entry(4, "note", "x")])), 0);
+    assert_eq!(since(6, json!([moved, note])), 0);
+    assert_eq!(since(7, json!([entry(7, "answer", "1"), moved, note])), 1);
+    assert_eq!(
+        since(6, json!([entry(6, "edit", "Specification updated"), note])),
+        1
+    );
+    // The store left out what came before.
+    assert_eq!(since(300, json!([entry(300, "note", "x")])), 295);
 }
 #[test]
 fn a_folder_named_as_scope_quotes_no_file_for_being_there() -> Result<()> {

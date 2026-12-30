@@ -25,7 +25,7 @@ const identity = ['-c', 'user.name=Dev', '-c', 'user.email=dev@example.test'];
 /** A project with its remote, a manager on one device and a member on another. */
 async function team(t, project, options = {}) {
   const { places = 2, approval = 'checks', mode = 'apart', regression = 'true' } = options;
-  const { at = url, bobAt = at } = options;
+  const { at = url, bobAt = at, more = {} } = options;
   const root = join(home, project),
     origin = join(root, 'origin.git'),
     seed = join(root, 'seed');
@@ -64,6 +64,7 @@ async function team(t, project, options = {}) {
       RELAIS_DEVICE: account + ' PC',
       RELAIS_TEST_RETRY_MS: '500',
       CLAUDE_CONFIG_DIR: join(own, 'config'),
+      ...more,
     };
     const run = (args, input = '') =>
       spawnSync(bin, args, { cwd, env: vars, input, encoding: 'utf8', timeout: 30000 });
@@ -433,6 +434,59 @@ test('An answer given from another device takes the work up again where it is', 
   await f.delivered([id], [log]);
   const { assignee, attempts } = await f.get(id);
   assert.deepEqual([assignee, attempts], ['bob', 2]);
+});
+
+test('A store that fails for a moment leaves no ticket at work with nobody on it', async (t) => {
+  // The cost of a session cannot be recorded, or its note cannot be given back.
+  for (const [action, step] of [
+    ['usage', undefined],
+    ['refresh', 'landing'],
+  ]) {
+    const project = 'brief-' + action,
+      gate = join(home, project + '-agent');
+    const at = await proxy(t, url, { fail: { [action]: 1 } });
+    const f = await team(t, project, { at, more: { FAKE_CLAUDE_GATE: gate } });
+    f.alice.cli('init', '--project', project, '--sensitive', '*.txt');
+    writeFileSync(gate + '.review', '');
+    const id = f.note(1, '--scope', 'note1.txt');
+    f.alice.cli('go', id, '--background');
+    if (step) {
+      await until(() => existsSync(gate + '.review.open'), 'the review', 40000);
+      f.alice.cli('note', id, 'Also say why');
+    }
+    rmSync(gate + '.review');
+    await until(async () => (await f.get(id)).state === 'paused', 'the pause · ' + action, 40000);
+    assert.deepEqual([(await f.get(id)).point.kind, (await f.get(id)).point.step], ['machine', step]);
+    const job = join(home, project, 'alice', 'state', 'profiles', 'team', 'jobs', id, 'running.json');
+    await until(() => !existsSync(job), 'the end of its job');
+    f.alice.cli('go', id);
+    const { state, calls } = await f.get(id);
+    assert.deepEqual([state, calls.worker], ['delivered', step ? 2 : 1], action);
+  }
+});
+
+test('What a session cost stays on a ticket that another device has stopped', async (t) => {
+  const gate = join(home, 'stopped-agent');
+  const f = await team(t, 'stopped', { more: { FAKE_CLAUDE_GATE: gate } });
+  writeFileSync(gate + '.worker', '');
+  const id = f.note(1, '--scope', 'note1.txt', '--assignee', '*');
+  f.alice.cli('launch', id);
+  const log = f.bob.service();
+  await until(() => existsSync(gate + '.worker.open'), 'the session · ' + log(), 40000);
+  assert.equal(f.alice.cli('stop', id).state, 'paused');
+  rmSync(gate + '.worker');
+  await until(async () => (await f.get(id)).usage.requests === 1, 'its cost · ' + log());
+  assert.equal((await f.get(id)).state, 'paused');
+  // The session is known: what it has read is not paid for again.
+  const job = join(home, 'stopped', 'bob', 'state', 'profiles', 'team', 'jobs', id, 'running.json');
+  await until(() => !existsSync(job), 'the end of its job');
+  f.bob.cli('go', id);
+  assert.equal((await f.get(id)).state, 'delivered');
+  const runs = f.bob.cli('runs', id);
+  assert.deepEqual(
+    runs.map((r) => r.resume),
+    [false, true],
+  );
 });
 
 test('A delivery sent back from another device is corrected and landed where it is', async (t) => {

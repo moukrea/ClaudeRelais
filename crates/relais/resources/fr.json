@@ -828,6 +828,7 @@
   "This ticket already holds 40 files. Give a link instead.": "Ce ticket contient déjà 40 fichiers. Donner plutôt un lien.",
   "Start again without a cursor": "Recommencer sans curseur",
   "The base advanced: it is merged here and the checks run again.": "La base a avancé : elle est fusionnée ici et les contrôles sont rejoués.",
+  "A note was added: the session reads it before the delivery.": "Une note a été ajoutée : la session la lit avant la livraison.",
   ", whose changes are the same · ": ", dont les changements sont les mêmes · ",
   "What landed since conflicts with this request. Resume it to settle the conflict.": "Ce qui a été livré depuis est en conflit avec cette demande. La reprendre pour régler le conflit.",
   "--take-offered runs tickets that others wrote here, with your own access. Confirm with --accept.": "--take-offered exécute ici des tickets écrits par d’autres, avec tes propres accès. Confirmer avec --accept.",

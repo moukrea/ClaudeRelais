@@ -358,7 +358,7 @@ test('An answered question resumes the session with the answer and the new notes
   assert.ok(args.includes('--resume'));
   assert.equal(
     opening,
-    'Choice forty-two\n\nAdded to the ticket while you were stopped:\nUse the constant of the config file',
+    'Choice forty-two\n\nAdded to the ticket since you last read it:\nUse the constant of the config file',
   );
 });
 

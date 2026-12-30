@@ -709,13 +709,15 @@ pub(crate) fn submitted(c: &State, t: &V, r: &V, w: &V, live: &V) -> Result<bool
 /// The same for a delivery, which may already have put its commit on the branch
 /// or pushed it to the base.
 pub(crate) fn deliverable(c: &State, t: &V, r: &V, w: &V, live: &V) -> Result<bool> {
+    Ok(intact(c, t, r, w, live)? && (requested(w) || arrived(t, r, w, live)? || !behind(w, live)?))
+}
+/// Whether the commit of a delivery is where it goes: on the branch of this
+/// machine, or on the base that the project pushes to.
+pub(crate) fn arrived(t: &V, r: &V, w: &V, live: &V) -> Result<bool> {
     let (dir, commit) = (source(w), t["evidence"].s("sha"));
     let pushed = r["merge"] == "push" && !intermediate(t);
-    Ok(intact(c, t, r, w, live)?
-        && (requested(w)
-            || ancestor(dir, commit, live.s("targetSha"))?
-            || pushed && carried(dir, commit, live.s("main"))?
-            || !behind(w, live)?))
+    Ok(ancestor(dir, commit, live.s("targetSha"))?
+        || pushed && carried(dir, commit, live.s("main"))?)
 }
 fn intact(c: &State, t: &V, r: &V, w: &V, live: &V) -> Result<bool> {
     let commit = t["evidence"].s("sha");
@@ -757,7 +759,7 @@ pub(crate) fn prepare(c: &State, t: &V, r: &V, worker: bool) -> Result<V> {
             "Delivery settings or project changed."
         );
         if w["spec"] != spec {
-            w.without(&["red", "last", "prepared", "session", "lastRequest"]);
+            w.without(&["red", "last", "prepared", "session", "lastRequest", "told"]);
             w["spec"] = json!(spec);
             save(c, &w)?
         }

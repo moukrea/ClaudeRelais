@@ -74,4 +74,6 @@ test('Only built-in prompts are localised, never a user question or an option', 
   assert.equal(eventText('note', 'Claimed on Desktop', 'fr').detail, 'Claimed on Desktop');
   const advanced = 'The base advanced: it is merged here and the checks run again.';
   assert.match(eventText('refresh', advanced, 'fr').detail, /^La base a avancé/);
+  const noted = 'A note was added: the session reads it before the delivery.';
+  assert.match(eventText('refresh', noted, 'fr').detail, /^Une note a été ajoutée/);
 });

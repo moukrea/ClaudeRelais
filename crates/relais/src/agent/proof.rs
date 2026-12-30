@@ -68,6 +68,11 @@ impl Runner<'_> {
         findings: &V,
         inline: bool,
     ) -> Result<()> {
+        // A session that has a note to read may change its work again.
+        if self.noted() {
+            self.settled();
+            return Ok(());
+        }
         if self.agent && !self.catch_up()? {
             return Ok(());
         }
@@ -189,11 +194,15 @@ impl Runner<'_> {
                     || individual.iter().any(|f| !in_scope(f, &t["scope"])));
         // Nobody asked for the review of this ticket: only its change calls one.
         let raised = t["risk"] != "high" || t.b("byScope");
-        self.set("submit",green.with(json!({
+        let body = green.with(json!({
             "inline":inline,"commands":commands,"base":w["combinedBase"].as_str().unwrap_or(w.s("base")),"summary":summary,"assumptions":assumptions,"findings":findings,
             "files":files,"complete":!force&&init::automatic(r),"high":high,"plain":plain.then_some(true),
             "red":w["red"]["sha"]
-        }).compact()))?;
+        }).compact());
+        if !self.hand_in(&body)? {
+            self.settled();
+            return Ok(());
+        }
         self.w.without(&["handed", "conflicts"]);
         if raised {
             self.w["raised"] = self.t["rev"].clone();
@@ -216,12 +225,9 @@ impl Runner<'_> {
             422,
             "The session ended without its report."
         );
-        self.set(
-            "submit",
-            json!({"sha":base,"base":base,"summary":summary,"report":report,"assumptions":assumptions,
-                "plain":plain(&self.t,&self.r).then_some(true)})
-            .compact(),
-        )
+        let plain = plain(&self.t, &self.r).then_some(true);
+        let body = json!({"sha":base,"base":base,"summary":summary,"report":report,"assumptions":assumptions,"plain":plain});
+        self.hand_in(&body.compact()).map(drop)
     }
     fn review(&mut self) -> Result<()> {
         let commit = sha(self.t["evidence"].s("sha"))?.to_owned();
@@ -275,15 +281,15 @@ impl Runner<'_> {
         Ok(true)
     }
     /// The commit to deliver, as its checks left it.
-    fn proven(&self) -> Result<String> {
-        let (w, t) = (&self.w, &self.t);
+    fn proven(&mut self) -> Result<String> {
         check!(
-            t["state"] == "landing" && t.has("evidence"),
+            self.t["state"] == "landing" && self.t.has("evidence"),
             409,
             "Missing approval or evidence"
         );
-        let commit = sha(t["evidence"].s("sha"))?;
         self.ownership()?;
+        let (w, t) = (&self.w, &self.t);
+        let commit = sha(t["evidence"].s("sha"))?;
         git::assert_recipe(self.c, w, t, &self.c.recipe(t.s("project"))?)?;
         git::assert_clean(self.c, w, commit)?;
         gates::frozen(w)?;
@@ -306,7 +312,15 @@ impl Runner<'_> {
         let turn = (own && !step && !asked).then(|| self.turn()).transpose()?;
         let mut stages = vec![];
         for chase in 0.. {
-            let reached = if own { self.carry()? } else { self.publish()? };
+            let commit = self.proven()?;
+            if self.gives_back()? {
+                return Ok(());
+            }
+            let reached = if own {
+                self.carry(&commit)?
+            } else {
+                self.publish(&commit)?
+            };
             if let Some(reached) = reached {
                 stages = reached;
                 break;
@@ -345,25 +359,22 @@ impl Runner<'_> {
     /// Puts the commit on the base of the remote, if the project says so, then
     /// on the branch of this machine: refused there, nothing has moved here.
     /// Nothing when the base moved.
-    fn carry(&self) -> Result<Option<Vec<V>>> {
-        let commit = self.proven()?;
+    fn carry(&self, commit: &str) -> Result<Option<Vec<V>>> {
         let push = self.r["merge"] == "push" && !intermediate(&self.t);
         let mut stages = vec![];
         if push {
-            let Some(merged) = self.push(&commit)? else {
+            let Some(merged) = self.push(commit)? else {
                 return Ok(None);
             };
             stages.push(merged)
         }
-        Ok(git::integrate(self.c, &self.w, &commit, push)?.then_some(stages))
+        Ok(git::integrate(self.c, &self.w, commit, push)?.then_some(stages))
     }
     /// Opens the request of an approved commit, or updates the one it has. The
     /// host merges it with what landed since. Nothing when nobody has to look
     /// at it before Relais merges it: its checks then run on the latest base.
-    fn publish(&mut self) -> Result<Option<Vec<V>>> {
-        let commit = self.proven()?;
-        let auto = self.t["evidence"].s("approval").starts_with("auto:");
-        if auto && self.r["merge"] != "person" && git::overtaken(&self.w)? {
+    fn publish(&mut self, commit: &str) -> Result<Option<Vec<V>>> {
+        if self.ruled() && self.r["merge"] != "person" && git::overtaken(&self.w)? {
             return Ok(None);
         }
         git::assert_base(&self.w)?;
@@ -380,18 +391,53 @@ impl Runner<'_> {
         )?;
         Ok(Some(vec![]))
     }
+    /// Whether the rule of the project has approved this delivery: no person has
+    /// read it.
+    fn ruled(&self) -> bool {
+        self.t["evidence"].s("approval").starts_with("auto:")
+    }
+    /// Takes a delivery back to work, with the reason. It is said in the
+    /// language of whoever reads the history.
+    fn reopen(&mut self, text: &str) -> Result<()> {
+        let claim = &self.t["claim"];
+        let body = json!({"sha":self.t["evidence"]["sha"],"text":text,"work":true,"session":self.t["session"],
+            "manual":claim["manual"],"watch":claim["watched"],"managed":claim["managed"]});
+        self.set("refresh", body.compact())
+    }
+    /// A note that came once the work was handed in, during its review for
+    /// instance, goes to the session when nobody else reads it before the
+    /// delivery. A person who approves has the thread before them.
+    fn gives_back(&mut self) -> Result<bool> {
+        let by = self.t["evidence"].s("approval");
+        let read = !by.is_empty() && !by.starts_with("auto:");
+        if !self.noted() || read || self.arrived()? {
+            return Ok(false);
+        }
+        match self.reopen("A note was added: the session reads it before the delivery.") {
+            // A store of an earlier release does not know this step: the note
+            // then stays in the thread.
+            Err(e) if matches!(status(&e), 404 | 409) => self.ownership().map(|()| false),
+            done => done.map(|()| true),
+        }
+    }
+    /// Whether the commit to deliver is on its base already. Only what follows
+    /// is left to do: a session would find nothing to change there.
+    fn arrived(&self) -> Result<bool> {
+        let (t, r) = (&self.t, &self.r);
+        if !intermediate(t) && r["delivery"] != "integration" {
+            return Ok(false);
+        }
+        let live = git::current_base(self.c, t.s("project"), r, t)?;
+        git::arrived(t, r, &self.w, &live)
+    }
     /// Takes the new base into a commit that waits for its delivery, and checks
     /// the result. What needs a decision goes to a session, if this job opens
     /// any.
     fn refresh(&mut self) -> Result<()> {
         let before = self.t["evidence"].clone();
-        let claim = &self.t["claim"];
-        // Said in the language of whoever reads the history.
         let text = "The base advanced: it is merged here and the checks run again.";
-        let body = json!({"sha":before["sha"],"text":text,"work":true,"session":self.t["session"],
-            "manual":claim["manual"],"watch":claim["watched"],"managed":claim["managed"]});
         // A store of an earlier release does not know this step.
-        self.set("refresh", body.compact()).map_err(|_| {
+        self.reopen(text).map_err(|_| {
             fault(
                 409,
                 "The base advanced. Resume to refresh the branch and checks.",
@@ -581,10 +627,10 @@ impl Runner<'_> {
             s.w=git::checked(s.c,&s.t)?;
             check!(s.t["claim"]["device"]==s.c.device(),403,"Only the claiming device can deliver");
             if let Some(h)=human{
-                let commit=s.t["evidence"].s("sha");
+                let commit=s.t["evidence"].s("sha").to_owned();
                 check!(s.t["state"]=="review"&&!commit.is_empty()&&h["sha"]==commit,409,"Review the entire verified commit.");
                 s.ownership()?;
-                git::assert_clean(s.c,&s.w,commit)?;
+                git::assert_clean(s.c,&s.w,&commit)?;
                 git::assert_recipe(s.c,&s.w,&s.t,&s.c.recipe(s.t.s("project"))?)?;
                 gates::frozen(&s.w)?;
                 s.executing=true;

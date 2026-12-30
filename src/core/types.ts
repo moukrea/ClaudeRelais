@@ -600,6 +600,8 @@ export function eventText(action: string, raw: string, lang: 'en' | 'fr') {
               'Mise à jour de la branche et des contrôles avant validation.',
             'The base advanced: it is merged here and the checks run again.':
               'La base a avancé : elle est fusionnée ici et les contrôles sont rejoués.',
+            'A note was added: the session reads it before the delivery.':
+              'Une note a été ajoutée : la session la lit avant la livraison.',
           }[raw] ?? raw;
         break;
       case 'review':

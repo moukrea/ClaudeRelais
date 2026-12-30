@@ -60,7 +60,7 @@ pub(crate) fn event(action: &str, raw: &str) -> String {
     }
     let text = if fr() {
         match action {
-            "edit" if raw == "Updated without changing the request" => {
+            "edit" if raw == crate::store::lifecycle::MOVED => {
                 "Mis à jour sans changer la demande".into()
             }
             "edit" => "Description mise à jour".into(),

@@ -2,6 +2,9 @@
 //! never enter this layer. Only the device holding a claim can submit proof.
 use super::*;
 const STAGES: &[&str] = &["merged", "published", "deployed"];
+/// What an edit that asks for nothing else leaves in the history: the ticket
+/// only has another place in the list.
+pub(crate) const MOVED: &str = "Updated without changing the request";
 pub(crate) fn spec(b: &V, a: &V) -> Result<V> {
     let scope = opt_array(&b["scope"], SCOPE_PATHS, 300)?;
     for item in &scope {
@@ -586,7 +589,7 @@ pub(super) fn evolve(
                 t.without(&["waitingOnRequest"])
             }
             if same {
-                return Ok("Updated without changing the request".into());
+                return Ok(MOVED.into());
             }
             t["started"] = json!(false);
             t.without(&[

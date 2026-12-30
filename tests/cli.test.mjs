@@ -36,6 +36,37 @@ test('Express calls only the patch model and preserves the checkout', (t) => {
   assert.equal(git('status', '--porcelain'), '');
   assert.equal(existsSync(join(dir, 'profiles/local/store.sqlite')), true);
 });
+test('The patch model is told what was said on the ticket, or leaves it to a session', (t) => {
+  for (const [role, times] of [
+    ['patch', 1],
+    ['worker', 100],
+  ]) {
+    const { tmp, cli, env } = fixture(t);
+    env.FAKE_CLAUDE_RECORD = join(tmp, 'seen');
+    const { id } = cli('quick', 'Return 42', '--scope', 'answer.cjs', '--no-run');
+    cli('note', id, 'Use the constant of the config file. '.repeat(times));
+    assert.equal(cli('go', id).state, 'delivered');
+    assert.deepEqual(
+      cli('runs', id).map((r) => r.role),
+      [role],
+    );
+    const { opening } = JSON.parse(readFileSync(join(tmp, `seen.${role}.json`), 'utf8'));
+    assert.ok(opening.includes('Use the constant of the config file'), opening);
+  }
+});
+test('A long request takes one patch as long as nothing more was said', (t) => {
+  const { cwd, cli, git } = fixture(t);
+  const text = 'module.exports = 40\n' + '// Nothing more to say on this value\n'.repeat(180);
+  writeFileSync(join(cwd, 'answer.cjs'), text);
+  git('-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-qam', 'Longer');
+  const criteria = 'Return 42. ' + 'Keep what is around it. '.repeat(100);
+  const { id, state } = cli('quick', 'Return 42', '--criteria', criteria, '--scope', 'answer.cjs');
+  assert.equal(state, 'delivered');
+  assert.deepEqual(
+    cli('runs', id).map((r) => r.role),
+    ['patch'],
+  );
+});
 test('An out-of-scope patch hands the same ticket to an implementer', (t) => {
   const { cli } = fixture(t, 'fallback');
   const ticket = cli('quick', 'Return 42', '--scope', 'answer.cjs');
@@ -255,7 +286,7 @@ test('The whole thread goes with the agent, and a resumed one gets the notes add
   assert.ok(resumed.args.includes('--resume'));
   assert.ok(resumed.opening.includes('"notes":["Use the constant of the config file"]'));
   assert.ok(!resumed.opening.includes('Keep the old rounding.'));
-  assert.match(resumed.opening, /added to the ticket while you were stopped/);
+  assert.match(resumed.opening, /added to the ticket since you last read it/);
 });
 test('An option written before the command opens no conversation', (t) => {
   const { cli, run } = fixture(t);
