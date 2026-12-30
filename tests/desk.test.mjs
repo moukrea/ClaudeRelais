@@ -98,3 +98,25 @@ test('A question still resumes its job when notes came before the answer', async
   await until(() => !running(id) && get(id).state === 'approval', 'the job resumed');
   assert.equal(get(id).usage.requests, 2);
 });
+test('Work answered then put off goes on at its date, with only a conversation open', async (t) => {
+  const { attach, running, opened, cli, get, launch } = desk(t);
+  await attach();
+  const { id } = launch();
+  await until(() => opened().length && !running(id), 'automatic opening');
+  const url = new URL(opened()[0]);
+  const { ws, messages } = connectTo(url, new URLSearchParams(url.hash.slice(1)).get('join'));
+  t.after(() => ws.terminate());
+  await until(() => messages.some((m) => m.type === 'state' && m.rows.length), 'the question');
+  // Nothing goes on before the answer is put off.
+  cli('admin', 'pause');
+  ws.send(JSON.stringify({ type: 'answer', id, rev: get(id).rev, choice: 0 }));
+  await until(() => get(id).state === 'paused', 'the answer');
+  assert.equal(cli('edit', id, '--not-before', '+2h').resumeRequested, true);
+  cli('admin', 'pause', '--off');
+  await pause(1500);
+  assert.deepEqual([get(id).state, get(id).attempts], ['paused', 1]);
+  // Nothing else than its time tells the conversation.
+  cli('edit', id, '--not-before', new Date(Date.now() + 3000).toISOString());
+  await until(() => !running(id) && get(id).state === 'approval', 'the job resumed');
+  assert.equal(get(id).usage.requests, 2);
+});

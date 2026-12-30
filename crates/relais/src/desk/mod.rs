@@ -146,6 +146,8 @@ struct Desk {
     cursor: String,
     until: Option<Instant>,
     retry: Option<Instant>,
+    /// When the first ticket that was put off is due, by the time of day.
+    due: Option<i64>,
     failures: u32,
     missed: u32,
 }
@@ -321,6 +323,7 @@ impl Desk {
         self.cursor.clear();
         self.questions.clear();
         self.retry = None;
+        self.due = None;
         self.more = false;
         if let Some(p) = &mut self.panel {
             p.update(&[], false, false)
@@ -389,6 +392,7 @@ impl Desk {
     }
     fn update(&mut self) -> Result<()> {
         self.retry = None;
+        self.due = None;
         self.permissions()?;
         let requested = now();
         let data = alerts::feed(&self.c, &self.cursor, 4500, &self.scope, true)?;
@@ -438,11 +442,14 @@ impl Desk {
         }
         self.reopen = false;
         self.paint();
+        let mut due = vec![];
         for row in &recent {
             if (row["kind"] == "ready" || row.i("resume") == 1 || row.b("resume"))
                 && self.can_launch(row)
             {
-                continuation::resume(&self.c, std::slice::from_ref(*row), self.portal(row))?;
+                let one = std::slice::from_ref(*row);
+                let tasks = continuation::resume(&self.c, one, self.portal(row))?;
+                due.extend(tasks.iter().filter_map(|task| task["at"].as_i64()))
             }
         }
         // An approval given elsewhere takes its delivery out of the feed.
@@ -473,6 +480,7 @@ impl Desk {
         } else {
             0
         };
+        self.due = due.into_iter().min();
         if failed || more {
             self.retry = Some(
                 Instant::now()
@@ -493,11 +501,23 @@ impl Desk {
                 return Ok(());
             }
             let wait = self.until.into_iter().chain(self.retry).min();
-            let event = if let Some(at) = wait {
-                match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
+            let wait = wait.map(|at| at.saturating_duration_since(Instant::now()));
+            // Such a wait stops with the machine when it sleeps: the time of day
+            // is read again every minute.
+            let due = self
+                .due
+                .map(|at| Duration::from_millis((at - now()).clamp(0, 60_000) as u64));
+            let event = if let Some(wait) = wait.into_iter().chain(due).min() {
+                match rx.recv_timeout(wait) {
                     Ok(e) => e,
                     Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
                     Err(_) if self.until.is_some_and(|t| t <= Instant::now()) => return Ok(()),
+                    Err(_)
+                        if self.retry.is_none_or(|t| t > Instant::now())
+                            && self.due.is_none_or(|at| at > now()) =>
+                    {
+                        continue;
+                    }
                     Err(_) => Event::Refresh,
                 }
             } else {
@@ -602,6 +622,7 @@ pub(crate) fn serve(c: Client) -> Result<()> {
         cursor: String::new(),
         until: None,
         retry: None,
+        due: None,
         failures: 0,
         missed: 0,
     };
