@@ -22,6 +22,8 @@ mod call;
 mod proof;
 mod ship;
 pub(crate) use call::TOGETHER;
+use proof::by_change;
+pub(crate) use proof::cleared;
 
 /// What a ticket needs from the settings of its project. The list asks as well,
 /// at each look: no process starts here.
@@ -140,11 +142,15 @@ pub(crate) fn tuned(r: &V, t: &V, role: &str) -> V {
 pub(crate) fn plain(t: &V, r: &V) -> bool {
     r["flow"] != "guided" && r["agents"] != "sealed" && t["proof"] != "tests"
 }
-/// The guided path asks for a plan first: the ticket is sensitive, or does
-/// not say where the change belongs.
+/// The guided path asks for a plan first: the ticket is sensitive, by what it
+/// was called, what it changed or what it asks for.
 pub(crate) fn high(t: &V, r: &V) -> bool {
-    t["risk"] == "high"
-        || (t["scope"].list().is_empty() && t["proof"] != "report")
+    t["risk"] == "high" || by_request(t, r)
+}
+/// Whether a request names sensitive files, or does not say where the change
+/// belongs.
+fn by_request(t: &V, r: &V) -> bool {
+    (t["scope"].list().is_empty() && t["proof"] != "report")
         || git::sensitive(
             r,
             &t["scope"]
@@ -194,11 +200,12 @@ fn request(t: &V) -> String {
 /// What a session had handed in, if the work still stands as it left it and
 /// the ticket still asks for the same. An edit can also take back the plan that
 /// the guided path hands in with it: a session then writes it again.
-fn left(t: &V, w: &V, r: &V) -> Result<Option<V>> {
+fn left(t: &V, w: &V, r: &V, events: &[V]) -> Result<Option<V>> {
     let handed = &w["handed"];
     let same = handed["request"].is_null() || handed["request"] == request(t);
     let planned = plain(t, r)
-        || (t.has("plan") || t["route"] == "express") && (t["risk"] != "high" || t.b("planOK"));
+        || (t.has("plan") || t["route"] == "express")
+            && (t["risk"] != "high" || t.b("planOK") || by_change(t, w, r, events));
     let stands = handed.is_object()
         && same
         && planned
@@ -715,11 +722,7 @@ impl<'a> Runner<'a> {
             self.w["peers"] = json!(peers);
             git::save(self.c, &self.w)?
         }
-        if resume
-            && self.t["state"] == "working"
-            && (!self.w.has("session")
-                || (!plain(&self.t, &self.r) && !self.t.b("planOK") && self.t["risk"] == "high"))
-        {
+        if resume && self.t["state"] == "working" && (!self.w.has("session") || self.unplanned()?) {
             self.set("session", json!({"session":uid()}))?
         }
         if self.opts.b("retry") {
@@ -802,7 +805,7 @@ impl<'a> Runner<'a> {
             return Ok(None);
         }
         if !before.is_object() {
-            let handed = left(t, &w, &self.r).unwrap_or_default();
+            let handed = left(t, &w, &self.r, details["events"].list()).unwrap_or_default();
             return Ok(handed.filter(|_| !self.noted()));
         }
         let clean = git::dirty(tree(&w)).is_ok_and(|dirty| !dirty);
@@ -819,9 +822,15 @@ impl<'a> Runner<'a> {
         }
         Ok(accepted)
     }
+    /// Whether the guided path has no other plan to ask for: only its own change
+    /// has made this ticket sensitive.
+    fn spared(&self) -> Result<bool> {
+        let (t, r) = (&self.t, &self.r);
+        let asked = !plain(t, r) && t["risk"] == "high" && !t.b("planOK");
+        Ok(asked && by_change(t, &self.w, r, self.details()?["events"].list()))
+    }
     /// The store takes no sensitive work on the guided path before its plan is
-    /// accepted. What its own change has made sensitive was planned already:
-    /// that plan is sent again, and no session writes another one.
+    /// accepted. The one a ticket has is sent again: no session writes another.
     fn planned(&mut self) -> Result<bool> {
         let t = &self.t;
         if plain(t, &self.r) || !high(t, &self.r) || t.b("planOK") || !t.has("plan") {
@@ -829,6 +838,19 @@ impl<'a> Runner<'a> {
         }
         let text = t.s("plan").to_owned();
         self.plan(&text)
+    }
+    /// Whether the guided path wants a plan before sensitive work goes on. What
+    /// only its own change has made sensitive had one before that: it holds
+    /// where no person reads the plans.
+    fn unplanned(&self) -> Result<bool> {
+        let (t, r) = (&self.t, &self.r);
+        if plain(t, r) || t.b("planOK") || !high(t, r) {
+            return Ok(false);
+        }
+        let holds = t.has("plan")
+            && init::by_checks(&self.me()?, t.s("project"))
+            && by_change(t, &self.w, r, self.details()?["events"].list());
+        Ok(!holds)
     }
     /// A session that ended without leaving a mark in the files has settled their
     /// conflicts: what sends the work back to it does not ask for that again.
@@ -864,30 +886,24 @@ impl<'a> Runner<'a> {
             loop {
                 // Back on a review or a delivery: the checks have passed.
                 let implement = !matches!(s.t.s("state"), "review" | "landing");
-                if implement
-                    && done.is_none()
-                    && !plain(&s.t, &s.r)
-                    && !s.t.b("planOK")
-                    && high(&s.t, &s.r)
-                {
-                    // Its own change has raised the risk of a ticket that goes
-                    // back to its session: that one has written the plan.
+                if implement && done.is_none() && s.unplanned()? {
+                    // The session that wrote the plan goes on with it.
                     let own = s.t["session"] == s.w["session"];
                     if own && s.t.has("plan") {
-                        if !s.planned()? {
+                        if !s.spared()? && !s.planned()? {
                             return Ok(());
                         }
+                    } else {
+                        if own || std::mem::take(&mut s.patched) {
+                            s.set("session", json!({"session":uid()}))?
+                        }
+                        let answer = s.call("plan", None)?;
+                        if s.question(&answer)? || !s.plan(&fitted(&answer["plan"], 1600)?)? {
+                            return Ok(());
+                        }
+                        s.set("session", json!({"session":uid()}))?;
                         continue;
                     }
-                    if own || std::mem::take(&mut s.patched) {
-                        s.set("session", json!({"session":uid()}))?
-                    }
-                    let answer = s.call("plan", None)?;
-                    if s.question(&answer)? || !s.plan(&fitted(&answer["plan"], 1600)?)? {
-                        return Ok(());
-                    }
-                    s.set("session", json!({"session":uid()}))?;
-                    continue;
                 }
                 let step = match done.take() {
                     _ if !implement => Ok(()),

@@ -301,6 +301,16 @@ test('A correction that leaves the sensitive files as they were keeps the review
   const asked = await reviewed('asked-review', 'high');
   const [again, both] = await asked.correct('Yes, but name the constant.', () => asked.sum('total'));
   assert.deepEqual([again.review, both], [review, 2]);
+
+  // So is a ticket that someone calls sensitive once it was reviewed.
+  const called = await reviewed('called-review');
+  cli(called.cwd, 'correct', called.id, 'Name the constant.');
+  cli(called.cwd, 'edit', called.id, '--high');
+  cli(called.cwd, 'go', called.id, '--manual');
+  called.sum('total');
+  cli(called.cwd, 'finish', called.id, 'It has a name.');
+  const { ticket } = await client.get(called.id);
+  assert.deepEqual([ticket.state, ticket.evidence.review], ['review', undefined]);
 });
 
 test('Dependencies left in the worktree go back to the model once, and it delivers without them', async (t) => {

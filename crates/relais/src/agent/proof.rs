@@ -3,13 +3,31 @@ use super::*;
 const CHASES: usize = 5;
 /// The changed lines above which the work of an agent is read by another one.
 const LONG: i64 = 400;
-/// Whether a ticket may have been edited since this entry. The store gives its
-/// latest entries, the last one first: those it leaves out may hold an edit.
-fn edited(events: &[V], since: i64) -> bool {
+/// Whether a ticket may ask for something else since this entry: it was edited,
+/// even to say once more that it is sensitive, or a plan went out to be read.
+/// The store gives its latest entries, the last one first: those it leaves out
+/// may hold one of them.
+fn renewed(events: &[V], since: i64) -> bool {
+    let asks = |e: &V| matches!(e.s("action"), "edit" | "plan");
     events.last().is_none_or(|e| e.i("rev") > since + 1)
-        || events
-            .iter()
-            .any(|e| e["action"] == "edit" && e.i("rev") > since)
+        || events.iter().any(|e| e.i("rev") > since && asks(e))
+}
+/// Whether only its own change has made a ticket sensitive, and nobody was
+/// asked about a plan since. The guided path wants to know that it went through
+/// its first steps too, for a request that is not sensitive itself.
+pub(super) fn by_change(t: &V, w: &V, r: &V, events: &[V]) -> bool {
+    let guided = !by_request(t, r) && (t.has("plan") || t["route"] == "express");
+    t["risk"] == "high"
+        && w.has("raised")
+        && (plain(t, r) || guided)
+        && !renewed(events, w.i("raised"))
+}
+/// Whether the guided path takes work as it is, without another plan to approve.
+pub(crate) fn cleared(c: &Client, t: &V, w: &V, r: &V) -> Result<bool> {
+    Ok(plain(t, r)
+        || t["risk"] != "high"
+        || t.b("planOK")
+        || by_change(t, w, r, c.get(t.s("id"))?["events"].list()))
 }
 impl Runner<'_> {
     /// Whether a change is too long to go without a second reading. The person
@@ -197,15 +215,17 @@ impl Runner<'_> {
                     || git::sensitive(r, &files)
                     || individual.iter().any(|f| !in_scope(f, &t["scope"])));
         // Nobody asked for the review of this ticket: only its change calls one.
-        let raised = t["risk"] != "high" || t.b("byScope");
+        // On the guided path, a sensitive scope has had its plan approved.
+        let raised = t["risk"] != "high" || plain && t.b("byScope");
+        // What only its own change has made sensitive had its plan before that:
+        // the store asks for no other one, as on the plain path.
+        let spared = self.spared()?;
         let body = green.with(json!({
             "inline":inline,"commands":commands,"base":w["combinedBase"].as_str().unwrap_or(w.s("base")),"summary":summary,"assumptions":assumptions,"findings":findings,
-            "files":files,"complete":!force&&init::automatic(r),"high":high,"plain":plain.then_some(true),
+            "files":files,"complete":!force&&init::automatic(r),"high":high,"plain":(plain||spared).then_some(true),
             "red":w["red"]["sha"]
         }).compact());
-        // Work that its own change has made sensitive comes back here without a
-        // session when its base has moved.
-        if self.t["risk"] == "high" && !self.planned()? {
+        if self.t["risk"] == "high" && !spared && !self.planned()? {
             return Ok(());
         }
         if !self.hand_in(&body)? {
@@ -265,17 +285,13 @@ impl Runner<'_> {
         let (t, w, r) = (&self.t, &self.w, &self.r);
         let (e, before) = (&t["evidence"], &w["reviewed"]);
         if t["route"] != "here"
-            || !e.b("plain")
+            || !plain(t, r)
             || r["review"] == "always"
-            || !w.has("raised")
             || before.s("part").is_empty()
             || before["part"] != git::sensitive_part(tree(w), e.s("base"), r)?
             || self.long(&strings(&e["files"]))?
+            || !by_change(t, w, r, self.details()?["events"].list())
         {
-            return Ok(false);
-        }
-        // Edited since, the ticket may ask for a review, or for something else.
-        if edited(self.c.get(t.s("id"))?["events"].list(), w.i("raised")) {
             return Ok(false);
         }
         let text = format!(
@@ -612,7 +628,8 @@ impl Runner<'_> {
         // The session had finished, and its checks did not go to their end.
         if !before.is_object() && self.t["state"] == "paused" {
             let w = git::checked(self.c, &self.t)?;
-            if let Some(handed) = left(&self.t, &w, &self.r)? {
+            let details = self.details()?;
+            if let Some(handed) = left(&self.t, &w, &self.r, details["events"].list())? {
                 return self.protect(|s| {
                     s.opts
                         .merge(json!({"manual":true,"recheck":true,"machine":true}));
@@ -630,8 +647,9 @@ impl Runner<'_> {
             409,
             "Recheck requires a pending review or an interrupted delivery."
         );
+        let w = git::read(self.c, self.t.s("id"))?;
         check!(
-            plain(&self.t, &self.r) || self.t["risk"] != "high" || self.t.b("planOK"),
+            cleared(self.c, &self.t, &w, &self.r)?,
             409,
             "Approve the plan before resuming with go."
         );
@@ -682,13 +700,18 @@ impl Runner<'_> {
 mod tests {
     use super::*;
     #[test]
-    fn an_edit_out_of_sight_counts_as_one() {
-        let entry = |rev: i64, action: &str| json!({"rev":rev,"action":action});
-        let events = [entry(9, "submit"), entry(8, "edit"), entry(7, "submit")];
-        assert!(edited(&events, 7) && !edited(&events, 8));
+    fn a_ticket_asks_for_something_else_once_edited_or_planned() {
+        // Called sensitive once more, it leaves no other trace.
+        let detail = crate::store::lifecycle::MOVED;
+        let entry = |rev: i64, action: &str| json!({"rev":rev,"action":action,"detail":detail});
+        for asked in ["edit", "plan"] {
+            let events = [entry(9, "submit"), entry(8, asked), entry(7, "submit")];
+            assert!(renewed(&events, 7) && !renewed(&events, 8));
+        }
+        assert!(!renewed(&[entry(8, "note"), entry(7, "submit")], 7));
         // The store left out what came before.
         let latest = [entry(9, "submit"), entry(8, "start")];
-        assert!(edited(&latest, 6) && !edited(&latest, 7));
-        assert!(edited(&[], 6));
+        assert!(renewed(&latest, 6) && !renewed(&latest, 7));
+        assert!(renewed(&[], 6));
     }
 }

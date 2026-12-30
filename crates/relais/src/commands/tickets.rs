@@ -859,14 +859,14 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
                     "Only a report ticket takes --report or --file."
                 )
             }
-            let plain = agent::plain(t, &c.recipe(t.s("project"))?);
+            let r = c.recipe(t.s("project"))?;
             check!(
-                plain || t.has("plan") || t["route"] == "express",
+                agent::plain(t, &r) || t.has("plan") || t["route"] == "express",
                 409,
                 "Write the plan first with claude-relais plan ID \"…\"."
             );
             check!(
-                plain || t["risk"] != "high" || t.b("planOK"),
+                agent::cleared(c, t, &git::read(c, t.s("id"))?, &r)?,
                 409,
                 "Approve the plan before starting"
             );

@@ -1339,6 +1339,11 @@ for (const kind of ['binary', 'pages'])
       );
       assert.equal(refused.state, 'paused');
       assert.equal(refused.reviews, 1);
+      // Corrected by hand, it needs no plan either: only its change called for
+      // that review.
+      cli('go', id, '--manual');
+      rmSync(join(worktree, 'unexpected'));
+      assert.equal(cli('finish', id, 'Updated value').state, 'review');
     } else {
       const accepted = cli(
         'review',

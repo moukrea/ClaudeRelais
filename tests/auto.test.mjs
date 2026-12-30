@@ -927,10 +927,15 @@ test('A note added while a delivery waits for its turn reaches the session', asy
 });
 
 test('A note added to a review that stopped reaches the session before the next one', async (t) => {
-  for (const how of ['stopped', 'died']) {
+  for (const [how, ...asked] of [
+    ['stopped', '--sensitive', '*.cjs'],
+    ['died', '--sensitive', '*.cjs'],
+    // Nobody reads the plans there: the one it had still holds.
+    ['stopped', '--review', 'always', '--flow', 'guided'],
+  ]) {
     const f = start(t);
     f.rule();
-    f.cli('init', '--project', 'demo', '--sensitive', '*.cjs');
+    f.cli('init', '--project', 'demo', ...asked);
     const [id, go] = await held(f, 'review');
     if (how === 'stopped') f.cli('stop', id);
     else {
@@ -945,7 +950,7 @@ test('A note added to a review that stopped reaches the session before the next 
     assert.equal(f.cli('go', id).state, 'delivered');
     assert.ok(told(f).includes('Also say why'), told(f));
     // Only what its session hands in next is read again.
-    assert.deepEqual(f.roles(id).slice(before), ['worker', 'review'], how);
+    assert.deepEqual(f.roles(id).slice(before), ['worker', 'review'], how + ' ' + asked);
   }
 });
 
@@ -1030,18 +1035,115 @@ test('A plan that the rule of the project accepts is followed at once', (t) => {
   assert.deepEqual([state, f.roles(id)], ['delivered', ['plan', 'worker', 'review']]);
 });
 
-test('Work that its own change made sensitive keeps its plan when its base moves', async (t) => {
+test('Work that its own change made sensitive is not planned again when its base moves', async (t) => {
+  // A quick change has no plan at all.
+  for (const role of ['worker', 'patch']) {
+    const f = start(t);
+    f.remote();
+    f.rule();
+    const asked = ['--flow', 'guided', '--review', 'always', '--merge', 'push', '--accept'];
+    f.cli('init', '--project', 'demo', ...asked);
+    const push = f.colleague('notes.txt', 'Theirs');
+    const quick = (...args) => f.cli('quick', 'Return 42', '--scope', 'answer.cjs', ...args);
+    const [id, go] = await held(f, 'review', role === 'patch' ? quick : f.draft);
+    execFileSync('/bin/sh', ['-c', push]);
+    go();
+    await until(() => f.get(id).state === 'delivered', 'the delivery · ' + role);
+    assert.deepEqual(f.roles(id), [role, 'review']);
+  }
+});
+
+for (const command of ['land', 'recheck'])
+  test(`Nor is it when a person approves: ${command} shows them the new commit`, (t) => {
+    const f = start(t, 'spread');
+    f.remote();
+    f.cli('init', '--project', 'demo', '--flow', 'guided', '--merge', 'push', '--accept');
+    const push = f.colleague('notes.txt', 'Theirs');
+    const { id, evidence } = f.draft('--start');
+    if (command === 'land') f.cli('approve', id, '--commit', evidence.sha);
+    execFileSync('/bin/sh', ['-c', push]);
+    const { state, point, evidence: now } = f.cli(command, id);
+    assert.deepEqual([state, point.kind], ['approval', 'delivery']);
+    assert.notEqual(now.sha, evidence.sha);
+    assert.deepEqual(f.roles(id), ['worker', 'review']);
+  });
+
+for (const [how, rules, ...called] of [
+  ['A ticket declared sensitive', [], '--high'],
+  ['A ticket that names sensitive files', ['--sensitive', '*.cjs']],
+])
+  for (const command of ['land', 'recheck'])
+    test(`${how} still needs a plan once its project wants one · ${command}`, (t) => {
+      const f = start(t);
+      const main = f.remote();
+      f.cli('init', '--project', 'demo', '--merge', 'push', '--accept', ...rules);
+      const push = f.colleague('notes.txt', 'Theirs');
+      const { id, state, evidence } = f.draft(...called, '--start');
+      assert.deepEqual([state, f.roles(id)], ['approval', ['worker', 'review']]);
+      if (command === 'land') f.cli('approve', id, '--commit', evidence.sha);
+      f.cli('tune', '--flow', 'guided');
+      execFileSync('/bin/sh', ['-c', push]);
+      const theirs = main();
+      assert.notEqual(f.run(command, id).status, 0);
+      assert.equal(f.said(id).filter((s) => s.startsWith('submit')).length, 1);
+      assert.equal(main(), theirs);
+    });
+
+for (const [how, since] of [
+  [
+    'A plan that a person refused',
+    (f, id) => {
+      assert.equal(f.cli('go', id).point.kind, 'plan');
+      f.cli('answer', id, 'Another way');
+    },
+  ],
+  ['The plan of a ticket called sensitive since', (f, id) => f.cli('edit', id, '--high')],
+])
+  test(`${how} is not passed over by hand`, (t) => {
+    const f = start(t);
+    f.cli('init', '--project', 'demo', '--flow', 'guided', '--review', 'always');
+    const { id, state } = f.cli('quick', 'Return 42', '--scope', 'answer.cjs', '--start');
+    assert.equal(state, 'approval');
+    f.cli('correct', id, 'Say why');
+    since(f, id);
+    f.cli('go', id, '--manual');
+    assert.match(f.run('finish', id, 'Return 42').stderr, /Approve the plan before starting/);
+  });
+
+test('Work done by hand without a scope lands on a base that moved, its plan accepted again', (t) => {
   const f = start(t);
   f.remote();
   f.rule();
-  const asked = ['--flow', 'guided', '--review', 'always', '--merge', 'push', '--accept'];
-  f.cli('init', '--project', 'demo', ...asked);
-  f.colleague('notes.txt', 'Theirs');
-  const [id, go] = await held(f, 'review');
-  execFileSync('sh', [join(f.tmp, 'push.sh')]);
-  go();
-  await until(() => f.get(id).state === 'delivered', 'the delivery');
-  assert.deepEqual(f.roles(id), ['worker', 'review']);
+  f.cli('init', '--project', 'demo', '--flow', 'guided', '--merge', 'push', '--accept');
+  const push = f.colleague('notes.txt', 'Theirs');
+  const { id } = f.cli('ticket', 'Return 42', '--criteria', 'It returns 42');
+  const { worktree } = f.cli('go', id, '--manual');
+  f.cli('plan', id, 'Change the value');
+  writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42\n');
+  const { state, evidence } = f.cli('finish', id, 'It returns 42');
+  assert.equal(state, 'review');
+  execFileSync('/bin/sh', ['-c', push]);
+  const read = ['--manual', '--commit', evidence.sha, '--summary', 'Read'];
+  assert.equal(f.cli('review', id, ...read).state, 'delivered');
+});
+
+test('A review that refuses such work sends it back to its session, not to a new plan', (t) => {
+  const f = start(t, 'reject');
+  f.rule();
+  f.cli('init', '--project', 'demo', '--flow', 'guided', '--review', 'always');
+  const { id, state } = f.draft('--start');
+  assert.equal(state, 'paused');
+  const runs = f.cli('runs', id);
+  assert.deepEqual(
+    runs.map((r) => [r.role, r.resume]),
+    [
+      ['worker', false],
+      ['review', false],
+      ['worker', true],
+      ['review', false],
+    ],
+  );
+  assert.equal(runs[0].session, runs[2].session);
 });
 
 test('A note added while the work of a person is checked leaves it as it is', async (t) => {
