@@ -82,3 +82,19 @@ test('A managed background question opens once, outlives both terminals and resu
   rmSync(config);
   await until(() => !existsSync(path), 'listener shutdown');
 });
+test('A question still resumes its job when notes came before the answer', async (t) => {
+  const { attach, running, opened, cli, get, launch } = desk(t);
+  await attach();
+  const { id } = launch();
+  await until(() => opened().length && !running(id), 'automatic opening');
+  const url = new URL(opened()[0]);
+  const { ws, messages } = connectTo(url, new URLSearchParams(url.hash.slice(1)).get('join'));
+  t.after(() => ws.terminate());
+  cli('note', id, 'Use the constant of the config file');
+  const { rev } = get(id);
+  const shown = () => messages.some((m) => m.type === 'state' && m.rows[0]?.rev === rev);
+  await until(shown, 'the question as it stands');
+  ws.send(JSON.stringify({ type: 'answer', id, rev, choice: 0 }));
+  await until(() => !running(id) && get(id).state === 'approval', 'the job resumed');
+  assert.equal(get(id).usage.requests, 2);
+});

@@ -254,7 +254,11 @@ impl Service {
         let held = self.held()?;
         if !held {
             for task in continuation::resume(&self.c, &self.rows, None)? {
-                log(&format!("{}{}", tr("Resumed "), task.s("id")))
+                if task.has("at") {
+                    self.wake(task.i("at"))
+                } else {
+                    log(&format!("{}{}", tr("Resumed "), task.s("id")))
+                }
             }
         }
         for task in continuation::deliver(&self.c, |_| true, |_| None)? {

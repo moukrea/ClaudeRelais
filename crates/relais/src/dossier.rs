@@ -216,6 +216,12 @@ pub(crate) fn fresh_notes(details: &V, told: Option<i64>, room: usize) -> Vec<St
     }
     out
 }
+/// Whether a ticket was put off once it had stopped or was answered. Started by
+/// hand before its time, one that asks goes on with its answer all the same.
+pub(crate) fn put_off(details: &V) -> bool {
+    let last = latest(details).into_iter().find(|e| e["action"] != "note");
+    details["ticket"].i("notBefore") > now() && last.is_some_and(|e| e["action"] == "edit")
+}
 /// Whether someone has answered since the last session of the ticket ended. An
 /// older answer is already behind a session that resumes after an incident.
 pub(crate) fn answered(details: &V) -> bool {

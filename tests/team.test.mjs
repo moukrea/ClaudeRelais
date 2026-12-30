@@ -8,6 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import { bin, until } from './fixtures/native.mjs';
 import { suite, invoke } from './fixtures/bridge.mjs';
 import { Client } from './fixtures/http.mjs';
@@ -434,6 +435,49 @@ test('An answer given from another device takes the work up again where it is', 
   await f.delivered([id], [log]);
   const { assignee, attempts } = await f.get(id);
   assert.deepEqual([assignee, attempts], ['bob', 2]);
+});
+
+test('Notes added before an answer leave it the right to take the work up again', async (t) => {
+  const f = await team(t, 'noted', { mode: 'ask' });
+  const ticket = ['Expected result', '--criteria', 'Return 42', '--scope', 'answer.cjs'];
+  const { id } = f.alice.cli('ticket', ...ticket, '--assignee', '*');
+  f.alice.cli('launch', id);
+  const log = f.bob.service();
+  await until(async () => (await f.get(id)).state === 'waiting', 'the question · ' + log(), 40000);
+  // A long answer is written in several parts, the last ones first.
+  for (const text of ['The second part of the answer', 'The third one']) f.alice.cli('note', id, text);
+  assert.equal(f.alice.cli('answer', id, '1', '--start').resumeRequested, true);
+  await f.delivered([id], [log]);
+  assert.equal((await f.get(id)).attempts, 2);
+});
+
+test('Work answered before its date goes on at once, or in its time if it was put off since', async (t) => {
+  for (const [project, put] of [
+    ['early', false],
+    ['later', true],
+  ]) {
+    const f = await team(t, project, { mode: 'ask' });
+    const ticket = ['Expected result', '--criteria', 'Return 42', '--scope', 'answer.cjs'];
+    const { id } = f.alice.cli('ticket', ...ticket, '--assignee', '*', '--not-before', '+2h');
+    // Named by hand, it starts whatever its date.
+    f.bob.cli('go', id, '--background');
+    const log = f.bob.service();
+    await until(async () => (await f.get(id)).state === 'waiting', 'the question · ' + log(), 40000);
+    if (put) {
+      // Nothing goes on before the answer is put off.
+      await store.admin('pause', {});
+      f.alice.cli('answer', id, '1', '--start');
+      assert.equal(f.alice.cli('edit', id, '--not-before', '+3h').resumeRequested, true);
+      await store.admin('pause', { on: false });
+      // Its device looks at the store every five seconds.
+      await pause(7000);
+      assert.deepEqual([(await f.get(id)).state, (await f.get(id)).attempts], ['paused', 1]);
+      // Nothing else than its time tells the service.
+      f.alice.cli('edit', id, '--not-before', new Date(Date.now() + 3000).toISOString());
+    } else f.alice.cli('answer', id, '1', '--start');
+    await f.delivered([id], [log]);
+    assert.equal((await f.get(id)).attempts, 2);
+  }
 });
 
 test('A store that fails for a moment leaves no ticket at work with nobody on it', async (t) => {

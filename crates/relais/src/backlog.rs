@@ -8,6 +8,7 @@ use crate::{
     common::*,
     continuation,
     desk::service,
+    dossier::put_off,
     git, jobs, process,
     session::{self, terminals},
     usage,
@@ -290,11 +291,12 @@ fn hindered(
             format!("{}{}", tr("after "), names.join(", "))
         });
     }
+    Ok(early(t))
+}
+/// What a ticket waits for when it was put off to later.
+fn early(t: &V) -> Option<(String, i64)> {
     let at = t.i("notBefore");
-    if at > now() {
-        return Ok(Some((format!("{}{}", tr("not before "), clock(at)), at)));
-    }
-    Ok(None)
+    (at > now()).then(|| (format!("{}{}", tr("not before "), clock(at)), at))
 }
 /// How a ticket that nothing starts stands: a person has it, or is awaited.
 fn standing(t: &V) -> String {
@@ -474,7 +476,15 @@ pub(crate) fn plan<'a>(
                     continue;
                 }
             },
-            "paused" if here && goes_on(c, t)? && (hand || granted(c, t)?) => Turn::Again,
+            "paused" if here && goes_on(c, t)? && (hand || granted(c, t)?) => {
+                if let Some((why, until)) = early(t) {
+                    if put_off(&c.get(id)?) {
+                        rest.push(row(t, Turn::Waits, why, until));
+                        continue;
+                    }
+                }
+                Turn::Again
+            }
             _ => {
                 rest.push(row(t, Turn::Waits, standing(t), 0));
                 continue;

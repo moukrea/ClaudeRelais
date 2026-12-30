@@ -234,9 +234,9 @@ impl Desk {
     fn register(&mut self, key: String, mut params: V, mut socket: Socket) -> Result<bool> {
         if params.has("hold") {
             let id = ticket_id(params.s("hold"))?;
-            let t = self.c.ticket(&id)?;
-            check!(continuation::held(&self.c, &t)?, 403);
-            params["project"] = t["project"].clone();
+            let details = self.c.get(&id)?;
+            check!(continuation::held(&self.c, &details)?, 403);
+            params["project"] = details["ticket"]["project"].clone();
             self.held.insert(id, params);
             self.schedule();
             ipc::send(&mut socket, &json!({"type":"held"}))?;
@@ -372,9 +372,9 @@ impl Desk {
             {
                 continue;
             }
-            match self.c.ticket(id) {
-                Ok(t) => {
-                    if !continuation::held(&self.c, &t)? {
+            match self.c.get(id) {
+                Ok(details) => {
+                    if !continuation::held(&self.c, &details)? {
                         released.push(id.clone())
                     }
                 }

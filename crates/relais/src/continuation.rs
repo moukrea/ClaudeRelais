@@ -1,6 +1,12 @@
 //! A store event is never authority to run code. A single-use local grant
 //! binds it to the checked-out tree, device, recipe, session and old budget.
-use crate::{client::Client, common::*, config::State, git, ipc, jobs, process};
+use crate::{
+    client::Client,
+    common::*,
+    config::State,
+    dossier::{changed, put_off},
+    git, ipc, jobs, process,
+};
 
 fn path(c: &State, id: &str) -> Result<PathBuf> {
     Ok(jobs::dir(c, id)?.join("question.json"))
@@ -83,7 +89,10 @@ fn recorded(r: &V) -> Vec<V> {
     }
     all
 }
-pub(crate) fn held(c: &Client, t: &V) -> Result<bool> {
+/// Whether the grant of a ticket still holds: it waits for its answer, or has
+/// just had it. Notes may have come before or after.
+pub(crate) fn held(c: &Client, details: &V) -> Result<bool> {
+    let t = &details["ticket"];
     let p = read(c, t.s("id"))?;
     if p["device"] != c.device()
         || p["session"] != t["claim"]["session"]
@@ -91,10 +100,11 @@ pub(crate) fn held(c: &Client, t: &V) -> Result<bool> {
     {
         return Ok(false);
     }
-    Ok((t["rev"] == p["rev"]
+    let since = changed(details, p.i("rev"));
+    Ok((since == 0
         && t["state"] == "waiting"
         && matches!(t["point"].s("kind"), "question" | "plan"))
-        || (t.i("rev") == p.i("rev") + 1
+        || (since == 1
             && t["state"] == "paused"
             && t.b("resumeRequested")
             && (t.has("lastAnswer") || t.has("waitingOnRequest"))))
@@ -146,6 +156,8 @@ fn spent(path: &Path, suffix: &str) -> PathBuf {
     file.push(suffix);
     file.into()
 }
+/// Takes up the tickets that had their answer. One that was put off since comes
+/// with the time it is due.
 pub(crate) fn resume(c: &Client, rows: &[V], portal: Option<&str>) -> Result<Vec<V>> {
     let mut resumed = vec![];
     for s in rows {
@@ -162,10 +174,19 @@ pub(crate) fn resume(c: &Client, rows: &[V], portal: Option<&str>) -> Result<Vec
             continue;
         }
         let p = read(c, id)?;
-        if p["device"] != c.device() || s.i("rev") != p.i("rev") + 1 {
+        if p["device"] != c.device() || s.i("rev") <= p.i("rev") {
             continue;
         }
-        let t = c.ticket(id)?;
+        let mut details = c.get(id)?;
+        // The answer is all that came since the question, its notes aside.
+        if changed(&details, p.i("rev")) != 1 {
+            continue;
+        }
+        if put_off(&details) {
+            resumed.push(json!({"id":id,"at":details["ticket"]["notBefore"]}));
+            continue;
+        }
+        let t = details["ticket"].take();
         let used = spent(
             &path(c, id)?,
             &digest(format!("{}/{}", p.s("device"), p.i("rev"))),
@@ -452,17 +473,23 @@ pub(crate) fn interrupted(c: &Client, t: &V) -> Result<bool> {
         return Ok(false);
     }
     let own = read_json(cut_short(c, t.s("id"))?, V::Null)?;
-    // A person pauses a ticket too: nothing has changed on this one since.
-    let stopped = match t["point"].s("kind") {
+    if !own.is_object()
+        || own["session"] != t["claim"]["session"]
+        || own.i("sent") > 3
+        || own.i("again") != jobs::permits(c, t.s("id"), "again")? as i64
+    {
+        return Ok(false);
+    }
+    // A person pauses a ticket too: nothing has changed on this one since, but
+    // for the notes it was given.
+    Ok(match t["point"].s("kind") {
         "machine" => true,
-        "pause" => own["rev"] == t["rev"],
+        "pause" => {
+            own["rev"] == t["rev"]
+                || own.has("rev") && changed(&c.get(t.s("id"))?, own.i("rev")) == 0
+        }
         _ => false,
-    };
-    Ok(stopped
-        && own.is_object()
-        && own["session"] == t["claim"]["session"]
-        && own.i("sent") <= 3
-        && own.i("again") == jobs::permits(c, t.s("id"), "again")? as i64)
+    })
 }
 
 #[cfg(test)]

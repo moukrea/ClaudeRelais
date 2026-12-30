@@ -449,6 +449,25 @@ test('A ticket cut by the quota waits for the person who took its start back, or
   }
 });
 
+test('A cut ticket that is put off goes on in its time', async (t) => {
+  const f = start(t, 'report-quota');
+  f.rule();
+  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '50');
+  const ids = ['One', 'Two'].map((topic) => f.draft('--proof', 'report', '--topic', topic).id);
+  for (const id of ids) f.cli('launch', id);
+  f.service();
+  const cut = await until(() => ids.find((id) => f.get(id).state === 'paused'), 'the pause', 40000);
+  const [next] = ids.filter((id) => id !== cut);
+  f.cli('edit', cut, '--not-before', '+2h');
+  await until(() => f.get(next).state === 'delivered', 'the next ticket', 40000);
+  assert.deepEqual([f.get(cut).state, f.get(cut).attempts], ['paused', 1]);
+  const [[, turn, why]] = turns(f.cli('status', '--plan')).filter(([id]) => id === cut);
+  assert.ok(turn === 'waits' && why.startsWith('not before '), why);
+  // Nothing else than its time tells the service.
+  f.cli('edit', cut, '--not-before', new Date(Date.now() + 3000).toISOString());
+  await until(() => f.get(cut).state === 'delivered', 'its time', 40000);
+});
+
 test('The next ticket by hand is the one that was cut, whoever had started it', (t) => {
   const f = start(t, 'report-quota');
   const [first, next] = ['One', 'Two'].map((topic) => f.draft('--proof', 'report', '--topic', topic).id);
@@ -1412,8 +1431,9 @@ test('A request that conflicts with what landed since goes back to its session, 
   assert.match(f.git('show', main() + ':answer.cjs'), /42/);
 });
 
-for (const [then, stopped] of [
+for (const [then, stopped, noted] of [
   ['goes on after it', false],
+  ['goes on after it, with the note it was given', false, true],
   ['stays there once a person has stopped it', true],
 ])
   test(`A request that conflicts while another ticket has the place ${then}`, async (t) => {
@@ -1459,6 +1479,7 @@ for (const [then, stopped] of [
       await pause(1500);
       return assert.equal(f.get(first).state, 'paused');
     }
+    if (noted) f.cli('note', first, 'Keep what they wrote too');
     rmSync(gate);
     await until(() => (green(), f.get(first).state === 'delivered'), 'the merge', 40000);
     assert.equal(f.git('show', main() + ':note1.txt'), 'OK');
