@@ -1626,6 +1626,8 @@ const resent = (t, merge = 'person') => {
   if (!alone) {
     approve(ticket);
     f.cli('land', id);
+    // Another command sends it back, which this one names.
+    assert.match(f.run('correct', id, 'Say why').stderr, /sync ID --retry/);
     f.cli('sync', id, '--retry', '--reason', 'Say why');
   }
   const { worktree } = f.cli('go', id, '--manual');

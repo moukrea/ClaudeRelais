@@ -560,6 +560,7 @@ claude-relais diff ID
 | Question             | `answer ID 2 --start` ou `answer ID "Garder la saisie"` puis `go ID`                                                                                                                       |
 | Plan en attente      | `approve ID --start` ou `answer ID "Garder le format précédent"`                                                                                                                           |
 | Correction attendue  | `correct ID "Garder aussi les accents"` puis `go ID`                                                                                                                                       |
+| Demande à corriger   | `sync ID --retry --reason "Garder aussi les accents"` puis `go ID`                                                                                                                         |
 | Livraison en attente | Lire les preuves et `diff ID` sur le poste du travail, puis `approve ID --commit SHA`                                                                                                      |
 | Accord donné         | `land ID` sur le poste qui tient le ticket                                                                                                                                                 |
 | Livraison arrêtée    | `go ID` la reprend où elle s’est arrêtée. Une demande fusionnée entre-temps ferme le ticket                                                                                                |
@@ -578,7 +579,7 @@ Un ticket qui t’attend ne tient aucune place, donc les autres continuent, et u
 
 `consult ID "Pourquoi ce choix ?"` démarre une consultation en lecture seule, payée à part, 0,75 $ par défaut et 3 $ au plus. Elle utilise une copie de la session si possible, sinon la note et le code. `show`, `runs`, `diff` et `note ID "…"` ne démarrent aucun modèle. Une note accepte 12 000 caractères, sur la ligne de commande ou avec `note ID --file notes.md`, et se pose aussi sur un ticket livré ou retiré.
 
-**Une note ajoutée pendant qu’un agent travaille** n’interrompt rien : la même session la lit dès qu’elle s’arrête, avant de rendre son travail. Pendant une relecture, la note renvoie le travail à cette session, sauf si tu approuves la livraison toi-même : tu la lis alors dans l’historique, et `correct ID "…"` renvoie la livraison. Une note ajoutée quand le travail est déjà sur sa base arrive trop tard : ouvre un autre ticket.
+**Une note ajoutée pendant qu’un agent travaille** n’interrompt rien : la même session la lit dès qu’elle s’arrête, avant de rendre son travail. Pendant une relecture, la note renvoie le travail à cette session, sauf si tu approuves la livraison toi-même : tu la lis alors dans l’historique, et `correct ID "…"` renvoie la livraison. Une fois la demande ouverte, c’est `sync ID --retry --reason "…"`. Une note ajoutée quand le travail est déjà sur sa base arrive trop tard : ouvre un autre ticket.
 
 **Pause générale.** `claude-relais admin pause` retient tout départ sur tous les postes, et `admin pause --off` la lève. [Ce qu’elle arrête, et ce qu’elle n’arrête pas](#arrêter-un-ticket-ou-tout-arrêter).
 

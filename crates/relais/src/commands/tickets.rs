@@ -718,11 +718,18 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
         "launch" => backlog::ask(c, t, !o.has("off")),
         "release" | "reopen" => c.change(t, cmd, json!({})),
         "retire" => c.change(t, cmd, json!({"text":o.get("reason")}).compact()),
-        "correct" => c.change(
-            t,
-            cmd,
-            json!({"text":text(12000)?,"files":joined()?,"resume":goes_on()?}).compact(),
-        ),
+        "correct" => {
+            check!(
+                t["point"]["kind"] != "forge",
+                409,
+                "The request is already open. Send it back with sync ID --retry --reason \"…\", then go ID."
+            );
+            c.change(
+                t,
+                cmd,
+                json!({"text":text(12000)?,"files":joined()?,"resume":goes_on()?}).compact(),
+            )
+        }
         "note" => c.change(
             t,
             cmd,
