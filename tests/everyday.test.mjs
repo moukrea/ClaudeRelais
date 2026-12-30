@@ -381,10 +381,12 @@ test('Asked for no commit, the change stays where it is until the person wants o
   say('Why 42?');
   assert.equal(await end('Because the check wants it.'), undefined);
   assert.equal(await state(job.id), 'working');
-  // The very word the note above asks for.
+  // The very word the note above asks for. The change is still described by the
+  // reply that wrote it.
   say('Commit');
   assert.match((await end('Here it is.')).systemMessage, /Reply “yes”/);
-  assert.equal(await state(job.id), 'approval');
+  const { ticket } = await client.get(job.id);
+  assert.deepEqual([ticket.state, ticket.evidence.summary], ['approval', 'It returns 42.']);
 
   // Said of a commit already shown, it holds that one: there is nothing to
   // edit in the project folder.

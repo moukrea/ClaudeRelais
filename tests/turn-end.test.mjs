@@ -568,15 +568,21 @@ test('Interrupted while its checks run, a ticket goes on where it was', async ()
     },
   });
   assert.equal(nothing, undefined);
+  // Stopped, then taken back.
   let ticket;
   for (let n = 0; n < 100; n++) {
     ticket = await state(job.id);
-    if (ticket.state === 'working' && ticket.claim) break;
+    if (ticket.state === 'working' && ticket.attempts > 1) break;
     await delay(100);
   }
-  assert.equal(ticket.state, 'working');
+  assert.deepEqual([ticket.state, ticket.attempts], ['working', 2]);
   assert.equal(git(cwd, 'branch', '--list', branch), '');
   assert.equal(readFileSync(join(job.worktree, 'answer.cjs'), 'utf8'), 'module.exports = 42\n');
+  // Checked after a later reply, it is still described by the one that wrote it.
+  checks.go();
+  say('Go on.');
+  assert.match((await end('I run them again.')).systemMessage, /Reply “yes”/);
+  assert.equal((await state(job.id)).evidence.summary, 'The answer is now 42.');
 });
 
 test('A reply that changed two tickets asks for each of them by name', async () => {

@@ -576,6 +576,12 @@ impl Conversation {
                 }
                 continue;
             }
+            // The reply that leaves a content describes it. Those that follow
+            // without an edit, to answer or to agree, do not.
+            if row["wrote"] != mark {
+                let said = cut(said, crate::handover::NOTE);
+                self.update(&id, json!({"wrote":mark,"said":said}))?
+            }
             let t = match state {
                 Ok(t) if ours => t,
                 Ok(_) => {
@@ -637,10 +643,7 @@ impl Conversation {
                 )
                 .into()
             } else if stop.b("asks") {
-                self.update(
-                    &id,
-                    json!({"said":cut(said,crate::handover::NOTE),"asked":turn["nonce"]}),
-                )?;
+                self.update(&id, json!({"asked":turn["nonce"]}))?;
                 l(
                     "checks and commit will follow your answer",
                     "contrôles et commit après ta réponse",
@@ -832,7 +835,7 @@ impl Conversation {
         // neither does another name.
         let before = if one.row["renamed"] == one.mark {
             git::read(&self.c, id)?.s("summary").to_owned()
-        } else if one.row["held"]["mark"] == one.mark {
+        } else if one.row["wrote"] == one.mark {
             one.row.s("said").to_owned()
         } else {
             String::new()
@@ -946,18 +949,22 @@ impl Conversation {
         let id = one.t.s("id");
         let failed = handed_back(e);
         let error = output(&local_error(&e.to_string()));
+        let gone = form.gone();
         let mine = self.ours(&self.ticket(id)?);
-        if form.gone() || failed {
-            let back = if mine {
-                Ok(V::Null)
-            } else {
-                self.reclaim(id, turn).map(|(_, w)| w)
-            };
-            if form.gone() {
-                // Unfinished checks refuse nothing.
-                self.update(id, json!({"refused":null}))?;
-                return Ok(V::Null);
-            }
+        let back = if mine || !gone && !failed {
+            Ok(V::Null)
+        } else {
+            self.reclaim(id, turn).map(|(_, w)| w)
+        };
+        // Relais commits before it checks: that makes no other content.
+        let mark = git::mark(Path::new(one.row.s("worktree"))).unwrap_or_default();
+        self.update(id, json!({"wrote":mark}))?;
+        if gone {
+            // Unfinished checks refuse nothing.
+            self.update(id, json!({"refused":null}))?;
+            return Ok(V::Null);
+        }
+        if failed {
             return Ok(again(&match back {
                 Ok(w) if w.has("conflicts") => {
                     format!("{id} · {} Then conclude again.", git::unsettled(&w))
@@ -972,7 +979,7 @@ impl Conversation {
         let error = cut(&error, 2000);
         // Refused before any work, as when the machine is busy.
         if mine {
-            self.hold(id, turn, &one.mark)?;
+            self.hold(id, turn, &mark)?;
             return Ok(again(&format!("{id} · {error}\nNothing was checked or committed. Relais tries again at the end of your reply to their next message. Tell the person what is in the way.")));
         }
         self.unfollow(id);
