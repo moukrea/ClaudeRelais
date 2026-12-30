@@ -982,6 +982,25 @@ test('What a session already took into account does not come back with a note', 
   assert.match(told(f), /write your closing message in full/);
 });
 
+test('An answer that its session never heard is given to it again', (t) => {
+  const f = start(t, 'ask');
+  f.rule();
+  const { id, state } = f.draft('--start');
+  assert.equal(state, 'waiting');
+  f.cli('answer', id, 'Choice forty-two');
+  // Claude Code asks something before it opens the session, and nobody is there.
+  Object.assign(f.env, { RELAIS_AUTO: '1', RELAIS_TEST_ANSWER_MS: '2000' });
+  f.trust(false);
+  f.run('go', id);
+  const { state: cut, point } = f.get(id);
+  assert.equal(cut, 'paused');
+  assert.match(point.text, /^Claude Code asks something before it starts/);
+  delete f.env.RELAIS_TEST_ANSWER_MS;
+  f.trust(true);
+  assert.equal(f.cli('go', id).state, 'delivered');
+  assert.equal(new Set(f.cli('runs', id).map((r) => r.session)).size, 1);
+});
+
 test('A conflict its session has settled does not come back with a note', async (t) => {
   const f = start(t);
   f.remote();

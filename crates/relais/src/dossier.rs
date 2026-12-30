@@ -177,16 +177,17 @@ pub(crate) fn changed(details: &V, since: i64) -> i64 {
     let events = details["events"].list();
     details["ticket"].i("rev") - since - events.iter().filter(aside).count() as i64
 }
-/// The notes a session has not read, latest first: those added since the
+/// What a session has not read, latest first: the entries added since the
 /// revision it was told of. An earlier release did not keep it: then those that
 /// came after the end of the last session.
+fn news(details: &V, told: Option<i64>) -> impl Iterator<Item = &V> {
+    latest(details).into_iter().take_while(move |e| match told {
+        Some(rev) => e.i("rev") > rev,
+        None => e["action"] != "usage",
+    })
+}
 fn unread(details: &V, told: Option<i64>) -> Vec<&V> {
-    latest(details)
-        .into_iter()
-        .take_while(|e| match told {
-            Some(rev) => e.i("rev") > rev,
-            None => e["action"] != "usage",
-        })
+    news(details, told)
         .filter(|e| e["action"] == "note" && spoken(e))
         .collect()
 }
@@ -226,19 +227,17 @@ pub(crate) fn put_off(details: &V) -> bool {
 pub(crate) fn shortened(notes: &[String]) -> bool {
     notes.iter().any(|text| text.ends_with(CUT.trim()))
 }
-/// Whether someone has answered since the last session of the ticket ended. An
-/// older answer is already behind a session that resumes after an incident. A
-/// review that found nothing to fix is no answer.
-pub(crate) fn answered(details: &V) -> bool {
+/// Whether someone has answered what the session has not read yet. An older
+/// answer is already behind one that resumes after an incident, unless what
+/// stopped it came before its first request. A review that found nothing to fix
+/// is no answer.
+pub(crate) fn answered(details: &V, told: Option<i64>) -> bool {
     let last = details["ticket"].s("lastAnswer");
-    latest(details)
-        .into_iter()
-        .take_while(|e| e["action"] != "usage")
-        .any(|e| match e.s("action") {
-            "answer" | "correct" | "revision" => true,
-            "review" => e.s("detail").ends_with(last),
-            _ => false,
-        })
+    news(details, told).any(|e| match e.s("action") {
+        "answer" | "correct" | "revision" => true,
+        "review" => e.s("detail").ends_with(last),
+        _ => false,
+    })
 }
 /// The latest entries of the thread that carry a word, oldest first. Those of
 /// anyone but the person the agent works for say whose they are.
@@ -672,14 +671,18 @@ mod tests {
                 .collect::<Vec<_>>();
             json!({"events":events})
         };
-        assert!(answered(&thread(&[
-            "claim", "usage", "ask", "answer", "resume"
-        ])));
-        assert!(answered(&thread(&["usage", "submit", "correct", "resume"])));
+        let first = ["claim", "usage", "ask", "answer", "resume"];
+        assert!(answered(&thread(&first), None));
+        let sent_back = ["usage", "submit", "correct", "resume"];
+        assert!(answered(&thread(&sent_back), None));
         let heard = [
             "usage", "ask", "answer", "resume", "usage", "incident", "resume",
         ];
-        assert!(!answered(&thread(&heard)));
-        assert!(!answered(&thread(&[])));
+        assert!(!answered(&thread(&heard), None));
+        assert!(!answered(&thread(&[]), None));
+        // Its first session was told of the ticket as it began. The one opened
+        // for the answer has read it, or has ended before it sent anything.
+        assert!(!answered(&thread(&heard), Some(4)));
+        assert!(answered(&thread(&heard), Some(1)));
     }
 }

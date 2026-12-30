@@ -393,15 +393,16 @@ impl Runner<'_> {
             // The session knows the ticket and its own work: only what it has
             // not seen is said.
             let mut parts = vec![];
+            let told = w["told"].as_i64();
             if w.has("conflicts") {
                 parts.push(git::unsettled(w))
             }
             if !self.followup.is_empty() {
                 parts.push(self.followup.clone())
-            } else if !t.s("lastAnswer").is_empty() && answered(details) {
+            } else if !t.s("lastAnswer").is_empty() && answered(details, told) {
                 parts.push(t.s("lastAnswer").to_owned())
             }
-            let notes = fresh_notes(details, w["told"].as_i64(), INLINE / 2);
+            let notes = fresh_notes(details, told, INLINE / 2);
             if !notes.is_empty() {
                 let alone = parts.is_empty();
                 parts.push(format!(
