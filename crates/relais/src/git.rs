@@ -367,6 +367,28 @@ pub(crate) fn is_test(path: &str, r: &V) -> bool {
         || re!(r"(^|/)(__tests__|tests?|spec)/|[._-](test|spec)\.[^/]+$|(^|/)test_[^/]+\.py$")
             .is_match(path)
 }
+/// What tests read rather than what runs them: texts, tables, pages, pictures,
+/// recorded results.
+const READ: &str = " md mdx markdown rst adoc txt log csv tsv json json5 jsonl ndjson yml yaml toml ini env xml \
+    html htm css scss sass less svg graphql proto sql sqlite sqlite3 db bin dat har diff patch lock map \
+    snap ambr golden expected out png jpg jpeg gif webp avif ico bmp pdf mp3 mp4 wav ogg webm woff woff2 \
+    ttf otf zip gz tgz tar pem crt key ";
+/// Whether a check can be given this file as a test to run. What lies beside
+/// the tests for them to read is protected like them, but would only fail. A
+/// test left out by mistake still runs with the whole suite.
+pub(crate) fn runs_as_test(path: &str, r: &V) -> bool {
+    let kind = Path::new(path).extension().unwrap_or_default();
+    let kind = kind.to_string_lossy().to_lowercase();
+    // Some runners take queries, pages or settings: a name or the project says so.
+    let mut told = r["tests"].strings();
+    told.retain(|p| p.rsplit_once('.').is_some_and(|(_, k)| k == kind));
+    let named =
+        re!(r"[._-](test|spec)\.(sql|html?)$").is_match(path) || in_scope(path, &json!(told));
+    is_test(path, r)
+        && (named || !READ.contains(&format!(" {kind} ")))
+        && !re!(r"(^|/)(fixtures?|__fixtures__|__snapshots__|test[-_]?data)/|(^|/)(\.[^/]*|conftest\.py|__init__\.py)$")
+            .is_match(path)
+}
 use std::collections::BTreeSet;
 
 pub(crate) fn instruction_paths(scope: &V, tracked: Option<&BTreeSet<String>>) -> Vec<String> {

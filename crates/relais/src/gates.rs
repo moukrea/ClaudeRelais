@@ -998,8 +998,16 @@ pub(crate) fn red(c: &State, w: &mut V, t: &V, r: &V, stop: &Cancel) -> Result<S
         409,
         "Keep the code identical to the base until the test fails"
     );
+    let mut run = files.clone();
+    run.retain(|f| runs_as_test(f, r));
+    let command = if targeted(r.s("check")) && run.is_empty() {
+        // Only the whole suite says which tests read these files.
+        r.s("regression").to_owned()
+    } else {
+        aimed(r.s("check"), &run)
+    };
     let before = git(path, &["write-tree"])?;
-    let res = execute(c, w, r, &aimed(r.s("check"), &files), "red", stop, None)?;
+    let res = execute(c, w, r, &command, "red", stop, None)?;
     check!(
         !res.ok,
         409,
@@ -1049,7 +1057,7 @@ pub(crate) fn check_work(
         files.extend(stage(tree(w))?);
         files.sort();
         files.dedup();
-        files.retain(|f| is_test(f, r) && tree(w).join(f).is_file());
+        files.retain(|f| runs_as_test(f, r) && tree(w).join(f).is_file());
         files
     } else {
         vec![]

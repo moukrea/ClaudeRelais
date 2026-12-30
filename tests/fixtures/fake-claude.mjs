@@ -322,6 +322,14 @@ if (mode.startsWith('overnight-') && role === 'worker') {
     if (mode === 'big')
       writeFileSync(file, 'module.exports = 42\n' + '// <script>alert("unsafe")</script>\n'.repeat(220));
     if (mode === 'binary') writeFileSync(join(process.cwd(), 'sample.bin'), Buffer.alloc(500, 0));
+    // A test, with the data it reads and the page it is compared with.
+    if (mode === 'test-data') {
+      mkdirSync('test/fixtures', { recursive: true });
+      writeFileSync('test/answer.test.cjs', "require('assert').equal(require('../answer.cjs'), 42)\n");
+      writeFileSync('test/values.json', '[42]\n');
+      writeFileSync('test/fixtures/page.md', '# Forty-two\n');
+      writeFileSync('test/fixtures/page.test.cjs', 'throw Error("read by a test, never run")\n');
+    }
     // A change that goes past its scope and edits a line of an existing test.
     if (mode === 'spread') {
       writeFileSync('other.txt', 'Changed too\n');

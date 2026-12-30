@@ -289,10 +289,10 @@ A project session follows its own tickets. A workspace session can follow all ac
 
 | Option for `init`        | Effect                                                                                                                                                                                            |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--check`                | Fast command. `{tests}` stands for the test files the change touches: `node --test {tests}`                                                                                                       |
+| `--check`                | Fast command. `{tests}` stands for the test files the change touches, without the data and pages they read: `node --test {tests}`                                                                 |
 | `--regression`           | Full check, required for bundles, automatic delivery and a `--check` with `{tests}`                                                                                                               |
 | `--prepare`              | Offline setup. Leave tracked files unchanged and create no unignored files                                                                                                                        |
-| `--test-paths`           | Additional test directories, alongside common conventions                                                                                                                                         |
+| `--test-paths`           | Additional test directories, alongside common conventions. A pattern also names tests that look like data: `*_test.yaml`                                                                          |
 | `--sensitive`            | Comma-separated paths always reviewed, then approved by you. A folder covers all it holds, and patterns work: `src/**/auth`, `*.sql`. CI, infrastructure, `auth` and dependency files already are |
 | `--budget` and `--turns` | Cumulative ticket budget in API-equivalent USD and request threshold per agent session. Defaults are $12 and 300: the budget is what holds a long ticket back. Start lower                        |
 | `--timeout`              | Seconds allowed for each check. Default 600, at most 7,200                                                                                                                                        |

@@ -316,6 +316,15 @@ test('A change that touches no test goes straight to the suite', (t) => {
   );
 });
 
+test('What tests read is not given to the check as a test to run', (t) => {
+  const f = recorded(t, 'test-data');
+  files(f, 'false');
+  const ticket = f.draft('--start');
+  assert.equal(ticket.state, 'delivered', JSON.stringify(ticket.point));
+  assert.equal(ticket.evidence.files.length, 5);
+  assert.deepEqual(f.played().slice(0, 2), ['test/answer.test.cjs', 'whole']);
+});
+
 test('Tests, documentation and generated files do not count towards a review', (t) => {
   const f = recorded(t, 'long-docs');
   writeFileSync(join(f.cwd, '.gitattributes'), 'bundle.cjs linguist-generated\n');

@@ -137,6 +137,59 @@ fn invalid_command_and_passing_test_are_not_red() -> Result<()> {
     Ok(())
 }
 #[test]
+fn what_tests_read_is_kept_with_them_and_never_run() -> Result<()> {
+    let r = defaults();
+    for path in [
+        "test/answer.test.cjs",
+        "tests/unit/answer.js",
+        "src/answer_test.go",
+        "app/test_answer.py",
+        "spec/models/user_spec.rb",
+        "db/tests/orders.test.sql",
+    ] {
+        assert!(is_test(path, &r) && runs_as_test(path, &r), "{path}");
+    }
+    for path in [
+        "test/fixtures/page.md",
+        "test/fixtures/broken.test.js",
+        "pkg/tests/testdata/input.go",
+        "test/values.JSON",
+        "tests/orders.sql",
+        "tests/__snapshots__/list.test.ts.snap",
+        "tests/conftest.py",
+        "tests/.gitkeep",
+        "tsconfig.spec.json",
+    ] {
+        assert!(is_test(path, &r) && !runs_as_test(path, &r), "{path}");
+    }
+    assert!(!runs_as_test("src/fixtures.ts", &r));
+    let charts = json!({"tests":["tests","*_test.yaml"]});
+    assert!(runs_as_test("chart/tests/pod_test.yaml", &charts));
+    assert!(!runs_as_test("chart/tests/values.yaml", &charts));
+    let Fixture {
+        c,
+        mut w,
+        r,
+        t,
+        stop,
+        _tmp,
+        ..
+    } = fixture()?;
+    let r = r.with(json!({"check":"echo given {tests}; exit 1"}));
+    let dir = tree(&w).join("tests");
+    fs::rename(dir.join("answer.js"), dir.join("page.md"))?;
+    // The whole suite passes with this page: it shows nothing.
+    let refused = red(&c, &mut w, &t, &r, &stop).unwrap_err().to_string();
+    assert!(refused.contains("already passes"), "{refused}");
+    fs::write(dir.join("answer.js"), "process.exit(1)")?;
+    let said = red(&c, &mut w, &t, &r, &stop)?;
+    assert!(said.contains("given tests/answer.js"), "{said}");
+    assert!(!said.contains("page.md"), "{said}");
+    let kept = json!(["tests/answer.js", "tests/page.md"]);
+    assert_eq!(w["red"]["files"], kept);
+    Ok(())
+}
+#[test]
 fn sandbox_mounts_only_matching_ignored_dependencies() -> Result<()> {
     if !process::sandbox() {
         return Ok(());
