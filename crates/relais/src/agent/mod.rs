@@ -925,6 +925,7 @@ impl<'a> Runner<'a> {
                         return Err(e);
                     }
                     fixes += 1;
+                    s.settled();
                     s.unsettle(format!(
                         "Quoted test output. Fix this failure without weakening the checks. If it does not come from your change, leave everything as it is, say so and stop: a person will look.\n{e}"
                     ));

@@ -1006,6 +1006,35 @@ test('An answer that its session never heard is given to it again', (t) => {
   assert.equal(new Set(f.cli('runs', id).map((r) => r.session)).size, 1);
 });
 
+test('A conflict its session has settled does not come back with a failed check', (t) => {
+  const f = start(t, 'breaks');
+  // It names what fails, as the session that repairs it expects.
+  const suite = `const { existsSync, readFileSync } = require('fs');
+const broken = existsSync('broken.txt') && readFileSync('broken.txt', 'utf8') === 'yes\\n';
+if (broken) console.log('\\u2716 nothing else breaks (1ms)');
+process.exit(broken ? 1 : 0);
+`;
+  writeFileSync(join(f.cwd, 'suite.cjs'), suite);
+  f.git('add', '.');
+  f.git('-c', 'user.name=Dev', '-c', 'user.email=dev@localhost', 'commit', '-qm', 'A suite');
+  f.remote();
+  f.rule();
+  // Theirs lands during the first checks. The session that settles the conflict
+  // breaks the suite once more, and commits its work as its project asks.
+  const push = f.colleague('answer.cjs', 'module.exports = 41', 'echo Theirs > notes.txt');
+  const check = push + ' && node suite.cjs';
+  f.cli('init', '--project', 'demo', '--merge', 'push', '--regression', check, '--trusted', '--accept');
+  Object.assign(f.env, {
+    FAKE_CLAUDE_COMMIT: 'fix(answer): return 42',
+    FAKE_CLAUDE_RECORD: join(f.tmp, 'seen'),
+  });
+  const { id, state } = f.draft('--start');
+  assert.equal(state, 'delivered');
+  assert.deepEqual(f.roles(id), ['worker', 'worker', 'worker', 'worker']);
+  assert.match(told(f), /these fail with the change/);
+  assert.doesNotMatch(told(f), /settle the conflicts/);
+});
+
 test('A conflict its session has settled does not come back with a note', async (t) => {
   const f = start(t);
   f.remote();
