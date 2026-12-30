@@ -1,6 +1,6 @@
 //! A store event is never authority to run code. A single-use local grant
 //! binds it to the checked-out tree, device, recipe, session and old budget.
-use crate::{client::Client, common::*, config::State, git, ipc, jobs};
+use crate::{client::Client, common::*, config::State, git, ipc, jobs, process};
 
 fn path(c: &State, id: &str) -> Result<PathBuf> {
     Ok(jobs::dir(c, id)?.join("question.json"))
@@ -345,33 +345,60 @@ fn outage(c: &State) -> PathBuf {
 fn cut_short(c: &State, id: &str) -> Result<PathBuf> {
     Ok(jobs::dir(c, id)?.join("outage.json"))
 }
+/// The account Claude Code is signed in to, as a mark that tells it from the
+/// others and names nobody. Empty when Claude Code does not say.
+pub(crate) fn account() -> String {
+    let mut ask = Command::new(process::claude());
+    let told = process::capture(ask.args(["auth", "status", "--json"]), 12, 65536);
+    let told = told.map(|said| serde_json::from_str::<V>(&said.out).unwrap_or_default());
+    let Some(now) = told.ok().filter(|v| v.b("loggedIn")) else {
+        return String::new();
+    };
+    // The stored one goes with the tokens. The others can lag behind them, but
+    // tell apart two people of an organization, or two plans of a person.
+    let marks = [
+        "storedLoginOrganizationUuid",
+        "orgId",
+        "email",
+        "authMethod",
+        "apiProvider",
+        "subscriptionType",
+        "planTier",
+    ];
+    digest(json!(marks.map(|key| &now[key])).to_string())
+}
 /// A session has ended. When Claude had no quota left or did not answer, the
-/// next ones would fail the same way: the service holds its starts, then takes
-/// this ticket up again. The first answer lifts the wait, whoever got it.
-pub(crate) fn outcome(c: &State, t: &V, run: &V) -> Result<()> {
-    let (all, own) = (outage(c), cut_short(c, t.s("id"))?);
+/// next ones would fail the same way on this account: the service holds its
+/// starts, then takes this ticket up again. The first answer lifts the wait,
+/// whoever got it. `began` is the account the session began on.
+pub(crate) fn outcome(c: &State, t: &V, run: &V, began: &str) -> Result<()> {
+    let (file, own) = (outage(c), cut_short(c, t.s("id"))?);
     let sent = run["usage"].i("requests") > 0;
     if !run.has("outage") {
         if sent {
-            ipc::forget(&all);
+            ipc::forget(&file);
             ipc::forget(&own)
         }
         return Ok(());
     }
-    let (prior, at) = (read_json(&all, V::Null)?, now());
+    // An open session follows the person to another account. Which of the two
+    // was refused is then unknown: a start tells it for the one in use.
+    let account = account();
+    let known = account == began;
+    let mut all = read_json(&file, json!({}))?;
+    let (prior, at) = (all[&account].take(), now());
     // Jobs that run side by side fail together, and count once.
     let tries = prior.i("tries") + i64::from(prior.i("until") <= at);
-    let first: i64 = envvar("RELAIS_TEST_OUTAGE_MS").parse().unwrap_or(300_000);
-    let until = if run.i("outage") > at {
+    let first = if known { 300_000 } else { 60_000 };
+    let first: i64 = envvar("RELAIS_TEST_OUTAGE_MS").parse().unwrap_or(first);
+    let until = if known && run.i("outage") > at {
         // The clock of this machine may be a little ahead.
         run.i("outage") + 2000
     } else {
         at + (first << (tries - 1).clamp(0, 10)).min(3_600_000)
     };
-    write_json(
-        &all,
-        &json!({"tries":tries,"until":until.max(prior.i("until"))}),
-    )?;
+    all[&account] = json!({"tries":tries,"until":until.max(prior.i("until"))});
+    write_json(&file, &all)?;
     let sent = read_json(&own, V::Null)?.i("sent") + i64::from(sent);
     let again = jobs::permits(c, t.s("id"), "again")?;
     write_json(
@@ -397,9 +424,24 @@ pub(crate) fn leave(c: &State, t: &V) -> Result<()> {
     ipc::forget(&path(c, t.s("id"))?);
     Ok(())
 }
-/// Until when the service starts no session.
+/// Until when the service starts no session. A wait holds the account that was
+/// refused: signed in to another one, its own limit is found out by a start.
 pub(crate) fn hold(c: &State) -> Result<i64> {
-    Ok(read_json(outage(c), V::Null)?.i("until"))
+    let all = read_json(outage(c), V::Null)?;
+    // Who is signed in only matters while something waits.
+    if held_until(&all, "") <= now() {
+        return Ok(0);
+    }
+    Ok(held_until(&all, &account()))
+}
+/// One that does not say who was refused holds everyone. All of them hold an
+/// account that is not known.
+fn held_until(all: &V, account: &str) -> i64 {
+    let all = all.as_object().into_iter().flatten();
+    all.filter(|(who, _)| account.is_empty() || who.is_empty() || *who == account)
+        .map(|(_, wait)| wait.i("until"))
+        .max()
+        .unwrap_or(0)
 }
 /// Whether an outage or the like is all that stopped this ticket. It is taken
 /// up again once for each: a launch that then fails for another reason is left
@@ -463,6 +505,17 @@ mod tests {
         commit("Mine")?;
         assert!(!known()?.contains(confirmed));
         Ok(())
+    }
+    #[test]
+    fn a_wait_holds_the_account_that_was_refused() {
+        let held = |all: &V| ["a", "b", "c", ""].map(|who| held_until(all, who));
+        let all = json!({"a":{"until":5},"b":{"until":9}});
+        assert_eq!(held(&all), [5, 9, 0, 9]);
+        // Nobody could say who this one was for.
+        assert_eq!(held(&all.with(json!({"":{"until":7}}))), [7, 9, 7, 9]);
+        // Nothing waits, or an earlier release wrote it.
+        assert_eq!(held(&V::Null), [0; 4]);
+        assert_eq!(held(&json!({"tries":1,"until":9})), [0; 4]);
     }
     #[test]
     fn a_grant_outlives_an_update_of_the_defaults() {

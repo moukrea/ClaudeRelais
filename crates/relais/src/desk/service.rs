@@ -9,7 +9,7 @@ use crate::{
     commands::{init, update},
     common::*,
     config::{self, State},
-    continuation, ipc, jobs,
+    continuation, ipc, jobs, usage,
 };
 use chrono::{Local, TimeZone};
 use std::collections::BTreeMap;
@@ -33,6 +33,12 @@ fn looked(path: &Path) -> i64 {
     at.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_millis() as i64)
 }
+/// When Claude Code last wrote what tells who is signed in: its tokens, and the
+/// name that goes with them, kept beside its folder or in it.
+fn signed() -> [i64; 3] {
+    let root = usage::claude_root().unwrap_or_default();
+    [".credentials.json", ".claude.json", "../.claude.json"].map(|file| looked(&root.join(file)))
+}
 struct Service {
     c: Client,
     since: i64,
@@ -40,6 +46,8 @@ struct Service {
     rows: Vec<V>,
     /// When to look again without an event: a date on a ticket, a new day.
     next: Option<i64>,
+    /// What `signed` said when it was last asked who that is.
+    signed: [i64; 3],
     said: BTreeMap<String, String>,
     /// What was launched here for a shared store, and the line to log once this
     /// device holds it: another one may be faster.
@@ -55,9 +63,21 @@ impl Service {
     fn wake(&mut self, at: i64) {
         self.next = Some(self.next.map_or(at, |n| n.min(at)))
     }
+    /// Another account may be signed in since a limit began to hold. No event
+    /// tells it: the files of Claude Code are looked at, and it is asked who
+    /// that is once they have changed.
+    fn recheck(&mut self) {
+        let before = std::mem::replace(&mut self.signed, signed());
+        if self.said.contains_key("hold") && before != self.signed {
+            if let Ok(until) = continuation::hold(&self.c) {
+                self.wake(until)
+            }
+        }
+    }
     /// No quota left, or no answer from Claude: every start would fail, each
     /// time with one more ticket for the person to look at.
     fn held(&mut self) -> Result<bool> {
+        self.signed = signed();
         let until = continuation::hold(&self.c)?;
         if until <= now() {
             self.said.remove("hold");
@@ -133,6 +153,11 @@ impl Service {
             let permit = jobs::dir(&self.c, id)?.join(row.launch());
             if permit.exists() {
                 continue;
+            }
+            // This pass may have begun before a session met a limit, and read
+            // the list after.
+            if self.held()? {
+                return Ok(());
             }
             match jobs::when_free(&self.c, t, &permit, &options) {
                 Ok(Some(_)) => {
@@ -308,19 +333,24 @@ pub(crate) fn run(c: Client) -> Result<()> {
         cursor: String::new(),
         rows: vec![],
         next: None,
+        signed: [0; 3],
         said: BTreeMap::new(),
         launched: BTreeMap::new(),
     };
     let mut failures = 0u32;
+    let minute = envvar("RELAIS_TEST_MINUTE_MS").parse().unwrap_or(60_000);
     loop {
         let event = match s.next {
             // Such a wait stops with the machine when it sleeps: the time of day
-            // is read again every minute, and nothing else is.
+            // is read again every minute, and who is signed in during a limit.
             Some(at) => {
-                let wait = (at - now()).clamp(0, 60_000) as u64;
+                let wait = (at - now()).clamp(0, minute) as u64;
                 match rx.recv_timeout(Duration::from_millis(wait)) {
                     Ok(e) => e,
-                    Err(RecvTimeoutError::Timeout) if now() < at => continue,
+                    Err(RecvTimeoutError::Timeout) if now() < at => {
+                        s.recheck();
+                        continue;
+                    }
                     Err(RecvTimeoutError::Timeout) => Event::Refresh,
                     Err(e) => return Err(e.into()),
                 }

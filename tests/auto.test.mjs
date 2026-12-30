@@ -277,6 +277,53 @@ test('Without quota the service holds its starts, then takes the ticket up where
   }
 });
 
+test('A limit holds the account that met it, and no other one', async (t) => {
+  const f = start(t, 'report-accounts');
+  Object.assign(f.env, { RELAIS_TEST_MINUTE_MS: '200', RELAIS_TEST_OUTAGE_MS: '400' });
+  const config = f.env.CLAUDE_CONFIG_DIR;
+  mkdirSync(config, { recursive: true });
+  const sign = (account) =>
+    writeFileSync(join(config, '.credentials.json'), JSON.stringify({ account }));
+  sign('zero');
+  f.rule();
+  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '50');
+  const ids = ['One', 'Two'].map((topic) => f.draft('--proof', 'report', '--topic', topic).id);
+  for (const id of ids) f.cli('launch', id);
+  f.service();
+  const cut = await until(() => ids.find((id) => f.get(id).state === 'paused'), 'the pause');
+  const next = ids.find((id) => id !== cut);
+  const refused = () => f.said(cut).filter((s) => s.startsWith('incident')).length;
+  const held = () => /Launches wait until/.test(f.run('status', '--plan').stdout);
+  // The session had moved to "one" when it was refused. Nobody can say which
+  // of the two accounts was: a start on the one in use tells it. "Two" has no
+  // quota left either. Back to "one", nothing is tried before its time.
+  for (const [account, starts] of [
+    ['one', 2],
+    ['two', 3],
+    ['one', 3],
+  ]) {
+    sign(account);
+    await until(() => refused() === starts, 'the limit of ' + account);
+    await pause(1500);
+    assert.deepEqual([refused(), held(), f.get(next).attempts], [starts, true, 0], account);
+  }
+  // What is kept tells the accounts apart and names none.
+  const outage = join(f.dir, 'profiles', 'local', 'outage.json');
+  const kept = Object.keys(JSON.parse(readFileSync(outage, 'utf8')));
+  assert.equal(kept.filter((key) => /^[0-9a-f]{64}$/.test(key)).length, 2, String(kept));
+  assert.equal(kept.length, 2);
+  sign('three');
+  const all = () => ids.every((id) => f.get(id).state === 'delivered');
+  await until(all, 'both tickets on the last account', 40000);
+  // The whole of it in one session.
+  const runs = f.cli('runs', cut);
+  assert.deepEqual(
+    runs.map((r) => [r.resume, r.session === runs[0].session]),
+    [false, true, true, true].map((resume) => [resume, true]),
+  );
+  assert.ok(!existsSync(outage));
+});
+
 test('A bundle cut in its second step is taken up again by the service that started it', async (t) => {
   const f = start(t, 'series-quota');
   f.rule();

@@ -274,8 +274,8 @@ export function auto(k, page) {
         [
           l('Quota de Claude', 'Claude quota'),
           l(
-            'Quand il est épuisé, rien ne démarre avant sa remise à zéro. Le ticket coupé reprend ensuite dans sa session.',
-            'When it runs out, nothing starts until it resets. The ticket that was cut then goes on in its session.',
+            'Quand il est épuisé, rien ne démarre avant sa remise à zéro, ou avant que tu passes sur un autre compte. Le ticket coupé reprend ensuite dans sa session.',
+            'When it runs out, nothing starts until it resets, or until you sign in to another account. The ticket that was cut then goes on in its session.',
           ),
         ],
       ),

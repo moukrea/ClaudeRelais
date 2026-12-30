@@ -795,13 +795,13 @@ Ce qui passe ses contrôles est livré sans attendre personne, sauf s’il reste
 
 **Quand quelque chose échoue autour des tickets**, le service attend, puis continue seul.
 
-| Ce qui arrive                                                | Ce que fait le service                                                                                    |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| Ton quota est épuisé                                         | Il ne démarre rien avant l’heure de réouverture, puis reprend le ticket interrompu dans sa propre session |
-| Claude ne répond pas                                         | Il réessaie après 5 minutes, puis attend plus longtemps chaque fois, jusqu’à une heure                    |
-| Un départ échoue avant tout travail, sans réseau par exemple | Il réessaie après 1 minute, 5 minutes, puis toutes les 30 minutes. La liste donne la raison               |
-| La machine ou une session s’arrête                           | Il reprend le ticket où il en était, trois fois au plus                                                   |
-| Tu mets Relais à jour                                        | Il redémarre avec la nouvelle version. Les tickets en cours continuent                                    |
+| Ce qui arrive                                                | Ce que fait le service                                                                                                                                                            |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ton quota est épuisé                                         | Il ne démarre rien avant l’heure de réouverture, puis reprend le ticket interrompu dans sa propre session. Si tu passes sur un autre compte entre-temps, il repart dans la minute |
+| Claude ne répond pas                                         | Il réessaie après 5 minutes, puis attend plus longtemps chaque fois, jusqu’à une heure                                                                                            |
+| Un départ échoue avant tout travail, sans réseau par exemple | Il réessaie après 1 minute, 5 minutes, puis toutes les 30 minutes. La liste donne la raison                                                                                       |
+| La machine ou une session s’arrête                           | Il reprend le ticket où il en était, trois fois au plus                                                                                                                           |
+| Tu mets Relais à jour                                        | Il redémarre avec la nouvelle version. Les tickets en cours continuent                                                                                                            |
 
 ### Qui valide et qui fusionne
 

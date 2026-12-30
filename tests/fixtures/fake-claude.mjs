@@ -25,6 +25,13 @@ if (args.includes('--version')) {
   console.log('Claude simulator');
   process.exit();
 }
+// Who is signed in, for the tests that name an account.
+const signed = join(process.env.CLAUDE_CONFIG_DIR ?? '.', '.credentials.json');
+const account = existsSync(signed) ? JSON.parse(readFileSync(signed, 'utf8')).account : undefined;
+if (args[0] === 'auth') {
+  console.log(JSON.stringify({ loggedIn: !!account, storedLoginOrganizationUuid: account }));
+  process.exit(account ? 0 : 1);
+}
 const val = (k) => args[args.indexOf(k) + 1];
 const caches = [
   process.env.CLAUDE_CODE_PROMPT_CACHE_TTL,
@@ -436,6 +443,20 @@ if (role === 'worker' && failures < cuts) {
     await pulse('Status', { usd: previous + 0.02, prompt, limits });
   }
   await pulse('StopFailure', { error: mode === 'report-down' ? 'server_error' : 'rate_limit' });
+  await wait(20000);
+}
+// Every account but the third has no quota left before tomorrow. The person
+// moves to the first of them while the first session works.
+if (mode === 'report-accounts' && role === 'worker' && account !== 'three') {
+  const moves = account === 'zero';
+  if (moves) {
+    spoke();
+    writeFileSync(signed, JSON.stringify({ account: 'one' }));
+  }
+  const seven_day = { used_percentage: 100, resets_at: Math.ceil(Date.now() / 1000) + 86400 };
+  const usd = previous + (moves ? 0.02 : 0);
+  await pulse('Status', { usd, prompt, limits: { seven_day } });
+  await pulse('StopFailure', { error: 'rate_limit' });
   await wait(20000);
 }
 // A background task ends during the turn. Claude Code announces its notice as

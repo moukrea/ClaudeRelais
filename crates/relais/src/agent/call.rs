@@ -439,6 +439,8 @@ impl Runner<'_> {
         let role = run.role;
         let id = self.t.s("id").to_owned();
         let started = now();
+        // Asked aside, it delays nothing.
+        let account = std::thread::spawn(continuation::account);
         let result = run.execute();
         if let Some(work) = work {
             self.w = work.lock().unwrap().clone()
@@ -470,7 +472,8 @@ impl Runner<'_> {
             self.w.merge(json!({"session":result["session"],"lastRequest":result["last"],"peak":result["usage"]["peak"]}));
             git::save(self.c, &self.w)?
         }
-        continuation::outcome(self.c, &self.t, &result)?;
+        let account = account.join().unwrap_or_default();
+        continuation::outcome(self.c, &self.t, &result, &account)?;
         if result.b("hung") {
             return Err(fault(408, result.s("error")));
         }
