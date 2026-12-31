@@ -302,8 +302,11 @@ impl Runner<'_> {
             }
             check!(!self.stop.stopped(), 409, "Stopped");
             if self.own_merge(commit)? {
-                if self.landed(&info)? {
+                if self.surely(&timer, |s| s.landed(&info))? {
                     drop(turn);
+                    // That command may take its time: the ticket is read again.
+                    let awaited = self.surely(&timer, Self::awaited)?;
+                    check!(awaited, 409, "Ticket changed. Stopping execution.");
                     return self.merged(&self.request().unwrap_or(info));
                 }
             } else if let Err(e) = forge::merge(&self.w, &self.r) {
@@ -337,6 +340,16 @@ impl Runner<'_> {
                 Ok(None)
             }
             answer => answer.map(Some),
+        }
+    }
+    /// The same, asked until it comes: what the project has merged is there, and
+    /// nothing else would come back to it.
+    fn surely<T>(&mut self, timer: &Instant, ask: impl Fn(&mut Self) -> Result<T>) -> Result<T> {
+        loop {
+            let answer = ask(self);
+            if let Some(answer) = self.heard(answer, timer)? {
+                return Ok(answer);
+            }
         }
     }
     /// Whether the ticket still waits for this request. Someone may have sent

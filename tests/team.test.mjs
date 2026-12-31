@@ -744,7 +744,7 @@ test('A store that a deployment restarts hears of that delivery all the same', a
 });
 
 // Its requests are merged on a host that these tests imitate.
-async function hosted(t, project, how, vars) {
+async function hosted(t, project, how, vars, ...rules) {
   const programs = join(home, project + '.bin');
   mkdirSync(programs);
   symlinkSync(resolve('tests/fixtures/forge.mjs'), join(programs, 'gh'));
@@ -756,7 +756,7 @@ async function hosted(t, project, how, vars) {
     ...vars,
   };
   const f = await team(t, project, { at: await proxy(t, url, how), more });
-  const host = ['--delivery', 'github', '--merge', 'squash', '--accept'];
+  const host = ['--delivery', 'github', '--merge', 'squash', '--accept', ...rules];
   f.alice.cli('init', '--project', project, ...host);
   const id = f.note(1, '--scope', 'note1.txt');
   f.alice.cli('launch', id);
@@ -786,6 +786,17 @@ test('A request is merged only once the store says that its ticket still waits f
   );
   assert.deepEqual([...seen], ['active']);
   await f.delivered([id], [log]);
+  assert.deepEqual(await f.events(id, 'note'), []);
+});
+
+test('A store that is silent once a project has merged its request is waited for', async (t) => {
+  const [down, proof] = ['merged.down', 'merged.proof'].map((name) => join(home, name));
+  const push = 'git push -q origin "$RELAIS_COMMIT:refs/heads/$RELAIS_BASE"';
+  const merge = ['--merge-command', `${push} && echo 40 > '${down}'`];
+  const rules = [...merge, '--deploy', `: > '${proof}'`];
+  const { f, id, log } = await hosted(t, 'merged', { down }, {}, ...rules);
+  await f.delivered([id], [log]);
+  assert.deepEqual([existsSync(proof), existsSync(down)], [true, false]);
   assert.deepEqual(await f.events(id, 'note'), []);
 });
 

@@ -1891,6 +1891,17 @@ test('A merge that its host asks to try again is tried again', async (t) => {
 // A command that says when it begins, then waits for the word of the test.
 const gated = (tmp) => `: > '${tmp}/began'; until [ -e '${tmp}/gate' ]; do sleep 0.05; done`;
 
+test('A request sent back while the project merges it is not deployed', async (t) => {
+  const own = (tmp) => ['--merge-command', `${gated(tmp)}; ${SQUASH}`];
+  const { f, id, request, proof } = await watched(t, { own });
+  request.host('green');
+  await until(() => existsSync(join(f.tmp, 'began')), 'the merge');
+  assert.equal(f.cli('sync', id, '--retry', '--reason', 'Say why').state, 'paused');
+  writeFileSync(join(f.tmp, 'gate'), '');
+  await until(() => !existsSync(marker(f, id)), 'the end of its watch');
+  assert.deepEqual([f.get(id).state, existsSync(proof)], ['paused', false]);
+});
+
 test('Requests that a project merges itself are merged one at a time', async (t) => {
   const f = start(t, 'apart');
   const main = f.remote(),
