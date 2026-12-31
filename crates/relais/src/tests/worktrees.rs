@@ -347,6 +347,28 @@ fn mounted_dependencies_only_ask_for_the_same_packages_and_a_free_place() -> Res
     Ok(())
 }
 #[test]
+fn a_branch_that_another_ticket_brings_in_is_waited_for() -> Result<()> {
+    let Fixture { _tmp, root, .. } = fixture()?;
+    let origin = _tmp.path().join("origin.git");
+    let origin = origin.to_string_lossy();
+    git(&root, &["init", "--bare", "-q", "-b", "main", &origin])?;
+    git(&root, &["remote", "add", "origin", &origin])?;
+    git(&root, &["push", "-q", "origin", "main"])?;
+    git(&root, &["update-ref", "-d", "refs/remotes/origin/main"])?;
+    // The other one is writing it.
+    let lock = root.join(".git/refs/remotes/origin/main.lock");
+    fs::create_dir_all(lock.parent().unwrap())?;
+    fs::write(&lock, "")?;
+    let other = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(400));
+        fs::remove_file(lock)
+    });
+    fetch(&root, "main")?;
+    other.join().unwrap()?;
+    assert_eq!(rev(&root, "refs/remotes/origin/main")?, at(&root, "main")?);
+    Ok(())
+}
+#[test]
 fn a_merge_that_changes_no_file_is_still_to_record() -> Result<()> {
     let Fixture { c, w, _tmp, .. } = fixture()?;
     let path = tree(&w);

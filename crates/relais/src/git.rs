@@ -571,18 +571,23 @@ pub(crate) fn tip(dir: &Path, name: &str, way: &V) -> Result<String> {
     }
     Ok(own)
 }
+/// Brings a branch of the remote in. The tickets of a clone may do so at the
+/// same moment: Git lets one of them write it, and refuses the others at once.
 pub(crate) fn fetch(dir: &Path, branch: &str) -> Result<()> {
-    git(
-        dir,
-        &[
-            "fetch",
-            "--quiet",
-            "--no-tags",
-            "origin",
-            &format!("+refs/heads/{branch}:refs/remotes/origin/{branch}"),
-        ],
-    )?;
-    Ok(())
+    let both = format!("+refs/heads/{branch}:refs/remotes/origin/{branch}");
+    let args = ["fetch", "--quiet", "--no-tags", "origin", &both];
+    // In the words of the former releases of Git, then of those since 2.51.
+    let held = |e: &anyhow::Error| {
+        re!(r"cannot lock ref|unable to update local ref|fetching ref \S+ failed: (reference already exists|reference does not exist|incorrect old value)")
+            .is_match(&e.to_string())
+    };
+    for wait in [100, 300, 900] {
+        match git(dir, &args) {
+            Err(e) if held(&e) => std::thread::sleep(Duration::from_millis(wait)),
+            done => return done.map(drop),
+        }
+    }
+    git(dir, &args).map(drop)
 }
 pub(crate) fn current_base(c: &State, project: &str, r: &V, t: &V) -> Result<V> {
     base_by(c, project, r, t, &way(t, r))
