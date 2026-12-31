@@ -1754,14 +1754,14 @@ test('A pipeline that fails after a refused review pauses the ticket too, and op
 
 // A request that Relais watches: the checks of its host pass once the test says
 // so. Its deployment leaves a trace, once it has waited for what the test wants.
-const watched = async (t, { wait = () => ':', own = [], vars = {} } = {}) => {
+const watched = async (t, { wait = () => ':', own = () => [], vars = {} } = {}) => {
   const f = start(t);
   const main = f.remote(),
     request = forge(f, 'github', { RELAIS_FORGE_PENDING: '100000', ...vars });
   const proof = join(f.tmp, 'deployed');
   f.rule();
-  const ship = ['--merge', 'squash', ...own, '--deploy', `${wait(f.tmp)}; : > '${proof}'`, '--accept'];
-  f.cli('init', '--project', 'demo', '--delivery', 'github', ...ship);
+  const ship = ['--merge', 'squash', '--deploy', `${wait(f.tmp)}; : > '${proof}'`, '--accept'];
+  f.cli('init', '--project', 'demo', '--delivery', 'github', ...ship, ...own(f.tmp));
   const { id } = f.draft('--start', '--background');
   await until(() => f.get(id).link, 'a published request');
   const base = main();
@@ -1888,10 +1888,39 @@ test('A merge that its host asks to try again is tried again', async (t) => {
   await until(() => f.get(id).state === 'delivered', 'the merge');
 });
 
+// A command that says when it begins, then waits for the word of the test.
+const gated = (tmp) => `: > '${tmp}/began'; until [ -e '${tmp}/gate' ]; do sleep 0.05; done`;
+
+test('Requests that a project merges itself are merged one at a time', async (t) => {
+  const f = start(t, 'apart');
+  const main = f.remote(),
+    request = forge(f, 'github', { RELAIS_FORGE_PENDING: '100000' });
+  f.rule();
+  const busy = join(f.tmp, 'busy');
+  const tree = '$(git merge-tree --write-tree "origin/$RELAIS_BASE" "$RELAIS_COMMIT")';
+  const commit = `$(git commit-tree "${tree}" -p "origin/$RELAIS_BASE" -m Squashed)`;
+  const push = `git push -q origin "${commit}:refs/heads/$RELAIS_BASE"`;
+  const own = ['--merge-command', `mkdir '${busy}' && sleep 0.5 && ${push} && rmdir '${busy}'`];
+  const check = ['--check', 'node --check answer.cjs', '--accept'];
+  f.cli('init', '--project', 'demo', '--delivery', 'github', '--merge', 'squash', ...own, ...check);
+  const ids = [];
+  for (const n of [1, 2]) {
+    const wants = ['--criteria', `Write note${n}.txt`, '--scope', `note${n}.txt`];
+    const { id } = f.cli('ticket', 'Note ' + n, ...wants, '--start', '--background');
+    await until(() => f.get(id).link, 'a published request');
+    ids.push(id);
+  }
+  request.host('green');
+  await until(
+    () => ids.every((id) => f.get(id).state === 'delivered'),
+    () => 'both merges · ' + ids.map((id) => f.get(id).point?.text).join(' · '),
+  );
+  for (const n of [1, 2]) assert.equal(f.git('show', `${main()}:note${n}.txt`), 'OK');
+});
+
 for (const [by, ...own] of [['its host'], ['the project', '--merge-command', SQUASH]])
   test(`A request sent back too late does not cut its deployment short · merged by ${by}`, async (t) => {
-    const wait = (tmp) => `: > '${tmp}/began'; until [ -e '${tmp}/gate' ]; do sleep 0.05; done`;
-    const { f, id, request, proof } = await watched(t, { wait, own });
+    const { f, id, request, proof } = await watched(t, { wait: gated, own: () => own });
     request.host('green');
     await until(() => existsSync(join(f.tmp, 'began')), 'the deployment');
     const late = f.run('sync', id, '--retry', '--reason', 'Say why').stderr;

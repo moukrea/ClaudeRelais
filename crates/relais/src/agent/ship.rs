@@ -218,10 +218,16 @@ impl Runner<'_> {
         let timer = Instant::now();
         // Since when the host answers: it may be late with its first check.
         let mut since = timer;
-        let mut asked = false;
+        let own = !self.r.s("mergeCommand").is_empty();
+        let (mut asked, mut ready) = (false, false);
         let mut misses = 0;
         loop {
             jobs::idle(self.c, self.t.s("id"), !asked)?;
+            // The command of a project moves its base: one request at a time,
+            // looked at again once the one before is merged.
+            let turn = std::mem::take(&mut ready)
+                .then(|| self.turn())
+                .transpose()?;
             let seen = self.request();
             let info = match self.heard(seen, &timer) {
                 Ok(Some(info)) => info,
@@ -250,7 +256,12 @@ impl Runner<'_> {
                 return Ok(());
             }
             if !over && waits {
+                drop(turn);
                 rest(&self.stop, pace())?;
+                continue;
+            }
+            if own && !over && turn.is_none() && state != forge::Pipeline::Failed {
+                ready = true;
                 continue;
             }
             let landed = self.landed(&info);
@@ -269,6 +280,7 @@ impl Runner<'_> {
             };
             check!(awaited, 409, "Ticket changed. Stopping execution.");
             if landed {
+                drop(turn);
                 return self.merged(&info);
             }
             check!(
@@ -291,6 +303,7 @@ impl Runner<'_> {
             check!(!self.stop.stopped(), 409, "Stopped");
             if self.own_merge(commit)? {
                 if self.landed(&info)? {
+                    drop(turn);
                     return self.merged(&self.request().unwrap_or(info));
                 }
             } else if let Err(e) = forge::merge(&self.w, &self.r) {
