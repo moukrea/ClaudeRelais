@@ -127,12 +127,25 @@ pub(crate) fn taken(c: &State, id: &str) -> Result<bool> {
         Ok(active(&path)?.is_object() || starting(db, &path.to_string_lossy())?)
     })
 }
+/// The same, and it may spend something. The process that only waits for a host
+/// does not, unless an agent goes on after it.
+pub(crate) fn engaged(c: &State, id: &str) -> Result<bool> {
+    let path = marker(c, id)?;
+    slots(c, |db| {
+        let (now, name) = (active(&path)?, path.to_string_lossy());
+        let place = "SELECT 1 FROM slots WHERE path=?";
+        let agent = crate::store::exists(db, place, [name.as_ref()])?;
+        Ok(now.is_object() && (agent || !now.b("idle")) || starting(db, &name)?)
+    })
+}
 /// Says of this process whether it only waits for a host. Nothing is lost then
-/// if someone cuts it short.
+/// if someone cuts it short, and what was set aside for it may go to another
+/// ticket.
 pub(crate) fn idle(c: &State, id: &str, now: bool) -> Result<()> {
     let own = running(c, id)?;
     if own.i("pid") == std::process::id() as i64 && own.b("idle") != now {
-        write_json(marker(c, id)?, &own.with(json!({"idle":now})))?
+        write_json(marker(c, id)?, &own.with(json!({"idle":now})))?;
+        ipc::signal(&c.home.join("capacity.changed"))
     }
     Ok(())
 }

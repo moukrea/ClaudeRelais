@@ -2241,6 +2241,34 @@ test('However many requests a device watches, none of them takes a place', async
   for (const id of ids) await stop(id);
 });
 
+test('A request that is only watched keeps nothing of the day from the next ticket', async (t) => {
+  const f = start(t, 'apart');
+  f.remote();
+  forge(f, 'github', { RELAIS_FORGE_PENDING: '100000' });
+  f.rule();
+  const check = ['--check', 'node --check answer.cjs'];
+  const auto = ['--auto-start', '--day-budget', '4.5', '--budget', '4', '--accept'];
+  f.cli('init', '--project', 'demo', '--delivery', 'github', '--merge', 'squash', ...check, ...auto);
+  const [first, next] = [1, 2].map((n) => {
+    const wants = ['--criteria', `Write note${n}.txt`, '--scope', `note${n}.txt`];
+    return f.cli('ticket', 'Note ' + n, ...wants).id;
+  });
+  f.cli('launch', first, next);
+  const before = f.service();
+  await until(() => f.get(first).link, 'a published request');
+  // The machine restarts: its agent has ended, and what it left to spend with it.
+  before.child.kill();
+  await once(before.child, 'exit');
+  f.run('stop', first);
+  await until(() => !existsSync(marker(f, first)), 'the end of the watch');
+  assert.equal(f.get(next).state, 'open');
+  const run = f.service();
+  await until(
+    () => f.get(next).link,
+    () => 'the next ticket · ' + run.log(),
+  );
+});
+
 test('A service that starts asks about a few requests at a time', async (t) => {
   const f = start(t, 'apart');
   f.remote();

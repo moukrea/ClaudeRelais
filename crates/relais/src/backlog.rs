@@ -768,7 +768,7 @@ impl Purse {
     /// bundle, which gives its name to the share.
     fn live(c: &Client, key: &str, ids: &[&str]) -> Result<bool> {
         for id in ids {
-            if jobs::taken(c, id)? {
+            if jobs::engaged(c, id)? {
                 return Ok(true);
             }
         }
@@ -983,6 +983,23 @@ mod tests {
         assert_eq!(left()?, (20., 0.));
         jobs::walks(&c, id)?;
         assert_eq!(left()?, (8., 0.));
+        Ok(())
+    }
+    #[test]
+    fn a_ticket_that_only_waits_for_a_host_gives_its_share_back() -> Result<()> {
+        let (_tmp, c, _, r) = alone()?;
+        let id = "R-DDDDDDDDDD";
+        let today = day(Local::now().date_naive()).0;
+        let mut ledger = json!({"day":today,"demo":{}});
+        ledger["demo"][id] = json!({"usd":12,"steps":[id]});
+        write_json(c.root.join("service.json"), &ledger)?;
+        // An agent goes on after its own watch. A delivery may still open a
+        // review, until all that it does is to watch the request.
+        for (agent, idle, left) in [(true, true, 8.), (false, false, 8.), (false, true, 20.)] {
+            let _job = jobs::Lock::take(&c, &json!({"id":id,"project":"demo"}), agent)?;
+            jobs::idle(&c, id, idle)?;
+            assert_eq!(Purse::open(&c)?.left(&c, "demo", &r)?, (left, 0.));
+        }
         Ok(())
     }
     #[test]
