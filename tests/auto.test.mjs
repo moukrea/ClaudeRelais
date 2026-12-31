@@ -1690,14 +1690,16 @@ for (const delivery of ['github', 'gitlab'])
     assert.notEqual(next.state, 'paused');
   });
 
+// Squashes the commit on its base. The host of its request never says so.
+const SQUASH =
+  'git push -q origin "$(git commit-tree "$RELAIS_COMMIT:" -p "$(git rev-parse "origin/$RELAIS_BASE")" -m Squashed):refs/heads/$RELAIS_BASE"';
+
 test('A request merged by the command of the project closes the ticket, even if the host does not say so', (t) => {
   const f = start(t);
   const main = f.remote(),
     request = forge(f, 'github');
-  const squash =
-    'git push -q origin "$(git commit-tree "$RELAIS_COMMIT:" -p "$(git rev-parse "origin/$RELAIS_BASE")" -m Squashed):refs/heads/$RELAIS_BASE"';
   f.rule();
-  const ship = ['--merge', 'squash', '--merge-command', squash, '--accept'];
+  const ship = ['--merge', 'squash', '--merge-command', SQUASH, '--accept'];
   f.cli('init', '--project', 'demo', '--delivery', 'github', ...ship);
   const ticket = f.draft('--start');
   assert.equal(ticket.state, 'delivered');
@@ -1705,6 +1707,23 @@ test('A request merged by the command of the project closes the ticket, even if 
   f.git('fetch', '-q', 'origin');
   assert.equal(f.git('log', '-1', '--format=%s', main()), 'Squashed');
   assert.match(f.git('show', 'origin/main:answer.cjs'), /42/);
+});
+
+test('A project whose deployment has failed does not run its own merge again', (t) => {
+  const f = start(t);
+  f.remote();
+  forge(f, 'github');
+  f.rule();
+  const flag = join(f.tmp, 'ready');
+  const own = ['--merge', 'squash', '--merge-command', SQUASH, '--deploy', `test -e '${flag}'`];
+  f.cli('init', '--project', 'demo', '--delivery', 'github', ...own, '--accept');
+  const { stderr } = f.run('ticket', 'Answer', '--criteria', 'Return 42', '--start');
+  assert.match(stderr, /Deployment failed/);
+  const [{ id }] = f.cli('status').tickets;
+  writeFileSync(flag, '');
+  assert.equal(f.cli('sync', id).state, 'delivered');
+  f.git('fetch', '-q', 'origin');
+  assert.equal(f.git('log', '--format=%s', 'origin/main'), 'Squashed\nInitial');
 });
 
 test('A failed pipeline merges nothing and pauses the ticket', (t) => {
@@ -1722,13 +1741,13 @@ test('A failed pipeline merges nothing and pauses the ticket', (t) => {
 
 // A request that Relais watches: the checks of its host pass once the test says
 // so. Its deployment leaves a trace, once it has waited for what the test wants.
-const watched = async (t, { wait = () => ':', vars = {} } = {}) => {
+const watched = async (t, { wait = () => ':', own = [], vars = {} } = {}) => {
   const f = start(t);
   const main = f.remote(),
     request = forge(f, 'github', { RELAIS_FORGE_PENDING: '100000', ...vars });
   const proof = join(f.tmp, 'deployed');
   f.rule();
-  const ship = ['--merge', 'squash', '--deploy', `${wait(f.tmp)}; : > '${proof}'`, '--accept'];
+  const ship = ['--merge', 'squash', ...own, '--deploy', `${wait(f.tmp)}; : > '${proof}'`, '--accept'];
   f.cli('init', '--project', 'demo', '--delivery', 'github', ...ship);
   const { id } = f.draft('--start', '--background');
   await until(() => f.get(id).link, 'a published request');
@@ -1856,17 +1875,18 @@ test('A merge that its host asks to try again is tried again', async (t) => {
   await until(() => f.get(id).state === 'delivered', 'the merge');
 });
 
-test('A request sent back too late does not cut its deployment short', async (t) => {
-  const wait = (tmp) => `: > '${tmp}/began'; until [ -e '${tmp}/gate' ]; do sleep 0.05; done`;
-  const { f, id, request, proof } = await watched(t, { wait });
-  request.host('green');
-  await until(() => existsSync(join(f.tmp, 'began')), 'the deployment');
-  const late = f.run('sync', id, '--retry', '--reason', 'Say why').stderr;
-  assert.match(late, /already running here/);
-  writeFileSync(join(f.tmp, 'gate'), '');
-  await until(() => f.get(id).state === 'delivered', 'the end of its deployment');
-  assert.ok(existsSync(proof));
-});
+for (const [by, ...own] of [['its host'], ['the project', '--merge-command', SQUASH]])
+  test(`A request sent back too late does not cut its deployment short · merged by ${by}`, async (t) => {
+    const wait = (tmp) => `: > '${tmp}/began'; until [ -e '${tmp}/gate' ]; do sleep 0.05; done`;
+    const { f, id, request, proof } = await watched(t, { wait, own });
+    request.host('green');
+    await until(() => existsSync(join(f.tmp, 'began')), 'the deployment');
+    const late = f.run('sync', id, '--retry', '--reason', 'Say why').stderr;
+    assert.match(late, /already running here/);
+    writeFileSync(join(f.tmp, 'gate'), '');
+    await until(() => f.get(id).state === 'delivered', 'the end of its deployment');
+    assert.ok(existsSync(proof));
+  });
 
 test('A request that conflicts with what landed since goes back to its session, then is merged', async (t) => {
   const f = start(t);

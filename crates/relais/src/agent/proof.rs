@@ -559,7 +559,7 @@ impl Runner<'_> {
             return self.protect(false, |s| s.settle(Self::merge));
         }
         let info = self.request()?;
-        if info.b("merged") {
+        if self.landed(&info)? {
             return self.protect(false, |s| s.settle(|s| s.merged(&info)));
         }
         if retry {

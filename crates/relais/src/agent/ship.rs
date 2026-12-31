@@ -253,8 +253,13 @@ impl Runner<'_> {
                 rest(&self.stop, pace())?;
                 continue;
             }
+            let landed = self.landed(&info);
+            let Some(landed) = self.heard(landed, &timer)? else {
+                continue;
+            };
             let commit = info.s("sha");
-            let clashes = !over && state != forge::Pipeline::Failed && self.clashes(commit);
+            let clashes =
+                !landed && !over && state != forge::Pipeline::Failed && self.clashes(commit);
             // What follows is not to be cut short. Said before the ticket is read
             // again: whoever has sent it back since then is heard.
             jobs::idle(self.c, self.t.s("id"), false)?;
@@ -263,7 +268,7 @@ impl Runner<'_> {
                 continue;
             };
             check!(awaited, 409, "Ticket changed. Stopping execution.");
-            if info.b("merged") {
+            if landed {
                 return self.merged(&info);
             }
             check!(
@@ -285,10 +290,7 @@ impl Runner<'_> {
             }
             check!(!self.stop.stopped(), 409, "Stopped");
             if self.own_merge(commit)? {
-                // Squashed by that command, the host may never say so.
-                let dir = source(&self.w);
-                self.insist(|| git::fetch(dir, self.base()))?;
-                if git::carried(dir, commit, &self.tip()?)? {
+                if self.landed(&info)? {
                     return self.merged(&self.request().unwrap_or(info));
                 }
             } else if let Err(e) = forge::merge(&self.w, &self.r) {
@@ -300,6 +302,16 @@ impl Runner<'_> {
             }
             asked = true
         }
+    }
+    /// Whether the work of a request is on its base. Squashed by the command of
+    /// the project, the host may never say so.
+    pub(super) fn landed(&self, info: &V) -> Result<bool> {
+        if info.b("merged") || self.r.s("mergeCommand").is_empty() {
+            return Ok(info.b("merged"));
+        }
+        let dir = source(&self.w);
+        self.insist(|| git::fetch(dir, self.base()))?;
+        git::carried(dir, info.s("sha"), &self.tip()?)
     }
     /// This answer, or nothing while the host or the store is out of reach: the
     /// watch goes on, and merges nothing before it knows. Someone who waits for
