@@ -64,7 +64,7 @@ pub(crate) fn slots<T>(c: &State, run: impl FnOnce(&Connection) -> Result<T>) ->
     let mut db = Connection::open(c.home.join("runtime.sqlite"))?;
     db.busy_timeout(crate::store::PATIENCE)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    tx.execute_batch("CREATE TABLE IF NOT EXISTS slots(path TEXT PRIMARY KEY NOT NULL); CREATE TABLE IF NOT EXISTS starting(path TEXT PRIMARY KEY NOT NULL,pid INTEGER NOT NULL,stamp TEXT);")?;
+    tx.execute_batch("CREATE TABLE IF NOT EXISTS slots(path TEXT PRIMARY KEY NOT NULL); CREATE TABLE IF NOT EXISTS starting(path TEXT PRIMARY KEY NOT NULL,pid INTEGER NOT NULL,stamp TEXT); CREATE TABLE IF NOT EXISTS delivering(path TEXT PRIMARY KEY NOT NULL,pid INTEGER NOT NULL,stamp TEXT);")?;
     let out = run(&tx)?;
     tx.commit()?;
     Ok(out)
@@ -73,9 +73,24 @@ pub(crate) fn slots<T>(c: &State, run: impl FnOnce(&Connection) -> Result<T>) ->
 fn limit(c: &State) -> Result<i64> {
     Ok(c.recipe("")?.i("maxRuns"))
 }
-/// The runs of this machine, those that are starting included.
-fn used(db: &Connection) -> Result<i64> {
+/// How many processes were started and have not taken their ticket yet.
+fn launched(db: &Connection, table: &str) -> Result<i64> {
     let mut n = 0;
+    for row in crate::store::all(db, &format!("SELECT path,pid,stamp FROM {table}"), [])? {
+        if alive(&row) {
+            n += 1
+        } else {
+            db.execute(
+                &format!("DELETE FROM {table} WHERE path=?"),
+                [row.s("path")],
+            )?;
+        }
+    }
+    Ok(n)
+}
+/// The agents of this machine, those that are starting included.
+fn used(db: &Connection) -> Result<i64> {
+    let mut n = launched(db, "starting")?;
     for row in crate::store::all(db, "SELECT path FROM slots", [])? {
         if active(Path::new(row.s("path")))?.is_object() {
             n += 1
@@ -83,26 +98,26 @@ fn used(db: &Connection) -> Result<i64> {
             db.execute("DELETE FROM slots WHERE path=?", [row.s("path")])?;
         }
     }
-    for row in crate::store::all(db, "SELECT path,pid,stamp FROM starting", [])? {
-        if alive(&row) {
-            n += 1
-        } else {
-            db.execute("DELETE FROM starting WHERE path=?", [row.s("path")])?;
-        }
-    }
     Ok(n)
 }
+/// How many requests a device begins to ask about at once: they wait for no
+/// place, and a service that starts may have many to catch up with.
+const LOOKS: i64 = 3;
 fn available(db: &Connection, path: &str, limit: i64) -> Result<bool> {
     Ok(!starting(db, path)? && used(db)? < limit)
 }
-/// How many more runs this machine takes now.
+/// How many more agents this machine takes now.
 pub(crate) fn room(c: &State) -> Result<i64> {
     let most = limit(c)?;
     slots(c, |db| Ok(most - used(db)?))
 }
 /// The process that was started for this ticket and has not taken its place yet.
 fn starting(db: &Connection, path: &str) -> Result<bool> {
-    let rows = crate::store::all(db, "SELECT path,pid,stamp FROM starting", [])?;
+    let rows = crate::store::all(
+        db,
+        "SELECT path,pid,stamp FROM starting UNION ALL SELECT path,pid,stamp FROM delivering",
+        [],
+    )?;
     Ok(rows.iter().any(|row| row["path"] == path && alive(row)))
 }
 /// Another process works on this ticket here, or is about to.
@@ -317,14 +332,17 @@ pub(crate) struct Lock {
     _signals: crate::process::Signals,
 }
 impl Lock {
-    pub fn take(c: &State, t: &V) -> Result<Self> {
+    /// Holds a ticket for this process. The places of the machine are for
+    /// agents, as those of a project are: what a person or their conversation
+    /// does by hand takes none, nor does the delivery of approved work.
+    pub fn take(c: &State, t: &V, agent: bool) -> Result<Self> {
         let id = t.s("id");
         let path = marker(c, id)?;
         let pid = std::process::id() as i64;
         let token = Cancel::default();
         let signals = token.signals()?;
         let most = limit(c)?;
-        slots(c, |db| {
+        let begun = slots(c, |db| {
             if path.exists() {
                 check!(
                     active(&path)?.is_null(),
@@ -337,26 +355,35 @@ impl Lock {
                 ));
             }
             let name = path.to_string_lossy();
-            db.execute(
-                "DELETE FROM starting WHERE path=? AND pid=?",
-                params![name.as_ref(), pid],
-            )?;
+            let leaves = |table: &str| {
+                let row = format!("DELETE FROM {table} WHERE path=? AND pid=?");
+                db.execute(&row, params![name.as_ref(), pid])
+            };
+            leaves("starting")?;
+            let begun = leaves("delivering")? > 0;
             check!(
                 !starting(db, &name)?,
                 409,
                 "This ticket is already running here."
             );
-            check!(
-                available(db, &name, most)?,
-                409,
-                "This machine already runs as many jobs as its settings allow"
-            );
-            db.execute("INSERT INTO slots(path) VALUES(?)", [name.as_ref()])?;
+            if agent {
+                check!(
+                    available(db, &name, most)?,
+                    409,
+                    "This machine already runs as many jobs as its settings allow"
+                );
+                db.execute("INSERT INTO slots(path) VALUES(?)", [name.as_ref()])?;
+            }
             write_json(
                 &path,
                 &json!({"pid":pid,"stamp":stamp(pid),"project":t["project"]}).compact(),
-            )
+            )?;
+            Ok(begun)
         })?;
+        if begun {
+            // Another request may have waited for this one to begin.
+            ipc::signal(&c.home.join("capacity.changed"))
+        }
         Ok(Self {
             state: c.clone(),
             path,
@@ -486,13 +513,22 @@ pub(crate) fn detached(c: &State, t: &V, cwd: Option<&Path>, options: &V) -> Res
         done,
     })
 }
-/// Acquire capacity before consuming a single-use resume grant.
+/// Acquire capacity before consuming a single-use resume grant. A delivery
+/// waits for no place, and keeps none from the agents.
 pub(crate) fn when_free(c: &State, t: &V, permit: &Path, options: &V) -> Result<Option<Task>> {
     let path = marker(c, t.s("id"))?;
     let most = limit(c)?;
+    let delivers = options.b("land") || options.b("sync");
     slots(c, |db| {
         let name = path.to_string_lossy();
-        if path.exists() || !available(db, &name, most)? {
+        let free = if options.b("sync") {
+            !starting(db, &name)? && launched(db, "delivering")? < LOOKS
+        } else if delivers {
+            !starting(db, &name)?
+        } else {
+            available(db, &name, most)?
+        };
+        if path.exists() || !free {
             return Ok(None);
         }
         let _file = fs::File::create_new(permit)?;
@@ -506,8 +542,9 @@ pub(crate) fn when_free(c: &State, t: &V, permit: &Path, options: &V) -> Result<
         };
         let pid = task.data.i("pid");
         let stamp = stamp(pid);
+        let table = if delivers { "delivering" } else { "starting" };
         db.execute(
-            "INSERT INTO starting(path,pid,stamp) VALUES(?,?,?)",
+            &format!("INSERT OR REPLACE INTO {table}(path,pid,stamp) VALUES(?,?,?)"),
             params![name.as_ref(), pid, stamp],
         )?;
         write_json(

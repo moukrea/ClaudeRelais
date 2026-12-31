@@ -30,7 +30,8 @@ fn run(b: &V) -> Result<V> {
     match op {
         "slot" => {
             state.protect()?;
-            let _slot = crate::jobs::Lock::take(&state, &json!({"id":b["id"],"project":"sample"}))?;
+            let t = json!({"id":b["id"],"project":"sample"});
+            let _slot = crate::jobs::Lock::take(&state, &t, !b.b("byHand"))?;
             return hold(json!("ready"));
         }
         "canLaunch" => return Ok(json!(crate::jobs::can_launch(&state, b.s("id"))?)),

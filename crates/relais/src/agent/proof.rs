@@ -553,7 +553,7 @@ impl Runner<'_> {
         self.w = w;
         let info = self.request()?;
         if info.b("merged") {
-            return self.protect(|s| s.settle(|s| s.merged(&info)));
+            return self.protect(false, |s| s.settle(|s| s.merged(&info)));
         }
         if retry {
             let failed = info["pipeline"]
@@ -577,7 +577,7 @@ impl Runner<'_> {
             return Ok(self.t);
         }
         if self.r["merge"] != "person" && !info.b("closed") {
-            return self.protect(|s| s.settle(Self::merge));
+            return self.protect(false, |s| s.settle(Self::merge));
         }
         Ok(json!({"state":if info.b("closed"){"closed"}else{"open"},"pipeline":info["pipeline"],"link":info["url"]}).compact())
     }
@@ -597,7 +597,7 @@ impl Runner<'_> {
         findings: &V,
         report: &str,
     ) -> Result<V> {
-        self.protect(|s| {
+        self.protect(false, |s| {
             s.w = git::checked(s.c, &s.t)?;
             s.ownership()?;
             (s.executing, s.by_hand) = (true, true);
@@ -630,7 +630,7 @@ impl Runner<'_> {
             let w = git::checked(self.c, &self.t)?;
             let details = self.details()?;
             if let Some(handed) = left(&self.t, &w, &self.r, details["events"].list())? {
-                return self.protect(|s| {
+                return self.protect(false, |s| {
                     s.opts
                         .merge(json!({"manual":true,"recheck":true,"machine":true}));
                     s.reserve()?;
@@ -653,7 +653,7 @@ impl Runner<'_> {
             409,
             "Approve the plan before resuming with go."
         );
-        self.protect(|s|{
+        self.protect(false,|s|{
             let w=git::checked(s.c,&s.t)?;
             git::assert_clean(s.c,&w,before.s("sha"))?;
             check!(w["last"]["sha"]==before["sha"],409,"Latest local evidence not found.");
@@ -667,7 +667,10 @@ impl Runner<'_> {
         })
     }
     pub fn deliver(mut self, human: Option<V>) -> Result<V> {
-        self.protect(|s|{
+        // Only a review without them starts a session. A ticket done by hand
+        // takes no place even then.
+        let agent = human.is_none() && self.t["state"] == "review" && !self.t["claim"].b("manual");
+        self.protect(agent,|s|{
             s.w=git::checked(s.c,&s.t)?;
             check!(s.t["claim"]["device"]==s.c.device(),403,"Only the claiming device can deliver");
             if let Some(h)=human{

@@ -56,3 +56,16 @@ test(
     await Promise.all(wide.filter((c) => c.close).map((c) => c.close()));
   },
 );
+
+test('Work done by hand needs no place, and keeps none from the agents', async () => {
+  const hold = (n, byHand) =>
+    serve('slot', { id: 'R-00000000B' + n, byHand }, home, { RELAIS_PROFILE: 'team' });
+  const people = await Promise.all([1, 2].map((n) => hold(n, true)));
+  const agents = await Promise.all([3, 4, 5].map((n) => hold(n, false)));
+  people.push(await hold(6, true));
+  await assert.rejects(hold(7, false), /This machine already runs/);
+  // By hand or not, one process at a time holds a ticket.
+  await assert.rejects(hold(3, true), /already running here/);
+  await assert.rejects(hold(1, false), /already running here/);
+  await Promise.all([...people, ...agents].map((p) => p.close()));
+});

@@ -462,8 +462,10 @@ impl<'a> Runner<'a> {
         check!(!self.stop.stopped(), 409, "Job interrupted");
         Ok(())
     }
-    fn protect(&mut self, work: impl FnOnce(&mut Self) -> Result<()>) -> Result<V> {
-        let lock = jobs::Lock::take(self.c, &self.t)?;
+    /// Holds the ticket while this works on it. `agent` says that it is the work
+    /// of an agent, which takes one of the places of this machine.
+    fn protect(&mut self, agent: bool, work: impl FnOnce(&mut Self) -> Result<()>) -> Result<V> {
+        let lock = jobs::Lock::take(self.c, &self.t, agent)?;
         let stop = lock.token.clone();
         let cancel = self.stop.clone();
         stop.on_stop(move || cancel.stop());
@@ -878,7 +880,7 @@ impl<'a> Runner<'a> {
         self.agent = !self.opts.b("manual");
         // Such work goes straight to its checks: no other session is due.
         let mut done = self.finished()?;
-        self.protect(|s| {
+        self.protect(self.agent, |s| {
             s.reserve()?;
             if s.opts.b("manual") {
                 return Ok(());

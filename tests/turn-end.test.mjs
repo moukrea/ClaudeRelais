@@ -17,6 +17,7 @@ import {
   repo,
   resolveScope,
   saveScope,
+  serve,
 } from './fixtures/chat.mjs';
 
 // Decisions left open would keep the next test from starting work.
@@ -436,6 +437,22 @@ test('A failed check goes back to the model once for the same content', async ()
   edit(job, 42);
   assert.match((await end('Now 42.', { active: true })).systemMessage, /Reply “yes”/);
   assert.equal((await state(job.id)).evidence.summary, 'Now 42.');
+});
+
+test('Agents that fill the machine hold up nothing that the conversation does itself', async () => {
+  const { api, say, end, start, state, edit, read, cwd, branch } = await setup('full');
+  const agents = await Promise.all([1, 2, 3].map((n) => serve('slot', { id: 'R-000000000' + n })));
+  const job = await start();
+  edit(job, 41);
+  assert.equal((await end('The answer is now 41.')).decision, 'block');
+  edit(job, 42);
+  assert.match((await end('Now 42.', { active: true })).systemMessage, /Checks passed/);
+  const { evidence } = await state(job.id);
+  await read();
+  say('yes');
+  assert.equal((await api.respond({ id: job.id })).state, 'delivered');
+  assert.equal(git(cwd, 'rev-parse', branch), evidence.sha);
+  await Promise.all(agents.map((agent) => agent.close()));
 });
 
 test('A one-line change is approved in the form that opens as the reply ends', async () => {

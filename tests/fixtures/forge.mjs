@@ -1,14 +1,29 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 const path = process.env.RELAIS_FORGE_FILE;
 const args = process.argv.slice(2);
+// Several tickets may ask at the same time: none reads half a file.
+const save = (data) => {
+  const next = path + '.' + process.pid;
+  writeFileSync(next, JSON.stringify(data));
+  renameSync(next, path);
+};
 if (args.includes('--version')) {
   console.log('forge test');
   process.exit(0);
 }
 const gh = args[0] === 'pr';
 if (!gh && args[0] !== 'mr') process.exit(1);
+// How the host is, as a test says it in a file: slow to answer.
+const mood = () => {
+  try {
+    return readFileSync(path + '.host', 'utf8');
+  } catch {
+    return '';
+  }
+};
+while (mood() === 'slow') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
 // The host is out of reach for the first looks at it.
 const looks = path + '.looks';
 const past = existsSync(looks) ? readFileSync(looks, 'utf8') : '';
@@ -53,7 +68,7 @@ if (args[1] === 'merge') {
   const who = ['-c', 'user.name=Forge', '-c', 'user.email=forge@example.test'];
   const commit = git(...who, 'commit-tree', head + ':', '-p', base, '-m', 'Merged');
   git('push', '-q', 'origin', commit + ':refs/heads/' + data.base);
-  writeFileSync(path, JSON.stringify({ ...data, status: 'merged', sha: head, commit, how: args }));
+  save({ ...data, status: 'merged', sha: head, commit, how: args });
   process.exit(0);
 }
 // The checks of a request take a moment: each look brings them closer.
@@ -63,7 +78,7 @@ if (waiting) data.pending--;
 const late = !creating && data.shown !== current && (data.late ?? +(process.env.RELAIS_FORGE_LATE || 0));
 if (late) data.late = late - 1;
 else Object.assign(data, { shown: current, late: undefined });
-if (creating || waiting || process.env.RELAIS_FORGE_LATE) writeFileSync(path, JSON.stringify(data));
+if (creating || waiting || process.env.RELAIS_FORGE_LATE) save(data);
 if (creating) {
   console.log(data.url);
 } else {

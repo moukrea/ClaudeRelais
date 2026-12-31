@@ -547,7 +547,7 @@ pub(crate) fn consult(c: &Client, t: &V, question: &str, budget: f64) -> Result<
     let question = validate(question, 1000, 1)?;
     let original = session::resumes(&w, &r, true);
     let text=json!({"title":t["title"],"criteria":t["criteria"],"plan":t["plan"],"summary":t["evidence"]["summary"],"answer":t["lastAnswer"]}).compact();
-    let lock = jobs::Lock::take(c, t)?;
+    let lock = jobs::Lock::take(c, t, true)?;
     let mut run = Run::new(
         c,
         "consult",
@@ -806,13 +806,13 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
                 "Active session on this device"
             );
             let mut w = git::checked(c, t)?;
-            let _lock = jobs::Lock::take(c, t)?;
+            let _lock = jobs::Lock::take(c, t, false)?;
             let said = gates::revise(c, &mut w, o.s("commit"))?;
             c.change(t, "note", json!({"text":said}))
         }
         "red" | "check" => {
             let mut w = manual()?;
-            let lock = jobs::Lock::take(c, t)?;
+            let lock = jobs::Lock::take(c, t, false)?;
             let r = c.recipe(t.s("project"))?;
             if cmd == "red" {
                 Ok(json!(gates::red(c, &mut w, t, &r, &lock.token)?))
