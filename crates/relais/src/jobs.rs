@@ -106,6 +106,41 @@ const LOOKS: i64 = 3;
 fn available(db: &Connection, path: &str, limit: i64) -> Result<bool> {
     Ok(!starting(db, path)? && used(db)? < limit)
 }
+/// Gives one of the places of this machine to the agent of a ticket.
+fn place(db: &Connection, path: &str, limit: i64) -> Result<()> {
+    check!(
+        available(db, path, limit)?,
+        409,
+        "This machine already runs as many jobs as its settings allow"
+    );
+    db.execute("INSERT INTO slots(path) VALUES(?)", [path])?;
+    Ok(())
+}
+/// Takes a place for a session, in a process that has none or has left its own.
+pub(crate) fn seat(c: &State, id: &str) -> Result<()> {
+    let path = marker(c, id)?;
+    let most = limit(c)?;
+    slots(c, |db| {
+        let name = path.to_string_lossy();
+        if crate::store::exists(db, "SELECT 1 FROM slots WHERE path=?", [name.as_ref()])? {
+            return Ok(());
+        }
+        place(db, &name, most)
+    })
+}
+/// Leaves the place of an agent whose work is approved: another one may start
+/// while it is merged, then deployed.
+pub(crate) fn leave(c: &State, id: &str) -> Result<()> {
+    let path = marker(c, id)?;
+    let left = slots(c, |db| {
+        let name = path.to_string_lossy();
+        Ok(db.execute("DELETE FROM slots WHERE path=?", [name.as_ref()])?)
+    })?;
+    if left > 0 {
+        ipc::signal(&c.home.join("capacity.changed"))
+    }
+    Ok(())
+}
 /// How many more agents this machine takes now.
 pub(crate) fn room(c: &State) -> Result<i64> {
     let most = limit(c)?;
@@ -128,14 +163,13 @@ pub(crate) fn taken(c: &State, id: &str) -> Result<bool> {
     })
 }
 /// The same, and it may spend something. The process that only waits for a host
-/// does not, unless an agent goes on after it.
+/// does not, unless its agent goes on after a conflict.
 pub(crate) fn engaged(c: &State, id: &str) -> Result<bool> {
     let path = marker(c, id)?;
     slots(c, |db| {
-        let (now, name) = (active(&path)?, path.to_string_lossy());
-        let place = "SELECT 1 FROM slots WHERE path=?";
-        let agent = crate::store::exists(db, place, [name.as_ref()])?;
-        Ok(now.is_object() && (agent || !now.b("idle")) || starting(db, &name)?)
+        let now = active(&path)?;
+        let spends = now.is_object() && (now.b("agent") || !now.b("idle"));
+        Ok(spends || starting(db, &path.to_string_lossy())?)
     })
 }
 /// Says of this process whether it only waits for a host. Nothing is lost then
@@ -371,7 +405,8 @@ pub(crate) struct Lock {
 impl Lock {
     /// Holds a ticket for this process. The places of the machine are for
     /// agents, as those of a project are: what a person or their conversation
-    /// does by hand takes none, nor does the delivery of approved work.
+    /// does by hand takes none, nor does the delivery of approved work, unless
+    /// it has to open a review.
     pub fn take(c: &State, t: &V, agent: bool) -> Result<Self> {
         let id = t.s("id");
         let path = marker(c, id)?;
@@ -404,16 +439,13 @@ impl Lock {
                 "This ticket is already running here."
             );
             if agent {
-                check!(
-                    available(db, &name, most)?,
-                    409,
-                    "This machine already runs as many jobs as its settings allow"
-                );
-                db.execute("INSERT INTO slots(path) VALUES(?)", [name.as_ref()])?;
+                place(db, &name, most)?
             }
+            let agent = agent.then_some(true);
             write_json(
                 &path,
-                &json!({"pid":pid,"stamp":stamp(pid),"project":t["project"]}).compact(),
+                &json!({"pid":pid,"stamp":stamp(pid),"project":t["project"],"agent":agent})
+                    .compact(),
             )?;
             Ok(begun)
         })?;
@@ -551,7 +583,7 @@ pub(crate) fn detached(c: &State, t: &V, cwd: Option<&Path>, options: &V) -> Res
     })
 }
 /// Acquire capacity before consuming a single-use resume grant. A delivery
-/// waits for no place, and keeps none from the agents.
+/// waits for no place.
 pub(crate) fn when_free(c: &State, t: &V, permit: &Path, options: &V) -> Result<Option<Task>> {
     let path = marker(c, t.s("id"))?;
     let most = limit(c)?;
@@ -597,6 +629,32 @@ mod tests {
     use super::*;
     use std::os::unix::process::ExitStatusExt;
 
+    #[test]
+    fn a_place_is_left_to_another_agent_and_asked_for_again() -> Result<()> {
+        let (_tmp, c) = crate::tests::isolated()?;
+        let ids = [
+            "R-AAAAAAAAAA",
+            "R-BBBBBBBBBB",
+            "R-CCCCCCCCCC",
+            "R-DDDDDDDDDD",
+        ];
+        let take = |id: &str| Lock::take(&c, &json!({"id":id,"project":"demo"}), true);
+        let _held = ids[..3]
+            .iter()
+            .map(|id| take(id))
+            .collect::<Result<Vec<_>>>()?;
+        assert_eq!(room(&c)?, 0);
+        // One that holds its place asks for no other.
+        seat(&c, ids[0])?;
+        leave(&c, ids[0])?;
+        assert_eq!(room(&c)?, 1);
+        let next = take(ids[3])?;
+        assert!(seat(&c, ids[0]).is_err());
+        drop(next);
+        seat(&c, ids[0])?;
+        assert_eq!(room(&c)?, 0);
+        Ok(())
+    }
     #[test]
     fn only_what_waits_for_a_host_is_cut_short() -> Result<()> {
         let (_tmp, c) = crate::tests::isolated()?;

@@ -158,6 +158,12 @@ fn granted(c: &Client, t: &V) -> Result<bool> {
     }
     Ok(false)
 }
+/// Whether the service takes this ticket up by itself once it was cut. It leaves
+/// to a person what they started, one ticket or their whole list.
+pub(crate) fn resumes(c: &Client, t: &V) -> bool {
+    let recipe = c.recipe(t.s("project"));
+    recipe.is_ok_and(|r| r.b("autoStart")) && granted(c, t).unwrap_or(false)
+}
 /// Asks for the start of several tickets, or withdraws it, then shows what
 /// becomes of each.
 pub(crate) fn ask_all(c: &Client, tickets: &[V], on: bool) -> Result<V> {
@@ -993,10 +999,12 @@ mod tests {
         let mut ledger = json!({"day":today,"demo":{}});
         ledger["demo"][id] = json!({"usd":12,"steps":[id]});
         write_json(c.root.join("service.json"), &ledger)?;
-        // An agent goes on after its own watch. A delivery may still open a
-        // review, until all that it does is to watch the request.
+        // An agent may go on after its own watch, though its place is another
+        // one's by then. A delivery may still open a review, until all that it
+        // does is to watch the request.
         for (agent, idle, left) in [(true, true, 8.), (false, false, 8.), (false, true, 20.)] {
             let _job = jobs::Lock::take(&c, &json!({"id":id,"project":"demo"}), agent)?;
+            jobs::leave(&c, id)?;
             jobs::idle(&c, id, idle)?;
             assert_eq!(Purse::open(&c)?.left(&c, "demo", &r)?, (left, 0.));
         }

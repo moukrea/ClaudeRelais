@@ -962,9 +962,14 @@ impl<'a> Runner<'a> {
                     return Ok(());
                 };
                 if paused {
-                    // Another ticket may hold the place: the service takes this
-                    // one up once it is free.
-                    s.reserve().inspect_err(|_| {
+                    // Another ticket may hold the place, on this machine or in
+                    // the project: the service takes up what it started once it
+                    // is free. Nothing comes back to what a person started: it
+                    // goes on, even on a full machine.
+                    let place = jobs::seat(s.c, s.t.s("id"));
+                    let waits = place.is_err() && backlog::resumes(s.c, &s.t);
+                    let place = if waits { place } else { Ok(()) };
+                    place.and_then(|()| s.reserve()).inspect_err(|_| {
                         let _ = continuation::cut(s.c, &s.t);
                     })?
                 }

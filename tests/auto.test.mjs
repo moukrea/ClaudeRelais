@@ -780,6 +780,9 @@ const held = async (f, role, launch = f.draft) => {
 // What the last session that worked on a ticket was told first.
 const told = (f) => JSON.parse(readFileSync(join(f.tmp, 'seen.worker.json'), 'utf8')).opening;
 const marker = (f, id) => join(f.dir, 'profiles', 'local', 'jobs', id, 'running.json');
+// Whether its process only waits for the host of its request.
+const waits = (f, id) =>
+  existsSync(marker(f, id)) && JSON.parse(readFileSync(marker(f, id), 'utf8')).idle === true;
 
 test('Notes added while an agent works reach its session, and nothing is done twice', async (t) => {
   for (const flow of ['plain', 'guided']) {
@@ -1407,36 +1410,92 @@ test('Agents that fill the machine hold up neither a person nor what they approv
   await until(() => f.get(busy).state === 'approval', 'the end of the agent');
 });
 
-test('A deployment that lasts leaves its place to the next ticket', async (t) => {
-  const f = start(t, 'apart');
-  f.remote();
-  const [began, gate] = ['began', 'gate'].map((name) => join(f.tmp, name));
-  writeFileSync(gate, '');
-  const deploy = `: > '${began}'; while [ -e '${gate}' ]; do sleep 0.1; done`;
-  f.cli('tune', '--max-runs', '1');
-  f.cli('admin', 'update-project', 'demo', '--parallel', '2');
-  const alone = ['--auto-start', '--day-budget', '50', '--accept'];
-  const ship = ['--check', 'node --check answer.cjs', '--merge', 'push', '--deploy', deploy];
-  f.cli('init', '--project', 'demo', ...ship, ...alone);
-  const note = (n, ...args) =>
-    f.cli('ticket', 'Note ' + n, '--criteria', `Write note${n}.txt`, '--scope', `note${n}.txt`, ...args);
-  const { id, evidence } = note(1, '--start');
-  f.cli('approve', id, '--commit', evidence.sha);
-  const { id: next } = note(2);
-  f.cli('launch', next);
-  const run = f.service();
-  await until(
-    () => existsSync(began),
-    () => 'the deployment · ' + run.log(),
-  );
-  await until(
-    () => f.get(next).state === 'approval',
-    () => 'the next ticket · ' + run.log(),
-  );
-  assert.equal(f.get(id).state, 'landing');
-  rmSync(gate);
-  await until(() => f.get(id).state === 'delivered', 'the end of the deployment');
-});
+for (const [by, full] of [
+  ['an agent', true],
+  ['a person', false],
+])
+  test(`A review that a delivery opens takes ${full ? 'a' : 'no'} place, for the work of ${by}`, async (t) => {
+    const f = start(t, 'spread');
+    f.remote();
+    f.cli('tune', '--max-runs', '1');
+    f.cli('admin', 'update-project', 'demo', '--parallel', '2');
+    f.cli('init', '--project', 'demo', '--merge', 'push', '--review', 'always', '--accept');
+    const { id } = f.cli('ticket', 'Return 42', '--criteria', 'It returns 42');
+    if (full) f.cli('go', id);
+    else {
+      const { worktree } = f.cli('go', id, '--manual');
+      writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42\n');
+      writeFileSync(join(worktree, 'other.txt'), 'Changed too\n');
+      const { evidence } = f.cli('finish', id, 'It returns 42');
+      f.cli('review', id, '--manual', '--commit', evidence.sha, '--summary', 'Read');
+    }
+    const { state, evidence } = f.get(id);
+    assert.equal(state, 'approval');
+    const { id: next } = f.cli('ticket', 'Write a note', '--criteria', 'It says OK');
+    // Someone else brings a part of this change: what is left of it once it is
+    // approved is read again.
+    execFileSync('/bin/sh', ['-c', f.colleague('other.txt', 'Changed too')]);
+    const gate = join(f.tmp, 'agent');
+    f.env.FAKE_CLAUDE_GATE = gate;
+    writeFileSync(gate + '.review', '');
+    f.cli('approve', id, '--commit', evidence.sha);
+    const run = f.service();
+    await until(
+      () => existsSync(gate + '.review.open'),
+      () => 'the review · ' + run.log(),
+    );
+    if (full) assert.match(f.run('go', next).stderr, /already runs as many jobs/);
+    else f.cli('go', next, '--background');
+    await until(() => full || f.roles(next).length, 'the agent of the next ticket');
+    rmSync(gate + '.review');
+    await until(() => f.get(id).state === 'approval', 'the end of the review');
+    await until(() => ![id, next].some((one) => existsSync(marker(f, one))), 'the end of both jobs');
+  });
+
+for (const by of ['a person', 'its checks'])
+  test(`A deployment that lasts leaves its place to the next ticket · approved by ${by}`, async (t) => {
+    const f = start(t, 'apart');
+    f.remote();
+    if (by === 'its checks') f.rule();
+    const [began, gate] = ['began', 'gate'].map((name) => join(f.tmp, name));
+    writeFileSync(gate, '');
+    const deploy = `: > '${began}'; while [ -e '${gate}' ]; do sleep 0.1; done`;
+    f.cli('tune', '--max-runs', '1');
+    f.cli('admin', 'update-project', 'demo', '--parallel', '2');
+    const alone = ['--auto-start', '--day-budget', '50', '--accept'];
+    const ship = ['--check', 'node --check answer.cjs', '--merge', 'push', '--deploy', deploy];
+    f.cli('init', '--project', 'demo', ...ship, ...alone);
+    const note = (n, ...args) =>
+      f.cli(
+        'ticket',
+        'Note ' + n,
+        '--criteria',
+        `Write note${n}.txt`,
+        '--scope',
+        `note${n}.txt`,
+        ...args,
+      ).id;
+    const id = note(1, '--start', '--background');
+    if (by === 'a person') {
+      await until(() => f.get(id).state === 'approval', 'the commit to approve');
+      f.cli('approve', id, '--commit', f.get(id).evidence.sha);
+    }
+    const next = note(2);
+    f.cli('launch', next);
+    const run = f.service();
+    await until(
+      () => existsSync(began),
+      () => 'the deployment · ' + run.log(),
+    );
+    await until(
+      () => ['approval', 'landing'].includes(f.get(next).state),
+      () => 'the next ticket · ' + run.log(),
+    );
+    assert.equal(f.get(id).state, 'landing');
+    rmSync(gate);
+    await until(() => f.get(id).state === 'delivered', 'the end of the deployment');
+    await until(() => ![id, next].some((one) => existsSync(marker(f, one))), 'the end of both jobs');
+  });
 
 test('Work pushed by someone else is taken in before the next delivery', (t) => {
   const f = start(t);
@@ -1754,7 +1813,8 @@ test('A pipeline that fails after a refused review pauses the ticket too, and op
 
 // A request that Relais watches: the checks of its host pass once the test says
 // so. Its deployment leaves a trace, once it has waited for what the test wants.
-const watched = async (t, { wait = () => ':', own = () => [], vars = {} } = {}) => {
+const begins = (f) => f.draft('--start', '--background');
+const watched = async (t, { wait = () => ':', own = () => [], vars = {}, begin = begins } = {}) => {
   const f = start(t);
   const main = f.remote(),
     request = forge(f, 'github', { RELAIS_FORGE_PENDING: '100000', ...vars });
@@ -1762,7 +1822,7 @@ const watched = async (t, { wait = () => ':', own = () => [], vars = {} } = {}) 
   f.rule();
   const ship = ['--merge', 'squash', '--deploy', `${wait(f.tmp)}; : > '${proof}'`, '--accept'];
   f.cli('init', '--project', 'demo', '--delivery', 'github', ...ship, ...own(f.tmp));
-  const { id } = f.draft('--start', '--background');
+  const { id } = begin(f);
   await until(() => f.get(id).link, 'a published request');
   const base = main();
   // Nothing was merged, nor deployed.
@@ -1966,9 +2026,39 @@ test('A request that conflicts with what landed since goes back to its session, 
   assert.match(f.git('show', main() + ':answer.cjs'), /42/);
 });
 
-for (const [then, stopped, noted] of [
+for (const [how, begin] of [
+  ['this ticket', begins],
+  [
+    'the next ticket of their list',
+    (f) => {
+      const ticket = f.draft();
+      f.cli('launch', ticket.id);
+      f.cli('go', '--background');
+      return ticket;
+    },
+  ],
+])
+  test(`Such a request goes on even on a full machine, once a person has started ${how}`, async (t) => {
+    const { f, id, request } = await watched(t, { begin });
+    await until(() => waits(f, id), 'its watch');
+    f.cli('tune', '--max-runs', '1');
+    f.cli('admin', 'update-project', 'demo', '--parallel', '2');
+    const note = (...args) =>
+      f.cli('ticket', 'Write a note', '--criteria', 'It says OK', '--scope', 'note.txt', ...args);
+    // Another agent has its place by now.
+    const [next, go] = await held(f, 'worker', note);
+    execFileSync('/bin/sh', ['-c', f.colleague('answer.cjs', 'module.exports = 41')]);
+    request.host('green');
+    await until(() => f.get(id).state === 'delivered', 'the merge', 40000);
+    assert.deepEqual([f.roles(id), f.get(next).state], [['worker', 'worker'], 'working']);
+    go();
+    await until(() => !existsSync(marker(f, next)), 'the end of the other one');
+  });
+
+for (const [then, stopped, noted, places = '3'] of [
   ['goes on after it', false],
   ['goes on after it, with the note it was given', false, true],
+  ['goes on after it, on a machine with a single place', false, false, '1'],
   ['stays there once a person has stopped it', true],
 ])
   test(`A request that conflicts while another ticket has the place ${then}`, async (t) => {
@@ -1983,6 +2073,7 @@ for (const [then, stopped, noted] of [
     const auto = ['--auto-start', '--day-budget', '50', '--trusted', '--accept'];
     const merge = ['--delivery', 'github', '--merge', 'squash'];
     f.cli('init', '--project', 'demo', ...merge, '--check', check, ...auto);
+    f.cli('tune', '--max-runs', places);
     const note = (n) =>
       f.cli('ticket', 'Note ' + n, '--criteria', 'Say OK', '--scope', `note${n}.txt`).id;
     const [first, next] = [note(1), note(2)];
@@ -2261,21 +2352,25 @@ test('However many requests a device watches, none of them takes a place', async
   f.cli('tune', '--max-runs', '1');
   const check = ['--check', 'node --check answer.cjs'];
   f.cli('init', '--project', 'demo', '--delivery', 'github', '--merge', 'squash', ...check);
-  const watched = (id) => existsSync(marker(f, id));
+  const watched = (id) => waits(f, id);
   const stop = async (id) => {
     f.run('stop', id);
-    await until(() => !watched(id), 'the end of the watch');
+    await until(() => !existsSync(marker(f, id)), 'the end of the watch');
   };
   const ids = [];
   for (const n of [1, 2, 3, 4]) {
     const wants = ['--criteria', `Write note${n}.txt`, '--scope', `note${n}.txt`];
     const { id } = f.cli('ticket', 'Note ' + n, ...wants, '--start', '--background');
-    await until(() => f.get(id).link, 'a published request');
-    // The machine restarts: the service takes the requests up where they were.
-    await stop(id);
+    await until(
+      () => watched(id),
+      () => `the watch of request ${n} · ${f.get(id).point?.text}`,
+    );
     ids.push(id);
   }
-  // It begins with a few of them, and with the others once their host answers.
+  assert.ok(ids.every(watched));
+  // The machine restarts: the service takes the requests up where they were. It
+  // begins with a few of them, and with the others once their host answers.
+  for (const id of ids) await stop(id);
   const begun = () => ids.filter((id) => f.launches(id, 'merge-').length).length;
   request.host('slow');
   const run = f.service();

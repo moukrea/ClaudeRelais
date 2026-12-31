@@ -357,14 +357,23 @@ impl Runner<'_> {
             );
             self.refresh()?;
             if self.t["state"] == "review" && !self.opts.b("manual") {
+                // Its session takes a place if there is one, unless the ticket is
+                // done by hand. To wait here would hold up every other delivery.
+                if !self.t["claim"].b("manual") {
+                    let _ = jobs::seat(self.c, self.t.s("id"));
+                }
                 self.review()?
             }
             if self.t["state"] != "landing" {
                 return Ok(());
             }
         }
-        // The next delivery need not wait for this one to be deployed.
+        // The next delivery need not wait for this one to be deployed, nor the
+        // next agent for what follows. Nothing here may undo what has landed.
         drop(turn);
+        if !step {
+            let _ = jobs::leave(self.c, self.t.s("id"));
+        }
         if !own {
             if self.r["merge"] != "person" {
                 self.settle(Self::merge)?
