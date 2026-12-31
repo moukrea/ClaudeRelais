@@ -176,11 +176,13 @@ const mode = existsSync('mode.txt') ? readFileSync('mode.txt', 'utf8').trim() : 
 let result;
 if (role === 'consult') result = { answer: 'I checked the calculation.' };
 if (role === 'plan') result = { plan: 'Check the calculation and fix the answer.' };
-if (role === 'review')
-  result = {
-    ok: mode !== 'reject',
-    text: mode === 'reject' ? 'Case to fix' : 'No defects found',
-  };
+if (role === 'review') {
+  // Every time, or the first one only.
+  const said = join(folder, 'refused');
+  const refused = mode === 'reject' || (mode === 'reject-once' && !existsSync(said));
+  if (refused) writeFileSync(said, '');
+  result = { ok: !refused, text: refused ? 'Case to fix' : 'No defects found' };
+}
 if (role === 'patch') {
   result =
     mode === 'fallback'

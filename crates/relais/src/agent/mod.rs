@@ -892,6 +892,7 @@ impl<'a> Runner<'a> {
             }
             let (mut fixes, mut turns) = (0, 0);
             loop {
+                let reviews = s.t.i("reviews");
                 // Back on a review or a delivery: the checks have passed.
                 let implement = !matches!(s.t.s("state"), "review" | "landing");
                 if implement && done.is_none() && s.unplanned()? {
@@ -940,7 +941,9 @@ impl<'a> Runner<'a> {
                     continue;
                 }
                 let paused = s.t["state"] == "paused";
-                let sent_back = paused && s.t["point"]["kind"] == "pause" && s.t.has("lastAnswer");
+                // By the review that has just ended, for the first time. What the
+                // Git host refuses waits for a person.
+                let sent_back = paused && reviews == 0 && s.t.i("reviews") == 1;
                 let text = if s.t["state"] == "working" && s.noted() {
                     // Its session has a note to read before the delivery.
                     String::new()
@@ -953,7 +956,7 @@ impl<'a> Runner<'a> {
                         "The base advanced. Resume to refresh the branch and checks."
                     );
                     String::new()
-                } else if sent_back && s.t.i("reviews") == 1 {
+                } else if sent_back {
                     format!("Review findings · {}", s.t.s("lastAnswer"))
                 } else {
                     return Ok(());

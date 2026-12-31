@@ -1739,6 +1739,19 @@ test('A failed pipeline merges nothing and pauses the ticket', (t) => {
   assert.equal(main(), before);
 });
 
+test('A pipeline that fails after a refused review pauses the ticket too, and opens no session', (t) => {
+  const f = start(t, 'reject-once');
+  f.remote();
+  forge(f, 'github', { RELAIS_FORGE_STATUS: 'red' });
+  f.rule();
+  const delivery = ['--delivery', 'github', '--merge', 'squash'];
+  f.cli('init', '--project', 'demo', '--review', 'always', ...delivery);
+  const { id, state, point } = f.draft('--start');
+  assert.deepEqual(f.roles(id), ['worker', 'review', 'worker', 'review']);
+  assert.equal(state, 'paused');
+  assert.match(point.text, /Pipeline failed/);
+});
+
 // A request that Relais watches: the checks of its host pass once the test says
 // so. Its deployment leaves a trace, once it has waited for what the test wants.
 const watched = async (t, { wait = () => ':', own = [], vars = {} } = {}) => {
