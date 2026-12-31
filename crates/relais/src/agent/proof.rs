@@ -551,6 +551,13 @@ impl Runner<'_> {
             "No pending merge"
         );
         self.w = w;
+        // Launched to watch it, this waits for a host that does not answer yet:
+        // the service may start before the network. It takes its ticket after a
+        // first look, as only a few may begin at a time.
+        if !retry && self.r["merge"] != "person" && envvar("RELAIS_MANAGED") == "1" {
+            let _ = self.request();
+            return self.protect(false, |s| s.settle(Self::merge));
+        }
         let info = self.request()?;
         if info.b("merged") {
             return self.protect(false, |s| s.settle(|s| s.merged(&info)));

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 const path = process.env.RELAIS_FORGE_FILE;
 const args = process.argv.slice(2);
 // Several tickets may ask at the same time: none reads half a file.
@@ -15,8 +15,9 @@ if (args.includes('--version')) {
 }
 const gh = args[0] === 'pr';
 if (!gh && args[0] !== 'mr') process.exit(1);
-// How the host is, as a test says it in a file: slow to answer, or green once
-// the checks of every request have passed.
+// How the host is, as a test says it in a file: slow to answer, green once the
+// checks of every request have passed, unchecked before it reports the first
+// one, or busy when it is asked for a merge. Any other word is all that it says.
 const mood = () => {
   try {
     return readFileSync(path + '.host', 'utf8');
@@ -25,6 +26,17 @@ const mood = () => {
   }
 };
 while (mood() === 'slow') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+const now = mood();
+const count = (what) => appendFileSync(path + '.' + what, '.');
+const refuse = (text) => {
+  count('missed');
+  console.error(text);
+  process.exit(1);
+};
+if (now && !['green', 'unchecked', 'busy'].includes(now)) refuse(now);
+if (now === 'busy' && args[1] === 'merge')
+  refuse('GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)');
+if (now === 'unchecked') count(now);
 // The host is out of reach for the first looks at it.
 const looks = path + '.looks';
 const past = existsSync(looks) ? readFileSync(looks, 'utf8') : '';
@@ -70,10 +82,12 @@ if (args[1] === 'merge') {
   const commit = git(...who, 'commit-tree', head + ':', '-p', base, '-m', 'Merged');
   git('push', '-q', 'origin', commit + ':refs/heads/' + data.base);
   save({ ...data, status: 'merged', sha: head, commit, how: args });
-  process.exit(0);
+  // Its answer may be lost on the way: what is said then is of no help.
+  if (process.env.RELAIS_FORGE_LOST) console.error(process.env.RELAIS_FORGE_LOST);
+  process.exit(process.env.RELAIS_FORGE_LOST ? 1 : 0);
 }
 // The checks of a request take a moment: each look brings them closer.
-const waiting = !creating && data.pending > 0 && mood() !== 'green';
+const waiting = !creating && data.pending > 0 && !now;
 if (waiting) data.pending--;
 // So does the commit that its branch has just received.
 const late = !creating && data.shown !== current && (data.late ?? +(process.env.RELAIS_FORGE_LATE || 0));
@@ -97,7 +111,7 @@ if (creating) {
           waiting
             ? { status: 'IN_PROGRESS', conclusion: '' }
             : { status: 'COMPLETED', conclusion: failed ? 'FAILURE' : 'SUCCESS' },
-        ],
+        ].filter(() => now !== 'unchecked'),
       }
     : {
         web_url: data.url,

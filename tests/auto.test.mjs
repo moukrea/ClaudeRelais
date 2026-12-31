@@ -10,6 +10,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -44,6 +45,9 @@ const start = (t, mode = 'normal') => {
     return { log: () => log, child };
   };
   f.roles = (id) => f.cli('runs', id).map((r) => r.role);
+  // What the service has launched for a ticket: each time leaves its permit.
+  f.launches = (id, kind) =>
+    readdirSync(join(marker(f, id), '..')).filter((name) => name.startsWith(kind));
   f.get = (id) => f.cli('show', id).ticket;
   f.said = (id) => f.cli('show', id).events.map((e) => e.action + ' · ' + e.detail);
   f.rule = () => f.cli('admin', 'update-project', 'demo', '--approval', 'checks');
@@ -1654,6 +1658,9 @@ const forge = (f, delivery, vars = {}) => {
     if (mood) writeFileSync(file + '.host', mood);
     else rmSync(file + '.host');
   };
+  // How many times it has refused to answer, or has reported no check.
+  request.count = (what = 'missed') =>
+    existsSync(file + '.' + what) ? readFileSync(file + '.' + what, 'utf8').length : 0;
   return request;
 };
 for (const delivery of ['github', 'gitlab'])
@@ -1715,10 +1722,10 @@ test('A failed pipeline merges nothing and pauses the ticket', (t) => {
 
 // A request that Relais watches: the checks of its host pass once the test says
 // so. Its deployment leaves a trace, once it has waited for what the test wants.
-const watched = async (t, wait = () => ':') => {
+const watched = async (t, { wait = () => ':', vars = {} } = {}) => {
   const f = start(t);
   const main = f.remote(),
-    request = forge(f, 'github', { RELAIS_FORGE_PENDING: '100000' });
+    request = forge(f, 'github', { RELAIS_FORGE_PENDING: '100000', ...vars });
   const proof = join(f.tmp, 'deployed');
   f.rule();
   const ship = ['--merge', 'squash', '--deploy', `${wait(f.tmp)}; : > '${proof}'`, '--accept'];
@@ -1758,9 +1765,100 @@ for (const [how, state] of [
     untouched();
   });
 
+// What the tool of a host says without a network.
+const AWAY = 'error connecting to api.github.com';
+
+test('A watch outlasts a host that is out of reach for a while', async (t) => {
+  const { f, id, request, proof } = await watched(t);
+  request.host(AWAY);
+  const waits = () => f.get(id).point.until;
+  await until(() => request.count() > 12 || !waits(), 'an outage that lasts');
+  assert.ok(waits(), f.get(id).point.text);
+  request.host('green');
+  await until(() => f.get(id).state === 'delivered', 'the merge');
+  assert.ok(existsSync(proof));
+});
+
+test('A host that is out of reach when the service starts is waited for', async (t) => {
+  const { f, id, request } = await watched(t);
+  f.run('stop', id);
+  await until(() => !existsSync(marker(f, id)), 'the end of its watch');
+  request.host(AWAY);
+  const run = f.service();
+  await until(
+    () => request.count(),
+    () => 'a first look · ' + run.log(),
+  );
+  await pause(500);
+  request.host('green');
+  await until(
+    () => f.get(id).state === 'delivered',
+    () => 'the merge · ' + run.log(),
+  );
+});
+
+test('A host that was away has time to report its first check', async (t) => {
+  // Without any check, a request is merged after a moment: 1,800 ms here.
+  const vars = { RELAIS_TEST_FORGE_MS: '300' };
+  const { f, id, request, untouched } = await watched(t, { vars });
+  request.host(AWAY);
+  await until(() => request.count() >= 6, 'an outage longer than that');
+  request.host('unchecked');
+  await until(() => request.count('unchecked') > 1, 'two more looks');
+  untouched();
+  request.host('green');
+  await until(() => f.get(id).state === 'delivered', 'the merge');
+});
+
+test('Someone who waits for a request is told that its host is out of reach', async (t) => {
+  const { f, id, request } = await watched(t);
+  f.run('stop', id);
+  await until(() => !existsSync(marker(f, id)), 'the end of its watch');
+  const command = spawn(bin, ['sync', id], { cwd: f.cwd, env: f.env });
+  t.after(() => command.kill());
+  let said = '';
+  command.stderr.on('data', (d) => (said += d));
+  await until(() => existsSync(marker(f, id)), 'the watch of that person');
+  request.host(AWAY);
+  await until(
+    () => command.exitCode !== null,
+    () => 'its end · ' + said,
+  );
+  assert.match(said, /error connecting/);
+  const { text, until: last } = f.get(id).point;
+  assert.match(text, /error connecting/);
+  assert.equal(last, undefined);
+});
+
+test('A host that wants a sign-in says so to a person at once', async (t) => {
+  const { f, id, request } = await watched(t);
+  request.host('HTTP 401: Bad credentials');
+  await until(() => !f.get(id).point.until, 'the end of its watch');
+  assert.match(f.get(id).point.text, /Bad credentials/);
+});
+
+test('A merge whose answer is lost on the way still closes its ticket', (t) => {
+  const f = start(t);
+  const main = f.remote(),
+    request = forge(f, 'github', { RELAIS_FORGE_LOST: 'An answer in other words' });
+  f.rule();
+  f.cli('init', '--project', 'demo', '--delivery', 'github', '--merge', 'squash');
+  assert.equal(f.draft('--start').state, 'delivered');
+  assert.equal(main(), request().commit);
+});
+
+test('A merge that its host asks to try again is tried again', async (t) => {
+  const { f, id, request } = await watched(t);
+  request.host('busy');
+  await until(() => request.count() > 1, 'a second try');
+  assert.ok(f.get(id).point.until, f.get(id).point.text);
+  request.host('green');
+  await until(() => f.get(id).state === 'delivered', 'the merge');
+});
+
 test('A request sent back too late does not cut its deployment short', async (t) => {
   const wait = (tmp) => `: > '${tmp}/began'; until [ -e '${tmp}/gate' ]; do sleep 0.05; done`;
-  const { f, id, request, proof } = await watched(t, wait);
+  const { f, id, request, proof } = await watched(t, { wait });
   request.host('green');
   await until(() => existsSync(join(f.tmp, 'began')), 'the deployment');
   const late = f.run('sync', id, '--retry', '--reason', 'Say why').stderr;
@@ -2085,7 +2183,7 @@ test('A request its device watches asks nothing of anyone', async (t) => {
 test('However many requests a device watches, none of them takes a place', async (t) => {
   const f = start(t, 'apart');
   f.remote();
-  forge(f, 'github', { RELAIS_FORGE_PENDING: '100000', RELAIS_TEST_FORGE_MS: '500' });
+  const request = forge(f, 'github', { RELAIS_FORGE_PENDING: '100000', RELAIS_TEST_FORGE_MS: '500' });
   f.rule();
   f.cli('tune', '--max-runs', '1');
   const check = ['--check', 'node --check answer.cjs'];
@@ -2104,7 +2202,17 @@ test('However many requests a device watches, none of them takes a place', async
     await stop(id);
     ids.push(id);
   }
+  // It begins with a few of them, and with the others once their host answers.
+  const begun = () => ids.filter((id) => f.launches(id, 'merge-').length).length;
+  request.host('slow');
   const run = f.service();
+  await until(
+    () => begun() === 3,
+    () => 'the first ones · ' + run.log(),
+  );
+  await pause(1000);
+  assert.equal(begun(), 3);
+  request.host();
   await until(
     () => ids.every(watched),
     () => 'the watch of each · ' + run.log(),
@@ -2125,7 +2233,7 @@ test('A service that starts asks about a few requests at a time', async (t) => {
     const wants = ['--criteria', `Write note${n}.txt`, '--scope', `note${n}.txt`];
     return f.cli('ticket', 'Note ' + n, ...wants, '--start').id;
   });
-  const asked = () => ids.filter((id) => existsSync(join(marker(f, id), '..', 'look'))).length;
+  const asked = () => ids.filter((id) => f.launches(id, 'look').length).length;
   request.host('slow');
   const run = f.service();
   await until(

@@ -16,7 +16,9 @@ fn remote(w: &V, cli: &str, args: &[&str]) -> Result<String> {
             .args(args),
         45,
         2 * 1024 * 1024,
-    )?;
+    )
+    // Which tool: a service may not find the one that a terminal does.
+    .map_err(|e| anyhow!("{cli} · {e}"))?;
     ensure!(
         out.ok && !out.truncated,
         "{cli} · {}",
@@ -280,7 +282,7 @@ fn outgoing(w: &V, t: &V, r: &V) -> Result<String> {
 }
 /// The request of a branch, unless it has none. A host that gives no answer
 /// says neither: it is asked for what it always has.
-fn known(w: &V, r: &V) -> Result<Option<V>> {
+pub(crate) fn known(w: &V, r: &V) -> Result<Option<V>> {
     let found = info(w, r);
     if found.is_some() {
         return Ok(found);

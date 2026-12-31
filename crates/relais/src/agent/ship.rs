@@ -10,8 +10,16 @@ const LATE: Duration = Duration::from_secs(90);
 
 /// Whether a remote gave no answer, as opposed to one that refuses.
 fn silent(e: &anyhow::Error) -> bool {
-    re!(r"(?i)could not resolve host|name resolution|connection (refused|reset|timed out)|operation timed out|network is unreachable|no route to host|early eof|unexpected disconnect|returned error: 5\d\d")
+    re!(r"(?i)could not resolve host|name resolution|connection (refused|reset|timed out)|operation timed out|network is unreachable|no route to host|early eof|unexpected disconnect|returned error: (429|5\d\d)")
         .is_match(&e.to_string())
+}
+/// The same of a Git host, in the words of its own tool or of the time limit
+/// that cut it, or when it asks to be tried again. A missing sign-in is no
+/// silence: only a person can settle it.
+fn unreached(e: &anyhow::Error) -> bool {
+    silent(e)
+        || re!(r"(?i)error connecting to|no such host|(i/o|handshake) timeout|deadline exceeded|\beof\b|(\bhttp|status code:|https?://\S+:) (429|5\d\d)|rate limit|server misbehaving|something went wrong while executing|base branch was modified|command timed out after|délai de commande dépassé")
+            .is_match(&e.to_string())
 }
 impl Runner<'_> {
     /// A finished work does not stop because the remote is silent for a moment.
@@ -148,7 +156,7 @@ impl Runner<'_> {
     }
     /// The request as the host has it, checked against what was published.
     pub(super) fn request(&self) -> Result<V> {
-        let info = forge::info(&self.w, &self.r).unwrap_or_default();
+        let info = forge::known(&self.w, &self.r)?.unwrap_or_default();
         // The request carries the delivery commit, which holds the verified
         // tree under the project's own commit conventions.
         let published = if self.w["delivery"].has("sha") {
@@ -208,26 +216,34 @@ impl Runner<'_> {
     /// pauses the ticket. Left alone after two hours, it waits for a person.
     pub(super) fn merge(&mut self) -> Result<()> {
         let timer = Instant::now();
+        // Since when the host answers: it may be late with its first check.
+        let mut since = timer;
         let mut asked = false;
         let mut misses = 0;
         loop {
             jobs::idle(self.c, self.t.s("id"), !asked)?;
-            let info = match self.request() {
-                Ok(info) => info,
-                // The host may not answer for a moment.
-                Err(_) if misses < 4 => {
-                    misses += 1;
-                    rest(&self.stop, pace())?;
+            let seen = self.request();
+            let info = match self.heard(seen, &timer) {
+                Ok(Some(info)) => info,
+                missed => {
+                    // The host may show another commit for a moment.
+                    if let Err(e) = missed {
+                        if misses == 4 {
+                            return Err(e);
+                        }
+                        misses += 1;
+                        rest(&self.stop, pace())?
+                    }
+                    since = Instant::now();
                     continue;
                 }
-                Err(e) => return Err(e),
             };
             misses = 0;
             let (state, over) = (forge::pipeline(&info), info.b("merged") || info.b("closed"));
             let waits = match state {
                 forge::Pipeline::Failed => false,
                 forge::Pipeline::Running => true,
-                forge::Pipeline::Silent => asked || timer.elapsed() < LATE.min(pace() * 6),
+                forge::Pipeline::Silent => asked || since.elapsed() < LATE.min(pace() * 6),
                 forge::Pipeline::Green => asked,
             };
             if !over && timer.elapsed() > WATCH {
@@ -271,23 +287,27 @@ impl Runner<'_> {
             if self.own_merge(commit)? {
                 // Squashed by that command, the host may never say so.
                 let dir = source(&self.w);
-                git::fetch(dir, self.base())?;
+                self.insist(|| git::fetch(dir, self.base()))?;
                 if git::carried(dir, commit, &self.tip()?)? {
                     return self.merged(&self.request().unwrap_or(info));
                 }
-            } else {
-                forge::merge(&self.w, &self.r)?
+            } else if let Err(e) = forge::merge(&self.w, &self.r) {
+                // What it did says more than its answer, which may be lost.
+                if !self.request().is_ok_and(|v| v.b("merged")) {
+                    self.heard::<()>(Err(e), &timer)?;
+                    continue;
+                }
             }
             asked = true
         }
     }
-    /// This answer of the store, or nothing while it is out of reach: the watch
-    /// goes on, and merges nothing before it knows. Someone who waits for this
-    /// command is told instead.
+    /// This answer, or nothing while the host or the store is out of reach: the
+    /// watch goes on, and merges nothing before it knows. Someone who waits for
+    /// this command is told instead.
     fn heard<T>(&self, answer: Result<T>, timer: &Instant) -> Result<Option<T>> {
         let alone = envvar("RELAIS_MANAGED") == "1";
         match answer {
-            Err(e) if alone && away(&e) && timer.elapsed() < WATCH => {
+            Err(e) if alone && (away(&e) || unreached(&e)) && timer.elapsed() < WATCH => {
                 rest(&self.stop, pace() * 4)?;
                 Ok(None)
             }
@@ -315,5 +335,44 @@ impl Runner<'_> {
         git::fetch(dir, self.base())
             .and_then(|()| git::clash(dir, &self.tip()?, commit))
             .unwrap_or(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_host_that_is_silent_is_told_from_one_that_refuses() {
+        for said in [
+            "gh · error connecting to api.github.com check your internet connection or https://githubstatus.com",
+            "gh · Post \"https://api.github.com/graphql\": dial tcp 192.0.2.1:443: connect: network is unreachable",
+            "gh · Post \"https://api.github.com/graphql\": dial tcp 192.0.2.1:443: i/o timeout",
+            "gh · Post \"https://api.github.com/graphql\": net/http: TLS handshake timeout",
+            "gh · Post \"https://api.github.com/graphql\": EOF",
+            "gh · HTTP 502: Bad Gateway (https://api.github.com/graphql)",
+            "gh · non-200 OK status code: 502 Bad Gateway body: \"<html>\"",
+            "gh · GraphQL: API rate limit exceeded for user ID 1.",
+            "gh · HTTP 429: Too Many Requests (https://api.github.com/graphql)",
+            "glab · Get \"https://gitlab.example.test/api/v4/user\": lookup gitlab.example.test: server misbehaving",
+            "gh · GraphQL: Something went wrong while executing your query. This may be the result of a timeout, or it could be a GitHub bug.",
+            "gh · GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)",
+            "glab · Get \"https://gitlab.com/api/v4/user\": dial tcp: lookup gitlab.com: no such host",
+            "glab · GET https://gitlab.com/api/v4/projects/a%2Fb/merge_requests/5: 502 {error: Bad Gateway}",
+            "gh · Command timed out after 45 s: gh pr.",
+            "gh · Délai de commande dépassé après 45 s : gh pr.",
+        ] {
+            assert!(unreached(&anyhow!(said)), "{said}");
+        }
+        for said in [
+            "gh · To get started with GitHub CLI, please run: gh auth login",
+            "gh · HTTP 401: Bad credentials (https://api.github.com/graphql) Try authenticating with: gh auth login",
+            "gh · GraphQL: Could not resolve to a Repository with the name 'a/b'. (repository)",
+            "gh · Pull request #502 is not mergeable: the base branch policy prohibits the merge.",
+            "gh · No such file or directory (os error 2)",
+            "glab · GET https://gitlab.com/api/v4/projects/a%2Fb/merge_requests/502: 404 {message: 404 Not found}",
+            "Merge request changed or unavailable. Review again.",
+        ] {
+            assert!(!unreached(&anyhow!(said)), "{said}");
+        }
     }
 }
