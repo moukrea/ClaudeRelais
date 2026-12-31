@@ -1713,6 +1713,63 @@ test('A failed pipeline merges nothing and pauses the ticket', (t) => {
   assert.equal(main(), before);
 });
 
+// A request that Relais watches: the checks of its host pass once the test says
+// so. Its deployment leaves a trace, once it has waited for what the test wants.
+const watched = async (t, wait = () => ':') => {
+  const f = start(t);
+  const main = f.remote(),
+    request = forge(f, 'github', { RELAIS_FORGE_PENDING: '100000' });
+  const proof = join(f.tmp, 'deployed');
+  f.rule();
+  const ship = ['--merge', 'squash', '--deploy', `${wait(f.tmp)}; : > '${proof}'`, '--accept'];
+  f.cli('init', '--project', 'demo', '--delivery', 'github', ...ship);
+  const { id } = f.draft('--start', '--background');
+  await until(() => f.get(id).link, 'a published request');
+  const base = main();
+  // Nothing was merged, nor deployed.
+  const untouched = () => {
+    assert.deepEqual([request().status, main(), existsSync(proof)], ['active', base, false]);
+  };
+  return { f, id, request, proof, untouched };
+};
+
+test('A request sent back while Relais watches it is not merged, and its correction starts at once', async (t) => {
+  const { f, id, request, untouched } = await watched(t);
+  const { state, lastAnswer } = f.cli('sync', id, '--retry', '--reason', 'Say why');
+  assert.deepEqual([state, lastAnswer], ['paused', 'Say why']);
+  // Nothing else works on it here any more.
+  f.cli('go', id, '--manual');
+  assert.equal(f.get(id).state, 'working');
+  request.host('green');
+  await pause(1000);
+  untouched();
+});
+
+for (const [how, state] of [
+  ['retire', 'retired'],
+  ['release', 'open'],
+])
+  test(`A request whose ticket is given up here is no longer watched · ${how}`, async (t) => {
+    const { f, id, request, untouched } = await watched(t);
+    assert.equal(f.cli(how, id).state, state);
+    assert.equal(existsSync(marker(f, id)), false);
+    request.host('green');
+    await pause(1000);
+    untouched();
+  });
+
+test('A request sent back too late does not cut its deployment short', async (t) => {
+  const wait = (tmp) => `: > '${tmp}/began'; until [ -e '${tmp}/gate' ]; do sleep 0.05; done`;
+  const { f, id, request, proof } = await watched(t, wait);
+  request.host('green');
+  await until(() => existsSync(join(f.tmp, 'began')), 'the deployment');
+  const late = f.run('sync', id, '--retry', '--reason', 'Say why').stderr;
+  assert.match(late, /already running here/);
+  writeFileSync(join(f.tmp, 'gate'), '');
+  await until(() => f.get(id).state === 'delivered', 'the end of its deployment');
+  assert.ok(existsSync(proof));
+});
+
 test('A request that conflicts with what landed since goes back to its session, then is merged', async (t) => {
   const f = start(t);
   const main = f.remote(),

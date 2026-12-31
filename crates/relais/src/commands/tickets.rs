@@ -716,8 +716,15 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
             runner()?.recheck()
         }
         "launch" => backlog::ask(c, t, !o.has("off")),
-        "release" | "reopen" => c.change(t, cmd, json!({})),
-        "retire" => c.change(t, cmd, json!({"text":o.get("reason")}).compact()),
+        "release" | "reopen" | "retire" => {
+            let reason = o.get("reason").filter(|_| cmd == "retire");
+            let next = c.change(t, cmd, json!({"text":reason}).compact())?;
+            // Its request is no longer one to watch.
+            if mine().is_ok() {
+                let _ = jobs::unwatch(c, &id);
+            }
+            Ok(next)
+        }
         "correct" => {
             check!(
                 t["point"]["kind"] != "forge",

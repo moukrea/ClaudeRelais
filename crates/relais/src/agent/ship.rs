@@ -211,6 +211,7 @@ impl Runner<'_> {
         let mut asked = false;
         let mut misses = 0;
         loop {
+            jobs::idle(self.c, self.t.s("id"), !asked)?;
             let info = match self.request() {
                 Ok(info) => info,
                 // The host may not answer for a moment.
@@ -222,49 +223,90 @@ impl Runner<'_> {
                 Err(e) => return Err(e),
             };
             misses = 0;
+            let (state, over) = (forge::pipeline(&info), info.b("merged") || info.b("closed"));
+            let waits = match state {
+                forge::Pipeline::Failed => false,
+                forge::Pipeline::Running => true,
+                forge::Pipeline::Silent => asked || timer.elapsed() < LATE.min(pace() * 6),
+                forge::Pipeline::Green => asked,
+            };
+            if !over && timer.elapsed() > WATCH {
+                return Ok(());
+            }
+            if !over && waits {
+                rest(&self.stop, pace())?;
+                continue;
+            }
+            let commit = info.s("sha");
+            let clashes = !over && state != forge::Pipeline::Failed && self.clashes(commit);
+            // What follows is not to be cut short. Said before the ticket is read
+            // again: whoever has sent it back since then is heard.
+            jobs::idle(self.c, self.t.s("id"), false)?;
+            let awaited = self.awaited();
+            let Some(awaited) = self.heard(awaited, &timer)? else {
+                continue;
+            };
+            check!(awaited, 409, "Ticket changed. Stopping execution.");
             if info.b("merged") {
                 return self.merged(&info);
             }
             check!(
-                !info.b("closed"),
+                !over,
                 409,
                 "The request was closed on the Git host without a merge."
             );
-            if timer.elapsed() > WATCH {
+            if state == forge::Pipeline::Failed {
+                return self.corrected(tr(
+                    "Pipeline failed. Read the Git host logs and describe the correction before resuming.",
+                ));
+            }
+            if clashes {
+                self.corrected(tr(
+                    "What landed since conflicts with this request. Resume it to settle the conflict.",
+                ))?;
+                self.owing = true;
                 return Ok(());
             }
-            match forge::pipeline(&info) {
-                forge::Pipeline::Failed => return self.corrected(tr(
-                    "Pipeline failed. Read the Git host logs and describe the correction before resuming.",
-                )),
-                forge::Pipeline::Running => {}
-                forge::Pipeline::Silent if timer.elapsed() < LATE.min(pace() * 6) => {}
-                _ if !asked => {
-                    let commit = info.s("sha");
-                    if self.clashes(commit) {
-                        self.corrected(tr(
-                            "What landed since conflicts with this request. Resume it to settle the conflict.",
-                        ))?;
-                        self.owing = true;
-                        return Ok(());
-                    }
-                    if !self.own_merge(commit)? {
-                        forge::merge(&self.w, &self.r)?
-                    } else {
-                        // Squashed by that command, the host may never say so.
-                        let dir = source(&self.w);
-                        git::fetch(dir, self.base())?;
-                        if git::carried(dir, commit, &self.tip()?)? {
-                            return self.merged(&self.request().unwrap_or(info));
-                        }
-                    }
-                    asked = true;
-                    continue;
+            check!(!self.stop.stopped(), 409, "Stopped");
+            if self.own_merge(commit)? {
+                // Squashed by that command, the host may never say so.
+                let dir = source(&self.w);
+                git::fetch(dir, self.base())?;
+                if git::carried(dir, commit, &self.tip()?)? {
+                    return self.merged(&self.request().unwrap_or(info));
                 }
-                _ => {}
+            } else {
+                forge::merge(&self.w, &self.r)?
             }
-            rest(&self.stop, pace())?
+            asked = true
         }
+    }
+    /// This answer of the store, or nothing while it is out of reach: the watch
+    /// goes on, and merges nothing before it knows. Someone who waits for this
+    /// command is told instead.
+    fn heard<T>(&self, answer: Result<T>, timer: &Instant) -> Result<Option<T>> {
+        let alone = envvar("RELAIS_MANAGED") == "1";
+        match answer {
+            Err(e) if alone && away(&e) && timer.elapsed() < WATCH => {
+                rest(&self.stop, pace() * 4)?;
+                Ok(None)
+            }
+            answer => answer.map(Some),
+        }
+    }
+    /// Whether the ticket still waits for this request. Someone may have sent
+    /// it back, or given the ticket up, while its host was at work: nothing more
+    /// is done with it then.
+    fn awaited(&mut self) -> Result<bool> {
+        let mut details = self.details()?;
+        self.noted = self.noted.max(unheard(&details, Some(self.t.i("rev"))));
+        let now = details["ticket"].take();
+        let same = now["state"] == "approval"
+            && now["point"]["kind"] == "forge"
+            && now["link"] == self.t["link"]
+            && now["evidence"]["sha"] == self.t["evidence"]["sha"];
+        self.keep(now);
+        Ok(same)
     }
     /// The base has what conflicts with this request: the host would refuse to
     /// merge it, whoever asks.

@@ -744,33 +744,75 @@ test('A store that a deployment restarts hears of that delivery all the same', a
 });
 
 // Its requests are merged on a host that these tests imitate.
-async function hosted(t, project, fail) {
+async function hosted(t, project, how, vars) {
   const programs = join(home, project + '.bin');
   mkdirSync(programs);
   symlinkSync(resolve('tests/fixtures/forge.mjs'), join(programs, 'gh'));
+  const request = join(home, project + '.request.json');
   const more = {
     PATH: programs + ':' + env.PATH,
-    RELAIS_FORGE_FILE: join(home, project + '.request.json'),
+    RELAIS_FORGE_FILE: request,
     RELAIS_TEST_FORGE_MS: '30',
+    ...vars,
   };
-  const f = await team(t, project, { at: await proxy(t, url, { fail }), more });
+  const f = await team(t, project, { at: await proxy(t, url, how), more });
   const host = ['--delivery', 'github', '--merge', 'squash', '--accept'];
   f.alice.cli('init', '--project', project, ...host);
   const id = f.note(1, '--scope', 'note1.txt');
   f.alice.cli('launch', id);
-  return { f, id, log: f.alice.service() };
+  return { f, id, request, log: f.alice.service() };
 }
+
+test('A request is merged only once the store says that its ticket still waits for it', async (t) => {
+  const down = join(home, 'heard.down');
+  const { f, id, request, log } = await hosted(t, 'heard', { down }, { RELAIS_FORGE_PENDING: '100000' });
+  await until(
+    async () => (await f.get(id)).link,
+    () => 'a published request · ' + f.said(id),
+    40000,
+  );
+  // The checks of its host pass while the store is silent.
+  writeFileSync(down, '40');
+  writeFileSync(request + '.host', 'green');
+  const seen = new Set();
+  await until(
+    () => {
+      const { status } = JSON.parse(readFileSync(request, 'utf8'));
+      if (existsSync(down)) seen.add(status);
+      return seen.has('merged') || !existsSync(down);
+    },
+    'the end of its silence',
+    40000,
+  );
+  assert.deepEqual([...seen], ['active']);
+  await f.delivered([id], [log]);
+  assert.deepEqual(await f.events(id, 'note'), []);
+});
+
+test('A request whose ticket is given up from elsewhere is not merged', async (t) => {
+  const { f, id, request } = await hosted(t, 'given', {}, { RELAIS_FORGE_PENDING: '100000' });
+  await until(
+    async () => (await f.get(id)).link,
+    () => 'a published request · ' + f.said(id),
+    40000,
+  );
+  await store.change(await f.get(id), 'retire', { text: 'No longer needed' });
+  writeFileSync(request + '.host', 'green');
+  await f.over(id);
+  assert.equal(JSON.parse(readFileSync(request, 'utf8')).status, 'active');
+  assert.equal((await f.get(id)).state, 'retired');
+});
 
 test('A request merged while the store is silent closes its ticket later', async (t) => {
   // Nor does it hear that its silence has stopped that merge.
-  const { f, id, log } = await hosted(t, 'hosted', { merged: [1, 5], note: [1, 1] });
+  const { f, id, log } = await hosted(t, 'hosted', { fail: { merged: [1, 5], note: [1, 1] } });
   await f.delivered([id], [log]);
   assert.deepEqual(await f.events(id, 'note'), []);
   assert.equal((await f.get(id)).calls.worker, 1);
 });
 
 test('A merge that the store refuses alone says so and waits for a person', async (t) => {
-  const { f, id } = await hosted(t, 'unmerged', { merged: [1, 5] });
+  const { f, id } = await hosted(t, 'unmerged', { fail: { merged: [1, 5] } });
   const told = async () => (await f.events(id, 'note')).length;
   await until(told, () => 'the reason · ' + f.said(id), 40000);
   await f.over(id);

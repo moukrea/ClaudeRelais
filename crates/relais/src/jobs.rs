@@ -127,6 +127,26 @@ pub(crate) fn taken(c: &State, id: &str) -> Result<bool> {
         Ok(active(&path)?.is_object() || starting(db, &path.to_string_lossy())?)
     })
 }
+/// Says of this process whether it only waits for a host. Nothing is lost then
+/// if someone cuts it short.
+pub(crate) fn idle(c: &State, id: &str, now: bool) -> Result<()> {
+    let own = running(c, id)?;
+    if own.i("pid") == std::process::id() as i64 && own.b("idle") != now {
+        write_json(marker(c, id)?, &own.with(json!({"idle":now})))?
+    }
+    Ok(())
+}
+/// Ends the process that only waits for the host of a request, once nothing is
+/// left to do with that request. One that has begun to merge or to deploy goes
+/// on, and so does any other work on the ticket.
+pub(crate) fn unwatch(c: &State, id: &str) -> Result<()> {
+    let record = running(c, id)?;
+    if record.b("idle") {
+        terminate(&record)?;
+        wait_idle(c, id, Duration::from_secs(10))?
+    }
+    Ok(())
+}
 /// How many launches of a kind a ticket has had: each leaves its permit.
 pub(crate) fn permits(c: &State, id: &str, kind: &str) -> Result<usize> {
     let kind = format!("{kind}-");
@@ -237,6 +257,10 @@ pub(crate) fn interrupt(c: &State, id: &str) -> Result<bool> {
     if record.is_null() {
         return Ok(false);
     }
+    terminate(&record)?;
+    Ok(true)
+}
+fn terminate(record: &V) -> Result<()> {
     let pid = record.i("pid");
     check!(
         record["stamp"].is_string() && stamp(pid).as_deref() == record["stamp"].as_str(),
@@ -248,7 +272,7 @@ pub(crate) fn interrupt(c: &State, id: &str) -> Result<bool> {
         409,
         "Stop the process in its terminal"
     );
-    Ok(true)
+    Ok(())
 }
 fn free(c: &State, path: &Path, manual: bool) -> Result<()> {
     slots(c, |db| {
@@ -558,7 +582,30 @@ pub(crate) fn when_free(c: &State, t: &V, permit: &Path, options: &V) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::process::ExitStatusExt;
 
+    #[test]
+    fn only_what_waits_for_a_host_is_cut_short() -> Result<()> {
+        let (_tmp, c) = crate::tests::isolated()?;
+        let id = "R-AAAAAAAAAA";
+        let path = marker(&c, id)?;
+        for (idle, signal) in [(false, libc::SIGKILL), (true, libc::SIGTERM)] {
+            let mut child = Command::new("sleep").arg("60").spawn()?;
+            let pid = child.id() as i64;
+            write_json(&path, &json!({"pid":pid,"stamp":stamp(pid),"idle":idle}))?;
+            let file = path.clone();
+            let end = std::thread::spawn(move || {
+                let end = child.wait();
+                ipc::forget(&file);
+                end.map(|status| status.signal())
+            });
+            unwatch(&c, id)?;
+            // Whatever was left alone ends here.
+            unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+            assert_eq!(end.join().unwrap()?, Some(signal));
+        }
+        Ok(())
+    }
     #[test]
     fn a_lost_race_is_no_failure() -> Result<()> {
         let (_tmp, state) = crate::tests::isolated()?;

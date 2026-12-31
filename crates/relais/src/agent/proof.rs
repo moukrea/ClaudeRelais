@@ -574,6 +574,8 @@ impl Runner<'_> {
             let text=validate(reason.unwrap_or(tr("Pipeline failed. Read the Git host logs and describe the correction before resuming.")),1400,1)?;
             let text = text.to_owned();
             self.corrected(&text)?;
+            // Sent back all the same, its correction may start at once.
+            let _ = jobs::unwatch(self.c, self.t.s("id"));
             return Ok(self.t);
         }
         if self.r["merge"] != "person" && !info.b("closed") {

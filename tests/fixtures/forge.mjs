@@ -15,7 +15,8 @@ if (args.includes('--version')) {
 }
 const gh = args[0] === 'pr';
 if (!gh && args[0] !== 'mr') process.exit(1);
-// How the host is, as a test says it in a file: slow to answer.
+// How the host is, as a test says it in a file: slow to answer, or green once
+// the checks of every request have passed.
 const mood = () => {
   try {
     return readFileSync(path + '.host', 'utf8');
@@ -72,7 +73,7 @@ if (args[1] === 'merge') {
   process.exit(0);
 }
 // The checks of a request take a moment: each look brings them closer.
-const waiting = !creating && data.pending > 0;
+const waiting = !creating && data.pending > 0 && mood() !== 'green';
 if (waiting) data.pending--;
 // So does the commit that its branch has just received.
 const late = !creating && data.shown !== current && (data.late ?? +(process.env.RELAIS_FORGE_LATE || 0));
