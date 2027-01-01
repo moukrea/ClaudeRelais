@@ -102,6 +102,14 @@ pub(crate) fn read_settings(path: impl AsRef<Path>, otherwise: V) -> Result<V> {
     ensure!(!empty, "{} · {}", tr("Invalid JSON"), path.display());
     read_json(path, otherwise)
 }
+/// Notes what is forced to the disk, for a test: it has no power to cut.
+pub(crate) fn forced(what: V) {
+    if let Some(log) = env::var_os("RELAIS_TEST_DISK") {
+        let log = fs::OpenOptions::new().append(true).create(true).open(log);
+        let line = what.with(json!({"at":now()}));
+        let _ = log.and_then(|mut log| writeln!(log, "{line}"));
+    }
+}
 pub(crate) fn atomic(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> Result<()> {
     let path = path.as_ref();
     let dir = path.parent().context("Missing directory")?;

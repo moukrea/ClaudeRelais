@@ -966,7 +966,8 @@ test('What a ticket that is cut goes on from is on the disk before its claim, be
   const log = readFileSync(disk, 'utf8').trim();
   const all = log.split('\n').map((line) => JSON.parse(line));
   const [job, branch] = [join(marker(f, id), '..'), 'refs/heads/relais/demo/integration'];
-  // The branch that receives the work is there before the store says so.
+  // The branch that receives the work is there before the store says so, and no
+  // other one with it.
   const ticket = [job, f.cwd];
   const wanted = [...Array(4).fill(ticket), [join(f.cwd, '.git', branch)], ticket];
   assert.deepEqual(

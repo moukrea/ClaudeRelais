@@ -433,19 +433,18 @@ pub(crate) fn lost(c: &Client, t: &V) -> Result<bool> {
         && c.ticket(id)?["rev"] == t["rev"]
         && interrupted(c, t)?)
 }
-/// Notes what goes to the disk, for a test: it has no power to cut.
-fn written(paths: &[PathBuf]) {
-    if let Some(log) = env::var_os("RELAIS_TEST_DISK") {
-        let log = fs::OpenOptions::new().append(true).create(true).open(log);
-        let _ = log.and_then(|mut log| writeln!(log, "{}", json!({"at":now(),"paths":paths})));
-    }
+/// Opens what goes to the disk.
+fn opened(paths: &[PathBuf]) -> Vec<fs::File> {
+    forced(json!({"paths":paths}));
+    let open = |path: &PathBuf| fs::File::open(path).ok();
+    paths.iter().filter_map(open).collect()
 }
-/// Puts on the disk a file that has just taken its name, and that name. With the
-/// first alone, a power cut could leave the one that it had before.
+/// Puts on the disk a file that has just taken its name: that name goes there
+/// with it. Its folder must not. The branch of another ticket would then be there
+/// before what it says, and a power cut would empty it.
 pub(crate) fn keep(file: &Path) {
-    written(&[file.to_owned()]);
-    for path in [Some(file), file.parent()].into_iter().flatten() {
-        let _ = fs::File::open(path).and_then(|file| file.sync_all());
+    for file in opened(&[file.to_owned()]) {
+        let _ = file.sync_all();
     }
 }
 /// Puts on the disk all that was written for a ticket, here and in its
@@ -453,10 +452,7 @@ pub(crate) fn keep(file: &Path) {
 /// busy one takes its time, and no job waits long for it.
 pub(crate) fn flush(c: &State, t: &V) {
     let folders = [dir(c, t.s("id")), c.project_path(t.s("project"))];
-    let paths = folders.into_iter().flatten().collect::<Vec<_>>();
-    written(&paths);
-    let open = |path: &PathBuf| fs::File::open(path).ok();
-    let files = paths.iter().filter_map(open).collect::<Vec<_>>();
+    let files = opened(&folders.into_iter().flatten().collect::<Vec<_>>());
     let (done, ended) = mpsc::channel();
     std::thread::spawn(move || {
         for file in &files {
