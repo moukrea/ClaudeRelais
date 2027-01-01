@@ -510,11 +510,16 @@ pub(super) fn evolve(
         // the ticket waits for a person, with the reason. Or it is at work after
         // the merge, for that long at most.
         if (merging || asked) && b.b("stuck") {
+            let why = cut(text, 1600);
             // One that had its answer waited for nothing else.
             if !t.has("point") {
                 pause(t, "machine", "");
             }
-            t["point"]["text"] = json!(cut(text, 1600));
+            // They may have been told of this ticket before, for another reason.
+            if t["point"]["text"] != why {
+                t["point"]["news"] = json!(b.i("rev") + 1)
+            }
+            t["point"]["text"] = json!(why);
             t["point"].without(&["until"]);
             t.without(&["resumeRequested"])
         } else if merging && b.has("lasts") {

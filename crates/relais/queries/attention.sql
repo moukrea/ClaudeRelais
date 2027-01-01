@@ -18,8 +18,8 @@ WITH eligible AS (
     ), signals AS (
       SELECT t.id,t.project,t.rev,t.updated,
         json_extract(t.data,'$.topic') AS topic,json_extract(t.data,'$.title') AS title,
-        coalesce((SELECT max(e.rev) FROM events e WHERE e.ticket=t.id AND e.action NOT IN ('note','usage','attest')
-          AND (e.action!='launch' OR state!='paused' OR t.point IS NOT NULL)),t.rev) AS revision,
+        max(coalesce(json_extract(t.data,'$.point.news'),0),coalesce((SELECT max(e.rev) FROM events e WHERE e.ticket=t.id AND e.action NOT IN ('note','usage','attest')
+          AND (e.action!='launch' OR state!='paused' OR t.point IS NOT NULL)),t.rev)) AS revision,
         CASE WHEN json_extract(t.data,'$.point.until')>unixepoch()*1000 THEN json_extract(t.data,'$.point.until') END AS later,
         CASE
         WHEN t.point IS NOT NULL THEN t.point

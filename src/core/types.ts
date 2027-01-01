@@ -125,6 +125,8 @@ export type Point = {
   media?: Media[];
   /** Until this time a device looks after it and no person is asked. */
   until?: number;
+  /** The revision of the note that gave another reason: unlike others, it is news. */
+  news?: number;
 };
 export type Signal = {
   id: string;

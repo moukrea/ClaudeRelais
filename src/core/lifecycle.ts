@@ -396,9 +396,12 @@ export function evolve(
     // ticket waits for a person, with the reason. Or it is at work after the
     // merge, for that long at most.
     if ((merging || asked) && b.stuck === true) {
+      const why = text.slice(0, 1600);
       // One that had its answer waited for nothing else.
       const point = (t.point ??= { kind: 'machine', text: '', choices: ['Resume', 'Retire'] });
-      point.text = text.slice(0, 1600);
+      // They may have been told of this ticket before, for another reason.
+      if (point.text !== why) point.news = Number(b.rev) + 1;
+      point.text = why;
       delete point.until;
       delete t.resumeRequested;
     } else if (merging && t.point && b.lasts !== undefined) {

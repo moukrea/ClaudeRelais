@@ -1111,7 +1111,8 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   checked = await change(checked, 'note', { text: 'Seen', stuck: true }, b);
   assert.ok(checked.point.until);
   checked = await change(checked, 'note', { text: 'Review required', stuck: true });
-  assert.deepEqual(checked.point, { kind: 'forge', text: 'Review required', choices: ['Check'] });
+  const why = { kind: 'forge', text: 'Review required', choices: ['Check'], news: checked.rev };
+  assert.deepEqual(checked.point, why);
   assert.deepEqual([await asks(), (await signals()).length], [1, 1]);
   await change(checked, 'merged', { sha, link: address, delivery: address, stages }, a, 409);
   checked = await change(checked, 'merged', {
@@ -1121,6 +1122,23 @@ export async function contract(send, secret, origin = 'https://relais.test') {
     stages: [stages[1]],
   });
   assert.deepEqual([checked.state, checked.milestones.length], ['delivered', 1]);
+  // They merge one themselves, and were told of it. What its deployment then
+  // stops on is news: the same again is not, nor is any other note.
+  let byPerson = await change(await change(await solo(), 'submit', handed), 'published', {
+    sha,
+    link: address,
+  });
+  const alerted = async () => (await signals()).map((s) => s.revision);
+  assert.deepEqual(await alerted(), [byPerson.rev]);
+  byPerson = await change(await change(byPerson, 'note', { text: 'Seen' }), 'note', under);
+  assert.deepEqual(await alerted(), []);
+  byPerson = await change(byPerson, 'note', { text: 'Deployment failed', stuck: true });
+  const failed = byPerson.rev;
+  assert.deepEqual(await alerted(), [failed]);
+  byPerson = await change(byPerson, 'note', { text: 'Deployment failed', stuck: true });
+  byPerson = await change(byPerson, 'note', { text: 'Seen' });
+  assert.deepEqual(await alerted(), [failed]);
+  await change(byPerson, 'retire');
   for (const [body, sent] of [
     [{ proof: 'visual' }, handed],
     [{}, { ...handed, assumptions: ['The old format is gone'] }],
@@ -1261,7 +1279,7 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   given = await change(given, 'note', spent, dana);
   assert.deepEqual(
     [given.point, given.resumeRequested],
-    [{ kind: 'machine', text: spent.text, choices: ['Resume', 'Retire'] }, undefined],
+    [{ kind: 'machine', text: spent.text, choices: ['Resume', 'Retire'], news: given.rev }, undefined],
   );
   assert.deepEqual(await waits(), [true, 'machine']);
   // Something else is asked for: it starts again once someone says so.
@@ -1293,9 +1311,10 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   heard = await change(heard, 'note', spent, dana);
   assert.deepEqual(
     [heard.point, heard.resumeRequested],
-    [{ kind: 'machine', text: spent.text, choices: ['Resume', 'Retire'] }, undefined],
+    [{ kind: 'machine', text: spent.text, choices: ['Resume', 'Retire'], news: heard.rev }, undefined],
   );
-  assert.equal((await noticed(heard.id, dana)).kind, 'machine');
+  const cannot = await noticed(heard.id, dana);
+  assert.deepEqual([cannot.kind, cannot.revision], ['machine', heard.rev]);
   await change(heard, 'retire');
   // One that was offered also goes on for its author. What a person does by
   // hand is theirs to hand over, and a browser starts nothing.
