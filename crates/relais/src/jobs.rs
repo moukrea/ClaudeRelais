@@ -181,26 +181,39 @@ pub(crate) fn taken(c: &State, id: &str) -> Result<bool> {
         Ok(active(&path)?.is_object() || starting(db, &path.to_string_lossy())?)
     })
 }
-/// The same, and it may spend something. The process that only waits for a host
-/// does not, unless its agent goes on after a conflict.
-pub(crate) fn engaged(c: &State, id: &str) -> Result<bool> {
+/// Whether that process may still spend something, if there is one. What only
+/// waits for a host does not, unless its agent goes on after a conflict, nor does
+/// a deployment.
+pub(crate) fn engaged(c: &State, id: &str) -> Result<Option<bool>> {
     let path = marker(c, id)?;
     slots(c, |db| {
+        if starting(db, &path.to_string_lossy())? {
+            return Ok(Some(true));
+        }
         let now = active(&path)?;
-        let spends = now.is_object() && (now.b("agent") || !now.b("idle"));
-        Ok(spends || starting(db, &path.to_string_lossy())?)
+        let spends = || !now.b("paid") && (now.b("agent") || !now.b("idle"));
+        Ok(now.is_object().then(spends))
     })
+}
+/// Says something of this process to the others.
+fn tell(c: &State, id: &str, key: &str, now: bool) -> Result<()> {
+    let own = running(c, id)?;
+    if own.i("pid") == std::process::id() as i64 && own.b(key) != now {
+        write_json(marker(c, id)?, &own.with(json!({(key):now})))?;
+        ipc::signal(&c.home.join("capacity.changed"))
+    }
+    Ok(())
 }
 /// Says of this process whether it only waits for a host. Nothing is lost then
 /// if someone cuts it short, and what was set aside for it may go to another
 /// ticket.
 pub(crate) fn idle(c: &State, id: &str, now: bool) -> Result<()> {
-    let own = running(c, id)?;
-    if own.i("pid") == std::process::id() as i64 && own.b("idle") != now {
-        write_json(marker(c, id)?, &own.with(json!({"idle":now})))?;
-        ipc::signal(&c.home.join("capacity.changed"))
-    }
-    Ok(())
+    tell(c, id, "idle", now)
+}
+/// The same for a deployment, which may last for hours: its agent has ended. It
+/// is not cut short for all that.
+pub(crate) fn paid(c: &State, id: &str) -> Result<()> {
+    tell(c, id, "paid", true)
 }
 /// Ends the process that only waits for the host of a request, once nothing is
 /// left to do with that request. One that has begun to merge or to deploy goes

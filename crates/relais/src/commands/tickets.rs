@@ -4,7 +4,7 @@ use crate::{
     backlog::{self, Turn},
     continuation,
     dossier::changed,
-    express, gates, git, jobs,
+    express, forge, gates, git, jobs,
     session::{self, terminals, Run},
     store, usage,
 };
@@ -698,8 +698,20 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
                     return Ok(held);
                 }
             }
-            let id = t.s("id");
-            if jobs::interrupt(c, id)? {
+            let (id, here) = (t.s("id"), t["claim"]["device"] == c.device());
+            // Its job knows first that it deploys, and an older store does not
+            // say it.
+            let deploys = t["point"]["text"] == forge::DEPLOYS
+                || t["point"]["kind"] == "forge" && jobs::running(c, id)?.b("paid");
+            let stops = jobs::interrupt(c, id)?;
+            // A deployment goes on once its machine is back. One that they stop
+            // waits for them.
+            if here && deploys {
+                let way = tr("Deployment stopped. To start it again: claude-relais sync ");
+                let why = json!({"text":format!("{way}{id}"),"stuck":true});
+                return c.change(t, "note", why);
+            }
+            if stops {
                 return Ok(json!(tr("Stop requested. Check status to confirm.")));
             }
             if t["claim"]["device"] == c.device() && t["state"] == "working" {

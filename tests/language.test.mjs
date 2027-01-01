@@ -66,6 +66,14 @@ test('Only built-in prompts are localised, never a user question or an option', 
   assert.match(fr.text, /Valider le commit 1234abcd1234/);
   assert.equal(fr.choices[0], 'Approuver');
   assert.deepEqual(decisionText(fr, 'en'), delivery);
+  // The same words say what goes on, then what to look at once it is overdue.
+  const merged = { kind: 'forge', text: 'Merged. Deployment under way.', choices: ['Check'] };
+  const live = { ...merged, until: Date.now() + 60_000 };
+  assert.deepEqual(
+    [decisionText(live, 'en'), decisionText(live, 'fr'), decisionText(merged, 'fr')].map((p) => p.text),
+    [merged.text, 'Fusionné. Déploiement en cours.', 'Fusionné. Vérifier le déploiement.'],
+  );
+  assert.equal(eventText('note', merged.text, 'fr').detail, 'Fusionné. Déploiement en cours.');
   assert.equal(stateLabelsFr.retired, 'Retiré');
   assert.deepEqual(eventText('claim', 'Claimed on Desktop', 'fr'), {
     name: 'Prise',

@@ -396,6 +396,7 @@ impl State {
         number(&r["budget"], 0.01, 1000.)?;
         for (k, min, max) in [
             ("timeoutSeconds", 1, 7200),
+            ("deploySeconds", 1, 43_200),
             ("maxTurns", 1, 500),
             ("maxDecisions", 1, 500),
             ("maxRuns", 1, 16),
@@ -407,8 +408,12 @@ impl State {
             ("leadOutput", 1000, 150000),
             ("workerOutput", 1000, 150000),
         ] {
-            // Left out, Relais decides: by who wrote the change, or by the model.
-            let open = matches!(k, "reviewLines" | "leadWindow" | "workerWindow");
+            // Left out, Relais decides: by who wrote the change, by the model, or
+            // by the time of a check.
+            let open = matches!(
+                k,
+                "reviewLines" | "leadWindow" | "workerWindow" | "deploySeconds"
+            );
             if !open || !r[k].is_null() {
                 integer(&r[k], min, max)?;
             }
@@ -422,7 +427,7 @@ pub(crate) fn defaults() -> V {
         "sessionTTL":null,"agentTTL":"5m","subagentTTL":null,"flow":"plain","review":"auto","reviewLines":null,"reviewTurns":15,"generated":[],"delivery":"integration","expressPatch":true,"autoLand":false,"sandbox":"linux",
         "codeMode":false,"leadWindow":null,"workerWindow":null,"leadOutput":30000,"workerOutput":30000,"mcpConfig":"","keepPlugins":[],"keepTools":[],
         "agents":"open","commitSubject":"","branchName":"","maxDecisions":5,"maxRuns":3,"reviewModel":"","reviewEffort":"","instructions":""})
-    .with(json!({"merge":"person","mergeCommand":"","deploy":"","autoStart":false,"takeOffered":false,"dayBudget":0}))
+    .with(json!({"merge":"person","mergeCommand":"","deploy":"","deploySeconds":null,"autoStart":false,"takeOffered":false,"dayBudget":0}))
 }
 fn pin_file(path: &Path) -> Result<PathBuf> {
     Ok(home()?.join("folder-profiles").join(format!(

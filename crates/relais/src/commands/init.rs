@@ -80,6 +80,7 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
         ("review-lines", "reviewLines"),
         ("review-turns", "reviewTurns"),
         ("timeout", "timeoutSeconds"),
+        ("deploy-timeout", "deploySeconds"),
         ("max-chars", "dossierChars"),
         ("lead-window", "leadWindow"),
         ("worker-window", "workerWindow"),

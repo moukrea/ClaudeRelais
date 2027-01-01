@@ -860,12 +860,13 @@ This adds to the settings you already have. Relais then runs the command once th
 - **It needs a merge.** With local delivery, that is `--merge push`: without it, the command is refused. With a request, the deployment follows the merge, whoever makes it.
 - **It runs on a clean copy of the base.** There is no `node_modules` and no `.env` in it: the command installs what it needs, like `npm ci` here.
 - **It runs outside the sandbox, with your access.** That is why `--accept` is required.
-- **It has the time of a check**, 600 seconds unless `--timeout` says otherwise.
+- **It has the time of a check**, 600 seconds unless `--timeout` says otherwise. If it needs longer, give it its own limit: `--deploy-timeout 14400` allows four hours, and twelve is the most.
 - **One deployment runs at a time** for a project on this device. It always takes the latest state of the base, never an older one.
+- **Other tickets can start meanwhile.** It takes no agent’s place on this device. With `--merge push`, its ticket still counts among those the project runs at once: the next one waits for it, unless `--parallel` allows more than one.
 
 The command receives `RELAIS_TICKET`, `RELAIS_COMMIT`, `RELAIS_BASE`, `RELAIS_BRANCH`, `RELAIS_REQUEST` for the address of the request, and `RELAIS_REPO` for the folder of your clone. A merge command receives the same.
 
-When it fails, the ticket stops with the end of the log. Fix the cause, then deploy again without working on the ticket a second time: `claude-relais recheck ID` after a push, `claude-relais sync ID` after a request.
+When it fails, the ticket stops with the end of the log. Fix the cause, then deploy again without working on the ticket a second time: `claude-relais recheck ID` after a push, `claude-relais sync ID` after a request. `claude-relais stop ID` ends one that runs, and it starts again the same way.
 
 ### What waits for you
 

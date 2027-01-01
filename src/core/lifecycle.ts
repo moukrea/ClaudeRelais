@@ -382,10 +382,17 @@ export function evolve(
     ensure(owns, 403);
     const text = str(b.text, 12000);
     // Its device gives up on the merge: the request waits for a person, with
-    // the reason.
-    if (b.stuck === true && mine && t.state === 'approval' && t.point?.kind === 'forge') {
-      t.point.text = text.slice(0, 1600);
-      delete t.point.until;
+    // the reason. Or it is at work after the merge, for that long at most.
+    if (mine && t.state === 'approval' && t.point?.kind === 'forge') {
+      if (b.stuck === true) {
+        t.point.text = text.slice(0, 1600);
+        delete t.point.until;
+      } else if (b.lasts !== undefined) {
+        const lasts = number(b.lasts, 1, 172800);
+        ensure(Number.isInteger(lasts), 400, 'Number out of range');
+        t.point.text = text.slice(0, 1600);
+        t.point.until = now + lasts * 1000;
+      }
     }
     return text;
   }

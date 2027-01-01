@@ -800,8 +800,9 @@ impl Purse {
     /// bundle, which gives its name to the share.
     fn live(c: &Client, key: &str, ids: &[&str]) -> Result<bool> {
         for id in ids {
-            if jobs::engaged(c, id)? {
-                return Ok(true);
+            // At work on a step, its job is not between two of them.
+            if let Some(spends) = jobs::engaged(c, id)? {
+                return Ok(spends);
             }
         }
         jobs::walked(c, key)
@@ -1073,6 +1074,16 @@ mod tests {
             jobs::leave(&c, id)?;
             jobs::idle(&c, id, idle)?;
             assert_eq!(Purse::open(&c)?.left(&c, "demo", &r)?, (left, 0.));
+        }
+        // Once it is deployed, nothing more is spent, not even by the bundle that
+        // ends with it.
+        ledger["demo"][id] = json!({"usd":12,"steps":["R-AAAAAAAAAA",id]});
+        write_json(c.root.join("service.json"), &ledger)?;
+        jobs::walks(&c, id)?;
+        let _job = jobs::Lock::take(&c, &json!({"id":id,"project":"demo"}), true)?;
+        for left in [8., 20.] {
+            assert_eq!(Purse::open(&c)?.left(&c, "demo", &r)?, (left, 0.));
+            jobs::paid(&c, id)?
         }
         Ok(())
     }

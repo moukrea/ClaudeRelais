@@ -86,6 +86,7 @@ On its own (off by default)
   claude-relais init --merge push|squash|merge|rebase   Merge an approved delivery into its base
   claude-relais init --merge-command 'command' --accept   Merge with the project's own script
   claude-relais init --deploy 'command' --accept   Deploy after the merge, outside the sandbox
+  claude-relais init --deploy-timeout SECONDS   Let a deployment take longer than a check
   claude-relais init --no-auto-start | --merge person | --deploy ''   Back to you
 
 Team and usage

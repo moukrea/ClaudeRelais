@@ -44,6 +44,8 @@ pub(crate) fn unsigned(said: &str) -> bool {
 pub(crate) fn kept(said: &str) -> bool {
     re!(r"^(Git|gh|glab) ").is_match(said) && (unreached(said) || unsigned(said))
 }
+/// What a request says once it is merged, while its project is deployed.
+pub(crate) const DEPLOYS: &str = "Merged. Deployment under way.";
 /// How long a host is left before it is asked again.
 pub(crate) fn pace() -> Duration {
     Duration::from_millis(envvar("RELAIS_TEST_FORGE_MS").parse().unwrap_or(15_000))

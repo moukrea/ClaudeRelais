@@ -1,4 +1,5 @@
 use super::*;
+use crate::forge;
 fn labels() -> &'static V {
     static DATA: OnceLock<V> = OnceLock::new();
     &DATA.get_or_init(|| {
@@ -32,19 +33,25 @@ pub(crate) fn decision(point: &V) -> V {
         }
     }
     // Any other text is what stopped the merge, as the device met it.
-    if kind == "forge" && point["text"] == "Check the merge on the Git host" {
-        p["text"] = json!(if p.i("until") > now() {
-            l(
-                "Relais merges once the checks of the Git host have passed",
-                "Relais fusionne dès que les contrôles de la forge sont passés",
-            )
-        } else {
-            l(
-                "Check the merge on the Git host",
-                "Vérifier la fusion sur la forge",
-            )
-        })
-    }
+    let busy = p.i("until") > now();
+    let text = match point.s("text") {
+        _ if kind != "forge" => return p,
+        "Check the merge on the Git host" if busy => l(
+            "Relais merges once the checks of the Git host have passed",
+            "Relais fusionne dès que les contrôles de la forge sont passés",
+        ),
+        "Check the merge on the Git host" => l(
+            "Check the merge on the Git host",
+            "Vérifier la fusion sur la forge",
+        ),
+        forge::DEPLOYS if busy => l(forge::DEPLOYS, "Fusionné. Déploiement en cours."),
+        forge::DEPLOYS => l(
+            "Merged. Check its deployment.",
+            "Fusionné. Vérifier le déploiement.",
+        ),
+        _ => return p,
+    };
+    p["text"] = json!(text);
     p
 }
 pub(crate) fn event(action: &str, raw: &str) -> String {
@@ -76,6 +83,7 @@ pub(crate) fn event(action: &str, raw: &str) -> String {
             "session" => "Nouvelle session de travail".into(),
             "refresh" => tr(raw).into(),
             "review" => raw.replacen("Manual review · ", "Relecture humaine · ", 1),
+            "note" if raw == forge::DEPLOYS => "Fusionné. Déploiement en cours.".into(),
             "ask" => raw
                 .replacen(
                     "One question too many. Clarify the ticket. ",

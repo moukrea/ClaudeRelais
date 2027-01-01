@@ -860,12 +860,13 @@ Cela s’ajoute aux réglages que tu as déjà. Relais lance ensuite la commande
 - **Il faut une fusion.** Avec la livraison locale, c’est `--merge push` : sans lui, la commande est refusée. Avec une demande, le déploiement suit la fusion, quel qu’en soit l’auteur.
 - **Elle tourne sur une copie propre de la base.** Il n’y a ni `node_modules` ni `.env` dedans : la commande installe ce qu’il lui faut, comme `npm ci` ici.
 - **Elle tourne hors du bac à sable, avec tes accès.** C’est pourquoi `--accept` est obligatoire.
-- **Elle a le temps d’un contrôle**, 600 secondes sauf si `--timeout` dit autre chose.
+- **Elle a le temps d’un contrôle**, 600 secondes sauf si `--timeout` dit autre chose. S’il lui faut plus, donne-lui sa propre limite : `--deploy-timeout 14400` permet quatre heures, et douze est le maximum.
 - **Un seul déploiement tourne à la fois** pour un projet sur ce poste. Il prend toujours le dernier état de la base, jamais un plus ancien.
+- **D’autres tickets peuvent démarrer pendant ce temps.** Il ne prend la place d’aucun agent sur ce poste. Avec `--merge push`, son ticket compte encore parmi ceux que le projet fait tourner à la fois : le suivant l’attend, sauf si `--parallel` en permet plusieurs.
 
 La commande reçoit `RELAIS_TICKET`, `RELAIS_COMMIT`, `RELAIS_BASE`, `RELAIS_BRANCH`, `RELAIS_REQUEST` pour l’adresse de la demande, et `RELAIS_REPO` pour le dossier de ton clone. Une commande de fusion reçoit la même chose.
 
-En cas d’échec, le ticket s’arrête avec la fin du journal. Corriger la cause, puis déployer à nouveau sans retravailler le ticket : `claude-relais recheck ID` après un push, `claude-relais sync ID` après une demande.
+En cas d’échec, le ticket s’arrête avec la fin du journal. Corriger la cause, puis déployer à nouveau sans retravailler le ticket : `claude-relais recheck ID` après un push, `claude-relais sync ID` après une demande. `claude-relais stop ID` arrête un déploiement en cours, et il repart de la même façon.
 
 ### Ce qui t’attend
 

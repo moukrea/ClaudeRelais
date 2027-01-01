@@ -132,8 +132,11 @@ impl Runner<'_> {
     /// checked on what the one before has left, instead of all of them on a
     /// base that the first one moves.
     pub(super) fn turn(&self) -> Result<rusqlite::Connection> {
-        let folder = self.c.root.join("land");
-        private_dir(&folder)?;
+        self.alone_in(&self.c.root.join("land"))
+    }
+    /// Waits for the other tickets of the project that are at this step here.
+    fn alone_in(&self, folder: &Path) -> Result<rusqlite::Connection> {
+        private_dir(folder)?;
         let file = folder.join(format!("{}.sqlite", self.t.s("project")));
         let lease = rusqlite::Connection::open(file)?;
         lease.busy_timeout(Duration::from_millis(500))?;
@@ -168,11 +171,9 @@ impl Runner<'_> {
             return Ok(None);
         }
         let project = self.t.s("project");
+        jobs::paid(self.c, self.t.s("id"))?;
         let folder = self.c.root.join("deploy");
-        private_dir(&folder)?;
-        let lease = rusqlite::Connection::open(folder.join(format!("{project}.sqlite")))?;
-        lease.busy_timeout(Duration::from_secs(self.r.i("timeoutSeconds") as u64 * 2))?;
-        lease.execute_batch("BEGIN IMMEDIATE")?;
+        let _turn = self.alone_in(&folder)?;
         let dir = source(&self.w);
         self.insist(|| git::fetch(dir, self.base()))?;
         let tip = self.tip()?;
@@ -217,7 +218,9 @@ impl Runner<'_> {
             .unwrap_or(info.s("sha"))
             .to_owned();
         if !self.r.s("deploy").is_empty() {
-            self.reached()?
+            jobs::paid(self.c, self.t.s("id"))?;
+            self.reached()?;
+            self.deploys()?
         }
         let stage = self.deploy(&commit)?;
         let stages = self.recorded(stage.into_iter().collect())?;
@@ -225,6 +228,29 @@ impl Runner<'_> {
             "merged",
             json!({"sha":self.t["evidence"]["sha"],"link":self.t["link"],"delivery":self.t["link"],"stages":stages}).compact(),
         )
+    }
+    /// Nobody has anything to do with a request while its project is deployed,
+    /// and that may outlast the time it was to be watched for. The store is told
+    /// of the longest it can take: after the deployment that runs, its own.
+    fn deploys(&mut self) -> Result<()> {
+        let one = gates::patience(&self.r, "prepare") + gates::patience(&self.r, "deploy");
+        let point = &self.t["point"];
+        let left = (point.i("until") - now()) / 1000;
+        if point["text"] == forge::DEPLOYS && left > one {
+            return Ok(());
+        }
+        let lasts = left.max(one * 2 + 300);
+        let note = json!({"text":forge::DEPLOYS,"lasts":lasts});
+        loop {
+            // Whoever stops it has the last word: the ticket says so, and the
+            // deployment waits for them.
+            check!(!self.stop.stopped(), 409, "Job interrupted");
+            match self.offer("note", &note) {
+                Ok(false) => {}
+                Err(e) if !away(&e) => return Err(e),
+                _ => return Ok(()),
+            }
+        }
     }
     /// Its host may be there for a request, and not for Git. Until it is, this
     /// job only waits for it, and the ticket is read again after that.

@@ -797,7 +797,8 @@ test('A store that is silent once a project has merged its request is waited for
   const { f, id, log } = await hosted(t, 'merged', { down }, {}, ...rules);
   await f.delivered([id], [log]);
   assert.deepEqual([existsSync(proof), existsSync(down)], [true, false]);
-  assert.deepEqual(await f.events(id, 'note'), []);
+  const notes = (await f.events(id, 'note')).map(({ detail }) => detail);
+  assert.deepEqual(notes, ['Merged. Deployment under way.']);
 });
 
 test('A request whose ticket is given up from elsewhere is not merged', async (t) => {

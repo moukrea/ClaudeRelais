@@ -230,11 +230,13 @@ impl Service {
             };
             let folder = jobs::dir(&self.c, id)?;
             let sync = json!({"sync":true});
-            // Its host alone has stopped it: nothing of it is left to a person.
-            let kept = forge::kept(t["point"].s("text"));
+            // Its host alone has stopped it, or its machine during a deployment:
+            // nothing of it is left to a person.
+            let said = t["point"].s("text");
+            let kept = forge::kept(said) || said == forge::DEPLOYS;
             if r["merge"] == "person" {
                 // Any other text is what stopped it, and waits for a person.
-                if kept || t["point"]["text"] == "Check the merge on the Git host" {
+                if kept || said == "Check the merge on the Git host" {
                     let permit = folder.join("look");
                     let at = looked(&permit) + pause(now() - t.i("updated"));
                     if at > now() {

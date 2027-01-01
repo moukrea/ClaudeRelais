@@ -1098,6 +1098,15 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   checked = await change(checked, 'published', { sha, link: address, auto: true });
   assert.ok(checked.point.until > Date.now() + 3600000);
   assert.deepEqual([await asks(), (await signals()).length], [0, 0]);
+  // Once merged, its project may be deployed for hours: nobody is asked either.
+  const under = { text: 'Merged. Deployment under way.', lasts: 30000 };
+  checked = await change(checked, 'note', under, b);
+  assert.notEqual(checked.point.text, under.text);
+  for (const lasts of [0, 1.5, 172801, null]) await change(checked, 'note', { ...under, lasts }, a, 400);
+  checked = await change(checked, 'note', under);
+  assert.equal(checked.point.text, under.text);
+  assert.ok(Math.abs(checked.point.until - Date.now() - 30000_000) < 60_000);
+  assert.deepEqual([await asks(), (await signals()).length], [0, 0]);
   // Only that device gives up, and the reason then reaches a person at once.
   checked = await change(checked, 'note', { text: 'Seen', stuck: true }, b);
   assert.ok(checked.point.until);

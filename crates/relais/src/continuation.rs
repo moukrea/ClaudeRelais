@@ -41,7 +41,14 @@ fn settled(r: &V) -> V {
         }
     }
     let usual = crate::config::defaults();
-    for k in ["flow", "review", "reviewLines", "agentTTL", "takeOffered"] {
+    for k in [
+        "flow",
+        "review",
+        "reviewLines",
+        "agentTTL",
+        "takeOffered",
+        "deploySeconds",
+    ] {
         if copy[k] == usual[k] {
             copy.without(&[k])
         }
@@ -571,7 +578,10 @@ mod tests {
         let older = recent.clone().with(json!({"leadOutput":8000}));
         let oldest = older.clone().with(json!({"leadWindow":300000}));
         let typed = now.clone().with(json!({"reviewLines":400}));
-        for grant in [&recent, &older, &oldest] {
+        // Written before this setting was there.
+        let mut before = now.clone();
+        before.without(&["deploySeconds"]);
+        for grant in [&recent, &older, &oldest, &before] {
             assert!(holds(grant, &now) && holds(grant, &typed), "{grant}");
         }
         for chosen in [

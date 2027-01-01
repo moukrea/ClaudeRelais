@@ -86,6 +86,7 @@ Sans personne (désactivé par défaut)
   claude-relais init --merge push|squash|merge|rebase   Fusionner une livraison validée dans sa base
   claude-relais init --merge-command 'commande' --accept   Fusionner avec le script du projet
   claude-relais init --deploy 'commande' --accept   Déployer après la fusion, hors du bac à sable
+  claude-relais init --deploy-timeout SECONDES   Laisser à un déploiement plus de temps qu’à un contrôle
   claude-relais init --no-auto-start | --merge person | --deploy ''   Reprendre la main
 
 Équipe et mesure

@@ -449,7 +449,7 @@ pub(crate) fn execute(
     let current = folder.join("check.json");
     write_json(&current, &json!({"name":name,"since":start,"log":log}))?;
     let _done = Current(current);
-    let limit = Duration::from_secs(r.i("timeoutSeconds") as u64);
+    let limit = Duration::from_secs(patience(r, name) as u64);
     let (read, write) = UnixStream::pair()?;
     let wake = read.try_clone()?;
     let interrupted = "Check interrupted";
@@ -520,6 +520,12 @@ pub(crate) fn execute(
         log,
     })
 }
+/// How many seconds a command of the project may take. A deployment has the time
+/// of a check, unless the project gives it its own.
+pub(crate) fn patience(r: &V, name: &str) -> i64 {
+    let own = r["deploySeconds"].as_i64().filter(|_| name == "deploy");
+    own.unwrap_or_else(|| r.i("timeoutSeconds"))
+}
 /// What the person reads when a check reaches its limit: which one, how long
 /// it was given, where it stood and how to play it again on the same work.
 fn outlasted(name: &str, limit: Duration, output: &str, log: &Path, id: &str) -> String {
@@ -532,7 +538,13 @@ fn outlasted(name: &str, limit: Duration, output: &str, log: &Path, id: &str) ->
         text += &format!(" {}{}", tr("Last line · "), cut(last.trim(), 300));
     }
     text += &format!(" · {}{}", tr("Log: "), log.display());
-    if ticket_id(id).is_ok() && !matches!(name, "merge" | "deploy") {
+    if name == "deploy" {
+        // Twelve hours are the most it can be given.
+        let more = (limit.as_secs() * 2).min(43_200);
+        if more > limit.as_secs() {
+            text += &format!(" · claude-relais init --deploy-timeout {more}")
+        }
+    } else if ticket_id(id).is_ok() && name != "merge" {
         text += &format!(" · claude-relais recheck {id}");
     }
     text
@@ -1168,4 +1180,19 @@ pub(crate) fn check_work(
     w["last"] = json!({"sha":commit,"gates":gates,"known":(!known.is_empty()).then_some(known),"peers":joint(t).then(||&w["peers"])}).compact();
     save(c, w)?;
     Ok(w["last"].clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_deployment_that_has_the_most_time_is_told_of_no_more() {
+        let said = |seconds| {
+            let limit = Duration::from_secs(seconds);
+            outlasted("deploy", limit, "", Path::new("deploy.log"), "")
+        };
+        assert!(said(600).ends_with("claude-relais init --deploy-timeout 1200"));
+        assert!(said(30_000).ends_with("claude-relais init --deploy-timeout 43200"));
+        assert!(!said(43_200).contains("--deploy-timeout"));
+    }
 }

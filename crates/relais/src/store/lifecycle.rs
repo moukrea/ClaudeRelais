@@ -491,11 +491,16 @@ pub(super) fn evolve(
     if action == "note" {
         check!(owns, 403);
         let text = field(&b["text"], 12000, 1)?;
+        let own = mine && t["state"] == "approval" && t["point"]["kind"] == "forge";
         // Its device gives up on the merge: the request waits for a person,
-        // with the reason.
-        if b.b("stuck") && mine && t["state"] == "approval" && t["point"]["kind"] == "forge" {
+        // with the reason. Or it is at work after the merge, for that long at
+        // most.
+        if own && b.b("stuck") {
             t["point"]["text"] = json!(cut(text, 1600));
             t["point"].without(&["until"])
+        } else if own && b.has("lasts") {
+            let lasts = integer(&b["lasts"], 1, 172_800)?;
+            t["point"].merge(json!({"text":cut(text, 1600),"until":now + lasts * 1000}))
         }
         return Ok(text.into());
     }

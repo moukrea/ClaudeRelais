@@ -458,6 +458,8 @@ export const approver = (approval: string, fr: boolean) => {
 };
 export const reportDecision = 'Approve the report after reading it.';
 export const forgeDecision = 'Check the merge on the Git host';
+/** Said by the device that deploys a request once it is merged. */
+export const deploys = 'Merged. Deployment under way.';
 /** Localise system decisions only. Free-form choices and notes belong to the author. */
 export function decisionText(p: Point, lang: 'fr' | 'en'): Point {
   if (p.kind === 'question') return p;
@@ -505,15 +507,25 @@ export function decisionText(p: Point, lang: 'fr' | 'en'): Point {
   if (p.kind === 'delivery' && (text === reportDecision || text === 'Valider le rapport après lecture.'))
     text = fr ? 'Valider le rapport après lecture.' : reportDecision;
   // Any other text is what stopped the merge, as the device met it.
-  if (p.kind === 'forge' && text === forgeDecision)
-    text =
-      (p.until ?? 0) > Date.now()
+  if (p.kind === 'forge') {
+    const busy = (p.until ?? 0) > Date.now();
+    if (text === forgeDecision)
+      text = busy
         ? fr
           ? 'Relais fusionne dès que les contrôles de la forge sont passés'
           : 'Relais merges once the checks of the Git host have passed'
         : fr
           ? 'Vérifier la fusion sur la forge'
           : forgeDecision;
+    else if (text === deploys)
+      text = busy
+        ? fr
+          ? 'Fusionné. Déploiement en cours.'
+          : deploys
+        : fr
+          ? 'Fusionné. Vérifier le déploiement.'
+          : 'Merged. Check its deployment.';
+  }
   return { ...p, text, choices: choices[p.kind][fr ? 1 : 0] };
 }
 
@@ -606,6 +618,9 @@ export function eventText(action: string, raw: string, lang: 'en' | 'fr') {
         break;
       case 'review':
         detail = detail.replace(/^Manual review · /, 'Relecture humaine · ');
+        break;
+      case 'note':
+        if (raw === deploys) detail = 'Fusionné. Déploiement en cours.';
         break;
       case 'ask':
         detail = raw

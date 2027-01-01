@@ -1874,6 +1874,29 @@ test('A failed deployment pauses the ticket, and resuming it takes up from there
   assert.equal(f.cli('runs', ticket.id).length, 1);
 });
 
+test('A deployment may have a time limit of its own', (t) => {
+  const f = start(t);
+  f.remote();
+  f.rule();
+  const init = (...args) => f.run('init', '--project', 'demo', ...args);
+  const long = ['--merge', 'push', '--timeout', '5', '--deploy', 'echo Sending; sleep 6', '--accept'];
+  assert.match(init(...long, '--deploy-timeout', '43201').stderr, /out of range/);
+  assert.equal(init(...long, '--deploy-timeout', '1').status, 0);
+  const out = f.run('ticket', 'Answer', '--criteria', 'Return 42', '--start');
+  assert.match(out.stderr, /deploy was stopped at its limit of 1 s\. Last line · Sending/);
+  assert.match(out.stderr, /init --deploy-timeout 2$/m);
+  const [{ id, state }] = f.cli('status').tickets;
+  assert.equal(state, 'paused');
+  // Longer than a check may last, which keeps its own limit.
+  assert.equal(init('--deploy-timeout', '60').status, 0);
+  assert.equal(f.cli('recheck', id).state, 'delivered');
+  const recipe = () =>
+    JSON.parse(readFileSync(join(f.dir, 'profiles', 'local', 'recipes', 'demo.json'), 'utf8'));
+  assert.deepEqual([recipe().timeoutSeconds, recipe().deploySeconds], [5, 60]);
+  assert.equal(init('--deploy-timeout', 'default').status, 0);
+  assert.equal(recipe().deploySeconds, null);
+});
+
 test('A note added once the work is on its base opens no session, and the delivery ends', (t) => {
   const f = start(t);
   const main = f.remote();
@@ -2001,6 +2024,32 @@ for (const by of ['a person', 'its checks'])
     await until(() => f.get(id).state === 'delivered', 'the end of the deployment');
     await until(() => ![id, next].some((one) => existsSync(marker(f, one))), 'the end of both jobs');
   });
+
+test('A delivery that waits for the deployment of another one can be stopped', async (t) => {
+  const f = start(t, 'apart');
+  const main = f.remote();
+  f.rule();
+  f.cli('admin', 'update-project', 'demo', '--parallel', '2');
+  const ship = ['--merge', 'push', '--deploy', gated(f.tmp), '--accept'];
+  f.cli('init', '--project', 'demo', '--check', 'node --check answer.cjs', ...ship);
+  const note = (n) => {
+    const wants = ['--criteria', `Write note${n}.txt`, '--scope', `note${n}.txt`];
+    return f.cli('ticket', 'Note ' + n, ...wants, '--start', '--background').id;
+  };
+  const first = note(1);
+  await until(() => existsSync(join(f.tmp, 'began')), 'the deployment');
+  const next = note(2);
+  const landed = () => f.git('ls-tree', '--name-only', main()).includes('note2.txt');
+  await until(landed, 'the next delivery on its base');
+  await pause(500);
+  f.run('stop', next);
+  await until(() => !existsSync(marker(f, next)), 'the end of its job');
+  assert.deepEqual([f.get(next).state, f.get(next).point.step], ['paused', 'landing']);
+  assert.equal(f.get(first).state, 'landing');
+  writeFileSync(join(f.tmp, 'gate'), '');
+  await until(() => f.get(first).state === 'delivered', 'the end of the deployment');
+  assert.equal(f.cli('go', next).state, 'delivered');
+});
 
 test('Work pushed by someone else is taken in before the next delivery', (t) => {
   const f = start(t);
@@ -2614,6 +2663,105 @@ for (const [by, ...own] of [['its host'], ['the project', '--merge-command', SQU
     await until(() => f.get(id).state === 'delivered', 'the end of its deployment');
     assert.ok(existsSync(proof));
   });
+
+for (const merge of ['squash', 'person'])
+  test(`A request asks nothing of anyone while its deployment lasts, be it cut · ${merge}`, async (t) => {
+    const own = () => ['--merge', merge, '--deploy-timeout', '14400'];
+    const wait = (tmp) => `echo try >> '${tmp}/tries'; ${gated(tmp)}`;
+    const vars = { RELAIS_TEST_LOOK_MS: '500' };
+    const { f, id, request, proof } = await watched(t, { wait, own, vars });
+    let run = f.service();
+    if (merge === 'person') accepts(f);
+    else request.host('green');
+    const tries = () => readFileSync(join(f.tmp, 'tries'), 'utf8').split('\n').length - 1;
+    const said = () => f.said(id).filter((e) => e === 'note · Merged. Deployment under way.').length;
+    const begins = async (n) => {
+      await until(
+        () => existsSync(join(f.tmp, 'tries')) && tries() === n,
+        () => 'deployment ' + n + ' · ' + run.log(),
+      );
+      const { state, point } = f.get(id);
+      assert.deepEqual([state, point.text], ['approval', 'Merged. Deployment under way.']);
+      // After the one that may run before it, its own.
+      assert.ok(point.until > Date.now() + 8 * 3600_000, String(point.until - Date.now()));
+      assert.deepEqual([said(), f.cli('inbox').total], [1, 0]);
+      assert.match(f.run('show', id).stdout, /Merged\. Deployment under way\./);
+    };
+    await begins(1);
+    // The machine goes down with the service and the job.
+    run.child.kill('SIGKILL');
+    const { pid } = JSON.parse(readFileSync(marker(f, id), 'utf8'));
+    process.kill(pid, 'SIGKILL');
+    run = f.service();
+    await begins(2);
+    writeFileSync(join(f.tmp, 'gate'), '');
+    await until(
+      () => f.get(id).state === 'delivered',
+      () => 'the end of the deployment · ' + run.log(),
+    );
+    assert.ok(existsSync(proof));
+  });
+
+for (const [merge, older] of [['squash'], ['person'], ['squash', 'in an older store']])
+  test(`A deployment that a person stops waits for them · ${older ?? merge}`, async (t) => {
+    const own = () => ['--merge', merge];
+    const wait = (tmp) => `echo try >> '${tmp}/tries'; ${gated(tmp)}`;
+    const vars = { RELAIS_TEST_LOOK_MS: '500' };
+    const { f, id, request, proof } = await watched(t, { wait, own, vars });
+    const run = f.service();
+    if (merge === 'person') accepts(f);
+    else request.host('green');
+    await until(
+      () => existsSync(join(f.tmp, 'began')),
+      () => 'the deployment · ' + run.log(),
+    );
+    if (older) {
+      // It does not tell a deployment from the watch before it.
+      const db = new DatabaseSync(join(f.dir, 'profiles', 'local', 'store.sqlite'));
+      db.exec('PRAGMA busy_timeout=5000');
+      const text = "UPDATE tickets SET rev=rev+1,data=json_set(data,'$.point.text',?) WHERE id=?";
+      assert.equal(db.prepare(text).run('Check the merge on the Git host', id).changes, 1);
+      db.close();
+    }
+    const { point } = f.cli('stop', id);
+    const text = 'Deployment stopped. To start it again: claude-relais sync ' + id;
+    assert.deepEqual([point.text, point.until], [text, undefined]);
+    await until(() => !existsSync(marker(f, id)), 'the end of its job');
+    await pause(1500);
+    const tries = () => readFileSync(join(f.tmp, 'tries'), 'utf8').split('\n').length - 1;
+    assert.deepEqual([tries(), f.cli('inbox').total, existsSync(proof)], [1, 1, false]);
+    assert.equal(f.get(id).point.text, text);
+    writeFileSync(join(f.tmp, 'gate'), '');
+    assert.equal(f.cli('sync', id).state, 'delivered');
+    assert.deepEqual([tries(), existsSync(proof)], [2, true]);
+  });
+
+test('A deployment that a person stops as it begins waits for them too', async (t) => {
+  const { f, id, request, proof } = await watched(t, { vars: { RELAIS_TEST_LOOK_MS: '500' } });
+  // Git is slow to answer once the request is merged.
+  const slow = join(f.tmp, 'slow');
+  const lines = [
+    '#!/bin/sh',
+    `if grep -q '"paid": *true' '${marker(f, id)}'; then ${gated(f.tmp)}; fi`,
+    'exec git-upload-pack "$@"',
+  ];
+  writeFileSync(slow, lines.join('\n') + '\n', { mode: 0o755 });
+  f.git('config', 'remote.origin.uploadpack', slow);
+  const run = f.service();
+  request.host('green');
+  await until(
+    () => existsSync(join(f.tmp, 'began')),
+    () => 'the last look at the base · ' + run.log(),
+  );
+  const text = 'Deployment stopped. To start it again: claude-relais sync ' + id;
+  assert.equal(f.cli('stop', id).point.text, text);
+  writeFileSync(join(f.tmp, 'gate'), '');
+  await until(() => !existsSync(marker(f, id)), 'the end of its job');
+  await pause(1500);
+  assert.deepEqual([f.get(id).point?.text, existsSync(proof)], [text, false]);
+  assert.equal(f.cli('sync', id).state, 'delivered');
+  assert.ok(existsSync(proof));
+});
 
 test('A request that conflicts with what landed since goes back to its session, then is merged', async (t) => {
   const f = start(t);
