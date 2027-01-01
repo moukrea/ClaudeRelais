@@ -596,7 +596,11 @@ pub(crate) fn remake(c: &State, t: &V) -> Result<Option<&'static str>> {
 /// changed in it since.
 pub(crate) fn sound(w: &V) -> Result<bool> {
     let path = tree(w);
-    if !whole(path) {
+    let Some(dir) = kept(path).filter(|_| whole(path)) else {
+        return Ok(false);
+    };
+    // Git only says later that it lost this one: as it forgets old worktrees.
+    if emptied(&dir.join("gitdir")) {
         return Ok(false);
     }
     let index = inside(path, "index")?;

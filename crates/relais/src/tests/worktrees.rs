@@ -490,6 +490,7 @@ fn a_branch_that_a_power_cut_emptied_goes_back_to_its_last_whole_commit() -> Res
         let file = index.with_file_name(file);
         let text = fs::read(&file)?;
         fs::write(&file, "")?;
+        assert!(!sound(&w)?);
         assert!(mend(&path, &w)?.is_none());
         assert_eq!(fs::read(&file)?, text);
     }
