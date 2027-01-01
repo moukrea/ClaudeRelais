@@ -40,7 +40,7 @@ pub(crate) fn save(folder: &Path, topic: &str, value: &str) -> Result<()> {
         400,
         "Note too long. Keep at most 60 lines."
     );
-    write_json(
+    write_kept(
         folder.join("note.json"),
         &json!({"topic":topic,"text":text,"at":now()}),
     )

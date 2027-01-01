@@ -432,7 +432,7 @@ pub(crate) fn work_path(c: &State, id: &str) -> Result<PathBuf> {
     Ok(c.root.join("jobs").join(ticket_id(id)?).join("work.json"))
 }
 pub(crate) fn save(c: &State, w: &V) -> Result<()> {
-    write_json(work_path(c, w.s("id"))?, w)
+    write_kept(work_path(c, w.s("id"))?, w)
 }
 pub(crate) fn read(c: &State, id: &str) -> Result<V> {
     read_json(work_path(c, id)?, V::Null)

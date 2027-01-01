@@ -958,14 +958,19 @@ test('What a ticket that is cut goes on from is on the disk before its claim, be
   // Someone commits to the base during the first checks.
   const moved = `[ -e moved.txt ] || { : > moved.txt; git add moved.txt; git -c user.name=C -c user.email=c@localhost commit -qm Theirs; }`;
   const check = `(cd '${f.cwd}'; ${moved}); node --check answer.cjs`;
-  f.cli('init', '--project', 'demo', '--regression', check, '--trusted', '--accept');
   const disk = join(f.tmp, 'disk');
   f.env.RELAIS_TEST_DISK = disk;
+  f.cli('init', '--project', 'demo', '--regression', check, '--trusted', '--accept');
   const { id, state } = f.draft('--start');
   assert.equal(state, 'delivered');
   const log = readFileSync(disk, 'utf8').trim();
-  const all = log.split('\n').map((line) => JSON.parse(line));
+  const lines = log.split('\n').map((line) => JSON.parse(line));
   const [job, branch] = [join(marker(f, id), '..'), 'refs/heads/relais/demo/integration'];
+  // Settings and the record of a ticket are there before they take their name.
+  const [profile, whole] = [join(job, '..', '..'), new Set(lines.map(({ data }) => data))];
+  for (const file of ['projects.json', 'recipes/demo.json', `jobs/${id}/work.json`])
+    assert.ok(whole.has(join(profile, file)), file + ' · ' + log);
+  const all = lines.filter(({ paths }) => paths);
   // The branch that receives the work is there before the store says so, and no
   // other one with it.
   const ticket = [job, f.cwd];

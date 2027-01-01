@@ -110,19 +110,50 @@ pub(crate) fn forced(what: V) {
         let _ = log.and_then(|mut log| writeln!(log, "{line}"));
     }
 }
-pub(crate) fn atomic(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> Result<()> {
-    let path = path.as_ref();
+/// Puts on the disk what a file holds, and that alone.
+#[cfg(target_os = "linux")]
+fn settle(file: &fs::File) {
+    use libc::{
+        SYNC_FILE_RANGE_WAIT_AFTER as AFTER, SYNC_FILE_RANGE_WAIT_BEFORE as BEFORE,
+        SYNC_FILE_RANGE_WRITE as WRITE,
+    };
+    let file = std::os::fd::AsRawFd::as_raw_fd(file);
+    unsafe {
+        libc::sync_file_range(file, 0, 0, BEFORE | WRITE | AFTER);
+    }
+}
+/// Elsewhere, nothing does so without the rest.
+#[cfg(not(target_os = "linux"))]
+fn settle(_: &fs::File) {}
+fn replace(path: &Path, data: &[u8], kept: bool) -> Result<()> {
     let dir = path.parent().context("Missing directory")?;
     private_dir(dir)?;
     let mut f = tempfile::NamedTempFile::new_in(dir)?;
-    f.write_all(data.as_ref())?;
+    f.write_all(data)?;
+    if kept {
+        forced(json!({"data":path}));
+        settle(f.as_file())
+    }
     f.persist(path)?;
     Ok(())
 }
-pub(crate) fn write_json(path: impl AsRef<Path>, data: &V) -> Result<()> {
+pub(crate) fn atomic(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> Result<()> {
+    replace(path.as_ref(), data.as_ref(), false)
+}
+fn pretty(data: &V) -> Result<Vec<u8>> {
     let mut buf = serde_json::to_vec_pretty(data)?;
     buf.push(b'\n');
-    atomic(path, buf)
+    Ok(buf)
+}
+pub(crate) fn write_json(path: impl AsRef<Path>, data: &V) -> Result<()> {
+    atomic(path, pretty(data)?)
+}
+/// The same for what nothing else tells, such as settings. On some disks, a file
+/// has its new name before what it holds, and a power cut leaves it empty. The
+/// name itself is not forced there: that of the record of a ticket would come
+/// before its branch.
+pub(crate) fn write_kept(path: impl AsRef<Path>, data: &V) -> Result<()> {
+    replace(path.as_ref(), &pretty(data)?, true)
 }
 pub(crate) fn files(path: impl AsRef<Path>) -> Result<Vec<PathBuf>> {
     if !path.as_ref().exists() {

@@ -86,7 +86,7 @@ pub(crate) fn select(name: &str) -> Result<()> {
         404,
         "Unknown profile"
     );
-    write_json(state.home.join("active.json"), &json!({"name":name}))
+    write_kept(state.home.join("active.json"), &json!({"name":name}))
 }
 
 #[derive(Clone, Debug)]
@@ -210,7 +210,7 @@ impl State {
         }
         links.insert(slug(id)?.into(), path);
         if apply {
-            write_json(self.root.join("projects.json"), &json!(links))?
+            write_kept(self.root.join("projects.json"), &json!(links))?
         }
         Ok(())
     }
@@ -247,7 +247,7 @@ impl State {
             );
         } else if apply {
             all.push(entry.clone());
-            write_json(self.root.join("spaces.json"), &json!(all))?
+            write_kept(self.root.join("spaces.json"), &json!(all))?
         }
         Ok(entry)
     }
@@ -263,7 +263,7 @@ impl State {
             if read_settings(&file, V::Null)?["profile"] == self.name {
                 fs::remove_file(file)?
             }
-            write_json(self.root.join("spaces.json"), &json!(rows))?
+            write_kept(self.root.join("spaces.json"), &json!(rows))?
         }
         Ok(entry.with(json!({"detached":apply,"notice":tr(if apply{"Folder detached. Projects and tickets are preserved."}else{"Add --apply to detach this folder from the local profile."})})))
     }
@@ -502,7 +502,7 @@ pub(crate) fn apply_pin(plan: &V) -> Result<V> {
     );
     let file = pin_file(path)?;
     if next.is_object() {
-        write_json(file, next)?
+        write_kept(file, next)?
     } else {
         fs::remove_file(file)?
     }

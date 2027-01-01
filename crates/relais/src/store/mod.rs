@@ -110,7 +110,7 @@ pub(crate) fn local_profile(state: &config::State, initial: Option<&str>) -> Res
                 "INSERT INTO credentials VALUES(?,?,?,'device',?,NULL,?,?)",
                 params![&id, account, &label, digest(&secret), now, now + 3650 * DAY],
             )?;
-            write_json(&path, &json!({"token":secret,"device":id}))?;
+            write_kept(&path, &json!({"token":secret,"device":id}))?;
         }
         tx.commit()?;
     }

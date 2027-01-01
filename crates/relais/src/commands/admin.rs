@@ -18,7 +18,7 @@ pub(super) fn configure(o: &Opts) -> Result<V> {
         );
         next.merge(json!({"dedicated":true,"acceptedAt":chrono::Utc::now().to_rfc3339()}));
     }
-    write_json(dir.join("machine.json"), &next)?;
+    write_kept(dir.join("machine.json"), &next)?;
     machine()
 }
 pub(super) fn login(o: &Opts) -> Result<V> {
@@ -56,11 +56,11 @@ pub(super) fn login(o: &Opts) -> Result<V> {
     };
     let result = client::login(&url, &secret, account, o.get("label"), &expected)?;
     state.protect()?;
-    write_json(
+    write_kept(
         identity,
         &json!({"url":url,"account":result["account"],"instance":result["instance"]}),
     )?;
-    write_json(file, &result)?;
+    write_kept(file, &result)?;
     select(name)?;
     Ok(json!({"profile":name,"url":url,"device":result["device"]}))
 }
