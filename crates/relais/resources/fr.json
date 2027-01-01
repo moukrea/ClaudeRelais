@@ -583,6 +583,7 @@
   "Empty or unchanged result": "Résultat vide ou identique",
   "Repository changed before applying the patch": "Le dépôt a changé avant application",
   "Handoff contents changed": "Le contenu du dossier a changé",
+  "Git could no longer read its branch: taken back to its last whole commit, with the files as they were.": "Git ne pouvait plus lire sa branche : reprise à son dernier commit entier, avec les fichiers tels quels.",
   "Git host not configured": "Forge non configurée",
   "The existing request does not match the expected commit or base.": "La demande existante ne correspond pas au commit ou à la base prévue.",
   "Pull or merge request URL unavailable. Check your Git host.": "URL de la demande de fusion introuvable. Vérifier la forge.",

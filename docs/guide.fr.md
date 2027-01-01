@@ -567,13 +567,15 @@ claude-relais diff ID
 | Livraison arrêtée    | `go ID` la reprend où elle s’est arrêtée. Une demande fusionnée entre-temps ferme le ticket                                                                                                |
 | Pause                | `stop ID`, examiner, puis `go ID`. `edit ID --criteria "…"` invalide un travail devenu obsolète                                                                                            |
 | Processus mort       | Le poste qui tient le ticket le voit au prochain départ et libère la place, ou tout de suite avec `recover ID`. Les modifications sont gardées. Les relire, puis `go ID`                   |
-| Coupure de courant   | De même, mais la dernière minute peut être perdue : `show ID` cite les fichiers trouvés vides, ou dit que le worktree a été refait, l’ancien étant gardé dans `jobs/ID`                    |
+| Coupure de courant   | De même, mais la dernière minute peut être perdue. `show ID` cite les fichiers trouvés vides ou coupés, ou dit que le worktree a été refait                                                |
 | Base avancée         | Demander à revoir la livraison, ou l’arrêter puis lancer `recheck ID` : la nouvelle base est reprise et les contrôles sont rejoués sans modèle. Une nouvelle relecture peut rester à faire |
 | Conflit              | `go ID` : la session du ticket le règle. Un agent dont la livraison ne demande pas ton accord le fait de lui-même                                                                          |
 | Ticket à rendre      | Une fois arrêté, `release ID`. Transférer les changements Git à part. Vérifier que le processus précédent est arrêté                                                                       |
 | Demande abandonnée   | `retire ID --reason "…"`. `reopen ID` la rouvre sans démarrer de travail                                                                                                                   |
 | Échecs répétés       | Lire `show ID` et les journaux locaux. Corriger les réglages ou les critères. `go ID --retry` remet à zéro le compte des contrôles rouges, pas ce que le ticket a dépensé                  |
 | Quota épuisé         | `go ID` après la réouverture annoncée par Claude. Le service attend, puis reprend ce qu’il avait démarré lui-même                                                                          |
+
+**Après une coupure de courant.** Un worktree refait laisse l’ancien dans `jobs/ID`. Pour un travail fait à la main, `stop ID` répare ce que Git a perdu, sans regarder tes fichiers : vérifie-les avec `git diff`.
 
 **Quand Relais s’arrête et te demande.** Un ticket peut poser deux questions. À la troisième, il s’arrête et te demande de reformuler la demande. Un contrôle rouge revient tout seul à l’agent deux fois. Deux relectures défavorables, ou huit contrôles rouges en tout, arrêtent le ticket jusqu’à ce que tu le regardes. Avec cinq décisions qui t’attendent, aucun autre agent ne démarre : en traiter quelques-unes d’abord.
 

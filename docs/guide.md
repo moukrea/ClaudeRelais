@@ -567,13 +567,15 @@ claude-relais diff ID
 | Delivery stopped  | `go ID` takes it up where it stopped. A request that was merged meanwhile closes the ticket                                                     |
 | Pause             | `stop ID`, inspect, then `go ID`. `edit ID --criteria "…"` invalidates outdated work                                                            |
 | Process crashed   | The holding device notices at the next start and frees the place, or at once with `recover ID`. Edits are kept. Inspect, then `go ID`           |
-| Power cut         | The same, but the last minute may be lost. `show ID` names files found empty, or says the worktree was remade, with the old one in `jobs/ID`    |
+| Power cut         | The same, but the last minute may be lost. `show ID` names files found empty or cut short, or says that the worktree was made again             |
 | Base moved        | Ask to see it again, or stop and run `recheck ID`: the new base is taken in and the checks run again without inference. A new review may be due |
 | Conflict          | `go ID`: the session of the ticket settles it. An agent whose delivery needs no approval of yours does so by itself                             |
 | Hand off          | Once stopped, `release ID`. Transfer Git changes separately. Check that the previous process has stopped                                        |
 | Cancelled         | `retire ID --reason "…"`. `reopen ID` restores it without starting work                                                                         |
 | Repeated failure  | Read `show ID` and local logs. Fix settings or criteria. `go ID --retry` resets the count of failed checks, not what the ticket has spent       |
 | Quota exhausted   | Run `go ID` once Claude reports that capacity is available. The service waits, then resumes what it had started itself                          |
+
+**After a power cut.** A worktree that was made again leaves the old one in `jobs/ID`. For work done by hand, `stop ID` repairs what Git lost and does not look at your files: check them with `git diff`.
 
 **When Relais stops and asks you.** A ticket may ask two questions. At the third, it stops and asks you to rewrite the request. A failed check goes back to the agent twice by itself. Two refused reviews, or eight failed checks in all, stop the ticket until you look at it. With five decisions waiting for you, no other agent starts: answer some first.
 

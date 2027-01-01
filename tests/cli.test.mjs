@@ -530,6 +530,26 @@ test('The commits that Relais makes by hand are on the disk before it says so', 
   writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42 // Checked\n');
   assert.deepEqual(forced('stop', id), ['all of it']);
 });
+test('Work done by hand goes on once a power cut has emptied its branch', (t) => {
+  const { git, cli, draft, cwd } = fixture(t, 'normal', false);
+  const { id } = draft('--scope', 'answer.cjs,notes.txt');
+  const { worktree, branch } = cli('go', id, '--manual');
+  const as = ['-c', 'user.name=Test', '-c', 'user.email=test@localhost'];
+  writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42\n');
+  git('-C', worktree, ...as, 'commit', '-qam', 'The answer');
+  // That commit has reached the disk, and not what came next.
+  writeFileSync(join(worktree, 'notes.txt'), '');
+  writeFileSync(join(cwd, '.git/refs/heads', branch), '');
+  const { state, point } = cli('stop', id);
+  assert.equal(state, 'paused');
+  assert.match(point.text, /taken back to its last whole commit/);
+  assert.match(point.text, /with nothing to put back · notes\.txt/);
+  assert.equal(cli('go', id, '--manual').worktree, worktree);
+  writeFileSync(join(worktree, 'notes.txt'), 'Once more\n');
+  const done = cli('finish', id, 'The answer is 42');
+  assert.equal(done.point.kind, 'delivery');
+  assert.equal(git('show', done.evidence.sha + ':answer.cjs'), 'module.exports = 42');
+});
 test('A base change invalidates approval. The work is verified again without inference', (t) => {
   const { git, cli, run, cwd } = fixture(t, 'normal', false);
   let x = cli('quick', 'The answer', '--scope', 'answer.cjs');

@@ -703,6 +703,11 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
                 return Ok(json!(tr("Stop requested. Check status to confirm.")));
             }
             if t["claim"]["device"] == c.device() && t["state"] == "working" {
+                let w = git::read(c, id)?;
+                // What a power cut emptied is put back, or named, as it stops.
+                if w.is_object() && !git::sound(&w)? {
+                    return agent::recover(c, t);
+                }
                 let w = git::checked(c, t)?;
                 if git::dirty(git::tree(&w))? {
                     git::snapshot(c, &w, tr("Paused, unverified"))?;

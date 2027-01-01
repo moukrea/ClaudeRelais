@@ -517,11 +517,15 @@ fn place(c: &State, project: &str, id: &str) -> Result<PathBuf> {
     let trees = c.root.join("trees");
     Ok(trees.join(slug(project)?).join(ticket_id(id)?))
 }
-/// Whether a file is there with nothing in it: a power cut leaves so those that
-/// were written just before it.
+/// Whether one of the files of Git is there with nothing in it, or with zeros: a
+/// power cut leaves so those that were written just before it. None begins with one.
 fn emptied(file: &Path) -> bool {
-    let file = file.symlink_metadata();
-    file.is_ok_and(|file| file.is_file() && file.len() == 0)
+    let read = || -> io::Result<bool> {
+        let mut first = [0];
+        let there = file.symlink_metadata()?.is_file();
+        Ok(there && fs::File::open(file)?.read(&mut first)? < 2 && first == [0])
+    };
+    read().unwrap_or(false)
 }
 /// The commit of a branch as it is written there, be it one that Git cannot read.
 fn written(dir: &Path, head: &str) -> Result<String> {
@@ -535,8 +539,8 @@ pub(crate) fn inside(cwd: &Path, name: &str) -> Result<PathBuf> {
 /// Whether a worktree was made to the end. Its index is written last, once the
 /// files are there.
 fn whole(path: &Path) -> Result<bool> {
-    let link = path.join(".git").metadata();
-    if !link.is_ok_and(|link| link.len() > 0) {
+    let link = path.join(".git");
+    if !link.exists() || emptied(&link) {
         return Ok(false);
     }
     // One whose repository was moved is for a person to link again.
@@ -552,7 +556,11 @@ pub(crate) fn remake(c: &State, t: &V) -> Result<Option<&'static str>> {
     let (path, record) = (place(c, project, id)?, work_path(c, id)?);
     let mut w = read(c, id)?;
     if w.is_object() && whole(&path)? {
-        return Ok(None);
+        return if sound(&w)? {
+            Ok(None)
+        } else {
+            mend(&path, &w)
+        };
     }
     let (dir, at) = (c.project_path(project)?, path.to_string_lossy());
     // Its commits are in the clone it was made from.
@@ -598,6 +606,115 @@ pub(crate) fn remake(c: &State, t: &V) -> Result<Option<&'static str>> {
     Ok(Some(
         "Its files were lost: worktree made again from its last commit.",
     ))
+}
+/// Whether Git can tell what the work of a ticket goes on from.
+pub(crate) fn sound(w: &V) -> Result<bool> {
+    Ok(whole(tree(w))? && !rev(tree(w), "HEAD")?.is_empty())
+}
+/// Whether Git can read a commit and all that it holds.
+fn readable(cwd: &Path, commit: &str) -> Result<bool> {
+    let mut all = vec!["rev-list", "--objects", "--no-walk", "--quiet"];
+    all.extend(["--missing=allow-promisor", commit]);
+    // It says nothing there of a commit that it does not have.
+    Ok(!rev(cwd, commit)?.is_empty() && git(cwd, &all).is_ok())
+}
+/// Where a worktree says that its clone keeps what it has of it.
+fn kept(path: &Path) -> Option<PathBuf> {
+    let link = fs::read_to_string(path.join(".git")).ok()?;
+    Some(path.join(link.strip_prefix("gitdir: ")?.trim_end()))
+}
+/// The commits that a log of Git names, the last one first. A power cut may have
+/// taken its end.
+fn noted(log: &Path) -> Vec<String> {
+    let text = fs::read(log).unwrap_or_default();
+    let text = String::from_utf8_lossy(&text);
+    let named = text.lines().rev().filter_map(|line| line.split(' ').nth(1));
+    let named = named.filter(|commit| sha(commit).is_ok());
+    named.map(str::to_owned).collect()
+}
+/// Gives Git back what a power cut took of the worktree of a ticket: what it is
+/// found by, and its branch, which goes back to its last commit that Git can read.
+/// What came after it is still in the files.
+pub(crate) fn mend(path: &Path, w: &V) -> Result<Option<&'static str>> {
+    const TAKEN: &str = "Git could no longer read its branch: taken back to its last whole commit, with the files as they were.";
+    if !whole(path)? {
+        return Ok(None);
+    }
+    // One whose clone has gone is for a person to link again.
+    let Some(dir) = kept(path).filter(|dir| dir.exists()) else {
+        return Ok(None);
+    };
+    // These two never change.
+    let link = path.join(".git").display().to_string();
+    for (name, text) in [("commondir", "../.."), ("gitdir", link.as_str())] {
+        let file = dir.join(name);
+        if emptied(&file) {
+            fs::write(file, format!("{text}\n"))?
+        }
+    }
+    let head = format!("refs/heads/{}", w.s("branch"));
+    let here = dir.join("HEAD");
+    // Git notes there each commit of the branch, and each one that this worktree
+    // was on.
+    let named = noted(&dir.join("../../logs").join(&head));
+    let beside = noted(&dir.join("logs/HEAD"));
+    // Without this one, Git sees no worktree there.
+    let lost = emptied(&here);
+    if lost {
+        // A commit does not write it. A rebase does, and whoever goes elsewhere:
+        // it is for them to come back.
+        let open = ["rebase-merge", "rebase-apply"];
+        let open = open.iter().any(|name| dir.join(name).exists());
+        let (at, tip) = (beside.first(), named.first());
+        let away = open || at.is_some() && tip.is_some() && at != tip;
+        let left = if away {
+            at.cloned()
+        } else {
+            Some(format!("ref: {head}"))
+        };
+        let Some(left) = left else {
+            return Ok(None);
+        };
+        fs::write(&here, left + "\n")?
+    }
+    // Someone may have put it on another one.
+    if fs::read_to_string(&here).unwrap_or_default().trim_end() != format!("ref: {head}") {
+        return Ok(None);
+    }
+    let name = inside(path, &head)?;
+    for file in [&here, &name] {
+        let _ = fs::remove_file(file.with_extension("lock"));
+    }
+    purge(path)?;
+    rehash(path)?;
+    let mut said = lost.then_some(TAKEN);
+    if !readable(path, &head)? {
+        let mut back = "";
+        for commit in named.iter().chain(&beside) {
+            if readable(path, commit)? {
+                back = commit;
+                break;
+            }
+        }
+        // Relais notes those that it goes by. One that Git also names came before.
+        for commit in [w["handed"].s("sha"), w["red"].s("sha"), w.s("base")] {
+            let older = named.iter().any(|known| known == commit);
+            let further = back.is_empty() || !older && ancestor(path, back, commit)?;
+            if !commit.is_empty() && further && readable(path, commit)? {
+                back = commit
+            }
+        }
+        if back.is_empty() {
+            return Ok(None);
+        }
+        // Git changes no branch that it cannot read.
+        if emptied(&name) {
+            fs::remove_file(name)?
+        }
+        git(path, &["update-ref", &head, back])?;
+        said = Some(TAKEN)
+    }
+    Ok(said)
 }
 /// What no commit held may be gone: the next session looks at what is there,
 /// instead of going on as if it all were, and packages are installed again.

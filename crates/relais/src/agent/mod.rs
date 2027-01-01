@@ -177,10 +177,17 @@ pub(crate) fn recover(c: &Client, t: &V) -> Result<V> {
     let unplugged = jobs::unplugged(c, t.s("id"))?;
     jobs::unmark(c, t.s("id"))?;
     let mut text = tr("Process stopped. Inspect the worktree and use go.").to_owned();
-    let mut lost = Vec::from_iter(git::remake(c, t)?.map(|text| tr(text).to_owned()));
-    if git::read(c, t.s("id"))?.is_object() {
+    let said = |text: Option<&str>| text.map(|text| tr(text).to_owned());
+    let mut lost = Vec::from_iter(said(git::remake(c, t)?));
+    let w = git::read(c, t.s("id"))?;
+    if w.is_object() {
+        // Work done by hand has no mark: only what is left there tells of a cut.
+        let cut_off = unplugged || !lost.is_empty();
+        if cut_off {
+            lost.extend(said(git::mend(tree(&w), &w)?))
+        }
         let mut w = git::checked(c, t)?;
-        if unplugged {
+        if cut_off {
             git::renounce(c, &mut w)?;
             let texts = [
                 "Files found empty or cut short, put back · ",

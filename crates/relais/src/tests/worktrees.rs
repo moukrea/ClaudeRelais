@@ -303,7 +303,7 @@ fn files_that_a_power_cut_emptied_are_put_back() -> Result<()> {
     say("axb.js", "module.exports = 5")?;
     say("both.txt", "")?;
     fs::set_permissions(path.join("new.js"), fs::Permissions::from_mode(0o755))?;
-    stop("")?;
+    stop("\0\0\0\0")?;
     named(&["both.txt"], &[])?;
     assert_eq!(read("axb.js")?, "module.exports = 5");
     let names = touched(path)?.into_iter().map(|(_, name, _)| name);
@@ -430,6 +430,139 @@ fn zeros_that_a_power_cut_left_in_a_file_are_told_from_its_own() -> Result<()> {
     let disk = disk.args(["-f", "-c", "%t"]).arg(path).output()?;
     assert_eq!(zeroes(path), disk.stdout == b"ef53\n");
     Ok(())
+}
+#[test]
+fn a_branch_that_a_power_cut_emptied_goes_back_to_its_last_whole_commit() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        mut w,
+        t,
+        _tmp,
+        ..
+    } = fixture()?;
+    let path = tree(&w).to_owned();
+    let commit = |n: i32| -> Result<String> {
+        fs::write(path.join("answer.js"), format!("module.exports = {n}"))?;
+        git(&path, &["commit", "-am", &format!("feat: say {n}")])?;
+        at(&path, "HEAD")
+    };
+    let lose = |object: &str| -> Result<()> {
+        let file = root.join(".git/objects").join(&object[..2]);
+        let file = file.join(&object[2..]);
+        fs::remove_file(&file)?;
+        Ok(fs::write(file, "\0\0\0\0")?)
+    };
+    let here = || -> Result<(String, bool)> { Ok((at(&path, "HEAD")?, dirty(&path)?)) };
+    git(&path, &["add", "."])?;
+    let first = commit(41)?;
+    let last = commit(42)?;
+    let branch = format!("refs/heads/{}", w.s("branch"));
+    let name = inside(&path, &branch)?;
+    let head = inside(&path, "HEAD")?;
+    for file in [&name, &head] {
+        for left in ["", "\0\0\0\0"] {
+            fs::write(file, left)?;
+            assert!(checked(&c, &t).is_err());
+            assert!(remake(&c, &t)?.unwrap().contains("last whole commit"));
+            checked(&c, &t)?;
+            assert_eq!(here()?, (last.clone(), false));
+        }
+    }
+    // So may what Git wrote once be, as it made the worktree.
+    for file in ["commondir", "gitdir"] {
+        let file = head.with_file_name(file);
+        let text = fs::read(&file)?;
+        fs::write(&file, "")?;
+        assert!(mend(&path, &w)?.is_none());
+        assert_eq!(fs::read(&file)?, text);
+    }
+    assert!(!dirty(tree(&checked(&c, &t)?))?);
+    // A commit that they took back is not the last one, whatever Relais notes.
+    let back = commit(43)?;
+    git(&path, &["reset", "--hard", "HEAD~1"])?;
+    fs::write(&name, "")?;
+    w["handed"] = json!({ "sha": back });
+    assert!(mend(&path, &w)?.is_some());
+    assert_eq!(here()?, (last.clone(), false));
+    // Git may have lost what it notes of a branch. It also notes what the worktree
+    // was on, and Relais has notes of its own.
+    let logs = [format!("logs/{branch}"), "logs/HEAD".to_owned()];
+    w["handed"] = json!({ "sha": first });
+    for (gone, was) in [(1, (last, false)), (2, (first, true))] {
+        for log in &logs[..gone] {
+            fs::write(inside(&path, log)?, "\0\0")?
+        }
+        fs::write(&name, "")?;
+        assert!(mend(&path, &w)?.is_some());
+        assert_eq!(here()?, was);
+    }
+    // A commit that was not on the disk yet leaves its files.
+    let last = commit(43)?;
+    lose(&commit(44)?)?;
+    assert!(checked(&c, &t).is_ok() && dirty(&path).is_err());
+    assert!(remake(&c, &t)?.is_some());
+    assert_eq!(here()?, (last.clone(), true));
+    let text = fs::read_to_string(path.join("answer.js"))?;
+    assert_eq!(text, "module.exports = 44");
+    // What a commit holds is only read to the end once a job was cut.
+    commit(45)?;
+    lose(&git(&path, &["rev-parse", "HEAD:"])?)?;
+    assert!(remake(&c, &t)?.is_none());
+    assert!(mend(&path, &w)?.is_some());
+    assert_eq!(here()?, (last, true));
+    // A file that is still there gives its object back, and nobody holds the locks
+    // that were left.
+    let last = commit(46)?;
+    lose(&git(&path, &["rev-parse", "HEAD:answer.js"])?)?;
+    for file in [&name, &head] {
+        fs::write(file.with_extension("lock"), "")?
+    }
+    assert!(mend(&path, &w)?.is_none());
+    assert_eq!(here()?, (last, false));
+    commit(47)?;
+    // Someone has put this worktree on a commit of their choice.
+    git(&path, &["checkout", "--detach"])?;
+    fs::write(&name, "")?;
+    assert!(mend(&path, &w)?.is_none());
+    assert!(name.metadata()?.len() == 0);
+    Ok(())
+}
+#[test]
+fn a_worktree_cut_as_someone_moves_its_commits_waits_for_them() -> Result<()> {
+    let Fixture { c, w, t, _tmp, .. } = fixture()?;
+    let path = tree(&w).to_owned();
+    for name in ["one", "two", "three"] {
+        fs::write(path.join(name), name)?;
+        git(&path, &["add", "."])?;
+        git(&path, &["commit", "-m", name])?;
+    }
+    let (head, last) = (inside(&path, "HEAD")?, at(&path, "HEAD")?);
+    let waits = || -> Result<()> {
+        let was = fs::read_to_string(&head)?;
+        fs::write(&head, "")?;
+        assert!(remake(&c, &t)?.is_none());
+        assert_eq!(
+            rev(&path, was.trim_end().trim_start_matches("ref: "))?,
+            at(&path, "HEAD")?
+        );
+        let refused = checked(&c, &t).unwrap_err().to_string();
+        assert_eq!(refused, "Work branch changed");
+        Ok(())
+    };
+    // A rebase that has one commit left to take.
+    git(&path, &["config", "core.editor", "true"])?;
+    let go = _tmp.path().join("go");
+    let once = format!("test -e '{}'", go.display());
+    assert!(git(&path, &["rebase", "--exec", &once, "HEAD~2"]).is_err());
+    waits()?;
+    fs::write(go, "")?;
+    git(&path, &["rebase", "--continue"])?;
+    checked(&c, &t)?;
+    assert_eq!((at(&path, "HEAD")?, dirty(&path)?), (last, false));
+    // Another branch.
+    git(&path, &["checkout", "-b", "elsewhere", "HEAD~1"])?;
+    waits()
 }
 #[test]
 fn a_commit_is_noted_before_its_worktree_is_set_up() -> Result<()> {

@@ -952,6 +952,44 @@ test('Tests that a power cut emptied before their commit go to another session, 
   assert.ok(said.includes('put back · test/answer.test.cjs'), said);
 });
 
+test('Work that a session had put in a commit just before a power cut goes on from its files', async (t) => {
+  const f = start(t, 'wait');
+  f.rule();
+  const auto = ['--auto-start', '--day-budget', '50', '--trusted', '--accept'];
+  f.cli('init', '--project', 'demo', '--regression', 'node --check answer.cjs', ...auto);
+  const { id } = f.draft('--scope', 'answer.cjs,notes.txt');
+  f.cli('launch', id);
+  const first = f.service();
+  await waitForEdit(f.git, id);
+  const mark = JSON.parse(readFileSync(marker(f, id), 'utf8'));
+  first.child.kill('SIGKILL');
+  process.kill(mark.pid, 'SIGKILL');
+  writeFileSync(marker(f, id), JSON.stringify({ ...mark, boot: 'before' }));
+  // Git names that commit before the disk has it, and the branch itself may not
+  // be there either.
+  const { path } = JSON.parse(readFileSync(join(marker(f, id), '..', 'work.json'), 'utf8'));
+  writeFileSync(join(path, 'notes.txt'), 'Found so far\n');
+  f.git('-C', path, 'add', '.');
+  f.git('-C', path, '-c', 'user.name=T', '-c', 'user.email=t@localhost', 'commit', '-qm', 'Notes');
+  const commit = f.git('-C', path, 'rev-parse', 'HEAD');
+  const git = join(f.cwd, '.git');
+  const object = join(git, 'objects', commit.slice(0, 2), commit.slice(2));
+  rmSync(object);
+  writeFileSync(object, Buffer.alloc(180));
+  writeFileSync(join(git, 'refs', 'heads', 'relais', 'demo', id), Buffer.alloc(41));
+  writeFileSync(join(f.cwd, 'mode.txt'), 'normal');
+  f.git('-c', 'user.name=T', '-c', 'user.email=t@localhost', 'commit', '-qam', 'Mode');
+  const run = f.service();
+  await until(
+    () => f.get(id).state === 'delivered',
+    () => 'its end · ' + run.log() + f.said(id).join('\n'),
+  );
+  const said = f.said(id).join('\n');
+  const held = (file) => f.git('show', `${f.get(id).evidence.sha}:${file}`);
+  assert.deepEqual([held('answer.cjs'), held('notes.txt')], ['module.exports = 42', 'Found so far']);
+  assert.ok(said.includes('taken back to its last whole commit'), said);
+});
+
 test('What a ticket that is cut goes on from is on the disk before its claim, before its checks and at the end', (t) => {
   const f = start(t);
   f.rule();
