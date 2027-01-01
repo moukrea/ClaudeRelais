@@ -438,6 +438,13 @@ fn zeros_that_a_power_cut_left_in_a_file_are_told_from_its_own() -> Result<()> {
     assert_eq!(zeroes(path), disk.stdout == b"ef53\n");
     Ok(())
 }
+/// An object that Git had not put on the disk yet.
+fn lose(root: &Path, object: &str) -> Result<()> {
+    let file = root.join(".git/objects").join(&object[..2]);
+    let file = file.join(&object[2..]);
+    fs::remove_file(&file)?;
+    Ok(fs::write(file, "\0\0\0\0")?)
+}
 #[test]
 fn a_branch_that_a_power_cut_emptied_goes_back_to_its_last_whole_commit() -> Result<()> {
     let Fixture {
@@ -454,12 +461,6 @@ fn a_branch_that_a_power_cut_emptied_goes_back_to_its_last_whole_commit() -> Res
         git(&path, &["commit", "-am", &format!("feat: say {n}")])?;
         at(&path, "HEAD")
     };
-    let lose = |object: &str| -> Result<()> {
-        let file = root.join(".git/objects").join(&object[..2]);
-        let file = file.join(&object[2..]);
-        fs::remove_file(&file)?;
-        Ok(fs::write(file, "\0\0\0\0")?)
-    };
     let here = || -> Result<(String, bool)> { Ok((at(&path, "HEAD")?, dirty(&path)?)) };
     git(&path, &["add", "."])?;
     let first = commit(41)?;
@@ -471,7 +472,9 @@ fn a_branch_that_a_power_cut_emptied_goes_back_to_its_last_whole_commit() -> Res
         for left in ["", "\0\0\0\0"] {
             fs::write(file, left)?;
             assert!(checked(&c, &t).is_err());
-            assert!(remake(&c, &t)?.unwrap().contains("last whole commit"));
+            // A branch that only had to be named again has lost nothing.
+            let said = remake(&c, &t)?.unwrap_or_default();
+            assert_eq!(said.contains("last whole commit"), file == &name, "{said}");
             checked(&c, &t)?;
             assert_eq!(here()?, (last.clone(), false));
         }
@@ -516,7 +519,7 @@ fn a_branch_that_a_power_cut_emptied_goes_back_to_its_last_whole_commit() -> Res
     }
     // A commit that was not on the disk yet leaves its files.
     let last = commit(43)?;
-    lose(&commit(44)?)?;
+    lose(&root, &commit(44)?)?;
     assert!(checked(&c, &t).is_ok() && dirty(&path).is_err());
     assert!(remake(&c, &t)?.is_some());
     assert_eq!(here()?, (last.clone(), true));
@@ -524,34 +527,45 @@ fn a_branch_that_a_power_cut_emptied_goes_back_to_its_last_whole_commit() -> Res
     assert_eq!(text, "module.exports = 44");
     // So does one whose files Git cannot list.
     commit(45)?;
-    lose(&git(&path, &["rev-parse", "HEAD:"])?)?;
+    lose(&root, &git(&path, &["rev-parse", "HEAD:"])?)?;
     assert!(remake(&c, &t)?.is_some());
     assert_eq!(here()?, (last, true));
     // A file that is still there gives its object back, and nobody holds the locks
     // that were left.
     let last = commit(46)?;
-    lose(&git(&path, &["rev-parse", "HEAD:answer.js"])?)?;
+    lose(&root, &git(&path, &["rev-parse", "HEAD:answer.js"])?)?;
     for file in [&name, &head] {
         fs::write(file.with_extension("lock"), "")?
     }
     assert!(mend(&path, &w)?.is_none());
     assert_eq!(here()?, (last, false));
-    commit(47)?;
-    // Someone has put this worktree on a commit of their choice.
-    git(&path, &["checkout", "--detach"])?;
+    // Someone who has put this worktree on a commit of their choice stays there,
+    // and finds the branch again. One that they removed does not come back.
+    let last = commit(47)?;
+    git(&path, &["checkout", "--detach", "HEAD~1"])?;
+    let there = at(&path, "HEAD")?;
     fs::write(&name, "")?;
+    assert!(remake(&c, &t)?.is_some());
+    assert_eq!(here()?, (there, false));
+    assert_eq!(at(&path, &branch)?, last);
+    git(&path, &["branch", "-D", w.s("branch")])?;
     assert!(mend(&path, &w)?.is_none());
-    assert!(name.metadata()?.len() == 0);
+    assert_eq!(rev(&path, &branch)?, "");
     Ok(())
+}
+/// A commit named after the file that it adds.
+fn adds(path: &Path, name: &str) -> Result<String> {
+    fs::write(path.join(name), name)?;
+    git(path, &["add", "."])?;
+    git(path, &["commit", "-m", name])?;
+    at(path, "HEAD")
 }
 #[test]
 fn a_worktree_cut_as_someone_moves_its_commits_waits_for_them() -> Result<()> {
     let Fixture { c, w, t, _tmp, .. } = fixture()?;
     let path = tree(&w).to_owned();
     for name in ["one", "two", "three"] {
-        fs::write(path.join(name), name)?;
-        git(&path, &["add", "."])?;
-        git(&path, &["commit", "-m", name])?;
+        adds(&path, name)?;
     }
     let (head, last) = (inside(&path, "HEAD")?, at(&path, "HEAD")?);
     let waits = || -> Result<()> {
@@ -576,9 +590,144 @@ fn a_worktree_cut_as_someone_moves_its_commits_waits_for_them() -> Result<()> {
     git(&path, &["rebase", "--continue"])?;
     checked(&c, &t)?;
     assert_eq!((at(&path, "HEAD")?, dirty(&path)?), (last, false));
-    // Another branch.
-    git(&path, &["checkout", "-b", "elsewhere", "HEAD~1"])?;
-    waits()
+    // Another branch, on the same commit or not.
+    for (name, from) in [("beside", "HEAD"), ("elsewhere", "HEAD~1")] {
+        git(&path, &["checkout", "-b", name, from])?;
+        waits()?
+    }
+    Ok(())
+}
+/// A rebase that makes the last two commits again. It waits for this file before
+/// it takes the second one.
+fn rebase(path: &Path, go: &Path) -> Result<String> {
+    let once = format!("test -e '{}'", go.display());
+    let how = ["-c", "user.name=Other", "rebase", "--no-ff", "--exec"];
+    git(path, &[&how[..], &[once.as_str(), "HEAD~2"]].concat())
+}
+#[test]
+fn a_rebase_whose_last_commit_was_lost_can_be_given_up() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        w,
+        t,
+        _tmp,
+        ..
+    } = fixture()?;
+    let (path, go) = (tree(&w).to_owned(), _tmp.path().join("go"));
+    let one = adds(&path, "one")?;
+    adds(&path, "two")?;
+    let last = adds(&path, "three")?;
+    assert!(rebase(&path, &go).is_err());
+    let (head, step) = (inside(&path, "HEAD")?, at(&path, "HEAD")?);
+    lose(&root, &step)?;
+    for left in ["", step.as_str()] {
+        fs::write(&head, left)?;
+        assert!(remake(&c, &t)?.unwrap().contains("the one before"));
+        assert_eq!(at(&path, "HEAD")?, one);
+        let refused = checked(&c, &t).unwrap_err().to_string();
+        assert_eq!(refused, "Work branch changed");
+    }
+    git(&path, &["rebase", "--abort"])?;
+    checked(&c, &t)?;
+    assert_eq!((at(&path, "HEAD")?, dirty(&path)?), (last, false));
+    Ok(())
+}
+#[test]
+fn a_branch_lost_during_a_rebase_is_where_git_looks_for_it() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        w,
+        t,
+        _tmp,
+        ..
+    } = fixture()?;
+    let (path, go) = (tree(&w).to_owned(), _tmp.path().join("go"));
+    adds(&path, "one")?;
+    adds(&path, "two")?;
+    let last = adds(&path, "three")?;
+    let branch = format!("refs/heads/{}", w.s("branch"));
+    let (name, log) = (
+        inside(&path, &branch)?,
+        inside(&path, &format!("logs/{branch}"))?,
+    );
+    git(&path, &["config", "core.editor", "true"])?;
+    assert!(rebase(&path, &go).is_err());
+    // The end of its log is lost with it: Git compares it with its own note.
+    let text = fs::read_to_string(&log)?;
+    let (before, _) = text.trim_end().rsplit_once('\n').unwrap();
+    fs::write(&log, format!("{before}\n"))?;
+    fs::write(&name, "")?;
+    assert!(remake(&c, &t)?.is_some());
+    assert_eq!(at(&path, &branch)?, last);
+    fs::write(&go, "")?;
+    git(&path, &["rebase", "--continue"])?;
+    checked(&c, &t)?;
+    let made = at(&path, "HEAD")?;
+    // So is the commit that this note names.
+    git(&path, &["reset", "--hard", &last])?;
+    fs::remove_file(&go)?;
+    assert!(rebase(&path, &go).is_err());
+    lose(&root, &last)?;
+    assert!(mend(&path, &w)?.is_some());
+    assert_eq!(at(&path, &branch)?, made);
+    git(&path, &["rebase", "--abort"])?;
+    checked(&c, &t)?;
+    assert_eq!((at(&path, "HEAD")?, dirty(&path)?), (made.clone(), false));
+    // That of another branch says nothing of this one.
+    git(&path, &["checkout", "-b", "attempt"])?;
+    adds(&path, "four")?;
+    let other = adds(&path, "five")?;
+    assert!(rebase(&path, &go).is_err());
+    fs::write(&name, "")?;
+    assert!(mend(&path, &w)?.is_some());
+    assert_eq!(at(&path, &branch)?, made);
+    git(&path, &["rebase", "--abort"])?;
+    assert_eq!(at(&path, "refs/heads/attempt")?, other);
+    Ok(())
+}
+#[test]
+fn a_rebase_that_ended_just_before_a_power_cut_goes_on_from_the_branch() -> Result<()> {
+    let Fixture { c, w, t, _tmp, .. } = fixture()?;
+    let (path, go) = (tree(&w).to_owned(), _tmp.path().join("go"));
+    adds(&path, "one")?;
+    adds(&path, "two")?;
+    let last = adds(&path, "three")?;
+    let branch = format!("refs/heads/{}", w.s("branch"));
+    let (head, name) = (inside(&path, "HEAD")?, inside(&path, &branch)?);
+    let logs = [
+        inside(&path, "logs/HEAD")?,
+        inside(&path, &format!("logs/{branch}"))?,
+    ];
+    let here = || -> Result<(String, bool)> { Ok((at(&path, "HEAD")?, dirty(&path)?)) };
+    git(&path, &["config", "core.editor", "true"])?;
+    assert!(rebase(&path, &go).is_err());
+    let before = [fs::read(&logs[0])?, fs::read(&logs[1])?];
+    fs::write(&go, "")?;
+    git(&path, &["rebase", "--continue"])?;
+    checked(&c, &t)?;
+    // Nothing of its end was on the disk, in what Git notes either.
+    for (log, text) in logs.iter().zip(before) {
+        fs::write(log, text)?
+    }
+    for file in [&head, &name] {
+        fs::write(file, "")?
+    }
+    assert!(remake(&c, &t)?.is_some());
+    checked(&c, &t)?;
+    assert_eq!(here()?, (last, false));
+    // Only one of the two may have kept the last commit.
+    for (log, name) in logs.iter().zip(["four", "five"]) {
+        let before = fs::read(log)?;
+        let last = adds(&path, name)?;
+        fs::write(log, before)?;
+        fs::write(&head, "")?;
+        assert!(remake(&c, &t)?.is_none());
+        checked(&c, &t)?;
+        assert_eq!(here()?, (last, false));
+    }
+    Ok(())
 }
 #[test]
 fn a_commit_is_noted_before_its_worktree_is_set_up() -> Result<()> {

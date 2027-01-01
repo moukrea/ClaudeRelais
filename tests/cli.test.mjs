@@ -580,6 +580,27 @@ test('Work done by hand is saved where it is once its index has gone', (t) => {
   const names = readdirSync(join(dir, 'profiles/local/jobs', id));
   assert.ok(!names.some((name) => name.startsWith('tree-')), names.join());
 });
+test('A branch that Git keeps without a log of its own is never taken back to its base', (t) => {
+  const before = process.env.GIT_DEFAULT_REF_FORMAT;
+  process.env.GIT_DEFAULT_REF_FORMAT = 'reftable';
+  t.after(() => {
+    if (before === undefined) delete process.env.GIT_DEFAULT_REF_FORMAT;
+    else process.env.GIT_DEFAULT_REF_FORMAT = before;
+  });
+  const { git, cli, run, draft, cwd } = fixture(t, 'normal', false);
+  if (!existsSync(join(cwd, '.git/reftable'))) return t.skip('Git has no such form here');
+  const { id } = draft();
+  const { worktree, branch } = cli('go', id, '--manual');
+  const as = ['-c', 'user.name=Test', '-c', 'user.email=test@localhost'];
+  for (const n of [41, 42]) {
+    writeFileSync(join(worktree, 'answer.cjs'), `module.exports = ${n}\n`);
+    git('-C', worktree, ...as, 'commit', '-qam', `The answer is ${n}`);
+  }
+  const last = git('rev-parse', branch);
+  rmSync(join(cwd, '.git/objects', last.slice(0, 2), last.slice(2)), { force: true });
+  assert.notEqual(run('stop', id).status, 0);
+  assert.equal(git('rev-parse', branch), last);
+});
 test('Work finished by hand on a base that conflicts with it is on the disk once refused', (t) => {
   const { git, cli, run, draft, env, tmp, cwd } = fixture(t, 'normal', false);
   const { id } = draft();

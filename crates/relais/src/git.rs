@@ -599,8 +599,10 @@ pub(crate) fn sound(w: &V) -> Result<bool> {
     let Some(dir) = kept(path).filter(|_| whole(path)) else {
         return Ok(false);
     };
-    // Git only says later that it lost this one: as it forgets old worktrees.
-    if emptied(&dir.join("gitdir")) {
+    // Git only says later that it lost these: as it forgets old worktrees, and as
+    // someone who went elsewhere comes back.
+    let branch = dir.join("../../refs/heads").join(w.s("branch"));
+    if emptied(&dir.join("gitdir")) || emptied(&branch) {
         return Ok(false);
     }
     let index = inside(path, "index")?;
@@ -613,6 +615,15 @@ fn readable(cwd: &Path, commit: &str) -> Result<bool> {
     all.extend(["--missing=allow-promisor", commit]);
     // It says nothing there of a commit that it does not have.
     Ok(!rev(cwd, commit)?.is_empty() && git(cwd, &all).is_ok())
+}
+/// The first of these commits that Git can read.
+fn last<'a>(cwd: &Path, commits: &'a [String]) -> Result<Option<&'a str>> {
+    for commit in commits {
+        if readable(cwd, commit)? {
+            return Ok(Some(commit));
+        }
+    }
+    Ok(None)
 }
 /// Where a worktree says that its clone keeps what it has of it.
 fn kept(path: &Path) -> Option<PathBuf> {
@@ -628,11 +639,27 @@ fn noted(log: &Path) -> Vec<String> {
     let named = named.filter(|commit| sha(commit).is_ok());
     named.map(str::to_owned).collect()
 }
+/// Whether the last place that a worktree was put on, as Git notes them in this
+/// log, is another one than the branch of its ticket.
+fn elsewhere(log: &Path, branch: &str) -> bool {
+    let text = fs::read(log).unwrap_or_default();
+    let text = String::from_utf8_lossy(&text);
+    let last = text.lines().rev().find_map(|line| {
+        let (how, place) = line.split_once('\t')?.1.split_once(": ")?;
+        // A rebase that has ended, or that was given up.
+        let back = how.ends_with("(finish)") || how.ends_with("(abort)");
+        let moved = back && place.starts_with("returning to ")
+            || how == "checkout" && place.starts_with("moving from ");
+        moved.then(|| place.rsplit(" to ").next())?
+    });
+    last.is_some_and(|place| place.trim_start_matches("refs/heads/") != branch)
+}
 /// Gives Git back what a power cut took of the worktree of a ticket: what it is
 /// found by, its index, and its branch, which goes back to its last commit that
 /// Git can read. What came after it is still in the files.
 pub(crate) fn mend(path: &Path, w: &V) -> Result<Option<&'static str>> {
     const TAKEN: &str = "Git could no longer read its branch: taken back to its last whole commit, with the files as they were.";
+    const MOVED: &str = "Git could no longer read the commit that the worktree was on: taken back to the one before, with the files as they were.";
     // One whose clone has gone is for a person to link again.
     let Some(dir) = kept(path).filter(|dir| whole(path) && dir.exists()) else {
         return Ok(None);
@@ -646,32 +673,31 @@ pub(crate) fn mend(path: &Path, w: &V) -> Result<Option<&'static str>> {
         }
     }
     let head = format!("refs/heads/{}", w.s("branch"));
-    let here = dir.join("HEAD");
+    let (here, log) = (dir.join("HEAD"), dir.join("logs/HEAD"));
+    let ours = format!("ref: {head}");
     // Git notes there each commit of the branch, and each one that this worktree
     // was on.
-    let named = noted(&dir.join("../../logs").join(&head));
-    let beside = noted(&dir.join("logs/HEAD"));
+    let mut named = noted(&dir.join("../../logs").join(&head));
+    let beside = noted(&log);
+    let open = ["rebase-merge", "rebase-apply"].map(|name| dir.join(name));
+    let open = open.iter().find(|rebase| rebase.exists());
     // Without this one, Git sees no worktree there.
-    let lost = emptied(&here);
-    if lost {
+    if emptied(&here) {
         // A commit does not write it. A rebase does, and whoever goes elsewhere:
         // it is for them to come back.
-        let open = ["rebase-merge", "rebase-apply"];
-        let open = open.iter().any(|name| dir.join(name).exists());
-        let (at, tip) = (beside.first(), named.first());
-        let away = open || at.is_some() && tip.is_some() && at != tip;
-        let left = if away {
-            at.cloned()
+        let left = if open.is_some() || elsewhere(&log, w.s("branch")) {
+            beside.first().or(named.first())
         } else {
-            Some(format!("ref: {head}"))
+            Some(&ours)
         };
         let Some(left) = left else {
             return Ok(None);
         };
-        fs::write(&here, left + "\n")?
+        fs::write(&here, format!("{left}\n"))?
     }
-    // Someone may have put it on another one.
-    if fs::read_to_string(&here).unwrap_or_default().trim_end() != format!("ref: {head}") {
+    let at = fs::read_to_string(&here).unwrap_or_default();
+    let at = at.trim_end();
+    if at != ours && !at.starts_with("ref: refs/") && sha(at).is_err() {
         return Ok(None);
     }
     // Git goes on without an index, and not with an empty one.
@@ -685,15 +711,37 @@ pub(crate) fn mend(path: &Path, w: &V) -> Result<Option<&'static str>> {
     }
     purge(path)?;
     rehash(path)?;
-    let mut said = lost.then_some(TAKEN);
-    if !readable(path, &head)? {
-        let mut back = "";
-        for commit in named.iter().chain(&beside) {
-            if readable(path, commit)? {
-                back = commit;
-                break;
-            }
+    let mut said = None;
+    // The commit that a rebase had just made may be lost too. The one before it
+    // lets whoever began it go on, or give it up.
+    if sha(at).is_ok() && !readable(path, at)? {
+        if let Some(commit) = last(path, &beside)? {
+            fs::write(&here, format!("{commit}\n"))?;
+            said = Some(MOVED)
         }
+    }
+    // A rebase of it notes where it was, and refuses to end if it is no longer
+    // there.
+    let its = |rebase: &&PathBuf| {
+        let name = fs::read_to_string(rebase.join("head-name"));
+        at != ours && name.is_ok_and(|name| name.trim_end() == head)
+    };
+    let from = open.filter(its).map(|rebase| rebase.join("orig-head"));
+    if let Some(Ok(commit)) = from.as_ref().map(fs::read_to_string) {
+        if let Ok(commit) = sha(commit.trim_end()) {
+            named.insert(0, commit.to_owned())
+        }
+    }
+    // Someone who went elsewhere may have renamed or removed it, and Git may keep
+    // its branches in another form, without these logs.
+    let there = emptied(&name) || !written(path, &head)?.is_empty();
+    if (at == ours || !named.is_empty() && there) && !readable(path, &head)? {
+        let mut back = last(path, &named)?;
+        // They were on commits there that are not its own.
+        if back.is_none() && at == ours {
+            back = last(path, &beside)?
+        }
+        let mut back = back.unwrap_or_default();
         // Relais notes those that it goes by. One that Git also names came before.
         for commit in [w["handed"].s("sha"), w["red"].s("sha"), w.s("base")] {
             let older = named.iter().any(|known| known == commit);
@@ -710,9 +758,16 @@ pub(crate) fn mend(path: &Path, w: &V) -> Result<Option<&'static str>> {
             fs::remove_file(name)?
         }
         git(path, &["update-ref", &head, back])?;
+        if let Some(from) = from {
+            fs::write(from, format!("{back}\n"))?
+        }
         said = Some(TAKEN)
     }
-    reindex(path, &before(path)?)?;
+    let done = before(path).and_then(|tree| reindex(path, &tree));
+    // Git may not read what they went to, which is not for Relais to repair.
+    if at == ours {
+        done?
+    }
     Ok(said)
 }
 /// What no commit held may be gone: the next session looks at what is there,
