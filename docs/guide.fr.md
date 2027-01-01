@@ -843,7 +843,7 @@ Avec `--merge push`
 Avec une demande
 
 - Relais a besoin de [`gh` ou `glab`](#demande-de-fusion), connecté.
-- Il surveille la demande pendant deux heures et ne fusionne que le commit qu’il a contrôlé. Des contrôles rouges mettent le ticket en pause. Après deux heures, la demande ouverte t’attend.
+- Il surveille la demande pendant deux heures et ne fusionne que le commit qu’il a contrôlé. Des contrôles rouges mettent le ticket en pause. Après deux heures, la demande ouverte t’attend. Si la forge demande de se connecter, tu es prévenu après cinq minutes, et la surveillance continue.
 - Avec `--merge person`, le service regarde de temps en temps les demandes que tu fusionnes toi-même. Les tickets qui les suivent continuent alors.
 
 ### Déployer après la fusion

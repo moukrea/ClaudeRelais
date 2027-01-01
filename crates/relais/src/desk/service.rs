@@ -9,7 +9,7 @@ use crate::{
     commands::{init, update},
     common::*,
     config::{self, State},
-    continuation, halt, ipc, jobs, usage,
+    continuation, forge, halt, ipc, jobs, usage,
 };
 use chrono::{Local, TimeZone};
 use std::collections::{BTreeMap, BTreeSet};
@@ -230,9 +230,11 @@ impl Service {
             };
             let folder = jobs::dir(&self.c, id)?;
             let sync = json!({"sync":true});
+            // Its host alone has stopped it: nothing of it is left to a person.
+            let kept = forge::kept(t["point"].s("text"));
             if r["merge"] == "person" {
                 // Any other text is what stopped it, and waits for a person.
-                if t["point"]["text"] == "Check the merge on the Git host" {
+                if kept || t["point"]["text"] == "Check the merge on the Git host" {
                     let permit = folder.join("look");
                     let at = looked(&permit) + pause(now() - t.i("updated"));
                     if at > now() {
@@ -245,8 +247,10 @@ impl Service {
                 }
                 continue;
             }
-            let permit = folder.join(format!("merge-{}-{}", t.i("rev"), self.since));
-            if t["point"].has("until")
+            // Stopped again, it waits for the next start.
+            let rev = if kept { 0 } else { t.i("rev") };
+            let permit = folder.join(format!("merge-{rev}-{}", self.since));
+            if (kept || t["point"].has("until"))
                 && !permit.exists()
                 && jobs::when_free(&self.c, t, &permit, &sync)?.is_some()
             {

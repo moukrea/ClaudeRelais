@@ -843,7 +843,7 @@ With `--merge push`
 With a request
 
 - Relais needs [`gh` or `glab`](#pull-and-merge-requests), signed in.
-- It watches the request for two hours and merges only the commit it has checked. Red checks pause the ticket. After two hours, the open request waits for you.
+- It watches the request for two hours and merges only the commit it has checked. Red checks pause the ticket. After two hours, the open request waits for you. If the host wants you to sign in, you are told after five minutes, and the watch goes on.
 - With `--merge person`, the service looks from time to time at the requests you merge yourself. The tickets that follow them then go on.
 
 ### Deploy after the merge

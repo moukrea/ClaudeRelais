@@ -2194,11 +2194,42 @@ test('Someone who waits for a request is told that its host is out of reach', as
   assert.equal(last, undefined);
 });
 
-test('A host that wants a sign-in says so to a person at once', async (t) => {
-  const { f, id, request } = await watched(t);
-  request.host('HTTP 401: Bad credentials');
-  await until(() => !f.get(id).point.until, 'the end of its watch');
-  assert.match(f.get(id).point.text, /Bad credentials/);
+for (const restarts of [false, true]) {
+  const then = restarts ? 'then merges after a restart' : 'then merges when there is one';
+  test(`A host that wants a sign-in says so to a person once it lasts, ${then}`, async (t) => {
+    const { f, id, request } = await watched(t, { vars: { RELAIS_TEST_FORGE_MS: '300' } });
+    request.host('HTTP 401: Bad credentials');
+    const waits = () => f.get(id).point.until;
+    await pause(3500);
+    assert.ok(waits(), f.get(id).point.text);
+    await until(() => !waits(), 'the word to a person');
+    assert.match(f.get(id).point.text, /Bad credentials/);
+    if (restarts) {
+      f.run('stop', id);
+      await until(() => !existsSync(marker(f, id)), 'the end of its watch');
+      f.service();
+    }
+    request.host('green');
+    await until(
+      () => f.get(id).state === 'delivered',
+      () => 'the merge · ' + f.get(id).point?.text,
+    );
+  });
+}
+
+test('A sign-in that is missing for a moment is said to nobody, however often', async (t) => {
+  const { f, id, request } = await watched(t, { vars: { RELAIS_TEST_FORGE_MS: '300' } });
+  for (const _ of [1, 2]) {
+    const before = request.count();
+    request.host('HTTP 401: Bad credentials');
+    // Each look asks twice.
+    await until(() => request.count() > before + 7, 'some refusals');
+    const { pending } = request();
+    request.host();
+    await until(() => request().pending < pending, 'an answer');
+  }
+  const { point } = f.get(id);
+  assert.ok(point.until, point.text);
 });
 
 for (const merge of ['person', 'squash'])
@@ -2224,6 +2255,51 @@ for (const merge of ['person', 'squash'])
       [1, 1, ['worker']],
     );
   });
+
+// A request is merged, and Git wants a sign-in before its deployment.
+const merging = async (t, merge) => {
+  const f = start(t);
+  f.remote();
+  const keys = guarded(f);
+  forge(f, 'github', { RELAIS_FORGE_PENDING: '100000' });
+  f.rule();
+  const proof = join(f.tmp, 'deployed');
+  const ship = ['--merge', merge, '--deploy', `: > '${proof}'`, '--accept'];
+  f.cli('init', '--project', 'demo', '--delivery', 'github', ...ship);
+  const { id } = f.draft('--start', '--background');
+  await until(() => f.get(id).link, 'a published request');
+  f.run('stop', id);
+  await until(() => !existsSync(marker(f, id)), 'the end of its watch');
+  accepts(f);
+  keys.lose();
+  const run = f.service();
+  await until(
+    () => f.get(id).point.text.includes(UNSIGNED),
+    () => 'the word to a person · ' + run.log(),
+  );
+  return { f, id, keys, deployed: () => existsSync(proof) };
+};
+for (const merge of ['person', 'squash'])
+  test(`A merged request is deployed once this machine is signed in for Git too · ${merge}`, async (t) => {
+    const { f, id, keys, deployed } = await merging(t, merge);
+    await pause(1500);
+    assert.deepEqual([times(f, id, 'note'), deployed()], [1, false]);
+    keys.find();
+    await until(
+      () => f.get(id).state === 'delivered',
+      () => 'the deployment · ' + f.get(id).point?.text,
+    );
+    assert.ok(deployed());
+  });
+
+test('A ticket given up while its deployment waits for a sign-in is not deployed', async (t) => {
+  const { f, id, keys, deployed } = await merging(t, 'squash');
+  assert.equal(f.cli('retire', id).state, 'retired');
+  assert.equal(existsSync(marker(f, id)), false);
+  keys.find();
+  await pause(1500);
+  assert.equal(deployed(), false);
+});
 
 test('A merge whose answer is lost on the way still closes its ticket', (t) => {
   const f = start(t);

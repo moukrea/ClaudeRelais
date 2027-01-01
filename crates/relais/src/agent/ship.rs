@@ -1,13 +1,18 @@
 //! What follows an approved delivery when the project asks for it: the merge
 //! into its base, then its deployment. Off by default. No model is involved.
 use super::*;
-use crate::forge::{pace, rest, unreached};
+use crate::forge::{pace, rest, unreached, unsigned};
 
 /// How long a merge request is watched before it is left to a person.
 const WATCH: Duration = Duration::from_secs(2 * 3600);
 /// The time a host may take before it reports the first check.
 const LATE: Duration = Duration::from_secs(90);
 
+/// What a person reads of a request that waits for them.
+fn stuck(e: &anyhow::Error) -> Result<V> {
+    let text = fitted(&json!(local_error(&e.to_string())), 1600)?;
+    Ok(json!({"text":text,"stuck":true}))
+}
 impl Runner<'_> {
     /// A finished work does not stop because its host is away for a moment.
     fn insist<T>(&self, mut ask: impl FnMut() -> Result<T>) -> Result<T> {
@@ -211,12 +216,31 @@ impl Runner<'_> {
             .filter(|s| !s.is_empty())
             .unwrap_or(info.s("sha"))
             .to_owned();
+        if !self.r.s("deploy").is_empty() {
+            self.reached()?
+        }
         let stage = self.deploy(&commit)?;
         let stages = self.recorded(stage.into_iter().collect())?;
         self.set(
             "merged",
             json!({"sha":self.t["evidence"]["sha"],"link":self.t["link"],"delivery":self.t["link"],"stages":stages}).compact(),
         )
+    }
+    /// Its host may be there for a request, and not for Git. Until it is, this
+    /// job only waits for it, and the ticket is read again after that.
+    fn reached(&mut self) -> Result<()> {
+        let look = |s: &mut Self| s.insist(|| git::fetch(source(&s.w), s.base()));
+        let first = look(self);
+        if self.heard(first)?.is_some() {
+            return Ok(());
+        }
+        let (c, id) = (self.c, self.t.s("id").to_owned());
+        jobs::idle(c, &id, true)?;
+        self.surely(look)?;
+        jobs::idle(c, &id, false)?;
+        let awaited = self.surely(Self::awaited)?;
+        check!(awaited, 409, "Ticket changed. Stopping execution.");
+        Ok(())
     }
     pub(super) fn corrected(&mut self, text: &str) -> Result<()> {
         self.set(
@@ -232,12 +256,10 @@ impl Runner<'_> {
         let done = work(self);
         if let Err(e) = &done {
             if !self.stop.stopped() && self.t["state"] == "approval" {
-                let text = fitted(&json!(local_error(&e.to_string())), 1600)?;
-                let note = json!({"text":text,"stuck":true});
                 if away(e) {
-                    let _ = self.c.change(&self.t, "note", note);
+                    let _ = self.c.change(&self.t, "note", stuck(e)?);
                 } else {
-                    self.set("note", note)?
+                    self.set("note", stuck(e)?)?
                 }
             }
         }
@@ -246,9 +268,10 @@ impl Runner<'_> {
     /// Wait for the checks of the request, then merge it. A failed pipeline
     /// pauses the ticket. Left alone after two hours, it waits for a person.
     pub(super) fn merge(&mut self) -> Result<()> {
-        let timer = Instant::now();
         // Since when the host answers: it may be late with its first check.
-        let mut since = timer;
+        let mut since = Instant::now();
+        // For how long it was seen at work. While it is away, no time passes.
+        let (mut watched, mut looked) = (Duration::ZERO, since);
         let own = !self.r.s("mergeCommand").is_empty();
         let (mut asked, mut ready) = (false, false);
         let mut misses = 0;
@@ -260,7 +283,7 @@ impl Runner<'_> {
                 .then(|| self.turn())
                 .transpose()?;
             let seen = self.request();
-            let info = match self.heard(seen, &timer) {
+            let info = match self.heard(seen) {
                 Ok(Some(info)) => info,
                 missed => {
                     // The host may show another commit for a moment.
@@ -276,6 +299,8 @@ impl Runner<'_> {
                 }
             };
             misses = 0;
+            watched += looked.elapsed().min(pace() * 4);
+            looked = Instant::now();
             let (state, over) = (forge::pipeline(&info), info.b("merged") || info.b("closed"));
             let waits = match state {
                 forge::Pipeline::Failed => false,
@@ -283,11 +308,12 @@ impl Runner<'_> {
                 forge::Pipeline::Silent => asked || since.elapsed() < LATE.min(pace() * 6),
                 forge::Pipeline::Green => asked,
             };
-            if !over && timer.elapsed() > WATCH {
+            if !over && watched > WATCH {
                 return Ok(());
             }
             if !over && waits {
                 drop(turn);
+                self.unsigned = 0;
                 rest(&self.stop, pace())?;
                 continue;
             }
@@ -296,7 +322,7 @@ impl Runner<'_> {
                 continue;
             }
             let landed = self.landed(&info);
-            let Some(landed) = self.heard(landed, &timer)? else {
+            let Some(landed) = self.heard(landed)? else {
                 continue;
             };
             let commit = info.s("sha");
@@ -306,7 +332,7 @@ impl Runner<'_> {
             // again: whoever has sent it back since then is heard.
             jobs::idle(self.c, self.t.s("id"), false)?;
             let awaited = self.awaited();
-            let Some(awaited) = self.heard(awaited, &timer)? else {
+            let Some(awaited) = self.heard(awaited)? else {
                 continue;
             };
             check!(awaited, 409, "Ticket changed. Stopping execution.");
@@ -333,17 +359,17 @@ impl Runner<'_> {
             }
             check!(!self.stop.stopped(), 409, "Stopped");
             if self.own_merge(commit)? {
-                if self.surely(&timer, |s| s.landed(&info))? {
+                if self.surely(|s| s.landed(&info))? {
                     drop(turn);
                     // That command may take its time: the ticket is read again.
-                    let awaited = self.surely(&timer, Self::awaited)?;
+                    let awaited = self.surely(Self::awaited)?;
                     check!(awaited, 409, "Ticket changed. Stopping execution.");
                     return self.merged(&self.request().unwrap_or(info));
                 }
             } else if let Err(e) = forge::merge(&self.w, &self.r) {
                 // What it did says more than its answer, which may be lost.
                 if !self.request().is_ok_and(|v| v.b("merged")) {
-                    self.heard::<()>(Err(e), &timer)?;
+                    self.heard::<()>(Err(e))?;
                     continue;
                 }
             }
@@ -363,24 +389,35 @@ impl Runner<'_> {
     /// This answer, or nothing while the host or the store is out of reach: the
     /// watch goes on, and merges nothing before it knows. Someone who waits for
     /// this command is told instead.
-    fn heard<T>(&self, answer: Result<T>, timer: &Instant) -> Result<Option<T>> {
+    fn heard<T>(&mut self, answer: Result<T>) -> Result<Option<T>> {
+        let e = match answer {
+            Ok(answer) => return Ok(Some(answer)),
+            Err(e) => e,
+        };
+        let said = e.to_string();
+        let signs = unsigned(&said);
         let alone = envvar("RELAIS_MANAGED") == "1";
-        match answer {
-            Err(e)
-                if alone && (away(&e) || unreached(&e.to_string())) && timer.elapsed() < WATCH =>
-            {
-                rest(&self.stop, pace() * 4)?;
-                Ok(None)
-            }
-            answer => answer.map(Some),
+        if !alone || !(signs || away(&e) || unreached(&said)) {
+            return Err(e);
         }
+        if signs {
+            // Only a person signs in. They are told once it lasts: on a machine
+            // that has just started, it settles by itself.
+            self.unsigned += 1;
+            if self.unsigned > 5 && !forge::kept(self.t["point"].s("text")) {
+                let told = self.set("note", stuck(&e)?);
+                told.or_else(|lost| if away(&lost) { Ok(()) } else { Err(lost) })?
+            }
+        }
+        rest(&self.stop, pace() * 4)?;
+        Ok(None)
     }
     /// The same, asked until it comes: what the project has merged is there, and
     /// nothing else would come back to it.
-    fn surely<T>(&mut self, timer: &Instant, ask: impl Fn(&mut Self) -> Result<T>) -> Result<T> {
+    fn surely<T>(&mut self, ask: impl Fn(&mut Self) -> Result<T>) -> Result<T> {
         loop {
             let answer = ask(self);
-            if let Some(answer) = self.heard(answer, timer)? {
+            if let Some(answer) = self.heard(answer)? {
                 return Ok(answer);
             }
         }

@@ -305,6 +305,8 @@ pub(crate) struct Runner<'a> {
     patched: bool,
     /// The store was out of reach for a step of this job.
     silent: bool,
+    /// How many times in a row the host of its request has wanted a sign-in.
+    unsigned: u32,
     lease: Arc<Mutex<V>>,
 }
 impl<'a> Runner<'a> {
@@ -326,6 +328,7 @@ impl<'a> Runner<'a> {
             noted: 0,
             patched: false,
             silent: false,
+            unsigned: 0,
             lease: Arc::default(),
         })
     }

@@ -54,8 +54,11 @@ if (creating && process.env.RELAIS_FORGE_DOWN) {
   process.exit(1);
 }
 const branch = creating ? args[args.indexOf(gh ? '--head' : '--source-branch') + 1] : args[2];
-// A forge only knows what was pushed: read the branch on the remote.
-const current = execFileSync('git', ['ls-remote', 'origin', 'refs/heads/' + branch], {
+// A forge only knows what was pushed: read the branch where it keeps it, whatever
+// this clone may reach.
+const address = execFileSync('git', ['config', 'remote.origin.url'], { encoding: 'utf8' }).trim();
+const kept = address.replace('git@forge.invalid:', '');
+const current = execFileSync('git', ['ls-remote', kept, 'refs/heads/' + branch], {
   encoding: 'utf8',
 }).split(/\s/)[0];
 const data = creating
