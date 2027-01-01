@@ -224,7 +224,7 @@ fn files_that_a_power_cut_emptied_are_put_back() -> Result<()> {
     say("axb.js", "module.exports = 2")?;
     say("new.js", "")?;
     let named = |back: &[&str], lost: &[&str]| -> Result<()> {
-        assert_eq!(refill(path)?, [back, lost, &[]]);
+        assert_eq!(refill(path, true)?, [back, lost, &[]]);
         Ok(())
     };
     named(&["a*b.js"], &["new.js"])?;
@@ -285,12 +285,12 @@ fn files_that_a_power_cut_emptied_are_put_back() -> Result<()> {
     // Git goes by no empty index, and waits for whoever held its lock. What the
     // base brings is not undone.
     let index = inside(path, "index")?;
-    let stop = || -> Result<()> {
-        fs::write(&index, "")?;
+    let stop = |left: &str| -> Result<()> {
+        fs::write(&index, left)?;
         Ok(fs::write(index.with_extension("lock"), "")?)
     };
     say("both.txt", "")?;
-    stop()?;
+    stop("")?;
     named(&["both.txt"], &[])?;
     assert_eq!(read("both.txt")?, list("one", "eight"));
     // Once settled, a conflict does not come back.
@@ -303,7 +303,7 @@ fn files_that_a_power_cut_emptied_are_put_back() -> Result<()> {
     say("axb.js", "module.exports = 5")?;
     say("both.txt", "")?;
     fs::set_permissions(path.join("new.js"), fs::Permissions::from_mode(0o755))?;
-    stop()?;
+    stop("")?;
     named(&["both.txt"], &[])?;
     assert_eq!(read("axb.js")?, "module.exports = 5");
     let names = touched(path)?.into_iter().map(|(_, name, _)| name);
@@ -312,7 +312,7 @@ fn files_that_a_power_cut_emptied_are_put_back() -> Result<()> {
     git(path, &["commit", "-am", "feat: count to five"])?;
     git(path, &["sparse-checkout", "set", "--no-cone", "axb.js"])?;
     assert!(!path.join("both.txt").exists());
-    stop()?;
+    stop("")?;
     named(&[], &[])?;
     assert!(!dirty(path)?);
     git(path, &["sparse-checkout", "disable"])?;
@@ -345,8 +345,8 @@ fn files_that_a_power_cut_emptied_are_put_back() -> Result<()> {
         }
         unwrite(&["axb.js", "staged.js"])?;
         match cut {
-            "index" => stop()?,
-            "another" => assert!(refill(&beside)?[0].is_empty()),
+            "index" => stop("")?,
+            "another" => assert!(refill(&beside, true)?[0].is_empty()),
             _ => {}
         }
         named(&[], &[])?;
@@ -365,25 +365,70 @@ fn files_that_a_power_cut_emptied_are_put_back() -> Result<()> {
     Ok(())
 }
 #[test]
-fn zeros_that_a_power_cut_left_at_the_end_of_a_text_are_cut() -> Result<()> {
-    let Fixture { w, _tmp, .. } = fixture()?;
-    let (path, none) = (tree(&w), &[] as &[&str]);
-    for (name, before, after) in [
+fn zeros_that_a_power_cut_left_in_a_file_are_told_from_its_own() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let Fixture { c, w, t, _tmp, .. } = fixture()?;
+    let path = tree(&w);
+    for (name, text) in [
+        ("empty.js", ""),
+        ("lines.txt", "one\ntwo\nthree\n"),
+        ("whole.js", "module.exports = 1\n"),
+        ("letters.txt", "D\u{e9}j\u{e0} vu\n"),
+        ("locked.js", "module.exports = 2\n"),
+        ("record.bin", "ABC\0\0"),
+    ] {
+        fs::write(path.join(name), text)?
+    }
+    record(&c, &w, &t, "feat: count")?;
+    let (back, lost, short) = (0, 1, 2);
+    for (name, before, after, list) in [
+        // They took the place of what was being added.
         (
             "answer.js",
             "module.exports = 40\n// Mo\0\0",
             "module.exports = 40\n// Mo",
+            Some(short),
         ),
-        ("new.md", "One line\n\0", "One line\n"),
-        // Zeros of their own.
-        ("image.bin", "a\0b\0\0", "a\0b\0\0"),
-        ("blank.bin", "\0\0", "\0\0"),
+        ("new.md", "One line\n\0", "One line\n", Some(short)),
+        ("empty.js", "One\0\0", "One", Some(short)),
+        // Git has the rest.
+        (
+            "lines.txt",
+            "one\ntw\0\0\0",
+            "one\ntwo\nthree\n",
+            Some(back),
+        ),
+        ("whole.js", "\0\0\0", "module.exports = 1\n", Some(back)),
+        // Nobody may write in this one.
+        ("locked.js", "modu\0\0", "module.exports = 2\n", Some(back)),
+        // Some files have their own.
+        ("image.bin", "a\0b\0\0", "a\0b\0\0", None),
+        ("record.bin", "ABD\0\0\0", "ABD\0\0\0", None),
+        ("record.bin", "\0\0\0\0\0\0", "ABC\0\0", Some(back)),
+        ("blank.bin", "\0\0", "\0\0", Some(lost)),
     ] {
         fs::write(path.join(name), before)?;
-        let short = if before == after { none } else { &[name] };
-        assert_eq!(refill(path)?, [none, none, short]);
+        if name == "locked.js" {
+            fs::set_permissions(path.join(name), fs::Permissions::from_mode(0o444))?
+        }
+        // Other disks never leave any.
+        assert_eq!(refill(path, false)?.concat(), &[] as &[&str], "{name}");
+        assert_eq!(fs::read_to_string(path.join(name))?, before);
+        let mut named = [vec![], vec![], vec![]];
+        if let Some(list) = list {
+            named[list].push(name.to_owned())
+        }
+        assert_eq!(refill(path, true)?, named, "{name}");
         assert_eq!(fs::read_to_string(path.join(name))?, after);
     }
+    // A letter may be cut in two.
+    let letters = path.join("letters.txt");
+    fs::write(&letters, b"D\xc3\xa9j\xc3\0\0")?;
+    assert_eq!(refill(path, true)?[back], ["letters.txt"]);
+    assert_eq!(fs::read_to_string(letters)?, "D\u{e9}j\u{e0} vu\n");
+    let mut disk = Command::new("stat");
+    let disk = disk.args(["-f", "-c", "%t"]).arg(path).output()?;
+    assert_eq!(zeroes(path), disk.stdout == b"ef53\n");
     Ok(())
 }
 #[test]

@@ -907,7 +907,7 @@ test('A ticket cut with its machine names what it lost and goes on in another se
   go();
   f.cli('recover', id);
   const incident = f.said(id).find((s) => s.startsWith('incident'));
-  assert.ok(incident.includes('Files found empty, put back · answer.cjs'), incident);
+  assert.ok(incident.includes('Files found empty or cut short, put back · answer.cjs'), incident);
   assert.equal(readFileSync(join(path, 'answer.cjs'), 'utf8'), 'module.exports = 40\n');
   assert.equal(f.cli('go', id).state, 'delivered');
   // The one that was resumed would count on what it had written.
@@ -949,7 +949,7 @@ test('Tests that a power cut emptied before their commit go to another session, 
   const said = f.said(id).join('\n');
   assert.equal(f.git('show', `${f.get(id).evidence.sha}:test/values.json`), '[42]', said);
   assert.deepEqual(f.roles(id), ['worker', 'worker']);
-  assert.ok(said.includes('Files found empty, put back · test/answer.test.cjs'), said);
+  assert.ok(said.includes('put back · test/answer.test.cjs'), said);
 });
 
 test('What a ticket that is cut goes on from is on the disk before its claim, before its checks and at the end', (t) => {

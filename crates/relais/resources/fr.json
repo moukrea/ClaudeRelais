@@ -722,7 +722,7 @@
   "Process stopped. Inspect the worktree and use go.": "Processus arrêté. Examiner le worktree puis utiliser go.",
   "Its files were lost: work begins again in another worktree.": "Ses fichiers étaient perdus : le travail recommence dans un autre worktree.",
   "Its files were lost: worktree made again from its last commit.": "Ses fichiers étaient perdus : worktree refait depuis son dernier commit.",
-  "Files found empty, put back · ": "Fichiers trouvés vides, remis · ",
+  "Files found empty or cut short, put back · ": "Fichiers trouvés vides ou coupés, remis · ",
   "Files found empty, with nothing to put back · ": "Fichiers trouvés vides, sans rien à remettre · ",
   "Files whose last lines were lost · ": "Fichiers dont les dernières lignes sont perdues · ",
   "Ticket changed. Stopping execution.": "Le ticket a changé. Arrêt de l’exécution.",

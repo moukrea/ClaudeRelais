@@ -673,34 +673,50 @@ fn rehash(path: &Path) -> Result<()> {
     }
     Ok(())
 }
-/// Cuts a text where zeros begin: on some disks, a power cut leaves them in place
-/// of what was being added to it. Other files have some of their own before.
-fn torn(path: &Path) -> io::Result<bool> {
+/// Whether the disk of a folder leaves zeros after a power cut in place of what was
+/// being written: ext4 gives a file its new length first.
+#[cfg(target_os = "linux")]
+pub(crate) fn zeroes(path: &Path) -> bool {
+    let Ok(folder) = fs::File::open(path) else {
+        return false;
+    };
+    let folder = std::os::fd::AsRawFd::as_raw_fd(&folder);
+    let mut disk: libc::statfs = unsafe { std::mem::zeroed() };
+    unsafe { libc::fstatfs(folder, &mut disk) == 0 && disk.f_type == 0xef53 }
+}
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn zeroes(_: &Path) -> bool {
+    false
+}
+/// How much of a file comes before the zeros that end it. Nothing is said of one
+/// that has some of its own before.
+fn torn(path: &Path) -> io::Result<Option<u64>> {
     use io::{Seek, SeekFrom};
-    if !path.symlink_metadata()?.is_file() {
-        return Ok(false);
-    }
-    let file = fs::File::options().read(true).write(true).open(path)?;
-    let (mut text, mut last) = (BufReader::new(&file), [1]);
+    let (mut text, mut last) = (BufReader::new(fs::File::open(path)?), [1]);
     text.seek(SeekFrom::End(-1))?;
     text.read_exact(&mut last)?;
     if last != [0] {
-        return Ok(false);
+        return Ok(None);
     }
     text.rewind()?;
-    let end = text.skip_until(0)? as u64 - 1;
-    let torn = end > 0 && text.bytes().all(|byte| byte.is_ok_and(|byte| byte == 0));
-    if torn {
-        file.set_len(end)?
-    }
-    Ok(torn)
+    let left = text.skip_until(0)? as u64 - 1;
+    let all = text.bytes().all(|byte| byte.is_ok_and(|byte| byte == 0));
+    Ok(all.then_some(left))
+}
+/// Whether what Git has of a file is the whole of one that stops short.
+fn held(file: &Path, left: u64, whole: &str) -> Result<bool> {
+    let mut text = vec![];
+    fs::File::open(file)?.take(left).read_to_end(&mut text)?;
+    let text = String::from_utf8_lossy(&text);
+    // It may stop in the middle of a letter.
+    Ok(whole.starts_with(text.trim_end_matches('\u{fffd}')))
 }
 /// The object of a file with nothing in it.
 const NOTHING: &str = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
 /// Names the files that a power cut emptied in a worktree: those it put back as
 /// Git has them, and those that only held what is lost. Then those that lost what
-/// was being added to them.
-pub(crate) fn refill(path: &Path) -> Result<[Vec<String>; 3]> {
+/// was being added to them. Some disks leave zeros there.
+pub(crate) fn refill(path: &Path, zeroes: bool) -> Result<[Vec<String>; 3]> {
     purge(path)?;
     // The last commit, or what the merge of a base gives where one is open:
     // without what it brings, that base would be undone. Its conflicts have their
@@ -725,8 +741,6 @@ pub(crate) fn refill(path: &Path) -> Result<[Vec<String>; 3]> {
     for line in list.split('\0') {
         // The name comes last, after what each kind of line says of it.
         let (names, fields) = match line.as_bytes() {
-            // Empty for Git as well, only its mode has changed.
-            [b'1', _, _, b'M', ..] if line.split(' ').nth(7) == Some(NOTHING) => continue,
             [b'1', _, _, b'M', ..] => (&mut whole, 9),
             [b'u', ..] => (&mut open, 11),
             [b'?', ..] => (&mut new, 2),
@@ -734,11 +748,42 @@ pub(crate) fn refill(path: &Path) -> Result<[Vec<String>; 3]> {
         };
         let name = line.splitn(fields, ' ').last().unwrap_or_default();
         let file = path.join(name);
-        if emptied(&file) {
-            names.push(name)
-        } else if torn(&file).unwrap_or(false) {
-            short.push(name)
+        let Ok(about) = file.symlink_metadata() else {
+            continue;
+        };
+        let left = match about.len() {
+            _ if !about.is_file() => continue,
+            // Empty for Git as well, only its mode has changed.
+            0 if fields == 9 && line.split(' ').nth(7) == Some(NOTHING) => continue,
+            0 => 0,
+            _ if !zeroes => continue,
+            _ => match torn(&file) {
+                Ok(Some(left)) => left,
+                _ => continue,
+            },
+        };
+        let known = fields > 2;
+        let mut had = String::new();
+        if known && left > 0 {
+            let args = ["cat-file", "--filters", &format!(":0:{name}")];
+            had = try_git(path, &args).unwrap_or_default();
+            // It had some of its own there.
+            if had.ends_with('\0') {
+                continue;
+            }
         }
+        let lost = left == 0 || known && held(&file, left, &had).unwrap_or(false);
+        // Git does not tell whether a file that it does not know was all zeros.
+        if about.len() > 0 && (known || !lost) {
+            let open = fs::File::options().write(true).open(&file);
+            let cut = open.and_then(|file| file.set_len(if lost { 0 } else { left }));
+            // Nobody may write in this one: Git makes another.
+            if cut.is_err() && lost {
+                let _ = fs::remove_file(&file);
+            }
+        }
+        let list = if lost { names } else { &mut short };
+        list.push(name)
     }
     let left = |name: &&str| !path.join(name).metadata().is_ok_and(|f| f.len() > 0);
     // What a session had put into Git by itself may be lost too. Conflicts come
