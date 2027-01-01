@@ -367,6 +367,7 @@ test('An agent that never gets its terminal is left to a person, who resumes it 
   assert.deepEqual([asked(), again(out).length], [5, 3]);
   const { state, point } = f.cli('show', id).ticket;
   assert.deepEqual([state, point.kind, point.step], ['paused', 'machine', 'review']);
+  assert.ok(f.run('show', id).stdout.includes('claude-relais go ' + id));
   assert.equal(f.cli('go', id).state, 'delivered');
   assert.equal(f.count(id, 'submit'), 1);
   assert.deepEqual(f.roles(id), ['worker', 'review']);

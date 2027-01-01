@@ -233,6 +233,10 @@ fn stopped(t: &V) -> Option<String> {
         }
         _ if t.b("resumeRequested") && !t["point"].has("until") => "Goes on by itself on ",
         _ if far => "Have it go on there with claude-relais launch ",
+        // Its checks have passed: an agent has still to read it.
+        "machine" if t["point"]["step"] == "review" && !t["claim"].b("manual") => {
+            "Resume with claude-relais go "
+        }
         "machine" if checked => "Rerun checks with claude-relais recheck ",
         "" => "Resume with claude-relais go ",
         _ => return None,
