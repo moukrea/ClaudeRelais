@@ -183,13 +183,10 @@ pub(crate) fn recover(c: &Client, t: &V) -> Result<V> {
     let mut text = tr("Process stopped. Inspect the worktree and use go.").to_owned();
     let said = |text: Option<&str>| text.map(|text| tr(text).to_owned());
     let mut lost = Vec::from_iter(said(git::remake(c, t)?));
-    let w = git::read(c, id)?;
+    let mut w = git::read(c, id)?;
     if w.is_object() {
-        if cut_off {
-            lost.extend(said(git::mend(tree(&w), &w)?))
-        }
-        let mut w = git::checked(c, t)?;
-        if cut_off {
+        if cut_off && matches!(git::repo(tree(&w)), Ok(Some(_))) {
+            lost.extend(said(git::mend(tree(&w), &w)?));
             git::renounce(c, &mut w)?;
             let texts = [
                 "Files found empty or cut short, put back · ",
@@ -199,15 +196,21 @@ pub(crate) fn recover(c: &Client, t: &V) -> Result<V> {
             let found = git::refill(tree(&w), git::zeroes(tree(&w)))?;
             for (text, names) in texts.into_iter().zip(found) {
                 if !names.is_empty() {
-                    lost.push(format!("{}{}", tr(text), cut(&names.join(", "), 500)))
+                    lost.push(format!("{}{}", tr(text), cut(&names.join(", "), 300)))
                 }
             }
         }
-        if git::dirty(tree(&w))? {
-            text = format!(
-                "Unverified snapshot · {}",
-                git::snapshot(c, &w, "Interrupted, unverified")?
-            )
+        let save = |w: V| -> Result<Option<String>> {
+            let dirty = git::dirty(tree(&w))?;
+            let save = || git::snapshot(c, &w, "Interrupted, unverified");
+            dirty.then(save).transpose()
+        };
+        match git::checked(c, t).and_then(save) {
+            Ok(Some(sha)) => text = format!("Unverified snapshot · {sha}"),
+            Ok(None) => {}
+            // They hear of what the cut took all the same: nothing tells it again.
+            Err(e) if !lost.is_empty() => lost.push(cut(&e.to_string(), 200).to_owned()),
+            Err(e) => return Err(e),
         }
         hand_over(c, &mut w)
     }

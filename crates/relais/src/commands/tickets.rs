@@ -704,9 +704,14 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
             }
             if t["claim"]["device"] == c.device() && t["state"] == "working" {
                 let w = git::read(c, id)?;
-                // What a power cut emptied is put back, or named, as it stops.
-                if w.is_object() && !git::sound(&w)? {
-                    return agent::recover(c, t);
+                // What a power cut took is put back, or named, as it stops.
+                if w.is_object() && (jobs::unplugged(c, id)? || !git::sound(&w)?) {
+                    let next = agent::recover(c, t)?;
+                    continuation::leave(c, &next)?;
+                    return match o.get("reason") {
+                        Some(text) => c.change(&next, "note", json!({ "text": text })),
+                        None => Ok(next),
+                    };
                 }
                 let w = git::checked(c, t)?;
                 if git::dirty(git::tree(&w))? {

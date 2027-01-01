@@ -990,6 +990,47 @@ test('Work that a session had put in a commit just before a power cut goes on fr
   assert.ok(said.includes('taken back to its last whole commit'), said);
 });
 
+test('A ticket that a person stops first after a power cut is repaired all the same, and waits for them', async (t) => {
+  const f = start(t, 'wait');
+  f.rule();
+  const auto = ['--auto-start', '--day-budget', '50', '--trusted', '--accept'];
+  f.cli('init', '--project', 'demo', '--regression', 'node --check answer.cjs', ...auto);
+  const { id } = f.draft();
+  f.cli('launch', id);
+  const first = f.service();
+  await waitForEdit(f.git, id);
+  const job = () => JSON.parse(readFileSync(marker(f, id), 'utf8'));
+  // Its job crashes, and goes on by itself in the same session.
+  const { pid } = job();
+  process.kill(pid, 'SIGKILL');
+  await until(
+    () =>
+      existsSync(marker(f, id)) &&
+      ![pid, undefined].includes(job().pid) &&
+      f.get(id).state === 'working',
+    () => 'its next job · ' + first.log(),
+    40000,
+  );
+  const mark = job();
+  first.child.kill('SIGKILL');
+  process.kill(mark.pid, 'SIGKILL');
+  writeFileSync(marker(f, id), JSON.stringify({ ...mark, boot: 'before' }));
+  const { path } = JSON.parse(readFileSync(join(marker(f, id), '..', 'work.json'), 'utf8'));
+  writeFileSync(join(path, 'answer.cjs'), '');
+  // Nothing can be saved beside this file.
+  writeFileSync(join(path, '.env'), 'KEY=1\n');
+  const { state, point } = f.cli('stop', id, '--reason', 'Not today');
+  assert.equal(state, 'paused');
+  assert.match(point.text, /put back · answer\.cjs\n.*sensitive file/);
+  // As the crash had saved it.
+  assert.equal(readFileSync(join(path, 'answer.cjs'), 'utf8'), 'module.exports = 41\n');
+  const said = () => f.said(id).join('\n');
+  assert.ok(said().includes('Not today'), said());
+  const run = f.service();
+  await pause(3000);
+  assert.equal(f.get(id).state, 'paused', run.log());
+});
+
 test('What a ticket that is cut goes on from is on the disk before its claim, before its checks and at the end', (t) => {
   const f = start(t);
   f.rule();
