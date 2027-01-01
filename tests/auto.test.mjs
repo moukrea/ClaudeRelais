@@ -1046,7 +1046,8 @@ test('What a ticket that is cut goes on from is on the disk before its claim, be
   const lines = log.split('\n').map((line) => JSON.parse(line));
   const [job, branch] = [join(marker(f, id), '..'), 'refs/heads/relais/demo/integration'];
   // Settings and the record of a ticket are there before they take their name.
-  const [profile, whole] = [join(job, '..', '..'), new Set(lines.map(({ data }) => data))];
+  const done = lines.filter((line) => line.done).map(({ data }) => data);
+  const [profile, whole] = [join(job, '..', '..'), new Set(done)];
   for (const file of ['projects.json', 'recipes/demo.json', `jobs/${id}/work.json`])
     assert.ok(whole.has(join(profile, file)), file + ' · ' + log);
   const all = lines.filter(({ paths }) => paths);

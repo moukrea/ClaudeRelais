@@ -127,27 +127,25 @@ pub(crate) fn forced(what: V) {
 }
 /// Puts on the disk what a file holds, and that alone.
 #[cfg(target_os = "linux")]
-fn settle(file: &fs::File) {
+fn settle(file: &fs::File, path: &Path) {
     use libc::{
         SYNC_FILE_RANGE_WAIT_AFTER as AFTER, SYNC_FILE_RANGE_WAIT_BEFORE as BEFORE,
         SYNC_FILE_RANGE_WRITE as WRITE,
     };
     let file = std::os::fd::AsRawFd::as_raw_fd(file);
-    unsafe {
-        libc::sync_file_range(file, 0, 0, BEFORE | WRITE | AFTER);
-    }
+    let done = unsafe { libc::sync_file_range(file, 0, 0, BEFORE | WRITE | AFTER) } == 0;
+    forced(json!({"data":path,"done":done}));
 }
 /// Elsewhere, nothing does so without the rest.
 #[cfg(not(target_os = "linux"))]
-fn settle(_: &fs::File) {}
+fn settle(_: &fs::File, _: &Path) {}
 fn replace(path: &Path, data: &[u8], kept: bool) -> Result<()> {
     let dir = path.parent().context("Missing directory")?;
     private_dir(dir)?;
     let mut f = tempfile::NamedTempFile::new_in(dir)?;
     f.write_all(data)?;
     if kept {
-        forced(json!({"data":path}));
-        settle(f.as_file())
+        settle(f.as_file(), path)
     }
     f.persist(path)?;
     Ok(())
