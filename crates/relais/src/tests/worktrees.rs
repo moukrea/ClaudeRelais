@@ -665,6 +665,19 @@ fn red_green_and_integration_preserve_local_edits() -> Result<()> {
     let initial = at(&root, "HEAD")?;
     fs::write(root.join("answer.js"), "uncommitted notes")?;
     red(&c, &mut w, &t, &r, &stop)?;
+    // A power cut can take the record of this step, and leave its commit.
+    let noted = w["red"].clone();
+    w.without(&["red"]);
+    red(&c, &mut w, &t, &r, &stop)?;
+    assert_eq!(w["red"], noted);
+    // With another test written since, both are kept.
+    w.without(&["red"]);
+    fs::write(tree(&w).join("tests/more.js"), "process.exit(1)")?;
+    red(&c, &mut w, &t, &r, &stop)?;
+    assert_eq!(
+        w["red"]["files"],
+        json!(["tests/answer.js", "tests/more.js"])
+    );
     fs::write(tree(&w).join("answer.js"), "module.exports = 42")?;
     let proof = check_work(&c, &mut w, &t, &r, true, &stop)?;
     assert_eq!(proof["gates"], json!(["check", "regression"]));

@@ -987,19 +987,24 @@ pub(crate) fn red(c: &State, w: &mut V, t: &V, r: &V, stop: &Cancel) -> Result<S
     );
     check!(!r.s("check").is_empty(), 409, "Set check to run the test");
     let path = tree(w);
-    let files = stage(path)?;
+    let (mut files, known) = (stage(path)?, changes(path, w.s("base"))?);
+    check!(
+        known.iter().all(|f| is_test(f, r)),
+        409,
+        "Keep the code identical to the base until the test fails"
+    );
+    // Whoever wrote the tests may have put some in a commit. So does this step,
+    // and a power cut can then take what it notes next.
+    files.extend(known);
+    files.sort();
+    files.dedup();
     check!(
         !files.is_empty() && files.iter().all(|f| is_test(f, r)),
         409,
         "Only test changes are allowed at this step"
     );
-    check!(
-        changes(path, w.s("base"))?.iter().all(|f| is_test(f, r)),
-        409,
-        "Keep the code identical to the base until the test fails"
-    );
     let mut run = files.clone();
-    run.retain(|f| runs_as_test(f, r));
+    run.retain(|f| runs_as_test(f, r) && path.join(f).exists());
     let command = if targeted(r.s("check")) && run.is_empty() {
         // Only the whole suite says which tests read these files.
         r.s("regression").to_owned()
