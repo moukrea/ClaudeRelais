@@ -83,12 +83,23 @@ pub(crate) fn private_dir(path: &Path) -> Result<()> {
         .create(path)?;
     Ok(())
 }
-/// What this machine keeps of its own work. A file that a power cut left empty
-/// says nothing, and holds nothing back.
+/// Whether a file is there with nothing in it, or with zeros: a power cut leaves
+/// so those that were written just before it. Neither Git nor Relais has any that
+/// begins with one.
+pub(crate) fn emptied(file: &Path) -> bool {
+    let read = || -> io::Result<bool> {
+        let mut first = [0];
+        let there = file.metadata()?.is_file();
+        Ok(there && fs::File::open(file)?.read(&mut first)? < 2 && first == [0])
+    };
+    read().unwrap_or(false)
+}
+/// What this machine keeps of its own work. A file that a power cut emptied says
+/// nothing, and holds nothing back.
 pub(crate) fn read_json(path: impl AsRef<Path>, otherwise: V) -> Result<V> {
     let path = path.as_ref();
     match fs::read(path) {
-        Ok(buf) if buf.is_empty() => Ok(otherwise),
+        Ok(buf) if matches!(buf.first(), None | Some(0)) => Ok(otherwise),
         Ok(buf) => serde_json::from_slice(&buf)
             .with_context(|| format!("{} · {}", tr("Invalid JSON"), path.display())),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(otherwise),
@@ -98,8 +109,12 @@ pub(crate) fn read_json(path: impl AsRef<Path>, otherwise: V) -> Result<V> {
 /// The same for what someone wrote or set: emptied, it is no default.
 pub(crate) fn read_settings(path: impl AsRef<Path>, otherwise: V) -> Result<V> {
     let path = path.as_ref();
-    let empty = fs::metadata(path).is_ok_and(|file| file.len() == 0);
-    ensure!(!empty, "{} · {}", tr("Invalid JSON"), path.display());
+    ensure!(
+        !emptied(path),
+        "{} · {}",
+        tr("Invalid JSON"),
+        path.display()
+    );
     read_json(path, otherwise)
 }
 /// Notes what is forced to the disk, for a test: it has no power to cut.

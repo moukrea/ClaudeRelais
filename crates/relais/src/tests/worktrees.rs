@@ -624,8 +624,12 @@ fn a_mark_tells_whether_the_machine_went_down() -> Result<()> {
     silent.without(&["boot"]);
     write_json(&path, &silent)?;
     assert!(jobs::alive(&silent) && !jobs::unplugged(&c, id)?);
-    fs::write(&path, "")?;
-    assert!(jobs::unplugged(&c, id)?);
+    for left in ["", "\0\0\0\0"] {
+        fs::write(&path, left)?;
+        assert!(jobs::unplugged(&c, id)? && jobs::running(&c, id)?.is_null());
+        // What someone has set is never taken for a default.
+        assert!(read_settings(&path, V::Null).is_err());
+    }
     drop(lock);
     Ok(())
 }

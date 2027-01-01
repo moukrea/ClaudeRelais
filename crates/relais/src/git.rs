@@ -517,16 +517,6 @@ fn place(c: &State, project: &str, id: &str) -> Result<PathBuf> {
     let trees = c.root.join("trees");
     Ok(trees.join(slug(project)?).join(ticket_id(id)?))
 }
-/// Whether one of the files of Git is there with nothing in it, or with zeros: a
-/// power cut leaves so those that were written just before it. None begins with one.
-fn emptied(file: &Path) -> bool {
-    let read = || -> io::Result<bool> {
-        let mut first = [0];
-        let there = file.symlink_metadata()?.is_file();
-        Ok(there && fs::File::open(file)?.read(&mut first)? < 2 && first == [0])
-    };
-    read().unwrap_or(false)
-}
 /// The commit of a branch as it is written there, be it one that Git cannot read.
 fn written(dir: &Path, head: &str) -> Result<String> {
     try_git(dir, &["rev-parse", "--verify", head])
