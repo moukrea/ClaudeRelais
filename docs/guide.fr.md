@@ -567,6 +567,7 @@ claude-relais diff ID
 | Livraison arrêtée    | `go ID` la reprend où elle s’est arrêtée. Une demande fusionnée entre-temps ferme le ticket                                                                                                |
 | Pause                | `stop ID`, examiner, puis `go ID`. `edit ID --criteria "…"` invalide un travail devenu obsolète                                                                                            |
 | Processus mort       | Le poste qui tient le ticket le voit au prochain départ et libère la place, ou tout de suite avec `recover ID`. Les modifications sont gardées. Les relire, puis `go ID`                   |
+| Coupure de courant   | De même, mais la dernière minute peut être perdue : `show ID` cite les fichiers trouvés vides, ou dit que le worktree a été refait, l’ancien étant gardé dans `jobs/ID`                    |
 | Base avancée         | Demander à revoir la livraison, ou l’arrêter puis lancer `recheck ID` : la nouvelle base est reprise et les contrôles sont rejoués sans modèle. Une nouvelle relecture peut rester à faire |
 | Conflit              | `go ID` : la session du ticket le règle. Un agent dont la livraison ne demande pas ton accord le fait de lui-même                                                                          |
 | Ticket à rendre      | Une fois arrêté, `release ID`. Transférer les changements Git à part. Vérifier que le processus précédent est arrêté                                                                       |

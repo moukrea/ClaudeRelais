@@ -31,11 +31,28 @@ pub(crate) fn stamp(pid: i64) -> Option<String> {
         .nth(19)
         .map(str::to_owned)
 }
+/// What tells this run of the machine from the one before, where it says so.
+fn boot() -> Option<String> {
+    let id = fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+    Some(id.trim().to_owned())
+}
+/// Whether the machine has started again since. An earlier release does not say
+/// in its marks which run of it they date from.
+fn older(mark: &V) -> bool {
+    mark["boot"].is_string() && boot().is_some_and(|id| mark["boot"] != id)
+}
+/// Whether the machine itself went down under the job that held this ticket.
+pub(crate) fn unplugged(c: &State, id: &str) -> Result<bool> {
+    let path = marker(c, id)?;
+    let mark = read_json(&path, V::Null)?;
+    Ok(path.exists() && (mark.is_null() || older(&mark)))
+}
 pub(crate) fn alive(record: &V) -> bool {
     let pid = record.i("pid");
     (2..=i32::MAX as i64).contains(&pid)
         && unsafe { libc::kill(pid as i32, 0) } == 0
         && (!record["stamp"].is_string() || stamp(pid).as_deref() == record["stamp"].as_str())
+        && !older(record)
 }
 fn active(path: &Path) -> Result<V> {
     let data = read_json(path, V::Null)?;
@@ -507,7 +524,7 @@ impl Lock {
             let agent = agent.then_some(true);
             write_json(
                 &path,
-                &json!({"pid":pid,"stamp":stamp(pid),"project":t["project"],"agent":agent})
+                &json!({"pid":pid,"stamp":stamp(pid),"boot":boot(),"project":t["project"],"agent":agent})
                     .compact(),
             )?;
             Ok(begun)

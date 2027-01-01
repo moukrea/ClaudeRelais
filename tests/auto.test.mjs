@@ -835,6 +835,123 @@ for (const left of ['empty', 'nowhere'])
     assert.deepEqual(f.roles(id), ['worker']);
   });
 
+// What a power cut leaves of the files written in the half minute before it:
+// their names.
+const emptied = (path) => {
+  for (const file of readdirSync(path, { recursive: true, withFileTypes: true }))
+    if (file.isFile()) writeFileSync(join(file.parentPath, file.name), '');
+};
+for (const [stage, mode] of [
+  ['as it starts begins again', 'wait'],
+  ['during its checks goes on without another session', 'normal'],
+])
+  test(`A ticket that loses its power ${stage}`, async (t) => {
+    const f = start(t, mode);
+    f.rule();
+    const check = `${gated(f.tmp)}; node --check answer.cjs`;
+    const auto = ['--auto-start', '--day-budget', '50', '--trusted', '--accept'];
+    f.cli('init', '--project', 'demo', '--regression', check, ...auto);
+    const { id } = f.draft();
+    f.cli('launch', id);
+    const first = f.service();
+    if (mode === 'wait') await waitForEdit(f.git, id);
+    else
+      await until(
+        () => existsSync(join(f.tmp, 'began')),
+        () => 'the checks · ' + first.log(),
+      );
+    const job = join(marker(f, id), '..');
+    const { pid } = JSON.parse(readFileSync(marker(f, id), 'utf8'));
+    first.child.kill('SIGKILL');
+    process.kill(pid, 'SIGKILL');
+    const record = readFileSync(join(job, 'work.json'));
+    for (const folder of [job, JSON.parse(record).path, join(f.cwd, '.git', 'worktrees')])
+      emptied(folder);
+    if (mode === 'wait') {
+      // Its branch had just been made too. The next session does not wait.
+      writeFileSync(join(f.cwd, '.git', 'refs', 'heads', 'relais', 'demo', id), '');
+      writeFileSync(join(f.cwd, 'mode.txt'), 'normal');
+      f.git('-c', 'user.name=T', '-c', 'user.email=t@localhost', 'commit', '-qam', 'Mode');
+    } else writeFileSync(join(job, 'work.json'), record);
+    writeFileSync(join(f.tmp, 'gate'), '');
+    const run = f.service();
+    await until(
+      () => f.get(id).state === 'delivered',
+      () => 'its end · ' + run.log() + f.said(id).join('\n'),
+    );
+    assert.equal(f.git('show', `${f.get(id).evidence.sha}:answer.cjs`), 'module.exports = 42');
+    // What was left there is set aside, not deleted.
+    assert.equal(f.launches(id, 'tree-').length, 1);
+    if (mode === 'wait') return;
+    // No session since: the list of the first one went with the rest.
+    assert.deepEqual(f.roles(id), []);
+    assert.ok(f.said(id).some((s) => s.includes('worktree made again from its last commit')));
+  });
+
+test('A ticket cut with its machine names what it lost and goes on in another session', async (t) => {
+  const f = start(t, 'ask');
+  f.rule();
+  const { id, state } = f.draft('--start');
+  assert.equal(state, 'waiting');
+  // The answer goes to the session that asked.
+  const [, go] = await held(f, 'worker', (...args) => {
+    f.cli('answer', id, 'Choice forty-two', ...args);
+    return { id };
+  });
+  assert.ok(!told(f).includes('Return 42'), told(f));
+  const mark = JSON.parse(readFileSync(marker(f, id), 'utf8'));
+  process.kill(mark.pid, 'SIGKILL');
+  writeFileSync(marker(f, id), JSON.stringify({ ...mark, boot: 'before' }));
+  const { path } = JSON.parse(readFileSync(join(marker(f, id), '..', 'work.json'), 'utf8'));
+  writeFileSync(join(path, 'answer.cjs'), '');
+  go();
+  f.cli('recover', id);
+  const incident = f.said(id).find((s) => s.startsWith('incident'));
+  assert.ok(incident.includes('Files found empty, put back · answer.cjs'), incident);
+  assert.equal(readFileSync(join(path, 'answer.cjs'), 'utf8'), 'module.exports = 40\n');
+  assert.equal(f.cli('go', id).state, 'delivered');
+  // The one that was resumed would count on what it had written.
+  assert.ok(told(f).includes('Return 42'), told(f));
+});
+
+test('Tests that a power cut emptied before their commit go to another session, not to the delivery', async (t) => {
+  const f = start(t, 'test-data');
+  f.rule();
+  const check = `${gated(f.tmp)}; node --check answer.cjs`;
+  const auto = ['--auto-start', '--day-budget', '50', '--trusted', '--accept'];
+  f.cli('init', '--project', 'demo', '--regression', check, ...auto);
+  const { id } = f.draft('--scope', 'test');
+  f.cli('launch', id);
+  const first = f.service();
+  await until(
+    () => existsSync(join(f.tmp, 'began')),
+    () => 'the checks · ' + first.log(),
+  );
+  const mark = JSON.parse(readFileSync(marker(f, id), 'utf8'));
+  first.child.kill('SIGKILL');
+  process.kill(mark.pid, 'SIGKILL');
+  // The session has handed its work in, and the disk does not have it yet. No
+  // check fails on an empty test.
+  const file = join(marker(f, id), '..', 'work.json');
+  const record = JSON.parse(readFileSync(file, 'utf8'));
+  assert.ok(record.handed.sha);
+  delete record.handed.sha;
+  writeFileSync(file, JSON.stringify(record));
+  f.git('-C', record.path, 'reset', '-q', '--soft', 'HEAD~1');
+  emptied(join(record.path, 'test'));
+  writeFileSync(marker(f, id), JSON.stringify({ ...mark, boot: 'before' }));
+  writeFileSync(join(f.tmp, 'gate'), '');
+  const run = f.service();
+  await until(
+    () => f.get(id).state === 'delivered',
+    () => 'its end · ' + run.log() + f.said(id).join('\n'),
+  );
+  const said = f.said(id).join('\n');
+  assert.equal(f.git('show', `${f.get(id).evidence.sha}:test/values.json`), '[42]', said);
+  assert.deepEqual(f.roles(id), ['worker', 'worker']);
+  assert.ok(said.includes('Files found empty, put back · test/answer.test.cjs'), said);
+});
+
 test('What a ticket that is cut goes on from is on the disk before its claim, before its checks and at the end', (t) => {
   const f = start(t);
   f.rule();

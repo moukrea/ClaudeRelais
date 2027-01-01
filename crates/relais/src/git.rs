@@ -212,13 +212,20 @@ pub(crate) fn landed(cwd: &Path, t: &V, branch: &str) -> Result<bool> {
     }
     Ok(false)
 }
+/// The tree that the merge of two commits gives, and whether nothing is left to
+/// settle in it. Conflicts keep their marks in its files.
+fn merged(cwd: &Path, one: &str, other: &str) -> Result<(String, bool)> {
+    let args = ["merge-tree", "--write-tree", one, other];
+    let out = capture(command(cwd).args(args), LIMIT, 8 * 1024 * 1024)?;
+    // It prints that tree first, and nothing on any other failure.
+    let tree = out.out.lines().next().filter(|line| sha(line).is_ok());
+    Ok((tree.unwrap_or_default().to_owned(), out.ok))
+}
 /// Whether two commits change the same lines, so that nobody can merge them
 /// without a decision.
 pub(crate) fn clash(cwd: &Path, one: &str, other: &str) -> Result<bool> {
-    let args = ["merge-tree", "--write-tree", one, other];
-    let out = capture(command(cwd).args(args), LIMIT, 8 * 1024 * 1024)?;
-    // It then prints the tree it could make, and nothing on any other failure.
-    Ok(!out.ok && out.out.lines().next().is_some_and(|line| sha(line).is_ok()))
+    let (tree, settled) = merged(cwd, one, other)?;
+    Ok(!settled && !tree.is_empty())
 }
 /// Whether a merge, a rebase or the like waits for its conflicts in a folder.
 pub(crate) fn midway(cwd: &Path) -> Result<bool> {
@@ -504,17 +511,228 @@ pub(crate) fn holder(
     }
     Ok(None)
 }
+/// Where the worktree of a ticket goes.
+fn place(c: &State, project: &str, id: &str) -> Result<PathBuf> {
+    let trees = c.root.join("trees");
+    Ok(trees.join(slug(project)?).join(ticket_id(id)?))
+}
+/// Whether a file is there with nothing in it: a power cut leaves so those that
+/// were written just before it.
+fn emptied(file: &Path) -> bool {
+    let file = file.symlink_metadata();
+    file.is_ok_and(|file| file.is_file() && file.len() == 0)
+}
+/// The commit of a branch as it is written there, be it one that Git cannot read.
+fn written(dir: &Path, head: &str) -> Result<String> {
+    try_git(dir, &["rev-parse", "--verify", head])
+}
 /// Where Git keeps one of its own files: nowhere when it cannot find them.
 pub(crate) fn inside(cwd: &Path, name: &str) -> Result<PathBuf> {
     let args = ["rev-parse", "--path-format=absolute", "--git-path", name];
     Ok(try_git(cwd, &args)?.into())
 }
+/// Whether a worktree was made to the end. Its index is written last, once the
+/// files are there.
+fn whole(path: &Path) -> Result<bool> {
+    let link = path.join(".git").metadata();
+    if !link.is_ok_and(|link| link.len() > 0) {
+        return Ok(false);
+    }
+    // One whose repository was moved is for a person to link again.
+    let index = inside(path, "index")?;
+    Ok(index.as_os_str().is_empty() || index.exists())
+}
+/// Makes again the worktree of a ticket that stopped, when it is gone, a power
+/// cut emptied it or its making never ended. What its branch holds is taken up
+/// from there, and the rest is set aside. Without any commit, the next start
+/// makes another one. Says which, for the person to read.
+pub(crate) fn remake(c: &State, t: &V) -> Result<Option<&'static str>> {
+    let (project, id) = (t.s("project"), t.s("id"));
+    let (path, record) = (place(c, project, id)?, work_path(c, id)?);
+    let mut w = read(c, id)?;
+    if w.is_object() && whole(&path)? {
+        return Ok(None);
+    }
+    let (dir, at) = (c.project_path(project)?, path.to_string_lossy());
+    // Its commits are in the clone it was made from.
+    if w.is_object() && source(&w) != dir {
+        return Ok(None);
+    }
+    let branch = format!("relais/{project}/{id}");
+    let head = format!("refs/heads/{branch}");
+    let tip = written(&dir, &head)?;
+    // A person looks first at commits that Git cannot read, or that no record
+    // tells from what someone else left there.
+    let known = if w.is_object() {
+        !rev(&dir, &tip)?.is_empty()
+    } else {
+        let list = ["for-each-ref", "--count=2", "--contains", &tip];
+        try_git(&dir, &list)?.lines().count() > 1
+    };
+    if !tip.is_empty() && !known {
+        return Ok(None);
+    }
+    let begun = path.exists() || w.is_object();
+    if path.exists() {
+        let aside = record.with_file_name(format!("tree-{}", now()));
+        fs::rename(&path, &aside)?;
+        // A commit made there would go to the branch of the next one.
+        let _ = fs::remove_file(aside.join(".git"));
+    }
+    // Git may have kept it on its list, locked when its making was cut short,
+    // and does not replace a branch that it cannot read.
+    try_git(&dir, &["worktree", "remove", "--force", "--force", &at])?;
+    let name = inside(&dir, &head)?;
+    if emptied(&name) {
+        fs::remove_file(name)?
+    }
+    if !w.is_object() || tip.is_empty() {
+        crate::ipc::forget(&record);
+        return Ok(begun.then_some("Its files were lost: work begins again in another worktree."));
+    }
+    git(&dir, &["worktree", "add", &at, &branch])?;
+    // A merge that was open there is gone too.
+    w.without(&["conflicts"]);
+    renounce(c, &mut w)?;
+    Ok(Some(
+        "Its files were lost: worktree made again from its last commit.",
+    ))
+}
+/// What no commit held may be gone: the next session looks at what is there,
+/// instead of going on as if it all were, and packages are installed again.
+pub(crate) fn renounce(c: &State, w: &mut V) -> Result<()> {
+    w.without(&["session", "lastRequest", "prepared"]);
+    if !w["handed"].has("sha") {
+        w.without(&["handed"])
+    }
+    save(c, w)
+}
+/// Removes what a power cut emptied in the folders of Git: the objects, which it
+/// does not write again while they exist, and the references of its last merge,
+/// which keep it from the next one.
+fn purge(path: &Path) -> Result<()> {
+    let (index, objects) = (inside(path, "index")?, inside(path, "objects")?);
+    let heads = ["MERGE_HEAD", "AUTO_MERGE", "ORIG_HEAD"];
+    let mut all: Vec<_> = heads.map(|head| index.with_file_name(head)).into();
+    for folder in files(&objects)? {
+        for object in files(folder).unwrap_or_default() {
+            let name = object.strip_prefix(&objects)?.to_string_lossy();
+            // One that is being written has another name until it is whole.
+            if sha(&name.replace('/', "")).is_ok() {
+                all.push(object)
+            }
+        }
+    }
+    for file in all.iter().filter(|file| emptied(file)) {
+        // Another ticket that was cut may come back at the same time.
+        let _ = fs::remove_file(file);
+    }
+    Ok(())
+}
+/// Gives a worktree back the index that a power cut emptied, and removes its
+/// lock: nobody holds it any more. The files still tell the work under way, but
+/// not those that a partial checkout leaves out: Git would take them for removed.
+fn reindex(path: &Path, before: &str) -> Result<()> {
+    let index = inside(path, "index")?;
+    let _ = fs::remove_file(index.with_extension("lock"));
+    if emptied(&index) {
+        git(path, &["read-tree", before])?;
+        try_git(path, &["sparse-checkout", "reapply"])?;
+    }
+    Ok(())
+}
+/// Writes again, from the files that are still there, what the index of a
+/// worktree names and Git lost. Git would not: it takes them for known.
+fn rehash(path: &Path) -> Result<()> {
+    let list = |args: &[&str]| run(path, args, true, 64 * 1024 * 1024);
+    let known = list(&[
+        "rev-list",
+        "--single-worktree",
+        "--indexed-objects",
+        "--objects",
+        "--no-object-names",
+        "--missing=print",
+    ])?;
+    let lost = known.lines().filter_map(|line| line.strip_prefix('?'));
+    let lost: BTreeSet<_> = lost.collect();
+    if lost.is_empty() {
+        return Ok(());
+    }
+    let index = list(&["ls-files", "--stage", "-z"])?;
+    let there = index.split('\0').filter_map(|line| {
+        let (entry, name) = line.split_once('\t')?;
+        let file = path.join(name).symlink_metadata().ok()?;
+        (file.is_file() && lost.contains(entry.split(' ').nth(1)?)).then_some(name)
+    });
+    for names in there.collect::<Vec<_>>().chunks(500) {
+        // Git had their ends of lines as its settings want them, or as they are.
+        for how in [&["-w", "--"][..], &["-w", "--no-filters", "--"]] {
+            try_git(path, &[&["hash-object"][..], how, names].concat())?;
+        }
+    }
+    Ok(())
+}
+/// The object of a file with nothing in it.
+const NOTHING: &str = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
+/// Names the files that a power cut emptied in a worktree: those it put back as
+/// Git has them, and those that only held what is lost.
+pub(crate) fn refill(path: &Path) -> Result<(Vec<String>, Vec<String>)> {
+    purge(path)?;
+    // The last commit, or what the merge of a base gives where one is open:
+    // without what it brings, that base would be undone. Its conflicts have their
+    // marks there.
+    let (tree, _) = merged(path, "HEAD", "MERGE_HEAD")?;
+    let before = if tree.is_empty() { "HEAD" } else { &tree };
+    reindex(path, before)?;
+    rehash(path)?;
+    // A diff would stop at an object that is not there. This reads none.
+    let list = git(
+        path,
+        &[
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--no-renames",
+            "--untracked-files=all",
+        ],
+    )?;
+    let (mut whole, mut open, mut new) = (Vec::<&str>::new(), vec![], vec![]);
+    for line in list.split('\0') {
+        // The name comes last, after what each kind of line says of it.
+        let (names, fields) = match line.as_bytes() {
+            // Empty for Git as well, only its mode has changed.
+            [b'1', _, _, b'M', ..] if line.split(' ').nth(7) == Some(NOTHING) => continue,
+            [b'1', _, _, b'M', ..] => (&mut whole, 9),
+            [b'u', ..] => (&mut open, 11),
+            [b'?', ..] => (&mut new, 2),
+            _ => continue,
+        };
+        let name = line.splitn(fields, ' ').last();
+        names.extend(name.filter(|name| emptied(&path.join(name))))
+    }
+    let left = |name: &&str| !path.join(name).metadata().is_ok_and(|f| f.len() > 0);
+    // What a session had put into Git by itself may be lost too. Conflicts come
+    // back with their marks, or as the side that kept the file. None that was
+    // settled does, unless its answer is lost.
+    for (how, names, most) in [
+        ("--no-merge", &whole, 500),
+        (before, &whole, 1),
+        ("--merge", &open, 1),
+        ("--ours", &open, 1),
+        ("--theirs", &open, 1),
+    ] {
+        let names: Vec<_> = names.iter().copied().filter(left).collect();
+        for part in names.chunks(most) {
+            try_git(path, &[&["checkout", how, "--"][..], part].concat())?;
+        }
+    }
+    let (gone, back): (Vec<_>, Vec<_>) = whole.into_iter().chain(open).partition(left);
+    let owned =
+        |names: Vec<&str>| -> Vec<String> { names.into_iter().map(str::to_owned).collect() };
+    Ok((owned(back), owned([gone, new].concat())))
+}
 fn verify(c: &State, w: &V) -> Result<()> {
-    let path = c
-        .root
-        .join("trees")
-        .join(slug(w.s("project"))?)
-        .join(ticket_id(w.s("id"))?);
+    let path = place(c, w.s("project"), w.s("id"))?;
     check!(
         tree(w) == path
             && path.canonicalize().ok().as_ref() == Some(&path)
@@ -758,6 +976,10 @@ pub(crate) fn prepare(c: &State, t: &V, r: &V, worker: bool) -> Result<V> {
         )
     }
     let id = ticket_id(t.s("id"))?;
+    // One that waited for an answer when the power went was not freed since.
+    if work_path(c, &id)?.exists() {
+        remake(c, t)?;
+    }
     let mut w = read(c, &id)?;
     let spec = signature(t, r, source(&s))?;
     if w.is_object() {
@@ -779,10 +1001,12 @@ pub(crate) fn prepare(c: &State, t: &V, r: &V, worker: bool) -> Result<V> {
             save(c, &w)?
         }
     } else {
-        let path = c.root.join("trees").join(slug(project)?).join(&id);
+        let path = place(c, project, &id)?;
         let branch = format!("relais/{project}/{id}");
+        let tip = written(source(&s), &format!("refs/heads/{branch}"))?;
+        // A branch with no commit of its own is all that a power cut may leave.
         check!(
-            !path.exists() && rev(source(&s), &format!("refs/heads/{branch}"))?.is_empty(),
+            !path.exists() && (tip.is_empty() || ancestor(source(&s), &tip, s.s("start"))?),
             409,
             "Orphan branch or worktree. Inspect before resuming."
         );
@@ -792,7 +1016,7 @@ pub(crate) fn prepare(c: &State, t: &V, r: &V, worker: bool) -> Result<V> {
             &[
                 "worktree",
                 "add",
-                "-b",
+                "-B",
                 &branch,
                 path.to_str().context("Unexpected worktree")?,
                 s.s("start"),

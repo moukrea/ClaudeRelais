@@ -52,6 +52,320 @@ fn a_command_that_gives_no_answer_says_which_one_it_was() {
     let e = git(Path::new("/nowhere"), &["status"]).unwrap_err();
     assert!(e.to_string().starts_with("Git status · "), "{e}");
 }
+/// What a power cut leaves of the files written just before it.
+fn empty_out(dir: &Path) -> Result<()> {
+    for path in files(dir)? {
+        if path.is_dir() {
+            empty_out(&path)?
+        } else {
+            fs::write(path, "")?
+        }
+    }
+    Ok(())
+}
+#[test]
+fn a_worktree_that_a_power_cut_emptied_is_made_again() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        mut w,
+        t,
+        r,
+        _tmp,
+        ..
+    } = fixture()?;
+    let (id, path) = (t.s("id"), tree(&w).to_owned());
+    let linked = root.join(".git/worktrees").join(id);
+    let job = jobs::dir(&c, id)?;
+    let aside = || -> Result<usize> {
+        let names = files(&job)?;
+        let named = |p: &&PathBuf| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("tree-")
+        };
+        // A commit made there would go to the branch of the next one.
+        assert!(names.iter().filter(named).all(|p| !p.join(".git").exists()));
+        Ok(names.iter().filter(named).count())
+    };
+    // Whole, it stays as the work left it.
+    fs::write(path.join("answer.js"), "module.exports = 42")?;
+    assert!(remake(&c, &t)?.is_none());
+    assert_eq!(
+        fs::read_to_string(path.join("answer.js"))?,
+        "module.exports = 42"
+    );
+    // What its branch holds is taken up from there.
+    let commit = record(&c, &w, &t, "fix: say 42")?;
+    w.merge(json!({"handed":{"sha":commit},"session":uid(),"lastRequest":now(),"prepared":true}));
+    save(&c, &w)?;
+    empty_out(&path)?;
+    empty_out(&linked)?;
+    assert!(checked(&c, &t).is_err());
+    assert!(remake(&c, &t)?.unwrap().ends_with("from its last commit."));
+    let back = checked(&c, &t)?;
+    assert_eq!(back["handed"]["sha"], commit);
+    assert!(!back.has("session") && !back.has("lastRequest") && !back.has("prepared"));
+    assert_eq!(at(&path, "HEAD")?, commit);
+    assert!(!dirty(&path)?);
+    assert_eq!(aside()?, 1);
+    // Gone altogether, it comes back the same way. What a session had handed in
+    // without a commit is not there any more.
+    w.merge(json!({"handed":{"summary":"Done"},"conflicts":["answer.js"]}));
+    save(&c, &w)?;
+    fs::remove_dir_all(&path)?;
+    assert!(remake(&c, &t)?.unwrap().ends_with("from its last commit."));
+    let back = checked(&c, &t)?;
+    assert!(!back.has("handed") && !back.has("conflicts"));
+    // So does the one of a ticket that waited for an answer, when it goes on.
+    empty_out(&path)?;
+    assert_eq!(tree(&prepare(&c, &t, &r, false)?), path);
+    assert_eq!((at(&path, "HEAD")?, aside()?), (commit.clone(), 2));
+    // Git writes the index last: without it, the files may not all be there. An
+    // empty one is no reason to set aside what they hold.
+    let index = inside(&path, "index")?;
+    fs::write(&index, "")?;
+    assert!(remake(&c, &t)?.is_none());
+    fs::remove_file(&index)?;
+    assert!(remake(&c, &t)?.unwrap().ends_with("from its last commit."));
+    assert_eq!((dirty(&path)?, aside()?), (false, 3));
+    // Another clone of the project does not have that commit.
+    empty_out(&path)?;
+    let other = _tmp.path().join("Another clone");
+    private_dir(&other)?;
+    git(&other, &["init", "-b", "main"])?;
+    c.bind("shop", &other, true)?;
+    assert!(remake(&c, &t)?.is_none());
+    assert!(read(&c, id)?.is_object());
+    c.bind("shop", &root, true)?;
+    // A person looks first at a commit that Git cannot read, and at one that no
+    // record tells from what someone else left there. Nothing moves until then.
+    let object = root.join(".git/objects").join(&commit[..2]);
+    let object = object.join(&commit[2..]);
+    let whole = fs::read(&object)?;
+    fs::remove_file(&object)?;
+    fs::write(&object, "")?;
+    empty_out(&path)?;
+    assert!(remake(&c, &t)?.is_none());
+    assert!(prepare(&c, &t, &r, false).is_err());
+    fs::write(&object, whole)?;
+    fs::write(job.join("work.json"), "")?;
+    assert!(remake(&c, &t)?.is_none());
+    let refused = prepare(&c, &t, &r, false).unwrap_err();
+    assert!(refused.to_string().starts_with("Orphan"), "{refused}");
+    assert!(path.exists() && job.join("work.json").exists());
+    assert_eq!(aside()?, 3);
+    Ok(())
+}
+#[test]
+fn a_ticket_cut_as_it_starts_gets_another_worktree() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        mut w,
+        t,
+        r,
+        _tmp,
+        ..
+    } = fixture()?;
+    let (id, path) = (t.s("id").to_owned(), tree(&w).to_owned());
+    let record = jobs::dir(&c, &id)?.join("work.json");
+    let name = root.join(".git").join("refs/heads").join(w.s("branch"));
+    // The branch as it was made, one that Git cannot read, and none. Then a
+    // worktree that was still being made.
+    for left in ["made", "empty", "none", "unfinished"] {
+        if left == "unfinished" {
+            git(&root, &["worktree", "lock", &path.to_string_lossy()])?;
+        } else {
+            empty_out(&path)?;
+            empty_out(&root.join(".git/worktrees"))?
+        }
+        match left {
+            "empty" => fs::write(&name, "")?,
+            "none" => fs::remove_file(&name)?,
+            _ => {}
+        }
+        fs::write(&record, "")?;
+        let said = remake(&c, &t)?.unwrap();
+        assert!(said.ends_with("in another worktree."), "{left}");
+        // The base may have moved meanwhile.
+        git(&root, &["commit", "--allow-empty", "-m", "Meanwhile"])?;
+        w = prepare(&c, &t, &r, false)?;
+        assert_eq!(tree(&w), path);
+        assert_eq!(at(&path, "HEAD")?, at(&root, "HEAD")?, "{left}");
+        assert_eq!(
+            fs::read_to_string(path.join("answer.js"))?,
+            "module.exports = 40"
+        );
+    }
+    Ok(())
+}
+#[test]
+fn files_that_a_power_cut_emptied_are_put_back() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let Fixture {
+        c,
+        root,
+        w,
+        t,
+        _tmp,
+        ..
+    } = fixture()?;
+    let path = tree(&w);
+    let say = |name: &str, text: &str| fs::write(path.join(name), text);
+    for name in ["a*b.js", "axb.js", "ours.js", "theirs.js"] {
+        say(name, "module.exports = 1")?
+    }
+    let list = |first, last| format!("{first}\n2\n3\n4\n5\n6\n7\n{last}\n");
+    say("both.txt", &list("1", "8"))?;
+    record(&c, &w, &t, "feat: count")?;
+    say("a*b.js", "")?;
+    say("axb.js", "module.exports = 2")?;
+    say("new.js", "")?;
+    let named = |back: &[&str], lost: &[&str]| -> Result<()> {
+        let names = refill(path)?;
+        assert_eq!(names.0, back);
+        assert_eq!(names.1, lost);
+        Ok(())
+    };
+    named(&["a*b.js"], &["new.js"])?;
+    let read = |name: &str| fs::read_to_string(path.join(name));
+    assert_eq!(read("a*b.js")?, "module.exports = 1");
+    assert_eq!(read("axb.js")?, "module.exports = 2");
+    assert_eq!(read("new.js")?, "");
+    named(&[], &["new.js"])?;
+    // The session was settling the conflicts of its base. Each side has changed a
+    // file that the other has removed.
+    say("ours.js", "module.exports = 2")?;
+    say("both.txt", &list("one", "8"))?;
+    fs::remove_file(path.join("theirs.js"))?;
+    let here = record(&c, &w, &t, "feat: count twice")?;
+    git(path, &["checkout", "--detach", "HEAD~1"])?;
+    say("axb.js", "module.exports = 3")?;
+    say("theirs.js", "module.exports = 3")?;
+    say("both.txt", &list("1", "eight"))?;
+    fs::remove_file(path.join("ours.js"))?;
+    git(path, &["commit", "-am", "feat: count thrice"])?;
+    let other = at(path, "HEAD")?;
+    git(path, &["checkout", "--detach", &here])?;
+    try_git(path, &["merge", &other])?;
+    for name in ["a*b.js", "axb.js", "ours.js", "theirs.js"] {
+        say(name, "")?
+    }
+    named(&["a*b.js", "axb.js", "ours.js", "theirs.js"], &[])?;
+    assert!(read("axb.js")?.contains("<<<<<<<"));
+    assert_eq!(read("a*b.js")?, "module.exports = 1");
+    assert_eq!(read("ours.js")?, "module.exports = 2");
+    assert_eq!(read("theirs.js")?, "module.exports = 3");
+    // What the session had just put into Git by itself is as empty. An answer
+    // that is lost leaves its conflict to settle again, and the merge of a file
+    // without any still has both changes.
+    let unwrite = |names: &[&str]| -> Result<()> {
+        // Git reads again the files that are as recent as its index.
+        for name in names {
+            let file = fs::File::options().write(true).open(path.join(name))?;
+            file.set_modified(std::time::UNIX_EPOCH)?
+        }
+        git(path, &[&["add", "--"][..], names].concat())?;
+        for name in names {
+            let object = git(path, &["rev-parse", &format!(":{name}")])?;
+            let folder = root.join(".git/objects").join(&object[..2]);
+            fs::remove_file(folder.join(&object[2..]))?;
+            fs::write(folder.join(&object[2..]), "")?
+        }
+        Ok(())
+    };
+    say("axb.js", "module.exports = 'settled'")?;
+    unwrite(&["axb.js", "both.txt"])?;
+    for name in ["axb.js", "both.txt"] {
+        say(name, "")?
+    }
+    named(&["axb.js", "both.txt"], &[])?;
+    assert!(read("axb.js")?.contains("<<<<<<<"));
+    assert_eq!(read("both.txt")?, list("one", "eight"));
+    // Git goes by no empty index, and waits for whoever held its lock. What the
+    // base brings is not undone.
+    let index = inside(path, "index")?;
+    let stop = || -> Result<()> {
+        fs::write(&index, "")?;
+        Ok(fs::write(index.with_extension("lock"), "")?)
+    };
+    say("both.txt", "")?;
+    stop()?;
+    named(&["both.txt"], &[])?;
+    assert_eq!(read("both.txt")?, list("one", "eight"));
+    // Once settled, a conflict does not come back.
+    say("axb.js", "module.exports = 4")?;
+    git(path, &["commit", "-am", "Merge"])?;
+    say("axb.js", "")?;
+    named(&["axb.js"], &[])?;
+    assert_eq!(read("axb.js")?, "module.exports = 4");
+    // Nothing was lost of a file that Git has as empty.
+    say("axb.js", "module.exports = 5")?;
+    say("both.txt", "")?;
+    fs::set_permissions(path.join("new.js"), fs::Permissions::from_mode(0o755))?;
+    stop()?;
+    named(&["both.txt"], &[])?;
+    assert_eq!(read("axb.js")?, "module.exports = 5");
+    let names = touched(path)?.into_iter().map(|(_, name, _)| name);
+    assert_eq!(names.collect::<Vec<_>>(), ["axb.js", "new.js"]);
+    // What a partial checkout leaves out was not removed.
+    git(path, &["commit", "-am", "feat: count to five"])?;
+    git(path, &["sparse-checkout", "set", "--no-cone", "axb.js"])?;
+    assert!(!path.join("both.txt").exists());
+    stop()?;
+    named(&[], &[])?;
+    assert!(!dirty(path)?);
+    git(path, &["sparse-checkout", "disable"])?;
+    say("axb.js", "module.exports = 'again'")?;
+    say("staged.js", "module.exports = 'staged'")?;
+    unwrite(&["axb.js", "staged.js"])?;
+    for name in ["axb.js", "staged.js"] {
+        say(name, "")?
+    }
+    named(&["axb.js"], &["staged.js"])?;
+    assert_eq!(read("axb.js")?, "module.exports = 5");
+    // Done again the same way, the work reaches Git.
+    say("axb.js", "module.exports = 'again'")?;
+    git(path, &["commit", "-am", "feat: count again"])?;
+    let kept = |name: &str| git(path, &["show", &format!("HEAD:{name}")]);
+    assert_eq!(kept("axb.js")?, "module.exports = 'again'");
+    // What it had staged is written again from the files that are still there:
+    // with their index, without it, and when another ticket that was cut came
+    // back first. Git keeps the ends of lines that it already had.
+    say("axb.js", "axb\r\n")?;
+    git(path, &["commit", "-am", "feat: write elsewhere"])?;
+    git(path, &["config", "core.autocrlf", "input"])?;
+    let beside = _tmp.path().join("beside");
+    let args = ["worktree", "add", "--detach", &beside.to_string_lossy()];
+    git(path, &args)?;
+    for cut in ["objects", "index", "another"] {
+        fs::write(inside(&beside, "index")?, "")?;
+        for name in ["axb.js", "staged.js"] {
+            say(name, &format!("{name}\r\n{cut}"))?
+        }
+        unwrite(&["axb.js", "staged.js"])?;
+        match cut {
+            "index" => stop()?,
+            "another" => assert!(refill(&beside)?.0.is_empty()),
+            _ => {}
+        }
+        named(&[], &[])?;
+        stage(path)?;
+        git(path, &["commit", "-m", "feat: stage"])?;
+        assert_eq!(kept("axb.js")?, format!("axb.js\r\n{cut}"));
+        assert_eq!(kept("staged.js")?, format!("staged.js\n{cut}"));
+    }
+    // Git merges nothing while one of its own references is empty.
+    for head in ["MERGE_HEAD", "AUTO_MERGE", "ORIG_HEAD"] {
+        fs::write(inside(path, head)?, "")?
+    }
+    named(&[], &[])?;
+    git(&beside, &["commit", "--allow-empty", "-m", "feat: move on"])?;
+    git(path, &["merge", "--no-edit", &at(&beside, "HEAD")?])?;
+    Ok(())
+}
 #[test]
 fn a_commit_is_noted_before_its_worktree_is_set_up() -> Result<()> {
     let Fixture {
@@ -77,6 +391,29 @@ fn a_commit_is_noted_before_its_worktree_is_set_up() -> Result<()> {
     let refused = check_work(&c, &mut w, &t, &r, true, &stop).unwrap_err();
     assert_eq!(refused.to_string(), "No changes to verify");
     assert!(!read(&c, t.s("id"))?.has("handed"));
+    Ok(())
+}
+#[test]
+fn a_mark_tells_whether_the_machine_went_down() -> Result<()> {
+    let (_tmp, c) = isolated()?;
+    let t = json!({"id":"R-AABBCC0000","project":"shop"});
+    let (id, path) = (t.s("id"), jobs::marker(&c, t.s("id"))?);
+    assert!(!jobs::unplugged(&c, id)?);
+    let lock = jobs::Lock::take(&c, &t, false)?;
+    let mark = read_json(&path, V::Null)?;
+    assert!(jobs::alive(&mark) && !jobs::unplugged(&c, id)?);
+    // The same process, as another run of the machine would have left it.
+    let before = mark.clone().with(json!({"boot":"before"}));
+    write_json(&path, &before)?;
+    assert!(!jobs::alive(&before) && jobs::unplugged(&c, id)?);
+    // An earlier release did not say it, and a cut may leave only the name.
+    let mut silent = mark;
+    silent.without(&["boot"]);
+    write_json(&path, &silent)?;
+    assert!(jobs::alive(&silent) && !jobs::unplugged(&c, id)?);
+    fs::write(&path, "")?;
+    assert!(jobs::unplugged(&c, id)?);
+    drop(lock);
     Ok(())
 }
 #[test]

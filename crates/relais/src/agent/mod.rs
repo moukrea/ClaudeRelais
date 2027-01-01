@@ -174,10 +174,24 @@ pub(crate) fn recover(c: &Client, t: &V) -> Result<V> {
         403,
         "Only the claiming device may resume"
     );
+    let unplugged = jobs::unplugged(c, t.s("id"))?;
     jobs::unmark(c, t.s("id"))?;
     let mut text = tr("Process stopped. Inspect the worktree and use go.").to_owned();
+    let mut lost = Vec::from_iter(git::remake(c, t)?.map(|text| tr(text).to_owned()));
     if git::read(c, t.s("id"))?.is_object() {
         let mut w = git::checked(c, t)?;
+        if unplugged {
+            git::renounce(c, &mut w)?;
+            let (back, gone) = git::refill(tree(&w))?;
+            for (text, names) in [
+                ("Files found empty, put back · ", back),
+                ("Files found empty, with nothing to put back · ", gone),
+            ] {
+                if !names.is_empty() {
+                    lost.push(format!("{}{}", tr(text), cut(&names.join(", "), 500)))
+                }
+            }
+        }
         if git::dirty(tree(&w))? {
             text = format!(
                 "Unverified snapshot · {}",
@@ -189,7 +203,8 @@ pub(crate) fn recover(c: &Client, t: &V) -> Result<V> {
     if !active(t) {
         return Ok(t.clone());
     }
-    c.change(t, "incident", json!({"text":text}))
+    lost.insert(0, text);
+    c.change(t, "incident", json!({"text":lost.join("\n")}))
 }
 /// What a session is asked to do. Once this has changed, what an earlier one
 /// had handed in no longer answers it.
