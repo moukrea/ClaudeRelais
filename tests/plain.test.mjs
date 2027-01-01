@@ -7,6 +7,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -527,6 +528,48 @@ test('A suite that never ends stops the ticket, and a recheck takes it up withou
   assert.deepEqual(f.roles(ticket.id), ['worker']);
 });
 
+// Git gives out as the finished work is saved for its checks: the first time, or
+// for as long as the file that says so is there.
+const exhausted = (f, once) => {
+  const [programs, stall] = ['bin', 'stall'].map((name) => join(f.tmp, name));
+  const git = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  mkdirSync(programs);
+  writeFileSync(stall, '');
+  writeFileSync(
+    join(programs, 'git'),
+    `#!/bin/sh
+case " $* " in *" add -A "*)
+  if [ -e '${stall}' ] && grep -qs 'exports = 42' answer.cjs; then
+    ${once ? `rm -f '${stall}'` : ':'}
+    echo 'the disk stalled' >&2
+    exit 1
+  fi ;;
+esac
+exec '${git}' "$@"
+`,
+    { mode: 0o700 },
+  );
+  f.env.PATH = programs + ':' + f.env.PATH;
+  return stall;
+};
+for (const [cut, prepare] of [
+  ['during its checks', (f) => void stalling(f, 'short', 'short', 'green')],
+  ['before a commit could hold its work', (f) => exhausted(f)],
+])
+  test('What a person has done since is not handed in for an agent cut ' + cut, (t) => {
+    const f = recorded(t);
+    const stall = prepare(f);
+    assert.equal(f.run('ticket', 'Answer', '--criteria', 'Return 42', '--start').status, 1);
+    const [{ id }] = f.cli('status').tickets;
+    if (stall) rmSync(stall);
+    const { worktree } = f.cli('go', id, '--manual');
+    writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42; // Half done\n');
+    f.cli('check', id);
+    f.cli('stop', id);
+    assert.match(f.run('recheck', id).stderr, /Recheck requires/);
+    assert.equal(f.cli('show', id).ticket.state, 'paused');
+  });
+
 test('A check that outlasts its limit says which one, the limit and where its log is', (t) => {
   const f = recorded(t);
   // Ignored by git: it lives with the checkout of the ticket.
@@ -558,27 +601,7 @@ test('A check that outlasts its limit says which one, the limit and where its lo
 
 test('A session that had finished when the machine stopped the job is not started again', (t) => {
   const f = recorded(t);
-  // Git gives out once, as the finished work is saved for its checks.
-  const programs = join(f.tmp, 'bin');
-  const stall = join(f.tmp, 'stall');
-  const git = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
-  mkdirSync(programs);
-  writeFileSync(stall, '');
-  writeFileSync(
-    join(programs, 'git'),
-    `#!/bin/sh
-case " $* " in *" add -A "*)
-  if [ -e '${stall}' ] && grep -qs 'exports = 42' answer.cjs; then
-    rm -f '${stall}'
-    echo 'the disk stalled' >&2
-    exit 1
-  fi ;;
-esac
-exec '${git}' "$@"
-`,
-    { mode: 0o700 },
-  );
-  f.env.PATH = programs + ':' + f.env.PATH;
+  exhausted(f, true);
   const out = f.run('ticket', 'Expected result', '--criteria', 'Return 42', '--start');
   assert.equal(out.status, 1);
   const [ticket] = f.cli('status').tickets;

@@ -604,6 +604,10 @@ impl<'a> Runner<'a> {
             let dirty = git::dirty(tree(&self.w)).unwrap_or(false);
             if !dirty || git::snapshot(self.c, &self.w, "Stopped, unverified").is_ok() {
                 hand_over(self.c, &mut self.w)
+            } else if !self.w["handed"].has("sha") {
+                // No commit holds it: what is there later may be a person's work.
+                self.w.without(&["handed"]);
+                let _ = git::save(self.c, &self.w);
             }
         }
         let asked = message == tr(session::UNANSWERED);

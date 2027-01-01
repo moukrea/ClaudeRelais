@@ -1104,7 +1104,9 @@ pub(crate) fn check_work(
     frozen(w)?;
     free(w, r)?;
     let commit = record(c, w, t, &forge::subject(w, t, r))?;
-    if w.has("handed") {
+    // One that has its commit was handed in before: what a person has done since
+    // is not part of it.
+    if w["handed"].is_object() && !w["handed"].has("sha") {
         w["handed"]["sha"] = json!(commit);
         save(c, w)?
     }
