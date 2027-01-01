@@ -388,6 +388,52 @@ test('A general pause also holds an agent that waits for its terminal', async (t
   assert.equal(f.cli('go', id).state, 'delivered');
   assert.deepEqual(f.roles(id), ['worker', 'review']);
 });
+// The first agent breaks something else, which its suite names until all is calm.
+const broken = (t) => {
+  const f = fixture(t, 'breaks');
+  const calm = join(f.tmp, 'calm');
+  const suite = `const { existsSync, readFileSync } = require('fs');
+const broken = existsSync('broken.txt') && readFileSync('broken.txt', 'utf8') === 'yes\\n';
+if (!broken || existsSync(${JSON.stringify(calm)})) process.exit();
+console.log('\\u2716 nothing else breaks (1ms)');
+process.exit(1);
+`;
+  writeFileSync(join(f.cwd, 'suite.cjs'), suite);
+  f.git('add', '.');
+  f.git('-c', 'user.name=Dev', '-c', 'user.email=dev@localhost', 'commit', '-qm', 'A suite');
+  // No sandbox, which would hide that file from the suite.
+  const open = ['--trusted', '--accept'];
+  f.cli('init', '--project', 'demo', '--regression', 'node suite.cjs', ...open);
+  const roles = (id) => f.cli('runs', id).map((r) => r.role);
+  return Object.assign(f, { calm, roles });
+};
+test('What the checks have refused is kept for an agent that could not open', (t) => {
+  const f = broken(t);
+  const asked = refuse(f, '2|3|4|5', 'create window failed: no space');
+  const { id } = f.cli('ticket', 'Answer', '--criteria', 'Return 42');
+  assert.equal(f.run('go', id).status, 1);
+  assert.equal(asked(), 5);
+  assert.equal(f.cli('go', id).state, 'delivered');
+  // Told what fails, the second session repairs it: no third one is paid.
+  assert.deepEqual(f.roles(id), ['worker', 'worker']);
+});
+test('A note added while an agent waits for its terminal is never left unread', async (t) => {
+  const f = broken(t);
+  const gate = join(f.tmp, 'noted');
+  const asked = refuse(f, '2|3|4|5', 'create window failed: no space', gate);
+  const start = ['--start', '--background'];
+  const { id } = f.cli('ticket', 'Answer', '--criteria', 'Return 42', ...start);
+  await until(() => asked() === 2, 'its terminal', 40000);
+  f.cli('note', id, 'Also say why');
+  writeFileSync(gate, '');
+  await over(f, id);
+  assert.equal(f.cli('show', id).ticket.state, 'paused');
+  // Its checks would pass by now: the work does not go out without an answer.
+  writeFileSync(f.calm, '');
+  assert.match(f.run('recheck', id).stderr, /Recheck requires/);
+  assert.equal(f.cli('go', id).state, 'delivered');
+  assert.deepEqual(f.roles(id), ['worker', 'worker']);
+});
 test('An agent that waits for its terminal stops as soon as it is asked to', async (t) => {
   const f = fixture(t);
   const asked = refuse(f, '*', 'create window failed: no space');

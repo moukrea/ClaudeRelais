@@ -99,6 +99,11 @@ impl Runner<'_> {
     /// What must hold each time a session opens.
     fn allowed(&mut self) -> Result<()> {
         self.ownership()?;
+        if self.noted() && self.w.has("handed") {
+            // What an earlier session handed in does not answer this note.
+            self.w.without(&["handed"]);
+            git::save(self.c, &self.w)?
+        }
         // A general pause also holds the next session of a run already under way.
         check!(
             !self.me()?.b("paused"),
@@ -113,11 +118,6 @@ impl Runner<'_> {
             && !session::resume_here(&self.w, &self.r)
         {
             self.set("session", json!({"session":uid()}))?
-        }
-        if role == "worker" && self.w.has("handed") {
-            // What an earlier session handed in is no longer how the work stands.
-            self.w.without(&["handed"]);
-            git::save(self.c, &self.w)?
         }
         self.allowed()?;
         let mut details = self.details()?;
@@ -299,7 +299,10 @@ impl Runner<'_> {
         run.keep_tests = t.b("keepTests");
         run.red_file = Some(red_file.clone());
         run.source = Some(source(w).to_owned());
-        let work = Arc::new(Mutex::new(w.clone()));
+        // The session starts from there, with nothing handed in yet.
+        let mut begun = w.clone();
+        begun.without(&["handed"]);
+        let work = Arc::new(Mutex::new(begun));
         let page = Arc::new(AtomicUsize::new(0));
         run.plain = plain && role == "worker";
         run.alone = self.alone();
@@ -465,11 +468,27 @@ impl Runner<'_> {
         atomic(&file, &text)?;
         Ok((text, file))
     }
-    /// Opens a session. Without a terminal, nothing has begun: on a machine that
-    /// has too much to do, the next one may open.
+    /// Opens a session. Once it has begun, what an earlier one handed in is no
+    /// longer how the work stands. An error says that nothing has.
+    fn open(&mut self, run: &Run) -> Result<V> {
+        let handed = self.w["handed"].clone();
+        if run.role != "worker" || handed.is_null() {
+            return run.execute();
+        }
+        self.w.without(&["handed"]);
+        git::save(self.c, &self.w)?;
+        let done = run.execute();
+        if done.is_err() {
+            self.w["handed"] = handed;
+            let _ = git::save(self.c, &self.w);
+        }
+        done
+    }
+    /// Opens it again if it gets no terminal: on a machine that has too much to
+    /// do, the next one may open.
     fn begin(&mut self, run: &Run) -> Result<V> {
         for part in [4, 2, 1] {
-            let e = match run.execute() {
+            let e = match self.open(run) {
                 Err(e) if status(&e) == session::UNOPENED && !self.stop.stopped() => e,
                 done => return done,
             };
@@ -482,7 +501,7 @@ impl Runner<'_> {
             forge::rest(&self.stop, Duration::from_millis(wait as u64))?;
             self.allowed()?
         }
-        run.execute()
+        self.open(run)
     }
     /// One session of a call, with its usage recorded on the ticket.
     fn attempt(
@@ -497,11 +516,10 @@ impl Runner<'_> {
         let started = now();
         // Asked aside, it delays nothing.
         let account = std::thread::spawn(continuation::account);
-        let result = self.begin(run);
+        let mut result = self.begin(run)?;
         if let Some(work) = work {
             self.w = work.lock().unwrap().clone()
         }
-        let mut result = result?;
         if let Some(file) = usage::transcript(result.s("session")) {
             if let Ok(data) = usage::profile(&file, started, false) {
                 let full = &data["total"]["usage"];
