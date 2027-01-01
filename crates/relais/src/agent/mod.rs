@@ -197,7 +197,12 @@ pub(crate) fn recover(c: &Client, t: &V) -> Result<V> {
     let mut lost = Vec::from_iter(said(git::remake(c, t)?));
     let mut w = git::read(c, id)?;
     if w.is_object() {
-        if cut_off && matches!(git::repo(tree(&w)), Ok(Some(_))) {
+        // Without its own link, Git would answer for another repository, be it the
+        // one around it or one that someone made there.
+        let path = tree(&w);
+        let linked = git::kept(path).is_some()
+            && git::repo(path).is_ok_and(|top| top.as_deref() == Some(path));
+        if cut_off && linked {
             lost.extend(said(git::mend(tree(&w), &w)?));
             git::renounce(c, &mut w)?;
             let texts = [

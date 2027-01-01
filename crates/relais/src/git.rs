@@ -626,7 +626,7 @@ fn last<'a>(cwd: &Path, commits: &'a [String]) -> Result<Option<&'a str>> {
     Ok(None)
 }
 /// Where a worktree says that its clone keeps what it has of it.
-fn kept(path: &Path) -> Option<PathBuf> {
+pub(crate) fn kept(path: &Path) -> Option<PathBuf> {
     let link = fs::read_to_string(path.join(".git")).ok()?;
     Some(path.join(link.strip_prefix("gitdir: ")?.trim_end()))
 }

@@ -587,6 +587,33 @@ test('Work done by hand is saved where it is once its index has gone', (t) => {
   const names = readdirSync(join(dir, 'profiles/local/jobs', id));
   assert.ok(!names.some((name) => name.startsWith('tree-')), names.join());
 });
+test('A worktree that has lost its link leaves other repositories alone', (t) => {
+  const { git, cli, run, draft, cwd, dir } = fixture(t, 'normal', false);
+  const { id } = draft();
+  const { worktree, branch } = cli('go', id, '--manual');
+  const as = ['-c', 'user.name=Test', '-c', 'user.email=test@localhost'];
+  git('-C', worktree, ...as, 'commit', '-q', '--allow-empty', '-m', 'The answer');
+  const last = git('rev-parse', branch);
+  rmSync(join(cwd, '.git/objects', last.slice(0, 2), last.slice(2)), { force: true });
+  rmSync(join(worktree, '.git'));
+  const answer = join(worktree, 'answer.cjs');
+  // The one around it, then one that someone made in its place.
+  for (const [top, refused] of [
+    [dir, /Unexpected worktree/],
+    [worktree, /Work branch changed/],
+  ]) {
+    git('init', '-q', top);
+    git('-C', top, 'add', answer);
+    git('-C', top, ...as, 'commit', '-q', '-m', 'Another');
+    const lock = join(top, '.git/index.lock');
+    writeFileSync(lock, '');
+    writeFileSync(answer, '');
+    assert.match(run('stop', id).stderr, refused);
+    assert.ok(existsSync(lock));
+    assert.equal(readFileSync(answer, 'utf8'), '');
+    writeFileSync(answer, 'module.exports = 41\n');
+  }
+});
 test('A branch that Git keeps without a log of its own is never taken back to its base', (t) => {
   const before = process.env.GIT_DEFAULT_REF_FORMAT;
   process.env.GIT_DEFAULT_REF_FORMAT = 'reftable';
