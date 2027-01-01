@@ -1,6 +1,7 @@
 //! A store event is never authority to run code. A single-use local grant
 //! binds it to the checked-out tree, device, recipe, session and old budget.
 use crate::{
+    backlog,
     client::Client,
     common::*,
     config::State,
@@ -330,10 +331,7 @@ fn step(c: &Client, id: &str, portal: Option<&str>) -> Result<Option<V>> {
     {
         return Ok(None);
     }
-    if c.list(json!({"inbox":1,"mine":t["assignee"],"limit":1}))?
-        .i("total")
-        >= c.recipe(t.s("project"))?.i("maxDecisions")
-    {
+    if backlog::asked(c, t.s("assignee"))? >= c.recipe(t.s("project"))?.i("maxDecisions") {
         return Ok(None);
     }
     let known = fingerprints(c, t.s("project"), &c.recipe(t.s("project"))?)?;

@@ -717,11 +717,18 @@ fn view(c: &Client, project: &str, me: &V, tickets: &[V], asked: i64) -> Result<
     Ok(json!({"project":project,"running":running,"places":places,"notes":notes,"tickets":shown}))
 }
 /// The decisions that wait for a person on the work of their own devices. The
-/// tickets of a team they only wrote hold nothing back here.
+/// tickets of a team they only wrote hold nothing back here, nor do those that
+/// were cut, when the service takes them up by itself or is at it.
 pub(crate) fn asked(c: &Client, account: &str) -> Result<i64> {
     let page = c.list(json!({"inbox":1,"mine":account,"limit":100}))?;
-    let theirs = |t: &&V| t.has("claim") && t["claim"]["account"] != account;
-    Ok(page.i("total") - page["tickets"].list().iter().filter(theirs).count() as i64)
+    let alone = |t: &&V| {
+        t.has("claim") && t["claim"]["account"] != account
+            || t["state"] == "paused"
+                && resumes(c, t)
+                && (continuation::interrupted(c, t).unwrap_or(false)
+                    || jobs::taken(c, t.s("id")).unwrap_or(false))
+    };
+    Ok(page.i("total") - page["tickets"].list().iter().filter(alone).count() as i64)
 }
 /// A day on the clock of this machine: its name, its start and its end.
 fn day(date: chrono::NaiveDate) -> (String, i64, i64) {
@@ -906,6 +913,45 @@ mod tests {
             [("R-AAAAAAAAAA", Turn::Again), ("R-BBBBBBBBBB", Turn::Waits)]
         );
         assert!(rows[1].why.ends_with("R-AAAAAAAAAA"), "{}", rows[1].why);
+        Ok(())
+    }
+    #[test]
+    fn a_ticket_that_goes_on_by_itself_waits_for_no_decision() -> Result<()> {
+        let (_tmp, c, _, r) = alone()?;
+        c.admin("project", json!({"project":"demo"}))?;
+        write_json(c.recipe_path("demo")?, &r)?;
+        let t = c.create(json!({"project":"demo","title":"One","criteria":"Say one",
+            "scope":["one.txt"],"proof":"command","origin":"test"}))?;
+        let t = c.change(&t, "launch", json!({}))?;
+        let t = c.change(&t, "claim", json!({"session":uid()}))?;
+        let why = json!({"reason":"machine","text":"No network"});
+        let t = c.change(&t, "incident", why)?;
+        let me = c.me()?;
+        let asked = || asked(&c, me["actor"].s("account"));
+        assert_eq!((t.s("state"), asked()?), ("paused", 1));
+        // Cut here, it still waits for the person who has started it.
+        continuation::cut(&c, &t)?;
+        assert_eq!(asked()?, 1);
+        let launch = |name: &str| -> Result<PathBuf> {
+            let permit = jobs::dir(&c, t.s("id"))?.join(name);
+            write_json(&permit, &json!({}))?;
+            Ok(permit)
+        };
+        launch("start-1")?;
+        assert_eq!(asked()?, 0);
+        // Nobody decides either while it is tried again.
+        let again = launch("again-1")?;
+        assert_eq!(asked()?, 1);
+        let running = jobs::Lock::take(&c, &t, false)?;
+        assert_eq!(asked()?, 0);
+        drop(running);
+        fs::remove_file(again)?;
+        assert_eq!(asked()?, 0);
+        // Cut too many times, it is left to a person.
+        for _ in 0..3 {
+            continuation::cut(&c, &t)?
+        }
+        assert_eq!(asked()?, 1);
         Ok(())
     }
     #[test]
