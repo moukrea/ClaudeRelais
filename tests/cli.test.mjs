@@ -580,6 +580,19 @@ test('Work done by hand is saved where it is once its index has gone', (t) => {
   const names = readdirSync(join(dir, 'profiles/local/jobs', id));
   assert.ok(!names.some((name) => name.startsWith('tree-')), names.join());
 });
+test('Work finished by hand on a base that conflicts with it is on the disk once refused', (t) => {
+  const { git, cli, run, draft, env, tmp, cwd } = fixture(t, 'normal', false);
+  const { id } = draft();
+  const { worktree } = cli('go', id, '--manual');
+  writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42\n');
+  writeFileSync(join(cwd, 'answer.cjs'), 'module.exports = 41\n');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-qam', 'Nearly');
+  env.RELAIS_TEST_DISK = join(tmp, 'disk');
+  const refused = run('finish', id, 'The answer is 42').stderr;
+  assert.match(refused, /conflicts with this work in answer\.cjs/);
+  const lines = readFileSync(env.RELAIS_TEST_DISK, 'utf8').trim().split('\n');
+  assert.ok(JSON.parse(lines.at(-1)).paths?.includes(cwd), lines.at(-1));
+});
 test('A base change invalidates approval. The work is verified again without inference', (t) => {
   const { git, cli, run, cwd } = fixture(t, 'normal', false);
   let x = cli('quick', 'The answer', '--scope', 'answer.cjs');

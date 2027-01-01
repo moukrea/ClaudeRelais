@@ -1256,6 +1256,8 @@ pub(crate) fn prepare(c: &State, t: &V, r: &V, worker: bool) -> Result<V> {
                 break;
             }
             if !worker {
+                // The work was saved first, when it is finished by hand.
+                jobs::flush(c, t);
                 return Err(fault(409, format!("{}{}", tr(CONFLICT), files.join(", "))));
             }
             w["conflicts"] = json!(files);
