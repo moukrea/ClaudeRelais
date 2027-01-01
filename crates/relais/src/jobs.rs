@@ -447,14 +447,36 @@ pub(crate) fn keep(file: &Path) {
         let _ = file.sync_all();
     }
 }
+/// The program that asks a disk for all it has, where systems keep it: the
+/// folders of a person or of a project may have another one of that name.
+fn syncs() -> Option<PathBuf> {
+    let test = std::env::var_os("RELAIS_TEST_SYNC").map(PathBuf::from);
+    let known = ["/usr/bin/sync", "/bin/sync"].map(PathBuf::from);
+    test.into_iter().chain(known).find(|file| file.exists())
+}
 /// Puts on the disk all that was written for a ticket, here and in its
 /// repository: a power cut empties what the machine has still to put there. A
 /// busy one takes its time, and no job waits long for it.
 pub(crate) fn flush(c: &State, t: &V) {
     let folders = [dir(c, t.s("id")), c.project_path(t.s("project"))];
-    let files = opened(&folders.into_iter().flatten().collect::<Vec<_>>());
+    let folders: Vec<_> = folders.into_iter().flatten().collect();
+    let files = opened(&folders);
     let (done, ended) = mpsc::channel();
     std::thread::spawn(move || {
+        // A command that ends is held until the disk has answered its own threads,
+        // but not those of another process.
+        let asked = syncs().filter(|_| cfg!(target_os = "linux"));
+        let asked = asked.is_some_and(|program| {
+            let mut sync = Command::new(program);
+            sync.arg("-f").args(&folders).process_group(0);
+            sync.stdin(Stdio::null()).stdout(Stdio::null());
+            sync.stderr(Stdio::null());
+            sync.status().is_ok_and(|end| end.success())
+        });
+        if asked {
+            let _ = done.send(());
+            return;
+        }
         for file in &files {
             #[cfg(target_os = "linux")]
             unsafe {

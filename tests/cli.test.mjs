@@ -528,7 +528,20 @@ test('The commits that Relais makes by hand are on the disk before it says so', 
   writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42\n');
   assert.equal(forced('check', id)[0], 'all of it');
   writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42 // Checked\n');
+  // A disk that takes its time holds no command for long. Theirs may have the
+  // name of the one that asks it.
+  const [programs, asked, theirs] = ['bin', 'asked', 'theirs'].map((name) => join(tmp, name));
+  const program = (path, text) => writeFileSync(path, '#!/bin/sh\n' + text, { mode: 0o700 });
+  mkdirSync(programs);
+  program(join(programs, 'sync'), `echo "$@" > '${theirs}'\n`);
+  env.PATH = programs + ':' + env.PATH;
+  env.RELAIS_TEST_SYNC = join(tmp, 'slow');
+  program(env.RELAIS_TEST_SYNC, `echo "$@" >> '${asked}'\nsleep 12\n`);
+  const begun = Date.now();
   assert.deepEqual(forced('stop', id), ['all of it']);
+  assert.ok(Date.now() - begun < 10000);
+  assert.equal(readFileSync(asked, 'utf8').trim(), ['-f', job, cwd].join(' '));
+  assert.ok(!existsSync(theirs));
 });
 test('Work done by hand goes on once a power cut has emptied its branch', (t) => {
   const { git, cli, draft, cwd } = fixture(t, 'normal', false);
