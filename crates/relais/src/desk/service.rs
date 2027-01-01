@@ -240,6 +240,10 @@ impl Service {
             let Ok(r) = self.c.recipe(t.s("project")) else {
                 continue;
             };
+            // It is watched again once its project is linked to its new folder.
+            if self.c.project_path(t.s("project")).is_err() {
+                continue;
+            }
             let folder = jobs::dir(&self.c, id)?;
             let sync = json!({"sync":true});
             // Its host alone has stopped it, or its machine during a deployment:
@@ -321,6 +325,7 @@ impl Service {
             }
             let list = self.c.recipe(&project).and_then(|r| {
                 let tickets = if r.b("autoStart") {
+                    self.c.project_path(&project)?;
                     Some(backlog::open(&self.c, &json!(project))?)
                 } else {
                     None

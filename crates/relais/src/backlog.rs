@@ -644,6 +644,10 @@ fn notes(c: &Client, project: &str, r: &V, me: &V, asked: i64) -> Result<Vec<Str
     if me.b("paused") {
         all.push(tr(output::PAUSED).to_owned())
     }
+    if let Some(text) = c.astray(project)? {
+        all.push(text);
+        return Ok(all);
+    }
     if !r.b("autoStart") {
         let text = "Nothing starts them automatically on this device. To allow it, within a limit for each day: claude-relais init --auto-start --day-budget 20";
         all.push(tr(text).to_owned());

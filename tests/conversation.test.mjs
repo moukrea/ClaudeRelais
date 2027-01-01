@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { readFileSync, writeFileSync, symlinkSync, mkdirSync, rmdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, symlinkSync, mkdirSync, renameSync, rmdirSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -1468,6 +1468,29 @@ test('The preview of a project mounts its dependencies and names a program its c
   say('Confirm this folder');
   await api.link({ action: 'confirm' });
   assert.deepEqual(cli(cwd, 'doctor').dependencies, ['node_modules']);
+});
+test('A clone that was moved is not set up anew from its conversation', async () => {
+  const old = join(home, 'Former'),
+    cwd = join(home, 'Current');
+  repo(old, 'ask');
+  const own = ['--check', 'node --check answer.cjs', '--trusted', '--accept'];
+  cli(old, 'init', '--project', 'moving', ...own);
+  const wants = ['--criteria', 'Return 42', '--scope', 'answer.cjs'];
+  const { id } = cli(old, 'ticket', 'Return 42', ...wants);
+  assert.equal(cli(old, 'go', id).point.kind, 'question');
+  renameSync(old, cwd);
+  const scope = await resolveScope(client, cwd);
+  const { say, api } = conversation(scope.projects, cwd, true, scope);
+  say('Set up this project.');
+  const hint = `moving was linked at ${old}, and is here now. To have its tickets follow: claude-relais init`;
+  assert.equal(scope.hint, hint);
+  assert.equal((await api.link({ action: 'inspect' })).projects[0].moved, hint);
+  await assert.rejects(
+    api.link({ action: 'preview', projects: [{ check: 'node --test' }] }),
+    /moving was linked at /,
+  );
+  assert.equal(cli(cwd, 'init')[0].was, old);
+  assert.equal((await resolveScope(client, cwd)).project, 'moving');
 });
 test('Linking from a project subdirectory binds its root and rejects a different branch after preview', async () => {
   const root = join(home, 'FirstShop'),

@@ -96,6 +96,13 @@ fn a_worktree_that_a_power_cut_emptied_is_made_again() -> Result<()> {
         fs::read_to_string(path.join("answer.js"))?,
         "module.exports = 42"
     );
+    // So it does when Git cannot read its own settings, and says nothing.
+    let settings = root.join(".git/config");
+    let known = fs::read(&settings)?;
+    fs::write(&settings, "\0\0")?;
+    let said = remake(&c, &t)?;
+    fs::write(&settings, known)?;
+    assert!(said.is_none() && path.join(".git").exists());
     // What its branch holds is taken up from there.
     let commit = record(&c, &w, &t, "fix: say 42")?;
     w.merge(json!({"handed":{"sha":commit},"session":uid(),"lastRequest":now(),"prepared":true}));
@@ -163,6 +170,42 @@ fn a_worktree_that_a_power_cut_emptied_is_made_again() -> Result<()> {
     assert!(refused.to_string().starts_with("Orphan"), "{refused}");
     assert!(path.exists() && job.join("work.json").exists());
     assert_eq!(aside()?, 2);
+    Ok(())
+}
+#[test]
+fn a_ticket_given_back_begins_again_in_another_clone() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        w,
+        mut t,
+        r,
+        _tmp,
+        ..
+    } = fixture()?;
+    let path = tree(&w).to_owned();
+    record(&c, &w, &t, "fix: say 42")?;
+    fs::write(path.join("answer.js"), "module.exports = 41")?;
+    // The project is cloned again in the same place.
+    let (old, copy) = (_tmp.path().join("Old"), root.to_string_lossy());
+    fs::rename(&root, &old)?;
+    git(&old, &["clone", "-q", "--single-branch", ".", &copy])?;
+    // What was done is in the former clone: a person says what becomes of it.
+    t["state"] = json!("paused");
+    assert!(remake(&c, &t)?.is_none());
+    for refused in [checked(&c, &t), prepare(&c, &t, &r, false)] {
+        let text = refused.unwrap_err().to_string();
+        assert!(text.contains(" is no longer at "), "{text}");
+    }
+    t["state"] = json!("open");
+    let w = prepare(&c, &t, &r, false)?;
+    assert_eq!(tree(&w), path);
+    assert_eq!(at(&path, "HEAD")?, at(&root, "HEAD")?);
+    // What nobody had committed is set aside, not thrown away.
+    let job = files(jobs::dir(&c, t.s("id"))?)?;
+    let kept = job.iter().map(|p| p.join("answer.js"));
+    let kept = kept.filter_map(|p| fs::read_to_string(p).ok());
+    assert_eq!(kept.collect::<Vec<_>>(), ["module.exports = 41"]);
     Ok(())
 }
 #[test]

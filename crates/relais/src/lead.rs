@@ -815,7 +815,7 @@ pub(crate) fn lead(args: Vec<String>) -> Result<()> {
         if s.has("hint") {
             eprintln!(
                 "{}",
-                if setup {
+                if setup && !s.b("moved") {
                     tr("Ask Relais to set up this folder in the conversation.")
                 } else {
                     s.s("hint")

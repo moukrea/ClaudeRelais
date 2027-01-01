@@ -335,6 +335,17 @@ pub(crate) fn refused(c: &State) -> Result<Vec<(String, V)>> {
     }
     Ok(all)
 }
+/// Has a ticket tried again at once, and its request watched again: what stopped
+/// its launches is settled.
+pub(crate) fn forgive(c: &State, id: &str) -> Result<()> {
+    for file in files(dir(c, id)?)? {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        if name == REFUSED || name.starts_with("merge-") {
+            ipc::forget(&file)
+        }
+    }
+    Ok(())
+}
 pub(crate) fn can_launch(c: &State, id: &str) -> Result<bool> {
     let path = marker(c, id)?;
     let most = limit(c)?;

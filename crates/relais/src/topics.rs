@@ -45,6 +45,27 @@ pub(crate) fn save(folder: &Path, topic: &str, value: &str) -> Result<()> {
         &json!({"topic":topic,"text":text,"at":now()}),
     )
 }
+/// The notes of a folder that has moved go with it. Those written since in the
+/// new one come first.
+pub(crate) fn follow(c: &State, old: &Path, new: &Path) -> Result<()> {
+    for folder in files(c.root.join("topics"))? {
+        if !folder.is_dir() {
+            continue;
+        }
+        let note = note(&folder)?;
+        let state = read_json(folder.join("lead.json"), V::Null)?;
+        let topic = state["topic"].as_str().unwrap_or(note.s("topic"));
+        let own = key_for(&format!("{}\n{topic}", old.display()));
+        if note.s("text").is_empty() || !folder.ends_with(own) {
+            continue;
+        }
+        let file = dir(c, new, topic)?.join("note.json");
+        if !file.exists() {
+            write_kept(file, &note)?
+        }
+    }
+    Ok(())
+}
 pub(crate) fn archived(folder: &Path, topic: &str, session: &str) -> Result<V> {
     check!(uuid(session).is_ok(), 400, "Invalid session ID");
     let last = read_json(folder.join(format!("{session}.json")), V::Null)?;

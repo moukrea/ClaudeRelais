@@ -295,14 +295,11 @@ export function reference(k, page) {
       l('J’ai déplacé mon dépôt', 'I moved my repository'),
       p(
         l(
-          'Relais retient le chemin complet de chaque clone. Corrige-le dans le fichier `projects.json` de ton profil, puis relie le dossier depuis son nouvel emplacement.',
-          'Relais remembers the full path of each clone. Correct it in the `projects.json` file of your profile, then link the folder again from its new location.',
+          'Relie-le depuis son nouveau dossier. Relais le reconnaît à ses tickets : ils continuent dans les mêmes worktrees et les mêmes sessions, et tes notes suivent. Laisse d’abord finir un ticket en plein travail. Si aucun de ses tickets n’a démarré, ajoute `--project` et son nom.',
+          'Link it again from its new folder. Relais recognizes it by its tickets: they go on in the same worktrees and sessions, and your notes follow. Let a ticket that is at work end first. If none of its tickets has started, add `--project` and its name.',
         ),
       ),
-      sh(
-        'nano ~/.local/state/claude-relais/profiles/local/projects.json\nclaude-relais init --project boutique',
-        l('Profil local', 'Local profile'),
-      ),
+      sh('claude-relais init', l('Dans le nouveau dossier', 'In the new folder')),
     ),
     details(
       l('Les tests ne trouvent pas leurs dépendances', 'The checks cannot find dependencies'),

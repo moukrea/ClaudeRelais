@@ -1,7 +1,7 @@
 //! Folder proposals are re-evaluated just before applying them. Checkout
 //! identity, tip, local checks and the target account are part of the preview.
 use super::*;
-use crate::{commands::init, config, gates, process, scope};
+use crate::{commands::init, config, gates, moved, process, scope};
 
 fn name(path: &Path) -> &str {
     path.file_name()
@@ -118,10 +118,15 @@ impl Conversation {
                 .collect()
         };
         let links = self.c.links()?;
+        let told = |path: &Path| {
+            let text = moved::hint(&self.c, path)?;
+            Some(moved::from_here(&self.cwd, path, text))
+        };
         let entries=dirs.iter().skip(offset).take(12).map(|path|{
             let linked=identity(&links,path);
             let default=config::clean_id(name(path),"project");
-            json!({"folder":if single{"."}else{name(path)},"linked":linked,"project":linked.unwrap_or(&default),"suggestion":suggestion(path)}).compact()
+            json!({"folder":if single{"."}else{name(path)},"linked":linked,"project":linked.unwrap_or(&default),"suggestion":suggestion(path),
+                "moved":told(path)}).compact()
         }).collect::<Vec<_>>();
         Ok(json!({"root":root,"space":self.scope["space"],"profile":self.c.name,"shared":!self.c.local(),"total":dirs.len(),"projects":entries}).compact())
     }
@@ -198,8 +203,18 @@ impl Conversation {
                 "A nested workspace owns this repository."
             );
             let linked = identity(&links, &path);
+            let say = |text: String| moved::from_here(&self.cwd, &path, text);
+            // Its tickets follow and its settings stay: nothing is to be chosen.
+            if let Some(text) = moved::hint(&self.c, &path) {
+                return Err(fault(409, say(text)));
+            }
             let default = config::clean_id(name(&path), "project");
             let id = slug(item["project"].as_str().or(linked).unwrap_or(&default))?;
+            if let Some(at) = links.get(id).filter(|p| **p != path) {
+                let gone = self.c.astray(id)?;
+                let stays = || say(moved::stays(id, at));
+                return Err(fault(409, gone.unwrap_or_else(stays)));
+            }
             check!(
                 paths.insert(path.clone()) && ids.insert(id.to_owned()),
                 409,

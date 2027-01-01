@@ -722,7 +722,8 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
             if stops {
                 return Ok(json!(tr("Stop requested. Check status to confirm.")));
             }
-            if t["claim"]["device"] == c.device() && t["state"] == "working" {
+            // Lost with its clone, its worktree can take no commit.
+            if here && t["state"] == "working" && !git::stranded(c, t)? {
                 let w = git::read(c, id)?;
                 // What a power cut took is put back, or named, as it stops.
                 if w.is_object() && (jobs::unplugged(c, id)? || !git::sound(&w)?) {
@@ -748,6 +749,16 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
         "launch" => backlog::ask(c, t, !o.has("off")),
         "release" | "reopen" | "retire" => {
             let reason = o.get("reason").filter(|_| cmd == "retire");
+            // Done by hand, it has nothing left to stop once its clone is lost, or
+            // its worktree too.
+            let held = t["state"] == "working" && mine().is_ok();
+            let idle = held && jobs::running(c, &id)?.is_null();
+            let gone = || -> Result<bool> {
+                Ok(git::stranded(c, t)? || c.astray(t.s("project"))?.is_some())
+            };
+            let lost = cmd == "release" && idle && gone()?;
+            let stopped = lost.then(|| c.change(t, "stop", json!({}))).transpose()?;
+            let t = stopped.as_ref().unwrap_or(t);
             let next = c.change(t, cmd, json!({"text":reason}).compact())?;
             // Its request is no longer one to watch.
             if mine().is_ok() {

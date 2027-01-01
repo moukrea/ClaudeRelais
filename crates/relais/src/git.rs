@@ -526,6 +526,32 @@ pub(crate) fn inside(cwd: &Path, name: &str) -> Result<PathBuf> {
     let args = ["rev-parse", "--path-format=absolute", "--git-path", name];
     Ok(try_git(cwd, &args)?.into())
 }
+/// Where a worktree says that its clone keeps what it has of it.
+pub(crate) fn kept(path: &Path) -> Option<PathBuf> {
+    let link = fs::read_to_string(path.join(".git")).ok()?;
+    let link = Path::new(link.strip_prefix("gitdir: ")?.trim_end());
+    // Git may have written the way there from the worktree. That folder may be
+    // gone: only the text of its path is left to follow.
+    let mut all = PathBuf::new();
+    for part in path.canonicalize().ok()?.join(link).components() {
+        if part == std::path::Component::ParentDir {
+            all.pop();
+        } else {
+            all.push(part)
+        }
+    }
+    Some(all)
+}
+/// Whether the clone that a worktree was made from is no longer there: it has
+/// moved, or the project was cloned again in its place.
+fn astray(path: &Path) -> bool {
+    kept(path).is_some_and(|dir| !dir.exists())
+}
+/// Whether the work of a ticket is in a worktree that has lost its clone: nothing
+/// of it can be committed any more.
+pub(crate) fn stranded(c: &State, t: &V) -> Result<bool> {
+    Ok(astray(&place(c, t.s("project"), t.s("id"))?))
+}
 /// Whether the worktree of a ticket is there, with the link that Git finds it by.
 /// Its record is only written once all of its files are.
 fn whole(path: &Path) -> bool {
@@ -540,7 +566,12 @@ pub(crate) fn remake(c: &State, t: &V) -> Result<Option<&'static str>> {
     let (project, id) = (t.s("project"), t.s("id"));
     let (path, record) = (place(c, project, id)?, work_path(c, id)?);
     let mut w = read(c, id)?;
-    if w.is_object() && whole(&path) {
+    // Its clone may have what it did: a person gives the ticket back first.
+    let (given, lost) = (t["state"] == "open", astray(&path));
+    if w.is_object() && lost && !given {
+        return Ok(None);
+    }
+    if w.is_object() && !lost && whole(&path) {
         return if sound(&w)? {
             Ok(None)
         } else {
@@ -548,9 +579,12 @@ pub(crate) fn remake(c: &State, t: &V) -> Result<Option<&'static str>> {
         };
     }
     let (dir, at) = (c.project_path(project)?, path.to_string_lossy());
-    // Its commits are in the clone it was made from.
+    // Its commits are in the clone it was made from, as long as there is one.
     if w.is_object() && source(&w) != dir {
-        return Ok(None);
+        if !(lost && given) {
+            return Ok(None);
+        }
+        w["repo"] = json!(dir)
     }
     let branch = format!("relais/{project}/{id}");
     let head = format!("refs/heads/{branch}");
@@ -624,11 +658,6 @@ fn last<'a>(cwd: &Path, commits: &'a [String]) -> Result<Option<&'a str>> {
         }
     }
     Ok(None)
-}
-/// Where a worktree says that its clone keeps what it has of it.
-pub(crate) fn kept(path: &Path) -> Option<PathBuf> {
-    let link = fs::read_to_string(path.join(".git")).ok()?;
-    Some(path.join(link.strip_prefix("gitdir: ")?.trim_end()))
 }
 /// The commits that a log of Git names, the last one first. A power cut may have
 /// taken its end.
@@ -982,14 +1011,22 @@ pub(crate) fn refill(path: &Path, zeroes: bool) -> Result<[Vec<String>; 3]> {
     Ok([back, [gone, new].concat(), short].map(owned))
 }
 fn verify(c: &State, w: &V) -> Result<()> {
-    let path = place(c, w.s("project"), w.s("id"))?;
-    check!(
-        tree(w) == path
-            && path.canonicalize().ok().as_ref() == Some(&path)
-            && repo(&path)?.as_ref() == Some(&path),
-        409,
-        "Unexpected worktree"
-    );
+    let (project, id) = (w.s("project"), w.s("id"));
+    let path = place(c, project, id)?;
+    let right = tree(w) == path
+        && path.canonicalize().ok().as_ref() == Some(&path)
+        && repo(&path)?.as_ref() == Some(&path);
+    if !right && astray(&path) {
+        let begun = tr(" was begun in a clone that is no longer at ");
+        let moved = tr(". If it has moved, run in its new folder: claude-relais init --project ");
+        let again = tr(". To begin again without it: claude-relais release ");
+        let from = source(w).display();
+        return Err(fault(
+            409,
+            format!("{id}{begun}{from}{moved}{project}{again}{id}"),
+        ));
+    }
+    check!(right, 409, "Unexpected worktree");
     fn common(p: &Path) -> Result<PathBuf> {
         Ok(Path::new(&git(
             p,

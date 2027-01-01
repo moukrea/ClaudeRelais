@@ -774,6 +774,10 @@ impl<'a> Runner<'a> {
             self.passes(halt::Step::Delivery, now(), self.welcome(&old))?
         }
         let paused = t["state"] == "paused";
+        // Given back since, it begins again if the clone with its work has gone.
+        if !paused && old.is_object() {
+            git::remake(self.c, t)?;
+        }
         // A review cut short is taken up again on the same commit, unless its
         // session has a note to read that no person would read after it.
         let review = paused

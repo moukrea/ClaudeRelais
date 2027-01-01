@@ -62,13 +62,15 @@ The copy holds your tickets and their history. It does not hold the settings, th
 
 If Relais has already run on that computer, the copy replaces the tickets that are there. Before step 2, remove `profile.json` and every file whose name starts with `store.sqlite` from that folder. Otherwise, each command answers “Session expired or revoked”.
 
-To keep the settings and the notes as well, stop Relais and copy the whole `profiles/local` folder instead. If the clones are not in the same place on the other computer, correct their paths as below.
+To keep the settings and the notes as well, stop Relais and copy the whole `profiles/local` folder instead. If the clones are not in the same place on the other computer, link them again as below.
 
-**You moved a clone?** Relais still looks for it at its old place, and `init` answers “Existing binding differs for shop”.
+**You moved a clone?** Run `claude-relais init` in its new folder. Relais recognizes it by its tickets, even under another name. They go on in the same worktrees and sessions, and the notes and the [pinned profile](#link-multiple-repositories) follow.
 
-1. Correct the path in `profiles/local/projects.json`.
-2. Run `claude-relais init --project shop` in the clone.
-3. If you had [pinned a profile](#link-multiple-repositories) to that folder, pin it again.
+- Relais only waits for tickets that are at work. Let them end, or stop them with `claude-relais stop ID`.
+- Name the project if none of its tickets has started, if the clone is new, or if the folder is a linked worktree (`git worktree add`): `claude-relais init --project shop`.
+- Relais cannot tell a clone from its copy. If you made one, link the original before the copy. If some of the work is missing from a clone, `init` asks which project it has.
+- A new clone does not have the unfinished work of the old one. Link the old one, or give its tickets back first with `claude-relais release ID`.
+- Past conversations stay with the former folder, as in Claude Code. If a setting names that folder, `init` tells you in which file.
 
 For a workspace folder, run `claude-relais init --space Studio` at its new place.
 
@@ -261,7 +263,7 @@ claude-relais where
 claude-relais space list
 ```
 
-Discovery looks at direct children and skips linked Git worktrees. For different commands or deeper repositories, run `init` in each clone. New projects inherit the nearest registered workspace. An existing shared project keeps its stored workspaces. An administrator can replace the list with `admin update-project catalog --space Product,Studio`.
+Discovery looks at direct children and skips linked Git worktrees. A clone that may be the one of a project that has moved is left out, with its question. For different commands or deeper repositories, run `init` in each clone. New projects inherit the nearest registered workspace. An existing shared project keeps its stored workspaces. An administrator can replace the list with `admin update-project catalog --space Product,Studio`.
 
 The closest root wins. A project conversation follows you into subdirectories. A workspace conversation sees accessible projects in this workspace linked under its folder, excluding nested workspaces. A parent folder that you have not registered still works when the projects directly under it have exactly one workspace in common. Otherwise, register it. Preview detaching a local root with `space detach Studio`, then use `space detach Studio --apply`. Projects and tickets are retained.
 

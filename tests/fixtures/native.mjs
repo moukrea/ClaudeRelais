@@ -35,8 +35,11 @@ export const fixture = (test, mode = 'normal', auto = true) => {
     RELAIS_DEVICE: 'Office',
     CLAUDE_CONFIG_DIR: join(tmp, 'config'),
   };
-  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
-  const run = (...args) => spawnSync(bin, args, { cwd, env, encoding: 'utf8', timeout: 30000 });
+  // A test that goes to another folder writes it there.
+  const here = { cwd };
+  const git = (...args) => execFileSync('git', args, { cwd: here.cwd, encoding: 'utf8' }).trim();
+  const run = (...args) =>
+    spawnSync(bin, args, { cwd: here.cwd, env, encoding: 'utf8', timeout: 30000 });
   const cli = (...args) => {
     const out = run(...args, '--json');
     assert.equal(out.status, 0, out.stderr + ' · ' + args);
@@ -63,7 +66,7 @@ export const fixture = (test, mode = 'normal', auto = true) => {
   );
   const draft = (...args) =>
     cli('ticket', 'Expected result', '--criteria', 'Return 42', '--scope', 'answer.cjs', ...args);
-  return { tmp, cwd, dir, git, run, cli, draft, env };
+  return Object.assign(here, { tmp, dir, git, run, cli, draft, env });
 };
 
 import { createHash } from 'node:crypto';

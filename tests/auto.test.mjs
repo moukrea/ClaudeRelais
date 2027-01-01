@@ -2512,6 +2512,79 @@ test('A host that is out of reach when the service starts is waited for', async 
   );
 });
 
+// Someone gives the folder of the project another place.
+const move = (f) => {
+  const old = f.cwd;
+  f.cwd = join(f.tmp, 'moved');
+  renameSync(old, f.cwd);
+  return old;
+};
+
+test('A request watched when its folder moves is watched again from the new one', async (t) => {
+  const { f, id, request, proof } = await watched(t);
+  await until(() => waits(f, id), 'its watch');
+  const run = f.service();
+  const old = move(f);
+  await until(() => !existsSync(marker(f, id)), 'the end of its watch');
+  await pause(1000);
+  // That leaves nothing to a person.
+  const { point } = f.get(id);
+  assert.ok(point.until, point.text);
+  assert.equal(f.cli('init')[0].was, old);
+  await until(
+    () => waits(f, id),
+    () => 'its watch from there · ' + run.log(),
+  );
+  request.host('green');
+  await until(
+    () => f.get(id).state === 'delivered',
+    () => 'the merge · ' + run.log(),
+  );
+  assert.ok(existsSync(proof));
+});
+
+test('A folder that moves while an agent works there is linked again once it has stopped', async (t) => {
+  const f = start(t);
+  f.rule();
+  const [id, free] = await held(f, 'worker');
+  const old = move(f);
+  const busy = `${id} is at work. Wait for its end, or stop it: claude-relais stop ${id}`;
+  assert.ok(f.run('init').stderr.includes(busy));
+  f.cli('stop', id);
+  free();
+  await until(() => !existsSync(marker(f, id)), 'the end of its job');
+  assert.equal(f.get(id).state, 'paused');
+  assert.equal(f.cli('init')[0].was, old);
+  const done = f.cli('go', id);
+  assert.equal(done.state, 'delivered', JSON.stringify(done.point));
+});
+
+test('The service waits for the new folder of a project that has moved', async (t) => {
+  const f = start(t);
+  f.rule();
+  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '50');
+  const { id } = f.draft();
+  f.cli('launch', id);
+  const old = move(f);
+  const run = f.service();
+  const away = `demo is linked to ${old}, which is not there.`;
+  await until(
+    () => run.log().includes(away),
+    () => 'the reason · ' + run.log(),
+  );
+  // It looks again after two seconds, and says it once.
+  await pause(3000);
+  assert.equal(run.log().split(away).length, 2);
+  assert.deepEqual([f.get(id).state, f.get(id).attempts], ['open', 0]);
+  // No work of its own tells this clone from another one: it is named.
+  f.cli('init', '--project', 'demo');
+  await until(
+    () => f.get(id).state === 'delivered',
+    () => 'its turn · ' + run.log(),
+    40000,
+  );
+});
+
 test('A host that was away has time to report its first check', async (t) => {
   // Without any check, a request is merged after a moment: 1,800 ms here.
   const vars = { RELAIS_TEST_FORGE_MS: '300' };

@@ -277,11 +277,13 @@ impl Runner<'_> {
     /// What stops a merge or the deployment after it goes to a person at once,
     /// and nothing tries again until they ask: a command that fails would
     /// otherwise run in a loop. A watch that is only cut short goes on later,
-    /// and so does what a silent store stops: that note is lost as well.
+    /// like that of a project whose folder has just moved, and so does what a
+    /// silent store stops: that note is lost as well.
     pub(super) fn settle(&mut self, work: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
         let done = work(self);
         if let Err(e) = &done {
-            if !self.stop.stopped() && self.t["state"] == "approval" {
+            let here = source(&self.w).exists();
+            if here && !self.stop.stopped() && self.t["state"] == "approval" {
                 if away(e) {
                     let _ = self.c.change(&self.t, "note", stuck(e)?);
                 } else {

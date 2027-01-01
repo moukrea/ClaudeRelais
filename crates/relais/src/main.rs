@@ -31,6 +31,7 @@ mod ipc;
 mod jobs;
 mod lead;
 mod mcp;
+mod moved;
 mod notify;
 mod peers;
 mod process;

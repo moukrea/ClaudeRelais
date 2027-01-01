@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     backlog,
     config::{self, State},
-    git, ipc, process,
+    git, ipc, moved, process,
 };
 use std::collections::BTreeSet;
 
@@ -199,16 +199,17 @@ pub(super) fn tune(o: &Opts) -> Result<V> {
     Ok(summary)
 }
 pub(crate) fn identify(c: &State, o: &Opts) -> Result<String> {
+    let here = env::current_dir()?;
     let id = o
         .get("project")
         .map(str::to_owned)
-        .or(c.project_at(&env::current_dir()?)?)
+        .or(c.project_at(&here)?)
         .unwrap_or_default();
-    check!(
-        !id.is_empty(),
-        400,
-        "Open a linked project or add --project ID"
-    );
+    if id.is_empty() {
+        let text = moved::hint(c, &here);
+        let text = text.unwrap_or_else(|| "Open a linked project or add --project ID".into());
+        return Err(fault(400, text));
+    }
     Ok(slug(&id)?.to_owned())
 }
 /// Whether a change of this project can land before anyone has seen it.
@@ -289,6 +290,7 @@ pub(crate) fn init(c: &Client, o: &Opts, validate_only: bool) -> Result<V> {
     let mut ids = BTreeSet::new();
     let links = c.links()?;
     let preview = discover && !o.has("apply");
+    let here = env::current_dir()?;
     let mut plans = vec![];
     // Check the whole selection before persisting a workspace mapping. In
     // particular never register an agent's temporary linked worktree.
@@ -307,11 +309,42 @@ pub(crate) fn init(c: &Client, o: &Opts, validate_only: bool) -> Result<V> {
             .and_then(|n| n.to_str())
             .unwrap_or("project");
         let fallback = config::clean_id(basename, "project");
+        let clone = moved::projects(c, path)?.seen(&me);
+        let known = &clone.known;
+        let came = |id: &str| known.iter().any(|(k, _)| k == id);
+        let named = o.get("project");
+        let ask = clone.told(path).and_then(|text| match named {
+            // Nothing tells which one it is, or whether it is a copy.
+            None => (known.len() != 1).then_some(text),
+            Some(id) if known.is_empty() || came(id) => None,
+            // A second project would begin there, and the tickets would stay with
+            // the first one.
+            Some(id) if !links.contains_key(id) => {
+                let copy = tr(". If this folder is a copy, run that in the original first.");
+                Some(text + copy)
+            }
+            Some(_) if o.has("apply") => None,
+            Some(id) => {
+                let way = tr(" to this folder instead, add --apply.");
+                Some(format!("{text}{}{id}{way}", tr(". To link ")))
+            }
+        });
+        let say = |text: String| moved::from_here(&here, path, text);
+        if let Some(text) = ask.map(say) {
+            check!(discover, 409, text);
+            // The other repositories do not wait for the answer on this one.
+            plans.push((json!({"path":path,"linked":false,"notice":text}), None));
+            continue;
+        }
         let id = slug(
-            o.get("project")
+            named
                 .or_else(|| linked.map(|(k, _)| k.as_str()))
+                .or(known.first().map(|(k, _)| k.as_str()))
                 .unwrap_or(&fallback),
         )?;
+        let came = came(id);
+        let old = links.get(id).filter(|p| *p != path);
+        let old = old.filter(|p| came || moved::gone(p, path));
         let found = me["projects"].list().iter().find(|p| p["id"] == id);
         let inherited = c.space_at(path)?;
         let target = if !requested.is_empty() {
@@ -320,7 +353,7 @@ pub(crate) fn init(c: &Client, o: &Opts, validate_only: bool) -> Result<V> {
             json!([inherited["name"].as_str().unwrap_or("Main")])
         };
         let spaces = found.map_or(&target, |p| &p["spaces"]);
-        let mut row = json!({"id":id,"path":path,"spaces":spaces});
+        let mut row = json!({"id":id,"path":path,"spaces":spaces,"was":old}).compact();
         if !(discover && worktree) {
             check!(
                 ids.insert(id.to_owned()),
@@ -337,11 +370,29 @@ pub(crate) fn init(c: &Client, o: &Opts, validate_only: bool) -> Result<V> {
             plans.push((row, None));
             continue;
         }
-        check!(
-            links.get(id).is_none_or(|p| p == path),
-            409,
-            format!("{}{id}", tr("Existing binding differs for "))
-        );
+        // Chosen for the folder this one comes from, a profile is not there yet.
+        if linked.is_none() && known.is_empty() && envvar("RELAIS_PROFILE").is_empty() {
+            if let Some(text) = moved::elsewhere(c, path)? {
+                return Err(fault(409, say(text)));
+            }
+        }
+        if let Some(at) = links.get(id).filter(|p| old.is_none() && *p != path) {
+            return Err(fault(409, say(moved::stays(id, at))));
+        }
+        if let Some(old) = old {
+            // Without any ticket to know it by, another repository may bear that
+            // name.
+            let text = tr(", which is not there. If this is the same repository, confirm with claude-relais init --project ");
+            check!(
+                came || named.is_some() || o.has("apply"),
+                409,
+                format!("{id}{}{}{text}{id}", tr(" is linked to "), old.display())
+            )
+        }
+        let moving = moved::Move::plan(c, id, old.map(PathBuf::as_path), path)?;
+        if let Some(from) = &moving.from {
+            row["was"] = json!(from)
+        }
         c.bind(id, path, false)?;
         if found.is_none() {
             check!(
@@ -350,6 +401,7 @@ pub(crate) fn init(c: &Client, o: &Opts, validate_only: bool) -> Result<V> {
                 format!("{}{id}", tr("An administrator must first create project "))
             )
         } else if linked.is_none()
+            && !came
             && !c.local()
             && git
             && !git::try_git(path, &["remote", "get-url", "origin"])?.is_empty()
@@ -408,24 +460,33 @@ pub(crate) fn init(c: &Client, o: &Opts, validate_only: bool) -> Result<V> {
             array(&target, 12, 60)?;
             field(&data["summary"], 400, 0)?;
         }
-        plans.push((row, Some((body, next))))
+        plans.push((row, Some((body, next, moving))))
     }
     if discover && !requested.is_empty() && !preview && !validate_only {
         c.bind_space(&cwd, requested[0], true)?;
     }
     let mut rows = vec![];
     for (mut row, plan) in plans {
-        if let Some((body, next)) = plan {
+        if let Some((body, next, mut moving)) = plan {
             let path = Path::new(row.s("path"));
             let inherited = c.space_at(path)?;
             let mut notices = vec![];
             notices.extend(backlog::untrusted(row.s("id"), path, &next));
+            if let Some(from) = &moving.from {
+                notices.push(tr("Its tickets and its notes follow it to this folder.").into());
+                if moved::named(&next, from) {
+                    let text = tr("Its settings still name the former folder: ");
+                    notices.push(format!("{text}{}", row.s("recipe")))
+                }
+            }
             if !validate_only {
                 if let Some(data) = body {
                     c.admin("project", data)?;
                 }
                 write_kept(row.s("recipe"), &next)?;
+                moving.start(c, path)?;
                 c.bind(row.s("id"), path, true)?;
+                moving.end(c, path)?;
                 // The service goes by them from now on.
                 ipc::signal(&c.home.join("capacity.changed"))
             }
@@ -488,7 +549,11 @@ pub(super) fn doctor(o: &Opts) -> Result<V> {
             data[k] = r[k].clone()
         }
     }
-    if !id.is_empty() {
+    if id.is_empty() {
+        if let Some(text) = moved::hint(&c, &env::current_dir()?) {
+            data["notice"] = json!(text)
+        }
+    } else {
         let path = c.project_path(&id)?;
         data.merge(json!({"project":id,"path":path,"recipe":c.recipe_path(&id)?,
         "proof":!r.s("check").is_empty()||!r.s("regression").is_empty(),"dependencies":r["deps"],"delivery":r["delivery"],"automatic":automatic(&r)}));

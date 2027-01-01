@@ -162,7 +162,17 @@ impl State {
             .max_by_key(|(_, p)| p.as_os_str().len())
             .map(|(id, _)| id))
     }
+    /// Why nothing can be done in a linked project: its folder is gone.
+    pub fn astray(&self, id: &str) -> Result<Option<String>> {
+        let links = self.links()?;
+        let old = links.get(slug(id)?).filter(|path| !path.exists());
+        let text = tr(", which is not there. If it has moved, run in its new folder: claude-relais init --project ");
+        Ok(old.map(|old| format!("{id}{}{}{text}{id}", tr(" is linked to "), old.display())))
+    }
     pub fn project_path(&self, id: &str) -> Result<PathBuf> {
+        if let Some(text) = self.astray(id)? {
+            return Err(fault(404, text));
+        }
         let p = self
             .links()?
             .get(slug(id)?)
@@ -464,6 +474,18 @@ pub(crate) fn pinned(cwd: &Path) -> Result<V> {
         return Ok(pin);
     }
     Ok(V::Null)
+}
+/// A folder that has moved keeps the profile that was chosen for it.
+pub(crate) fn repin(name: &str, old: &Path, new: &Path) -> Result<()> {
+    let (before, after) = (pin_file(old)?, pin_file(new)?);
+    let pin = read_settings(&before, V::Null)?;
+    if pin["profile"] != name || Path::new(pin.s("path")) != old {
+        return Ok(());
+    }
+    if !after.exists() {
+        write_kept(after, &registered(new, name)?)?
+    }
+    Ok(fs::remove_file(before)?)
 }
 pub(crate) fn pin_plan(cwd: &Path, name: Option<&str>) -> Result<V> {
     let path = cwd.canonicalize()?;

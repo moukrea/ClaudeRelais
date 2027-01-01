@@ -6,7 +6,15 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { bin, until } from './fixtures/native.mjs';
@@ -68,8 +76,8 @@ async function team(t, project, options = {}) {
       CLAUDE_CONFIG_DIR: join(own, 'config'),
       ...more,
     };
-    const run = (args, input = '') =>
-      spawnSync(bin, args, { cwd, env: vars, input, encoding: 'utf8', timeout: 30000 });
+    const run = (args, input = '', from = cwd) =>
+      spawnSync(bin, args, { cwd: from, env: vars, input, encoding: 'utf8', timeout: 30000 });
     const cli = (...args) => {
       const out = run([...args, '--json']);
       assert.equal(out.status, 0, out.stderr + ' · ' + args);
@@ -121,7 +129,8 @@ async function team(t, project, options = {}) {
       };
       return { say, end, use: (name, input) => invoke(value, name, input) };
     };
-    return { cwd, cli, run: (...args) => run(args), service, talk };
+    const from = (folder, ...args) => run(args, '', folder);
+    return { cwd, cli, run: (...args) => run(args), from, service, talk };
   };
   const alice = await device('alice', 'manager', '--take-offered');
   const bob = await device('bob', 'member', '--take-offered');
@@ -979,6 +988,26 @@ test('A shared store that is not updated yet still lets a start be withdrawn', a
   assert.equal(f.alice.cli('launch', id, '--off').started, false);
   assert.deepEqual(turns(f.alice), [[id, 'waits', 'not launched']]);
 });
+
+test('A clone that has moved can serve another project once its person has left the first', async (t) => {
+  const f = await team(t, 'former');
+  f.bob.cli('go', f.note(1, '--assignee', '*'), '--manual');
+  await store.admin('project', { project: 'latter' });
+  await store.admin('grant', { account: 'bob', project: 'latter', role: 'member' });
+  const moved = f.bob.cwd + ' elsewhere';
+  renameSync(f.bob.cwd, moved);
+  const init = () => f.bob.from(moved, 'init', '--project', 'latter', '--check', 'true');
+  const hint = () => JSON.parse(f.bob.from(moved, 'where', '--json').stdout).hint;
+  // As long as they belong to it, its tickets follow its clone.
+  const told = /former was linked at .* is here now\./;
+  assert.match(init().stderr, told);
+  assert.match(hint(), told);
+  await store.admin('revoke', { account: 'bob', project: 'former' });
+  assert.doesNotMatch(hint(), told);
+  const out = init();
+  assert.equal(out.status, 0, out.stderr);
+});
+
 test('A device keeps the name given when it signs in', async () => {
   const { code } = await store.admin('invite', { account: 'dana' });
   const own = { RELAIS_HOME: join(home, 'dana'), RELAIS_PROFILE: 'team', RELAIS_DEVICE: 'dana PC' };

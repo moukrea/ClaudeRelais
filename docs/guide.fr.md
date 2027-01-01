@@ -62,13 +62,15 @@ La copie contient tes tickets et leur historique. Elle ne contient ni les régla
 
 Si Relais a déjà tourné sur cet ordinateur, la copie remplace les tickets qui s’y trouvent. Avant l’étape 2, retirer de ce dossier `profile.json` et tous les fichiers dont le nom commence par `store.sqlite`. Sinon, chaque commande répond « Session expirée ou révoquée ».
 
-Pour garder aussi les réglages et les notes, arrêter Relais et copier plutôt tout le dossier `profiles/local`. Si les clones ne sont pas au même endroit sur l’autre ordinateur, corriger leurs chemins comme ci-dessous.
+Pour garder aussi les réglages et les notes, arrêter Relais et copier plutôt tout le dossier `profiles/local`. Si les clones ne sont pas au même endroit sur l’autre ordinateur, les relier comme ci-dessous.
 
-**Un clone a changé de place ?** Relais le cherche encore à l’ancienne, et `init` répond « Association existante différente pour boutique ».
+**Un clone a changé de place ?** Lancer `claude-relais init` dans son nouveau dossier. Relais le reconnaît à ses tickets, même sous un autre nom. Ils continuent dans les mêmes worktrees et les mêmes sessions, et les notes comme le [profil retenu](#lier-plusieurs-dépôts) suivent.
 
-1. Corriger le chemin dans `profiles/local/projects.json`.
-2. Lancer `claude-relais init --project boutique` dans le clone.
-3. Si un [profil était retenu](#lier-plusieurs-dépôts) pour ce dossier, le retenir à nouveau.
+- Relais n’attend que les tickets en plein travail. Les laisser finir, ou les arrêter avec `claude-relais stop ID`.
+- Nommer le projet si aucun de ses tickets n’a démarré, si le clone est nouveau ou si le dossier est un worktree lié (`git worktree add`) : `claude-relais init --project boutique`.
+- Relais ne distingue pas un clone de sa copie. S’il y en a une, lier l’original avant elle. S’il manque une partie du travail dans un clone, `init` demande quel projet il contient.
+- Un nouveau clone n’a pas le travail inachevé de l’ancien. Lier l’ancien, ou rendre d’abord ses tickets avec `claude-relais release ID`.
+- Les conversations passées restent avec l’ancien dossier, comme dans Claude Code. Si un réglage nomme ce dossier, `init` dit dans quel fichier.
 
 Pour le dossier d’un espace, lancer `claude-relais init --space Studio` à sa nouvelle place.
 
@@ -261,7 +263,7 @@ claude-relais where
 claude-relais space list
 ```
 
-La découverte regarde les enfants directs et ignore les worktrees secondaires. Pour des commandes différentes ou des dépôts plus profonds, lancer `init` dans chaque clone. Un nouveau projet hérite de l’espace déclaré le plus proche. Un projet partagé existant garde les espaces du magasin. Un administrateur peut remplacer la liste avec `admin update-project catalogue --space Produit,Studio`.
+La découverte regarde les enfants directs et ignore les worktrees secondaires. Un clone qui est peut-être celui d’un projet déplacé est laissé de côté, avec sa question. Pour des commandes différentes ou des dépôts plus profonds, lancer `init` dans chaque clone. Un nouveau projet hérite de l’espace déclaré le plus proche. Un projet partagé existant garde les espaces du magasin. Un administrateur peut remplacer la liste avec `admin update-project catalogue --space Produit,Studio`.
 
 La racine la plus proche l’emporte. Une conversation de projet te suit dans les sous-dossiers. Une conversation d’espace voit les projets accessibles de cet espace liés sous son dossier, sans les espaces imbriqués. Un dossier parent que tu n’as pas déclaré marche aussi quand les projets placés juste dessous ont exactement un espace en commun. Sinon, le déclarer. Prévisualiser le retrait d’une racine locale avec `space detach Studio`, puis lancer `space detach Studio --apply`. Les projets et les tickets sont conservés.
 

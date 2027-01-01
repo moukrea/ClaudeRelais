@@ -1,4 +1,4 @@
-use crate::{client::Client, common::*};
+use crate::{client::Client, common::*, moved};
 use std::collections::BTreeSet;
 
 pub(crate) fn resolve(c: &Client, cwd: &Path) -> Result<V> {
@@ -66,6 +66,9 @@ pub(crate) fn resolve(c: &Client, cwd: &Path) -> Result<V> {
         return Ok(scope);
     }
     if list.is_empty() {
+        if let Some(hint) = moved::hint(c, &cwd) {
+            return Ok(base.with(json!({"kind":"unbound","moved":true,"hint":hint})));
+        }
         return Ok(base.with(json!({"kind":"unbound","hint":tr("No project linked here. Enter a project or run claude-relais init --space Studio in its parent folder.")})));
     }
     let common = list[0]["spaces"]
