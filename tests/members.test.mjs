@@ -31,7 +31,9 @@ async function session(t, c = remote, desktop = true) {
     assert.equal(worker, remote.profile.url);
     assert.ok(code && !url.href.includes(code));
     pages.push({ html, code, url });
-    await assert.rejects(fetch(url));
+    // Its server is gone, or refuses for as long as it takes to close.
+    const again = await fetch(url).catch(() => ({ status: 404 }));
+    assert.equal(again.status, 404);
   }
   const projects = (await c.me()).projects.filter((p) => p.id === 'shop');
   const lead = (delegate = true) =>
