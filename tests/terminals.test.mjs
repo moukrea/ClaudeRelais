@@ -7,8 +7,8 @@ import { once } from 'node:events';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { bin, claude, fixture } from './fixtures/native.mjs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { bin, claude, fixture, until } from './fixtures/native.mjs';
 import { terminal } from './fixtures/pty.mjs';
 
 // What a conversation starts Claude Code with, in a real terminal.
@@ -269,7 +269,13 @@ test('A refusal at the Jaunt boundary cannot start an agent, retry silently or s
   await assert.rejects(
     promisify(execFile)(bin, ['go', id, '--json'], {
       cwd,
-      env: { ...env, RELAIS_LANG: 'en', RELAIS_PORTAL: channel, RELAIS_TERMINAL: 'auto' },
+      env: {
+        ...env,
+        RELAIS_LANG: 'en',
+        RELAIS_PORTAL: channel,
+        RELAIS_TERMINAL: 'auto',
+        RELAIS_TEST_RETRY_MS: '400',
+      },
       timeout: 20000,
     }),
     (e) => e.stderr?.includes(denied),
@@ -292,35 +298,111 @@ test('A refusal at the Jaunt boundary cannot start an agent, retry silently or s
   assert.equal(attempts.length, 1);
 });
 
-// The tmux server leaves with its last session: a ticket started at the
-// moment another one ends reaches it on its way out.
-for (const [message, starts, code] of [
-  ['server exited unexpectedly', 2, 0],
-  ['create window failed: no space', 1, 1],
-])
-  test('A start that tmux refuses · ' + message, (t) => {
-    const { tmp, env, run } = fixture(t);
-    const programs = join(tmp, 'bin'),
-      log = join(tmp, 'starts');
-    mkdirSync(programs);
-    const real = execFileSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim();
-    writeFileSync(
-      join(programs, 'tmux'),
-      `#!/bin/sh
+// A tmux that refuses some of the terminals it is asked for, by their rank. It
+// may be told to wait for a file first.
+const refuse = ({ tmp, env }, which, why, gate = '/') => {
+  const [programs, log] = ['bin', 'asked'].map((name) => join(tmp, name));
+  const real = execFileSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim();
+  mkdirSync(programs);
+  writeFileSync(
+    join(programs, 'tmux'),
+    `#!/bin/sh
 case " $* " in *" new-session "*)
-  echo start >> '${log}'
-  [ "$(wc -l < '${log}')" -gt 1 ] || { echo '${message}' >&2; exit 1; };;
+  echo asked >> '${log}'
+  case "$(wc -l < '${log}' | tr -d ' ')" in ${which})
+    while [ ! -e '${gate}' ]; do sleep 0.05; done
+    echo '${why}' >&2
+    exit 1;;
+  esac;;
 esac
 exec '${real}' "$@"
 `,
-      { mode: 0o700 },
-    );
-    env.PATH = programs + ':' + env.PATH;
-    const out = run('ticket', 'Answer', '--criteria', 'Return 42', '--scope', 'answer.cjs', '--start');
-    assert.equal(out.status, code, out.stderr);
-    if (code) assert.ok(out.stderr.includes('Could not start tmux. ' + message), out.stderr);
-    assert.equal(readFileSync(log, 'utf8').trim().split('\n').length, starts);
-  });
+    { mode: 0o700 },
+  );
+  Object.assign(env, { PATH: programs + ':' + env.PATH, RELAIS_TEST_RETRY_MS: '400' });
+  return () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').length : 0);
+};
+const again = (out) => out.stderr.match(/refused · .+ · tried again at /g) ?? [];
+const over = (f, id) => {
+  const job = join(f.dir, 'profiles', 'local', 'jobs', id, 'running.json');
+  return until(() => !existsSync(job), 'the end of the job');
+};
+// The tmux server leaves with its last session: a ticket started at the
+// moment another one ends reaches it on its way out.
+test('A start that reaches the tmux server on its way out gets a new one at once', (t) => {
+  const f = fixture(t);
+  const asked = refuse(f, '1', 'server exited unexpectedly');
+  const out = f.run('go', f.draft().id);
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual([asked(), again(out)], [2, []]);
+});
+// The second agent of a ticket reads the change, once its checks have passed.
+const reviewed = (t) => {
+  const f = fixture(t, 'normal', false);
+  f.cli('admin', 'update-project', 'demo', '--approval', 'checks');
+  f.cli('init', '--project', 'demo', '--sensitive', '*.cjs');
+  const count = (id, action) => f.cli('show', id).events.filter((e) => e.action === action).length;
+  const roles = (id) => f.cli('runs', id).map((r) => r.role);
+  return Object.assign(f, { count, roles });
+};
+test('An agent that tmux refuses a terminal asks again for it, and nothing is done twice', (t) => {
+  const f = reviewed(t);
+  refuse(f, '2', 'create window failed: no space');
+  const { id } = f.draft();
+  const out = f.run('go', id);
+  assert.equal(out.status, 0, out.stderr);
+  const why = 'refused · Could not start tmux. create window failed: no space · tried again at ';
+  assert.deepEqual(again(out), [why]);
+  assert.equal(f.cli('show', id).ticket.state, 'delivered');
+  assert.deepEqual([f.count(id, 'submit'), f.count(id, 'incident')], [1, 0]);
+  assert.deepEqual(f.roles(id), ['worker', 'review']);
+});
+test('An agent that never gets its terminal is left to a person, who resumes it where it was', (t) => {
+  const f = reviewed(t);
+  const asked = refuse(f, '2|3|4|5', 'create window failed: no space');
+  const { id } = f.draft();
+  const out = f.run('go', id);
+  assert.equal(out.status, 1);
+  assert.match(out.stderr, /Could not start tmux\. create window failed: no space/);
+  assert.deepEqual([asked(), again(out).length], [5, 3]);
+  const { state, point } = f.cli('show', id).ticket;
+  assert.deepEqual([state, point.kind, point.step], ['paused', 'machine', 'review']);
+  assert.equal(f.cli('go', id).state, 'delivered');
+  assert.equal(f.count(id, 'submit'), 1);
+  assert.deepEqual(f.roles(id), ['worker', 'review']);
+});
+test('A general pause also holds an agent that waits for its terminal', async (t) => {
+  const f = reviewed(t);
+  const gate = join(f.tmp, 'paused');
+  const asked = refuse(f, '2', 'create window failed: no space', gate);
+  const { id } = f.draft('--start', '--background');
+  await until(() => asked() === 2, 'its terminal', 40000);
+  f.cli('admin', 'pause');
+  writeFileSync(gate, '');
+  await over(f, id);
+  const { state, point } = f.cli('show', id).ticket;
+  assert.equal(state, 'paused');
+  assert.match(point.text, /Launches are paused/);
+  assert.equal(asked(), 2);
+  f.cli('admin', 'pause', '--off');
+  assert.equal(f.cli('go', id).state, 'delivered');
+  assert.deepEqual(f.roles(id), ['worker', 'review']);
+});
+test('An agent that waits for its terminal stops as soon as it is asked to', async (t) => {
+  const f = fixture(t);
+  const asked = refuse(f, '*', 'create window failed: no space');
+  // It would ask again after a quarter of that.
+  f.env.RELAIS_TEST_RETRY_MS = '160000';
+  const { id } = f.draft('--start', '--background');
+  await until(asked, 'the refusal', 40000);
+  f.cli('stop', id);
+  const point = () => f.cli('show', id).ticket.point;
+  await until(
+    () => point()?.kind === 'pause',
+    () => 'the pause · ' + JSON.stringify(point()),
+  );
+  assert.equal(asked(), 1);
+});
 test('A tmux that cannot run is found out before the ticket is taken', (t) => {
   const f = fixture(t);
   const programs = join(f.tmp, 'bin');

@@ -697,7 +697,12 @@ pub(super) fn execute(run: &Run, mut start: V) -> Result<V> {
     let never_started = runner.opening.is_some();
     let outcome = runner.finish(&rx);
     if never_started {
-        bail!("{}", outcome.s("error"))
+        let why = outcome.s("error");
+        // What a person refuses in Jaunt is not asked for again.
+        if runner.terminal["backend"] == "jaunt" {
+            bail!("{why}")
+        }
+        return Err(fault(super::UNOPENED, why));
     }
     Ok(outcome)
 }

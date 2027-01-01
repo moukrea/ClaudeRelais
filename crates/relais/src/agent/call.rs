@@ -96,6 +96,17 @@ fn tools(run: &Run, t: &V, work: Arc<Mutex<V>>, red_file: PathBuf) -> Result<Mcp
     })
 }
 impl Runner<'_> {
+    /// What must hold each time a session opens.
+    fn allowed(&mut self) -> Result<()> {
+        self.ownership()?;
+        // A general pause also holds the next session of a run already under way.
+        check!(
+            !self.me()?.b("paused"),
+            409,
+            "Launches are paused. Lift the pause with claude-relais admin pause --off."
+        );
+        Ok(())
+    }
     pub(super) fn call(&mut self, role: &'static str, fast: Option<&express::Packet>) -> Result<V> {
         if role == "worker"
             && self.t["session"] == self.w["session"]
@@ -108,13 +119,7 @@ impl Runner<'_> {
             self.w.without(&["handed"]);
             git::save(self.c, &self.w)?
         }
-        self.ownership()?;
-        // A general pause also holds the next session of a run already under way.
-        check!(
-            !self.me()?.b("paused"),
-            409,
-            "Launches are paused. Lift the pause with claude-relais admin pause --off."
-        );
+        self.allowed()?;
         let mut details = self.details()?;
         let mut patch = String::new();
         if let Some(packet) = fast {
@@ -460,6 +465,25 @@ impl Runner<'_> {
         atomic(&file, &text)?;
         Ok((text, file))
     }
+    /// Opens a session. Without a terminal, nothing has begun: on a machine that
+    /// has too much to do, the next one may open.
+    fn begin(&mut self, run: &Run) -> Result<V> {
+        for part in [4, 2, 1] {
+            let e = match run.execute() {
+                Err(e) if status(&e) == session::UNOPENED && !self.stop.stopped() => e,
+                done => return done,
+            };
+            let wait = jobs::pause() / part;
+            // In a conversation, the screen is the one of Claude Code.
+            if session::LEAD_PORTAL.get().is_none() {
+                let refused = json!({"why":e.to_string(),"at":now() + wait});
+                let _ = writeln!(io::stderr(), "Relais · {}", backlog::refusal(&refused));
+            }
+            forge::rest(&self.stop, Duration::from_millis(wait as u64))?;
+            self.allowed()?
+        }
+        run.execute()
+    }
     /// One session of a call, with its usage recorded on the ticket.
     fn attempt(
         &mut self,
@@ -473,7 +497,7 @@ impl Runner<'_> {
         let started = now();
         // Asked aside, it delays nothing.
         let account = std::thread::spawn(continuation::account);
-        let result = run.execute();
+        let result = self.begin(run);
         if let Some(work) = work {
             self.w = work.lock().unwrap().clone()
         }

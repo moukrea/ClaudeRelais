@@ -16,6 +16,9 @@ use crate::{
 };
 
 pub(crate) static LEAD_PORTAL: OnceLock<PathBuf> = OnceLock::new();
+/// The code of a session that got no terminal: nothing has begun, and the next
+/// one may open.
+pub(crate) const UNOPENED: u16 = 425;
 pub(crate) fn portal_path() -> PathBuf {
     LEAD_PORTAL
         .get()
