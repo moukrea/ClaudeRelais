@@ -614,6 +614,27 @@ test('A worktree that has lost its link leaves other repositories alone', (t) =>
     writeFileSync(answer, 'module.exports = 41\n');
   }
 });
+test('A branch put right is told of, even where its worktree is on another one', (t) => {
+  const { git, cli, draft, cwd } = fixture(t, 'normal', false);
+  const { id } = draft();
+  const { worktree, branch } = cli('go', id, '--manual');
+  const as = ['-c', 'user.name=Test', '-c', 'user.email=test@localhost'];
+  const commit = (text) => {
+    writeFileSync(join(worktree, 'answer.cjs'), text);
+    git('-C', worktree, ...as, 'commit', '-qam', 'The answer');
+    return git('rev-parse', branch);
+  };
+  const [first, last] = [commit('module.exports = 41\n'), commit('module.exports = 42\n')];
+  git('-C', worktree, 'switch', '-q', '-c', 'attempt');
+  rmSync(join(cwd, '.git/objects', last.slice(0, 2), last.slice(2)), { force: true });
+  const { state, point } = cli('stop', id);
+  assert.equal(state, 'paused');
+  assert.match(point.text, /taken back to its last whole commit/);
+  assert.match(point.text, /Work branch changed/);
+  assert.equal(git('rev-parse', branch), first);
+  git('-C', worktree, 'switch', '-qf', branch);
+  assert.equal(git('-C', worktree, 'status', '--porcelain'), '');
+});
 test('A branch that Git keeps without a log of its own is never taken back to its base', (t) => {
   const before = process.env.GIT_DEFAULT_REF_FORMAT;
   process.env.GIT_DEFAULT_REF_FORMAT = 'reftable';

@@ -210,7 +210,14 @@ pub(crate) fn recover(c: &Client, t: &V) -> Result<V> {
                 "Files found empty, with nothing to put back · ",
                 "Files whose last lines were lost · ",
             ];
-            let found = git::refill(tree(&w), git::zeroes(tree(&w)))?;
+            let found = match git::refill(tree(&w), git::zeroes(tree(&w))) {
+                // What was put right is told all the same.
+                Err(e) if !lost.is_empty() => {
+                    lost.push(cut(&e.to_string(), 200).to_owned());
+                    Default::default()
+                }
+                found => found?,
+            };
             for (text, names) in texts.into_iter().zip(found) {
                 if !names.is_empty() {
                     lost.push(tr(text).to_owned() + &listed(&names))
