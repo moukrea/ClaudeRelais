@@ -46,7 +46,12 @@ pub(crate) struct Row<'a> {
     pub until: i64,
     /// The tickets its launch works through: a bundle runs its steps in turn.
     pub steps: Vec<V>,
+    /// Its rank among those that may start, whatever their project.
+    pub rank: Rank<'a>,
 }
+/// What was cut comes first, then the tickets of this person, the most urgent
+/// ones, those that change no file of a work not delivered yet, the oldest.
+pub(crate) type Rank<'a> = (bool, bool, i64, bool, i64, &'a str);
 impl Row<'_> {
     /// The name of the permit its launch leaves.
     pub fn launch(&self) -> String {
@@ -434,6 +439,7 @@ pub(crate) fn plan<'a>(
         why,
         until,
         steps: vec![],
+        rank: Rank::default(),
     };
     let (mut rows, mut queue, mut rest) = (vec![], vec![], vec![]);
     let mut busy = vec![];
@@ -501,25 +507,26 @@ pub(crate) fn plan<'a>(
             rest.push(row(t, Turn::Waits, refusal(&refused), at));
             continue;
         }
-        queue.push((t, turn))
+        queue.push((Rank::default(), t, turn))
     }
     let needs = needs(tickets, account, takes);
     // Work that has not landed yet would conflict with a change made next to it.
     let kept = |t: &&V| t.has("claim") && !runs(t);
     let unlanded = tickets.iter().filter(kept).collect::<Vec<_>>();
-    queue.sort_by_key(|(t, turn)| {
+    for (rank, t, turn) in &mut queue {
+        let (t, cut) = (*t, *turn == Turn::Again);
         let (theirs, priority) = needs[t.s("id")];
-        let near = *turn == Turn::Start && unlanded.iter().any(|u| shares(t, u));
-        let age = (t.i("created"), t.s("id"));
-        (*turn != Turn::Again, theirs, priority, near, age)
-    });
+        let near = !cut && unlanded.iter().any(|u| shares(t, u));
+        *rank = (!cut, theirs, priority, near, t.i("created"), t.s("id"))
+    }
+    queue.sort_by_key(|(rank, ..)| *rank);
     let (all, room) = (places(me, project), jobs::room(c)?);
     let (mut taken, mut left) = (busy.len() as i64, room);
     // The end of a run is an event, and the silence of its device is not.
     let watched = |t: &&&V| t["claim"].b("watched") && t["claim"]["device"] != c.device();
     let silent = busy.iter().filter(watched).map(|t| heard(t)).min();
     let mut ahead: Vec<&V> = vec![];
-    for (t, turn) in queue {
+    for (rank, t, turn) in queue {
         let why = |text: &str, other: &V| Some(format!("{}{}", tr(text), other.s("id")));
         let mut held = None;
         if turn == Turn::Start {
@@ -555,6 +562,7 @@ pub(crate) fn plan<'a>(
         }
         let next = Row {
             steps: steps(c, t)?,
+            rank,
             ..row(t, turn, String::new(), 0)
         };
         if let Some(why) = spoiled(c, project, r, &next) {
@@ -957,6 +965,7 @@ mod tests {
                 why: String::new(),
                 until: 0,
                 steps: vec![one.clone(), two.clone()],
+                rank: Rank::default(),
             };
             let why = spoiled(&c, "demo", &r, &row);
             why.is_some_and(|why| why.contains("11.00/12.00"))

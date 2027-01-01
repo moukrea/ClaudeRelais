@@ -12,7 +12,7 @@ use crate::{
     continuation, ipc, jobs, usage,
 };
 use chrono::{Local, TimeZone};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::MetadataExt;
 use std::sync::mpsc::RecvTimeoutError;
 
@@ -38,6 +38,12 @@ fn looked(path: &Path) -> i64 {
 fn signed() -> [i64; 3] {
     let root = usage::claude_root().unwrap_or_default();
     [".credentials.json", ".claude.json", "../.claude.json"].map(|file| looked(&root.join(file)))
+}
+/// What waits with a ticket that could not be launched.
+enum Held {
+    Nothing,
+    Project,
+    Everything,
 }
 struct Service {
     c: Client,
@@ -97,10 +103,15 @@ impl Service {
         );
         Ok(true)
     }
-    fn start(&mut self, project: &str, r: &V, me: &V) -> Result<()> {
-        let account = me["actor"].s("account");
-        let tickets = backlog::open(&self.c, &json!(project))?;
-        for t in &tickets {
+    /// The tickets of a project that may start now, in their order.
+    fn due<'a>(
+        &mut self,
+        project: &str,
+        r: &V,
+        me: &V,
+        tickets: &'a [V],
+    ) -> Result<Vec<backlog::Row<'a>>> {
+        for t in tickets {
             let (id, claim) = (t.s("id"), &t["claim"]);
             if claim.is_object() {
                 let line = self.launched.remove(id);
@@ -113,81 +124,92 @@ impl Service {
                 log(&format!("{}{id}", tr("Interrupted, freed ")))
             }
         }
-        let rows = backlog::plan(&self.c, project, r, me, &tickets, false)?;
+        let mut rows = backlog::plan(&self.c, project, r, me, tickets, false)?;
         for row in rows.iter().filter(|row| row.until > 0) {
             self.wake(row.until.max(now() + 1000))
         }
-        if let Some(why) = backlog::unanswered(&self.c, &tickets) {
+        if let Some(why) = backlog::unanswered(&self.c, tickets) {
             self.say(project, format!("{project} · {why}"));
-            return Ok(());
+            return Ok(vec![]);
         }
-        let due = |row: &&backlog::Row| matches!(row.turn, Turn::Again | Turn::Start);
-        let mut asked = None;
-        for row in rows.iter().filter(due) {
-            let (t, id) = (row.t, row.t.s("id"));
-            // The launch would be refused.
-            if row.turn == Turn::Start {
-                if asked.is_none() {
-                    asked = Some(backlog::asked(&self.c, account)?)
-                }
-                if asked >= Some(r.i("maxDecisions")) {
-                    self.say(
-                        project,
-                        format!(
-                            "{project}{}",
-                            tr(" · too many decisions wait for a reply. Tickets wait for them.")
-                        ),
-                    );
-                    return Ok(());
-                }
+        rows.retain(|row| matches!(row.turn, Turn::Again | Turn::Start));
+        Ok(rows)
+    }
+    /// Launches one of them, or says what holds it back. `asked` counts the
+    /// decisions that wait for this person, once for each pass.
+    fn start(
+        &mut self,
+        project: &str,
+        r: &V,
+        me: &V,
+        row: &backlog::Row,
+        asked: &mut Option<i64>,
+    ) -> Result<Held> {
+        let (t, id) = (row.t, row.t.s("id"));
+        // The launch would be refused.
+        if row.turn == Turn::Start {
+            if asked.is_none() {
+                *asked = Some(backlog::asked(&self.c, me["actor"].s("account"))?)
             }
-            let mut purse = Purse::open(&self.c)?;
-            let (left, spent) = purse.left(&self.c, project, r)?;
-            if let Some(why) = backlog::dry(r, left, spent) {
-                self.wake(purse.midnight);
-                self.say(project, format!("{project} · {}", tr(why)));
-                return Ok(());
+            if *asked >= Some(r.i("maxDecisions")) {
+                let text = tr(" · too many decisions wait for a reply. Tickets wait for them.");
+                self.say(project, format!("{project}{text}"));
+                return Ok(Held::Project);
             }
-            // What the ticket, or the bundle, has cost so far counts in its limit.
-            let past = row.past();
-            let limit = r.n("budget").min(past + left);
-            let options = json!({"budget":limit,"bundle":t.has("bundle"),"auto":true});
-            // One launch for each revision of a ticket. Refused before any
-            // work, it leaves no permit and is tried again later.
-            let permit = jobs::dir(&self.c, id)?.join(row.launch());
-            if permit.exists() {
-                continue;
-            }
-            // This pass may have begun before a session met a limit, and read
-            // the list after.
-            if self.held()? {
-                return Ok(());
-            }
-            match jobs::when_free(&self.c, t, &permit, &options) {
-                Ok(Some(_)) => {
-                    purse.grant(&self.c, project, row, limit - past)?;
-                    self.said.remove(project);
-                    let line = format!(
-                        "{}{id} · {project} · {}",
-                        tr(if row.turn == Turn::Again {
-                            "Resumed "
-                        } else {
-                            "Started "
-                        }),
-                        one_line(t.s("title"), 120)
-                    );
-                    if self.c.local() || t["claim"].is_object() {
-                        log(&line)
+        }
+        let mut purse = Purse::open(&self.c)?;
+        let (left, spent) = purse.left(&self.c, project, r)?;
+        if let Some(why) = backlog::dry(r, left, spent) {
+            self.wake(purse.midnight);
+            self.say(project, format!("{project} · {}", tr(why)));
+            return Ok(Held::Project);
+        }
+        // What the ticket, or the bundle, has cost so far counts in its limit.
+        let past = row.past();
+        let limit = r.n("budget").min(past + left);
+        let options = json!({"budget":limit,"bundle":t.has("bundle"),"auto":true});
+        // One launch for each revision of a ticket. Refused before any work, it
+        // leaves no permit and is tried again later.
+        let permit = jobs::dir(&self.c, id)?.join(row.launch());
+        if permit.exists() {
+            return Ok(Held::Nothing);
+        }
+        // This pass may have begun before a session met a limit, and read the
+        // list after.
+        if self.held()? {
+            return Ok(Held::Everything);
+        }
+        match jobs::when_free(&self.c, t, &permit, &options) {
+            Ok(Some(_)) => {
+                purse.grant(&self.c, project, row, limit - past)?;
+                self.said.remove(project);
+                let line = format!(
+                    "{}{id} · {project} · {}",
+                    tr(if row.turn == Turn::Again {
+                        "Resumed "
                     } else {
-                        self.launched.insert(id.to_owned(), line);
-                    }
+                        "Started "
+                    }),
+                    one_line(t.s("title"), 120)
+                );
+                if self.c.local() || t["claim"].is_object() {
+                    log(&line)
+                } else {
+                    self.launched.insert(id.to_owned(), line);
                 }
-                // No place on this machine. The end of a run is an event.
-                Ok(None) => break,
-                Err(e) => log(&format!("{id} · {}", local_error(&e.to_string()))),
             }
+            // No place on this machine, or this ticket has just started. The end
+            // of a run is an event.
+            Ok(None) => {
+                return Ok(if jobs::room(&self.c)? > 0 {
+                    Held::Project
+                } else {
+                    Held::Everything
+                })
+            }
+            Err(e) => log(&format!("{id} · {}", local_error(&e.to_string()))),
         }
-        Ok(())
+        Ok(Held::Nothing)
     }
     /// A request whose watch ended with the machine is watched again, once for
     /// each start of the service. One that a person merges on its host is looked
@@ -269,25 +291,52 @@ impl Service {
             return Ok(());
         }
         let mut stopped = Ok(());
+        // What stops one project does not stop the others.
+        let mut stop = |project: &str, e: anyhow::Error| {
+            stopped = Err(anyhow!("{project} · {}", local_error(&e.to_string())))
+        };
+        let mut lists = vec![];
         for project in self.c.links()?.into_keys() {
-            if !me["projects"]
-                .list()
-                .iter()
-                .any(|p| p["id"] == project && p["role"] != "reader")
-            {
+            let member = |p: &V| p["id"] == project && p["role"] != "reader";
+            if !me["projects"].list().iter().any(member) {
                 continue;
             }
-            let done = self.c.recipe(&project).and_then(|r| {
-                if r.b("autoStart") {
-                    self.start(&project, &r, &me)
+            let list = self.c.recipe(&project).and_then(|r| {
+                let tickets = if r.b("autoStart") {
+                    Some(backlog::open(&self.c, &json!(project))?)
                 } else {
-                    Ok(())
-                }
+                    None
+                };
+                Ok((r, tickets))
             });
-            // What stops one project does not stop the others.
-            if let Err(e) = done {
-                stopped = Err(anyhow!("{project} · {}", local_error(&e.to_string())))
+            match list {
+                Ok((r, Some(tickets))) => lists.push((project, r, tickets)),
+                Ok((_, None)) => {}
+                Err(e) => stop(&project, e),
             }
+        }
+        let mut due = vec![];
+        for (project, r, tickets) in &lists {
+            match self.due(project, r, &me, tickets) {
+                Ok(rows) => due.extend(rows.into_iter().map(|row| (project, r, row))),
+                Err(e) => stop(project, e),
+            }
+        }
+        // The projects share the places of this machine: whose turn it is goes
+        // by the tickets, not by the project.
+        due.sort_by_key(|(.., row)| row.rank);
+        let (mut asked, mut closed) = (None, BTreeSet::new());
+        for (project, r, row) in &due {
+            if closed.contains(project) {
+                continue;
+            }
+            match self.start(project, r, &me, row, &mut asked) {
+                Ok(Held::Nothing) => continue,
+                Ok(Held::Project) => {}
+                Ok(Held::Everything) => break,
+                Err(e) => stop(project, e),
+            }
+            closed.insert(project);
         }
         for (id, launch) in jobs::refused(&self.c)? {
             self.wake(launch.i("at"));

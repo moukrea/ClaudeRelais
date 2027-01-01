@@ -428,6 +428,7 @@ Changing what a ticket asks for withdraws its start: ask for it again with `laun
 - A ticket that depends on others starts once they are delivered, on whichever device that happens.
 - Two tickets that change the same files do not start side by side. Relais compares what they name with `--scope`, a file with the folder that holds it included. Without `--scope` there is nothing to compare: the conflict, if any, is settled at delivery.
 - At first, one ticket of a project runs at a time. `claude-relais admin update-project ID --parallel 3` opens three places, for everyone together.
+- The projects that start their tickets alone share the [places of a machine](#what-limits-the-spending) in this same order.
 
 These rules hold nothing back when you name a ticket: `go ID` starts it at once, unless a dependency or a place is missing.
 

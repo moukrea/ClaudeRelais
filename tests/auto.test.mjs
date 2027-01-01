@@ -718,6 +718,16 @@ test('A cut ticket whose launch is refused before any work is tried again too', 
   await until(() => f.get(id).state === 'delivered', 'the next try', 40000);
 });
 
+// Another project of this machine, with the same files.
+const another = (f, name) => {
+  const there = join(f.tmp, name);
+  f.git('clone', '-q', f.cwd, there);
+  return (...args) => {
+    const options = { cwd: there, env: f.env, encoding: 'utf8' };
+    return JSON.parse(execFileSync(bin, [...args, '--json'], options));
+  };
+};
+
 test('Files that a power cut left empty hold nothing back', async (t) => {
   const f = start(t);
   f.rule();
@@ -745,6 +755,35 @@ test('Files that a power cut left empty hold nothing back', async (t) => {
     () => f.get(id).state === 'delivered',
     () => 'its end · ' + run.log(),
   );
+});
+
+test('The projects of a machine share its places in the order of their tickets', async (t) => {
+  const f = start(t, 'report');
+  f.cli('tune', '--max-runs', '1');
+  // It comes last in the alphabet.
+  const late = another(f, 'zeta');
+  const ticket = ['ticket', 'Read it', '--criteria', 'Say what it does', '--proof', 'report'];
+  const asked = [];
+  for (const [cli, project, priority] of [
+    [f.cli, 'demo', '2'],
+    [late, 'zeta', '1'],
+  ]) {
+    const check = ['--check', 'node --check answer.cjs', '--trusted', '--accept'];
+    cli('init', '--project', project, ...check, '--auto-start', '--day-budget', '50');
+    cli('admin', 'update-project', project, '--approval', 'checks');
+    const { id } = cli(...ticket, '--priority', priority);
+    cli('launch', id);
+    asked.push(id);
+  }
+  const run = f.service();
+  const done = () => asked.filter((id) => f.get(id).state === 'delivered');
+  await until(
+    () => done().length === 2,
+    () => 'both reports · ' + run.log(),
+    40000,
+  );
+  const started = [...run.log().matchAll(/Started (R-[A-F0-9]{10})/g)].map(([, id]) => id);
+  assert.deepEqual(started, asked.reverse());
 });
 
 test('A limit set while the service runs is followed at once, however low', async (t) => {

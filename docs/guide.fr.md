@@ -428,6 +428,7 @@ Changer ce qu’un ticket demande retire son départ : le redemander avec `launc
 - Un ticket qui dépend d’autres part quand ils sont livrés, sur quelque poste que ce soit.
 - Deux tickets qui changent les mêmes fichiers ne partent pas côte à côte. Relais compare ce qu’ils nomment avec `--scope`, y compris un fichier et le dossier qui le contient. Sans `--scope`, il n’y a rien à comparer : le conflit éventuel se règle à la livraison.
 - Au départ, un seul ticket du projet tourne à la fois. `claude-relais admin update-project ID --parallel 3` ouvre trois places, pour tout le monde ensemble.
+- Les projets qui démarrent leurs tickets seuls se partagent les [places d’une machine](#ce-qui-limite-la-dépense) dans ce même ordre.
 
 Ces règles ne retiennent rien quand tu nommes un ticket : `go ID` le lance tout de suite, sauf s’il manque une dépendance ou une place.
 
