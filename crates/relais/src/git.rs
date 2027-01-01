@@ -13,6 +13,11 @@ pub(crate) fn command(cwd: &Path) -> Command {
             "commit.gpgsign=false",
             "-c",
             "core.quotePath=false",
+            // Git leaves it to the machine to put a new commit on the disk. A
+            // power cut would empty it, and the branch with it. The branch itself
+            // never goes there ahead of the files: older ones would undo it.
+            "-c",
+            "core.fsync=loose-object",
         ])
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")

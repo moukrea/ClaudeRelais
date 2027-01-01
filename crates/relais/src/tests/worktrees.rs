@@ -53,6 +53,24 @@ fn a_command_that_gives_no_answer_says_which_one_it_was() {
     assert!(e.to_string().starts_with("Git status · "), "{e}");
 }
 #[test]
+fn what_relais_commits_is_put_on_the_disk() -> Result<()> {
+    let Fixture { root, _tmp, .. } = fixture()?;
+    let flushed = |args: &[&str]| -> Result<bool> {
+        let log = _tmp.path().join("trace");
+        let mut cmd = command(&root);
+        let out = cmd.args(args).env("GIT_TRACE2_EVENT", &log).output()?;
+        ensure!(out.status.success(), "{args:?}");
+        let text = fs::read_to_string(&log)?;
+        fs::remove_file(log)?;
+        Ok(text.contains("hardware-flush"))
+    };
+    assert!(flushed(&["commit", "--allow-empty", "-m", "Work"])?);
+    // Ahead of its files, a branch would be undone by them after a power cut.
+    assert!(!flushed(&["branch", "kept"])?);
+    assert!(!flushed(&["status"])?);
+    Ok(())
+}
+#[test]
 fn red_green_and_integration_preserve_local_edits() -> Result<()> {
     let Fixture {
         c,
