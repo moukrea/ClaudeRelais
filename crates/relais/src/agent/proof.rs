@@ -409,7 +409,7 @@ impl Runner<'_> {
     /// at it before Relais merges it: its checks then run on the latest base.
     fn publish(&mut self, commit: &str) -> Result<Option<Vec<V>>> {
         let follow = self.r["merge"] != "person";
-        let merged = forge::merged(&self.w, &self.t, &self.r)?;
+        let merged = self.requests(|| forge::merged(&self.w, &self.t, &self.r))?;
         if merged.is_none() && self.ruled() && follow && git::overtaken(&self.w)? {
             return Ok(None);
         }
@@ -422,7 +422,12 @@ impl Runner<'_> {
             Some(request) => request,
             None => {
                 git::assert_base(&self.w)?;
-                forge::publish(self.c, &mut self.w, &self.t, &self.r, &self.stop)?
+                let mut w = self.w.clone();
+                let send = || forge::publish(self.c, &mut w, &self.t, &self.r, &self.stop);
+                let request = self.requests(send);
+                // What was pushed is known, even if the host then failed.
+                self.w = w;
+                request?
             }
         };
         self.set(
@@ -468,7 +473,7 @@ impl Runner<'_> {
     fn arrived(&self) -> Result<bool> {
         let (t, r) = (&self.t, &self.r);
         if !intermediate(t) && r["delivery"] != "integration" {
-            return Ok(forge::merged(&self.w, t, r)?.is_some());
+            return Ok(self.requests(|| forge::merged(&self.w, t, r))?.is_some());
         }
         let live = git::current_base(self.c, t.s("project"), r, t)?;
         git::arrived(t, r, &self.w, &live)

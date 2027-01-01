@@ -9,7 +9,7 @@ use crate::{
     continuation,
     desk::service,
     dossier::put_off,
-    git, jobs, process,
+    git, halt, jobs, process,
     session::{self, terminals},
     usage,
 };
@@ -527,6 +527,17 @@ pub(crate) fn plan<'a>(
     let silent = busy.iter().filter(watched).map(|t| heard(t)).min();
     let mut ahead: Vec<&V> = vec![];
     for (rank, t, turn) in queue {
+        // What stops it would stop any other one there, and takes no turn away.
+        // A person who asks by hand sees for themselves.
+        let halted = if hand { V::Null } else { halt::wait(c, t)? };
+        if halted.is_object() {
+            // Once that time has passed, a launch finds out whether it is over.
+            // It ends with an event, unless it was killed.
+            let at = halted.i("at");
+            let until = if at > now() { at } else { now() + 60_000 };
+            rows.push(row(t, Turn::Waits, refusal(&halted), until));
+            continue;
+        }
         let why = |text: &str, other: &V| Some(format!("{}{}", tr(text), other.s("id")));
         let mut held = None;
         if turn == Turn::Start {

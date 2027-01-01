@@ -26,6 +26,24 @@ fn remote(w: &V, cli: &str, args: &[&str]) -> Result<String> {
     );
     Ok(out.out.trim().into())
 }
+/// Whether a Git host gave no answer, in the words of Git, of its own tool or
+/// of the time limit that cut them, or asks to be tried again. One that refuses
+/// has answered.
+pub(crate) fn unreached(said: &str) -> bool {
+    re!(r"(?i)could not resolve (host|proxy)|name resolution|failed to connect to|error connecting to|connection (refused|reset|timed out|timeout|closed by)|closed by remote host|(operation|resolving) timed out|network is unreachable|no route to host|no such host|(i/o|handshake) timeout|deadline exceeded|\beof\b|broken pipe|empty reply from server|unexpected disconnect|rpc failed; curl|ssl_error_syscall|not closed cleanly|non-properly terminated|server misbehaving|returned error: (429|5\d\d)|(\bhttp|status code:|https?://\S+:) (429|5\d\d)|rate limit|something went wrong while executing|base branch was modified|command timed out after|délai de commande dépassé")
+        .is_match(said)
+}
+/// Whether it wants to know who is there, and this machine has no answer: only
+/// a person signs in, unless what keeps their sign-in is still starting.
+pub(crate) fn unsigned(said: &str) -> bool {
+    re!(r"(?i)could not read (username|password)|authentication failed|permission denied \(publickey|(\bhttp|status code:|returned error:|https?://\S+:) 401|bad credentials|\bauth login\b")
+        .is_match(said)
+}
+/// Whether its Git host alone stopped what an error tells of. What the commands
+/// of a project say of theirs is for a person.
+pub(crate) fn kept(said: &str) -> bool {
+    re!(r"^(Git|gh|glab) ").is_match(said) && (unreached(said) || unsigned(said))
+}
 /// How long a host is left before it is asked again.
 pub(crate) fn pace() -> Duration {
     Duration::from_millis(envvar("RELAIS_TEST_FORGE_MS").parse().unwrap_or(15_000))
@@ -405,6 +423,84 @@ pub(crate) fn publish(c: &State, record: &mut V, t: &V, r: &V, stop: &Cancel) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_host_that_is_away_is_told_from_one_that_refuses() {
+        for said in [
+            "Git fetch · fatal: unable to access 'https://github.com/a/b.git/': Could not resolve host: github.com",
+            "Git fetch · fatal: unable to access 'https://github.com/a/b.git/': Failed to connect to github.com port 443 after 21 ms: Could not connect to server",
+            "Git fetch · ssh: connect to host github.com port 22: Connection refused fatal: Could not read from remote repository.",
+            "Git fetch · ssh: Could not resolve hostname github.com: Temporary failure in name resolution",
+            "Git push · error: RPC failed; curl 56 Recv failure: Connection reset by peer fatal: early EOF",
+            "Git push · error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly: CANCEL (err 8)",
+            "Git fetch · fatal: unable to access 'https://github.com/a/b.git/': Could not resolve proxy: proxy.example.test",
+            "Git fetch · fatal: unable to access 'https://github.com/a/b.git/': Resolving timed out after 5000 milliseconds",
+            "Git fetch · fatal: unable to access 'https://github.com/a/b.git/': SSL connection timeout",
+            "Git fetch · fatal: unable to access 'https://github.com/a/b.git/': Empty reply from server",
+            "Git fetch · fatal: unable to access 'https://github.com/a/b.git/': OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to github.com:443",
+            "Git fetch · fatal: unable to access 'https://github.com/a/b.git/': GnuTLS recv error (-110): The TLS connection was non-properly terminated.",
+            "Git fetch · Connection closed by 192.0.2.1 port 22 fatal: Could not read from remote repository.",
+            "Git fetch · kex_exchange_identification: Connection closed by remote host fatal: Could not read from remote repository.",
+            "Git push · client_loop: send disconnect: Broken pipe fatal: the remote end hung up unexpectedly",
+            "Git fetch · fatal: unable to access 'https://github.com/a/b.git/': The requested URL returned error: 503",
+            "Git fetch · Command timed out after 300 s: git fetch.",
+            "gh · error connecting to api.github.com check your internet connection or https://githubstatus.com",
+            "gh · Post \"https://api.github.com/graphql\": dial tcp 192.0.2.1:443: connect: network is unreachable",
+            "gh · Post \"https://api.github.com/graphql\": dial tcp 192.0.2.1:443: i/o timeout",
+            "gh · Post \"https://api.github.com/graphql\": net/http: TLS handshake timeout",
+            "gh · Post \"https://api.github.com/graphql\": EOF",
+            "gh · HTTP 502: Bad Gateway (https://api.github.com/graphql)",
+            "gh · non-200 OK status code: 502 Bad Gateway body: \"<html>\"",
+            "gh · GraphQL: API rate limit exceeded for user ID 1.",
+            "gh · HTTP 429: Too Many Requests (https://api.github.com/graphql)",
+            "glab · Get \"https://gitlab.example.test/api/v4/user\": lookup gitlab.example.test: server misbehaving",
+            "gh · GraphQL: Something went wrong while executing your query. This may be the result of a timeout, or it could be a GitHub bug.",
+            "gh · GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)",
+            "glab · Get \"https://gitlab.com/api/v4/user\": dial tcp: lookup gitlab.com: no such host",
+            "glab · GET https://gitlab.com/api/v4/projects/a%2Fb/merge_requests/5: 502 {error: Bad Gateway}",
+            "gh · Command timed out after 45 s: gh pr.",
+            "gh · Délai de commande dépassé après 45 s : gh pr.",
+        ] {
+            assert!(unreached(said) && !unsigned(said), "{said}");
+        }
+        for said in [
+            "Git fetch · fatal: could not read Username for 'https://github.com': terminal prompts disabled",
+            "Git push · remote: Invalid username or token. fatal: Authentication failed for 'https://github.com/a/b.git/'",
+            "Git fetch · git@github.com: Permission denied (publickey). fatal: Could not read from remote repository.",
+            "gh · To get started with GitHub CLI, please run: gh auth login",
+            "gh · HTTP 401: Bad credentials (https://api.github.com/graphql) Try authenticating with: gh auth login",
+            "glab · GET https://gitlab.com/api/v4/projects/a%2Fb/merge_requests/5: 401 {message: 401 Unauthorized}",
+        ] {
+            assert!(unsigned(said) && !unreached(said), "{said}");
+        }
+        for said in [
+            "Git fetch · fatal: '/srv/b.git' does not appear to be a git repository fatal: Could not read from remote repository.",
+            "Git fetch · fatal: couldn't find remote ref refs/heads/main",
+            "Git fetch · remote: Repository not found. fatal: repository 'https://github.com/a/b.git/' not found",
+            "Git push · remote: Permission to a/b.git denied to c. fatal: unable to access 'https://github.com/a/b.git/': The requested URL returned error: 403",
+            "gh · GraphQL: Could not resolve to a Repository with the name 'a/b'. (repository)",
+            "gh · Pull request #502 is not mergeable: the base branch policy prohibits the merge.",
+            "gh · No such file or directory (os error 2)",
+            "glab · GET https://gitlab.com/api/v4/projects/a%2Fb/merge_requests/502: 404 {message: 404 Not found}",
+            "Merge request changed or unavailable. Review again.",
+        ] {
+            assert!(!unreached(said) && !unsigned(said), "{said}");
+        }
+    }
+    #[test]
+    fn only_git_and_the_tools_of_a_host_speak_for_it() {
+        let limit = capture(Command::new("sleep").arg("5"), 0, 64);
+        let limit = limit.err().unwrap();
+        let away = "ssh: Could not resolve hostname github.com";
+        let wants = "fatal: could not read Username for 'https://github.com'";
+        for said in [limit.to_string().as_str(), away, wants] {
+            assert!(kept(&format!("Git push · {said}")), "{said}");
+            assert!(kept(&format!("gh · {said}")), "{said}");
+            assert!(!kept(&format!("Merge command failed · {said}")), "{said}");
+        }
+        assert!(!kept(
+            "Git push · remote: Permission to a/b.git denied to c."
+        ));
+    }
     #[test]
     fn slug_keeps_accented_letters() {
         assert_eq!(words("Garder le prix zéro"), "garder-le-prix-zero");

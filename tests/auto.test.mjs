@@ -718,6 +718,33 @@ test('A cut ticket whose launch is refused before any work is tried again too', 
   await until(() => f.get(id).state === 'delivered', 'the next try', 40000);
 });
 
+// The Git host of a project wants a key, which this machine may lose: for all
+// that it asks, or for what it sends alone.
+const UNSIGNED = 'Permission denied (publickey)';
+const guarded = (f) => {
+  const ssh = join(f.tmp, 'ssh'),
+    lost = ssh + '.lost';
+  const lines = [
+    '#!/bin/sh',
+    `case "$2" in "$(cat '${lost}' 2>/dev/null || echo nothing)"*)`,
+    `  echo 'git@forge.invalid: ${UNSIGNED}.' >&2`,
+    '  exit 255 ;;',
+    'esac',
+    'exec sh -c "$2"',
+  ];
+  writeFileSync(ssh, lines.join('\n') + '\n', { mode: 0o755 });
+  f.git('config', 'core.sshCommand', ssh);
+  f.git('config', 'ssh.variant', 'simple');
+  f.git('remote', 'set-url', 'origin', 'git@forge.invalid:' + f.git('remote', 'get-url', 'origin'));
+  return { lose: (what = 'git-') => writeFileSync(lost, what), find: () => rmSync(lost) };
+};
+// How many times the launches of a ticket have ended on these words.
+const ended = (f, id, words) => {
+  const log = join(marker(f, id), '..', 'launcher.log');
+  return existsSync(log) ? readFileSync(log, 'utf8').split(words).length - 1 : 0;
+};
+// How many times the thread of a ticket has such an event.
+const times = (f, id, event) => f.said(id).filter((line) => line.startsWith(event + ' ')).length;
 // Another project of this machine, with the same files.
 const another = (f, name) => {
   const there = join(f.tmp, name);
@@ -727,6 +754,54 @@ const another = (f, name) => {
     return JSON.parse(execFileSync(bin, [...args, '--json'], options));
   };
 };
+
+test('A host that wants a sign-in holds every start, and each ticket keeps its turn', async (t) => {
+  const f = start(t, 'apart');
+  f.remote();
+  const keys = guarded(f);
+  f.rule();
+  f.env.RELAIS_TEST_RETRY_MS = '1500';
+  const [began, gate] = ['began', 'gate'].map((name) => join(f.tmp, name));
+  writeFileSync(gate, '');
+  const check = `: > '${began}'; while [ -e '${gate}' ]; do sleep 0.1; done`;
+  const auto = ['--merge', 'push', '--auto-start', '--day-budget', '50', '--trusted', '--accept'];
+  const checks = ['--check', 'node --check answer.cjs', '--regression', check];
+  f.cli('init', '--project', 'demo', ...checks, ...auto);
+  const ids = [1, 2, 3, 4].map((n) => {
+    const wants = ['--criteria', `Write note${n}.txt`, '--scope', `note${n}.txt`];
+    return f.cli('ticket', 'Note ' + n, ...wants).id;
+  });
+  for (const id of ids) f.cli('launch', id);
+  const run = f.service();
+  await until(
+    () => existsSync(began),
+    () => 'the checks of the first one · ' + run.log(),
+  );
+  // The machine stops there, and starts again with nobody signed in.
+  const [first, ...others] = ids;
+  keys.lose();
+  process.kill(JSON.parse(readFileSync(marker(f, first), 'utf8')).pid, 'SIGKILL');
+  rmSync(gate);
+  const tries = (id) => ended(f, id, UNSIGNED);
+  await until(
+    () => tries(first) > 1,
+    () => 'two starts for nothing · ' + run.log(),
+  );
+  const tried = others.filter(tries);
+  keys.find();
+  const done = () => ids.filter((id) => f.get(id).state === 'delivered');
+  await until(
+    () => done().length,
+    () => 'a delivery · ' + run.log(),
+    40000,
+  );
+  assert.deepEqual([tried, done()], [[], [first]]);
+  await until(
+    () => done().length === ids.length,
+    () => 'the others · ' + run.log(),
+    60000,
+  );
+});
 
 test('Files that a power cut left empty hold nothing back', async (t) => {
   const f = start(t);
@@ -1375,6 +1450,111 @@ test('An approved delivery is pushed to its base, then deployed once', async (t)
   assert.equal(f.git('status', '--porcelain'), '');
 });
 
+test('A delivery whose host is away for a moment is not stopped by it', async (t) => {
+  const f = start(t);
+  const main = f.remote();
+  f.rule();
+  f.env.RELAIS_TEST_FORGE_MS = '1000';
+  const check = `${gated(f.tmp)}; node --check answer.cjs`;
+  f.cli('init', '--project', 'demo', '--merge', 'push', '--regression', check, '--trusted', '--accept');
+  const { id } = f.draft('--start', '--background');
+  await until(() => existsSync(join(f.tmp, 'began')), 'the checks');
+  // Nothing listens there.
+  const far = 'url.http://127.0.0.1:9/';
+  f.git('config', far + '.insteadOf', f.tmp + '/');
+  writeFileSync(join(f.tmp, 'gate'), '');
+  await until(() => f.get(id).state === 'landing', 'the delivery');
+  await pause(1500);
+  f.git('config', '--remove-section', far);
+  await until(
+    () => f.get(id).state === 'delivered',
+    () => 'its end · ' + f.get(id).point?.text,
+  );
+  assert.deepEqual([main(), times(f, id, 'incident')], [f.get(id).evidence.sha, 0]);
+});
+
+test('A delivery whose host wants a sign-in goes out once there is one, and holds back no other project', async (t) => {
+  const f = start(t);
+  const main = f.remote();
+  const keys = guarded(f);
+  const other = another(f, 'zeta');
+  f.rule();
+  Object.assign(f.env, { RELAIS_TEST_FORGE_MS: '30', RELAIS_TEST_RETRY_MS: '1500' });
+  // What goes on by itself is no decision.
+  const auto = ['--auto-start', '--day-budget', '50', '--max-decisions', '1', '--trusted', '--accept'];
+  const check = `${gated(f.tmp)}; node --check answer.cjs`;
+  f.cli('init', '--project', 'demo', '--merge', 'push', '--regression', check, ...auto);
+  other('init', '--project', 'zeta', '--check', 'node --check answer.cjs', ...auto);
+  other('admin', 'update-project', 'zeta', '--approval', 'checks');
+  const { id } = f.draft();
+  f.cli('launch', id);
+  const run = f.service();
+  await until(
+    () => existsSync(join(f.tmp, 'began')),
+    () => 'the checks · ' + run.log(),
+  );
+  keys.lose();
+  writeFileSync(join(f.tmp, 'gate'), '');
+  await until(
+    () => times(f, id, 'incident'),
+    () => 'what stops it · ' + run.log(),
+  );
+  const next = other('ticket', 'Answer', '--criteria', 'Return 42').id;
+  other('launch', next);
+  await until(
+    () => f.get(next).state === 'delivered',
+    () => 'the other project · ' + run.log(),
+  );
+  await until(
+    () => ended(f, id, UNSIGNED) > 4,
+    () => 'more tries than an outage has · ' + run.log(),
+    40000,
+  );
+  keys.find();
+  await until(
+    () => f.get(id).state === 'delivered',
+    () => [f.get(id).state, f.get(id).point?.text, run.log()].join(' · '),
+    40000,
+  );
+  assert.deepEqual([main(), times(f, id, 'incident')], [f.get(id).evidence.sha, 1]);
+  assert.deepEqual(f.roles(id), ['worker']);
+});
+
+test('Finished work waits for the sign-in its host wants to take it, while other tickets start', async (t) => {
+  const f = start(t, 'apart');
+  const main = f.remote();
+  const keys = guarded(f);
+  f.rule();
+  Object.assign(f.env, { RELAIS_TEST_FORGE_MS: '30', RELAIS_TEST_RETRY_MS: '1500' });
+  const auto = ['--merge', 'push', '--auto-start', '--day-budget', '50'];
+  f.cli('init', '--project', 'demo', '--check', 'node --check answer.cjs', ...auto);
+  // Anyone may read the repository.
+  keys.lose('git-receive-pack');
+  // The second one may change the file of the first.
+  const note = (n, ...more) => {
+    const wants = ['--criteria', `Write note${n}.txt`, '--scope', `note${n}.txt`, ...more];
+    const { id } = f.cli('ticket', 'Note ' + n, ...wants);
+    f.cli('launch', id);
+    return id;
+  };
+  const first = note(1);
+  const run = f.service();
+  const wait = (check, what) => until(check, () => what + ' · ' + run.log(), 40000);
+  await wait(() => times(f, first, 'incident'), 'what stops the first one');
+  const next = note(2, '--scope', 'note1.txt');
+  await wait(() => times(f, next, 'incident'), 'the work of the next one');
+  await wait(() => ended(f, first, UNSIGNED) > 4, 'more tries than an outage has');
+  keys.find();
+  const ids = [first, next];
+  await wait(() => ids.every((id) => f.get(id).state === 'delivered'), 'both deliveries');
+  for (const id of ids)
+    assert.deepEqual(
+      [times(f, id, 'incident'), times(f, id, 'resume'), f.roles(id)],
+      [1, 1, ['worker']],
+    );
+  for (const n of [1, 2]) assert.equal(f.git('show', `${main()}:note${n}.txt`), 'OK');
+});
+
 test('A project merges with its own command, squashed or not', async (t) => {
   const f = start(t);
   const main = f.remote();
@@ -1411,6 +1591,21 @@ test('A project merges with its own command, squashed or not', async (t) => {
   const [branch, repo] = readFileSync(log, 'utf8').trim().split('|');
   assert.ok(branch.includes(id), branch);
   assert.equal(repo, f.cwd);
+});
+
+test('A merge command that fails says why, even if its host is gone by then', (t) => {
+  const f = start(t);
+  f.remote();
+  f.rule();
+  f.env.RELAIS_TEST_FORGE_MS = '30';
+  // Nothing listens there.
+  const gone = `git config url.http://127.0.0.1:9/.insteadOf '${f.tmp}/'`;
+  const own = ['--merge', 'push', '--merge-command', `${gone}; echo 'No room left'; exit 1`];
+  f.cli('init', '--project', 'demo', ...own, '--accept');
+  const { stderr } = f.run('ticket', 'Answer', '--criteria', 'Return 42', '--start');
+  assert.match(stderr, /Merge command failed · .*No room left/s);
+  const [{ id }] = f.cli('status').tickets;
+  assert.match(f.get(id).point.text, /No room left/);
 });
 
 test('A failed deployment pauses the ticket, and resuming it takes up from there', (t) => {
@@ -1790,6 +1985,15 @@ const forge = (f, delivery, vars = {}) => {
     existsSync(file + '.' + what) ? readFileSync(file + '.' + what, 'utf8').length : 0;
   return request;
 };
+// Someone merges the only request there is on its host.
+const accepts = (f) => {
+  const heads = f.git('ls-remote', '--heads', 'origin').split('\n');
+  const [sha, ref] = heads.find((line) => !line.endsWith('/main')).split('\t');
+  const branch = ref.replace('refs/heads/', '');
+  const merge = ['pr', 'merge', branch, '--match-head-commit', sha];
+  execFileSync('gh', merge, { cwd: f.cwd, env: f.env });
+  return branch;
+};
 for (const delivery of ['github', 'gitlab'])
   test(delivery + ' · a request is merged once its checks have passed, then deployed', (t) => {
     const f = start(t);
@@ -1996,6 +2200,30 @@ test('A host that wants a sign-in says so to a person at once', async (t) => {
   await until(() => !f.get(id).point.until, 'the end of its watch');
   assert.match(f.get(id).point.text, /Bad credentials/);
 });
+
+for (const merge of ['person', 'squash'])
+  test(`A request whose host wants a sign-in is opened once there is one · ${merge}`, async (t) => {
+    const f = start(t);
+    f.remote();
+    const request = forge(f, 'github', { RELAIS_TEST_RETRY_MS: '1500' });
+    f.rule();
+    const auto = ['--merge', merge, '--auto-start', '--day-budget', '50'];
+    f.cli('init', '--project', 'demo', '--delivery', 'github', ...auto);
+    request.host('HTTP 401: Bad credentials');
+    const { id } = f.draft();
+    f.cli('launch', id);
+    const run = f.service();
+    const wait = (check, what) => until(check, () => what + ' · ' + run.log(), 40000);
+    await wait(() => ended(f, id, 'Bad credentials') > 4, 'more tries than an outage has');
+    assert.equal(f.get(id).state, 'paused');
+    request.host();
+    await wait(() => f.get(id).state === (merge === 'person' ? 'approval' : 'delivered'), 'the request');
+    assert.equal(f.get(id).link, request().url);
+    assert.deepEqual(
+      [times(f, id, 'incident'), times(f, id, 'resume'), f.roles(id)],
+      [1, 1, ['worker']],
+    );
+  });
 
 test('A merge whose answer is lost on the way still closes its ticket', (t) => {
   const f = start(t);
@@ -2268,12 +2496,7 @@ const byHand = (t, merge) => {
   assert.equal(f.get(id).state, 'paused');
   assert.match(f.run('sync', id).stderr, /go ID/);
   const heads = () => f.git('ls-remote', '--heads', 'origin').split('\n');
-  const [sha, ref] = heads()
-    .find((line) => !line.endsWith('/main'))
-    .split('\t');
-  const branch = ref.replace('refs/heads/', '');
-  const how = ['pr', 'merge', branch, '--match-head-commit', sha];
-  execFileSync('gh', how, { cwd: f.cwd, env: f.env });
+  const branch = accepts(f);
   f.git('push', '-q', 'origin', '--delete', branch);
   f.git('fetch', '-q', 'origin');
   return { f, id, request, heads };
@@ -2295,7 +2518,8 @@ for (const merge of ['person', 'squash'])
 for (const silent of ['once', 'for longer'])
   test(`A host that gives no answer ${silent} is not taken for one that has no request`, (t) => {
     const { f, id, request, heads } = byHand(t, 'person');
-    f.env.RELAIS_FORGE_SILENT = silent === 'once' ? '1' : '2';
+    // Two looks tell whether it takes a delivery that was cut short.
+    f.env.RELAIS_FORGE_SILENT = silent === 'once' ? '3' : '4';
     if (silent !== 'once') {
       // This delivery is for later.
       assert.match(f.run('go', id).stderr, /No answer from the host/);
@@ -2324,10 +2548,7 @@ test('A request its person merges on the host is noticed, and what follows it st
   f.service();
   await until(() => f.get(first).link, 'the request');
   assert.equal(f.get(next).state, 'open');
-  const heads = f.git('ls-remote', '--heads', 'origin').split('\n');
-  const [sha, ref] = heads.find((line) => !line.endsWith('/main')).split('\t');
-  const merge = ['pr', 'merge', ref.replace('refs/heads/', ''), '--match-head-commit', sha];
-  execFileSync('gh', merge, { cwd: f.cwd, env: f.env });
+  accepts(f);
   await until(() => f.get(first).state === 'delivered', 'the merge seen by the service');
   await until(() => f.get(next).link, 'the request of the next one', 40000);
   f.git('fetch', '-q', 'origin');

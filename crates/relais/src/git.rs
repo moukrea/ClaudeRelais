@@ -41,11 +41,11 @@ pub(crate) fn command(cwd: &Path) -> Command {
 const LIMIT: u64 = 300;
 pub(crate) fn run(cwd: &Path, args: &[&str], allow: bool, max: usize) -> Result<String> {
     let mut cmd = command(cwd);
-    if matches!(args[0], "fetch" | "push") {
+    if matches!(args[0], "fetch" | "push" | "ls-remote") {
         // Why a remote did not answer is read here, not only shown.
         cmd.env("LC_ALL", "C");
     }
-    let out = capture(cmd.args(args), LIMIT, max)?;
+    let out = capture(cmd.args(args), LIMIT, max).map_err(|e| anyhow!("Git {} · {e}", args[0]))?;
     check!(
         !out.truncated,
         413,

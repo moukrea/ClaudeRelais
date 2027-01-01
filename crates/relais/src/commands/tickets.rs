@@ -1072,12 +1072,13 @@ pub(super) fn inbox(c: &Client, o: &Opts) -> Result<V> {
     let next = c.change(t, "answer", json!({"text":answer,"resume":own}))?;
     let started = next.b("resumeRequested")
         && t["claim"]["device"] == actor["device"]
-        && !continuation::resume(
+        && continuation::resume(
             c,
             &[json!({"id":t["id"],"kind":"answered","rev":next["rev"],"resume":1})],
             None,
         )?
-        .is_empty();
+        .iter()
+        .any(|task| !task.has("at"));
     Ok(json!(tr(if started {
         "Reply saved. Work resumed on this device."
     } else {

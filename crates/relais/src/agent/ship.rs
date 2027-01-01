@@ -1,36 +1,62 @@
 //! What follows an approved delivery when the project asks for it: the merge
 //! into its base, then its deployment. Off by default. No model is involved.
 use super::*;
-use crate::forge::{pace, rest};
+use crate::forge::{pace, rest, unreached};
 
 /// How long a merge request is watched before it is left to a person.
 const WATCH: Duration = Duration::from_secs(2 * 3600);
 /// The time a host may take before it reports the first check.
 const LATE: Duration = Duration::from_secs(90);
 
-/// Whether a remote gave no answer, as opposed to one that refuses.
-fn silent(e: &anyhow::Error) -> bool {
-    re!(r"(?i)could not resolve host|name resolution|connection (refused|reset|timed out)|operation timed out|network is unreachable|no route to host|early eof|unexpected disconnect|returned error: (429|5\d\d)")
-        .is_match(&e.to_string())
-}
-/// The same of a Git host, in the words of its own tool or of the time limit
-/// that cut it, or when it asks to be tried again. A missing sign-in is no
-/// silence: only a person can settle it.
-fn unreached(e: &anyhow::Error) -> bool {
-    silent(e)
-        || re!(r"(?i)error connecting to|no such host|(i/o|handshake) timeout|deadline exceeded|\beof\b|(\bhttp|status code:|https?://\S+:) (429|5\d\d)|rate limit|server misbehaving|something went wrong while executing|base branch was modified|command timed out after|délai de commande dépassé")
-            .is_match(&e.to_string())
-}
 impl Runner<'_> {
-    /// A finished work does not stop because the remote is silent for a moment.
-    fn insist<T>(&self, work: impl Fn() -> Result<T>) -> Result<T> {
+    /// A finished work does not stop because its host is away for a moment.
+    fn insist<T>(&self, mut ask: impl FnMut() -> Result<T>) -> Result<T> {
+        let timer = Instant::now();
         for wait in [2, 10, 30, 60] {
-            match work() {
-                Err(e) if silent(&e) => rest(&self.stop, Duration::from_secs(wait))?,
-                other => return other,
+            let answer = ask();
+            let away = |e: &anyhow::Error| unreached(&e.to_string());
+            if !answer.as_ref().is_err_and(away) || timer.elapsed() > pace() * 20 {
+                return answer;
             }
+            rest(&self.stop, pace() * wait / 15)?
         }
-        work()
+        ask()
+    }
+    /// The same for a request, unless someone waits for this command: they are
+    /// told at once.
+    pub(super) fn requests<T>(&self, mut ask: impl FnMut() -> Result<T>) -> Result<T> {
+        if envvar("RELAIS_MANAGED") == "1" {
+            self.insist(ask)
+        } else {
+            ask()
+        }
+    }
+    /// Whether the host lets a cut delivery go on, asked before anything changes:
+    /// it may show the base to anyone, and want a sign-in for the rest. What it
+    /// refuses is left for the delivery to say.
+    pub(super) fn welcome(&self, w: &V) -> Result<()> {
+        let (t, r) = (&self.t, &self.r);
+        let request = r["delivery"] != "integration";
+        // The command of a project has its own way in.
+        let pushes = request || r["merge"] == "push" && r.s("mergeCommand").is_empty();
+        let ask = || -> Result<()> {
+            if request {
+                forge::known(w, r)?;
+            }
+            if pushes {
+                let target = format!("{}:refs/heads/{}", t["evidence"].s("sha"), w.s("branch"));
+                let args = ["push", "--dry-run", "--quiet", "origin", &target];
+                git::git(source(w), &args)?;
+            }
+            Ok(())
+        };
+        ask().or_else(|e| {
+            if forge::kept(&e.to_string()) {
+                Err(e)
+            } else {
+                Ok(())
+            }
+        })
     }
     /// Push a finished commit to the base of the project, forward only. Says
     /// how the base has it, or nothing when the base moved since the checks.
@@ -55,7 +81,12 @@ impl Runner<'_> {
                 }
                 Ok(())
             });
-            let now = self.insist(look)?;
+            let now = match self.insist(look) {
+                Ok(now) => now,
+                // What the command of the project said comes first: it does not
+                // run again by itself.
+                Err(e) => return sent.and(Err(e)),
+            };
             carried = git::carried(dir, commit, &now)?;
             if !carried && now != far && sent.is_err() {
                 // Someone else was faster.
@@ -335,7 +366,9 @@ impl Runner<'_> {
     fn heard<T>(&self, answer: Result<T>, timer: &Instant) -> Result<Option<T>> {
         let alone = envvar("RELAIS_MANAGED") == "1";
         match answer {
-            Err(e) if alone && (away(&e) || unreached(&e)) && timer.elapsed() < WATCH => {
+            Err(e)
+                if alone && (away(&e) || unreached(&e.to_string())) && timer.elapsed() < WATCH =>
+            {
                 rest(&self.stop, pace() * 4)?;
                 Ok(None)
             }
@@ -373,44 +406,5 @@ impl Runner<'_> {
         git::fetch(dir, self.base())
             .and_then(|()| git::clash(dir, &self.tip()?, commit))
             .unwrap_or(false)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn a_host_that_is_silent_is_told_from_one_that_refuses() {
-        for said in [
-            "gh · error connecting to api.github.com check your internet connection or https://githubstatus.com",
-            "gh · Post \"https://api.github.com/graphql\": dial tcp 192.0.2.1:443: connect: network is unreachable",
-            "gh · Post \"https://api.github.com/graphql\": dial tcp 192.0.2.1:443: i/o timeout",
-            "gh · Post \"https://api.github.com/graphql\": net/http: TLS handshake timeout",
-            "gh · Post \"https://api.github.com/graphql\": EOF",
-            "gh · HTTP 502: Bad Gateway (https://api.github.com/graphql)",
-            "gh · non-200 OK status code: 502 Bad Gateway body: \"<html>\"",
-            "gh · GraphQL: API rate limit exceeded for user ID 1.",
-            "gh · HTTP 429: Too Many Requests (https://api.github.com/graphql)",
-            "glab · Get \"https://gitlab.example.test/api/v4/user\": lookup gitlab.example.test: server misbehaving",
-            "gh · GraphQL: Something went wrong while executing your query. This may be the result of a timeout, or it could be a GitHub bug.",
-            "gh · GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)",
-            "glab · Get \"https://gitlab.com/api/v4/user\": dial tcp: lookup gitlab.com: no such host",
-            "glab · GET https://gitlab.com/api/v4/projects/a%2Fb/merge_requests/5: 502 {error: Bad Gateway}",
-            "gh · Command timed out after 45 s: gh pr.",
-            "gh · Délai de commande dépassé après 45 s : gh pr.",
-        ] {
-            assert!(unreached(&anyhow!(said)), "{said}");
-        }
-        for said in [
-            "gh · To get started with GitHub CLI, please run: gh auth login",
-            "gh · HTTP 401: Bad credentials (https://api.github.com/graphql) Try authenticating with: gh auth login",
-            "gh · GraphQL: Could not resolve to a Repository with the name 'a/b'. (repository)",
-            "gh · Pull request #502 is not mergeable: the base branch policy prohibits the merge.",
-            "gh · No such file or directory (os error 2)",
-            "glab · GET https://gitlab.com/api/v4/projects/a%2Fb/merge_requests/502: 404 {message: 404 Not found}",
-            "Merge request changed or unavailable. Review again.",
-        ] {
-            assert!(!unreached(&anyhow!(said)), "{said}");
-        }
     }
 }

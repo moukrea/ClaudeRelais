@@ -48,6 +48,11 @@ fn fixture() -> Result<Fixture> {
     })
 }
 #[test]
+fn a_command_that_gives_no_answer_says_which_one_it_was() {
+    let e = git(Path::new("/nowhere"), &["status"]).unwrap_err();
+    assert!(e.to_string().starts_with("Git status · "), "{e}");
+}
+#[test]
 fn red_green_and_integration_preserve_local_edits() -> Result<()> {
     let Fixture {
         c,

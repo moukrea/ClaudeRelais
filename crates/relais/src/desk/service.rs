@@ -9,7 +9,7 @@ use crate::{
     commands::{init, update},
     common::*,
     config::{self, State},
-    continuation, ipc, jobs, usage,
+    continuation, halt, ipc, jobs, usage,
 };
 use chrono::{Local, TimeZone};
 use std::collections::{BTreeMap, BTreeSet};
@@ -198,8 +198,8 @@ impl Service {
                     self.launched.insert(id.to_owned(), line);
                 }
             }
-            // No place on this machine, or this ticket has just started. The end
-            // of a run is an event.
+            // No place on this machine, or nothing starts in this project for
+            // now. The end of a run is an event.
             Ok(None) => {
                 return Ok(if jobs::room(&self.c)? > 0 {
                     Held::Project
@@ -341,6 +341,11 @@ impl Service {
         for (id, launch) in jobs::refused(&self.c)? {
             self.wake(launch.i("at"));
             self.say(&id, format!("{id} · {}", backlog::refusal(&launch)))
+        }
+        for (file, launch) in halt::waiting(&self.c)? {
+            self.wake(launch.i("at"));
+            let (project, why) = (launch.s("project"), backlog::refusal(&launch));
+            self.say(&file.to_string_lossy(), format!("{project} · {why}"))
         }
         stopped
     }

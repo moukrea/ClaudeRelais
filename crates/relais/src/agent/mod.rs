@@ -10,7 +10,7 @@ use crate::{
     dossier::{changed, unheard},
     express, forge, gates,
     git::{self, source, tree},
-    handover, jobs,
+    halt, handover, ipc, jobs,
     mcp::{self, Mcp},
     peers,
     process::{self, Cancel},
@@ -527,6 +527,9 @@ impl<'a> Runner<'a> {
             let ours = self.t["claim"]["device"] == self.c.device() && active(&self.t);
             if self.executing && ours && !again {
                 self.silent = false;
+                // Nothing of a finished work is left to a person when only its
+                // host kept it here.
+                cut |= self.t["state"] == "landing" && forge::kept(&e.to_string());
                 let _ = self.incident(e, stop.stopped());
                 // Still out of reach at that point, the store is all that
                 // stopped this work. A person looks at a step it refuses alone,
@@ -557,7 +560,9 @@ impl<'a> Runner<'a> {
         ]
         .iter()
         .any(|k| message.to_lowercase().contains(&tr(k).to_lowercase()))
-            && !self.owing;
+            && !self.owing
+            // Its words hold the address of the project.
+            && !forge::kept(&e.to_string());
         let path = git::work_path(self.c, self.t.s("id"))?;
         if path.exists() {
             let _ = write_json(
@@ -603,6 +608,39 @@ impl<'a> Runner<'a> {
         }
         Err(refused)
     }
+    /// What every ticket of a project needs to start: the latest base, for a
+    /// project that follows its remote, and a terminal for the agents.
+    fn ready(&self, base: Option<V>) -> Result<()> {
+        if let Some(base) = base {
+            let branch = base.s("baseRef").trim_start_matches("refs/heads/");
+            let fetched = git::fetch(source(&base), branch);
+            // Where a person merges, the work may start without the remote.
+            if self.r["merge"] != "person" {
+                fetched?
+            }
+        }
+        if !self.opts.b("manual") {
+            terminals::support()?
+        }
+        Ok(())
+    }
+    /// What stops this launch before its ticket has changed would stop any other
+    /// one of the project at that step: this one keeps its turn.
+    fn passes(&self, step: halt::Step, began: i64, done: Result<()>) -> Result<()> {
+        let (c, project) = (self.c, self.t.s("project"));
+        match &done {
+            Ok(()) => halt::over(c, project, step)?,
+            // Once its work has begun, it has no turn to keep.
+            Err(_) if self.executing => {}
+            Err(e) => {
+                if let Some(permit) = jobs::permit(c, self.t.s("id"))? {
+                    halt::note(c, project, step, &local_error(&e.to_string()), began)?;
+                    ipc::forget(&permit)
+                }
+            }
+        }
+        done
+    }
     fn reserve(&mut self) -> Result<()> {
         let t = &self.t;
         let r = &self.r;
@@ -617,15 +655,9 @@ impl<'a> Runner<'a> {
             400,
             "Bubblewrap unavailable on this machine."
         );
-        if git::follows(r) {
-            let base = git::current_base(self.c, t.s("project"), r, t)?;
-            let branch = base.s("baseRef").trim_start_matches("refs/heads/");
-            let fetched = git::fetch(source(&base), branch);
-            // Where a person merges, the work may start without the remote.
-            if r["merge"] != "person" {
-                fetched?
-            }
-        }
+        let base = git::follows(r).then(|| git::current_base(self.c, t.s("project"), r, t));
+        let base = base.transpose()?;
+        self.passes(halt::Step::Start, now(), self.ready(base))?;
         let live = git::current_base(self.c, t.s("project"), r, t)?;
         let mut peers = vec![];
         for id in t["depends"].strings() {
@@ -666,7 +698,6 @@ impl<'a> Runner<'a> {
         let manual = self.opts.b("manual");
         if !manual {
             let _ = jobs::sweep(self.c);
-            terminals::support()?;
             check!(
                 self.budget() >= 0.01,
                 409,
@@ -683,6 +714,9 @@ impl<'a> Runner<'a> {
             );
         }
         let old = git::read(self.c, t.s("id"))?;
+        if halt::finished(t) && !manual && old.is_object() {
+            self.passes(halt::Step::Delivery, now(), self.welcome(&old))?
+        }
         let paused = t["state"] == "paused";
         // A review cut short is taken up again on the same commit, unless its
         // session has a note to read that no person would read after it.

@@ -802,13 +802,14 @@ What passes its checks is delivered without waiting for anyone, unless it leaves
 
 **When something fails around the tickets**, the service waits, then goes on by itself.
 
-| What happens                                               | What the service does                                                                                                                                                    |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Your quota is used up                                      | It starts nothing before the reset time, then resumes the interrupted ticket in its own session. If you sign in to another account meanwhile, it goes on within a minute |
-| Claude does not answer                                     | It tries again after 5 minutes, then waits longer each time, up to an hour                                                                                               |
-| A start fails before any work, without network for example | It tries again after 1 minute, 5 minutes, then every 30 minutes. The list shows the reason                                                                               |
-| The machine or a session stops                             | It resumes the ticket where it was, three times at most                                                                                                                  |
-| You update Relais                                          | It restarts on the new version. The tickets that run go on                                                                                                               |
+| What happens                                           | What the service does                                                                                                                                                                                                               |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Your quota is used up                                  | It starts nothing before the reset time, then resumes the interrupted ticket in its own session. If you sign in to another account meanwhile, it goes on within a minute                                                            |
+| Claude does not answer                                 | It tries again after 5 minutes, then waits longer each time, up to an hour                                                                                                                                                          |
+| Your Git host does not answer, or wants you to sign in | It starts no ticket that needs the host, and each keeps its turn. One start per project tries again, after 15 seconds, then less often, up to every 5 minutes. Once the host answers, finished work goes out by itself, in its turn |
+| A start fails before any work for another reason       | It tries again after 1 minute, 5 minutes, then every 30 minutes. The list shows the reason                                                                                                                                          |
+| The machine or a session stops                         | It resumes the ticket where it was, three times at most                                                                                                                                                                             |
+| You update Relais                                      | It restarts on the new version. The tickets that run go on                                                                                                                                                                          |
 
 ### Who approves and who merges
 

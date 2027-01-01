@@ -1,7 +1,9 @@
 //! Machine-wide admission and cancellation. A stale PID never authorizes a
 //! signal. Jobs survive the foreground terminal, preserving an explicit
 //! handoff to the user's Questions companion.
-use crate::{agent, client::Client, common::*, config::State, continuation, ipc, process::Cancel};
+use crate::{
+    agent, client::Client, common::*, config::State, continuation, halt, ipc, process::Cancel,
+};
 use rusqlite::{params, Connection, TransactionBehavior};
 use std::os::{
     fd::{AsRawFd, BorrowedFd},
@@ -227,6 +229,18 @@ pub(crate) fn begins(c: &State, bundle: &str) -> Result<()> {
     }
     write_json(steps(c, bundle), &json!({}))
 }
+const PERMIT: &str = "RELAIS_PERMIT";
+/// The permit that this process was launched with, if it was for this ticket.
+pub(crate) fn permit(c: &State, id: &str) -> Result<Option<PathBuf>> {
+    let own = envvar(PERMIT);
+    let name = own.strip_prefix(id).and_then(|name| name.strip_prefix('/'));
+    let name = name.filter(|name| re!("^[a-zA-Z0-9.-]+$").is_match(name));
+    name.map(|name| Ok(dir(c, id)?.join(name))).transpose()
+}
+/// How long a launch that did nothing waits before the next one, at first.
+pub(crate) fn pause() -> i64 {
+    envvar("RELAIS_TEST_RETRY_MS").parse().unwrap_or(60_000)
+}
 const REFUSED: &str = "refused.json";
 /// What a launch says when another one took its place or its files.
 const FASTER: [&str; 3] = [
@@ -269,11 +283,10 @@ pub(crate) fn retry(c: &Client, t: &V, launch: &str) -> Result<V> {
     let raced = FASTER.iter().any(|text| why.contains(tr(text)));
     let races = if raced { before.i("races") + 1 } else { 0 };
     let tries = before.i("tries") + i64::from(!raced);
-    let first: i64 = envvar("RELAIS_TEST_RETRY_MS").parse().unwrap_or(60_000);
     let wait = match races {
-        0 => first * [1, 5, 30][(tries - 1).clamp(0, 2) as usize],
+        0 => pause() * [1, 5, 30][(tries - 1).clamp(0, 2) as usize],
         1 => 0,
-        _ => first,
+        _ => pause(),
     };
     let refused = json!({"launch":launch,"tries":tries,"races":races,"at":now()+wait,"why":why});
     write_json(&file, &refused)?;
@@ -516,7 +529,8 @@ pub(crate) fn detached(c: &State, t: &V, cwd: Option<&Path>, options: &V) -> Res
         .env("RELAIS_PROFILE", &c.name)
         .env("RELAIS_HOME", &c.home)
         .env_remove("RELAIS_INLINE_REV")
-        .env_remove("RELAIS_ALERT_TTY");
+        .env_remove("RELAIS_ALERT_TTY")
+        .env(PERMIT, options.s("permit"));
     if let Some(portal) = crate::session::LEAD_PORTAL.get() {
         cmd.env("RELAIS_PORTAL", portal);
     }
@@ -583,11 +597,17 @@ pub(crate) fn detached(c: &State, t: &V, cwd: Option<&Path>, options: &V) -> Res
     })
 }
 /// Acquire capacity before consuming a single-use resume grant. A delivery
-/// waits for no place.
+/// waits for no place, nor for what keeps the tickets of its project from
+/// starting.
 pub(crate) fn when_free(c: &State, t: &V, permit: &Path, options: &V) -> Result<Option<Task>> {
-    let path = marker(c, t.s("id"))?;
+    let id = t.s("id");
+    let path = marker(c, id)?;
     let most = limit(c)?;
     let delivers = options.b("land") || options.b("sync");
+    let name = permit.file_name().unwrap_or_default().to_string_lossy();
+    let options = &options
+        .clone()
+        .with(json!({"permit":format!("{id}/{name}")}));
     slots(c, |db| {
         let name = path.to_string_lossy();
         let free = if options.b("sync") {
@@ -597,11 +617,11 @@ pub(crate) fn when_free(c: &State, t: &V, permit: &Path, options: &V) -> Result<
         } else {
             available(db, &name, most)?
         };
-        if path.exists() || !free {
+        if path.exists() || !free || !delivers && halt::wait(c, t)?.is_object() {
             return Ok(None);
         }
         let _file = fs::File::create_new(permit)?;
-        let log = fs::metadata(dir(c, t.s("id"))?.join("launcher.log")).map_or(0, |m| m.len());
+        let log = fs::metadata(dir(c, id)?.join("launcher.log")).map_or(0, |m| m.len());
         let task = match detached(c, t, None, options) {
             Ok(task) => task,
             Err(e) => {
@@ -616,10 +636,11 @@ pub(crate) fn when_free(c: &State, t: &V, permit: &Path, options: &V) -> Result<
             &format!("INSERT OR REPLACE INTO {table}(path,pid,stamp) VALUES(?,?,?)"),
             params![name.as_ref(), pid, stamp],
         )?;
-        write_json(
-            permit,
-            &json!({"pid":pid,"stamp":stamp,"log":log}).compact(),
-        )?;
+        let launch = json!({"pid":pid,"stamp":stamp,"log":log,"at":now()}).compact();
+        write_json(permit, &launch)?;
+        if !delivers {
+            halt::probe(c, t, &launch)?
+        }
         Ok(Some(task))
     })
 }

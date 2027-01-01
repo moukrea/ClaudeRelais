@@ -6,7 +6,7 @@ use crate::{
     common::*,
     config::State,
     dossier::{changed, put_off},
-    git, ipc, jobs, process,
+    git, halt, ipc, jobs, process,
 };
 
 fn path(c: &State, id: &str) -> Result<PathBuf> {
@@ -157,8 +157,13 @@ fn spent(path: &Path, suffix: &str) -> PathBuf {
     file.push(suffix);
     file.into()
 }
-/// Takes up the tickets that had their answer. One that was put off since comes
-/// with the time it is due.
+/// When to ask again for a ticket, while none of its project can start.
+fn halted(c: &State, t: &V) -> Result<Option<V>> {
+    let at = halt::wait(c, t)?["at"].as_i64();
+    Ok(at.map(|at| json!({"id":t["id"],"at":at.max(now() + 10_000)})))
+}
+/// Takes up the tickets that had their answer. One that has to wait comes with
+/// the time it is due.
 pub(crate) fn resume(c: &Client, rows: &[V], portal: Option<&str>) -> Result<Vec<V>> {
     let mut resumed = vec![];
     for s in rows {
@@ -203,6 +208,10 @@ pub(crate) fn resume(c: &Client, rows: &[V], portal: Option<&str>) -> Result<Vec
         }
         // The grant is kept for the end of a general pause.
         if c.me()?.b("paused") {
+            continue;
+        }
+        if let Some(later) = halted(c, &t)? {
+            resumed.push(later);
             continue;
         }
         if let Ok(Some(budget)) = reply_budget(c, &t) {
@@ -338,6 +347,9 @@ fn step(c: &Client, id: &str, portal: Option<&str>) -> Result<Option<V>> {
     if !known.iter().any(|hash| p["fingerprint"] == *hash) {
         return Ok(None);
     }
+    if let Some(later) = halted(c, &t)? {
+        return Ok(Some(later));
+    }
     let options = json!({"budget":p["budget"],"portal":portal}).compact();
     Ok(jobs::when_free(c, &t, &lock, &options)?
         .map(|_| json!({"id":id,"project":t["project"],"pending":true})))
@@ -353,7 +365,8 @@ pub(crate) fn advance(c: &Client, t: &V) -> Result<Option<V>> {
         .iter()
         .find(|t| t["workspacePlan"].i("position") == p.i("position") + 1)
     {
-        step(c, t.s("id"), None)
+        let next = step(c, t.s("id"), None)?;
+        Ok(next.filter(|task| !task.has("at")))
     } else {
         Ok(None)
     }

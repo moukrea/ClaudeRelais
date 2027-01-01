@@ -1,0 +1,206 @@
+//! What stops every ticket of a project at the same step. None can start while
+//! its remote is away or wants a sign-in, or while its agents have no terminal.
+//! Nor can finished work go out to a Git host that takes nothing from this
+//! machine, though it may show the base to anyone. Each ticket keeps its turn,
+//! and one launch at a time finds out whether it is over.
+use crate::{common::*, config::State, ipc, jobs};
+
+/// How long that launch holds back the others at most.
+const PROBE: i64 = 600_000;
+
+#[derive(Clone, Copy)]
+pub(crate) enum Step {
+    Start,
+    Delivery,
+}
+impl Step {
+    fn folder(self, c: &State) -> PathBuf {
+        c.root.join("halted").join(match self {
+            Self::Start => "starts",
+            Self::Delivery => "deliveries",
+        })
+    }
+    fn place(self, c: &State, project: &str) -> Result<PathBuf> {
+        Ok(self.folder(c).join(format!("{}.json", slug(project)?)))
+    }
+}
+/// The steps that the launch of a ticket goes through. What is left of a cut
+/// delivery also needs the host to take it.
+fn steps(t: &V) -> &'static [Step] {
+    if finished(t) {
+        &[Step::Start, Step::Delivery]
+    } else {
+        &[Step::Start]
+    }
+}
+/// Whether a ticket was cut with only its delivery left to do, on the remote or
+/// on this machine.
+pub(crate) fn finished(t: &V) -> bool {
+    t["state"] == "paused" && t["point"]["step"] == "landing" && !intermediate(t)
+}
+/// One of them. Said by a clock that was ahead, it would hold for hours.
+fn read(file: &Path) -> V {
+    let one = read_state(file).unwrap_or_default();
+    if one.i("said") > now() {
+        return V::Null;
+    }
+    one
+}
+/// Whether a launch is finding out if it is over.
+fn asks(one: &V) -> bool {
+    let probe = &one["probe"];
+    now() - probe.i("at") < PROBE && jobs::alive(probe)
+}
+/// What the next launch of a ticket waits for, if anything: the time of the next
+/// try, or the end of the one that is being made.
+pub(crate) fn wait(c: &State, t: &V) -> Result<V> {
+    for step in steps(t) {
+        let one = read(&step.place(c, t.s("project"))?);
+        if one.i("at") > now() || asks(&one) {
+            return Ok(one);
+        }
+    }
+    Ok(V::Null)
+}
+/// This launch tells whether it is over.
+pub(crate) fn probe(c: &State, t: &V, launch: &V) -> Result<()> {
+    for step in steps(t) {
+        let file = step.place(c, t.s("project"))?;
+        let one = read(&file);
+        if one.is_object() {
+            write_json(file, &one.with(json!({"probe":launch})))?
+        }
+    }
+    Ok(())
+}
+/// A launch that began then has stopped there.
+pub(crate) fn note(c: &State, project: &str, step: Step, why: &str, began: i64) -> Result<()> {
+    let file = step.place(c, project)?;
+    let before = read(&file);
+    // Launches that run side by side fail together, and count once.
+    if began < before.i("said") {
+        return Ok(());
+    }
+    // An old one was about something else.
+    let recent = now() - before.i("said") < 3_600_000;
+    let tries = before.i("tries") * i64::from(recent) + 1;
+    // Close to each other at first: it may only last a moment.
+    let wait = match tries {
+        1 => jobs::pause() / 4,
+        2 => jobs::pause() / 2,
+        3..=10 => jobs::pause(),
+        _ => jobs::pause() * 5,
+    };
+    let (why, now) = (one_line(why, 300), now());
+    let one = json!({"project":project,"why":why,"tries":tries,"said":now,"at":now+wait});
+    write_json(file, &one)
+}
+/// A launch of this project has gone past that step.
+pub(crate) fn over(c: &State, project: &str, step: Step) -> Result<()> {
+    ipc::forget(&step.place(c, project)?);
+    Ok(())
+}
+/// What waits for its next try, with the file that says so.
+pub(crate) fn waiting(c: &State) -> Result<Vec<(PathBuf, V)>> {
+    let mut all = files(Step::Start.folder(c))?;
+    all.extend(files(Step::Delivery.folder(c))?);
+    let all = all.into_iter().map(|file| (read(&file), file));
+    let later = all.filter(|(one, _)| one.i("at") > now());
+    Ok(later.map(|(one, file)| (file, one)).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WHY: &str = "Git fetch · fatal: could not read Username for 'https://git.example.test': terminal prompts disabled";
+
+    fn due(c: &State, step: Step, more: V) -> Result<()> {
+        let file = step.place(c, "a")?;
+        let one = read(&file).with(json!({"at":now() - 1}));
+        write_json(file, &one.with(more))
+    }
+    #[test]
+    fn a_project_tries_again_less_and_less_often() -> Result<()> {
+        let (_tmp, c) = crate::tests::isolated()?;
+        let file = Step::Start.place(&c, "a")?;
+        let delay = |one: &V| (one.i("at") - one.i("said")) / 1000;
+        let mut delays = vec![];
+        for _ in 0..12 {
+            note(&c, "a", Step::Start, WHY, now())?;
+            delays.push(delay(&read(&file)));
+            // One that had begun before it counts with it.
+            note(&c, "a", Step::Start, WHY, now() - 1000)?;
+            assert_eq!(read(&file)["tries"], delays.len());
+        }
+        assert_eq!(delays, [15, 30, 60, 60, 60, 60, 60, 60, 60, 60, 300, 300]);
+        // An hour later, it is about something else.
+        let old = read(&file).with(json!({"said":now() - 3_600_000}));
+        write_json(&file, &old)?;
+        note(&c, "a", Step::Start, WHY, now())?;
+        assert_eq!(delay(&read(&file)), 15);
+        Ok(())
+    }
+    #[test]
+    fn a_host_that_takes_nothing_holds_finished_work_alone() -> Result<()> {
+        let (_tmp, c) = crate::tests::isolated()?;
+        let open = json!({"project":"a","state":"open"});
+        let cut = json!({"project":"a","state":"paused","point":{"step":"landing"}});
+        let part = cut.clone().with(json!({"step":1,"steps":2}));
+        let other = cut.clone().with(json!({"project":"b"}));
+        let all = [&open, &cut, &part, &other];
+        let held = || -> Result<Vec<bool>> {
+            let held = all.iter().map(|t| Ok(wait(&c, t)?.is_object()));
+            held.collect()
+        };
+        assert_eq!(held()?, [false; 4]);
+        note(&c, "a", Step::Delivery, WHY, now())?;
+        assert_eq!(held()?, [false, true, false, false]);
+        // What keeps a ticket from starting also keeps finished work here.
+        note(&c, "a", Step::Start, WHY, now())?;
+        assert_eq!(held()?, [true, true, true, false]);
+        assert_eq!(waiting(&c)?.len(), 2);
+        over(&c, "a", Step::Start)?;
+        assert_eq!(held()?, [false, true, false, false]);
+        over(&c, "a", Step::Delivery)?;
+        assert_eq!(held()?, [false; 4]);
+        Ok(())
+    }
+    #[test]
+    fn one_launch_at_a_time_finds_out_whether_it_is_over() -> Result<()> {
+        let (_tmp, c) = crate::tests::isolated()?;
+        let t = json!({"project":"a","state":"open"});
+        let me = std::process::id() as i64;
+        let launch = json!({"pid":me,"stamp":jobs::stamp(me),"at":now()});
+        // Nothing to find out.
+        probe(&c, &t, &launch)?;
+        assert!(wait(&c, &t)?.is_null());
+        note(&c, "a", Step::Start, WHY, now())?;
+        assert!(wait(&c, &t)?.is_object());
+        due(&c, Step::Start, json!({}))?;
+        assert!(wait(&c, &t)?.is_null());
+        probe(&c, &t, &launch)?;
+        assert!(wait(&c, &t)?.is_object());
+        // A try that is gone, or that lasts for too long, holds back nobody.
+        for other in [json!({"stamp":"another"}), json!({"at":now() - PROBE})] {
+            let probe = launch.clone().with(other);
+            due(&c, Step::Start, json!({"probe":probe}))?;
+            assert!(wait(&c, &t)?.is_null());
+        }
+        Ok(())
+    }
+    #[test]
+    fn a_file_cut_short_or_from_a_clock_ahead_holds_back_nobody() -> Result<()> {
+        let (_tmp, c) = crate::tests::isolated()?;
+        let t = json!({"project":"a","state":"open"});
+        let ahead = now() + 7_200_000;
+        for text in ["", &json!({"tries":1,"said":ahead,"at":ahead}).to_string()] {
+            atomic(Step::Start.place(&c, "a")?, text)?;
+            assert!(wait(&c, &t)?.is_null() && waiting(&c)?.is_empty());
+            // The next failure counts all the same.
+            note(&c, "a", Step::Start, WHY, now())?;
+            assert!(wait(&c, &t)?.is_object());
+        }
+        Ok(())
+    }
+}
