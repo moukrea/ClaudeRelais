@@ -835,6 +835,40 @@ for (const left of ['empty', 'nowhere'])
     assert.deepEqual(f.roles(id), ['worker']);
   });
 
+test('What a ticket that is cut goes on from is on the disk before its claim, before its checks and at the end', (t) => {
+  const f = start(t);
+  f.rule();
+  // Someone commits to the base during the first checks.
+  const moved = `[ -e moved.txt ] || { : > moved.txt; git add moved.txt; git -c user.name=C -c user.email=c@localhost commit -qm Theirs; }`;
+  const check = `(cd '${f.cwd}'; ${moved}); node --check answer.cjs`;
+  f.cli('init', '--project', 'demo', '--regression', check, '--trusted', '--accept');
+  const disk = join(f.tmp, 'disk');
+  f.env.RELAIS_TEST_DISK = disk;
+  const { id, state } = f.draft('--start');
+  assert.equal(state, 'delivered');
+  const log = readFileSync(disk, 'utf8').trim();
+  const all = log.split('\n').map((line) => JSON.parse(line));
+  const [job, branch] = [join(marker(f, id), '..'), 'refs/heads/relais/demo/integration'];
+  // The branch that receives the work is there before the store says so.
+  const ticket = [job, f.cwd];
+  const wanted = [...Array(4).fill(ticket), [join(f.cwd, '.git', branch)], ticket];
+  assert.deepEqual(
+    all.map(({ paths }) => paths),
+    wanted,
+    log,
+  );
+  const { events } = f.cli('show', id);
+  const when = (action) => events.find((e) => e.action === action).at;
+  const [first, commit, merge, again, landing, last] = all.map(({ at }) => at);
+  const begun = [first, when('claim'), commit];
+  const order = [...begun, when('refresh'), merge, again, landing, when('land'), last];
+  assert.deepEqual(
+    order,
+    order.toSorted((a, b) => a - b),
+    log,
+  );
+});
+
 test('The projects of a machine share its places in the order of their tickets', async (t) => {
   const f = start(t, 'report');
   f.cli('tune', '--max-runs', '1');

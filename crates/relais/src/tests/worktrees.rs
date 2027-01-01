@@ -5,7 +5,7 @@ use crate::{
     express,
     gates::*,
     git::*,
-    peers,
+    jobs, peers,
     process::{self, Cancel},
 };
 
@@ -51,6 +51,33 @@ fn fixture() -> Result<Fixture> {
 fn a_command_that_gives_no_answer_says_which_one_it_was() {
     let e = git(Path::new("/nowhere"), &["status"]).unwrap_err();
     assert!(e.to_string().starts_with("Git status · "), "{e}");
+}
+#[test]
+fn a_commit_is_noted_before_its_worktree_is_set_up() -> Result<()> {
+    let Fixture {
+        c,
+        mut w,
+        mut t,
+        mut r,
+        stop,
+        _tmp,
+        ..
+    } = fixture()?;
+    // Cut while this lasts, the work goes on without another session.
+    let (noted, seen) = (jobs::dir(&c, t.s("id"))?, _tmp.path().join("seen.json"));
+    let copy = format!("cp '{}/work.json' '{}'", noted.display(), seen.display());
+    r.merge(json!({"sandbox":"trusted","prepare":copy}));
+    t["proof"] = json!("regression");
+    w["handed"] = json!({"summary":"Done"});
+    fs::write(tree(&w).join("answer.js"), "module.exports = 42")?;
+    let proof = check_work(&c, &mut w, &t, &r, true, &stop)?;
+    assert_eq!(read_json(&seen, V::Null)?["handed"]["sha"], proof["sha"]);
+    // One that changes nothing would only stop there again.
+    git(tree(&w), &["read-tree", "--reset", "-u", w.s("base")])?;
+    let refused = check_work(&c, &mut w, &t, &r, true, &stop).unwrap_err();
+    assert_eq!(refused.to_string(), "No changes to verify");
+    assert!(!read(&c, t.s("id"))?.has("handed"));
+    Ok(())
 }
 #[test]
 fn what_relais_commits_is_put_on_the_disk() -> Result<()> {

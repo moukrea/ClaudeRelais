@@ -1086,15 +1086,20 @@ pub(crate) fn check_work(
     free(w, r)?;
     let commit = record(c, w, t, &forge::subject(w, t, r))?;
     if w.has("handed") {
-        w["handed"]["sha"] = json!(commit)
+        w["handed"]["sha"] = json!(commit);
+        save(c, w)?;
+        // What follows may last. Cut from here on, even with the machine, the
+        // work goes on without another session.
+        crate::jobs::flush(c, w)
     }
     // The base may have moved since the last preparation.
     setup(c, w, r, stop)?;
-    check!(
-        !changes(tree(w), w.s("base"))?.is_empty(),
-        409,
-        "No changes to verify"
-    );
+    if changes(tree(w), w.s("base"))?.is_empty() {
+        // Checked again, it would stop here each time: a session goes on instead.
+        w.without(&["handed"]);
+        save(c, w)?;
+        return Err(fault(409, "No changes to verify"));
+    }
     w.without(&["last"]);
     save(c, w)?;
     let mut gates = vec![];

@@ -416,9 +416,52 @@ pub(crate) fn lost(c: &Client, t: &V) -> Result<bool> {
         && c.ticket(id)?["rev"] == t["rev"]
         && interrupted(c, t)?)
 }
+/// Notes what goes to the disk, for a test: it has no power to cut.
+fn written(paths: &[PathBuf]) {
+    if let Some(log) = env::var_os("RELAIS_TEST_DISK") {
+        let log = fs::OpenOptions::new().append(true).create(true).open(log);
+        let _ = log.and_then(|mut log| writeln!(log, "{}", json!({"at":now(),"paths":paths})));
+    }
+}
+/// Puts on the disk a file that has just taken its name, and that name. With the
+/// first alone, a power cut could leave the one that it had before.
+pub(crate) fn keep(file: &Path) {
+    written(&[file.to_owned()]);
+    for path in [Some(file), file.parent()].into_iter().flatten() {
+        let _ = fs::File::open(path).and_then(|file| file.sync_all());
+    }
+}
+/// Puts on the disk all that was written for a ticket, here and in its
+/// repository: a power cut empties what the machine has still to put there. A
+/// busy one takes its time, and no job waits long for it.
+pub(crate) fn flush(c: &State, t: &V) {
+    let folders = [dir(c, t.s("id")), c.project_path(t.s("project"))];
+    let paths = folders.into_iter().flatten().collect::<Vec<_>>();
+    written(&paths);
+    let open = |path: &PathBuf| fs::File::open(path).ok();
+    let files = paths.iter().filter_map(open).collect::<Vec<_>>();
+    let (done, ended) = mpsc::channel();
+    std::thread::spawn(move || {
+        for file in &files {
+            #[cfg(target_os = "linux")]
+            unsafe {
+                libc::syncfs(file.as_raw_fd());
+            }
+            #[cfg(not(target_os = "linux"))]
+            unsafe {
+                libc::sync();
+                libc::fsync(file.as_raw_fd());
+            }
+        }
+        let _ = done.send(());
+    });
+    let _ = ended.recv_timeout(Duration::from_secs(2));
+}
 pub(crate) struct Lock {
     state: State,
     path: PathBuf,
+    /// The ticket of an agent: the store counts on what it leaves here.
+    agent: Option<V>,
     pub token: Cancel,
     _signals: crate::process::Signals,
 }
@@ -473,9 +516,16 @@ impl Lock {
             // Another request may have waited for this one to begin.
             ipc::signal(&c.home.join("capacity.changed"))
         }
+        let agent = agent.then(|| json!({"id":id,"project":t["project"]}));
+        if let Some(t) = &agent {
+            // The store will say that this machine has the ticket: only this
+            // mark, and the permit of its launch, tell that it was cut.
+            flush(c, t)
+        }
         Ok(Self {
             state: c.clone(),
             path,
+            agent,
             token,
             _signals: signals,
         })
@@ -484,6 +534,10 @@ impl Lock {
 impl Drop for Lock {
     fn drop(&mut self) {
         let _ = free(&self.state, &self.path, false);
+        // The store already counts on what this job has left in its worktree.
+        if let Some(t) = &self.agent {
+            flush(&self.state, t)
+        }
     }
 }
 

@@ -1,6 +1,6 @@
 //! Git operations always target explicit worktrees. Never inherit a caller's
 //! alternate index, work tree or hook directory.
-use crate::{common::*, config::State, process::capture};
+use crate::{common::*, config::State, jobs, process::capture};
 pub(crate) fn command(cwd: &Path) -> Command {
     let mut cmd = Command::new("git");
     cmd.current_dir(cwd)
@@ -504,6 +504,11 @@ pub(crate) fn holder(
     }
     Ok(None)
 }
+/// Where Git keeps one of its own files: nowhere when it cannot find them.
+pub(crate) fn inside(cwd: &Path, name: &str) -> Result<PathBuf> {
+    let args = ["rev-parse", "--path-format=absolute", "--git-path", name];
+    Ok(try_git(cwd, &args)?.into())
+}
 fn verify(c: &State, w: &V) -> Result<()> {
     let path = c
         .root
@@ -851,6 +856,8 @@ pub(crate) fn prepare(c: &State, t: &V, r: &V, worker: bool) -> Result<V> {
         }
         w.without(&["last"]);
         save(c, &w)?;
+        // A power cut until then could still empty the branch.
+        jobs::flush(c, t)
     }
     let way = way(t, r);
     if ["follow", "offered"].iter().any(|k| w.b(k) != way.b(k)) {
@@ -1149,7 +1156,10 @@ pub(crate) fn integrate(c: &State, w: &V, commit: &str, pushed: bool) -> Result<
     if moved.is_err() && rev(dir, target)? != now {
         return Ok(pushed);
     }
-    moved.map(|_| true)
+    moved?;
+    // The store then says that the work is there.
+    jobs::keep(&inside(dir, target)?);
+    Ok(true)
 }
 pub(crate) fn safe_file(base: &Path, file: &str) -> bool {
     let p = base.join(file);
