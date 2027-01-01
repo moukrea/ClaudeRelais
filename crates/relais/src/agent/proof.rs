@@ -664,9 +664,11 @@ impl Runner<'_> {
         }
         let pending = (self.t["state"] == "approval" && self.t["point"]["kind"] == "delivery")
             || self.t["state"] == "review";
+        // Whoever stopped its delivery may take it up again too.
+        let point = &self.t["point"];
+        let cut = self.t["state"] == "paused" && (point["kind"] == "machine" || point.has("step"));
         check!(
-            before.is_object()
-                && (pending || self.t["state"] == "paused" && self.t["point"]["kind"] == "machine"),
+            before.is_object() && (pending || cut),
             409,
             "Recheck requires a pending review or an interrupted delivery."
         );

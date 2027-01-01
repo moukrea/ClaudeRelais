@@ -1957,6 +1957,22 @@ test('A deployment may have a time limit of its own', (t) => {
   assert.equal(recipe().deploySeconds, null);
 });
 
+test('A deployment that a person stops after a push is taken up again without a session', async (t) => {
+  const f = start(t);
+  f.remote();
+  f.rule();
+  f.cli('init', '--project', 'demo', '--merge', 'push', '--deploy', gated(f.tmp), '--accept');
+  const { id } = f.draft('--start', '--background');
+  await until(() => existsSync(join(f.tmp, 'began')), 'the deployment');
+  f.run('stop', id);
+  await until(() => !existsSync(marker(f, id)), 'the end of its job');
+  const { state, point } = f.get(id);
+  assert.deepEqual([state, point.kind, point.step], ['paused', 'pause', 'landing']);
+  writeFileSync(join(f.tmp, 'gate'), '');
+  assert.equal(f.cli('recheck', id).state, 'delivered');
+  assert.deepEqual(f.roles(id), ['worker']);
+});
+
 test('A note added once the work is on its base opens no session, and the delivery ends', (t) => {
   const f = start(t);
   const main = f.remote();
