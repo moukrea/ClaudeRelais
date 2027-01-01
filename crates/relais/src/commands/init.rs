@@ -187,7 +187,7 @@ pub(super) fn tune(o: &Opts) -> Result<V> {
     let file = s.root.join("defaults.json");
     let r = s.propose(diff.clone())?;
     if !keys.is_empty() {
-        write_json(&file, &read_json(&file, json!({}))?.with(diff))?;
+        write_json(&file, &read_settings(&file, json!({}))?.with(diff))?;
         // The service goes by them from now on.
         ipc::signal(&s.home.join("capacity.changed"))
     }
@@ -371,7 +371,7 @@ pub(crate) fn init(c: &Client, o: &Opts, validate_only: bool) -> Result<V> {
             String::new()
         };
         let next = json!({"base":base})
-            .with(read_json(&file, json!({}))?)
+            .with(read_settings(&file, json!({}))?)
             .with(changes.clone());
         let r = c.propose(next.clone())?;
         check!(

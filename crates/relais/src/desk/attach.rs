@@ -182,7 +182,7 @@ impl Owner {
     }
 }
 pub(super) fn current(c: &Client) -> bool {
-    let Ok(data) = read_json(c.profile_path(), V::Null) else {
+    let Ok(data) = read_settings(c.profile_path(), V::Null) else {
         return false;
     };
     data["device"] == c.device() && data["token"] == c.token() && data.s("url") == c.url()

@@ -15,7 +15,7 @@ pub(crate) fn home() -> Result<PathBuf> {
     absolute(base.join("claude-relais"))
 }
 pub(crate) fn machine() -> Result<V> {
-    let saved = read_json(home()?.join("machine.json"), json!({}))?;
+    let saved = read_settings(home()?.join("machine.json"), json!({}))?;
     let name = if saved.has("label") {
         saved.s("label").to_owned()
     } else {
@@ -75,7 +75,7 @@ pub(crate) fn origin(value: &str) -> Result<String> {
 }
 pub(crate) fn default_profile() -> Result<String> {
     Ok(
-        slug(read_json(home()?.join("active.json"), json!({"name":"local"}))?.s("name"))?
+        slug(read_settings(home()?.join("active.json"), json!({"name":"local"}))?.s("name"))?
             .to_owned(),
     )
 }
@@ -136,14 +136,14 @@ impl State {
         self.root.join("store.sqlite")
     }
     pub fn links(&self) -> Result<Links> {
-        Ok(serde_json::from_value(read_json(
+        Ok(serde_json::from_value(read_settings(
             self.root.join("projects.json"),
             json!({}),
         )?)?)
     }
     pub fn spaces(&self) -> Result<Vec<V>> {
         let mut rows: Vec<V> =
-            serde_json::from_value(read_json(self.root.join("spaces.json"), json!([]))?)?;
+            serde_json::from_value(read_settings(self.root.join("spaces.json"), json!([]))?)?;
         rows.sort_by_key(|s| std::cmp::Reverse(s.s("path").len()));
         Ok(rows)
     }
@@ -260,7 +260,7 @@ impl State {
         let entry = rows.remove(i);
         if apply {
             let file = pin_file(path)?;
-            if read_json(&file, V::Null)?["profile"] == self.name {
+            if read_settings(&file, V::Null)?["profile"] == self.name {
                 fs::remove_file(file)?
             }
             write_json(self.root.join("spaces.json"), &json!(rows))?
@@ -277,12 +277,12 @@ impl State {
         let specific = if id.is_empty() {
             json!({})
         } else {
-            read_json(self.recipe_path(id)?, json!({}))?
+            read_settings(self.recipe_path(id)?, json!({}))?
         };
         self.propose(specific)
     }
     pub fn propose(&self, overrides: V) -> Result<V> {
-        let global = read_json(self.root.join("defaults.json"), json!({}))?;
+        let global = read_settings(self.root.join("defaults.json"), json!({}))?;
         let mut r = defaults();
         for src in [global, overrides] {
             for k in src
@@ -450,7 +450,7 @@ pub(crate) fn pinned(cwd: &Path) -> Result<V> {
         .ancestors()
         .take_while(|p| p.parent().is_some())
     {
-        let pin = read_json(pin_file(path)?, V::Null)?;
+        let pin = read_settings(pin_file(path)?, V::Null)?;
         if pin.is_null() {
             continue;
         }
@@ -462,7 +462,7 @@ pub(crate) fn pinned(cwd: &Path) -> Result<V> {
 }
 pub(crate) fn pin_plan(cwd: &Path, name: Option<&str>) -> Result<V> {
     let path = cwd.canonicalize()?;
-    let current = read_json(pin_file(&path)?, V::Null)?;
+    let current = read_settings(pin_file(&path)?, V::Null)?;
     let next = if let Some(name) = name {
         let target = registered(&path, name)?;
         check!(

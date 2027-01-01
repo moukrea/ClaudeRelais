@@ -13,7 +13,7 @@ fn path(c: &State, id: &str) -> Result<PathBuf> {
     Ok(jobs::dir(c, id)?.join("question.json"))
 }
 fn read(c: &State, id: &str) -> Result<V> {
-    read_state(path(c, id)?)
+    read_json(path(c, id)?, V::Null)
 }
 fn signature(v: &V) -> String {
     // Match JSON.stringify's integer representation for existing devices.
@@ -309,7 +309,7 @@ fn step(c: &Client, id: &str, portal: Option<&str>) -> Result<Option<V>> {
     if !file.exists() || lock.exists() || jobs::running(c, id)?.is_object() {
         return Ok(None);
     }
-    let p = read_state(file)?;
+    let p = read_json(file, V::Null)?;
     if p["device"] != c.device() || p["id"] != id {
         return Ok(None);
     }
@@ -417,7 +417,7 @@ pub(crate) fn outcome(c: &State, t: &V, run: &V, began: &str) -> Result<()> {
     // was refused is then unknown: a start tells it for the one in use.
     let account = account();
     let known = account == began;
-    let mut all = read_state(&file)?;
+    let mut all = read_json(&file, V::Null)?;
     let (prior, at) = (all[&account].take(), now());
     // Jobs that run side by side fail together, and count once.
     let tries = prior.i("tries") + i64::from(prior.i("until") <= at);
@@ -431,7 +431,7 @@ pub(crate) fn outcome(c: &State, t: &V, run: &V, began: &str) -> Result<()> {
     };
     all[&account] = json!({"tries":tries,"until":until.max(prior.i("until"))});
     write_json(&file, &all)?;
-    let sent = read_state(&own)?.i("sent") + i64::from(sent);
+    let sent = read_json(&own, V::Null)?.i("sent") + i64::from(sent);
     let again = jobs::permits(c, t.s("id"), "again")?;
     write_json(
         &own,
@@ -444,7 +444,7 @@ pub(crate) fn outcome(c: &State, t: &V, run: &V, began: &str) -> Result<()> {
 /// wait.
 pub(crate) fn cut(c: &State, t: &V) -> Result<()> {
     let own = cut_short(c, t.s("id"))?;
-    let sent = read_state(&own)?.i("sent") + 1;
+    let sent = read_json(&own, V::Null)?.i("sent") + 1;
     let again = jobs::permits(c, t.s("id"), "again")?;
     write_json(
         &own,
@@ -460,7 +460,7 @@ pub(crate) fn leave(c: &State, t: &V) -> Result<()> {
 /// Until when the service starts no session. A wait holds the account that was
 /// refused: signed in to another one, its own limit is found out by a start.
 pub(crate) fn hold(c: &State) -> Result<i64> {
-    let all = read_state(outage(c))?;
+    let all = read_json(outage(c), V::Null)?;
     // Who is signed in only matters while something waits.
     if held_until(&all, "") <= now() {
         return Ok(0);
@@ -484,7 +484,7 @@ pub(crate) fn interrupted(c: &Client, t: &V) -> Result<bool> {
     if t["claim"]["device"] != c.device() || t.i("blocked") > 0 || !t.b("started") {
         return Ok(false);
     }
-    let own = read_state(cut_short(c, t.s("id"))?)?;
+    let own = read_json(cut_short(c, t.s("id"))?, V::Null)?;
     if !own.is_object()
         || own["session"] != t["claim"]["session"]
         || own.i("sent") > 3

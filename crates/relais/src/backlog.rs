@@ -764,7 +764,7 @@ impl Purse {
     pub fn open(c: &Client) -> Result<Self> {
         let file = c.root.join("service.json");
         let (today, since, midnight) = day(Local::now().date_naive());
-        let mut ledger = read_state(&file)?;
+        let mut ledger = read_json(&file, V::Null)?;
         if ledger["day"] != today {
             ledger = Self::renewed(c, &ledger, since)?.with(json!({"day":today}))
         }

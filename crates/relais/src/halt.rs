@@ -40,7 +40,7 @@ pub(crate) fn finished(t: &V) -> bool {
 }
 /// One of them. Said by a clock that was ahead, it would hold for hours.
 fn read(file: &Path) -> V {
-    let one = read_state(file).unwrap_or_default();
+    let one = read_json(file, V::Null).unwrap_or_default();
     if one.i("said") > now() {
         return V::Null;
     }

@@ -803,34 +803,37 @@ test('A host that wants a sign-in holds every start, and each ticket keeps its t
   );
 });
 
-test('Files that a power cut left empty hold nothing back', async (t) => {
-  const f = start(t);
-  f.rule();
-  const check = `${gated(f.tmp)}; node --check answer.cjs`;
-  const auto = ['--auto-start', '--day-budget', '50', '--trusted', '--accept'];
-  f.cli('init', '--project', 'demo', '--regression', check, ...auto);
-  const { id } = f.draft();
-  f.cli('launch', id);
-  const first = f.service();
-  await until(
-    () => existsSync(join(f.tmp, 'began')),
-    () => 'the checks · ' + first.log(),
-  );
-  // The power goes there, before what was last written is on the disk.
-  const job = join(marker(f, id), '..');
-  const { pid } = JSON.parse(readFileSync(marker(f, id), 'utf8'));
-  first.child.kill('SIGKILL');
-  process.kill(pid, 'SIGKILL');
-  const own = ['running', 'refused', 'outage'].map((name) => join(job, name + '.json'));
-  const all = ['service', 'outage'].map((name) => join(f.dir, 'profiles', 'local', name + '.json'));
-  for (const file of [...own, ...all]) writeFileSync(file, '');
-  writeFileSync(join(f.tmp, 'gate'), '');
-  const run = f.service();
-  await until(
-    () => f.get(id).state === 'delivered',
-    () => 'its end · ' + run.log(),
-  );
-});
+for (const left of ['empty', 'nowhere'])
+  test(`Files that a power cut leaves ${left} hold nothing back`, async (t) => {
+    const f = start(t);
+    f.rule();
+    const check = `${gated(f.tmp)}; node --check answer.cjs`;
+    const auto = ['--auto-start', '--day-budget', '50', '--trusted', '--accept'];
+    f.cli('init', '--project', 'demo', '--regression', check, ...auto);
+    const { id } = f.draft();
+    f.cli('launch', id);
+    const first = f.service();
+    await until(
+      () => existsSync(join(f.tmp, 'began')),
+      () => 'the checks · ' + first.log(),
+    );
+    // The power goes there, before what was last written is on the disk.
+    const job = join(marker(f, id), '..');
+    const { pid } = JSON.parse(readFileSync(marker(f, id), 'utf8'));
+    first.child.kill('SIGKILL');
+    process.kill(pid, 'SIGKILL');
+    const own = ['running', 'refused', 'outage'].map((name) => join(job, name + '.json'));
+    const all = ['service', 'outage'].map((name) => join(f.dir, 'profiles', 'local', name + '.json'));
+    for (const file of [...own, ...all])
+      left === 'empty' ? writeFileSync(file, '') : rmSync(file, { force: true });
+    writeFileSync(join(f.tmp, 'gate'), '');
+    const run = f.service();
+    await until(
+      () => f.get(id).state === 'delivered',
+      () => 'its end · ' + run.log(),
+    );
+    assert.deepEqual(f.roles(id), ['worker']);
+  });
 
 test('The projects of a machine share its places in the order of their tickets', async (t) => {
   const f = start(t, 'report');
@@ -1623,6 +1626,8 @@ test('A failed deployment pauses the ticket, and resuming it takes up from there
   assert.equal(ticket.milestones, undefined);
   assert.equal(main(), ticket.evidence.sha);
   writeFileSync(flag, '');
+  // A power cut may leave there what the last deployment wrote.
+  writeFileSync(join(f.dir, 'profiles', 'local', 'deploy', 'demo.json'), '');
   const done = f.cli('recheck', ticket.id);
   assert.equal(done.state, 'delivered');
   assert.deepEqual(

@@ -622,7 +622,7 @@ fn configure(
         let mut servers = if r.s("mcpConfig").is_empty() {
             json!({})
         } else {
-            read_json(r.s("mcpConfig"), V::Null)?["mcpServers"].take()
+            read_settings(r.s("mcpConfig"), V::Null)?["mcpServers"].take()
         };
         check!(servers.is_object(), 400, "Invalid MCP configuration");
         servers["relais"] = rpc.config.clone();

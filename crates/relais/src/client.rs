@@ -125,7 +125,7 @@ impl Client {
         let (profile, http) = if state.name == "local" {
             (store::local_profile(&state, initial)?, None)
         } else {
-            let mut p = read_json(state.profile_path(), V::Null)?;
+            let mut p = read_settings(state.profile_path(), V::Null)?;
             check!(!p.s("url").is_empty(), 401, "Run login for this profile");
             p["url"] = json!(config::origin(p.s("url"))?);
             (p, Some(transport()?))

@@ -223,7 +223,7 @@ pub(crate) fn run(mut args: Vec<String>) -> Result<()> {
         "topics" => crate::topics::show(&o)?,
         "usage" => usage::usage(&o)?,
         "bench" => bench::bench(&o)?,
-        "report" => report::analyze(&read_json(o.need(0, tr("benchmark file"))?, V::Null)?)?,
+        "report" => report::analyze(&read_settings(o.need(0, tr("benchmark file"))?, V::Null)?)?,
         "setup" => admin::configure(&o)?,
         "login" => admin::login(&o)?,
         "profiles" | "profile" => admin::profiles(&o)?,

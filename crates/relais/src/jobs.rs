@@ -38,7 +38,7 @@ pub(crate) fn alive(record: &V) -> bool {
         && (!record["stamp"].is_string() || stamp(pid).as_deref() == record["stamp"].as_str())
 }
 fn active(path: &Path) -> Result<V> {
-    let data = read_state(path)?;
+    let data = read_json(path, V::Null)?;
     Ok(if alive(&data) { data } else { V::Null })
 }
 pub(crate) fn running(c: &State, id: &str) -> Result<V> {
@@ -215,7 +215,7 @@ pub(crate) fn walks(c: &State, bundle: &str) -> Result<()> {
     write_json(steps(c, bundle), &json!({"pid":pid,"stamp":stamp(pid)}))
 }
 pub(crate) fn walked(c: &State, bundle: &str) -> Result<bool> {
-    Ok(alive(&read_state(steps(c, bundle))?))
+    Ok(alive(&read_json(steps(c, bundle), V::Null)?))
 }
 /// Whether this release has worked on a bundle here. An earlier one asked for
 /// its first step alone, then went on with the others all the same.
@@ -255,7 +255,7 @@ const FASTER: [&str; 3] = [
 pub(crate) fn retry(c: &Client, t: &V, launch: &str) -> Result<V> {
     let folder = dir(c, t.s("id"))?;
     let (file, permit) = (folder.join(REFUSED), folder.join(launch));
-    let mut before = read_state(&file)?;
+    let mut before = read_json(&file, V::Null)?;
     if before["launch"] != launch {
         before = V::Null
     }
@@ -297,7 +297,7 @@ pub(crate) fn retry(c: &Client, t: &V, launch: &str) -> Result<V> {
 pub(crate) fn refused(c: &State) -> Result<Vec<(String, V)>> {
     let mut all = vec![];
     for folder in files(c.root.join("jobs"))? {
-        let refused = read_state(folder.join(REFUSED))?;
+        let refused = read_json(folder.join(REFUSED), V::Null)?;
         let id = folder.file_name().unwrap_or_default().to_string_lossy();
         if refused.i("at") > now() {
             all.push((id.into_owned(), refused))
@@ -396,17 +396,24 @@ pub(crate) fn doubted(t: &V) -> i64 {
     t.i("lastSeen") + 121_000
 }
 /// The same for a claim of this device that no process holds, and that nothing
-/// says here: its job had lost the store when it stopped. A delivery that was
-/// approved goes on by itself.
+/// says here: its job had lost the store when it stopped, or the machine what
+/// the job had just written. A delivery that was approved goes on by itself.
 pub(crate) fn lost(c: &Client, t: &V) -> Result<bool> {
-    let claim = &t["claim"];
-    let agent = claim.b("watched") && !claim.b("manual") && !t.has("point");
+    let (id, claim) = (t.s("id"), &t["claim"]);
+    // A store on this machine hears nothing of a job while it lasts.
+    let silent = if c.local() {
+        claim.b("managed")
+    } else {
+        claim.b("watched") && t.b("stale")
+    };
+    let agent = silent && !claim.b("manual") && !t.has("point");
     let alone = t["state"] == "landing" && !t["evidence"].has("approval");
     Ok((alone || matches!(t.s("state"), "working" | "review"))
         && claim["device"] == c.device()
         && agent
-        && t.b("stale")
-        && !taken(c, t.s("id"))?
+        && !taken(c, id)?
+        // Its job may have ended since this was read.
+        && c.ticket(id)?["rev"] == t["rev"]
         && interrupted(c, t)?)
 }
 pub(crate) struct Lock {

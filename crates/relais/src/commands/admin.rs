@@ -33,7 +33,7 @@ pub(super) fn login(o: &Opts) -> Result<V> {
         409,
         "Profile already exists. Use profile use or choose a new name."
     );
-    let expected = read_json(&identity, V::Null)?;
+    let expected = read_settings(&identity, V::Null)?;
     check!(
         expected.is_null() || expected["url"] == url,
         409,
@@ -111,7 +111,7 @@ pub(super) fn profiles(o: &Opts) -> Result<V> {
             let default = default_profile()?;
             let mut out = vec![];
             for name in names {
-                let p = read_json(State::named(&name)?.profile_path(), V::Null)?;
+                let p = read_settings(State::named(&name)?.profile_path(), V::Null)?;
                 let url = p["url"].as_str().unwrap_or(if name == "local" {
                     "SQLite"
                 } else {

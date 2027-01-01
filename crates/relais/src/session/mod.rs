@@ -647,7 +647,7 @@ impl Run {
         }
         let mut servers = json!({});
         if open && !self.r.s("mcpConfig").is_empty() {
-            servers = read_json(self.r.s("mcpConfig"), V::Null)?["mcpServers"].take();
+            servers = read_settings(self.r.s("mcpConfig"), V::Null)?["mcpServers"].take();
             check!(servers.is_object(), 400, "Invalid MCP configuration");
         }
         if let Some(rpc) = &self.rpc {

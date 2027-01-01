@@ -83,23 +83,24 @@ pub(crate) fn private_dir(path: &Path) -> Result<()> {
         .create(path)?;
     Ok(())
 }
+/// What this machine keeps of its own work. A file that a power cut left empty
+/// says nothing, and holds nothing back.
 pub(crate) fn read_json(path: impl AsRef<Path>, otherwise: V) -> Result<V> {
     let path = path.as_ref();
     match fs::read(path) {
+        Ok(buf) if buf.is_empty() => Ok(otherwise),
         Ok(buf) => serde_json::from_slice(&buf)
             .with_context(|| format!("{} · {}", tr("Invalid JSON"), path.display())),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(otherwise),
         Err(e) => Err(e.into()),
     }
 }
-/// What this machine keeps of its own work. A file that a power cut left empty
-/// says nothing, and holds nothing back.
-pub(crate) fn read_state(path: impl AsRef<Path>) -> Result<V> {
+/// The same for what someone wrote or set: emptied, it is no default.
+pub(crate) fn read_settings(path: impl AsRef<Path>, otherwise: V) -> Result<V> {
     let path = path.as_ref();
-    if fs::metadata(path).is_ok_and(|file| file.len() == 0) {
-        return Ok(V::Null);
-    }
-    read_json(path, V::Null)
+    let empty = fs::metadata(path).is_ok_and(|file| file.len() == 0);
+    ensure!(!empty, "{} · {}", tr("Invalid JSON"), path.display());
+    read_json(path, otherwise)
 }
 pub(crate) fn atomic(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> Result<()> {
     let path = path.as_ref();

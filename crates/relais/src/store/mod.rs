@@ -114,7 +114,7 @@ pub(crate) fn local_profile(state: &config::State, initial: Option<&str>) -> Res
         }
         tx.commit()?;
     }
-    let p = read_json(&path, V::Null)?;
+    let p = read_settings(&path, V::Null)?;
     check!(!p.has("url"), 400, "The local profile is reserved");
     // Every command passes here and most only read. An update takes its turn
     // behind the one that is saving even when it has nothing to change.

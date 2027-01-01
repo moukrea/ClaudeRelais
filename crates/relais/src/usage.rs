@@ -618,7 +618,7 @@ pub(crate) fn breakdown(
                 continue;
             }
             let fallback = if (scope.is_object() || project.is_some()) && kind == "jobs" {
-                read_state(folder.join("work.json"))?
+                read_json(folder.join("work.json"), V::Null)?
             } else {
                 V::Null
             };

@@ -111,7 +111,7 @@ pub(crate) fn drafted(folder: &Path, session: &str) -> PathBuf {
 /// words of the person are what it holds: on a shared server, others would read
 /// them there.
 pub(crate) fn opens(state: &crate::config::State, project: &str) -> Result<bool> {
-    let own = read_json(state.profile_path(), V::Null)?;
+    let own = read_settings(state.profile_path(), V::Null)?;
     if !own.s("url").is_empty() {
         return Ok(false);
     }
