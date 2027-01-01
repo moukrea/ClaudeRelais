@@ -505,6 +505,31 @@ test('The holder corrects a frozen test and keeps the proof of its first failure
   assert.equal(done.evidence.red, first);
   assert.equal(done.point.kind, 'delivery');
 });
+test('The commits that Relais makes by hand are on the disk before it says so', (t) => {
+  const { cli, draft, env, tmp, cwd, dir } = fixture(t, 'normal', false);
+  const script = 'node -e "require(\'./tests/answer.cjs\')"';
+  cli('init', '--project', 'demo', '--check', script, '--regression', script);
+  const { id } = draft('--proof', 'tests', '--scope', 'answer.cjs,tests');
+  const { worktree } = cli('go', id, '--manual');
+  cli('plan', id, 'Expect the right answer, then give it');
+  env.RELAIS_TEST_DISK = join(tmp, 'disk');
+  const job = join(dir, 'profiles/local/jobs', id);
+  const names = { [join(job, 'work.json')]: 'its record', [String([job, cwd])]: 'all of it' };
+  const forced = (...args) => {
+    writeFileSync(env.RELAIS_TEST_DISK, '');
+    cli(...args);
+    const lines = readFileSync(env.RELAIS_TEST_DISK, 'utf8').trim().split('\n');
+    return lines.map((line) => JSON.parse(line)).map(({ data, paths }) => names[data ?? String(paths)]);
+  };
+  mkdirSync(join(worktree, 'tests'));
+  const test = "if (require('../answer.cjs') !== 42) throw Error('Expected 42');\n";
+  writeFileSync(join(worktree, 'tests/answer.cjs'), test);
+  assert.deepEqual(forced('red', id), ['all of it', 'its record', 'all of it']);
+  writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42\n');
+  assert.equal(forced('check', id)[0], 'all of it');
+  writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42 // Checked\n');
+  assert.deepEqual(forced('stop', id), ['all of it']);
+});
 test('A base change invalidates approval. The work is verified again without inference', (t) => {
   const { git, cli, run, cwd } = fixture(t, 'normal', false);
   let x = cli('quick', 'The answer', '--scope', 'answer.cjs');

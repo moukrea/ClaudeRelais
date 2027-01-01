@@ -15,7 +15,8 @@ pub(crate) fn command(cwd: &Path) -> Command {
             "core.quotePath=false",
             // Git leaves it to the machine to put a new commit on the disk. A
             // power cut would empty it, and the branch with it. The branch itself
-            // never goes there ahead of the files: older ones would undo it.
+            // is not forced there alone: ahead of the files, it would take what
+            // they lack for removed.
             "-c",
             "core.fsync=loose-object",
         ])
@@ -1158,11 +1159,14 @@ fn commit(path: &Path, message: &[&str], again: bool) -> Result<String> {
     check!(!dirty(path)?, 409, "Local changes after saving");
     at(path, "HEAD")
 }
-/// Saves the work of a ticket on its own branch, as it stands.
+/// Saves the work of a ticket on its own branch, as it stands. The store hears of
+/// it next, and the disk would have that first.
 pub(crate) fn snapshot(c: &State, w: &V, message: &str) -> Result<String> {
     verify(c, w)?;
     let note = format!("{} · {message}", w.s("id"));
-    commit(tree(w), &["-m", &note], false)
+    let sha = commit(tree(w), &["-m", &note], false)?;
+    jobs::flush(c, w);
+    Ok(sha)
 }
 /// Below the message of the commits a ticket delivers, before its number.
 pub(crate) const TICKET: &str = "Relais-Ticket: ";
@@ -1245,6 +1249,7 @@ pub(crate) fn rename(c: &State, w: &mut V, name: &str) -> Result<bool> {
         w["last"]["sha"] = json!(new)
     }
     save(c, w)?;
+    jobs::flush(c, w);
     Ok(true)
 }
 /// Saves the work as the commit to check, then to deliver, under the name it

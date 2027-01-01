@@ -274,8 +274,10 @@ test('Work saved as it was stopped takes the name of the whole', async () => {
   assert.equal(subject(job.worktree), 'fix: return 42');
 });
 
-test('Another name for the commit needs no other run of the checks', async () => {
+test('Another name for the commit needs no other run of the checks', async (t) => {
   const project = 'opens-renamed';
+  const disk = (process.env.RELAIS_TEST_DISK = join(home, project + '.disk'));
+  t.after(() => delete process.env.RELAIS_TEST_DISK);
   const { ask, reach, end, api, tickets, cwd, branch } = await setup(project);
   const [runs, script] = [join(home, project + '.runs'), join(home, project + '.check.cjs')];
   writeFileSync(script, `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x')`);
@@ -289,9 +291,12 @@ test('Another name for the commit needs no other run of the checks', async () =>
   const [{ id }] = await tickets();
   await ask('The title of the commit is wrong, it must be “fix: return 42”.');
   await api.respond({ id });
+  writeFileSync(disk, '');
   const { systemMessage } = await end('Renamed.\n\nCommit: fix: return 42');
   assert.match(systemMessage, /Reply “yes”/);
   assert.equal(subject(tree), 'fix: return 42');
+  // It is another commit for the disk, which has it at once.
+  assert.match(readFileSync(disk, 'utf8'), /"paths"/);
   assert.equal(git(realpathSync(tree), 'rev-list', '--count', 'main..HEAD'), '1');
   assert.equal(readFileSync(runs, 'utf8'), ran);
   const { proposal } = JSON.parse(readFileSync(join(root(), 'jobs', id, 'work.json'), 'utf8'));

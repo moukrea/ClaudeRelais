@@ -1022,6 +1022,8 @@ pub(crate) fn red(c: &State, w: &mut V, t: &V, r: &V, stop: &Cancel) -> Result<S
     let commit = snapshot(c, w, "Failing test")?;
     w["red"] = json!({"sha":commit,"files":files,"command":r["check"]});
     save(c, w)?;
+    // Without this record, that commit would keep the step from being done again.
+    crate::jobs::flush(c, w);
     Ok(format!(
         "{}{} · {}",
         tr("Confirmed failing test at "),
@@ -1087,11 +1089,11 @@ pub(crate) fn check_work(
     let commit = record(c, w, t, &forge::subject(w, t, r))?;
     if w.has("handed") {
         w["handed"]["sha"] = json!(commit);
-        save(c, w)?;
-        // What follows may last. Cut from here on, even with the machine, the
-        // work goes on without another session.
-        crate::jobs::flush(c, w)
+        save(c, w)?
     }
+    // What follows may last. Cut from here on, even with the machine, the work
+    // that a session handed in goes on without another one.
+    crate::jobs::flush(c, w);
     // The base may have moved since the last preparation.
     setup(c, w, r, stop)?;
     if changes(tree(w), w.s("base"))?.is_empty() {
