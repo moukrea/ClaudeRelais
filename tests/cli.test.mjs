@@ -551,13 +551,20 @@ test('Work done by hand goes on once a power cut has emptied its branch', (t) =>
   writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42\n');
   git('-C', worktree, ...as, 'commit', '-qam', 'The answer');
   // That commit has reached the disk, and not what came next.
-  writeFileSync(join(worktree, 'notes.txt'), '');
+  const pages = Array.from({ length: 40 }, (_, n) => `pages/the-page-number-${n}.txt`);
+  mkdirSync(join(worktree, 'pages'));
+  for (const name of ['notes.txt', ...pages]) writeFileSync(join(worktree, name), '');
   writeFileSync(join(cwd, '.git/refs/heads', branch), '');
   const { state, point } = cli('stop', id);
   assert.equal(state, 'paused');
   assert.match(point.text, /taken back to its last whole commit/);
-  assert.match(point.text, /with nothing to put back · notes\.txt/);
+  // Those that do not fit are counted.
+  const [, told, more] = point.text.match(/with nothing to put back · (.+) \(\+(\d+)\)$/m);
+  const names = told.split(', ');
+  assert.ok(names.includes('notes.txt') && names.length + +more === 41, point.text);
+  for (const name of names) assert.ok(['notes.txt', ...pages].includes(name), name);
   assert.equal(cli('go', id, '--manual').worktree, worktree);
+  rmSync(join(worktree, 'pages'), { recursive: true });
   writeFileSync(join(worktree, 'notes.txt'), 'Once more\n');
   const done = cli('finish', id, 'The answer is 42');
   assert.equal(done.point.kind, 'delivery');

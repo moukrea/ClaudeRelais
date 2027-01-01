@@ -168,6 +168,18 @@ pub(crate) fn local_diff(c: &State, t: &V) -> Result<String> {
         &["diff", "--no-ext-diff", "--no-textconv", base, "--"],
     )
 }
+/// The names that fit in one line of a ticket, and how many more there are.
+fn listed(names: &[String]) -> String {
+    let mut text = excerpt(&names[0], 300).to_owned();
+    for (n, name) in names.iter().enumerate().skip(1) {
+        if units(&text) + units(name) > 298 {
+            return format!("{text} (+{})", names.len() - n);
+        }
+        text += ", ";
+        text += name
+    }
+    text
+}
 pub(crate) fn recover(c: &Client, t: &V) -> Result<V> {
     check!(
         t["claim"]["device"] == c.me()?["actor"]["device"],
@@ -196,7 +208,7 @@ pub(crate) fn recover(c: &Client, t: &V) -> Result<V> {
             let found = git::refill(tree(&w), git::zeroes(tree(&w)))?;
             for (text, names) in texts.into_iter().zip(found) {
                 if !names.is_empty() {
-                    lost.push(format!("{}{}", tr(text), cut(&names.join(", "), 300)))
+                    lost.push(tr(text).to_owned() + &listed(&names))
                 }
             }
         }
