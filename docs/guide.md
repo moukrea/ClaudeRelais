@@ -575,7 +575,7 @@ claude-relais diff ID
 | Repeated failure  | Read `show ID` and local logs. Fix settings or criteria. `go ID --retry` resets the count of failed checks, not what the ticket has spent       |
 | Quota exhausted   | Run `go ID` once Claude reports that capacity is available. The service waits, then resumes what it had started itself                          |
 
-**After a power cut.** A worktree that was made again leaves the old one in `jobs/ID`. For work done by hand, `stop ID` repairs what Git lost and does not look at your files: check them with `git diff`.
+**After a power cut.** A worktree that was made again leaves the old one in `jobs/ID`. For work done by hand, `stop ID` repairs what Git lost, but may not name the files that came back empty: check your work with `diff ID`.
 
 **When Relais stops and asks you.** A ticket may ask two questions. At the third, it stops and asks you to rewrite the request. A failed check goes back to the agent twice by itself. Two refused reviews, or eight failed checks in all, stop the ticket until you look at it. With five decisions waiting for you, no other agent starts: answer some first.
 

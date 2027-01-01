@@ -571,7 +571,7 @@ test('Work done by hand goes on once a power cut has emptied its branch', (t) =>
   assert.equal(git('show', done.evidence.sha + ':answer.cjs'), 'module.exports = 42');
 });
 test('Work done by hand is saved where it is once its index has gone', (t) => {
-  const { git, cli, draft, dir } = fixture(t, 'normal', false);
+  const { git, cli, run, draft, dir } = fixture(t, 'normal', false);
   const { id } = draft();
   for (const [n, left] of [null, '', '\0\0\0\0'].entries()) {
     const { worktree, branch } = cli('go', id, '--manual');
@@ -586,6 +586,11 @@ test('Work done by hand is saved where it is once its index has gone', (t) => {
   }
   const names = readdirSync(join(dir, 'profiles/local/jobs', id));
   assert.ok(!names.some((name) => name.startsWith('tree-')), names.join());
+  // Nothing tells of a file that came back empty beside all that Git keeps.
+  const { worktree } = cli('go', id, '--manual');
+  writeFileSync(join(worktree, 'answer.cjs'), '');
+  assert.doesNotMatch(cli('stop', id).point.text, /empty/);
+  assert.match(run('diff', id).stdout, /^-module\.exports = 40/m);
 });
 test('A worktree that has lost its link leaves other repositories alone', (t) => {
   const { git, cli, run, draft, cwd, dir } = fixture(t, 'normal', false);

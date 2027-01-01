@@ -575,7 +575,7 @@ claude-relais diff ID
 | Échecs répétés       | Lire `show ID` et les journaux locaux. Corriger les réglages ou les critères. `go ID --retry` remet à zéro le compte des contrôles rouges, pas ce que le ticket a dépensé                  |
 | Quota épuisé         | `go ID` après la réouverture annoncée par Claude. Le service attend, puis reprend ce qu’il avait démarré lui-même                                                                          |
 
-**Après une coupure de courant.** Un worktree refait laisse l’ancien dans `jobs/ID`. Pour un travail fait à la main, `stop ID` répare ce que Git a perdu, sans regarder tes fichiers : vérifie-les avec `git diff`.
+**Après une coupure de courant.** Un worktree refait laisse l’ancien dans `jobs/ID`. Pour un travail fait à la main, `stop ID` répare ce que Git a perdu, mais peut ne pas citer les fichiers revenus vides : vérifie ton travail avec `diff ID`.
 
 **Quand Relais s’arrête et te demande.** Un ticket peut poser deux questions. À la troisième, il s’arrête et te demande de reformuler la demande. Un contrôle rouge revient tout seul à l’agent deux fois. Deux relectures défavorables, ou huit contrôles rouges en tout, arrêtent le ticket jusqu’à ce que tu le regardes. Avec cinq décisions qui t’attendent, aucun autre agent ne démarre : en traiter quelques-unes d’abord.
 
