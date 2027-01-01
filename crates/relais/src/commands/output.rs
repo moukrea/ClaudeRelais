@@ -1,5 +1,5 @@
 use super::*;
-use crate::forge;
+use crate::{backlog, forge};
 fn labels() -> &'static V {
     static DATA: OnceLock<V> = OnceLock::new();
     &DATA.get_or_init(|| {
@@ -71,6 +71,7 @@ pub(crate) fn event(action: &str, raw: &str) -> String {
                 "Mis à jour sans changer la demande".into()
             }
             "edit" => "Description mise à jour".into(),
+            "launch" if raw == crate::store::lifecycle::RESUMES => "Reprise demandée".into(),
             "launch" => "Lancement demandé".into(),
             "hold" => "Lancement retiré".into(),
             "claim" => raw.replacen("Claimed on ", "Pris sur ", 1),
@@ -218,6 +219,31 @@ pub(crate) fn point(p: &V, id: &str) -> String {
 fn queued(t: &V) -> bool {
     let recipe = State::here().and_then(|s| s.recipe(t.s("project")));
     recipe.is_ok_and(|r| r.b("autoStart"))
+}
+/// How a ticket that has stopped goes on, on the device that has its work.
+fn stopped(t: &V) -> Option<String> {
+    let far = !Client::here().is_ok_and(|c| t["claim"]["device"] == c.device());
+    let (recalled, checked) = (backlog::recalled(t), t.has("evidence"));
+    let text = match t["point"].s("kind") {
+        _ if recalled && far => {
+            "Goes on in its turn, if the tickets of its project start by themselves on "
+        }
+        _ if recalled => {
+            "Resumption requested. Its turn: claude-relais status --plan. Now: claude-relais go "
+        }
+        _ if t.b("resumeRequested") && !t["point"].has("until") => "Goes on by itself on ",
+        _ if far => "Have it go on there with claude-relais launch ",
+        "machine" if checked => "Rerun checks with claude-relais recheck ",
+        "" => "Resume with claude-relais go ",
+        _ => return None,
+    };
+    let names = text.ends_with(" on ");
+    let end = if names {
+        t["claim"].s("label")
+    } else {
+        t.s("id")
+    };
+    Some(format!("{}{end}", tr(text)))
 }
 fn ticket(data: &V) -> String {
     let detail = data["ticket"].is_object();
@@ -437,16 +463,11 @@ fn ticket(data: &V) -> String {
                     "Read findings with claude-relais show "
                 }
                 ("review", _) => "Independent review with claude-relais review ",
-                ("paused", "machine") if t.has("evidence") => {
-                    "Rerun checks with claude-relais recheck "
-                }
                 ("approval", "forge") => "Check the merge with claude-relais sync ",
-                ("paused", "") if !t.b("resumeRequested") => "Resume with claude-relais go ",
                 _ => "",
             };
-            if s == "paused" && t.b("resumeRequested") {
-                let on = t["claim"].s("label");
-                rows.push(format!("{}{on}", tr("Goes on by itself on ")))
+            if s == "paused" {
+                rows.extend(stopped(t))
             }
             if !prefix.is_empty() {
                 rows.push(format!("{}{id}", tr(prefix)))

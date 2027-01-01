@@ -114,7 +114,7 @@ impl Conversation {
         check!(
             !t.has("claim") || t["claim"]["device"] == self.c.device(),
             409,
-            "Another device holds the claim."
+            "Its work is on another device. If they want it to go on, manage launch asks that device."
         );
         check!(
             jobs::running(&self.c, t.s("id"))?.is_null(),

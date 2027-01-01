@@ -147,12 +147,16 @@ fn event(t: &V) -> Option<V> {
     )
 }
 pub(crate) fn on_change(c: &Client, t: &V, action: &str) -> Result<()> {
-    if matches!(action, "usage" | "note" | "edit" | "session" | "attest") {
+    if matches!(
+        action,
+        "usage" | "note" | "edit" | "session" | "attest" | "launch"
+    ) {
         return Ok(());
     }
     let Some(row) = event(t) else { return Ok(()) };
-    if row["kind"] == "answered" {
-        if action == "answer" {
+    // What a person has just done here is no news to them.
+    if row["kind"] == "answered" || action == "hold" {
+        if matches!(action, "answer" | "hold") {
             take(c, "desktop", &[row], 1)?;
         }
         return Ok(());

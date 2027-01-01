@@ -3,6 +3,7 @@
 use super::{meter::Meter, terminals, Run};
 use crate::{
     common::*,
+    halt,
     ipc::{self, Socket},
 };
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -38,6 +39,9 @@ const QUIET: u64 = 1_800_000;
 /// gives no sign while it asks something there, such as whether a repository is
 /// trusted, and only a person may answer.
 const ANSWER: u64 = 300_000;
+fn patience() -> u64 {
+    envvar("RELAIS_TEST_ANSWER_MS").parse().unwrap_or(ANSWER)
+}
 /// No session outlives this, whatever it does.
 const LONGEST: u64 = 12 * 3_600_000;
 fn interrupted() -> &'static str {
@@ -235,11 +239,23 @@ impl Controller<'_> {
         self.host = Some(socket);
         self.opening = None;
         self.onboarding = Some(after(12000));
-        self.unanswered = self.run.alone.then(|| {
-            let test = envvar("RELAIS_TEST_ANSWER_MS").parse().ok();
-            after(test.unwrap_or(ANSWER))
-        });
+        self.unanswered = self.run.alone.then(|| after(patience()));
         Ok(())
+    }
+    /// Whether Claude Code let this session start: what it asks, it would ask the
+    /// next ones of the project too.
+    fn opens(&self, starts: bool) {
+        let (c, step) = (&self.run.state, halt::Step::Opening);
+        let Some(project) = &self.run.project else {
+            return;
+        };
+        let _ = if starts {
+            halt::over(c, project, step)
+        } else {
+            // Those opened side by side meet the same question.
+            let began = now() - patience() as i64;
+            halt::note(c, project, step, tr(super::UNANSWERED), began)
+        };
     }
     fn hook(&mut self, data: V) -> Option<V> {
         if self.host.is_none() || uuid(data.s("session")).is_err() {
@@ -313,6 +329,9 @@ impl Controller<'_> {
             }
             "UserPromptSubmit" => {
                 self.onboarding = None;
+                if self.submits == 0 {
+                    self.opens(true)
+                }
                 self.clear();
                 self.resumed();
                 self.prompt = data.s("prompt").to_owned();
@@ -432,6 +451,7 @@ impl Controller<'_> {
             }
             if self.unanswered.is_some_and(|t| t <= now) {
                 self.failure = tr(super::UNANSWERED).into();
+                self.opens(false);
                 break;
             }
             if self.onboarding.is_some_and(|t| t <= now) {

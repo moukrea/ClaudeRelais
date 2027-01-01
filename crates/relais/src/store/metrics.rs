@@ -80,6 +80,10 @@ pub(super) fn attention(db: &Connection, ps: &[V], a: &V, q: &Query) -> Result<V
         ],
     )?;
     let more = rows.len() > 500;
+    // What its device is at, or was asked to go on with, waits for a person
+    // again once its time has passed. Nothing is written then: the cursor stays.
+    let next = rows.iter().filter_map(|row| row["later"].as_i64()).min();
+    rows.retain(|row| row["later"].is_null());
     rows.truncate(500);
     for row in &mut rows {
         if let Some(raw) = row["payload"].as_str() {
@@ -88,9 +92,9 @@ pub(super) fn attention(db: &Connection, ps: &[V], a: &V, q: &Query) -> Result<V
             row["question"]=json!({"text":p["text"],"choices":p["choices"],"recommendation":p["recommendation"],"audience":p["audience"],"media":p["media"],
             "owner":payload["owner"],"machine":payload["machine"],"own":payload["owner"]==account||payload.i("offered")==1||payload.b("offered"),"managed":payload.i("managed")==1||payload.b("managed")}).compact()
         }
-        row.without(&["payload"])
+        row.without(&["payload", "later"])
     }
-    Ok(json!({"cursor":cursor,"observedAt":observed,"rows":rows,"more":more,"projects":allowed}))
+    Ok(json!({"cursor":cursor,"observedAt":observed,"rows":rows,"more":more,"projects":allowed,"next":next}).compact())
 }
 pub(super) fn costs(db: &Connection, ps: &[V], q: &Query) -> Result<V> {
     let days = q

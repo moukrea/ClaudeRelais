@@ -63,6 +63,7 @@ Tickets
   claude-relais go [ID] [--background | --manual] [--budget USD]
   claude-relais ticket "Titre" ... --not-before 02:00 | +3h | 2026-12-31   Pas prêt avant cette heure
   claude-relais launch ID... | launch --all [--topic sujet] [--off]   Demander le départ, ou le retirer
+  claude-relais launch ID                 Une fois arrêté : le faire reprendre sur le poste qui a son travail
   claude-relais queue --project id --budget USD [--limit 3]
   claude-relais stop ID | recover ID | retire ID | release ID | reopen ID
   claude-relais answer ID "Réponse" | approve ID --start | correct ID "Précision"

@@ -8,7 +8,7 @@ use crate::{
     common::*,
     continuation,
     desk::service,
-    dossier::put_off,
+    dossier::{put_off, wanted},
     git, halt, jobs, process,
     session::{self, terminals},
     usage,
@@ -44,6 +44,8 @@ pub(crate) struct Row<'a> {
     pub why: String,
     /// When to look again, for what no event announces.
     pub until: i64,
+    /// What whoever wants it to go on hears when it will not without them.
+    pub stuck: Option<String>,
     /// The tickets its launch works through: a bundle runs its steps in turn.
     pub steps: Vec<V>,
     /// Its rank among those that may start, whatever their project.
@@ -190,12 +192,21 @@ pub(crate) fn ask_all(c: &Client, tickets: &[V], on: bool) -> Result<V> {
     Ok(json!({"tickets":done,"refused":refused,"plans":plans}))
 }
 /// Asks for the start of a ticket, or withdraws it. A bundle is asked for as a
-/// whole, whichever step names it. What was cut goes on by itself, until that
-/// is withdrawn too.
+/// whole, whichever step names it. What has stopped goes on where it is. What
+/// was cut does so by itself, until that is withdrawn too.
 pub(crate) fn ask(c: &Client, t: &V, on: bool) -> Result<V> {
     let set = |t: &V| {
         if on {
-            return c.change(t, "launch", json!({}));
+            return c.change(t, "launch", json!({})).map_err(|e| {
+                // So does a store of an earlier release refuse one that stopped.
+                let closed = e.to_string() == "Ticket already claimed or closed";
+                if t["state"] != "paused" || !closed {
+                    return e;
+                }
+                let text =
+                    "To have a stopped ticket go on from here, update the shared store first.";
+                fault(409, text)
+            });
         }
         // A store of an earlier release does not know this action, and says
         // that nobody holds the ticket. Any edit withdraws the start there. One
@@ -208,12 +219,14 @@ pub(crate) fn ask(c: &Client, t: &V, on: bool) -> Result<V> {
             })
     };
     let steps = steps(c, t)?;
-    let stopped = |s: &V| s["state"] == "paused" && s.b("started");
-    let wanted = |s: &V| s["state"] == "open" || !on && stopped(s);
+    let stopped = |s: &V| s["state"] == "paused";
+    let wanted = |s: &V| s["state"] == "open" || stopped(s) && (on || s.b("started"));
+    // Started once, a step that stopped has still to be asked for.
+    let done = |s: &V| s.b("started") == on && (!on || !stopped(s) || recalled(s));
     let next = steps.iter().find(|s| wanted(s));
     let named = next.filter(|_| !wanted(t)).unwrap_or(t);
     for step in &steps {
-        if step["id"] != named["id"] && wanted(step) && step.b("started") != on {
+        if step["id"] != named["id"] && wanted(step) && !done(step) {
             set(step)?;
         }
     }
@@ -222,13 +235,29 @@ pub(crate) fn ask(c: &Client, t: &V, on: bool) -> Result<V> {
 /// A person read what this ticket was to deliver, away from the device that
 /// works on it, and asked for something else.
 fn corrected(t: &V) -> bool {
-    t["state"] == "paused" && t["point"]["kind"] == "pause" && t.b("resumeRequested")
+    let point = &t["point"];
+    t["state"] == "paused"
+        && point["kind"] == "pause"
+        && !point.has("until")
+        && t.b("resumeRequested")
+}
+/// A person wants it to go on since it stopped, wherever they said so. Once that
+/// was too long ago, it waits for them again.
+pub(crate) fn recalled(t: &V) -> bool {
+    t["state"] == "paused" && t["point"].i("until") > now()
+}
+/// The same for one that had its answer: only its history tells both apart.
+pub(crate) fn launched(c: &Client, t: &V) -> Result<bool> {
+    let answered = t["state"] == "paused" && !t.has("point") && t.b("resumeRequested");
+    Ok(recalled(t) || answered && wanted(&c.get(t.s("id"))?))
 }
 /// Whether this device may go on with a ticket that stopped, with no other word
-/// from a person.
-fn goes_on(c: &Client, t: &V) -> Result<bool> {
+/// from a person. By itself, it leaves them what they had started by hand.
+fn goes_on(c: &Client, t: &V, hand: bool) -> Result<bool> {
     let own = t["claim"]["device"] == c.device() && t.b("started") && t.i("blocked") == 0;
-    Ok(own && (corrected(t) || continuation::interrupted(c, t)?))
+    Ok(own
+        && (launched(c, t)?
+            || (corrected(t) || continuation::interrupted(c, t)?) && (hand || granted(c, t)?)))
 }
 /// Whether this device has ever worked on a ticket.
 fn known(c: &Client, id: &str) -> bool {
@@ -313,6 +342,9 @@ fn early(t: &V) -> Option<(String, i64)> {
 fn standing(t: &V) -> String {
     let claim = &t["claim"];
     let point = t["point"].s("kind");
+    if recalled(t) {
+        return format!("{}{}", tr("goes on in its turn on "), claim.s("label"));
+    }
     if t["state"] == "paused" && t["point"].has("text") {
         let text = one_line(t["point"].s("text"), 160);
         return format!("{} · {text}", output::label("state", "paused"));
@@ -378,6 +410,7 @@ pub(crate) fn unanswered(c: &Client, tickets: &[V]) -> Option<String> {
     let closed = |t: &&V| {
         t["state"] == "paused"
             && t["claim"]["device"] == c.device()
+            && !recalled(t)
             && t["point"]["text"] == tr(session::UNANSWERED)
     };
     let id = tickets.iter().find(closed)?.s("id");
@@ -438,6 +471,7 @@ pub(crate) fn plan<'a>(
         turn,
         why,
         until,
+        stuck: None,
         steps: vec![],
         rank: Rank::default(),
     };
@@ -488,7 +522,7 @@ pub(crate) fn plan<'a>(
                     continue;
                 }
             },
-            "paused" if here && goes_on(c, t)? && (hand || granted(c, t)?) => {
+            "paused" if here && goes_on(c, t, hand)? => {
                 if let Some((why, until)) = early(t) {
                     if put_off(&c.get(id)?) {
                         rest.push(row(t, Turn::Waits, why, until));
@@ -504,7 +538,19 @@ pub(crate) fn plan<'a>(
         };
         let at = refused.i("at");
         if at > now() {
-            rest.push(row(t, Turn::Waits, refusal(&refused), at));
+            // Refused that many times, it will not pass alone.
+            // Like those of a job that stops, its words stay on this device.
+            let stuck = (refused.i("tries") > 2).then(|| {
+                if c.local() {
+                    refused.s("why").to_owned()
+                } else {
+                    tr("Read the local log on this device.").to_owned()
+                }
+            });
+            rest.push(Row {
+                stuck,
+                ..row(t, Turn::Waits, refusal(&refused), at)
+            });
             continue;
         }
         queue.push((Rank::default(), t, turn))
@@ -578,7 +624,10 @@ pub(crate) fn plan<'a>(
         };
         if let Some(why) = spoiled(c, project, r, &next) {
             ahead.pop();
-            rest.push(row(t, Turn::Waits, why, 0));
+            rest.push(Row {
+                stuck: Some(why.clone()),
+                ..row(t, Turn::Waits, why, 0)
+            });
             continue;
         }
         taken += 1;
@@ -695,6 +744,9 @@ fn view(c: &Client, project: &str, me: &V, tickets: &[V], asked: i64) -> Result<
                 ("runs", who)
             }
             Turn::Runs => ("runs", tr("starting").to_owned()),
+            Turn::Again if !row.t.has("point") || recalled(row.t) => {
+                ("next", tr("goes on, as asked").to_owned())
+            }
             Turn::Again if corrected(row.t) => {
                 ("next", tr("goes on with the correction").to_owned())
             }
@@ -967,6 +1019,48 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn a_ticket_left_by_whoever_started_it_goes_on_once_someone_asks() -> Result<()> {
+        let (_tmp, c, _, r) = alone()?;
+        c.admin("project", json!({"project":"demo"}))?;
+        let me = c.me()?;
+        let t = c.create(json!({"project":"demo","title":"One","criteria":"Say one",
+            "scope":["one.txt"],"proof":"command","origin":"test"}))?;
+        private_dir(&c.root.join("jobs").join(t.s("id")))?;
+        let goes = |t: &V, more: V| -> Result<(bool, bool)> {
+            let all = [t.clone()];
+            let rows = plan(&c, "demo", &r.clone().with(more), &me, &all, false)?;
+            Ok((rows[0].turn == Turn::Again, rows[0].stuck.is_some()))
+        };
+        let usual = || json!({});
+        let t = c.change(&t, "claim", json!({"session":uid()}))?;
+        let t = c.change(&t, "stop", json!({}))?;
+        assert_eq!(goes(&t, usual())?, (false, false));
+        // Its notes change nothing to that.
+        let t = ask(&c, &t, true)?;
+        let t = c.change(&t, "note", json!({"text":"Keep the name"}))?;
+        assert_eq!(goes(&t, usual())?, (true, false));
+        // What a person has to settle first says so.
+        assert_eq!(
+            goes(&t, json!({"check":"","regression":""}))?,
+            (false, true)
+        );
+        let t = ask(&c, &t, false)?;
+        assert_eq!(goes(&t, usual())?, (false, false));
+        // An answer leaves no point to read it from.
+        let t = c.change(&t, "resume", json!({"session":uid()}))?;
+        let question = json!({"text":"Which one?","choices":["A","B"],"recommendation":"A"});
+        let t = c.change(&t, "ask", question)?;
+        let t = c.change(&t, "answer", json!({"text":"A","resume":true}))?;
+        assert_eq!(goes(&t, usual())?, (false, false));
+        let t = ask(&c, &t, true)?;
+        assert!(!t.has("point"));
+        assert_eq!(goes(&t, usual())?, (true, false));
+        // Nor does another place in the list take that back.
+        let t = c.change(&t, "edit", json!({"priority":1}))?;
+        assert_eq!(goes(&t, usual())?, (true, false));
+        Ok(())
+    }
+    #[test]
     fn the_start_withdrawn_is_that_of_the_step_that_would_go_on() -> Result<()> {
         let (_tmp, c, _, _) = alone()?;
         c.admin("project", json!({"project":"demo"}))?;
@@ -1022,6 +1116,7 @@ mod tests {
                 turn: Turn::Start,
                 why: String::new(),
                 until: 0,
+                stuck: None,
                 steps: vec![one.clone(), two.clone()],
                 rank: Rank::default(),
             };
@@ -1086,6 +1181,18 @@ mod tests {
             jobs::paid(&c, id)?
         }
         Ok(())
+    }
+    #[test]
+    fn a_ticket_asked_for_too_long_ago_waits_for_a_person_again() {
+        let asked = |until: V| {
+            let point = json!({"kind":"pause","text":"Stopped","until":until});
+            let t = json!({"state":"paused","resumeRequested":true,"point":point.compact()});
+            (recalled(&t), corrected(&t))
+        };
+        assert_eq!(asked(json!(now() + 60_000)), (true, false));
+        assert_eq!(asked(json!(now() - 1)), (false, false));
+        // Sent back by whoever read its delivery.
+        assert_eq!(asked(V::Null), (false, true));
     }
     #[test]
     fn a_ticket_is_as_urgent_as_what_waits_for_it() {

@@ -597,6 +597,16 @@ test('A question, a plan and a delivery are settled from the board. A read-only 
   t = await read();
   expect([t.state, t.lastAnswer, t.evidence]).toEqual(['paused', 'Rename the file', undefined]);
 
+  // Stopped, it goes on once someone asks for it here.
+  await start();
+  t = await c.change(t, 'stop', {});
+  await dialog.getByRole('button', { name: 'Reprendre' }).click();
+  await expect(toast).toContainText('Reprise demandée');
+  await expect(dialog.locator('.decide')).toContainText('Le travail reprend à son tour sur');
+  await expect(dialog.locator('[data-decide]')).toHaveCount(0);
+  t = await read();
+  expect([t.state, t.resumeRequested, t.point.until > Date.now()]).toEqual(['paused', true, true]);
+
   await start();
   t = await c.change(t, 'submit', evidence);
   t = await c.change(t, 'review', { sha, ok: true, text: 'Review passed' });

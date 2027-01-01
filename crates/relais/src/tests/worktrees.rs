@@ -1402,6 +1402,13 @@ fn a_note_or_a_new_place_changes_nothing_to_a_ticket() {
         entry(5, "note", "x"),
         entry(6, "edit", crate::store::lifecycle::MOVED),
     );
+    // Nor does whoever wants it to go on.
+    let recalled = entry(6, "launch", crate::store::lifecycle::RESUMES);
+    assert_eq!(since(6, json!([recalled, note])), 0);
+    assert_eq!(
+        since(6, json!([entry(6, "launch", "Start requested"), note])),
+        1
+    );
     assert_eq!(since(4, json!([entry(4, "note", "x")])), 0);
     assert_eq!(since(6, json!([moved, note])), 0);
     assert_eq!(since(7, json!([entry(7, "answer", "1"), moved, note])), 1);
@@ -1411,6 +1418,15 @@ fn a_note_or_a_new_place_changes_nothing_to_a_ticket() {
     );
     // The store left out what came before.
     assert_eq!(since(300, json!([entry(300, "note", "x")])), 295);
+    // The last word on it stays the one that came before them.
+    let wants = |events: V| crate::dossier::wanted(&json!({"events":events}));
+    let last = entry(7, "edit", crate::store::lifecycle::MOVED);
+    assert!(wants(json!([last, note, recalled])));
+    assert!(!wants(json!([last, entry(6, "hold", ""), note])));
+    assert!(!wants(json!([
+        entry(7, "edit", "Specification updated"),
+        recalled
+    ])));
 }
 #[test]
 fn a_folder_named_as_scope_quotes_no_file_for_being_there() -> Result<()> {

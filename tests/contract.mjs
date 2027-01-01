@@ -1223,7 +1223,101 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   assert.deepEqual([given.state, given.started], ['paused', true]);
   given = await change(given, 'hold', {}, dana);
   assert.deepEqual([given.state, given.started, given.point.kind], ['paused', false, 'machine']);
-  await change(given, 'retire');
+  // Stopped, a ticket goes on once its person or a manager asks for it, from a
+  // browser too. Its device does the work, and nobody is asked meanwhile.
+  const away = (await request('auth/login', { code: await loginCode(dana) })).cookie.split(';')[0];
+  const theirs = async () => (await request('tickets?inbox=1&project=team', null, dana)).data.tickets;
+  const waits = async () => [
+    (await theirs()).some((t) => t.id === given.id),
+    (await noticed(given.id, dana))?.kind,
+  ];
+  assert.deepEqual(await waits(), [true, 'machine']);
+  for (const more of [[dana], [a], [away, 200, page]]) {
+    given = await change(given, 'launch', {}, ...more);
+    assert.deepEqual([given.state, given.started, given.resumeRequested], ['paused', true, true]);
+    assert.equal(given.point.text, 'The machine stopped');
+    assert.ok(Math.abs(given.point.until - Date.now() - 24 * 3600_000) < 60_000);
+    assert.deepEqual(await waits(), [false, undefined]);
+    // Nothing is written once that time has passed: whoever waits asks again.
+    const { next, cursor } = (await request('attention?project=team', null, dana)).data;
+    assert.equal(next, given.point.until);
+    const same = await request('attention?project=team&cursor=' + cursor, null, dana);
+    assert.deepEqual(same.data, { cursor });
+    const [last] = (await request('tickets/' + given.id, null, dana)).data.events;
+    assert.equal(last.detail, 'Resumption requested');
+    given = await change(given, 'hold', {}, dana);
+    assert.deepEqual(
+      [given.started, given.resumeRequested, given.point.until],
+      [false, undefined, undefined],
+    );
+    assert.deepEqual(await waits(), [true, 'machine']);
+    assert.equal((await request('attention?project=team', null, dana)).data.next, undefined);
+  }
+  // That device alone says that it cannot go on, and why.
+  given = await change(given, 'launch', {}, dana);
+  const spent = { text: 'Its budget is used up', stuck: true };
+  given = await change(given, 'note', spent);
+  assert.equal(given.resumeRequested, true);
+  given = await change(given, 'note', spent, dana);
+  assert.deepEqual(
+    [given.point, given.resumeRequested],
+    [{ kind: 'machine', text: spent.text, choices: ['Resume', 'Retire'] }, undefined],
+  );
+  assert.deepEqual(await waits(), [true, 'machine']);
+  // Something else is asked for: it starts again once someone says so.
+  given = await change(await change(given, 'launch'), 'edit', { criteria: 'Another name' }, dana);
+  assert.deepEqual(
+    [given.started, given.resumeRequested, given.point.until],
+    [false, undefined, undefined],
+  );
+  given = await change(await change(given, 'launch'), 'resume', { session: randomUUID() }, dana);
+  assert.deepEqual([given.state, given.point, given.resumeRequested], ['working', undefined, undefined]);
+  await change(await change(given, 'stop', {}, dana), 'retire');
+  // Answered, it goes on the same way when its holder was not asked to resume.
+  let heard = await change(
+    await take(await shared({ assignee: 'dana' }), dana),
+    'ask',
+    question(1),
+    dana,
+  );
+  heard = await change(heard, 'answer', { text: 'A' });
+  const { revision } = await noticed(heard.id, dana);
+  heard = await change(heard, 'launch');
+  assert.deepEqual([heard.state, heard.point, heard.resumeRequested], ['paused', undefined, true]);
+  // Its answer was announced once already.
+  const again1 = await noticed(heard.id, dana);
+  assert.deepEqual([again1.kind, again1.resume, again1.revision], ['answered', 1, revision]);
+  // Its device cannot go on either: the ticket waits for a person again.
+  heard = await change(heard, 'note', { text: 'Keep the name' }, dana);
+  assert.deepEqual([heard.point, heard.resumeRequested], [undefined, true]);
+  heard = await change(heard, 'note', spent, dana);
+  assert.deepEqual(
+    [heard.point, heard.resumeRequested],
+    [{ kind: 'machine', text: spent.text, choices: ['Resume', 'Retire'] }, undefined],
+  );
+  assert.equal((await noticed(heard.id, dana)).kind, 'machine');
+  await change(heard, 'retire');
+  // One that was offered also goes on for its author. What a person does by
+  // hand is theirs to hand over, and a browser starts nothing.
+  const { token: erin } = await invite('erin', 'Library');
+  const erinIs = (role) => admin('grant', { account: 'erin', project: 'team', role });
+  const claimed = { session: randomUUID(), manual: true };
+  await change(await shared({ assignee: 'dana' }), 'launch', {}, away, 403, page);
+  await erinIs('manager');
+  const open = await shared({ assignee: '*' }, erin);
+  await erinIs('member');
+  let byHand = await change(await change(open, 'claim', claimed, dana), 'stop', {}, dana);
+  await change(byHand, 'launch', {}, erin, 403);
+  await change(byHand, 'launch', {}, a, 403);
+  byHand = await change(
+    await change(byHand, 'launch', {}, dana),
+    'resume',
+    { session: randomUUID() },
+    dana,
+  );
+  byHand = await change(await change(byHand, 'stop', {}, dana), 'launch', {}, erin);
+  assert.equal(byHand.resumeRequested, true);
+  await change(byHand, 'retire');
   // Two agents that nobody watches never change the same files side by side.
   const wide1 = await take(await shared({ scope: ['src/list', 'docs/[id].md', 'src/a_b'] }));
   for (const [scope, hit] of [

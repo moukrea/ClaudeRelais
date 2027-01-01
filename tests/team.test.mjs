@@ -912,6 +912,63 @@ test('A delivery sent back from another device is corrected and landed where it 
   assert.deepEqual((await f.events(id, 'claim')).length, 1);
 });
 
+// Why a device does not go on as it was asked to.
+const SPENT = /^Cannot go on as asked · its budget is used up · \d+\.\d\d\/0\.01 USD$/;
+
+test('A ticket that has stopped goes on where its work is, asked for from another device', async (t) => {
+  const gate = join(home, 'recalled-agent');
+  const f = await team(t, 'recalled', { more: { FAKE_CLAUDE_GATE: gate } });
+  writeFileSync(gate + '.worker', '');
+  const id = f.note(1, '--scope', 'note1.txt', '--assignee', '*');
+  // Started by hand, it is left to whoever did so when it stops.
+  f.bob.cli('go', id, '--background');
+  const opened = () => existsSync(gate + '.worker.open');
+  await until(opened, () => 'the session · ' + f.said(id, 'bob'), 40000);
+  assert.equal(f.alice.cli('stop', id).state, 'paused');
+  rmSync(gate + '.worker');
+  await f.over(id, 'bob');
+  // Only that device has the work.
+  const there = f.alice.run('go', id);
+  assert.notEqual(there.status, 0);
+  const where = `Its work is on bob PC\\. To have it go on there, .*claude-relais launch ${id}`;
+  assert.match(there.stderr, new RegExp(where));
+  // What keeps it from going on comes back to whoever asked.
+  f.bob.cli('init', '--project', 'recalled', '--budget', '0.01');
+  const log = f.bob.service();
+  assert.equal(f.alice.cli('launch', id).resumeRequested, true);
+  const left = async () => SPENT.test((await f.get(id)).point.text);
+  await until(left, () => 'the reason · ' + log(), 40000);
+  assert.equal((await f.get(id)).resumeRequested, undefined);
+  f.bob.cli('init', '--project', 'recalled', '--budget', '2');
+  await store.admin('pause', {});
+  f.alice.cli('launch', id);
+  assert.deepEqual(turns(f.alice), [[id, 'waits', 'goes on in its turn on bob PC']]);
+  await store.admin('pause', { on: false });
+  await f.delivered([id], [log]);
+  assert.equal(f.main('note1.txt'), 'OK');
+  assert.equal((await f.get(id)).attempts, 2);
+});
+
+test('So does one that was answered and left there', async (t) => {
+  const f = await team(t, 'told', { mode: 'ask' });
+  const ticket = ['Expected result', '--criteria', 'Return 42', '--scope', 'answer.cjs'];
+  const { id } = f.alice.cli('ticket', ...ticket, '--assignee', '*');
+  f.bob.cli('go', id, '--background');
+  await f.reaches(id, 'waiting', 'bob');
+  await f.over(id, 'bob');
+  const log = f.bob.service();
+  // On the device that has the work, a person says when it goes on.
+  assert.equal(f.bob.cli('answer', id, '1').resumeRequested, undefined);
+  f.bob.cli('init', '--project', 'told', '--budget', '0.01');
+  f.alice.cli('launch', id);
+  const left = async () => SPENT.test((await f.get(id)).point?.text);
+  await until(left, () => 'the reason · ' + log(), 40000);
+  f.bob.cli('init', '--project', 'told', '--budget', '2');
+  f.alice.cli('launch', id);
+  await f.delivered([id], [log]);
+  assert.equal((await f.get(id)).attempts, 2);
+});
+
 test('A shared store that is not updated yet still lets a start be withdrawn', async (t) => {
   const f = await team(t, 'older', { at: await proxy(t, url, { older: true }) });
   const id = f.note(1, '--scope', 'note1.txt', '--assignee', '*');

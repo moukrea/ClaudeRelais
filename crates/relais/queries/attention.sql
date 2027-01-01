@@ -10,16 +10,17 @@ WITH eligible AS (
             AND (t.author=? OR t.project IN (SELECT value FROM json_each(?)))))
           ELSE ((t.author=? OR json_extract(t.data,'$.assignee')=? OR json_extract(t.data,'$.claim.account')=?) OR (json_extract(t.data,'$.point.kind') IN ('question','return')
             AND t.project IN (SELECT value FROM json_each(?)))) END)
-        AND ((json_extract(t.data,'$.point') IS NOT NULL
-  AND coalesce(json_extract(t.data,'$.point.until'),0)<=unixepoch()*1000)
-          OR (json_extract(t.data,'$.state')='paused' AND json_extract(t.data,'$.claim.account')=?)
+        AND (json_extract(t.data,'$.point') IS NOT NULL
+          OR (json_extract(t.data,'$.state')='paused' AND json_extract(t.data,'$.point') IS NULL AND json_extract(t.data,'$.claim.account')=?)
           OR (json_extract(t.data,'$.state')='delivered' AND t.updated>=?
             AND (SELECT max(e.at) FROM events e WHERE e.ticket=t.id AND e.action NOT IN ('note','usage','attest'))>=?)
           OR (json_extract(t.data,'$.state')='open' AND json_array_length(t.data,'$.depends')>0))
     ), signals AS (
       SELECT t.id,t.project,t.rev,t.updated,
         json_extract(t.data,'$.topic') AS topic,json_extract(t.data,'$.title') AS title,
-        coalesce((SELECT max(e.rev) FROM events e WHERE e.ticket=t.id AND e.action NOT IN ('note','usage','attest')),t.rev) AS revision,
+        coalesce((SELECT max(e.rev) FROM events e WHERE e.ticket=t.id AND e.action NOT IN ('note','usage','attest')
+          AND (e.action!='launch' OR state!='paused' OR t.point IS NOT NULL)),t.rev) AS revision,
+        CASE WHEN json_extract(t.data,'$.point.until')>unixepoch()*1000 THEN json_extract(t.data,'$.point.until') END AS later,
         CASE
         WHEN t.point IS NOT NULL THEN t.point
         WHEN state='delivered' THEN 'delivered'
@@ -49,6 +50,6 @@ WITH eligible AS (
           (e.action='attest' AND EXISTS (SELECT 1 FROM json_each(t.data,'$.conditions') c
             WHERE json_extract(c.value,'$.id')=d.value AND instr(e.detail,json_extract(c.value,'$.stage')||' · ')=1)))
       ) END AS upstream FROM signals s WHERE kind IS NOT NULL
-    ) SELECT id,project,rev,topic,title,kind,resume,payload,max(updated,coalesce(upstream,0)) AS updated,
+    ) SELECT id,project,rev,topic,title,kind,resume,payload,later,max(updated,coalesce(upstream,0)) AS updated,
        coalesce(upstream,revision) AS revision FROM changes
     ORDER BY CASE WHEN kind='delivered' THEN 2 WHEN kind='ready' THEN 1 ELSE 0 END,updated DESC,id LIMIT 501

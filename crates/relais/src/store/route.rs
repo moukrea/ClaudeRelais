@@ -38,13 +38,13 @@ pub(super) fn handle(db: &Connection, req: &Request) -> Result<Response> {
         return access::logout(db, &a);
     }
     // A browser session reads the board and settles what waits for its
-    // account: an answer, an approval or a correction on one ticket. It never
-    // creates, starts, administers or signs anything in.
+    // account: an answer, an approval or a correction on one ticket, or that it
+    // goes on. It never creates, starts, administers or signs anything in.
     check!(
         !post
             || a["kind"] == "device"
             || (!req.read_only
-                && re!(r"^/api/tickets/R-[A-F0-9]{10}/(answer|approve|correct|files)$")
+                && re!(r"^/api/tickets/R-[A-F0-9]{10}/(answer|approve|correct|launch|files)$")
                     .is_match(path)),
         403,
         "The dashboard is read-only"

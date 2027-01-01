@@ -185,18 +185,23 @@ export function ticketHeader(id: string) {
 function decision(t: Ticket, m: Dashboard) {
   const p = t.point;
   const role = m.projects.find((x) => x.id === t.project)?.role;
-  if (!p || m.readOnly || m.source === 'demo' || !role || role === 'reader') return '';
+  const halted = t.state === 'paused' && !t.blocked;
+  if (!(p || halted) || m.readOnly || m.source === 'demo' || !role || role === 'reader') return '';
   const me = m.actor.account;
   const holder = t.claim?.account === me;
   const owns = role === 'manager' || t.author === me || holder;
   // Taken from the list everyone shares, it is worked on for its author.
-  const allowed =
-    p.audience === 'manager'
+  const theirs = holder || (!!t.offered && owns);
+  // What a person does by hand goes on when they say so.
+  const allowed = halted
+    ? t.assignee === me || ((theirs || role === 'manager') && !t.claim?.manual)
+    : p?.audience === 'manager'
       ? role === 'manager'
-      : p.audience === 'holder'
-        ? holder || (!!t.offered && owns)
+      : p?.audience === 'holder'
+        ? theirs
         : owns;
-  if (!allowed || !['question', 'plan', 'delivery'].includes(p.kind)) return '';
+  const kind = halted ? 'halted' : p!.kind;
+  if (!allowed || !['question', 'plan', 'delivery', 'halted'].includes(kind)) return '';
   const send = (label: string, action: string, style = 'primary') =>
     `<button type="button" class="${style}" data-decide="${action}">${label}</button>`;
   const text = (label: string) =>
@@ -205,8 +210,18 @@ function decision(t: Ticket, m: Dashboard) {
   const join = `<div class="joins"><label class="join">${i('clip', 15)}<span>${tr('Joindre une image ou un son', 'Attach an image or a sound')}</span><input type="file" multiple accept="image/*,audio/*"></label><ul></ul></div>`;
   const where = t.claim?.label ? safe(t.claim.label) : tr('le poste de travail', 'the working device');
   let body = '';
-  if (p.kind === 'question') {
-    const labels = decisionText(p, language()).choices;
+  if (halted) {
+    const asked = (p?.until ?? 0) > Date.now();
+    // Answered or sent back, it goes on by itself. Still there a minute later,
+    // it did not.
+    if (!asked && t.resumeRequested && Date.now() - t.updated < 60_000) return '';
+    const turn = `${where}${tr(', si les tickets de ce projet y démarrent seuls.', ', if the tickets of this project start by themselves there.')}`;
+    body = asked
+      ? `<small>${tr('Reprise demandée. Le travail reprend à son tour sur ', 'Resumption requested. Work goes on in its turn on ')}${turn}</small>`
+      : `<div class="sends">${send(tr('Reprendre', 'Go on'), 'launch')}</div>
+      <small>${tr('Le travail reprend à son tour sur ', 'Work goes on in its turn on ')}${turn}</small>`;
+  } else if (kind === 'question') {
+    const labels = decisionText(p!, language()).choices;
     body =
       (labels.length
         ? `<div class="options" role="radiogroup" aria-label="${tr('Réponses proposées', 'Suggested answers')}">${labels
@@ -224,7 +239,7 @@ function decision(t: Ticket, m: Dashboard) {
       join +
       `<div class="sends">${send(tr('Répondre', 'Answer'), 'answer')}</div>
       <small>${tr('Le travail reprend sur ', 'Work resumes on ')}${where}${tr(' dès que Relais y tourne.', ' as soon as Relais runs there.')}</small>`;
-  } else if (p.kind === 'plan') {
+  } else if (kind === 'plan') {
     body =
       text(tr('Remarque, obligatoire pour refuser', 'Comment, required to refuse')) +
       `<div class="sends">${send(tr('Approuver le plan', 'Approve the plan'), 'plan')}${send(tr('Refuser', 'Refuse'), 'refuse', 'secondary')}</div>`;
@@ -246,7 +261,7 @@ function decision(t: Ticket, m: Dashboard) {
       <small>${tr('La livraison part de ', 'Delivery starts from ')}${where}${tr(' dès que Relais y tourne.', ' as soon as Relais runs there.')}</small>`;
   }
   return body
-    ? `<div class="decide" data-id="${t.id}" data-kind="${p.kind}" data-rev="${t.rev}"${t.evidence ? ` data-sha="${safe(t.evidence.sha)}"` : ''}${t.evidence?.report ? ' data-report' : ''}>${body}</div>`
+    ? `<div class="decide" data-id="${t.id}" data-kind="${kind}" data-rev="${t.rev}"${t.evidence ? ` data-sha="${safe(t.evidence.sha)}"` : ''}${t.evidence?.report ? ' data-report' : ''}>${body}</div>`
     : '';
 }
 function proof(t: Ticket, deciding: boolean) {
@@ -362,7 +377,7 @@ export function detail(d: Detail, m: Dashboard) {
     ${
       t.withdrawn || t.waitingOnRequest
         ? `<section class="callout"><h3>${t.withdrawn ? tr('Dépendance retirée', 'Dependency retired') : t.blocked ? tr('Demande en attente', 'Request pending') : tr('Dépendance livrée', 'Dependency delivered')}</h3>
-    ${paragraph(t.withdrawn ? tr('Redéfinis le besoin avec Relais avant de reprendre.', 'Revise the requirement with Relais before resuming.') : t.blocked ? tr('Le projet destinataire doit livrer son ticket.', 'The receiving project must deliver its ticket.') : tr('La reprise peut avoir lieu sur le poste d’origine.', 'Work can resume on the original device.'))}</section>`
+    ${paragraph(t.withdrawn ? tr('Redéfinis le besoin avec Relais avant de reprendre.', 'Revise the requirement with Relais before resuming.') : t.blocked ? tr('Le projet destinataire doit livrer son ticket.', 'The receiving project must deliver its ticket.') : tr('La reprise peut avoir lieu sur le poste d’origine.', 'Work can resume on the original device.'))}${t.point || t.lastAnswer ? '' : form}</section>`
         : ''
     }
     ${
@@ -392,7 +407,7 @@ export function detail(d: Detail, m: Dashboard) {
        }</section>`
         : ''
     }
-    ${t.state === 'paused' && !t.point && t.lastAnswer ? `<section class="callout"><h3>${tr('Réponse reçue', 'Reply received')}</h3>${paragraph(t.lastAnswer)}<small>${tr('Reprise sur le poste de travail', 'Resume on the working device')} · ${safe(t.claim?.label)}</small></section>` : ''}
+    ${t.state === 'paused' && !t.point && t.lastAnswer ? `<section class="callout"><h3>${tr('Réponse reçue', 'Reply received')}</h3>${paragraph(t.lastAnswer)}${form || `<small>${tr('Reprise sur le poste de travail', 'Resume on the working device')} · ${safe(t.claim?.label)}</small>`}</section>` : ''}
     <dl>${fact(tr('Attribué à', 'Assignee'), owner(t) + (t.claim ? ' · ' + safe(t.claim.label) : ''))}
     ${fact(tr('Sujet', 'Topic'), `<button class="textlink" data-topic="${safe(t.topic)}">${safe(t.topic === 'General' ? tr('Général', 'General') : t.topic)}</button>`)}
     ${t.workspacePlan ? fact(tr('Chantier d’espace', 'Workspace plan'), `<button class="textlink" data-workspace-plan="${safe(t.workspacePlan.id)}">${safe(t.workspacePlan.id)} · ${t.workspacePlan.position}/${t.workspacePlan.size}</button>`) : ''}

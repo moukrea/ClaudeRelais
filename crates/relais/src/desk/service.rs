@@ -128,6 +128,16 @@ impl Service {
         for row in rows.iter().filter(|row| row.until > 0) {
             self.wake(row.until.max(now() + 1000))
         }
+        // Whoever wants one to go on may be far from this device: the ticket
+        // tells them why it does not.
+        for row in &rows {
+            let Some(why) = &row.stuck else { continue };
+            if backlog::launched(&self.c, row.t)? {
+                let text = format!("{}{why}", tr("Cannot go on as asked · "));
+                self.c
+                    .change(row.t, "note", json!({"text":text,"stuck":true}))?;
+            }
+        }
         if let Some(why) = backlog::unanswered(&self.c, tickets) {
             self.say(project, format!("{project} · {why}"));
             return Ok(vec![]);
@@ -167,7 +177,9 @@ impl Service {
         // What the ticket, or the bundle, has cost so far counts in its limit.
         let past = row.past();
         let limit = r.n("budget").min(past + left);
-        let options = json!({"budget":limit,"bundle":t.has("bundle"),"auto":true});
+        // A person who wants it to go on has seen the checks that had failed.
+        let options = json!({"budget":limit,"bundle":t.has("bundle"),"auto":true,
+            "retry":backlog::launched(&self.c, t)?});
         // One launch for each revision of a ticket. Refused before any work, it
         // leaves no permit and is tried again later.
         let permit = jobs::dir(&self.c, id)?.join(row.launch());

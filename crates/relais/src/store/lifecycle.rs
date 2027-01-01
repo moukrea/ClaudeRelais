@@ -5,6 +5,10 @@ const STAGES: &[&str] = &["merged", "published", "deployed"];
 /// What an edit that asks for nothing else leaves in the history: the ticket
 /// only has another place in the list.
 pub(crate) const MOVED: &str = "Updated without changing the request";
+/// What a launch leaves in the history of a ticket that had stopped.
+pub(crate) const RESUMES: &str = "Resumption requested";
+/// How long such a ticket waits for its device before a person is asked again.
+const AWAITED: i64 = 24 * 3_600_000;
 pub(crate) fn spec(b: &V, a: &V) -> Result<V> {
     let scope = opt_array(&b["scope"], SCOPE_PATHS, 300)?;
     for item in &scope {
@@ -305,6 +309,13 @@ fn halt(t: &mut V, reason: &str, text: &str) -> String {
     }
     text
 }
+/// No longer asked to go on, a ticket that stopped waits for a person again.
+fn unasked(t: &mut V) {
+    t.without(&["resumeRequested"]);
+    if t["state"] == "paused" && t.has("point") {
+        t["point"].without(&["until"])
+    }
+}
 fn begin(t: &mut V, b: &V, a: &V, now: i64) -> Result<()> {
     let session = uuid(b.s("session"))?;
     t.without(&["resumeRequested", "evidence", "point", "link"]);
@@ -491,14 +502,22 @@ pub(super) fn evolve(
     if action == "note" {
         check!(owns, 403);
         let text = field(&b["text"], 12000, 1)?;
-        let own = mine && t["state"] == "approval" && t["point"]["kind"] == "forge";
-        // Its device gives up on the merge: the request waits for a person,
-        // with the reason. Or it is at work after the merge, for that long at
-        // most.
-        if own && b.b("stuck") {
+        let merging = mine && t["state"] == "approval" && t["point"]["kind"] == "forge";
+        let asked = mine
+            && t["state"] == "paused"
+            && (t["point"].has("until") || !t.has("point") && t.b("resumeRequested"));
+        // Its device gives up on the merge, or cannot go on as it was asked to:
+        // the ticket waits for a person, with the reason. Or it is at work after
+        // the merge, for that long at most.
+        if (merging || asked) && b.b("stuck") {
+            // One that had its answer waited for nothing else.
+            if !t.has("point") {
+                pause(t, "machine", "");
+            }
             t["point"]["text"] = json!(cut(text, 1600));
-            t["point"].without(&["until"])
-        } else if own && b.has("lasts") {
+            t["point"].without(&["until"]);
+            t.without(&["resumeRequested"])
+        } else if merging && b.has("lasts") {
             let lasts = integer(&b["lasts"], 1, 172_800)?;
             t["point"].merge(json!({"text":cut(text, 1600),"until":now + lasts * 1000}))
         }
@@ -597,39 +616,54 @@ pub(super) fn evolve(
                 return Ok(MOVED.into());
             }
             t["started"] = json!(false);
-            t.without(&[
-                "plan",
-                "planOK",
-                "evidence",
-                "link",
-                "resumeRequested",
-                "measureReply",
-            ]);
+            unasked(t);
+            t.without(&["plan", "planOK", "evidence", "link", "measureReply"]);
             Ok("Specification updated".into())
         }
         "launch" | "hold" | "claim" => {
             // A start uses the machine and the quota of whoever takes the
-            // ticket: only that person or a manager asks for it.
-            let theirs = t["assignee"] == a["account"];
+            // ticket: only that person or a manager asks for it. One that was
+            // offered to everyone also goes on for its author.
+            let own = t["assignee"] == a["account"];
+            let paused = t["state"] == "paused";
             if action == "launch" {
                 check!(
-                    manager || theirs,
+                    manager || own || paused && theirs,
                     403,
                     "Only its assignee or a manager starts this ticket"
+                );
+                check!(
+                    own || !paused || !t["claim"].b("manual"),
+                    403,
+                    "Done by hand, this ticket goes on when its holder says so"
+                );
+                check!(
+                    paused || a["kind"] != "web",
+                    403,
+                    "The dashboard only has a stopped ticket go on"
                 )
             } else if action == "hold" {
-                check!(owns || theirs, 403)
+                check!(owns || own, 403)
             }
             // Cut short or answered, a ticket goes on by itself until that is
-            // withdrawn.
+            // withdrawn. Stopped for a person, it does once it is asked for.
             check!(
-                t["state"] == "open" || action == "hold" && t["state"] == "paused",
+                t["state"] == "open" || action != "claim" && paused,
                 409,
                 "Ticket already claimed or closed"
             );
+            if action == "launch" && paused {
+                t.merge(json!({"started":true,"resumeRequested":true}));
+                // Only its device has the work. Once that time has passed, the
+                // ticket waits for a person again.
+                if t.has("point") {
+                    t["point"]["until"] = json!(now + AWAITED)
+                }
+                return Ok(RESUMES.into());
+            }
             if action != "claim" {
                 t["started"] = json!(action == "launch");
-                t.without(&["resumeRequested"]);
+                unasked(t);
                 return Ok(if action == "launch" {
                     "Start requested"
                 } else {

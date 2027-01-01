@@ -26,7 +26,7 @@ export const noPendingDependencies = `NOT EXISTS (SELECT 1 ${outstanding})`;
 export const pending = `(json_extract(t.data,'$.point') IS NOT NULL
   AND coalesce(json_extract(t.data,'$.point.until'),0)<=unixepoch()*1000)`;
 export const inboxCondition = `(${pending}
-  OR (json_extract(t.data,'$.state')='paused' AND json_extract(t.data,'$.lastAnswer') IS NOT NULL)
+  OR (json_extract(t.data,'$.state')='paused' AND json_extract(t.data,'$.point') IS NULL AND json_extract(t.data,'$.lastAnswer') IS NOT NULL)
   OR (json_extract(t.data,'$.state') IN ('open','paused') AND json_array_length(t.data,'$.depends')>0
     AND (${dependencyWithdrawn} OR (json_extract(t.data,'$.waitingOnRequest')=1 AND ${noPendingDependencies}))))`;
 export type Data = Record<string, unknown>;

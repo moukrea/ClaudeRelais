@@ -151,6 +151,8 @@ export type Attention = {
   projects?: string[];
   more?: boolean;
   observedAt?: number;
+  /** When to ask again without the cursor: something then waits for a person. */
+  next?: number;
 };
 export type Usage = {
   requests: number;
@@ -458,6 +460,8 @@ export const approver = (approval: string, fr: boolean) => {
 };
 export const reportDecision = 'Approve the report after reading it.';
 export const forgeDecision = 'Check the merge on the Git host';
+/** What a launch leaves in the history of a ticket that had stopped. */
+export const resumes = 'Resumption requested';
 /** Said by the device that deploys a request once it is merged. */
 export const deploys = 'Merged. Deployment under way.';
 /** Localise system decisions only. Free-form choices and notes belong to the author. */
@@ -582,7 +586,7 @@ export function eventText(action: string, raw: string, lang: 'en' | 'fr') {
             : 'Description mise à jour';
         break;
       case 'launch':
-        detail = 'Lancement demandé';
+        detail = raw === resumes ? 'Reprise demandée' : 'Lancement demandé';
         break;
       case 'hold':
         detail = 'Lancement retiré';

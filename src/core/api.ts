@@ -91,13 +91,13 @@ async function route(req: Request, service: Service) {
   const a = await identity(db, req);
   if (post && path === '/api/auth/logout') return manage(db, req, a, 'logout', b);
   // A browser session reads the board and settles what waits for its
-  // account: an answer, an approval or a correction on one ticket. It never
-  // creates, starts, administers or signs anything in.
+  // account: an answer, an approval or a correction on one ticket, or that it
+  // goes on. It never creates, starts, administers or signs anything in.
   if (post && a.kind === 'web')
     ensure(
       !service.readOnly &&
         origin === u.origin &&
-        /^\/api\/tickets\/R-[A-F0-9]{10}\/(answer|approve|correct|files)$/.test(path),
+        /^\/api\/tickets\/R-[A-F0-9]{10}\/(answer|approve|correct|launch|files)$/.test(path),
       403,
       'The dashboard is read-only',
     );

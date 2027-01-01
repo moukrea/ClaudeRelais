@@ -1,6 +1,11 @@
 //! Only selected excerpts travel to an agent. The reviewer can request
 //! the remaining diff in order, without losing long lines or deletions.
-use crate::{common::*, config::State, git::*, store::lifecycle::MOVED};
+use crate::{
+    common::*,
+    config::State,
+    git::*,
+    store::lifecycle::{MOVED, RESUMES},
+};
 use std::collections::BTreeSet;
 
 pub(crate) struct Dossier {
@@ -166,16 +171,27 @@ pub(crate) fn thread(c: &State, details: &V) -> Result<Option<PathBuf>> {
     atomic(&path, &text)?;
     Ok(Some(path))
 }
+/// Whether an entry asks for a ticket that had stopped to go on.
+fn resumes(e: &V) -> bool {
+    e["action"] == "launch" && e["detail"] == RESUMES
+}
+/// Whether an entry only gave a ticket another place in the list.
+fn moves(e: &V) -> bool {
+    e["action"] == "edit" && e["detail"] == MOVED
+}
 /// How many times a ticket has changed since a revision. A note changes neither
-/// its state nor what it asks for, and neither does its place in the list. What
-/// the store no longer lists counts as a change.
+/// its state nor what it asks for, and neither does its place in the list, nor
+/// whoever wants it to go on. What the store no longer lists counts as a change.
 pub(crate) fn changed(details: &V, since: i64) -> i64 {
-    let aside = |e: &&V| {
-        e.i("rev") > since
-            && (e["action"] == "note" || e["action"] == "edit" && e["detail"] == MOVED)
-    };
+    let aside = |e: &&V| e.i("rev") > since && (e["action"] == "note" || moves(e) || resumes(e));
     let events = details["events"].list();
     details["ticket"].i("rev") - since - events.iter().filter(aside).count() as i64
+}
+/// Whether the last word on a ticket is that it goes on, its notes, its cost and
+/// its place in the list aside.
+pub(crate) fn wanted(details: &V) -> bool {
+    let word = |e: &&V| !matches!(e.s("action"), "note" | "usage") && !moves(e);
+    latest(details).into_iter().find(word).is_some_and(resumes)
 }
 /// What a session has not read, latest first: the entries added since the
 /// revision it was told of. An earlier release did not keep it: then those that
@@ -220,7 +236,8 @@ pub(crate) fn fresh_notes(details: &V, told: Option<i64>, room: usize) -> Vec<St
 /// Whether a ticket was put off once it had stopped or was answered. Started by
 /// hand before its time, one that asks goes on with its answer all the same.
 pub(crate) fn put_off(details: &V) -> bool {
-    let last = latest(details).into_iter().find(|e| e["action"] != "note");
+    let word = |e: &&V| e["action"] != "note" && !resumes(e);
+    let last = latest(details).into_iter().find(word);
     details["ticket"].i("notBefore") > now() && last.is_some_and(|e| e["action"] == "edit")
 }
 /// Whether some of these notes are not whole.

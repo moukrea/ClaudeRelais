@@ -373,6 +373,33 @@ test('A question Claude Code asks before it starts is left to a person, and hold
   await until(() => ids.every((id) => f.get(id).state === 'delivered'), 'both tickets', 40000);
 });
 
+test('Asked to go on while that question still waits, one ticket at a time finds it out', async (t) => {
+  const f = start(t, 'report');
+  Object.assign(f.env, { RELAIS_TEST_ANSWER_MS: '4000', RELAIS_TEST_RETRY_MS: '400' });
+  f.rule();
+  f.trust(false);
+  f.cli('admin', 'update-project', 'demo', '--parallel', '2');
+  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '50');
+  const ids = ['One', 'Two'].map((topic) => f.draft('--proof', 'report', '--topic', topic).id);
+  const goOn = (...some) => some.forEach((id) => f.cli('launch', id));
+  const cut = () => ids.filter((id) => f.get(id).state === 'paused' && !f.get(id).point.until);
+  const tries = () => ids.map((id) => f.get(id).attempts).sort();
+  goOn(...ids);
+  const run = f.service();
+  const all = (check, what) => until(check, () => what + ' · ' + run.log(), 40000);
+  await all(() => cut().length === 2, 'both pauses');
+  assert.deepEqual(tries(), [1, 1]);
+  goOn(...ids);
+  await all(() => tries()[1] === 2 && cut().length === 1, 'the end of the next try');
+  await pause(1500);
+  assert.deepEqual([tries(), cut().length], [[1, 2], 1]);
+  // Once it is answered, both go on.
+  f.trust(true);
+  goOn(...cut());
+  await all(() => ids.every((id) => f.get(id).state === 'delivered'), 'both tickets');
+  assert.deepEqual(tries(), [2, 3]);
+});
+
 test('A project Claude Code does not trust yet is told so before its agents open', (t) => {
   const f = start(t);
   const init = (...args) => f.cli('init', '--project', 'demo', ...args)[0].notice;
@@ -1202,6 +1229,39 @@ test('Notes added while an agent works reach its session, and nothing is done tw
     assert.deepEqual([usage.requests, attempts], [2, 1]);
     assert.ok(!f.said(id).some((s) => s.startsWith('incident')));
   }
+});
+
+test('A ticket that has stopped goes on once someone asks for it, or says why it cannot', async (t) => {
+  const f = start(t);
+  f.rule();
+  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '50');
+  const [id, free] = await held(f, 'worker');
+  f.cli('stop', id);
+  free();
+  await until(() => !existsSync(marker(f, id)), 'the end of its job');
+  // Too many checks have failed: it no longer goes on without a person.
+  const file = join(f.dir, 'profiles', 'local', 'jobs', id, 'work.json');
+  const work = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...work, checks: 8 }));
+  // Nothing would tell whether its work is right.
+  const checks = (check) => f.cli('init', '--project', 'demo', '--check', check, '--regression', check);
+  checks('');
+  const run = f.service();
+  f.cli('launch', id);
+  const left = /^Cannot go on as asked · No project checks configured/;
+  await until(
+    () => left.test(f.get(id).point.text),
+    () => 'the reason · ' + run.log(),
+  );
+  assert.deepEqual([f.get(id).resumeRequested, f.get(id).attempts], [undefined, 1]);
+  checks('node --check answer.cjs');
+  f.cli('launch', id);
+  await until(
+    () => f.get(id).state === 'delivered',
+    () => 'its turn · ' + run.log(),
+    40000,
+  );
+  assert.deepEqual(f.roles(id), ['worker', 'worker']);
 });
 
 test('A question asked without knowing a note goes back to its session before anyone reads it', async (t) => {

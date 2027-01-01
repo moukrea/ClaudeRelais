@@ -1,5 +1,6 @@
 //! What stops every ticket of a project at the same step. None can start while
-//! its remote is away or wants a sign-in, or while its agents have no terminal.
+//! its remote is away or wants a sign-in, while its agents have no terminal, or
+//! while Claude Code asks something before each of their sessions.
 //! Nor can finished work go out to a Git host that takes nothing from this
 //! machine, though it may show the base to anyone. Each ticket keeps its turn,
 //! and one launch at a time finds out whether it is over.
@@ -11,12 +12,14 @@ const PROBE: i64 = 600_000;
 #[derive(Clone, Copy)]
 pub(crate) enum Step {
     Start,
+    Opening,
     Delivery,
 }
 impl Step {
     fn folder(self, c: &State) -> PathBuf {
         c.root.join("halted").join(match self {
             Self::Start => "starts",
+            Self::Opening => "openings",
             Self::Delivery => "deliveries",
         })
     }
@@ -25,12 +28,12 @@ impl Step {
     }
 }
 /// The steps that the launch of a ticket goes through. What is left of a cut
-/// delivery also needs the host to take it.
+/// delivery needs the host to take it, and opens no session.
 fn steps(t: &V) -> &'static [Step] {
     if finished(t) {
         &[Step::Start, Step::Delivery]
     } else {
-        &[Step::Start]
+        &[Step::Start, Step::Opening]
     }
 }
 /// Whether a ticket was cut with only its delivery left to do, on the remote or
@@ -97,10 +100,16 @@ pub(crate) fn note(c: &State, project: &str, step: Step, why: &str, began: i64) 
 }
 /// A launch of this project has gone past that step.
 pub(crate) fn over(c: &State, project: &str, step: Step) -> Result<()> {
-    ipc::forget(&step.place(c, project)?);
+    let file = step.place(c, project)?;
+    if file.exists() {
+        ipc::forget(&file);
+        // The others wait for that.
+        ipc::signal(&c.home.join("capacity.changed"))
+    }
     Ok(())
 }
-/// What waits for its next try, with the file that says so.
+/// What waits for its next try, with the file that says so. What Claude Code asks
+/// waits for a person, and is said with the ticket that it stopped.
 pub(crate) fn waiting(c: &State) -> Result<Vec<(PathBuf, V)>> {
     let mut all = files(Step::Start.folder(c))?;
     all.extend(files(Step::Delivery.folder(c))?);
@@ -164,6 +173,9 @@ mod tests {
         assert_eq!(held()?, [false, true, false, false]);
         over(&c, "a", Step::Delivery)?;
         assert_eq!(held()?, [false; 4]);
+        // It opens no session, and would find out nothing for the others.
+        note(&c, "a", Step::Opening, "Claude Code startup", now())?;
+        assert_eq!(held()?, [true, false, true, false]);
         Ok(())
     }
     #[test]

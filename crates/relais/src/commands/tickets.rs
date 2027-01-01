@@ -211,6 +211,14 @@ fn start(c: &Client, t: &V, o: &Opts) -> Result<V> {
     if o.has("dry-run") {
         return preview(c, t, t.s("project"), o);
     }
+    if t["state"] == "paused" && t["claim"]["device"] != c.device() {
+        let (id, on) = (t.s("id"), t["claim"].s("label"));
+        let text = tr(". To have it go on there, in its turn: claude-relais launch ");
+        return Err(fault(
+            409,
+            format!("{}{on}{text}{id}", tr("Its work is on ")),
+        ));
+    }
     let mut params = json!({"manual":o.has("manual"),"budget":budget(o)?,"retry":o.has("retry"),
         // Picked in the list, not named.
         "auto":o.args.is_empty().then_some(true)})

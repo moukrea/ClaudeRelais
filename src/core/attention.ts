@@ -1,6 +1,6 @@
 import { digest, type Store } from './foundation.js';
 import type { Actor, Project, Signal, Attention } from './types.js';
-import { dependencyWithdrawn, noPendingDependencies, pending } from './links.js';
+import { dependencyWithdrawn, noPendingDependencies } from './links.js';
 
 // Keep the cursor opaque and scoped. Someone with access to one project must
 // not be able to count writes in another project using the global graph clock.
@@ -34,7 +34,7 @@ export async function attention(
   const account = actor.account;
   // A delivery stays in view for a week. A note added later does not bring it back.
   const recent = observedAt - 7 * 86400000;
-  const rows = await db.all<Signal & { payload: string | null }>(
+  const rows = await db.all<Signal & { payload: string | null; later: number | null }>(
     `WITH eligible AS (
       SELECT t.id,t.project,t.rev,t.updated,t.data,
         json_extract(t.data,'$.state') AS state,
@@ -47,15 +47,17 @@ export async function attention(
             AND (t.author=? OR t.project IN (SELECT value FROM json_each(?)))))
           ELSE (${owner} OR (json_extract(t.data,'$.point.kind') IN ('question','return')
             AND t.project IN (SELECT value FROM json_each(?)))) END)
-        AND (${pending}
-          OR (json_extract(t.data,'$.state')='paused' AND json_extract(t.data,'$.claim.account')=?)
+        AND (json_extract(t.data,'$.point') IS NOT NULL
+          OR (json_extract(t.data,'$.state')='paused' AND json_extract(t.data,'$.point') IS NULL AND json_extract(t.data,'$.claim.account')=?)
           OR (json_extract(t.data,'$.state')='delivered' AND t.updated>=?
             AND (SELECT max(e.at) FROM events e WHERE e.ticket=t.id AND e.action NOT IN ('note','usage','attest'))>=?)
           OR (json_extract(t.data,'$.state')='open' AND json_array_length(t.data,'$.depends')>0))
     ), signals AS (
       SELECT t.id,t.project,t.rev,t.updated,
         json_extract(t.data,'$.topic') AS topic,json_extract(t.data,'$.title') AS title,
-        coalesce((SELECT max(e.rev) FROM events e WHERE e.ticket=t.id AND e.action NOT IN ('note','usage','attest')),t.rev) AS revision,
+        coalesce((SELECT max(e.rev) FROM events e WHERE e.ticket=t.id AND e.action NOT IN ('note','usage','attest')
+          AND (e.action!='launch' OR state!='paused' OR t.point IS NOT NULL)),t.rev) AS revision,
+        CASE WHEN json_extract(t.data,'$.point.until')>unixepoch()*1000 THEN json_extract(t.data,'$.point.until') END AS later,
         CASE
         WHEN t.point IS NOT NULL THEN t.point
         WHEN state='delivered' THEN 'delivered'
@@ -79,7 +81,7 @@ export async function attention(
           (e.action='attest' AND EXISTS (SELECT 1 FROM json_each(t.data,'$.conditions') c
             WHERE json_extract(c.value,'$.id')=d.value AND instr(e.detail,json_extract(c.value,'$.stage')||' · ')=1)))
       ) END AS upstream FROM signals s WHERE kind IS NOT NULL
-    ) SELECT id,project,rev,topic,title,kind,resume,payload,max(updated,coalesce(upstream,0)) AS updated,
+    ) SELECT id,project,rev,topic,title,kind,resume,payload,later,max(updated,coalesce(upstream,0)) AS updated,
        coalesce(upstream,revision) AS revision FROM changes
     ORDER BY CASE WHEN kind='delivered' THEN 2 WHEN kind='ready' THEN 1 ELSE 0 END,updated DESC,id LIMIT 501`,
     scope,
@@ -97,10 +99,15 @@ export async function attention(
     actor.device,
     +(query.get('questions') === '1'),
   );
+  // What its device is at, or was asked to go on with, waits for a person again
+  // once its time has passed. Nothing is written then: the cursor stays.
+  const next = Math.min(...rows.map((row) => row.later ?? Infinity));
+  const shown = rows.filter((row) => row.later === null);
   return {
     cursor,
     observedAt,
-    rows: rows.slice(0, 500).map(({ payload, ...row }) => {
+    ...(next < Infinity ? { next } : {}),
+    rows: shown.slice(0, 500).map(({ payload, later: _, ...row }) => {
       if (!payload) return row;
       const { point, owner, machine, offered, managed } = JSON.parse(payload);
       return {

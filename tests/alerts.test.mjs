@@ -28,6 +28,7 @@ import { connectDesk, until as wait } from './fixtures/native.mjs';
 import { terminal as spawnTerminal } from './fixtures/pty.mjs';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
 import { WebSocketServer } from 'ws';
 const until = (fn) => wait(fn, 'a local event', 18000);
 async function otherDevice(name) {
@@ -92,6 +93,32 @@ test('An idle terminal sees the question and delivery. A second lead cannot dupl
     events().map(([title]) => title.split(' · ')[1]),
     ['Question', 'Delivery', 'Delivered'],
   );
+});
+test('What nobody took up again comes back to the person once its time has passed', async (t) => {
+  const dir = join(home, 'left');
+  repo(dir);
+  cli(dir, 'init', ...checks);
+  const { id } = cli(dir, 'ticket', 'Expected result', '--criteria', 'Return 42');
+  cli(dir, 'go', id, '--manual');
+  cli(dir, 'stop', id);
+  assert.equal(cli(dir, 'launch', id).resumeRequested, true);
+  // That time is a day. It ends here while the companion runs, and nothing is
+  // written in the store.
+  const at = Date.now() + 5000;
+  const db = new DatabaseSync(join(root(), 'store.sqlite'));
+  db.exec('PRAGMA busy_timeout=5000');
+  const sooner = "UPDATE tickets SET rev=rev+1,data=json_set(data,'$.point.until',?) WHERE id=?";
+  assert.equal(db.prepare(sooner).run(BigInt(at), id).changes, 1);
+  db.close();
+  const env = { ...process.env, RELAIS_NOTIFY: 'terminal' };
+  const desk = await connectDesk(t, dir, env, client.profile, ['left']);
+  await pause(500);
+  assert.deepEqual([desk.line, desk.events, Date.now() < at], ['', [], true]);
+  await until(() => desk.events.length);
+  assert.ok(Date.now() >= at);
+  assert.match(desk.line, new RegExp(id));
+  await pause(500);
+  assert.equal(desk.events.length, 1);
 });
 test('A workspace catches up on deliveries missed since its project closed, without replaying the old backlog', async () => {
   const at = Date.now() - 400000;

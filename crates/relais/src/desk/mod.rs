@@ -74,6 +74,13 @@ fn bind(c: &Client, tx: &Tx) -> Result<Option<ipc::Server>> {
     })?;
     Ok(Some(server))
 }
+/// When to read again what comes back to a person later, on the clock of this
+/// device: the store goes by its own.
+fn again(data: &V, now: i64) -> Option<i64> {
+    let seen = data["observedAt"].as_i64().unwrap_or(now);
+    let next = data["next"].as_i64()?;
+    Some(now + (next - seen).max(0) + 1000)
+}
 fn preview(s: &V) -> String {
     let q = &s["question"];
     if q.is_null() {
@@ -144,6 +151,8 @@ struct Desk {
     more: bool,
     reopen: bool,
     cursor: String,
+    /// When to ask the store again without it.
+    next: Option<i64>,
     until: Option<Instant>,
     retry: Option<Instant>,
     /// When the first ticket that was put off is due, by the time of day.
@@ -395,6 +404,10 @@ impl Desk {
         self.due = None;
         self.permissions()?;
         let requested = now();
+        // Nothing has changed in the store, and something waits for a person.
+        if self.next.is_some_and(|at| at <= requested) {
+            self.cursor.clear()
+        }
         let data = alerts::feed(&self.c, &self.cursor, 4500, &self.scope, true)?;
         if data.has("rows") {
             let visible = self.scope["projects"].list();
@@ -413,6 +426,7 @@ impl Desk {
             };
             alerts::observe(&self.c, &mut self.since, projects, at)?;
             self.cursor = data.s("cursor").to_owned();
+            self.next = again(&data, now());
         }
         self.offline = false;
         self.release()?;
@@ -480,7 +494,7 @@ impl Desk {
         } else {
             0
         };
-        self.due = due.into_iter().min();
+        self.due = due.into_iter().chain(self.next).min();
         if failed || more {
             self.retry = Some(
                 Instant::now()
@@ -620,6 +634,7 @@ pub(crate) fn serve(c: Client) -> Result<()> {
         more: false,
         reopen: false,
         cursor: String::new(),
+        next: None,
         until: None,
         retry: None,
         due: None,
@@ -630,6 +645,20 @@ pub(crate) fn serve(c: Client) -> Result<()> {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn what_comes_back_later_is_read_by_the_clock_of_the_store() {
+        let at = 1_800_000_000_000;
+        let data = |next: i64| serde_json::json!({"observedAt":at,"next":next});
+        // This device is an hour ahead, then an hour behind.
+        for here in [at + 3_600_000, at - 3_600_000] {
+            assert_eq!(super::again(&data(at + 60_000), here), Some(here + 61_000));
+            assert_eq!(super::again(&data(at - 5), here), Some(here + 1000));
+        }
+        assert_eq!(
+            super::again(&serde_json::json!({"observedAt":at}), at),
+            None
+        );
+    }
     #[test]
     fn safe_preview() {
         let text = super::preview(

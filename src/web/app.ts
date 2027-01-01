@@ -497,6 +497,8 @@ async function decide(el: HTMLButtonElement) {
     body = { text: written, approve: false };
   } else if (kind === 'approve') {
     body = { sha: box.dataset.sha };
+  } else if (kind === 'launch') {
+    body = {};
   } else {
     if (!written)
       return need(tr('Décris la correction attendue.', 'Describe the correction you expect.'));
@@ -526,7 +528,9 @@ async function decide(el: HTMLButtonElement) {
           ? tr('Correction demandée.', 'Correction requested.')
           : kind === 'answer'
             ? tr('Réponse envoyée.', 'Answer sent.')
-            : tr('Décision enregistrée.', 'Decision saved.');
+            : kind === 'launch'
+              ? tr('Reprise demandée.', 'Resumption requested.')
+              : tr('Décision enregistrée.', 'Decision saved.');
     forgetFiles(box);
   } catch (e) {
     said = errorText(e);

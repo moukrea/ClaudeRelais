@@ -53,7 +53,7 @@ const roleFor = (kinds: string) =>
  AND (a.admin=1 OR EXISTS(SELECT 1 FROM memberships m WHERE m.account=c.account AND m.project=? AND m.role=? AND m.role IN ('member','manager'))))`;
 const roleCheck = roleFor("'device'");
 /** What a browser session may settle on a ticket that waits for its account. */
-export const decisions = ['answer', 'approve', 'correct'];
+export const decisions = ['answer', 'approve', 'correct', 'launch'];
 const stateExpr = "json_extract(data,'$.state')";
 const blockedExpr = `(SELECT count(*) ${outstanding})`;
 // The other tickets of a project that an agent works on now. A ticket a person

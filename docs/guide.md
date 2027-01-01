@@ -418,6 +418,8 @@ In chat, say “Launch these tickets” or “What is in the queue?”.
 
 `launch` asks for the start of a ticket, or of a whole bundle. If the project [starts its tickets alone](#6-let-a-project-run-on-its-own), your device then takes each one when its turn comes. Otherwise you do: `go` without an ID starts the next one, and `queue` several in a row with a shared budget. It stops at a decision, at the batch limit or when nothing can start. Both take your own tickets first, then those offered to everyone if [their result reaches the others](#one-list-for-several-people).
 
+**A ticket that has stopped goes on the same way.** From any of your devices, `launch ID` asks the one that has its work to go on. So does **Go on** in the dashboard, from your phone too with a [shared store](cloudflare.md). That device must start the tickets of this project alone. If it does not, type `go ID` there. To say something first, use `note ID "…"`. When the device cannot go on, for instance because the budget is used up, the ticket says why. With nothing done after a day, it waits for you again.
+
 Changing what a ticket asks for withdraws its start: ask for it again with `launch`. Claude does so by itself when it corrects a ticket it has just written and launched for you.
 
 **Whose turn is it?** The same rules hold for the service, `go` and `queue`:
@@ -494,9 +496,9 @@ The check receives temporary snapshots without Git metadata, symlinks, submodule
 
 **While you are away.** The conversation can present a new decision in one turn. With a one-hour cache it watches for 53 minutes after each turn. It can then reply “Waiting” to refresh the cache: up to four times per message of yours while a job you follow really runs, once for a decision it has just shown you. A stopped ticket, an open pull request or an old question refreshes nothing. Each turn uses quota even if you never return. It cannot grant approval or extend an approval window. With a five-minute cache it watches for 3 minutes 45 seconds with no refresh. If you disable caching with `DISABLE_PROMPT_CACHING=1`, the status line and your next message can still carry updates.
 
-**From the dashboard**, open the ticket, in the browser or in `claude-relais-app`. Pick a choice or write your answer, accept or refuse a plan, approve a delivery or send it back with what to fix. The page shows the commit and the number of files, never the diff: read it with `claude-relais diff ID` on the working device before you approve. Your account keeps the rights it has in a session, and the same single-use sign-in code opens the page.
+**From the dashboard**, open the ticket, in the browser or in `claude-relais-app`. Pick a choice or write your answer, accept or refuse a plan, approve a delivery or send it back with what to fix, or have a stopped ticket go on. The page shows the commit and the number of files, never the diff: read it with `claude-relais diff ID` on the working device before you approve. Your account keeps the rights it has in a session, and the same single-use sign-in code opens the page.
 
-Once approved, the delivery leaves from the working device by itself, if the [service](#6-let-a-project-run-on-its-own) runs there or if Relais is open there without `--no-delegate`. Otherwise, run `claude-relais land ID` there. Sent back, a ticket that the service had started goes on there by itself with your words. Any other waits for `go ID`, or for your order in its conversation. Start the page with `claude-relais dashboard --read-only` to show decisions without taking them.
+Once approved, the delivery leaves from the working device by itself, if the [service](#6-let-a-project-run-on-its-own) runs there or if Relais is open there without `--no-delegate`. Otherwise, run `claude-relais land ID` there. Sent back, a ticket that the service had started goes on there by itself with your words. Any other waits for `go ID`, for **Go on** on that page, or for your order in its conversation. Start the page with `claude-relais dashboard --read-only` to show decisions without taking them.
 
 **[Another device](https://moukrea.github.io/ClaudeRelais/en/#question-device)** can answer from a Relais session linked to the same store and account. The work resumes on the original device. Technical questions go to the holder. A project manager can settle a product decision. After an answer from another account, the holder decides when to go on. A ticket that was offered to everyone goes on by itself.
 
@@ -566,6 +568,7 @@ claude-relais diff ID
 | Approved          | `land ID` on the device holding the claim                                                                                                       |
 | Delivery stopped  | `go ID` takes it up where it stopped. A request that was merged meanwhile closes the ticket                                                     |
 | Pause             | `stop ID`, inspect, then `go ID`. `edit ID --criteria "…"` invalidates outdated work                                                            |
+| Paused elsewhere  | `launch ID`: the device that has the work goes on with it, in its turn                                                                          |
 | Process crashed   | The holding device notices at the next start and frees the place, or at once with `recover ID`. Edits are kept. Inspect, then `go ID`           |
 | Power cut         | The same, but the last minute may be lost. `show ID` names files found empty or cut short, or says that the worktree was made again             |
 | Base moved        | Ask to see it again, or stop and run `recheck ID`: the new base is taken in and the checks run again without inference. A new review may be due |

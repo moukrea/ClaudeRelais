@@ -559,7 +559,7 @@
     "required": ["id"]
   },
   "manage": {
-    "description": "Show confirmations and wait for respond. finish runs checks, commits and presents a here ticket when its result asks for it. Give it one sentence in text. recheck updates the base for fresh approval. sync checks the forge. revise requests changes. Otherwise text gives reasons, questions, comments or criteria. follow also takes index and scope. launch queues id and ids: each starts in its turn.",
+    "description": "Show confirmations and wait for respond. finish runs checks, commits and presents a here ticket when its result asks for it. Give it one sentence in text. recheck updates the base for fresh approval. sync checks the forge. revise requests changes. Otherwise text gives reasons, questions, comments or criteria. follow also takes index and scope. launch queues id and ids to start or resume in turn.",
     "properties": {
       "action": {
         "type": "string",

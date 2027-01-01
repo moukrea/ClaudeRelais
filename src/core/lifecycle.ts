@@ -21,6 +21,7 @@ import {
   reportableCheck,
   forgeDecision,
   reportDecision,
+  resumes,
   roles,
   ruled,
   type Approval,
@@ -260,6 +261,8 @@ export function addUsage(total: Usage, record: unknown) {
 }
 /** How long the device that published a request watches it before a person is asked. */
 const watched = 2 * 3600_000 + 300_000;
+/** How long a ticket asked to go on waits for its device before a person is asked again. */
+const awaited = 24 * 3600_000;
 const release = (v: unknown) => {
   const reference = str(v, 100);
   ensure(
@@ -299,6 +302,11 @@ export function evolve(
     delete t.evidence;
     delete t.point;
     delete t.link;
+  };
+  // No longer asked to go on, a ticket that stopped waits for a person again.
+  const unasked = () => {
+    delete t.resumeRequested;
+    if (t.state === 'paused') delete t.point?.until;
   };
   const pause = (reason: 'return' | 'machine' | 'pause', text: string) => {
     t.state = 'paused';
@@ -381,18 +389,23 @@ export function evolve(
   if (action === 'note') {
     ensure(owns, 403);
     const text = str(b.text, 12000);
-    // Its device gives up on the merge: the request waits for a person, with
-    // the reason. Or it is at work after the merge, for that long at most.
-    if (mine && t.state === 'approval' && t.point?.kind === 'forge') {
-      if (b.stuck === true) {
-        t.point.text = text.slice(0, 1600);
-        delete t.point.until;
-      } else if (b.lasts !== undefined) {
-        const lasts = number(b.lasts, 1, 172800);
-        ensure(Number.isInteger(lasts), 400, 'Number out of range');
-        t.point.text = text.slice(0, 1600);
-        t.point.until = now + lasts * 1000;
-      }
+    const merging = mine && t.state === 'approval' && t.point?.kind === 'forge';
+    const asked =
+      mine && t.state === 'paused' && (t.point ? t.point.until !== undefined : !!t.resumeRequested);
+    // Its device gives up on the merge, or cannot go on as it was asked to: the
+    // ticket waits for a person, with the reason. Or it is at work after the
+    // merge, for that long at most.
+    if ((merging || asked) && b.stuck === true) {
+      // One that had its answer waited for nothing else.
+      const point = (t.point ??= { kind: 'machine', text: '', choices: ['Resume', 'Retire'] });
+      point.text = text.slice(0, 1600);
+      delete point.until;
+      delete t.resumeRequested;
+    } else if (merging && t.point && b.lasts !== undefined) {
+      const lasts = number(b.lasts, 1, 172800);
+      ensure(Number.isInteger(lasts), 400, 'Number out of range');
+      t.point.text = text.slice(0, 1600);
+      t.point.until = now + lasts * 1000;
     }
     return text;
   }
@@ -469,7 +482,7 @@ export function evolve(
       if (!t.depends.length) delete t.waitingOnRequest;
       if (same) return 'Updated without changing the request';
       t.started = false;
-      delete t.resumeRequested;
+      unasked();
       delete t.measureReply;
       delete t.plan;
       delete t.planOK;
@@ -479,22 +492,37 @@ export function evolve(
     }
     case 'launch':
       // A start uses the machine and the quota of whoever takes the ticket:
-      // only that person or a manager asks for it.
+      // only that person or a manager asks for it. One that was offered to
+      // everyone also goes on for its author.
       ensure(
-        manager || t.assignee === a.account,
+        manager || t.assignee === a.account || (t.state === 'paused' && theirs),
         403,
         'Only its assignee or a manager starts this ticket',
       );
+      if (t.state === 'paused') {
+        ensure(
+          t.assignee === a.account || !t.claim?.manual,
+          403,
+          'Done by hand, this ticket goes on when its holder says so',
+        );
+        t.started = true;
+        t.resumeRequested = true;
+        // Only its device has the work. Once that time has passed, the ticket
+        // waits for a person again.
+        if (t.point) t.point.until = now + awaited;
+        return resumes;
+      }
+      ensure(a.kind !== 'web', 403, 'The dashboard only has a stopped ticket go on');
       ready();
       t.started = true;
       return 'Start requested';
     case 'hold':
       ensure(owns || t.assignee === a.account, 403);
-      // Cut short or answered, a ticket goes on by itself until that is
-      // withdrawn.
+      // Cut short, answered or asked for again, a ticket goes on by itself
+      // until that is withdrawn.
       if (t.state !== 'paused') ready();
       t.started = false;
-      delete t.resumeRequested;
+      unasked();
       return 'Start withdrawn';
     case 'claim':
       ready();
