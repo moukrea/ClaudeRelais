@@ -224,9 +224,7 @@ fn files_that_a_power_cut_emptied_are_put_back() -> Result<()> {
     say("axb.js", "module.exports = 2")?;
     say("new.js", "")?;
     let named = |back: &[&str], lost: &[&str]| -> Result<()> {
-        let names = refill(path)?;
-        assert_eq!(names.0, back);
-        assert_eq!(names.1, lost);
+        assert_eq!(refill(path)?, [back, lost, &[]]);
         Ok(())
     };
     named(&["a*b.js"], &["new.js"])?;
@@ -348,7 +346,7 @@ fn files_that_a_power_cut_emptied_are_put_back() -> Result<()> {
         unwrite(&["axb.js", "staged.js"])?;
         match cut {
             "index" => stop()?,
-            "another" => assert!(refill(&beside)?.0.is_empty()),
+            "another" => assert!(refill(&beside)?[0].is_empty()),
             _ => {}
         }
         named(&[], &[])?;
@@ -364,6 +362,28 @@ fn files_that_a_power_cut_emptied_are_put_back() -> Result<()> {
     named(&[], &[])?;
     git(&beside, &["commit", "--allow-empty", "-m", "feat: move on"])?;
     git(path, &["merge", "--no-edit", &at(&beside, "HEAD")?])?;
+    Ok(())
+}
+#[test]
+fn zeros_that_a_power_cut_left_at_the_end_of_a_text_are_cut() -> Result<()> {
+    let Fixture { w, _tmp, .. } = fixture()?;
+    let (path, none) = (tree(&w), &[] as &[&str]);
+    for (name, before, after) in [
+        (
+            "answer.js",
+            "module.exports = 40\n// Mo\0\0",
+            "module.exports = 40\n// Mo",
+        ),
+        ("new.md", "One line\n\0", "One line\n"),
+        // Zeros of their own.
+        ("image.bin", "a\0b\0\0", "a\0b\0\0"),
+        ("blank.bin", "\0\0", "\0\0"),
+    ] {
+        fs::write(path.join(name), before)?;
+        let short = if before == after { none } else { &[name] };
+        assert_eq!(refill(path)?, [none, none, short]);
+        assert_eq!(fs::read_to_string(path.join(name))?, after);
+    }
     Ok(())
 }
 #[test]

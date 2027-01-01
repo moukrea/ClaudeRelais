@@ -182,11 +182,12 @@ pub(crate) fn recover(c: &Client, t: &V) -> Result<V> {
         let mut w = git::checked(c, t)?;
         if unplugged {
             git::renounce(c, &mut w)?;
-            let (back, gone) = git::refill(tree(&w))?;
-            for (text, names) in [
-                ("Files found empty, put back · ", back),
-                ("Files found empty, with nothing to put back · ", gone),
-            ] {
+            let texts = [
+                "Files found empty, put back · ",
+                "Files found empty, with nothing to put back · ",
+                "Files whose last lines were lost · ",
+            ];
+            for (text, names) in texts.into_iter().zip(git::refill(tree(&w))?) {
                 if !names.is_empty() {
                     lost.push(format!("{}{}", tr(text), cut(&names.join(", "), 500)))
                 }

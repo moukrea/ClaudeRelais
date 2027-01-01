@@ -673,11 +673,34 @@ fn rehash(path: &Path) -> Result<()> {
     }
     Ok(())
 }
+/// Cuts a text where zeros begin: on some disks, a power cut leaves them in place
+/// of what was being added to it. Other files have some of their own before.
+fn torn(path: &Path) -> io::Result<bool> {
+    use io::{Seek, SeekFrom};
+    if !path.symlink_metadata()?.is_file() {
+        return Ok(false);
+    }
+    let file = fs::File::options().read(true).write(true).open(path)?;
+    let (mut text, mut last) = (BufReader::new(&file), [1]);
+    text.seek(SeekFrom::End(-1))?;
+    text.read_exact(&mut last)?;
+    if last != [0] {
+        return Ok(false);
+    }
+    text.rewind()?;
+    let end = text.skip_until(0)? as u64 - 1;
+    let torn = end > 0 && text.bytes().all(|byte| byte.is_ok_and(|byte| byte == 0));
+    if torn {
+        file.set_len(end)?
+    }
+    Ok(torn)
+}
 /// The object of a file with nothing in it.
 const NOTHING: &str = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
 /// Names the files that a power cut emptied in a worktree: those it put back as
-/// Git has them, and those that only held what is lost.
-pub(crate) fn refill(path: &Path) -> Result<(Vec<String>, Vec<String>)> {
+/// Git has them, and those that only held what is lost. Then those that lost what
+/// was being added to them.
+pub(crate) fn refill(path: &Path) -> Result<[Vec<String>; 3]> {
     purge(path)?;
     // The last commit, or what the merge of a base gives where one is open:
     // without what it brings, that base would be undone. Its conflicts have their
@@ -698,6 +721,7 @@ pub(crate) fn refill(path: &Path) -> Result<(Vec<String>, Vec<String>)> {
         ],
     )?;
     let (mut whole, mut open, mut new) = (Vec::<&str>::new(), vec![], vec![]);
+    let mut short = vec![];
     for line in list.split('\0') {
         // The name comes last, after what each kind of line says of it.
         let (names, fields) = match line.as_bytes() {
@@ -708,8 +732,13 @@ pub(crate) fn refill(path: &Path) -> Result<(Vec<String>, Vec<String>)> {
             [b'?', ..] => (&mut new, 2),
             _ => continue,
         };
-        let name = line.splitn(fields, ' ').last();
-        names.extend(name.filter(|name| emptied(&path.join(name))))
+        let name = line.splitn(fields, ' ').last().unwrap_or_default();
+        let file = path.join(name);
+        if emptied(&file) {
+            names.push(name)
+        } else if torn(&file).unwrap_or(false) {
+            short.push(name)
+        }
     }
     let left = |name: &&str| !path.join(name).metadata().is_ok_and(|f| f.len() > 0);
     // What a session had put into Git by itself may be lost too. Conflicts come
@@ -730,7 +759,7 @@ pub(crate) fn refill(path: &Path) -> Result<(Vec<String>, Vec<String>)> {
     let (gone, back): (Vec<_>, Vec<_>) = whole.into_iter().chain(open).partition(left);
     let owned =
         |names: Vec<&str>| -> Vec<String> { names.into_iter().map(str::to_owned).collect() };
-    Ok((owned(back), owned([gone, new].concat())))
+    Ok([back, [gone, new].concat(), short].map(owned))
 }
 fn verify(c: &State, w: &V) -> Result<()> {
     let path = place(c, w.s("project"), w.s("id"))?;

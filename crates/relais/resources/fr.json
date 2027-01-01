@@ -724,6 +724,7 @@
   "Its files were lost: worktree made again from its last commit.": "Ses fichiers étaient perdus : worktree refait depuis son dernier commit.",
   "Files found empty, put back · ": "Fichiers trouvés vides, remis · ",
   "Files found empty, with nothing to put back · ": "Fichiers trouvés vides, sans rien à remettre · ",
+  "Files whose last lines were lost · ": "Fichiers dont les dernières lignes sont perdues · ",
   "Ticket changed. Stopping execution.": "Le ticket a changé. Arrêt de l’exécution.",
   "Job interrupted": "Exécution interrompue",
   "Diff contains binary changes.": "Le diff contient des modifications binaires.",
