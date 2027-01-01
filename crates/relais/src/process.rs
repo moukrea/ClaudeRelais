@@ -94,11 +94,30 @@ pub(crate) fn succeeds(cmd: &mut Command) -> bool {
     capture(cmd, 6, 65536).is_ok_and(|r| r.ok)
 }
 pub(crate) fn version(tool: &str, flag: &str) -> String {
-    capture(Command::new(tool).arg(flag), 8, 65536)
-        .ok()
-        .filter(|x| x.ok)
-        .and_then(|x| x.out.lines().next().map(str::to_owned))
-        .unwrap_or_else(|| l("missing", "absent").to_owned())
+    match answer(Command::new(tool).arg(flag), 20, 65536) {
+        Ok(Some(said)) => said.lines().next().unwrap_or_default().to_owned(),
+        Ok(None) => l("missing", "absent").to_owned(),
+        Err(e) => local_error(&e.to_string()),
+    }
+}
+/// What a program answers, or nothing when it is not there or refuses. A busy
+/// machine takes its time: what has not answered yet is an error of its own.
+fn answer(cmd: &mut Command, sec: u64, max: usize) -> Result<Option<String>> {
+    match capture(cmd, sec, max) {
+        Ok(said) => Ok(said.ok.then_some(said.out)),
+        Err(e) => {
+            let cause = e.downcast_ref::<io::Error>().map(io::Error::kind);
+            let absent = [io::ErrorKind::NotFound, io::ErrorKind::PermissionDenied];
+            if cause.is_some_and(|kind| absent.contains(&kind)) {
+                return Ok(None);
+            }
+            Err(e)
+        }
+    }
+}
+/// Whether a program is there and runs.
+pub(crate) fn runs(cmd: &mut Command) -> Result<bool> {
+    Ok(answer(cmd, 60, 65536)?.is_some())
 }
 pub(crate) fn detached(cmd: &mut Command) -> bool {
     let Ok(mut child) = cmd
@@ -144,8 +163,8 @@ pub(crate) fn claude() -> String {
         .unwrap_or_else(|| "claude".into())
 }
 pub(crate) fn supports_claude() -> Result<()> {
-    let result = capture(Command::new(claude()).arg("--help"), 12, 256 * 1024);
-    let output = result.ok().filter(|r| r.ok).ok_or_else(|| {
+    let said = answer(Command::new(claude()).arg("--help"), 60, 256 * 1024)?;
+    let output = said.ok_or_else(|| {
         anyhow!("Claude Code not found. Install claude and check claude --version.")
     })?;
     let missing = [
@@ -161,7 +180,7 @@ pub(crate) fn supports_claude() -> Result<()> {
         "--effort",
     ]
     .into_iter()
-    .filter(|s| !output.out.contains(s))
+    .filter(|s| !output.contains(s))
     .collect::<Vec<_>>();
     ensure!(
         missing.is_empty(),
@@ -171,18 +190,11 @@ pub(crate) fn supports_claude() -> Result<()> {
     );
     Ok(())
 }
-pub(crate) fn sandbox() -> bool {
-    cfg!(target_os = "linux")
-        && succeeds(Command::new("bwrap").args([
-            "--die-with-parent",
-            "--unshare-all",
-            "--ro-bind",
-            "/",
-            "/",
-            "/bin/sh",
-            "-c",
-            "true",
-        ]))
+pub(crate) fn sandbox() -> Result<bool> {
+    let mut cmd = Command::new("bwrap");
+    cmd.args(["--die-with-parent", "--unshare-all", "--ro-bind", "/", "/"]);
+    cmd.args(["/bin/sh", "-c", "true"]);
+    Ok(cfg!(target_os = "linux") && runs(&mut cmd)?)
 }
 pub(crate) fn jaunt() -> Option<String> {
     ["JAUNT_SESSION_ID", "jaunt_SESSION_ID"]
@@ -283,5 +295,15 @@ mod tests {
         let mut note = Command::new("notify-send");
         note.args(["-t", "10000", "--", "Title", "Body"]);
         assert_eq!(label(&note), "notify-send");
+    }
+    #[test]
+    fn a_program_that_is_slow_to_answer_is_not_missing() {
+        let here = answer(Command::new("echo").arg("here"), 60, 64).unwrap();
+        assert_eq!(here.as_deref(), Some("here\n"));
+        for absent in ["relais-no-such-program", "/", "false"] {
+            assert!(!runs(&mut Command::new(absent)).unwrap());
+        }
+        let late = answer(Command::new("sleep").arg("5"), 1, 64).unwrap_err();
+        assert!(late.to_string().ends_with("sleep 5."), "{late}");
     }
 }

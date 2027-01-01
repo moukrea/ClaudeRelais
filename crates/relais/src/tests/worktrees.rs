@@ -30,7 +30,7 @@ fn fixture() -> Result<Fixture> {
     git(&root, &["commit", "-m", "Initial"])?;
     c.bind("shop", &root, true)?;
     let t = json!({"id":"R-AABBCC0000","project":"shop","title":"Respond with 42","proof":"tests","criteria":"responds correctly","scope":["answer.js","tests"]});
-    let r=defaults().with(json!({"base":"main","check":"node tests/answer.js","regression":"node --check answer.js","sandbox":if process::sandbox(){"linux"}else{"trusted"}}));
+    let r=defaults().with(json!({"base":"main","check":"node tests/answer.js","regression":"node --check answer.js","sandbox":if process::sandbox()?{"linux"}else{"trusted"}}));
     let w = prepare(&c, &t, &r, false)?;
     private_dir(&tree(&w).join("tests"))?;
     fs::write(
@@ -1001,7 +1001,7 @@ fn what_tests_read_is_kept_with_them_and_never_run() -> Result<()> {
 }
 #[test]
 fn sandbox_mounts_only_matching_ignored_dependencies() -> Result<()> {
-    if !process::sandbox() {
+    if !process::sandbox()? {
         return Ok(());
     }
     let Fixture {

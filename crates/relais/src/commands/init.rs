@@ -542,7 +542,7 @@ pub(super) fn doctor(o: &Opts) -> Result<V> {
     let mut data = json!({"version":env!("CARGO_PKG_VERSION"),"git":process::version("git","--version"),"claude":process::version(&process::claude(),"--version"),
         "compatible":process::supports_claude().is_ok(),"profile":c.name,"jaunt":in_jaunt,"tmux":tmux,
         "permissions":if config::machine()?.b("dedicated"){tr("bypass on dedicated machine")}else{"standard"},
-        "sandbox":if r["sandbox"]=="linux"{json!(process::sandbox())}else{json!(tr("outside sandbox"))},
+        "sandbox":if r["sandbox"]!="linux"{json!(tr("outside sandbox"))}else{process::sandbox().map_or_else(|e|json!(local_error(&e.to_string())),|ok|json!(ok))},
         "model":r["model"],"effort":r["effort"],"flow":r["flow"],"review":r["review"],"sessionTTL":r["sessionTTL"],"agentTTL":r["agentTTL"],"subagentTTL":r["subagentTTL"],"agents":r["agents"]});
     for k in ["reviewModel", "reviewEffort", "instructions"] {
         if !r.s(k).is_empty() {

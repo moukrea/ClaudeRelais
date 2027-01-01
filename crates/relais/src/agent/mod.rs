@@ -707,7 +707,7 @@ impl<'a> Runner<'a> {
         );
         validate_recipe(r, t)?;
         check!(
-            t["proof"] == "report" || r["sandbox"] != "linux" || process::sandbox(),
+            t["proof"] == "report" || r["sandbox"] != "linux" || process::sandbox()?,
             400,
             "Bubblewrap unavailable on this machine."
         );

@@ -154,19 +154,26 @@ fn backend(portal: &Path) -> Result<&'static str> {
             "Ouvre claude-relais dans un terminal Jaunt avec le droit d’ouvrir des onglets."
         )
     );
-    check!(
-        process::succeeds(Command::new("tmux").arg("-V")),
-        409,
-        l(
-            "Install tmux or open claude-relais in Jaunt.",
-            "Installe tmux ou ouvre claude-relais dans Jaunt."
-        )
-    );
+    check!(process::path_to("tmux").is_some(), 409, missing());
     Ok("tmux")
 }
+fn missing() -> &'static str {
+    l(
+        "Install tmux or open claude-relais in Jaunt.",
+        "Installe tmux ou ouvre claude-relais dans Jaunt.",
+    )
+}
+/// What an agent needs to open, before its ticket is taken.
 pub(crate) fn support() -> Result<()> {
     process::supports_claude()?;
-    backend(&super::portal_path())?;
+    if backend(&super::portal_path())? == "tmux" {
+        // It may be there and lack what it needs to run.
+        check!(
+            process::runs(Command::new("tmux").arg("-V"))?,
+            409,
+            missing()
+        )
+    }
     Ok(())
 }
 fn valid(key: &str) -> bool {

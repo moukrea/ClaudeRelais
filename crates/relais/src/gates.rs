@@ -405,7 +405,7 @@ pub(crate) fn execute(
     );
     let sandbox = r["sandbox"] == "linux";
     check!(
-        !sandbox || process::sandbox(),
+        !sandbox || process::sandbox()?,
         409,
         "Bubblewrap unavailable. Install bwrap and enable Linux user namespaces."
     );

@@ -24,7 +24,7 @@ pub(crate) fn host(folder: &Path) -> Result<()> {
     let mut input = BufReader::new(socket.try_clone()?);
     input
         .get_ref()
-        .set_read_timeout(Some(Duration::from_secs(12)))?;
+        .set_read_timeout(Some(Duration::from_secs(60)))?;
     let start = ipc::frame(&mut input, 8 * 1024 * 1024)?;
     input.get_ref().set_read_timeout(None)?;
     let child_env = &start["env"];

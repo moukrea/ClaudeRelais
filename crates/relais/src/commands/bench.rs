@@ -196,7 +196,7 @@ pub(super) fn bench(o: &Opts) -> Result<V> {
         "Choose at least one benchmark arm from T R X V"
     );
     check!(
-        process::sandbox(),
+        process::sandbox()?,
         409,
         "The benchmark uses Bubblewrap on Linux."
     );

@@ -501,7 +501,7 @@ impl Controller<'_> {
                 Ok(Event::Host(socket, hello)) => self.attach(socket, &hello, start)?,
                 Ok(Event::Open(result)) if self.host.is_none() => {
                     result?;
-                    self.opening = Some(after(18000))
+                    self.opening = Some(after(60000))
                 }
                 Ok(Event::Open(_)) => {}
                 Ok(Event::Hook(socket, data)) if data["type"] == "Wake" => {

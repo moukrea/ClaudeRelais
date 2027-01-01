@@ -165,7 +165,7 @@ impl Conversation {
         let links = self.c.links()?;
         let me = self.c.me()?;
         // Said once, however many projects use the same program.
-        let (sandbox, mut warnings) = (process::sandbox(), BTreeSet::new());
+        let (sandbox, mut warnings) = (process::sandbox()?, BTreeSet::new());
         let mut options = Vec::new();
         let mut projects = Vec::new();
         for item in items.list() {

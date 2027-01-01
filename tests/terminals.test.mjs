@@ -321,20 +321,45 @@ exec '${real}' "$@"
     if (code) assert.ok(out.stderr.includes('Could not start tmux. ' + message), out.stderr);
     assert.equal(readFileSync(log, 'utf8').trim().split('\n').length, starts);
   });
-test('A tmux that a busy machine starts slowly is waited for', (t) => {
-  const { tmp, env, cli } = fixture(t);
-  const programs = join(tmp, 'bin');
+test('A tmux that cannot run is found out before the ticket is taken', (t) => {
+  const f = fixture(t);
+  const programs = join(f.tmp, 'bin');
   mkdirSync(programs);
-  const real = execFileSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim();
-  writeFileSync(
-    join(programs, 'tmux'),
-    `#!/bin/sh
-case " $* " in *" new-session "*) sleep 9;; esac
-exec '${real}' "$@"
-`,
-    { mode: 0o700 },
-  );
-  env.PATH = programs + ':' + env.PATH;
-  const ticket = cli('ticket', 'Answer', '--criteria', 'Return 42', '--scope', 'answer.cjs', '--start');
-  assert.equal(ticket.state, 'delivered');
+  writeFileSync(join(programs, 'tmux'), '#!/bin/sh\nexit 127\n', { mode: 0o700 });
+  f.env.PATH = programs + ':' + f.env.PATH;
+  const { id } = f.draft();
+  const out = f.run('go', id);
+  assert.equal(out.status, 1);
+  assert.match(out.stderr, /Install tmux/);
+  const { state, attempts } = f.cli('show', id).ticket;
+  assert.deepEqual([state, attempts ?? 0], ['open', 0]);
 });
+for (const [name, asked, seconds] of [
+  ['tmux', '-V', 7],
+  ['tmux', 'new-session', 9],
+  ['claude', '--help', 13],
+])
+  test(name + ' is waited for on a busy machine, not taken for missing · ' + asked, (t) => {
+    const { tmp, env, cli } = fixture(t);
+    const programs = join(tmp, 'bin');
+    mkdirSync(programs);
+    const find = () => execFileSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim();
+    const real = name === 'tmux' ? find() : env.RELAIS_CLAUDE;
+    writeFileSync(
+      join(programs, name),
+      `#!/bin/sh\ncase " $* " in *" ${asked} "*) sleep ${seconds};; esac\nexec '${real}' "$@"\n`,
+      { mode: 0o700 },
+    );
+    env.PATH = programs + ':' + env.PATH;
+    if (name === 'claude') env.RELAIS_CLAUDE = join(programs, name);
+    const ticket = cli(
+      'ticket',
+      'Answer',
+      '--criteria',
+      'Return 42',
+      '--scope',
+      'answer.cjs',
+      '--start',
+    );
+    assert.equal(ticket.state, 'delivered');
+  });
