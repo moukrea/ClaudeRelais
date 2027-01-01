@@ -536,16 +536,11 @@ pub(crate) fn inside(cwd: &Path, name: &str) -> Result<PathBuf> {
     let args = ["rev-parse", "--path-format=absolute", "--git-path", name];
     Ok(try_git(cwd, &args)?.into())
 }
-/// Whether a worktree was made to the end. Its index is written last, once the
-/// files are there.
-fn whole(path: &Path) -> Result<bool> {
+/// Whether the worktree of a ticket is there, with the link that Git finds it by.
+/// Its record is only written once all of its files are.
+fn whole(path: &Path) -> bool {
     let link = path.join(".git");
-    if !link.exists() || emptied(&link) {
-        return Ok(false);
-    }
-    // One whose repository was moved is for a person to link again.
-    let index = inside(path, "index")?;
-    Ok(index.as_os_str().is_empty() || index.exists())
+    link.exists() && !emptied(&link)
 }
 /// Makes again the worktree of a ticket that stopped, when it is gone, a power
 /// cut emptied it or its making never ended. What its branch holds is taken up
@@ -555,7 +550,7 @@ pub(crate) fn remake(c: &State, t: &V) -> Result<Option<&'static str>> {
     let (project, id) = (t.s("project"), t.s("id"));
     let (path, record) = (place(c, project, id)?, work_path(c, id)?);
     let mut w = read(c, id)?;
-    if w.is_object() && whole(&path)? {
+    if w.is_object() && whole(&path) {
         return if sound(&w)? {
             Ok(None)
         } else {
@@ -607,9 +602,16 @@ pub(crate) fn remake(c: &State, t: &V) -> Result<Option<&'static str>> {
         "Its files were lost: worktree made again from its last commit.",
     ))
 }
-/// Whether Git can tell what the work of a ticket goes on from.
+/// Whether Git can tell what the work of a ticket goes on from, and what has
+/// changed in it since.
 pub(crate) fn sound(w: &V) -> Result<bool> {
-    Ok(whole(tree(w))? && !rev(tree(w), "HEAD")?.is_empty())
+    let path = tree(w);
+    if !whole(path) {
+        return Ok(false);
+    }
+    let index = inside(path, "index")?;
+    let last = ["rev-parse", "--verify", "HEAD^{tree}"];
+    Ok(index.exists() && !emptied(&index) && !try_git(path, &last)?.is_empty())
 }
 /// Whether Git can read a commit and all that it holds.
 fn readable(cwd: &Path, commit: &str) -> Result<bool> {
@@ -633,15 +635,12 @@ fn noted(log: &Path) -> Vec<String> {
     named.map(str::to_owned).collect()
 }
 /// Gives Git back what a power cut took of the worktree of a ticket: what it is
-/// found by, and its branch, which goes back to its last commit that Git can read.
-/// What came after it is still in the files.
+/// found by, its index, and its branch, which goes back to its last commit that
+/// Git can read. What came after it is still in the files.
 pub(crate) fn mend(path: &Path, w: &V) -> Result<Option<&'static str>> {
     const TAKEN: &str = "Git could no longer read its branch: taken back to its last whole commit, with the files as they were.";
-    if !whole(path)? {
-        return Ok(None);
-    }
     // One whose clone has gone is for a person to link again.
-    let Some(dir) = kept(path).filter(|dir| dir.exists()) else {
+    let Some(dir) = kept(path).filter(|dir| whole(path) && dir.exists()) else {
         return Ok(None);
     };
     // These two never change.
@@ -681,6 +680,11 @@ pub(crate) fn mend(path: &Path, w: &V) -> Result<Option<&'static str>> {
     if fs::read_to_string(&here).unwrap_or_default().trim_end() != format!("ref: {head}") {
         return Ok(None);
     }
+    // Git goes on without an index, and not with an empty one.
+    let index = dir.join("index");
+    if emptied(&index) {
+        fs::remove_file(index)?
+    }
     let name = inside(path, &head)?;
     for file in [&here, &name] {
         let _ = fs::remove_file(file.with_extension("lock"));
@@ -714,6 +718,7 @@ pub(crate) fn mend(path: &Path, w: &V) -> Result<Option<&'static str>> {
         git(path, &["update-ref", &head, back])?;
         said = Some(TAKEN)
     }
+    reindex(path, &before(path)?)?;
     Ok(said)
 }
 /// What no commit held may be gone: the next session looks at what is there,
@@ -747,13 +752,20 @@ fn purge(path: &Path) -> Result<()> {
     }
     Ok(())
 }
-/// Gives a worktree back the index that a power cut emptied, and removes its
-/// lock: nobody holds it any more. The files still tell the work under way, but
-/// not those that a partial checkout leaves out: Git would take them for removed.
+/// What the files of a worktree started from: its last commit, or what the merge of
+/// a base gives where one is open. Without what it brings, that base would be
+/// undone. Its conflicts have their marks there.
+fn before(path: &Path) -> Result<String> {
+    let (tree, _) = merged(path, "HEAD", "MERGE_HEAD")?;
+    Ok(if tree.is_empty() { "HEAD".into() } else { tree })
+}
+/// Gives a worktree back the index that it lost, and removes its lock: nobody
+/// holds it any more. The files still tell the work under way, but not those that
+/// a partial checkout leaves out: Git would take them for removed.
 fn reindex(path: &Path, before: &str) -> Result<()> {
     let index = inside(path, "index")?;
     let _ = fs::remove_file(index.with_extension("lock"));
-    if emptied(&index) {
+    if emptied(&index) || !index.exists() {
         git(path, &["read-tree", before])?;
         try_git(path, &["sparse-checkout", "reapply"])?;
     }
@@ -835,11 +847,8 @@ const NOTHING: &str = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
 /// was being added to them. Some disks leave zeros there.
 pub(crate) fn refill(path: &Path, zeroes: bool) -> Result<[Vec<String>; 3]> {
     purge(path)?;
-    // The last commit, or what the merge of a base gives where one is open:
-    // without what it brings, that base would be undone. Its conflicts have their
-    // marks there.
-    let (tree, _) = merged(path, "HEAD", "MERGE_HEAD")?;
-    let before = if tree.is_empty() { "HEAD" } else { &tree };
+    let start = before(path)?;
+    let before = start.as_str();
     reindex(path, before)?;
     rehash(path)?;
     // A diff would stop at an object that is not there. This reads none.

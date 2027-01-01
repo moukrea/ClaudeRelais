@@ -122,14 +122,21 @@ fn a_worktree_that_a_power_cut_emptied_is_made_again() -> Result<()> {
     empty_out(&path)?;
     assert_eq!(tree(&prepare(&c, &t, &r, false)?), path);
     assert_eq!((at(&path, "HEAD")?, aside()?), (commit.clone(), 2));
-    // Git writes the index last: without it, the files may not all be there. An
-    // empty one is no reason to set aside what they hold.
+    // An index that is gone, or empty, is made again where the files are: they
+    // tell the work under way.
     let index = inside(&path, "index")?;
-    fs::write(&index, "")?;
-    assert!(remake(&c, &t)?.is_none());
-    fs::remove_file(&index)?;
-    assert!(remake(&c, &t)?.unwrap().ends_with("from its last commit."));
-    assert_eq!((dirty(&path)?, aside()?), (false, 3));
+    fs::write(path.join("answer.js"), "module.exports = 43")?;
+    for left in ["", "\0\0\0\0", "gone"] {
+        fs::write(&index, left)?;
+        if left == "gone" {
+            fs::remove_file(&index)?
+        }
+        assert!(remake(&c, &t)?.is_none());
+        let names = touched(&path)?.into_iter().map(|(_, name, _)| name);
+        assert_eq!(names.collect::<Vec<_>>(), ["answer.js"], "{left:?}");
+    }
+    git(&path, &["checkout", "--", "answer.js"])?;
+    assert_eq!((dirty(&path)?, aside()?), (false, 2));
     // Another clone of the project does not have that commit.
     empty_out(&path)?;
     let other = _tmp.path().join("Another clone");
@@ -155,7 +162,7 @@ fn a_worktree_that_a_power_cut_emptied_is_made_again() -> Result<()> {
     let refused = prepare(&c, &t, &r, false).unwrap_err();
     assert!(refused.to_string().starts_with("Orphan"), "{refused}");
     assert!(path.exists() && job.join("work.json").exists());
-    assert_eq!(aside()?, 3);
+    assert_eq!(aside()?, 2);
     Ok(())
 }
 #[test]
@@ -469,9 +476,18 @@ fn a_branch_that_a_power_cut_emptied_goes_back_to_its_last_whole_commit() -> Res
             assert_eq!(here()?, (last.clone(), false));
         }
     }
-    // So may what Git wrote once be, as it made the worktree.
+    // So may the index be, at the same time.
+    let index = inside(&path, "index")?;
+    fs::write(path.join("answer.js"), "module.exports = 43")?;
+    for file in [&name, &index] {
+        fs::write(file, "")?
+    }
+    assert!(remake(&c, &t)?.is_some());
+    assert_eq!(here()?, (last.clone(), true));
+    git(&path, &["checkout", "--", "answer.js"])?;
+    // And what Git wrote once, as it made the worktree.
     for file in ["commondir", "gitdir"] {
-        let file = head.with_file_name(file);
+        let file = index.with_file_name(file);
         let text = fs::read(&file)?;
         fs::write(&file, "")?;
         assert!(mend(&path, &w)?.is_none());
@@ -505,11 +521,10 @@ fn a_branch_that_a_power_cut_emptied_goes_back_to_its_last_whole_commit() -> Res
     assert_eq!(here()?, (last.clone(), true));
     let text = fs::read_to_string(path.join("answer.js"))?;
     assert_eq!(text, "module.exports = 44");
-    // What a commit holds is only read to the end once a job was cut.
+    // So does one whose files Git cannot list.
     commit(45)?;
     lose(&git(&path, &["rev-parse", "HEAD:"])?)?;
-    assert!(remake(&c, &t)?.is_none());
-    assert!(mend(&path, &w)?.is_some());
+    assert!(remake(&c, &t)?.is_some());
     assert_eq!(here()?, (last, true));
     // A file that is still there gives its object back, and nobody holds the locks
     // that were left.

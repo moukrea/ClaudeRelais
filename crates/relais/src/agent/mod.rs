@@ -174,15 +174,17 @@ pub(crate) fn recover(c: &Client, t: &V) -> Result<V> {
         403,
         "Only the claiming device may resume"
     );
-    let unplugged = jobs::unplugged(c, t.s("id"))?;
-    jobs::unmark(c, t.s("id"))?;
+    let id = t.s("id");
+    let unplugged = jobs::unplugged(c, id)?;
+    jobs::unmark(c, id)?;
+    let w = git::read(c, id)?;
+    // Work done by hand has no mark: only what is left there tells of a cut.
+    let cut_off = unplugged || w.is_object() && !git::sound(&w)?;
     let mut text = tr("Process stopped. Inspect the worktree and use go.").to_owned();
     let said = |text: Option<&str>| text.map(|text| tr(text).to_owned());
     let mut lost = Vec::from_iter(said(git::remake(c, t)?));
-    let w = git::read(c, t.s("id"))?;
+    let w = git::read(c, id)?;
     if w.is_object() {
-        // Work done by hand has no mark: only what is left there tells of a cut.
-        let cut_off = unplugged || !lost.is_empty();
         if cut_off {
             lost.extend(said(git::mend(tree(&w), &w)?))
         }

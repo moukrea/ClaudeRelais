@@ -550,6 +550,23 @@ test('Work done by hand goes on once a power cut has emptied its branch', (t) =>
   assert.equal(done.point.kind, 'delivery');
   assert.equal(git('show', done.evidence.sha + ':answer.cjs'), 'module.exports = 42');
 });
+test('Work done by hand is saved where it is once its index has gone', (t) => {
+  const { git, cli, draft, dir } = fixture(t, 'normal', false);
+  const { id } = draft();
+  for (const [n, left] of [null, '', '\0\0\0\0'].entries()) {
+    const { worktree, branch } = cli('go', id, '--manual');
+    const file = join(worktree, 'answer.cjs');
+    writeFileSync(file, `module.exports = ${n}\n`);
+    const index = git('-C', worktree, 'rev-parse', '--path-format=absolute', '--git-path', 'index');
+    if (left === null) rmSync(index);
+    else writeFileSync(index, left);
+    assert.equal(cli('stop', id).state, 'paused');
+    assert.equal(git('show', branch + ':answer.cjs'), `module.exports = ${n}`);
+    assert.equal(readFileSync(file, 'utf8'), `module.exports = ${n}\n`);
+  }
+  const names = readdirSync(join(dir, 'profiles/local/jobs', id));
+  assert.ok(!names.some((name) => name.startsWith('tree-')), names.join());
+});
 test('A base change invalidates approval. The work is verified again without inference', (t) => {
   const { git, cli, run, cwd } = fixture(t, 'normal', false);
   let x = cli('quick', 'The answer', '--scope', 'answer.cjs');
