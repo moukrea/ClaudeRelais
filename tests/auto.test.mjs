@@ -718,6 +718,35 @@ test('A cut ticket whose launch is refused before any work is tried again too', 
   await until(() => f.get(id).state === 'delivered', 'the next try', 40000);
 });
 
+test('Files that a power cut left empty hold nothing back', async (t) => {
+  const f = start(t);
+  f.rule();
+  const check = `${gated(f.tmp)}; node --check answer.cjs`;
+  const auto = ['--auto-start', '--day-budget', '50', '--trusted', '--accept'];
+  f.cli('init', '--project', 'demo', '--regression', check, ...auto);
+  const { id } = f.draft();
+  f.cli('launch', id);
+  const first = f.service();
+  await until(
+    () => existsSync(join(f.tmp, 'began')),
+    () => 'the checks · ' + first.log(),
+  );
+  // The power goes there, before what was last written is on the disk.
+  const job = join(marker(f, id), '..');
+  const { pid } = JSON.parse(readFileSync(marker(f, id), 'utf8'));
+  first.child.kill('SIGKILL');
+  process.kill(pid, 'SIGKILL');
+  const own = ['running', 'refused', 'outage'].map((name) => join(job, name + '.json'));
+  const all = ['service', 'outage'].map((name) => join(f.dir, 'profiles', 'local', name + '.json'));
+  for (const file of [...own, ...all]) writeFileSync(file, '');
+  writeFileSync(join(f.tmp, 'gate'), '');
+  const run = f.service();
+  await until(
+    () => f.get(id).state === 'delivered',
+    () => 'its end · ' + run.log(),
+  );
+});
+
 test('A limit set while the service runs is followed at once, however low', async (t) => {
   const f = start(t);
   f.rule();

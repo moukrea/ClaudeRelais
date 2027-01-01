@@ -92,6 +92,15 @@ pub(crate) fn read_json(path: impl AsRef<Path>, otherwise: V) -> Result<V> {
         Err(e) => Err(e.into()),
     }
 }
+/// What this machine keeps of its own work. A file that a power cut left empty
+/// says nothing, and holds nothing back.
+pub(crate) fn read_state(path: impl AsRef<Path>) -> Result<V> {
+    let path = path.as_ref();
+    if fs::metadata(path).is_ok_and(|file| file.len() == 0) {
+        return Ok(V::Null);
+    }
+    read_json(path, V::Null)
+}
 pub(crate) fn atomic(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> Result<()> {
     let path = path.as_ref();
     let dir = path.parent().context("Missing directory")?;

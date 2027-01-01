@@ -36,7 +36,7 @@ pub(crate) fn alive(record: &V) -> bool {
         && (!record["stamp"].is_string() || stamp(pid).as_deref() == record["stamp"].as_str())
 }
 fn active(path: &Path) -> Result<V> {
-    let data = read_json(path, V::Null)?;
+    let data = read_state(path)?;
     Ok(if alive(&data) { data } else { V::Null })
 }
 pub(crate) fn running(c: &State, id: &str) -> Result<V> {
@@ -213,7 +213,7 @@ pub(crate) fn walks(c: &State, bundle: &str) -> Result<()> {
     write_json(steps(c, bundle), &json!({"pid":pid,"stamp":stamp(pid)}))
 }
 pub(crate) fn walked(c: &State, bundle: &str) -> Result<bool> {
-    Ok(alive(&read_json(steps(c, bundle), V::Null)?))
+    Ok(alive(&read_state(steps(c, bundle))?))
 }
 /// Whether this release has worked on a bundle here. An earlier one asked for
 /// its first step alone, then went on with the others all the same.
@@ -241,7 +241,7 @@ const FASTER: [&str; 3] = [
 pub(crate) fn retry(c: &Client, t: &V, launch: &str) -> Result<V> {
     let folder = dir(c, t.s("id"))?;
     let (file, permit) = (folder.join(REFUSED), folder.join(launch));
-    let mut before = read_json(&file, V::Null)?;
+    let mut before = read_state(&file)?;
     if before["launch"] != launch {
         before = V::Null
     }
@@ -284,7 +284,7 @@ pub(crate) fn retry(c: &Client, t: &V, launch: &str) -> Result<V> {
 pub(crate) fn refused(c: &State) -> Result<Vec<(String, V)>> {
     let mut all = vec![];
     for folder in files(c.root.join("jobs"))? {
-        let refused = read_json(folder.join(REFUSED), V::Null)?;
+        let refused = read_state(folder.join(REFUSED))?;
         let id = folder.file_name().unwrap_or_default().to_string_lossy();
         if refused.i("at") > now() {
             all.push((id.into_owned(), refused))
