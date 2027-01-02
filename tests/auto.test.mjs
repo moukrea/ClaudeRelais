@@ -2033,6 +2033,22 @@ test('A failed deployment pauses the ticket, and resuming it takes up from there
   assert.equal(f.cli('runs', ticket.id).length, 1);
 });
 
+test('A deployment that leaves read-only folders in its copy has succeeded all the same', (t) => {
+  const f = start(t);
+  f.remote();
+  f.rule();
+  // Some package managers make them.
+  const command = 'mkdir -p cache/module && touch cache/module/a && chmod 500 cache/module';
+  f.cli('init', '--project', 'demo', '--merge', 'push', '--deploy', command, '--accept');
+  const done = f.cli('ticket', 'Answer', '--criteria', 'Return 42', '--start');
+  assert.equal(done.state, 'delivered');
+  assert.deepEqual(
+    done.milestones.map((m) => m.stage),
+    ['merged', 'deployed'],
+  );
+  assert.deepEqual(readdirSync(join(f.dir, 'profiles', 'local', 'verify')), []);
+});
+
 test('A deployment may have a time limit of its own', (t) => {
   const f = start(t);
   f.remote();

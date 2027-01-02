@@ -28,7 +28,7 @@ fn occupied(path: &Path) -> bool {
 }
 /// Whether a disk of this machine is mounted in a folder: what it holds is not
 /// of that folder.
-fn mounted(path: &Path) -> bool {
+pub(crate) fn mounted(path: &Path) -> bool {
     let all = match fs::read("/proc/self/mountinfo") {
         Ok(all) => all,
         // Only Linux has this list. Unread, it may name one.
@@ -51,7 +51,7 @@ fn full(e: &anyhow::Error) -> bool {
     e.downcast_ref().is_some_and(file) || e.downcast_ref().is_some_and(base)
 }
 /// Deletes a folder, past what resists: nobody has a use for the rest of it.
-fn clear(path: &Path, stop: &Cancel) -> io::Result<()> {
+pub(crate) fn clear(path: &Path, stop: &Cancel) -> io::Result<()> {
     // Some package managers leave folders that nothing can be taken out of.
     let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
     for entry in fs::read_dir(path)? {

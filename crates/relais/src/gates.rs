@@ -7,6 +7,7 @@ use crate::{
     git::*,
     peers,
     process::{self, Cancel},
+    tidy,
 };
 use std::os::fd::OwnedFd;
 use std::os::unix::{net::UnixStream, process::CommandExt};
@@ -562,7 +563,12 @@ fn on_copy<T>(
     let w = json!({"id":id,"path":dir.join(&id),"repo":repo});
     add_worktree(repo, &["--detach", w.s("path"), commit])?;
     let result = work(&w);
-    git(repo, &["worktree", "remove", "--force", w.s("path")])?;
+    // What the commands have left there may resist, and says nothing of what they
+    // did. A disk that they left mounted there is not to be emptied.
+    let stays = tidy::mounted(tree(&w));
+    if !stays && git(repo, &["worktree", "remove", "--force", w.s("path")]).is_err() {
+        let _ = tidy::clear(tree(&w), &Cancel::default());
+    }
     result
 }
 /// Run the merge or the deployment of a project on a clean copy of a commit,
