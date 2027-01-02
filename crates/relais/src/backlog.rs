@@ -9,7 +9,7 @@ use crate::{
     continuation,
     desk::service,
     dossier::{put_off, wanted},
-    gates, git, halt, jobs, process,
+    gates, git, halt, ipc, jobs, process,
     session::{self, terminals},
     strain, usage,
 };
@@ -56,12 +56,27 @@ pub(crate) struct Row<'a> {
     pub rank: Rank<'a>,
     /// The ticket at rest that it starts from, to land with it.
     pub on: Option<&'a V>,
+    /// Its checks are all that is left to do: they open no session and cost nothing.
+    pub checks: bool,
 }
 /// What was cut comes first, then the tickets of this person, the most urgent
 /// ones, those that a work at rest waits for, those that change no file of a work
 /// not delivered yet, the oldest.
 pub(crate) type Rank<'a> = (bool, bool, i64, i64, i64, &'a str);
-impl Row<'_> {
+impl<'a> Row<'a> {
+    fn of(t: &'a V, turn: Turn, why: String, until: i64) -> Self {
+        Self {
+            t,
+            turn,
+            why,
+            until,
+            stuck: None,
+            steps: vec![],
+            rank: Rank::default(),
+            on: None,
+            checks: false,
+        }
+    }
     /// The name of the permit its launch leaves.
     pub fn launch(&self) -> String {
         launch(self.t, self.turn)
@@ -177,6 +192,61 @@ fn granted(c: &Client, t: &V) -> Result<bool> {
 pub(crate) fn resumes(c: &Client, t: &V) -> bool {
     let recipe = c.recipe(t.s("project"));
     recipe.is_ok_and(|r| r.b("autoStart")) && granted(c, t).unwrap_or(false)
+}
+/// Whether a claim says of no one that they have the work in hand, as an agent or a
+/// person does: only its checks were asked for again.
+pub(crate) fn bare(claim: &V) -> bool {
+    !["manual", "managed", "watched"].iter().any(|k| claim.b(k))
+}
+/// Whether the work of this device waits for an agent to read it, with nobody at it.
+pub(crate) fn unread(c: &Client, t: &V) -> bool {
+    let claim = &t["claim"];
+    t["state"] == "review" && !t.has("point") && claim["device"] == c.device() && bare(claim)
+}
+/// The same for a ticket that the service takes up by itself: its review begins at
+/// the next place, before any new ticket.
+pub(crate) fn awaits_review(c: &Client, t: &V) -> Result<bool> {
+    Ok(unread(c, t) && !jobs::held(c, t.s("id"))? && resumes(c, t))
+}
+/// What a person is told when there is no place for what they asked for. The
+/// service does it at the next one, before any new ticket, if it takes this ticket
+/// up by itself. They hear what stopped it otherwise, or what would stop it then.
+pub(crate) fn in_turn(c: &Client, id: &str, e: anyhow::Error) -> Result<V> {
+    // What the service has asked for itself is tried again as its launches are.
+    let asks = envvar("RELAIS_MANAGED") != "1" && status(&e) == 409;
+    if !asks || !jobs::full(&e.to_string()) || !service::runs(c) {
+        return Err(e);
+    }
+    let t = c.ticket(id)?;
+    let checks = t["state"] == "paused";
+    let takes = if checks {
+        resumes(c, &t)
+    } else {
+        awaits_review(c, &t)?
+    };
+    if !takes {
+        return Err(e);
+    }
+    let next = Row {
+        steps: steps(c, &t)?,
+        checks,
+        ..Row::of(&t, Turn::Again, String::new(), 0)
+    };
+    let project = t.s("project");
+    if let Some(why) = spoiled(c, project, &c.recipe(project)?, &next) {
+        return Err(fault(409, why));
+    }
+    if checks && !continuation::recheck(c, &t)? {
+        return Err(e);
+    }
+    // Nothing else tells the service of it.
+    ipc::signal(&c.home.join("capacity.changed"));
+    let text = ". The service goes on with it at the next place, before any new ticket. Its turn: claude-relais status --plan";
+    Ok(json!(format!(
+        "{}{}",
+        local_error(&e.to_string()),
+        tr(text)
+    )))
 }
 /// Asks for the start of several tickets, or withdraws it, then shows what
 /// becomes of each.
@@ -447,7 +517,7 @@ fn spoiled(c: &Client, project: &str, r: &V, row: &Row) -> Option<String> {
     // What was cut had begun, like a bundle at its next step: it goes on with
     // whatever is left.
     let whole = starts && t.i("step") <= 1;
-    if usual - past < if whole { usual * SHARE } else { 0.01 } {
+    if !row.checks && usual - past < if whole { usual * SHARE } else { 0.01 } {
         let used = tr("its budget is used up · ");
         return Some(format!("{used}{past:.2}/{usual:.2} USD"));
     }
@@ -481,16 +551,7 @@ pub(crate) fn plan<'a>(
     let shared = takes_offered(c, r, hand);
     let takes = |t: &V| t["assignee"] == account || t["assignee"] == "*" && shared;
     let listed = tickets.iter().map(|t| t.s("id")).collect::<BTreeSet<_>>();
-    let row = |t, turn, why, until| Row {
-        t,
-        turn,
-        why,
-        until,
-        stuck: None,
-        steps: vec![],
-        rank: Rank::default(),
-        on: None,
-    };
+    let row = Row::of;
     let (mut rows, mut queue, mut rest) = (vec![], vec![], vec![]);
     let mut busy = vec![];
     for t in tickets {
@@ -500,7 +561,8 @@ pub(crate) fn plan<'a>(
         // So does a bundle between two of its steps.
         let idle = matches!(t.s("state"), "open" | "paused");
         let between = idle && t.i("step") > 1 && t.i("blocked") == 0;
-        if runs(t)
+        let unread = !hand && awaits_review(c, t)?;
+        if runs(t) && !unread
             || here && idle && jobs::taken(c, id)?
             || between && jobs::walked(c, t.s("bundle"))?
         {
@@ -525,7 +587,7 @@ pub(crate) fn plan<'a>(
         } else {
             Turn::Again
         };
-        let refused = if here && idle {
+        let refused = if here && (idle || unread) {
             jobs::retry(c, t, &launch(t, kind))?
         } else {
             V::Null
@@ -545,6 +607,11 @@ pub(crate) fn plan<'a>(
                         continue;
                     }
                 }
+                Turn::Again
+            }
+            // It has kept its place among those of the project.
+            "review" if unread => {
+                busy.push(t);
                 Turn::Again
             }
             _ => {
@@ -619,7 +686,12 @@ pub(crate) fn plan<'a>(
         let on = on.filter(|on| !under.contains(on.s("id")));
         // What stops it would stop any other one there, and takes no turn away.
         // A person who asks by hand sees for themselves.
-        let halted = if hand { V::Null } else { halt::wait(c, t)? };
+        let checks = turn == Turn::Again && t["state"] == "paused" && continuation::rechecks(c, t)?;
+        let halted = if hand {
+            V::Null
+        } else {
+            halt::wait(c, t, checks)?
+        };
         if halted.is_object() {
             // Once that time has passed, a launch finds out whether it is over.
             // It ends with an event, unless it was killed.
@@ -650,8 +722,9 @@ pub(crate) fn plan<'a>(
         }
         // The store may count more of them: an earlier release also counts a
         // device gone silent, and another clock is late. It would refuse.
-        let refuses = taken < all && t.b("busy");
-        if held.is_none() && (taken >= all || refuses) {
+        let has = t["state"] == "review";
+        let refuses = !has && taken < all && t.b("busy");
+        if held.is_none() && !has && (taken >= all || refuses) {
             held = Some(format!("{}{}/{all}", tr(FULL), taken.max(all)))
         }
         if held.is_none() && left <= 0 {
@@ -671,6 +744,7 @@ pub(crate) fn plan<'a>(
             steps: steps(c, t)?,
             rank,
             on,
+            checks,
             ..row(t, turn, String::new(), 0)
         };
         if let Some(why) = spoiled(c, project, r, &next) {
@@ -681,7 +755,7 @@ pub(crate) fn plan<'a>(
             });
             continue;
         }
-        taken += 1;
+        taken += i64::from(!has);
         left -= 1;
         under.extend(on.map(|on| on.s("id")));
         rows.push(next)
@@ -807,11 +881,18 @@ fn view(c: &Client, project: &str, me: &V, tickets: &[V], asked: i64) -> Result<
     // Where no service starts them, a person does, one after the other.
     let hand = !r.b("autoStart");
     let rows = plan(c, project, &r, me, tickets, hand)?;
-    let running = rows.iter().filter(|row| row.turn == Turn::Runs).count();
+    let taken = |row: &&Row| row.turn == Turn::Runs || runs(row.t);
+    let running = rows.iter().filter(taken).count();
     let asking = terminals::asking(c, &[project]);
     let shown = rows.iter().map(|row| {
         let claim = &row.t["claim"];
+        let id = row.t.s("id");
         let (turn, why) = match row.turn {
+            // Nobody is at it, and the service leaves it to a person.
+            Turn::Runs if unread(c, row.t) && !jobs::held(c, id).unwrap_or(true) => {
+                let text = "to read: claude-relais review ";
+                ("waits", format!("{}{id}", tr(text)))
+            }
             Turn::Runs if claim.is_object() => {
                 let mut who = [claim.s("account"), tr(" on "), claim.s("label")].concat();
                 if let Some(asks) = asking.get(row.t.s("id")) {
@@ -825,6 +906,9 @@ fn view(c: &Client, project: &str, me: &V, tickets: &[V], asked: i64) -> Result<
                 ("runs", who)
             }
             Turn::Runs => ("runs", tr("starting").to_owned()),
+            Turn::Again if row.t["state"] == "review" => {
+                ("next", tr("its review begins").to_owned())
+            }
             Turn::Again if !row.t.has("point") || recalled(row.t) => {
                 ("next", tr("goes on, as asked").to_owned())
             }
@@ -1049,7 +1133,7 @@ mod tests {
         let claim = json!({"device":c.device(),"session":"one"});
         let stopped = json!({"state":"paused","claim":claim,"point":{"kind":"machine"}});
         let cut = t("R-AAAAAAAAAA", stopped);
-        continuation::cut(&c, &cut)?;
+        continuation::cut(&c, &cut, false)?;
         let all = [t("R-BBBBBBBBBB", json!({"priority":1})), cut];
         let rows = plan(&c, "demo", &r, &me, &all, true)?;
         let turns = rows.iter().map(|row| (row.t.s("id"), row.turn));
@@ -1075,7 +1159,7 @@ mod tests {
         let asked = || asked(&c, me["actor"].s("account"));
         assert_eq!((t.s("state"), asked()?), ("paused", 1));
         // Cut here, it still waits for the person who has started it.
-        continuation::cut(&c, &t)?;
+        continuation::cut(&c, &t, false)?;
         assert_eq!(asked()?, 1);
         let launch = |name: &str| -> Result<PathBuf> {
             let permit = jobs::dir(&c, t.s("id"))?.join(name);
@@ -1094,7 +1178,7 @@ mod tests {
         assert_eq!(asked()?, 0);
         // Cut too many times, it is left to a person.
         for _ in 0..3 {
-            continuation::cut(&c, &t)?
+            continuation::cut(&c, &t, false)?
         }
         assert_eq!(asked()?, 1);
         Ok(())
@@ -1193,14 +1277,8 @@ mod tests {
         let (one, two) = (step(1, 11.), step(2, 0.));
         let used_up = |t: &V| {
             let row = Row {
-                t,
-                turn: Turn::Start,
-                why: String::new(),
-                until: 0,
-                stuck: None,
                 steps: vec![one.clone(), two.clone()],
-                rank: Rank::default(),
-                on: None,
+                ..Row::of(t, Turn::Start, String::new(), 0)
             };
             let why = spoiled(&c, "demo", &r, &row);
             why.is_some_and(|why| why.contains("11.00/12.00"))

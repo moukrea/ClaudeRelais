@@ -498,25 +498,41 @@ impl Runner<'_> {
     /// language of whoever reads the history.
     pub(super) fn reopen(&mut self, text: &str) -> Result<()> {
         let claim = &self.t["claim"];
+        // The claim of a review that was left aside names nobody: this agent has it now.
+        let agent = self.agent && !claim.b("manual");
+        let watch = claim.b("watched") || agent && !self.c.local();
+        let managed = claim.b("managed") || agent && envvar("RELAIS_MANAGED") == "1";
         let body = json!({"sha":self.t["evidence"]["sha"],"text":text,"work":true,"session":self.t["session"],
-            "manual":claim["manual"],"watch":claim["watched"],"managed":claim["managed"]});
+            "manual":claim["manual"],"watch":watch,"managed":managed});
         self.set("refresh", body.compact())
     }
     /// A note that came once the work was handed in, during its review for
     /// instance, goes to the session when nobody else reads it before the
     /// delivery. A person who approves has the thread before them.
-    fn gives_back(&mut self) -> Result<bool> {
+    pub(super) fn gives_back(&mut self) -> Result<bool> {
         let by = self.t["evidence"].s("approval");
         let read = !by.is_empty() && !by.starts_with("auto:");
-        if !self.noted() || read || self.arrived()? {
+        // This job opens no session, and it may have waited for long. Whoever does the
+        // work by hand has the thread before them too.
+        let hand = self.t["claim"].b("manual");
+        let owes = !self.agent && self.stays() && self.noted > 0 && !hand;
+        if !self.noted() && !owes || read || self.arrived()? {
             return Ok(false);
         }
         match self.reopen(NOTED) {
             // A store of an earlier release does not know this step: the note
             // then stays in the thread.
-            Err(e) if matches!(status(&e), 404 | 409) => self.ownership().map(|()| false),
-            done => done.map(|()| true),
+            Err(e) if matches!(status(&e), 404 | 409) => {
+                return self.ownership().map(|()| false);
+            }
+            done => done?,
         }
+        if owes {
+            // This job opens no session: the service has one go on.
+            self.owing = true;
+            return Err(fault(409, NOTED));
+        }
+        Ok(true)
     }
     /// Whether the commit to deliver is on its base already. Only what follows
     /// is left to do: a session would find nothing to change there.
@@ -711,13 +727,22 @@ impl Runner<'_> {
         })
     }
     pub fn recheck(mut self) -> Result<V> {
+        // Asked for by the service, its checks count among the jobs of this machine.
+        let seated = self.stays();
+        let mut since = self.t.i("rev");
+        if let Some(rev) = self.opts["since"].as_i64().filter(|_| seated) {
+            // Added since the service chose them, a note is for a session.
+            self.noted = unheard(&self.details()?, Some(rev));
+            since = rev
+        }
         let before = self.t["evidence"].clone();
         // The session had finished, and its checks did not go to their end.
         if !before.is_object() && self.t["state"] == "paused" {
             let w = git::checked(self.c, &self.t)?;
             let details = self.details()?;
             if let Some(handed) = left(&self.t, &w, &self.r, details["events"].list())? {
-                return self.protect(false, |s| {
+                return self.protect(seated, |s| {
+                    jobs::checks(s.c, s.t.s("id"), since)?;
                     s.opts
                         .merge(json!({"manual":true,"recheck":true,"machine":true}));
                     s.reserve()?;
@@ -742,10 +767,11 @@ impl Runner<'_> {
             409,
             "Approve the plan before resuming with go."
         );
-        self.protect(false,|s|{
+        self.protect(seated,|s|{
             let w=git::checked(s.c,&s.t)?;
             git::assert_clean(s.c,&w,before.s("sha"))?;
             check!(w["last"]["sha"]==before["sha"],409,"Latest local evidence not found.");
+            jobs::checks(s.c,s.t.s("id"),since)?;
             if pending{s.set("refresh",json!({"sha":before["sha"],"text":tr("Refreshing the branch and checks before approval.")}))?}
             s.opts.merge(json!({"manual":true,"recheck":true,"machine":true}));
             s.reserve()?;

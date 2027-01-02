@@ -313,11 +313,7 @@ fn left(t: &V, w: &V, r: &V, events: &[V]) -> Result<Option<V>> {
     let planned = plain(t, r)
         || (t.has("plan") || t["route"] == "express")
             && (t["risk"] != "high" || t.b("planOK") || by_change(t, w, r, events));
-    let stands = handed.is_object()
-        && answers(t, handed)
-        && planned
-        && !git::dirty(tree(w))?
-        && git::at(tree(w), "HEAD")? == git::handed(w);
+    let stands = handed.is_object() && answers(t, handed) && planned && git::stands(w)?;
     Ok(stands.then(|| handed.clone()))
 }
 /// The session had ended and handed its answer in: what stopped came after it.
@@ -647,7 +643,7 @@ impl<'a> Runner<'a> {
         }
         let result = work(self);
         drop(end);
-        let mut cut = self.owing && !self.agent;
+        let (mut cut, mut checks, mut asked) = (self.owing && !self.agent, false, false);
         if let Err(e) = &result {
             let (away, silence) = (away(e), gates::silence(e));
             let again = self.by_hand && away && self.t["state"] == "working"
@@ -662,17 +658,29 @@ impl<'a> Runner<'a> {
                 // Still out of reach at that point, the store is all that
                 // stopped this work. A person looks at a step it refuses alone,
                 // and at what they had started without a session.
-                cut |= self.silent && away && self.t["claim"].b("watched");
-                // Someone who waited was told at once, and the service asks again. A
-                // job that has asked for long enough leaves it to a person, like
-                // whoever does the work by hand.
+                let recheck = self.opts.b("recheck");
+                // A note that came while they were played is for a session.
+                let heard = self.noted <= self.told;
+                if self.silent && away {
+                    let again = recheck && self.stays();
+                    checks = again && heard;
+                    cut |= again || self.t["claim"].b("watched")
+                }
+                // Someone who waited was told at once, and the service asks again, in
+                // their words. A job that has asked for long enough leaves it to a
+                // person, like whoever does the work by hand.
                 if silence.is_some() {
-                    cut = !self.stays() && !self.t["claim"].b("manual")
+                    cut = !self.stays() && !self.t["claim"].b("manual");
+                    asked = recheck && heard
                 }
             }
         }
         if cut && !stop.stopped() && self.t["state"] == "paused" {
-            let _ = continuation::cut(self.c, &self.t);
+            let _ = if asked {
+                continuation::recheck(self.c, &self.t).map(drop)
+            } else {
+                continuation::cut(self.c, &self.t, checks)
+            };
         }
         result.map(|()| self.t.clone())
     }
@@ -887,8 +895,9 @@ impl<'a> Runner<'a> {
         let auto = !paused && self.alone();
         self.set(if paused{"resume"}else{"claim"},json!({"session":id,"auto":auto.then_some(true),"on":(!under.ids.is_empty()).then_some(&under.ids),"review":review.then_some(true),"landing":landing.then_some(true),"manual":(manual&&(self.opts.b("chat")||!self.opts.b("recheck"))).then_some(true),"watch":!manual&&!self.c.local(),"managed":!manual&&envvar("RELAIS_MANAGED")=="1"}).compact())?;
         self.executing = true;
-        if manual {
-            // In a person's hands, it is no longer what was cut short.
+        if manual && !self.stays() {
+            // In a person's hands, it is no longer what was cut short. Taken up by the
+            // service, its tries still count.
             continuation::leave(self.c, &self.t)?
         }
         if self.t.has("bundle") {
@@ -916,6 +925,20 @@ impl<'a> Runner<'a> {
             git::save(self.c, &self.w)?
         }
         self.answered(|s| gates::setup(s.c, &mut s.w, &s.r, &s.stop))
+    }
+    /// Takes a work that has passed its checks and that nobody reads: what is left
+    /// to do before its delivery is the review of an agent. A note that no person
+    /// would read after it is for a session first.
+    fn reads(&mut self) -> Result<()> {
+        self.w = git::checked(self.c, &self.t)?;
+        terminals::support()?;
+        self.ownership()?;
+        self.executing = true;
+        self.noted = unheard(&self.details()?, self.w["told"].as_i64());
+        if intermediate(&self.t) || self.unattended()? {
+            self.gives_back()?;
+        }
+        Ok(())
     }
     fn hold(&self) -> Result<()> {
         continuation::remember(
@@ -1077,10 +1100,13 @@ impl<'a> Runner<'a> {
     }
     pub fn run(mut self) -> Result<V> {
         self.agent = !self.opts.b("manual");
-        // Such work goes straight to its checks: no other session is due.
         let mut done = self.finished()?;
         self.protect(self.agent, |s| {
-            s.reserve()?;
+            if s.agent && backlog::unread(s.c, &s.t) {
+                s.reads()?
+            } else {
+                s.reserve()?
+            }
             if s.opts.b("manual") {
                 return Ok(());
             }
@@ -1169,7 +1195,7 @@ impl<'a> Runner<'a> {
                     // What it asks for has as many tries as the first work.
                     fixes = 0;
                     done = s.again().inspect_err(|_| {
-                        let _ = continuation::cut(s.c, &s.t);
+                        let _ = continuation::cut(s.c, &s.t, false);
                     })?
                 }
                 if git::opens(&s.w) {

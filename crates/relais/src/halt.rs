@@ -28,10 +28,13 @@ impl Step {
     }
 }
 /// The steps that the launch of a ticket goes through. What is left of a cut
-/// delivery needs the host to take it, and opens no session.
-fn steps(t: &V) -> &'static [Step] {
+/// delivery needs the host to take it, and opens no session. Nor do checks that are
+/// played again.
+fn steps(t: &V, checks: bool) -> &'static [Step] {
     if finished(t) {
         &[Step::Start, Step::Delivery]
+    } else if checks {
+        &[Step::Start]
     } else {
         &[Step::Start, Step::Opening]
     }
@@ -56,8 +59,8 @@ fn asks(one: &V) -> bool {
 }
 /// What the next launch of a ticket waits for, if anything: the time of the next
 /// try, or the end of the one that is being made.
-pub(crate) fn wait(c: &State, t: &V) -> Result<V> {
-    for step in steps(t) {
+pub(crate) fn wait(c: &State, t: &V, checks: bool) -> Result<V> {
+    for step in steps(t, checks) {
         let one = read(&step.place(c, t.s("project"))?);
         if one.i("at") > now() || asks(&one) {
             return Ok(one);
@@ -66,8 +69,8 @@ pub(crate) fn wait(c: &State, t: &V) -> Result<V> {
     Ok(V::Null)
 }
 /// This launch tells whether it is over.
-pub(crate) fn probe(c: &State, t: &V, launch: &V) -> Result<()> {
-    for step in steps(t) {
+pub(crate) fn probe(c: &State, t: &V, checks: bool, launch: &V) -> Result<()> {
+    for step in steps(t, checks) {
         let file = step.place(c, t.s("project"))?;
         let one = read(&file);
         if one.is_object() {
@@ -159,7 +162,7 @@ mod tests {
         let other = cut.clone().with(json!({"project":"b"}));
         let all = [&open, &cut, &part, &other];
         let held = || -> Result<Vec<bool>> {
-            let held = all.iter().map(|t| Ok(wait(&c, t)?.is_object()));
+            let held = all.iter().map(|t| Ok(wait(&c, t, false)?.is_object()));
             held.collect()
         };
         assert_eq!(held()?, [false; 4]);
@@ -176,6 +179,10 @@ mod tests {
         // It opens no session, and would find out nothing for the others.
         note(&c, "a", Step::Opening, "Claude Code startup", now())?;
         assert_eq!(held()?, [true, false, true, false]);
+        // Nor do the checks of a finished work, which ask the host for its base.
+        assert!(wait(&c, &part, true)?.is_null());
+        note(&c, "a", Step::Start, WHY, now())?;
+        assert!(wait(&c, &part, true)?.is_object());
         Ok(())
     }
     #[test]
@@ -185,19 +192,19 @@ mod tests {
         let me = std::process::id() as i64;
         let launch = json!({"pid":me,"stamp":jobs::stamp(me),"at":now()});
         // Nothing to find out.
-        probe(&c, &t, &launch)?;
-        assert!(wait(&c, &t)?.is_null());
+        probe(&c, &t, false, &launch)?;
+        assert!(wait(&c, &t, false)?.is_null());
         note(&c, "a", Step::Start, WHY, now())?;
-        assert!(wait(&c, &t)?.is_object());
+        assert!(wait(&c, &t, false)?.is_object());
         due(&c, Step::Start, json!({}))?;
-        assert!(wait(&c, &t)?.is_null());
-        probe(&c, &t, &launch)?;
-        assert!(wait(&c, &t)?.is_object());
+        assert!(wait(&c, &t, false)?.is_null());
+        probe(&c, &t, false, &launch)?;
+        assert!(wait(&c, &t, false)?.is_object());
         // A try that is gone, or that lasts for too long, holds back nobody.
         for other in [json!({"stamp":"another"}), json!({"at":now() - PROBE})] {
             let probe = launch.clone().with(other);
             due(&c, Step::Start, json!({"probe":probe}))?;
-            assert!(wait(&c, &t)?.is_null());
+            assert!(wait(&c, &t, false)?.is_null());
         }
         Ok(())
     }
@@ -208,10 +215,10 @@ mod tests {
         let ahead = now() + 7_200_000;
         for text in ["", &json!({"tries":1,"said":ahead,"at":ahead}).to_string()] {
             atomic(Step::Start.place(&c, "a")?, text)?;
-            assert!(wait(&c, &t)?.is_null() && waiting(&c)?.is_empty());
+            assert!(wait(&c, &t, false)?.is_null() && waiting(&c)?.is_empty());
             // The next failure counts all the same.
             note(&c, "a", Step::Start, WHY, now())?;
-            assert!(wait(&c, &t)?.is_object());
+            assert!(wait(&c, &t, false)?.is_object());
         }
         Ok(())
     }
