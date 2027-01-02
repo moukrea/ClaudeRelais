@@ -796,7 +796,9 @@ impl<'a> Runner<'a> {
         }
         done
     }
-    fn reserve(&mut self) -> Result<()> {
+    /// Takes the ticket for this job. `done` is the finished work that it checks
+    /// again, if that is how it begins.
+    fn reserve(&mut self, done: Option<&V>) -> Result<()> {
         let t = &self.t;
         let r = &self.r;
         check!(
@@ -902,6 +904,12 @@ impl<'a> Runner<'a> {
         // Nobody named this ticket: it does not start beside another one that
         // changes the same files.
         let auto = !paused && self.alone();
+        if let Some(done) = done.filter(|_| old.is_object() && !review && !landing) {
+            // The ticket loses its evidence here. Kept with the work, it spares another
+            // session should this job stop before all that is handed in again.
+            let done = done.clone().with(json!({"request":request(t)}));
+            git::save(self.c, &old.clone().with(json!({"handed":done})))?
+        }
         self.set(if paused{"resume"}else{"claim"},json!({"session":id,"auto":auto.then_some(true),"on":(!under.ids.is_empty()).then_some(&under.ids),"review":review.then_some(true),"landing":landing.then_some(true),"manual":(manual&&(self.opts.b("chat")||!self.opts.b("recheck"))).then_some(true),"watch":!manual&&!self.c.local(),"managed":!manual&&envvar("RELAIS_MANAGED")=="1"}).compact())?;
         self.executing = true;
         if manual && !self.stays() {
@@ -1095,7 +1103,7 @@ impl<'a> Runner<'a> {
         if place.is_err() && backlog::resumes(self.c, &self.t) {
             place?
         }
-        self.reserve()?;
+        self.reserve(done.as_ref())?;
         Ok(done)
     }
     /// The merge of a new base waits for a session in the worktree. On the plain
@@ -1114,7 +1122,7 @@ impl<'a> Runner<'a> {
             if s.agent && backlog::unread(s.c, &s.t) {
                 s.reads()?
             } else {
-                s.reserve()?
+                s.reserve(done.as_ref())?
             }
             if s.opts.b("manual") {
                 return Ok(());
