@@ -638,7 +638,9 @@ pub(crate) const BUSY: &str = "a program works there";
 /// what else keeps it there.
 pub(crate) fn unsaved(w: &V) -> Result<Option<&'static str>> {
     let path = tree(w);
-    if astray(path) {
+    // Linked again by hand to a clone that has moved, it is not where its record
+    // says.
+    if astray(path) || !source(w).exists() {
         return Ok(Some(LOST));
     }
     let Some(dir) = kept(path).filter(|_| sound(w).unwrap_or(false)) else {

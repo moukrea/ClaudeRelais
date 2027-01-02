@@ -381,6 +381,27 @@ fn a_worktree_stays_while_its_last_commit_cannot_be_read() -> Result<()> {
     Ok(())
 }
 #[test]
+fn a_worktree_whose_clone_has_moved_says_so() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        w,
+        t,
+        _tmp,
+        ..
+    } = fixture()?;
+    record(&c, &w, &t, "fix: say 42")?;
+    assert_eq!(why(&w)?, "");
+    let moved = _tmp.path().join("Moved project");
+    fs::rename(&root, &moved)?;
+    assert_eq!(why(&w)?, "its clone is no longer where it was");
+    // Git finds it again once they have linked it by hand.
+    git(&moved, &["worktree", "repair"])?;
+    assert!(!dirty(tree(&w))?);
+    assert_eq!(why(&w)?, "its clone is no longer where it was");
+    Ok(())
+}
+#[test]
 fn a_worktree_stays_with_another_repository_inside() -> Result<()> {
     let Fixture {
         c, mut w, t, _tmp, ..
