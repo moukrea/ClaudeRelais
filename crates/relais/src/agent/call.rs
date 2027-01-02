@@ -159,9 +159,10 @@ impl Runner<'_> {
                 .cloned()
                 .collect::<Vec<_>>()
         } else {
-            t["depends"]
-                .strings()
-                .into_iter()
+            // What it is built on is in its folder, landed or not.
+            let mut ids = strings(&t["depends"]);
+            ids.extend(git::Under::of(w).ids);
+            ids.iter()
                 .map(|id| self.c.ticket(id))
                 .collect::<Result<Vec<_>>>()?
         };
@@ -402,8 +403,9 @@ impl Runner<'_> {
             // not seen is said.
             let mut parts = vec![];
             let told = w["told"].as_i64();
-            if w.has("conflicts") {
-                parts.push(git::unsettled(w))
+            let open = git::unsettled(w);
+            if !open.is_empty() {
+                parts.push(open)
             }
             if !self.followup.is_empty() {
                 parts.push(self.followup.clone())
@@ -456,8 +458,9 @@ impl Runner<'_> {
                 let started =
                     git::dirty(tree(w))? || !git::changes(tree(w), w.s("base"))?.is_empty();
                 let mut text = handover::opening(t, &request, started, w.s("said"));
-                if w.has("conflicts") {
-                    text.push_str(&format!("\n\n{}", git::unsettled(w)))
+                let open = git::unsettled(w);
+                if !open.is_empty() {
+                    text.push_str(&format!("\n\n{open}"))
                 }
                 if !self.followup.is_empty() {
                     text.push_str(&format!("\n\n{}", self.followup))

@@ -1563,6 +1563,442 @@ fn a_branch_that_another_ticket_brings_in_is_waited_for() -> Result<()> {
     assert_eq!(rev(&root, "refs/remotes/origin/main")?, at(&root, "main")?);
     Ok(())
 }
+/// Built on the ticket of the fixture, which has this commit.
+fn on(sha: &str) -> Under {
+    Under {
+        sha: sha.into(),
+        ids: vec!["R-AABBCC0000".into()],
+        gone: vec![],
+    }
+}
+/// Built on what is left, once those were withdrawn.
+fn without(gone: &[&str], left: Under) -> Under {
+    let gone = gone.iter().map(|id| id.to_string()).collect();
+    Under { gone, ..left }
+}
+#[test]
+fn a_ticket_starts_from_one_that_has_not_landed() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        w,
+        t,
+        r,
+        _tmp,
+        ..
+    } = fixture()?;
+    fs::write(tree(&w).join("answer.js"), "module.exports = 42")?;
+    let first = snapshot(&c, &w, "First")?;
+    // The project goes on meanwhile.
+    fs::write(root.join("other.js"), "module.exports = 1")?;
+    git(&root, &["add", "other.js"])?;
+    git(&root, &["commit", "-m", "Other"])?;
+    let main = at(&root, "main")?;
+    let next = t.clone().with(json!({"id":"R-AABBCC0001"}));
+    let own = prepare_on(&c, &next, &r, true, &on(&first))?;
+    let path = tree(&own).to_owned();
+    let has = |one: &str| ancestor(&path, one, "HEAD");
+    assert!(has(&first)? && has(&main)?);
+    assert_eq!(ground(&own), main);
+    assert!(changes(&path, own.s("base"))?.is_empty());
+    let whole = stacked(&root, &[&first, &main])?;
+    assert_eq!(whole.as_deref(), Some(own.s("base")));
+    // Asked for again, nothing moves.
+    let same = prepare_on(&c, &next, &r, true, &on(&first))?;
+    assert_eq!(same["base"], own["base"]);
+    // Only its own change is told, also once what it is built on is corrected.
+    fs::write(path.join("twice.js"), "module.exports = 84")?;
+    snapshot(&c, &own, "Second")?;
+    fs::write(tree(&w).join("answer.js"), "module.exports = 6 * 7")?;
+    let again = snapshot(&c, &w, "First, corrected")?;
+    let own = prepare_on(&c, &next, &r, true, &on(&again))?;
+    assert!(has(&again)?);
+    assert_eq!(
+        fs::read_to_string(path.join("answer.js"))?,
+        "module.exports = 6 * 7"
+    );
+    assert_eq!(changes(&path, own.s("base"))?, ["twice.js"]);
+    assert_eq!(ground(&own), main);
+    // Nor does the other one come back with it once it has landed, whatever the
+    // commit that brought it there.
+    git(&root, &["merge", "--squash", &again])?;
+    git(&root, &["commit", "-m", "Squashed"])?;
+    let main = at(&root, "main")?;
+    let own = prepare(&c, &next, &r, true)?;
+    assert!(has(&main)?);
+    assert_eq!(changes(&path, own.s("base"))?, ["twice.js"]);
+    assert_eq!(changes(&path, &main)?, ["twice.js"]);
+    assert_eq!(ground(&own), main);
+    Ok(())
+}
+#[test]
+fn what_was_withdrawn_is_taken_out_of_the_work_built_on_it() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        w,
+        t,
+        r,
+        _tmp,
+        ..
+    } = fixture()?;
+    fs::write(tree(&w).join("answer.js"), "module.exports = 42")?;
+    let first = snapshot(&c, &w, "First")?;
+    let next = t.with(json!({"id":"R-AABBCC0001"}));
+    let own = prepare_on(&c, &next, &r, true, &on(&first))?;
+    let path = tree(&own).to_owned();
+    fs::write(path.join("twice.js"), "module.exports = 84")?;
+    snapshot(&c, &own, "Second")?;
+    // No session has anything to do for it.
+    let gone = without(&["R-AABBCC0000"], Under::default());
+    let own = prepare_on(&c, &next, &r, false, &gone)?;
+    let main = at(&root, "main")?;
+    assert_eq!(changes(&path, &main)?, ["twice.js"]);
+    assert_eq!(changes(&path, own.s("base"))?, ["twice.js"]);
+    assert_eq!(own["on"], json!({"ids":[],"sha":"","ground":main}));
+    assert_eq!(own["withdrawn"], json!({"ids":["R-AABBCC0000"]}));
+    assert!(!opens(&own) && unsettled(&own).contains("only has what the base has"));
+    // Nothing is left to do for it.
+    let head = at(&path, "HEAD")?;
+    prepare(&c, &next, &r, true)?;
+    assert_eq!(at(&path, "HEAD")?, head);
+    Ok(())
+}
+#[test]
+fn what_was_withdrawn_after_a_conflict_waits_for_a_session() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        w,
+        t,
+        r,
+        _tmp,
+        ..
+    } = fixture()?;
+    fs::write(tree(&w).join("answer.js"), "module.exports = 42")?;
+    let first = snapshot(&c, &w, "First")?;
+    let named = |id: &str| t.clone().with(json!({ "id": id }));
+    let (two, three) = ("R-AABBCC0001", "R-AABBCC0002");
+    let under = on(&first);
+    let middle = prepare_on(&c, &named(two), &r, true, &under)?;
+    fs::write(tree(&middle).join("twice.js"), "module.exports = 84")?;
+    let second = snapshot(&c, &middle, "Second")?;
+    let both = Under {
+        sha: second.clone(),
+        ids: vec![two.into(), "R-AABBCC0000".into()],
+        gone: vec![],
+    };
+    let last = named(three);
+    let own = prepare_on(&c, &last, &r, true, &both)?;
+    let path = tree(&own).to_owned();
+    fs::write(path.join("more.js"), "module.exports = 1")?;
+    snapshot(&c, &own, "Third")?;
+    // Its session settles what the first one and the base both change.
+    fs::write(root.join("answer.js"), "module.exports = 41")?;
+    git(&root, &["commit", "-am", "Elsewhere"])?;
+    let main = at(&root, "main")?;
+    let mut own = prepare_on(&c, &last, &r, true, &both)?;
+    assert_eq!(conflicted(&own), ["answer.js"]);
+    fs::write(path.join("answer.js"), "module.exports = 41 + 1")?;
+    let settled = snapshot(&c, &own, "Settled")?;
+    own.without(&["conflicts"]);
+    save(&c, &own)?;
+    // Git cannot tell any more what came from there: nobody else takes it out.
+    let gone = without(&[two], under);
+    let e = prepare_on(&c, &last, &r, false, &gone).unwrap_err();
+    assert!(e.to_string().starts_with(STAYS), "{e}");
+    assert_eq!(read(&c, three)?["on"]["sha"], second);
+    let own = prepare_on(&c, &last, &r, true, &gone)?;
+    assert_eq!(own["withdrawn"], json!({"ids":[two],"sha":second}));
+    assert_eq!(own["on"]["sha"], first);
+    // What the first one brought is not shown with it.
+    let shows = format!("git diff {first}...{second}");
+    assert!(opens(&own) && unsettled(&own).contains(&shows));
+    // Landed in another form instead, what the base has of it stays.
+    assert!(unsettled(&own).contains("take out those that the base does not have"));
+    let brought = git(
+        &path,
+        &["diff", "--name-only", &format!("{first}...{second}")],
+    )?;
+    assert_eq!(brought, "twice.js");
+    // Withdrawn before a session has come to it, the first one goes too.
+    let gone = without(&["R-AABBCC0000"], Under::default());
+    let own = prepare_on(&c, &last, &r, true, &gone)?;
+    let all = json!({"ids":[two,"R-AABBCC0000"],"sha":second});
+    assert_eq!(own["withdrawn"], all);
+    assert!(unsettled(&own).contains(&format!("git diff {main}...{second}")));
+    assert_eq!(at(&path, "HEAD")?, settled);
+    // Nobody lands it without a session, even with nothing else to take in.
+    let e = prepare(&c, &last, &r, false).unwrap_err();
+    assert!(e.to_string().starts_with(STAYS), "{e}");
+    // The base may move again in the meantime: it is still to be done.
+    fs::write(root.join("other.js"), "module.exports = 1")?;
+    git(&root, &["add", "other.js"])?;
+    git(&root, &["commit", "-m", "Other"])?;
+    assert!(prepare(&c, &last, &r, false).is_err());
+    assert_eq!(prepare(&c, &last, &r, true)?["withdrawn"], all);
+    Ok(())
+}
+#[test]
+fn what_was_withdrawn_is_told_once_what_is_left_of_it_has_come() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        w,
+        t,
+        r,
+        _tmp,
+        ..
+    } = fixture()?;
+    fs::write(tree(&w).join("answer.js"), "module.exports = 42")?;
+    let first = snapshot(&c, &w, "First")?;
+    let named = |id: &str| t.clone().with(json!({ "id": id }));
+    let (two, last) = ("R-AABBCC0001", named("R-AABBCC0002"));
+    let middle = prepare_on(&c, &named(two), &r, true, &on(&first))?;
+    fs::write(tree(&middle).join("twice.js"), "module.exports = 84")?;
+    let second = snapshot(&c, &middle, "Second")?;
+    let both = Under {
+        sha: second.clone(),
+        ids: vec![two.into(), "R-AABBCC0000".into()],
+        gone: vec![],
+    };
+    let own = prepare_on(&c, &last, &r, true, &both)?;
+    let path = tree(&own).to_owned();
+    fs::write(path.join("more.js"), "module.exports = 1")?;
+    snapshot(&c, &own, "Third")?;
+    // The second one is withdrawn. The first one is corrected where the base
+    // moves too, which comes first.
+    fs::write(root.join("answer.js"), "module.exports = 41")?;
+    git(&root, &["commit", "-am", "Elsewhere"])?;
+    fs::write(tree(&w).join("answer.js"), "module.exports = 6 * 7")?;
+    let again = snapshot(&c, &w, "First, corrected")?;
+    let mut own = prepare_on(&c, &last, &r, true, &without(&[two], on(&again)))?;
+    assert_eq!(conflicted(&own), ["answer.js"]);
+    assert_eq!(own["on"]["sha"], second);
+    assert!(opens(&own) && !unsettled(&own).contains("git diff"));
+    fs::write(path.join("answer.js"), "module.exports = 41 + 1")?;
+    snapshot(&c, &own, "Settled")?;
+    settled(&mut own);
+    assert!(!opens(&own));
+    save(&c, &own)?;
+    // Nothing names it any more, and it is still to be taken out.
+    let mut own = prepare_on(&c, &last, &r, true, &on(&again))?;
+    assert_eq!(own["on"]["sha"], again);
+    assert_eq!(own["withdrawn"], json!({"ids":[two],"sha":second}));
+    let shows = format!("{again}...{second}");
+    assert!(opens(&own) && unsettled(&own).contains(&shows));
+    assert_eq!(git(&path, &["diff", "--name-only", &shows])?, "twice.js");
+    settled(&mut own);
+    assert!(!own.has("withdrawn"));
+    Ok(())
+}
+#[test]
+fn what_was_handed_in_goes_on_from_the_base_that_came_in() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        mut w,
+        t,
+        r,
+        _tmp,
+        ..
+    } = fixture()?;
+    fs::write(tree(&w).join("answer.js"), "module.exports = 42")?;
+    let commit = snapshot(&c, &w, "Done")?;
+    w["handed"] = json!({"summary":"Done","sha":commit});
+    save(&c, &w)?;
+    fs::write(root.join("other.js"), "module.exports = 1")?;
+    git(&root, &["add", "other.js"])?;
+    git(&root, &["commit", "-m", "Other"])?;
+    let own = prepare(&c, &t, &r, false)?;
+    let head = at(tree(&own), "HEAD")?;
+    assert!(head != commit && handed(&own) == head);
+    assert_eq!(own["handed"]["sha"], commit);
+    // What has to be settled is for a session, which hands in its own work.
+    fs::write(root.join("answer.js"), "module.exports = 41")?;
+    git(&root, &["commit", "-am", "Elsewhere"])?;
+    let own = prepare(&c, &t, &r, true)?;
+    assert_eq!(conflicted(&own), ["answer.js"]);
+    snapshot(&c, &own, "Marked")?;
+    assert!(handed(&own) == head && at(tree(&own), "HEAD")? != head);
+    Ok(())
+}
+#[test]
+fn a_conflict_with_the_base_does_not_hide_what_a_ticket_is_built_on() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        w,
+        t,
+        r,
+        _tmp,
+        ..
+    } = fixture()?;
+    fs::write(tree(&w).join("answer.js"), "module.exports = 42")?;
+    let first = snapshot(&c, &w, "First")?;
+    let next = t.with(json!({"id":"R-AABBCC0001"}));
+    let own = prepare_on(&c, &next, &r, true, &on(&first))?;
+    let path = tree(&own).to_owned();
+    fs::write(path.join("twice.js"), "module.exports = 84")?;
+    snapshot(&c, &own, "Second")?;
+    // Both the base and the ticket below move.
+    fs::write(root.join("answer.js"), "module.exports = 41")?;
+    git(&root, &["commit", "-am", "Elsewhere"])?;
+    fs::write(tree(&w).join("answer.js"), "module.exports = 6 * 7")?;
+    let again = snapshot(&c, &w, "First, corrected")?;
+    let has = || ancestor(&path, &again, "HEAD");
+    for (text, done) in [
+        ("module.exports = 41 + 1", false),
+        ("module.exports = 40 + 2", true),
+    ] {
+        let own = prepare_on(&c, &next, &r, true, &on(&again))?;
+        assert_eq!(conflicted(&own), ["answer.js"]);
+        assert_eq!(own["on"]["sha"], if done { &*again } else { &*first });
+        fs::write(path.join("answer.js"), text)?;
+        snapshot(&c, &own, "Settled")?;
+        assert_eq!(has()?, done);
+        // Withdrawn now, what this work has of it is still to be taken out.
+        let gone = without(&["R-AABBCC0000"], Under::default());
+        let e = prepare_on(&c, &next, &r, false, &gone).unwrap_err();
+        assert!(e.to_string().starts_with(STAYS), "{e}");
+    }
+    let head = at(&path, "HEAD")?;
+    prepare_on(&c, &next, &r, false, &on(&again))?;
+    assert_eq!(at(&path, "HEAD")?, head);
+    Ok(())
+}
+#[test]
+fn tickets_that_go_out_together_have_their_own_commits() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        w,
+        t,
+        r,
+        _tmp,
+        ..
+    } = fixture()?;
+    fs::write(tree(&w).join("answer.js"), "module.exports = 42")?;
+    let first = snapshot(&c, &w, "First")?;
+    fs::write(root.join("other.js"), "module.exports = 1")?;
+    git(&root, &["add", "other.js"])?;
+    git(&root, &["commit", "-m", "Other"])?;
+    let main = at(&root, "main")?;
+    let next = t.with(json!({"id":"R-AABBCC0001"}));
+    let own = prepare_on(&c, &next, &r, true, &on(&first))?;
+    fs::write(tree(&own).join("answer.js"), "module.exports = 6 * 7")?;
+    let second = snapshot(&c, &own, "Second")?;
+    let pile = || -> Result<String> {
+        let under = piled(&root, &main, &[(&first, "feat: first")])?;
+        delivery_commit(&root, &second, &under, "fix: second")
+    };
+    let top = pile()?;
+    assert_eq!(pile()?, top);
+    let said = git(&root, &["log", "--format=%s", &format!("{main}..{top}")])?;
+    assert_eq!(said, "fix: second\nfeat: first");
+    let shown = |commit: &str| git(&root, &["show", &format!("{commit}:answer.js")]);
+    assert_eq!(shown(&format!("{top}^"))?, "module.exports = 42");
+    assert_eq!(shown(&top)?, "module.exports = 6 * 7");
+    // What conflicts with the base goes out with the one that settled it.
+    fs::write(root.join("answer.js"), "module.exports = 41")?;
+    git(&root, &["commit", "-am", "Elsewhere"])?;
+    let main = at(&root, "main")?;
+    assert_eq!(piled(&root, &main, &[(&first, "feat: first")])?, main);
+    Ok(())
+}
+#[test]
+fn what_a_ticket_is_built_on_may_conflict_with_the_base() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        w,
+        t,
+        r,
+        _tmp,
+        ..
+    } = fixture()?;
+    fs::write(tree(&w).join("answer.js"), "module.exports = 42")?;
+    let first = snapshot(&c, &w, "First")?;
+    let named = |id: &str| t.clone().with(json!({ "id": id }));
+    let next = named("R-AABBCC0001");
+    let own = prepare_on(&c, &next, &r, true, &on(&first))?;
+    assert_eq!(own["base"], first);
+    fs::write(root.join("answer.js"), "module.exports = 41")?;
+    git(&root, &["commit", "-am", "Elsewhere"])?;
+    let main = at(&root, "main")?;
+    assert!(stacked(&root, &[&first, &main])?.is_none());
+    // Nobody can settle it before the work has begun.
+    let late = named("R-AABBCC0002");
+    let e = prepare_on(&c, &late, &r, true, &on(&first)).unwrap_err();
+    assert!(e.to_string().contains("conflicts with its base"), "{e}");
+    assert!(read(&c, "R-AABBCC0002")?.is_null());
+    // The session of one that has does, and answers for both changes.
+    let own = prepare_on(&c, &next, &r, true, &on(&first))?;
+    let path = tree(&own).to_owned();
+    assert_eq!(conflicted(&own), ["answer.js"]);
+    assert_eq!(own["base"], main);
+    assert_eq!(ground(&own), main);
+    fs::write(path.join("answer.js"), "module.exports = 41 + 1")?;
+    snapshot(&c, &own, "Settled")?;
+    assert!(ancestor(&path, &first, "HEAD")? && ancestor(&path, &main, "HEAD")?);
+    Ok(())
+}
+#[test]
+fn a_failure_of_the_ticket_below_is_not_one_of_the_base() -> Result<()> {
+    let Fixture {
+        c,
+        w,
+        t,
+        r,
+        stop,
+        _tmp,
+        ..
+    } = fixture()?;
+    let r = r.with(json!({"check":"true"}));
+    fs::write(tree(&w).join("answer.js"), "module.exports = (")?;
+    let first = snapshot(&c, &w, "First")?;
+    let next = t.with(json!({"id":"R-AABBCC0001","proof":"command"}));
+    let mut own = prepare_on(&c, &next, &r, true, &on(&first))?;
+    fs::write(tree(&own).join("twice.js"), "module.exports = 84")?;
+    let told = |own: &mut V| -> Result<bool> {
+        let e = check_work(&c, own, &next, &r, true, &stop).unwrap_err();
+        assert!(e.to_string().contains("regression"), "{e}");
+        Ok(e.to_string().contains("also fails without the change"))
+    };
+    assert!(!told(&mut own)?);
+    // By the commit its work started from, it would pass for an old one.
+    own.without(&["on"]);
+    assert!(told(&mut own)?);
+    Ok(())
+}
+#[test]
+fn a_full_check_left_for_later_does_not_run_the_other_again() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        mut w,
+        t,
+        r,
+        stop,
+        _tmp,
+    } = fixture()?;
+    let ran = root.with_extension("ran");
+    let says = |what: &str| format!("echo {what} >> '{}'", ran.display());
+    let both = json!({"check":says("check"),"regression":says("full"),"sandbox":"trusted"});
+    let (r, t) = (r.with(both), t.with(json!({"proof":"command"})));
+    fs::write(tree(&w).join("answer.js"), "module.exports = 42")?;
+    let mut ran_by = |full: bool| -> Result<Vec<String>> {
+        fs::write(&ran, "")?;
+        check_work(&c, &mut w, &t, &r, full, &stop)?;
+        let all = fs::read_to_string(&ran)?;
+        Ok(all.lines().map(str::to_owned).collect())
+    };
+    assert_eq!(ran_by(false)?, ["check"]);
+    assert_eq!(ran_by(true)?, ["full"]);
+    // Whoever asks for them again has both of them run.
+    assert_eq!(ran_by(true)?, ["check", "full"]);
+    Ok(())
+}
 #[test]
 fn a_merge_that_changes_no_file_is_still_to_record() -> Result<()> {
     let Fixture { c, w, _tmp, .. } = fixture()?;

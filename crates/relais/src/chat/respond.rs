@@ -393,7 +393,7 @@ impl Conversation {
                     text.push_str(" Leave all test files unchanged.")
                 }
                 let w = git::read(&self.c, id)?;
-                if w.has("conflicts") {
+                if git::opens(&w) {
                     text = format!("{text} {}", git::unsettled(&w))
                 }
                 text

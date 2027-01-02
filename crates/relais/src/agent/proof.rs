@@ -1,6 +1,7 @@
 use super::*;
 /// How many times a delivery follows a base that keeps moving.
 const CHASES: usize = 5;
+pub(super) const NOTED: &str = "A note was added: the session reads it before the delivery.";
 /// The changed lines above which the work of an agent is read by another one.
 const LONG: i64 = 400;
 /// Whether a ticket may ask for something else since this entry: it was edited,
@@ -69,16 +70,14 @@ impl Runner<'_> {
             // Without an answer, the delivery finds out later.
             let _ = git::fetch(source(&self.w), self.base());
         }
-        if !git::overtaken(&self.w)? {
+        if !git::overtaken(&self.w)? && or_away(self.stands(&self.w), true)? {
             return Ok(true);
         }
         let name = forge::subject(&self.w, &self.t, &self.r);
         git::record(self.c, &self.w, &self.t, &name)?;
-        // What the session had to settle is in that commit.
-        self.w.without(&["conflicts"]);
         git::save(self.c, &self.w)?;
-        self.w = git::prepare(self.c, &self.t, &self.r, true)?;
-        Ok(!self.w.has("conflicts"))
+        or_away(self.prepared(true), ())?;
+        Ok(!git::opens(&self.w))
     }
     pub(super) fn submit(
         &mut self,
@@ -90,7 +89,6 @@ impl Runner<'_> {
     ) -> Result<()> {
         // A session that has a note to read may change its work again.
         if self.noted() {
-            self.settled();
             return Ok(());
         }
         if self.agent && !self.catch_up()? {
@@ -118,9 +116,12 @@ impl Runner<'_> {
                 left.join(", ")
             )
         );
+        // One that a person reads goes to them with all its checks.
+        let read = force || !assumptions.list().is_empty();
+        let later = !read && !inline && or_away(self.spares(), false)?;
         let (r, t) = (&self.r, &self.t);
         let last = &self.w["last"];
-        let full = !intermediate(t);
+        let full = !intermediate(t) && !later;
         let all = last.is_object()
             && !git::dirty(tree(&self.w))?
             && git::at(tree(&self.w), "HEAD")? == last.s("sha")
@@ -229,13 +230,12 @@ impl Runner<'_> {
         let body = green.with(json!({
             "inline":inline,"commands":commands,"base":w["combinedBase"].as_str().unwrap_or(w.s("base")),"summary":summary,"assumptions":assumptions,"findings":findings,
             "files":files,"complete":!force&&init::automatic(r),"high":high,"plain":(plain||spared).then_some(true),
-            "red":w["red"]["sha"]
+            "red":w["red"]["sha"],"later":later.then_some(true),"on":w["on"]["ids"]
         }).compact());
         if self.t["risk"] == "high" && !spared && !self.planned()? {
             return Ok(());
         }
         if !self.hand_in(&body)? {
-            self.settled();
             return Ok(());
         }
         self.w.without(&["handed", "conflicts"]);
@@ -269,10 +269,11 @@ impl Runner<'_> {
         git::assert_clean(self.c, &self.w, &commit)?;
         let result = self.call("review", None);
         git::assert_clean(self.c, &self.w, &commit)?;
-        match result{
-            Ok(data)=>{
+        match result {
+            Ok(data) => {
                 let (ok, text) = (data.b("ok"), fitted(&data["text"], 1600)?);
-                let part = git::sensitive_part(tree(&self.w), self.t["evidence"].s("base"), &self.r)?;
+                let part =
+                    git::sensitive_part(tree(&self.w), self.t["evidence"].s("base"), &self.r)?;
                 self.set("review", json!({"sha":commit,"ok":ok,"text":text}))?;
                 self.w.without(&["reviewed"]);
                 if ok {
@@ -280,8 +281,10 @@ impl Runner<'_> {
                 }
                 git::save(self.c, &self.w)
             }
-            Err(e) if status(&e)==422=>self.set("pending-review",json!({"sha":commit,"text":format!("{}{}{commit}.",local_error(&e.to_string()),tr(" Full manual review required for "))})),
-            Err(e)=>Err(e)
+            Err(e) if status(&e) == 422 => {
+                self.set("pending-review",json!({"sha":commit,"text":format!("{}{}{commit}.",local_error(&e.to_string()),tr(" Full manual review required for "))}))
+            }
+            Err(e) => Err(e),
         }
     }
     /// The sensitive files called for the review this change had here. After a
@@ -340,14 +343,22 @@ impl Runner<'_> {
         // Someone who said yes to this very commit waits for no other delivery,
         // and is shown the next commit instead of having it delivered.
         let asked = self.opts.b("asked");
+        // What another ticket lands waits for no turn.
+        if !step && !asked && (self.gives_back()? || self.linked()?) {
+            return Ok(());
+        }
         let turn = (own && !step && !asked).then(|| self.turn()).transpose()?;
         let mut stages = vec![];
         for chase in 0.. {
             let commit = self.proven()?;
-            if self.gives_back()? {
+            if self.gives_back()? || !step && !asked && self.linked()? {
                 return Ok(());
             }
-            let reached = if own {
+            let late = self.unfinished()?;
+            self.gather()?;
+            let reached = if late.is_some() {
+                None
+            } else if own {
                 self.carry(&commit)?
             } else {
                 self.publish(&commit)?
@@ -361,7 +372,7 @@ impl Runner<'_> {
                 409,
                 "The base advanced. Resume to refresh the branch and checks."
             );
-            self.refresh()?;
+            self.refresh(late)?;
             if self.t["state"] == "review" && !self.opts.b("manual") {
                 // Its session takes a place if there is one, unless the ticket is
                 // done by hand. To wait here would hold up every other delivery.
@@ -391,10 +402,13 @@ impl Runner<'_> {
             self.rests()?;
             stages.extend(self.deploy(&commit)?)
         }
+        let delivery = self.w.s("target").trim_start_matches("refs/heads/");
+        // What this does not close here, the service does.
+        let _ = self.closes(delivery, &commit, &stages);
         let stages = self.recorded(stages)?;
         self.set(
             "land",
-            json!({"sha":commit,"delivery":self.w.s("target").trim_start_matches("refs/heads/"),"stages":stages}).compact(),
+            json!({"sha":commit,"delivery":delivery,"stages":stages}).compact(),
         )
     }
     /// Puts the commit on the base of the remote, if the project says so, then
@@ -441,6 +455,7 @@ impl Runner<'_> {
             "published",
             json!({"sha":commit,"link":request["url"],"auto":follow.then_some(true)}).compact(),
         )?;
+        self.frees();
         if request.b("merged") && !follow {
             self.settle(|s| s.merged(&request))?
         }
@@ -453,7 +468,7 @@ impl Runner<'_> {
     }
     /// Takes a delivery back to work, with the reason. It is said in the
     /// language of whoever reads the history.
-    fn reopen(&mut self, text: &str) -> Result<()> {
+    pub(super) fn reopen(&mut self, text: &str) -> Result<()> {
         let claim = &self.t["claim"];
         let body = json!({"sha":self.t["evidence"]["sha"],"text":text,"work":true,"session":self.t["session"],
             "manual":claim["manual"],"watch":claim["watched"],"managed":claim["managed"]});
@@ -468,7 +483,7 @@ impl Runner<'_> {
         if !self.noted() || read || self.arrived()? {
             return Ok(false);
         }
-        match self.reopen("A note was added: the session reads it before the delivery.") {
+        match self.reopen(NOTED) {
             // A store of an earlier release does not know this step: the note
             // then stays in the thread.
             Err(e) if matches!(status(&e), 404 | 409) => self.ownership().map(|()| false),
@@ -477,7 +492,7 @@ impl Runner<'_> {
     }
     /// Whether the commit to deliver is on its base already. Only what follows
     /// is left to do: a session would find nothing to change there.
-    fn arrived(&self) -> Result<bool> {
+    pub(super) fn arrived(&self) -> Result<bool> {
         let (t, r) = (&self.t, &self.r);
         if !intermediate(t) && r["delivery"] != "integration" {
             return Ok(self.requests(|| forge::merged(&self.w, t, r))?.is_some());
@@ -487,10 +502,15 @@ impl Runner<'_> {
     }
     /// Takes the new base into a commit that waits for its delivery, and checks
     /// the result. What needs a decision goes to a session, if this job opens
-    /// any.
-    fn refresh(&mut self) -> Result<()> {
+    /// any. There may be another reason than that base.
+    fn refresh(&mut self, late: Option<&str>) -> Result<()> {
         let before = self.t["evidence"].clone();
-        let text = "The base advanced: it is merged here and the checks run again.";
+        let moved = "The base advanced: it is merged here and the checks run again.";
+        let text = late.unwrap_or(moved);
+        if late.is_some() && git::follows(&self.r) {
+            // The full check is long: it runs on what has landed by now.
+            let _ = git::fetch(source(&self.w), self.base());
+        }
         // A store of an earlier release does not know this step.
         self.reopen(text).map_err(|e| {
             if away(&e) {
@@ -506,8 +526,8 @@ impl Runner<'_> {
         done
     }
     fn renew(&mut self, before: &V) -> Result<()> {
-        self.w = git::prepare(self.c, &self.t, &self.r, self.agent)?;
-        if self.w.has("conflicts") {
+        self.prepared(self.agent)?;
+        if git::opens(&self.w) {
             return Ok(());
         }
         self.confirm(before, false)
@@ -523,8 +543,10 @@ impl Runner<'_> {
             .has("review")
             .then(|| same(self, before.s("base"), before.s("sha")));
         let yes = before.s("approval");
+        // Where the setting of this device lets a change land, one that has to be
+        // read still has to.
         let ask = ask
-            || before.has("complete") && !before.b("complete")
+            || init::automatic(&self.r) && before.has("complete") && !before.b("complete")
             || !yes.is_empty() && !yes.starts_with("auto:");
         let assumptions = before["assumptions"]
             .strings()
@@ -545,7 +567,7 @@ impl Runner<'_> {
         }
         // Kept once already, it says on which commit it was given.
         let (given, review) = (tr("Given on commit "), before.s("review"));
-        let text = if review.starts_with(given) {
+        let text = if before["sha"] == now || review.starts_with(given) {
             review.to_owned()
         } else {
             let same = tr(", whose changes are the same · ");
@@ -631,6 +653,7 @@ impl Runner<'_> {
             s.w = git::checked(s.c, &s.t)?;
             s.ownership()?;
             (s.executing, s.by_hand) = (true, true);
+            s.settled();
             // A report ticket has no check to run: its result is the text,
             // already checked for its length by the command.
             if s.t["proof"] == "report" {
@@ -641,7 +664,8 @@ impl Runner<'_> {
             if s.r["delivery"] == "integration" && s.r["merge"] == "person" && git::overtaken(&s.w)?
             {
                 git::record(s.c, &s.w, &s.t, &forge::subject(&s.w, &s.t, &s.r))?;
-                s.w = git::prepare(s.c, &s.t, &s.r, false)?;
+                git::save(s.c, &s.w)?;
+                s.prepared(false)?
             }
             s.submit(
                 summary,
@@ -724,6 +748,7 @@ impl Runner<'_> {
                 terminals::support()?;
             }
             check!(matches!(s.t.s("state"),"landing"|"review"),409,"Awaiting delivery approval");
+            if s.t["state"]=="landing"{s.founded()?}
             s.executing=true;
             *s.lease.lock().unwrap()=s.t.clone();
             s.verify_or_land()

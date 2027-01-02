@@ -430,7 +430,7 @@ Changer ce qu’un ticket demande retire son départ : le redemander avec `launc
 - Tes propres tickets passent avant ceux proposés à tous.
 - Vient ensuite la priorité, puis l’ancienneté. Un ticket prête sa priorité à ceux qu’il attend : ce dont un ticket urgent a besoin se fait en premier. À priorité égale, un ticket qui nomme les fichiers d’un travail pas encore livré passe après les autres.
 - Un ticket qui dépend d’autres part quand ils sont livrés, sur quelque poste que ce soit.
-- Deux tickets qui changent les mêmes fichiers ne partent pas côte à côte. Relais compare ce qu’ils nomment avec `--scope`, y compris un fichier et le dossier qui le contient. Sans `--scope`, il n’y a rien à comparer : le conflit éventuel se règle à la livraison.
+- Deux tickets qui changent les mêmes fichiers ne partent pas côte à côte. Relais compare ce qu’ils nomment avec `--scope`, y compris un fichier et le dossier qui le contient. Sans `--scope`, il n’y a rien à comparer : le conflit éventuel se règle à la livraison. Dans un projet qui avance seul, le second peut [partir du travail du premier](#des-tickets-livrés-ensemble), et les deux sont livrés ensemble.
 - Au départ, un seul ticket du projet tourne à la fois. `claude-relais admin update-project ID --parallel 3` ouvre trois places, pour tout le monde ensemble.
 - Les projets qui démarrent leurs tickets seuls se partagent les [places d’une machine](#ce-qui-limite-la-dépense) dans ce même ordre.
 
@@ -802,6 +802,7 @@ Ce qui passe ses contrôles est livré sans attendre personne, sauf s’il reste
 | `Prochain`                             | Il démarre quand vient son tour. Le mot reste le même quand le service est arrêté ou pendant une pause                                    |
 | `Attend · après …`                     | Il dépend d’un ticket pas encore livré                                                                                                    |
 | `Attend · mêmes fichiers, après …`     | Un ticket avant lui nomme les mêmes fichiers avec `--scope`                                                                               |
+| `Attend · Prêt. Il sera livré avec …`  | Son travail est fait. Le ticket suivant, qui change les mêmes fichiers, part de là et livre les deux                                      |
 | `Attend · pas de place libre`          | Autant de tickets tournent que le projet en permet                                                                                        |
 | `Attend · pas avant …`                 | Tu as demandé une heure plus tardive                                                                                                      |
 | `Attend · À répondre`                  | Son agent a posé une question. `À valider` t’attend de la même façon                                                                      |
@@ -870,9 +871,22 @@ Cela s’ajoute aux réglages que tu as déjà. Relais lance ensuite la commande
 - **Un seul déploiement tourne à la fois** pour un projet sur ce poste. Il prend toujours le dernier état de la base, jamais un plus ancien.
 - **D’autres tickets peuvent démarrer pendant ce temps.** Il ne prend la place d’aucun agent sur ce poste, et son ticket ne compte plus parmi ceux que le projet fait tourner à la fois. Le suivant démarre dès que le travail est fusionné, même s’il change les mêmes fichiers.
 
-La commande reçoit `RELAIS_TICKET`, `RELAIS_COMMIT`, `RELAIS_BASE`, `RELAIS_BRANCH`, `RELAIS_REQUEST` pour l’adresse de la demande, et `RELAIS_REPO` pour le dossier de ton clone. Une commande de fusion reçoit la même chose.
+La commande reçoit `RELAIS_TICKET`, `RELAIS_COMMIT`, `RELAIS_BASE`, `RELAIS_BRANCH`, `RELAIS_REQUEST` pour l’adresse de la demande, et `RELAIS_REPO` pour le dossier de ton clone. Quand [plusieurs tickets sont livrés ensemble](#des-tickets-livrés-ensemble), `RELAIS_WITH` nomme les autres. Une commande de fusion reçoit la même chose.
 
 En cas d’échec, le ticket s’arrête avec la fin du journal. Corriger la cause, puis déployer à nouveau sans retravailler le ticket : `claude-relais recheck ID` après un push, `claude-relais sync ID` après une demande. `claude-relais stop ID` arrête un déploiement en cours, et il repart de la même façon.
+
+### Des tickets livrés ensemble
+
+Les tickets qui changent les mêmes fichiers passent l’un après l’autre. Dans un projet qui avance seul, le suivant n’attend pas la livraison : il part du travail du précédent, dès que celui-ci est prêt. Le dernier livre alors le tout.
+
+- **Un seul contrôle complet, une seule livraison.** Chaque ticket a sa session, son `--check` et, s’il y a lieu, sa relecture. La commande `--regression`, la fusion et le déploiement ne viennent qu’une fois pour tous. Une demande contient un commit par ticket et les nomme tous.
+- **Quand quelque chose échoue.** Si le contrôle complet échoue encore après deux corrections, le dernier ticket s’arrête et ceux du dessous sont livrés sans lui, après un autre contrôle complet.
+- **Quand tu en arrêtes un,** ceux construits sur lui attendent ta décision, comme la demande qui le contient. Ils repartent avec `go ID`, ou sans ses changements après `retire ID`.
+- **Deux ou trois à la fois.** Relais en groupe trois quand au plus un contrôle complet récent sur dix a échoué, et deux sinon. `claude-relais init --chain 4` fixe le nombre, cinq au plus, et `--chain 1` livre chaque ticket à part.
+
+Il faut un `--check` et un `--regression` différents, le service, un projet dont la règle est la [validation par les contrôles](#qui-valide-et-qui-fusionne) et une fusion qui n’attend personne. Les tickets demandent une preuve `command` ou `regression`, et sont faits sur le même poste. Avec une preuve `regression`, un ticket lance lui-même le contrôle complet : il ne vient qu’en dernier. Un magasin partagé doit d’abord être [mis à jour](cloudflare.fr.md#mettre-à-jour).
+
+Un ticket que nul autre ne suit est livré tout de suite. Celui que tu livres toi-même avec `claude-relais land ID` aussi. `show ID` dit sur quoi un ticket est construit, et `status --plan` ce qu’il attend.
 
 ### Ce qui t’attend
 
@@ -915,6 +929,7 @@ claude-relais inbox           # seulement ce qui a besoin de toi
 | Tickets côte à côte       | 1, 8 au plus                      | `admin update-project boutique --parallel 3`   | Un projet, tous postes confondus                        |
 | Tickets sur une machine   | 3, 16 au plus                     | `tune --max-runs 5`                            | Tous les projets et profils de cette machine            |
 | Une machine occupée       | 60 % du temps                     | `tune --max-pressure 90`, 0 pour aucune limite | Cette machine. Au-delà, rien de nouveau ne démarre seul |
+| Tickets livrés ensemble   | 2 ou 3, 5 au plus                 | `init --chain 4`, 1 pour aucun                 | Un projet sur un poste                                  |
 | Décisions qui t’attendent | 5                                 | `init --max-decisions 10`, ou avec `tune`      | Ton compte. Au-delà, rien de nouveau ne démarre         |
 | Questions d’un ticket     | 2, 100 au plus                    | `admin update-project boutique --questions 10` | Un ticket                                               |
 | Requêtes d’une session    | 300, 500 au plus                  | `init --turns 200`                             | Une session d’agent                                     |

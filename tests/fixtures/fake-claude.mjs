@@ -319,7 +319,8 @@ if (mode.startsWith('overnight-') && role === 'worker') {
     const next = mode.startsWith('series') && readFileSync(file, 'utf8').includes('42');
     // A resumed session has written its file, and is not told its name again.
     if (['queue', 'apart'].includes(mode))
-      for (const name of input.match(/note[1-9]\.txt/) ?? []) writeFileSync(name, 'OK\n');
+      for (const name of input.match(/note[1-9]\.txt/) ?? [])
+        writeFileSync(name, input.includes('better') ? 'Better\n' : 'OK\n');
     // Each session keeps to the file its ticket names.
     if (mode !== 'apart')
       writeFileSync(next ? 'notes.txt' : file, next ? '42\n' : 'module.exports = 42\n');
@@ -515,9 +516,11 @@ if (mode.startsWith('background') && role === 'worker')
     queue('dequeue');
     await pulse('UserPromptSubmit', { prompt: turn });
   }
-// Its work done, a session waits there for as long as a test holds its role.
-const gate = `${process.env.FAKE_CLAUDE_GATE}.${role}`;
-if (process.env.FAKE_CLAUDE_GATE && existsSync(gate)) {
+// Its work done, a session waits there for as long as a test holds its role, or
+// that role for the note its ticket is about.
+const held = `${process.env.FAKE_CLAUDE_GATE}.${role}`;
+const gate = [held, held + '.' + /note[1-9]/.exec(input)?.[0]].find((file) => existsSync(file));
+if (process.env.FAKE_CLAUDE_GATE && gate) {
   writeFileSync(gate + '.open', '');
   while (existsSync(gate)) await wait(50);
 }

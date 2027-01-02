@@ -9,7 +9,7 @@ pub(super) const ALL: &str = "All this message asks belongs to this ticket, even
 /// Whoever does the work here can still settle this.
 pub(super) fn handed_back(e: &anyhow::Error) -> bool {
     let why = e.to_string();
-    ["Failed check", git::CONFLICT]
+    ["Failed check", git::CONFLICT, git::STAYS]
         .iter()
         .any(|k| why.starts_with(tr(k)))
 }
@@ -73,7 +73,7 @@ impl Conversation {
     /// A ticket starts from a commit of its base. What else their folder holds
     /// is not in its worktree, and nothing there tells the model.
     fn lacks(&self, t: &V, w: &V) -> Result<Option<String>> {
-        if w.has("conflicts") {
+        if git::opens(w) {
             return Ok(None);
         }
         let head = git::at(Path::new(w.s("path")), "HEAD")?;
@@ -316,7 +316,7 @@ impl Conversation {
             let all = std::fs::read_to_string(&file).unwrap_or_default();
             let _ = std::fs::write(file, format!("{all}{}\n", t.s("project")));
         }
-        if w.has("conflicts") {
+        if git::opens(&w) {
             how = format!("{} {how}", git::unsettled(&w))
         }
         let notice = if correction {
@@ -367,7 +367,7 @@ impl Conversation {
             }
             Err(e) if handed_back(&e) => {
                 let (again, w) = self.reclaim(t.s("id"), turn)?;
-                if w.has("conflicts") {
+                if git::opens(&w) {
                     return Ok(info(&again).with(json!({"worktree":w["path"],"instruction":
                         format!("{} Then call manage finish again.",git::unsettled(&w))})));
                 }

@@ -412,6 +412,7 @@ impl State {
             ("maxRuns", 1, 16),
             ("maxPressure", 0, 100),
             ("tidyAfter", 0, 8760),
+            ("chain", 0, 5),
             ("reviewLines", 1, 100_000),
             ("reviewTurns", 1, 500),
             ("dossierChars", 1000, 94000),
@@ -439,7 +440,7 @@ pub(crate) fn defaults() -> V {
         "sessionTTL":null,"agentTTL":"5m","subagentTTL":null,"flow":"plain","review":"auto","reviewLines":null,"reviewTurns":15,"generated":[],"delivery":"integration","expressPatch":true,"autoLand":false,"sandbox":"linux",
         "codeMode":false,"leadWindow":null,"workerWindow":null,"leadOutput":30000,"workerOutput":30000,"mcpConfig":"","keepPlugins":[],"keepTools":[],
         "agents":"open","commitSubject":"","branchName":"","maxDecisions":5,"maxRuns":3,"reviewModel":"","reviewEffort":"","instructions":""})
-    .with(json!({"merge":"person","mergeCommand":"","deploy":"","deploySeconds":null,"autoStart":false,"takeOffered":false,"dayBudget":0,"maxPressure":60,"tidyAfter":24}))
+    .with(json!({"merge":"person","mergeCommand":"","deploy":"","deploySeconds":null,"autoStart":false,"takeOffered":false,"dayBudget":0,"maxPressure":60,"tidyAfter":24,"chain":0}))
 }
 fn pin_file(path: &Path) -> Result<PathBuf> {
     Ok(home()?.join("folder-profiles").join(format!(

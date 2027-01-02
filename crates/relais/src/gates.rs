@@ -589,6 +589,8 @@ pub(crate) fn outside(
         }
         let open = r.clone().with(json!({"sandbox":"trusted"}));
         let repo = source(w).to_string_lossy();
+        let with = w["stack"].list().iter().map(|one| one.s("id"));
+        let with = with.collect::<Vec<_>>().join(" ");
         let given = [
             ("TICKET", t.s("id")),
             ("COMMIT", commit),
@@ -596,6 +598,8 @@ pub(crate) fn outside(
             ("BRANCH", w.s("branch").trim_start_matches("refs/heads/")),
             ("REQUEST", t.s("link")),
             ("REPO", &repo),
+            // The other tickets that this commit delivers.
+            ("WITH", &with),
         ]
         .map(|(k, v)| format!("RELAIS_{k}={}", process::quote(v)))
         .join(" ");
@@ -640,7 +644,7 @@ fn aimed(command: &str, files: &[String]) -> String {
 /// What a command says on the commit the work started from. Kept for this
 /// commit and this command: every ticket of the same base reads it.
 fn on_base(c: &State, w: &V, r: &V, name: &str, command: &str, stop: &Cancel) -> Result<V> {
-    let base = w.s("base");
+    let base = ground(w);
     let key = digest(
         json!([
             w["repo"],
@@ -776,7 +780,7 @@ fn judge(
             still.sort();
             still.dedup()
         }
-        let mut args = vec!["ls-tree", "-r", "--name-only", "-z", w.s("base"), "--"];
+        let mut args = vec!["ls-tree", "-r", "--name-only", "-z", ground(w), "--"];
         args.extend(files.iter().map(String::as_str));
         let there = git(tree(w), &args)?
             .split('\0')
@@ -919,7 +923,7 @@ pub(crate) fn verify_recipe(c: &State, project: &str, r: &V) -> Result<V> {
 pub(crate) fn setup(c: &State, w: &mut V, r: &V, stop: &Cancel) -> Result<()> {
     // Work that changes the packages can still be taken up again: its checks say
     // what to install.
-    let mut args = vec!["diff", "--name-only", w.s("base"), "--"];
+    let mut args = vec!["diff", "--name-only", ground(w), "--"];
     for name in r["deps"].strings() {
         args.extend(manifests(name))
     }
@@ -1121,6 +1125,14 @@ pub(crate) fn check_work(
         save(c, w)?;
         return Err(fault(409, "No changes to verify"));
     }
+    // Left for later, the full check of this commit does not run the other again.
+    let last = &w["last"];
+    let left = last["sha"] == commit && !last["gates"].strings().contains(&"regression");
+    let passed = if left && !joint(t) {
+        last.clone()
+    } else {
+        V::Null
+    };
     w.without(&["last"]);
     save(c, w)?;
     let mut gates = vec![];
@@ -1128,6 +1140,11 @@ pub(crate) fn check_work(
     let mut failed = vec![];
     for (name, command) in &commands {
         let (name, command) = (*name, command.as_str());
+        if regression && name == "check" && passed["gates"].strings().contains(&name) {
+            gates.push(name);
+            known.extend(strings(&passed["known"]));
+            continue;
+        }
         let dir = if joint(t) && name == "regression" {
             Some(peers::snapshots(c, &w["peers"])?)
         } else {
@@ -1135,7 +1152,13 @@ pub(crate) fn check_work(
         };
         let res = execute(c, w, r, command, name, stop, dir.as_ref().map(|d| d.path()))?;
         assert_clean(c, w, &commit)?;
+        let counts = |passed: bool| {
+            if name == "regression" {
+                crate::chain::checked(c, w.s("project"), passed)
+            }
+        };
         if res.ok {
+            counts(true);
             gates.push(name);
             continue;
         }
@@ -1146,6 +1169,7 @@ pub(crate) fn check_work(
             judge(c, w, r, (name, command), &res, stop)?
         };
         assert_clean(c, w, &commit)?;
+        counts(judged.is_ok());
         match judged {
             Ok(before) => {
                 gates.push(name);

@@ -305,6 +305,14 @@ function proof(t: Ticket, deciding: boolean) {
           ...(e.commands ?? []),
         ].join(' · '),
       ) +
+      (e.later
+        ? paragraph(
+            tr(
+              'Son contrôle complet est celui du ticket avec lequel il est livré.',
+              'Its full check is that of the ticket it lands with.',
+            ),
+          )
+        : '') +
       (e.review ? paragraph(tr('Relecture', 'Review') + ' · ' + e.review) : '') +
       (e.approval
         ? paragraph(tr('Validation', 'Approval') + ' · ' + approver(e.approval, language() === 'fr'))
@@ -371,6 +379,8 @@ export function detail(d: Detail, m: Dashboard) {
     })
     .join(' ');
   const form = decision(t, m);
+  // A device looks after it: nobody is asked for anything.
+  const busy = !form && t.point?.kind === 'forge' && (t.point.until ?? 0) > Date.now();
   return `<div class="inside">
     <div class="tags">${badge(t)}<span class="projectCol">${projectTag(project)}</span></div>
     <h2 id="ticketTitle">${safe(t.title)}</h2>
@@ -392,17 +402,19 @@ export function detail(d: Detail, m: Dashboard) {
        ${t.point.audience === 'manager' || t.point.kind === 'request' ? paragraph(tr('Décision d’un responsable du projet', 'For a project manager')) : t.point.audience === 'holder' ? paragraph(tr('Question technique pour ', 'Technical question for ') + (t.claim?.account ?? '')) : ''}
        ${t.point.recommendation ? paragraph(tr('Conseil de l’agent · ', 'Agent’s advice · ') + t.point.recommendation) : ''}
        ${
-         t.point.choices.length && !form
+         t.point.choices.length && !form && !busy
            ? `<ol>${decisionText(t.point, language())
                .choices.map((c) => `<li>${safe(c)}</li>`)
                .join('')}</ol>`
            : ''
        }
        ${
-         m.source === 'demo'
-           ? `<small>${tr('Ticket fictif. Sur un vrai projet, vous répondez ici ou dans la conversation.', 'Sample ticket. On a real project, reply here or in the conversation.')}</small>`
-           : form ||
-             `<small>${tr('Dans la conversation claude-relais du projet, demandez', 'In the project’s claude-relais conversation, ask')}</small>
+         busy
+           ? ''
+           : m.source === 'demo'
+             ? `<small>${tr('Ticket fictif. Sur un vrai projet, vous répondez ici ou dans la conversation.', 'Sample ticket. On a real project, reply here or in the conversation.')}</small>`
+             : form ||
+               `<small>${tr('Dans la conversation claude-relais du projet, demandez', 'In the project’s claude-relais conversation, ask')}</small>
           ${copyMessage(tr('Montre-moi la décision en attente sur ' + t.id + '.', 'Show me the pending decision on ' + t.id + '.'))}`
        }</section>`
         : ''
@@ -438,6 +450,8 @@ export function detail(d: Detail, m: Dashboard) {
           )
         : ''
     }
+    ${t.on?.length ? fact(tr('Construit sur', 'Built on'), t.on.map(link).join(' ')) : ''}
+    ${t.point?.with ? fact(tr('Livré avec', 'Lands with'), link(t.point.with)) : ''}
     ${t.link && /^https:\/\//.test(t.link) ? fact(tr('Forge', 'Repository'), `<a href="${safe(t.link)}" target="_blank" rel="noopener noreferrer">${tr('Ouvrir la demande de fusion', 'Open merge request')}</a>`) : ''}</dl>
     ${section(tr('Critères', 'Acceptance criteria'), paragraph(t.criteria))}
     ${t.design ? section(tr('Conception', 'Design'), paragraph(t.design)) : ''}

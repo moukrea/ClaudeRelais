@@ -184,8 +184,8 @@ export function auto(k, page) {
         [
           l('Attend · mêmes fichiers', 'Waits · same files'),
           l(
-            'Un ticket plus haut change les mêmes fichiers. Ils passent l’un après l’autre.',
-            'A ticket above changes the same files. They go one after the other.',
+            'Un ticket plus haut change les mêmes fichiers. Ils passent l’un après l’autre, ou sont livrés ensemble : voir plus bas.',
+            'A ticket above changes the same files. They go one after the other, or land together: see below.',
           ),
         ],
         [
@@ -360,6 +360,28 @@ export function auto(k, page) {
         l(
           'Il faut `gh` ou `glab`, déjà connecté. Avec `--merge person`, tu fusionnes toi-même et la liste suit.',
           'This takes `gh` or `glab`, already signed in. With `--merge person`, you merge yourself and the list follows.',
+        ),
+      ),
+    ),
+    details(
+      l('Un seul long contrôle pour plusieurs tickets', 'One long check for several tickets'),
+      p(
+        l(
+          'Donne un contrôle rapide à chaque ticket, et garde la suite complète pour la livraison.',
+          'Give each ticket a quick check, and keep the whole suite for the delivery.',
+        ),
+      ),
+      sh("claude-relais init --check 'node --test {tests}' --regression 'node --test'"),
+      p(
+        l(
+          'Les tickets qui touchent les mêmes fichiers s’enchaînent alors, par deux ou trois. Chacun part du travail du précédent dès que celui-ci est prêt. La suite complète, la fusion et le déploiement ne viennent qu’une fois pour tous.',
+          'Tickets that touch the same files then follow each other, by two or three. Each starts from the work of the one before as soon as that is ready. The whole suite, the merge and the deployment come once for all of them.',
+        ),
+      ),
+      p(
+        l(
+          'Si la suite échoue encore après deux corrections, le dernier ticket s’arrête et les autres sont livrés sans lui. `claude-relais init --chain 1` livre chaque ticket à part.',
+          'If the suite still fails after two fixes, the last ticket stops and the others are delivered without it. `claude-relais init --chain 1` has each ticket land by itself.',
         ),
       ),
     ),

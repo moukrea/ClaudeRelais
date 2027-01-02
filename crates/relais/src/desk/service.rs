@@ -5,6 +5,7 @@ use super::{events, Event};
 use crate::{
     alerts,
     backlog::{self, Purse, Turn},
+    chain,
     client::Client,
     commands::{init, update},
     common::*,
@@ -202,7 +203,7 @@ impl Service {
         let limit = r.n("budget").min(past + left);
         // A person who wants it to go on has seen the checks that had failed.
         let options = json!({"budget":limit,"bundle":t.has("bundle"),"auto":true,
-            "retry":backlog::launched(&self.c, t)?});
+            "on":row.on.map(|on| &on["id"]),"retry":backlog::launched(&self.c, t)?});
         // One launch for each revision of a ticket. Refused before any work, it
         // leaves no permit and is tried again later.
         let permit = jobs::dir(&self.c, id)?.join(row.launch());
@@ -300,6 +301,13 @@ impl Service {
         }
         Ok(())
     }
+    /// Delivers what is approved, among the tickets that this takes.
+    fn deliver(&self, may: impl Fn(&V) -> bool) -> Result<()> {
+        for task in continuation::deliver(&self.c, may, |_| None)? {
+            log(&format!("{}{}", tr("Delivering "), task.s("id")))
+        }
+        Ok(())
+    }
     fn pass(&mut self) -> Result<()> {
         self.next = None;
         for id in jobs::sweep(&self.c)? {
@@ -331,12 +339,10 @@ impl Service {
                 }
             }
         }
-        for task in continuation::deliver(&self.c, |_| true, |_| None)? {
-            log(&format!("{}{}", tr("Delivering "), task.s("id")))
-        }
+        self.deliver(|t| !chain::linked(t))?;
         self.merge()?;
         if held {
-            return Ok(());
+            return self.deliver(chain::linked);
         }
         let mut stopped = Ok(());
         // What stops one project does not stop the others.
@@ -371,6 +377,20 @@ impl Service {
                 Err(e) => stop(project, e),
             }
         }
+        // What nothing goes on from after the launches below is not to wait any
+        // longer. Left at rest since these lists were read, or by a job that has
+        // not ended yet, it has its turn at the next look.
+        let mut seen = BTreeSet::new();
+        for t in lists.iter().flat_map(|(.., tickets)| tickets) {
+            if chain::linked(t) && t["claim"]["device"] == self.c.device() {
+                if chain::holds(t) {
+                    self.wake(t["point"].i("until"))
+                }
+                if jobs::running(&self.c, t.s("id"))?.is_null() {
+                    seen.insert(t.s("id"));
+                }
+            }
+        }
         // The projects share the places of this machine: whose turn it is goes
         // by the tickets, not by the project.
         due.sort_by_key(|(.., row)| row.rank);
@@ -387,6 +407,8 @@ impl Service {
             }
             closed.insert(project);
         }
+        let listed = |t: &V| lists.iter().any(|(project, ..)| t["project"] == **project);
+        self.deliver(|t| chain::linked(t) && (!listed(t) || seen.contains(t.s("id"))))?;
         for (id, launch) in jobs::refused(&self.c)? {
             self.wake(launch.i("at"));
             self.say(&id, format!("{id} · {}", backlog::refusal(&launch)))

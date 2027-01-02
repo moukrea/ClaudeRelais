@@ -79,6 +79,7 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
         ("max-runs", "maxRuns"),
         ("max-pressure", "maxPressure"),
         ("tidy-after", "tidyAfter"),
+        ("chain", "chain"),
         ("review-lines", "reviewLines"),
         ("review-turns", "reviewTurns"),
         ("timeout", "timeoutSeconds"),

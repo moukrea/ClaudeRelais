@@ -2296,6 +2296,487 @@ test('A deployment that brought several deliveries is not run again for each of 
   assert.equal(last[1], last[2]);
 });
 
+// A project whose tickets change the same files. Its full check leaves a line
+// each time, and so does its deployment.
+const chaining = (t, full, ...more) => {
+  const f = start(t, 'apart');
+  f.main = f.remote();
+  f.rule();
+  f.env.FAKE_CLAUDE_GATE = join(f.tmp, 'agent');
+  const line = (name) => `echo x >> '${join(f.tmp, name)}'`;
+  const lines = (name) => () =>
+    existsSync(join(f.tmp, name)) ? readFileSync(join(f.tmp, name), 'utf8').split('\n').length - 1 : 0;
+  Object.assign(f, { fulls: lines('full'), tries: lines('tries') });
+  const checks = ['--check', 'node --check answer.cjs', '--regression', `${line('full')}; ${full}`];
+  const ship = ['--merge', 'push', '--deploy', line('tries')];
+  const alone = ['--auto-start', '--day-budget', '50', '--trusted', '--accept'];
+  f.cli('init', '--project', 'demo', ...checks, ...ship, ...alone, ...more);
+  f.note = (n, title = 'Note ' + n) => {
+    const scope = `note${n}.txt,shared.txt`;
+    const { id } = f.cli('ticket', title, '--criteria', `Write note${n}.txt`, '--scope', scope);
+    return f.cli('launch', id).id;
+  };
+  f.landed = (n) => f.git('ls-tree', '--name-only', f.main()).includes(`note${n}.txt`);
+  const service = f.service;
+  f.service = () => {
+    const run = service();
+    const said = ({ id }) => [id, ...f.said(id).reverse()].join('\n  ');
+    const how = (what) => () =>
+      [
+        what,
+        run.log(),
+        f.run('status', '--plan').stdout,
+        ...f.cli('status', '--all').tickets.map(said),
+      ].join('\n');
+    run.ends = async (...ids) => {
+      for (const id of ids)
+        await until(() => f.get(id).state === 'delivered', how('the end of ' + id), 60000);
+    };
+    run.how = how;
+    // The session of a note that is held has written its file.
+    run.opens = (n) => {
+      const open = `${f.env.FAKE_CLAUDE_GATE}.worker.note${n}.open`;
+      return until(() => existsSync(open), how('the session of note ' + n), 40000);
+    };
+    // The next one works on what this one has left.
+    run.rests = (id) => until(() => f.get(id).point?.holds, how('the rest of ' + id), 40000);
+    return run;
+  };
+  // Holds the session of a note at its end, until this is called.
+  f.holds = (n) => {
+    const gate = `${f.env.FAKE_CLAUDE_GATE}.worker.note${n}`;
+    writeFileSync(gate, '');
+    return () => rmSync(gate);
+  };
+  return f;
+};
+const PASSES = 'node --check answer.cjs';
+const CHAINED = 'rest · Ready. It lands together with another ticket that changes the same files.';
+
+test('Tickets that change the same files land together, after one full check and one deployment', async (t) => {
+  const f = chaining(t, PASSES, '--chain', '3');
+  const goes = f.holds(3);
+  const ids = [1, 2, 3].map((n) => f.note(n));
+  const run = f.service();
+  await run.rests(ids[1]);
+  assert.deepEqual([f.get(ids[0]).state, f.fulls(), f.landed(1)], ['landing', 0, false]);
+  assert.ok(f.said(ids[0]).includes(CHAINED));
+  const shown = f.run('show', ids[0], '--lang', 'fr').stdout;
+  assert.match(shown, /Prêt\. Il sera livré avec un autre ticket qui touche les mêmes fichiers\./);
+  assert.doesNotMatch(shown, /claude-relais land/);
+  // Nobody has anything to do with them.
+  assert.equal(f.cli('inbox').total, 0);
+  goes();
+  await run.ends(...ids);
+  assert.deepEqual([f.fulls(), f.tries()], [1, 1]);
+  const all = ids.map(f.get);
+  assert.deepEqual(
+    all.map((one) => one.on),
+    [undefined, [ids[0]], [ids[1], ids[0]]],
+  );
+  // Each of them has its own checks and its own session, and none has a second.
+  assert.deepEqual(
+    all.map((one) => one.evidence.gates),
+    [['check'], ['check'], ['check', 'regression']],
+  );
+  for (const id of ids) assert.deepEqual(f.roles(id), ['worker']);
+  for (const n of [1, 2, 3]) {
+    assert.ok(f.landed(n));
+    assert.deepEqual(all[n - 1].evidence.files, [`note${n}.txt`]);
+  }
+  const ways = all.map((one) => [one.delivery, one.milestones.map((m) => [m.stage, m.reference])]);
+  assert.deepEqual(ways, [ways[2], ways[2], ways[2]]);
+  assert.deepEqual(
+    ways[0][1].map(([stage]) => stage),
+    ['merged', 'deployed'],
+  );
+});
+
+test('A project may have each ticket land by itself, and others land two by two', async (t) => {
+  for (const [chain, fulls] of [
+    ['1', 3],
+    ['default', 2],
+  ]) {
+    const f = chaining(t, PASSES, '--chain', chain);
+    const ids = [1, 2, 3].map((n) => f.note(n));
+    await f.service().ends(...ids);
+    assert.deepEqual([f.fulls(), f.tries()], [fulls, fulls], chain);
+    const rests = ids.filter((id) => f.said(id).includes(CHAINED));
+    assert.deepEqual(rests, chain === '1' ? [] : [ids[0]]);
+  }
+});
+
+test('Where the checks approve nothing by rule, each ticket lands by itself', async (t) => {
+  const f = chaining(t, PASSES, '--auto-land', '--sensitive', 'answer.cjs');
+  f.cli('admin', 'update-project', 'demo', '--approval', 'person');
+  const ids = [1, 2].map((n) => f.note(n));
+  await f.service().ends(...ids);
+  assert.deepEqual([f.fulls(), f.tries()], [2, 2]);
+  for (const id of ids) assert.ok(!f.said(id).includes(CHAINED));
+});
+
+test('A full check that fails stops the last ticket, and the one under it lands alone', async (t) => {
+  const f = chaining(t, 'test ! -f note2.txt');
+  const [first, last] = [1, 2].map((n) => f.note(n));
+  const run = f.service();
+  await run.ends(first);
+  const { state, point } = f.get(last);
+  assert.deepEqual([state, point.kind], ['paused', 'return']);
+  assert.deepEqual([f.landed(1), f.landed(2)], [true, false]);
+  // Its session was told whose work it has before it.
+  const told = readFileSync(join(marker(f, last), '..', 'next.txt'), 'utf8');
+  assert.ok(told.includes(`This work lands together with ${first}, which it is built on`), told);
+  // What was right in the first one is not checked twice.
+  assert.deepEqual(f.get(first).evidence.gates, ['check', 'regression']);
+  assert.deepEqual(f.roles(first), ['worker']);
+  // Once the project lets it pass, the last one goes on from what has landed.
+  f.cli('init', '--project', 'demo', '--regression', PASSES, '--trusted', '--accept');
+  f.cli('go', last, '--retry');
+  assert.equal(f.get(last).state, 'delivered');
+  assert.ok(f.landed(2));
+});
+
+test('What was withdrawn does not land with the ticket built on it', async (t) => {
+  const f = chaining(t, PASSES);
+  const goes = f.holds(2);
+  const [first, last] = [1, 2].map((n) => f.note(n));
+  const run = f.service();
+  await run.opens(2);
+  f.cli('stop', first);
+  f.cli('retire', first);
+  goes();
+  await run.ends(last);
+  assert.deepEqual([f.landed(1), f.landed(2), f.fulls()], [false, true, 1]);
+  assert.deepEqual(f.get(last).evidence.files, ['note2.txt']);
+});
+
+test('The session that has to do without what was withdrawn is told so', async (t) => {
+  const f = chaining(t, 'test -f note1.txt');
+  const goes = f.holds(2);
+  const [first, last] = [1, 2].map((n) => f.note(n));
+  const run = f.service();
+  await run.opens(2);
+  f.cli('stop', first);
+  f.cli('retire', first);
+  goes();
+  await until(() => f.get(last).state === 'paused', run.how('the failure'), 60000);
+  const told = readFileSync(join(marker(f, last), '..', 'next.txt'), 'utf8');
+  assert.ok(told.startsWith(`This work was built on ${first}, which was withdrawn or has landed`), told);
+  assert.deepEqual([f.landed(1), f.landed(2)], [false, false]);
+});
+
+test('Work built on a ticket that someone has stopped waits for what becomes of it', async (t) => {
+  const f = chaining(t, PASSES);
+  const goes = f.holds(2);
+  const [first, last] = [1, 2].map((n) => f.note(n));
+  const run = f.service();
+  await run.opens(2);
+  f.cli('stop', first);
+  goes();
+  await run.rests(last);
+  const waits = `after ${first}, which it is built on`;
+  await until(() => f.run('status', '--plan').stdout.includes(waits), run.how('its word'));
+  const refused = f.run('land', last);
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /Finish or withdraw first the ticket that this work is built on: R-/);
+  assert.ok(refused.stderr.includes(first));
+  assert.deepEqual(
+    [f.get(last).state, f.landed(1), f.landed(2), f.fulls()],
+    ['landing', false, false, 0],
+  );
+  f.cli('retire', first);
+  await run.ends(last);
+  assert.deepEqual([f.landed(1), f.landed(2), f.fulls()], [false, true, 1]);
+  // What the first one brought went out of it without another session.
+  assert.deepEqual(f.roles(last), ['worker']);
+});
+
+test('A request is not merged while a ticket that it holds is stopped', async (t) => {
+  for (const [then, pace] of [
+    ['go', '30'],
+    ['retire', '500'],
+  ]) {
+    const f = chaining(t, PASSES);
+    const vars = { RELAIS_FORGE_PENDING: '1000000', RELAIS_TEST_FORGE_MS: pace };
+    const request = forge(f, 'github', vars);
+    f.cli('init', '--project', 'demo', '--delivery', 'github', '--merge', 'squash', '--deploy', '');
+    const [first, last] = [1, 2].map((n) => f.note(n));
+    const run = f.service();
+    await until(() => f.get(first).point?.with === last, run.how('the request'), 60000);
+    f.cli('stop', first);
+    request.host('green');
+    const word = `after ${first}, which it is built on`;
+    await until(() => f.run('status', '--plan').stdout.includes(word), run.how('its word'));
+    // Nobody has to wait for it meanwhile, nor does what it might still cost.
+    const seen = request.count('seen');
+    let [all, idle] = [0, 0];
+    await until(
+      () => {
+        all++;
+        idle += waits(f, last);
+        return request.count('seen') > seen + 3;
+      },
+      run.how('the watch'),
+      40000,
+    );
+    assert.ok(idle > all / 2, `${idle} of ${all}`);
+    assert.deepEqual([f.get(last).state, f.landed(1), f.landed(2)], ['approval', false, false], then);
+    f.cli(then, first);
+    await run.ends(...(then === 'go' ? [first, last] : [last]));
+    assert.deepEqual([f.landed(1), f.landed(2)], [then === 'go', true], then);
+    // Nothing of its own work has changed: no other session is paid for it.
+    assert.deepEqual(f.roles(last), ['worker'], then);
+  }
+});
+
+test('Work with nothing to change needs no session, even if its preparation fails', async (t) => {
+  const f = chaining(t, PASSES);
+  const request = forge(f, 'github', { RELAIS_FORGE_PENDING: '1000000' });
+  const broken = join(f.tmp, 'broken');
+  const ship = ['--delivery', 'github', '--merge', 'squash', '--deploy', ''];
+  const once = `test ! -e '${broken}' || { rm '${broken}'; false; }`;
+  f.cli('init', '--project', 'demo', ...ship, '--prepare', once, '--accept');
+  const [first, last] = [1, 2].map((n) => f.note(n));
+  const run = f.service();
+  await until(() => f.get(first).point?.with === last, run.how('the request'), 60000);
+  f.cli('stop', first);
+  writeFileSync(broken, '');
+  request.host('green');
+  f.cli('retire', first);
+  await until(() => f.get(last).state === 'delivered', run.how('the end'), 40000);
+  assert.deepEqual([existsSync(broken), f.landed(1), f.landed(2)], [false, false, true]);
+  assert.deepEqual(f.roles(last), ['worker']);
+});
+
+test('A ticket withdrawn from a request of three leaves it, however late', async (t) => {
+  const f = chaining(t, PASSES, '--chain', '3');
+  const request = forge(f, 'github', { RELAIS_FORGE_PENDING: '1000000' });
+  f.cli('init', '--project', 'demo', '--delivery', 'github', '--merge', 'squash', '--deploy', '');
+  const [first, middle, last] = [1, 2, 3].map((n) => f.note(n));
+  let run = f.service();
+  await until(() => f.get(first).point?.with === last, run.how('the request'), 60000);
+  f.cli('stop', first);
+  request.host('green');
+  const { pid } = JSON.parse(readFileSync(marker(f, last), 'utf8'));
+  run.child.kill('SIGKILL');
+  process.kill(pid, 'SIGKILL');
+  await until(() => over(pid), 'the end of the watch');
+  // No time passes for the request while it waits for a person.
+  f.env.RELAIS_TEST_WATCH_MS = '500';
+  const seen = request.count('seen');
+  run = f.service();
+  await until(() => request.count('seen') > seen + 12, run.how('the watch'), 40000);
+  assert.deepEqual([f.get(last).state, f.landed(3)], ['approval', false]);
+  delete f.env.RELAIS_TEST_WATCH_MS;
+  f.cli('retire', first);
+  await run.ends(middle, last);
+  assert.deepEqual([1, 2, 3].map(f.landed), [false, true, true]);
+  // Neither needs another session. The last one, which does not name the first,
+  // would tell its next one all the same.
+  assert.deepEqual([middle, last].map(f.roles), [['worker'], ['worker']]);
+  assert.deepEqual(f.get(last).on, [middle]);
+  const { withdrawn } = JSON.parse(readFileSync(join(marker(f, last), '..', 'work.json'), 'utf8'));
+  assert.deepEqual(withdrawn.ids, [first]);
+});
+
+test('A note added to a ticket at rest is read before its work lands', async (t) => {
+  const f = chaining(t, PASSES);
+  const goes = f.holds(2);
+  const [first, last] = [1, 2].map((n) => f.note(n));
+  const run = f.service();
+  await run.opens(2);
+  f.cli('note', first, 'Mind the accents.');
+  await until(() => f.get(first).state !== 'landing', run.how('the note'));
+  assert.ok(f.said(first).some((s) => /the session reads it before the delivery/.test(s)));
+  goes();
+  await run.ends(first, last);
+  assert.deepEqual(f.roles(first), ['worker', 'worker']);
+  assert.deepEqual([f.fulls(), f.tries()], [1, 1]);
+});
+
+test('A ticket corrected under two others is checked whole once, with both of them', async (t) => {
+  const f = chaining(t, PASSES, '--chain', '3');
+  const goes = f.holds(3);
+  const ids = [1, 2, 3].map((n) => f.note(n));
+  const run = f.service();
+  await run.opens(3);
+  f.cli('note', ids[0], 'Write note1.txt again, better.');
+  // Its session waits for the place of the third one, which ends on what it has.
+  await until(() => f.get(ids[0]).state === 'paused', run.how('the note'), 40000);
+  goes();
+  await run.ends(...ids);
+  assert.deepEqual([f.fulls(), f.tries()], [1, 1]);
+  assert.deepEqual(ids.map(f.roles), [['worker', 'worker'], ['worker'], ['worker']]);
+  assert.equal(f.git('show', f.main() + ':note1.txt').trim(), 'Better');
+  assert.ok(f.landed(2) && f.landed(3));
+});
+
+test('A person delivers a ticket at rest at once, and the one built on it goes on', async (t) => {
+  const f = chaining(t, PASSES);
+  const goes = f.holds(2);
+  const [first, last] = [1, 2].map((n) => f.note(n));
+  const run = f.service();
+  await run.rests(first);
+  f.cli('land', first);
+  assert.deepEqual([f.get(first).state, f.landed(1), f.fulls()], ['delivered', true, 1]);
+  goes();
+  await run.ends(last);
+  assert.ok(f.landed(2));
+  assert.deepEqual(f.get(last).evidence.files, ['note2.txt']);
+  assert.deepEqual(f.get(last).evidence.gates, ['check', 'regression']);
+});
+
+test('A ticket corrected, then landed by itself, keeps its last form under the one built on it', async (t) => {
+  const f = chaining(t, PASSES);
+  const goes = f.holds(2);
+  const [first, last] = [1, 2].map((n) => f.note(n));
+  const run = f.service();
+  await run.opens(2);
+  f.cli('stop', last);
+  f.cli('note', first, 'Write note1.txt again, better.');
+  await run.ends(first);
+  goes();
+  f.cli('go', last);
+  await run.ends(last);
+  assert.equal(f.git('show', f.main() + ':note1.txt').trim(), 'Better');
+  assert.ok(f.landed(2));
+  assert.deepEqual(f.get(last).evidence.files, ['note2.txt']);
+  assert.deepEqual([f.fulls(), f.tries()], [2, 2]);
+});
+
+test('A chain that the machine cuts lands once, and nothing of it stays behind', async (t) => {
+  const f = chaining(t, PASSES);
+  f.cli(
+    'init',
+    '--project',
+    'demo',
+    '--deploy',
+    `echo x >> '${f.tmp}/tries'; ${gated(f.tmp)}`,
+    '--accept',
+  );
+  const ids = [1, 2].map((n) => f.note(n));
+  let run = f.service();
+  await run.rests(ids[0]);
+  const db = new DatabaseSync(join(f.dir, 'profiles', 'local', 'store.sqlite'));
+  db.exec('PRAGMA busy_timeout=5000');
+  const { data } = db.prepare('SELECT data FROM tickets WHERE id=?').get(ids[0]);
+  await until(
+    () => existsSync(join(f.tmp, 'began')),
+    () => 'the deployment · ' + run.log(),
+    40000,
+  );
+  // Its files are free, like those of the ticket that has taken it along.
+  await until(() => f.get(ids[0]).point?.with === ids[1], 'the files of the first one');
+  assert.match(f.run('show', ids[0]).stdout, /On its way with another ticket, which holds its work\./);
+  const { pid } = JSON.parse(readFileSync(marker(f, ids[1]), 'utf8'));
+  run.child.kill('SIGKILL');
+  process.kill(pid, 'SIGKILL');
+  await until(() => over(pid), 'the end of the job');
+  writeFileSync(join(f.tmp, 'gate'), '');
+  run = f.service();
+  await run.ends(...ids);
+  assert.deepEqual([f.fulls(), f.tries()], [1, 2]);
+  // Left there by a job that could not close it, it is closed all the same.
+  db.prepare('UPDATE tickets SET rev=rev+1,data=? WHERE id=?').run(data, ids[0]);
+  db.close();
+  assert.equal(f.get(ids[0]).state, 'landing');
+  run.child.kill();
+  run = f.service();
+  await run.ends(ids[0]);
+  assert.deepEqual([f.fulls(), f.tries()], [1, 2]);
+  const [first, last] = ids.map((id) => f.get(id).milestones.map((m) => [m.stage, m.reference]));
+  assert.deepEqual(first, last);
+});
+
+test('Tickets that land together go out as one request, with a commit for each', async (t) => {
+  const f = chaining(t, PASSES);
+  const request = forge(f, 'github', { RELAIS_FORGE_PENDING: '2' });
+  const merge = `echo "$RELAIS_TICKET with $RELAIS_WITH" > '${f.tmp}/merged'; ${SQUASH}`;
+  const ship = ['--delivery', 'github', '--merge', 'squash', '--merge-command', merge];
+  f.cli('init', '--project', 'demo', ...ship, '--deploy', gated(f.tmp), '--accept');
+  const ids = [f.note(1, 'feat: first note'), f.note(2, 'fix: second note')];
+  const main = f.main();
+  const run = f.service();
+  await until(() => existsSync(join(f.tmp, 'began')), run.how('the deployment'), 60000);
+  // The files of both are free.
+  await until(() => f.get(ids[0]).point?.with === ids[1], run.how('the files of the first one'));
+  assert.deepEqual([f.get(ids[1]).state, f.get(ids[1]).point.text], ['approval', DEPLOYED]);
+  writeFileSync(join(f.tmp, 'gate'), '');
+  await run.ends(...ids);
+  const { title, body, shown } = request();
+  assert.equal(title, 'feat: first note');
+  for (const text of [...ids, 'feat: first note']) assert.ok(body.includes(text), body);
+  const names = f.git('log', '--format=%s', `${main}..${shown}`).split('\n');
+  assert.deepEqual(names, ['fix: second note', 'feat: first note']);
+  assert.equal(f.git('diff', '--name-only', main, shown + '^'), 'note1.txt');
+  assert.equal(readFileSync(join(f.tmp, 'merged'), 'utf8').trim(), `${ids[1]} with ${ids[0]}`);
+  const [first, last] = ids.map(f.get);
+  assert.deepEqual([first.delivery, last.delivery, f.fulls()], [last.link, last.link, 1]);
+  // A ticket that depends on the first one finds its work on the base.
+  assert.deepEqual(
+    first.milestones.map((m) => [m.stage, m.reference]),
+    ['merged', 'deployed'].map((stage) => [stage, f.main().slice(0, 12)]),
+  );
+  assert.ok(f.landed(1) && f.landed(2));
+});
+
+test('A request whose checks fail stops the last ticket, and the one under it has its own', async (t) => {
+  const f = chaining(t, PASSES);
+  const request = forge(f, 'github', { RELAIS_FORGE_RED: 'Note 2' });
+  f.cli('init', '--project', 'demo', '--delivery', 'github', '--merge', 'squash', '--deploy', '');
+  const [first, last] = [1, 2].map((n) => f.note(n));
+  const run = f.service();
+  await run.ends(first);
+  const { state, link } = f.get(last);
+  assert.deepEqual([state, link], ['paused', undefined]);
+  assert.deepEqual([f.landed(1), f.landed(2), f.fulls()], [true, false, 2]);
+  assert.equal(request().title, 'Note 1');
+  assert.deepEqual(f.roles(first), ['worker']);
+});
+
+test('A note to a ticket on its way with another one is read if that one fails', async (t) => {
+  const f = chaining(t, PASSES);
+  const red = { RELAIS_FORGE_PENDING: '1000000', RELAIS_FORGE_RED: 'Note 2' };
+  const request = forge(f, 'github', red);
+  f.cli('init', '--project', 'demo', '--delivery', 'github', '--merge', 'squash', '--deploy', '');
+  const [first, last] = [1, 2].map((n) => f.note(n));
+  const run = f.service();
+  await until(() => f.get(first).point?.with === last, run.how('the request'), 60000);
+  f.cli('note', first, 'Write note1.txt again, better.');
+  request.host('green');
+  await run.ends(first);
+  assert.deepEqual([f.get(last).state, f.roles(first)], ['paused', ['worker', 'worker']]);
+  assert.equal(f.git('show', f.main() + ':note1.txt').trim(), 'Better');
+});
+
+test('A deployment that fails once for two tickets is run again once for both', async (t) => {
+  const f = chaining(t, PASSES);
+  const deploy = `echo x >> '${f.tmp}/tries'; test -e '${f.tmp}/repaired'`;
+  f.cli('init', '--project', 'demo', '--deploy', deploy, '--accept');
+  const [first, last] = [1, 2].map((n) => f.note(n));
+  const run = f.service();
+  await until(() => f.get(last).state === 'paused', run.how('the failure'), 60000);
+  assert.ok(f.landed(1) && f.landed(2));
+  // Another ticket may come and go: what has landed waits for the person.
+  const other = f.cli('ticket', 'Other', '--criteria', 'Write note3.txt', '--scope', 'note3.txt').id;
+  f.cli(
+    'init',
+    '--project',
+    'demo',
+    '--deploy',
+    `test -e '${f.tmp}/other' || { ${deploy}; }`,
+    '--accept',
+  );
+  writeFileSync(join(f.tmp, 'other'), '');
+  f.cli('launch', other);
+  await run.ends(other);
+  assert.deepEqual([f.get(first).state, f.get(first).point.with, f.tries()], ['landing', last, 1]);
+  rmSync(join(f.tmp, 'other'));
+  writeFileSync(join(f.tmp, 'repaired'), '');
+  f.cli('recheck', last);
+  await run.ends(last, first);
+});
+
 test('The worktree of a delivered ticket goes after a while, and its branch stays', async (t) => {
   const f = start(t, 'apart');
   f.rule();

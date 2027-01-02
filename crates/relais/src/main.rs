@@ -10,6 +10,7 @@ macro_rules! re {
 mod agent;
 mod alerts;
 mod backlog;
+mod chain;
 mod chat;
 mod client;
 mod commands;

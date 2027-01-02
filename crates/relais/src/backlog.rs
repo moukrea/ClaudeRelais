@@ -2,7 +2,7 @@
 //! device, and what each of the others waits for. The service starts them in
 //! this order, and the commands and a conversation show it.
 use crate::{
-    agent,
+    agent, chain,
     client::Client,
     commands::{init, output},
     common::*,
@@ -54,10 +54,13 @@ pub(crate) struct Row<'a> {
     pub steps: Vec<V>,
     /// Its rank among those that may start, whatever their project.
     pub rank: Rank<'a>,
+    /// The ticket at rest that it starts from, to land with it.
+    pub on: Option<&'a V>,
 }
 /// What was cut comes first, then the tickets of this person, the most urgent
-/// ones, those that change no file of a work not delivered yet, the oldest.
-pub(crate) type Rank<'a> = (bool, bool, i64, bool, i64, &'a str);
+/// ones, those that a work at rest waits for, those that change no file of a work
+/// not delivered yet, the oldest.
+pub(crate) type Rank<'a> = (bool, bool, i64, i64, i64, &'a str);
 impl Row<'_> {
     /// The name of the permit its launch leaves.
     pub fn launch(&self) -> String {
@@ -486,6 +489,7 @@ pub(crate) fn plan<'a>(
         stuck: None,
         steps: vec![],
         rank: Rank::default(),
+        on: None,
     };
     let (mut rows, mut queue, mut rest) = (vec![], vec![], vec![]);
     let mut busy = vec![];
@@ -544,7 +548,18 @@ pub(crate) fn plan<'a>(
                 Turn::Again
             }
             _ => {
-                rest.push(row(t, Turn::Waits, standing(t), 0));
+                let why = match chain::held(c, t, tickets)? {
+                    Some(one) => {
+                        format!(
+                            "{}{}{}",
+                            tr("after "),
+                            one.s("id"),
+                            tr(", which it is built on")
+                        )
+                    }
+                    None => standing(t),
+                };
+                rest.push(row(t, Turn::Waits, why, 0));
                 continue;
             }
         };
@@ -565,26 +580,43 @@ pub(crate) fn plan<'a>(
             });
             continue;
         }
-        queue.push((Rank::default(), t, turn))
+        queue.push((Rank::default(), t, turn, None))
     }
     let needs = needs(tickets, account, takes);
     // Work that has not landed yet would conflict with a change made next to it.
     let kept = |t: &&V| t.has("claim") && !runs(t) && !rests(t);
     let unlanded = tickets.iter().filter(kept).collect::<Vec<_>>();
-    for (rank, t, turn) in &mut queue {
+    let resting = tickets.iter().filter(|t| chain::holds(t));
+    let resting = resting.collect::<Vec<_>>();
+    let chains = !resting.is_empty() && !hand && chain::may(c, project, r, || Ok(me.clone()))?;
+    for (rank, t, turn, on) in &mut queue {
         let (t, cut) = (*t, *turn == Turn::Again);
         let (theirs, priority) = needs[t.s("id")];
-        let near = !cut && unlanded.iter().any(|u| shares(t, u));
+        if chains && !cut {
+            *on = chain::top(c, r, t, tickets)?
+        }
+        let near = if on.is_some() {
+            0
+        } else {
+            1 + i64::from(!cut && unlanded.iter().any(|u| shares(t, u)))
+        };
         *rank = (!cut, theirs, priority, near, t.i("created"), t.s("id"))
     }
     queue.sort_by_key(|(rank, ..)| *rank);
-    let (all, room) = (places(me, project), jobs::room(c)?);
+    let (all, mut room) = (places(me, project), jobs::room(c)?);
+    // The agent of a work at rest leaves its place, if it has not already.
+    for t in &resting {
+        room += i64::from(jobs::seated(c, t.s("id"))?)
+    }
     let (mut taken, mut left) = (busy.len() as i64, room);
     // The end of a run is an event, and the silence of its device is not.
     let watched = |t: &&&V| t["claim"].b("watched") && t["claim"]["device"] != c.device();
     let silent = busy.iter().filter(watched).map(|t| heard(t)).min();
     let mut ahead: Vec<&V> = vec![];
-    for (rank, t, turn) in queue {
+    let mut under = BTreeSet::new();
+    for (rank, t, turn, on) in queue {
+        // Two of them never start from the same one.
+        let on = on.filter(|on| !under.contains(on.s("id")));
         // What stops it would stop any other one there, and takes no turn away.
         // A person who asks by hand sees for themselves.
         let halted = if hand { V::Null } else { halt::wait(c, t)? };
@@ -609,6 +641,12 @@ pub(crate) fn plan<'a>(
                     let first = ahead.iter().find(|a| shares(t, a));
                     first.and_then(|a| why("same files, after ", a))
                 })
+                // One at rest keeps its files for the ticket that starts from it.
+                .or_else(|| {
+                    let mut all = resting.iter().filter(|_| on.is_none());
+                    let other = all.find(|o| shares(t, o));
+                    other.and_then(|o| why("same files as ", o))
+                })
         }
         // The store may count more of them: an earlier release also counts a
         // device gone silent, and another clock is late. It would refuse.
@@ -632,6 +670,7 @@ pub(crate) fn plan<'a>(
         let next = Row {
             steps: steps(c, t)?,
             rank,
+            on,
             ..row(t, turn, String::new(), 0)
         };
         if let Some(why) = spoiled(c, project, r, &next) {
@@ -644,10 +683,28 @@ pub(crate) fn plan<'a>(
         }
         taken += 1;
         left -= 1;
+        under.extend(on.map(|on| on.s("id")));
         rows.push(next)
     }
     rows.append(&mut rest);
     Ok(rows)
+}
+/// Whether another ticket would start from this one at once, were its work to
+/// wait for it.
+pub(crate) fn followed(c: &Client, r: &V, me: &V, t: &V, tickets: &[V]) -> Result<bool> {
+    let point = json!({"kind":"forge","holds":true,"until":now()+DAY});
+    let rest = json!({"state":"landing","point":point});
+    let mut tickets = tickets.to_vec();
+    for other in &mut tickets {
+        if other["id"] == t["id"] {
+            other.merge(rest.clone())
+        }
+        // The store still counts the place that this one is about to leave.
+        other.without(&["busy"])
+    }
+    let rows = plan(c, t.s("project"), r, me, &tickets, false)?;
+    let from = |row: &Row| row.on.is_some_and(|on| on["id"] == t["id"]);
+    Ok(rows.iter().any(from))
 }
 /// What a person should know of a project beside its tickets: whether this
 /// device starts them alone, and what holds them all.
@@ -1138,6 +1195,7 @@ mod tests {
                 stuck: None,
                 steps: vec![one.clone(), two.clone()],
                 rank: Rank::default(),
+                on: None,
             };
             let why = spoiled(&c, "demo", &r, &row);
             why.is_some_and(|why| why.contains("11.00/12.00"))

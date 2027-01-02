@@ -430,7 +430,7 @@ Changing what a ticket asks for withdraws its start: ask for it again with `laun
 - Your own tickets go before those offered to everyone.
 - Priority comes next, then age. A ticket lends its priority to those it waits for: what an urgent one needs is done first. At equal priority, a ticket that names the files of work not delivered yet goes after the others.
 - A ticket that depends on others starts once they are delivered, on whichever device that happens.
-- Two tickets that change the same files do not start side by side. Relais compares what they name with `--scope`, a file with the folder that holds it included. Without `--scope` there is nothing to compare: the conflict, if any, is settled at delivery.
+- Two tickets that change the same files do not start side by side. Relais compares what they name with `--scope`, a file with the folder that holds it included. Without `--scope` there is nothing to compare: the conflict, if any, is settled at delivery. In a project that runs on its own, the second one can [start from the work of the first](#tickets-that-land-together), and both are delivered together.
 - At first, one ticket of a project runs at a time. `claude-relais admin update-project ID --parallel 3` opens three places, for everyone together.
 - The projects that start their tickets alone share the [places of a machine](#what-limits-the-spending) in this same order.
 
@@ -802,6 +802,7 @@ What passes its checks is delivered without waiting for anyone, unless it leaves
 | `Next`                                | It starts when its turn comes. The word stays the same while the service is off or during a pause                                   |
 | `Waits · after …`                     | It depends on a ticket that is not delivered yet                                                                                    |
 | `Waits · same files, after …`         | A ticket before it names the same files with `--scope`                                                                              |
+| `Waits · Ready. It lands together …`  | Its work is done. The next ticket, which changes the same files, starts from it and delivers both                                   |
 | `Waits · no free place`               | As many tickets run as the project allows                                                                                           |
 | `Waits · not before …`                | You asked for a later time                                                                                                          |
 | `Waits · Needs a reply`               | Its agent asked a question. `Needs approval` waits for you in the same way                                                          |
@@ -870,9 +871,22 @@ This adds to the settings you already have. Relais then runs the command once th
 - **One deployment runs at a time** for a project on this device. It always takes the latest state of the base, never an older one.
 - **Other tickets can start meanwhile.** It takes no agent’s place on this device, and its ticket no longer counts among those the project runs at once. The next one starts as soon as the work is merged, even if it changes the same files.
 
-The command receives `RELAIS_TICKET`, `RELAIS_COMMIT`, `RELAIS_BASE`, `RELAIS_BRANCH`, `RELAIS_REQUEST` for the address of the request, and `RELAIS_REPO` for the folder of your clone. A merge command receives the same.
+The command receives `RELAIS_TICKET`, `RELAIS_COMMIT`, `RELAIS_BASE`, `RELAIS_BRANCH`, `RELAIS_REQUEST` for the address of the request, and `RELAIS_REPO` for the folder of your clone. When [several tickets land together](#tickets-that-land-together), `RELAIS_WITH` names the others. A merge command receives the same.
 
 When it fails, the ticket stops with the end of the log. Fix the cause, then deploy again without working on the ticket a second time: `claude-relais recheck ID` after a push, `claude-relais sync ID` after a request. `claude-relais stop ID` ends one that runs, and it starts again the same way.
+
+### Tickets that land together
+
+Tickets that change the same files go one after the other. In a project that runs on its own, the next one need not wait for the delivery: it starts from the work of the one before, as soon as that is ready. The last one then delivers them all.
+
+- **One full check, one delivery.** Each ticket has its own session, its `--check` and, if it is due, its review. The `--regression` command, the merge and the deployment come once for all of them. A request holds one commit for each ticket, and names them all.
+- **When something goes wrong.** If the full check still fails after two fixes, the last ticket stops and the ones under it are delivered without it, after another full check.
+- **When you stop one of them,** those built on it wait for what you decide, and so does the request that holds it. They go on with `go ID`, or without its changes once you `retire ID`.
+- **Two or three at a time.** Relais puts three together when at most one full check in ten has failed lately, and two otherwise. `claude-relais init --chain 4` sets the number, up to five, and `--chain 1` has each ticket land by itself.
+
+This takes a `--check` and a `--regression` that differ, the service, a project whose [checks approve by rule](#who-approves-and-who-merges), and a merge that waits for nobody. The tickets ask for a `command` or `regression` proof, and are done on the same device. With a `regression` proof, a ticket runs the full check itself: it only comes last. On a shared store, [update it](cloudflare.md#update) first.
+
+A ticket with no other one to follow it is delivered at once. So is one that you deliver yourself with `claude-relais land ID`. `show ID` says what a ticket is built on, and `status --plan` what it waits for.
 
 ### What waits for you
 
@@ -915,6 +929,7 @@ The **Inbox** of the dashboard shows the same, and so does the next message of a
 | Tickets side by side        | 1, at most 8                      | `admin update-project shop --parallel 3`   | One project, all devices together                      |
 | Tickets on a machine        | 3, at most 16                     | `tune --max-runs 5`                        | All projects and profiles of this machine              |
 | A busy machine              | 60% of the time                   | `tune --max-pressure 90`, 0 for no limit   | This machine. Above it, nothing new starts alone       |
+| Tickets that land together  | 2 or 3, at most 5                 | `init --chain 4`, 1 for none               | One project on one device                              |
 | Decisions that wait for you | 5                                 | `init --max-decisions 10`, or with `tune`  | Your account. Beyond that, nothing new starts          |
 | Questions of a ticket       | 2, at most 100                    | `admin update-project shop --questions 10` | One ticket                                             |
 | Requests of a session       | 300, at most 500                  | `init --turns 200`                         | One agent session                                      |

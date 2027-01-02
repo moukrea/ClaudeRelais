@@ -19,6 +19,7 @@ use crate::{
 };
 use std::sync::{mpsc, Arc, Mutex};
 mod call;
+mod chain;
 mod proof;
 mod ship;
 pub(crate) use call::TOGETHER;
@@ -260,20 +261,25 @@ fn request(t: &V) -> String {
     let asked = ["title", "criteria", "scope", "proof", "keepTests", "design"];
     digest(asked.map(|k| t[k].to_string()).join("\n"))
 }
+/// Whether a ticket still asks for what was handed in for it. Sent back in other
+/// words than those kept with that, it asks for something else.
+fn answers(t: &V, handed: &V) -> bool {
+    let same = |key: &str, now: &V| handed[key].is_null() || handed[key] == *now;
+    same("request", &json!(request(t))) && same("again", &t["lastAnswer"])
+}
 /// What a session had handed in, if the work still stands as it left it and
 /// the ticket still asks for the same. An edit can also take back the plan that
 /// the guided path hands in with it: a session then writes it again.
 fn left(t: &V, w: &V, r: &V, events: &[V]) -> Result<Option<V>> {
     let handed = &w["handed"];
-    let same = handed["request"].is_null() || handed["request"] == request(t);
     let planned = plain(t, r)
         || (t.has("plan") || t["route"] == "express")
             && (t["risk"] != "high" || t.b("planOK") || by_change(t, w, r, events));
     let stands = handed.is_object()
-        && same
+        && answers(t, handed)
         && planned
         && !git::dirty(tree(w))?
-        && git::at(tree(w), "HEAD")? == handed.s("sha");
+        && git::at(tree(w), "HEAD")? == git::handed(w);
     Ok(stands.then(|| handed.clone()))
 }
 /// The session had ended and handed its answer in: what stopped came after it.
@@ -337,9 +343,17 @@ pub(crate) fn fitted(v: &V, max: usize) -> Result<String> {
     let room = max.saturating_sub(units(&notice));
     Ok(format!("{}{notice}", excerpt(&text, room).trim_end()))
 }
+/// This answer, or another one while the store is out of reach: the work goes on,
+/// and its delivery asks again.
+fn or_away<T>(answer: Result<T>, other: T) -> Result<T> {
+    match answer {
+        Err(e) if away(&e) => Ok(other),
+        said => said,
+    }
+}
 /// Whether a shared store is out of reach for now. It may have done what it was
 /// asked all the same: only its answer is lost.
-fn away(e: &anyhow::Error) -> bool {
+pub(crate) fn away(e: &anyhow::Error) -> bool {
     let told = |f: &Fault| f.0 == 429 || !(400..500).contains(&f.0);
     e.is::<reqwest::Error>() || e.downcast_ref::<Fault>().is_some_and(told)
 }
@@ -370,6 +384,10 @@ pub(crate) struct Runner<'a> {
     silent: bool,
     /// How many times in a row the host of its request has wanted a sign-in.
     unsigned: u32,
+    /// Whether another ticket goes on from this one, and when that was asked.
+    followed: Option<(Instant, bool)>,
+    /// Nobody else runs the full check of this work.
+    whole: bool,
     lease: Arc<Mutex<V>>,
 }
 impl<'a> Runner<'a> {
@@ -392,6 +410,8 @@ impl<'a> Runner<'a> {
             patched: false,
             silent: false,
             unsigned: 0,
+            followed: None,
+            whole: false,
             lease: Arc::default(),
         })
     }
@@ -483,10 +503,10 @@ impl<'a> Runner<'a> {
         let next = self.t.i("rev") + 1;
         let ticket = &details["ticket"];
         let ours = !body.has("session") || ticket["claim"]["session"] == body["session"];
+        // Someone else may have taken these two at the same moment.
+        let told = matches!(action, "note" | "revision");
         let step = |e: &V| {
-            e.i("rev") == next
-                && e["action"] == action
-                && (action != "note" || e["detail"] == body["text"])
+            e.i("rev") == next && e["action"] == action && (!told || e["detail"] == body["text"])
         };
         if !ours || !details["events"].list().iter().any(step) {
             return Ok(false);
@@ -792,12 +812,15 @@ impl<'a> Runner<'a> {
         if !paused && old.is_object() {
             git::remake(self.c, t)?;
         }
+        let under = self.starts_from(&live)?;
+        let stands = paused && self.stands(&old)?;
         // A review cut short is taken up again on the same commit, unless its
         // session has a note to read that no person would read after it.
         let review = paused
             && !manual
             && t["point"]["step"] == "review"
             && !(self.noted() && (intermediate(t) || self.unattended()?))
+            && stands
             && git::submitted(self.c, t, r, &old, &live).unwrap_or(false);
         // So is a delivery cut short, even once its commit is on the branch.
         let landing = paused
@@ -814,7 +837,7 @@ impl<'a> Runner<'a> {
         // Nobody named this ticket: it does not start beside another one that
         // changes the same files.
         let auto = !paused && self.alone();
-        self.set(if paused{"resume"}else{"claim"},json!({"session":id,"auto":auto.then_some(true),"review":review.then_some(true),"landing":landing.then_some(true),"manual":(manual&&(self.opts.b("chat")||!self.opts.b("recheck"))).then_some(true),"watch":!manual&&!self.c.local(),"managed":!manual&&envvar("RELAIS_MANAGED")=="1"}).compact())?;
+        self.set(if paused{"resume"}else{"claim"},json!({"session":id,"auto":auto.then_some(true),"on":(!under.ids.is_empty()).then_some(&under.ids),"review":review.then_some(true),"landing":landing.then_some(true),"manual":(manual&&(self.opts.b("chat")||!self.opts.b("recheck"))).then_some(true),"watch":!manual&&!self.c.local(),"managed":!manual&&envvar("RELAIS_MANAGED")=="1"}).compact())?;
         self.executing = true;
         if manual {
             // In a person's hands, it is no longer what was cut short.
@@ -827,7 +850,12 @@ impl<'a> Runner<'a> {
             self.w = old;
             return Ok(());
         }
-        self.w = git::prepare(self.c, &self.t, &self.r, !self.opts.b("machine"))?;
+        let worker = !self.opts.b("machine");
+        if under.ids.is_empty() {
+            self.prepared(worker)?
+        } else {
+            self.w = git::prepare_on(self.c, &self.t, &self.r, worker, &under)?
+        }
         if combined {
             self.w["peers"] = json!(peers);
             git::save(self.c, &self.w)?
@@ -899,7 +927,8 @@ impl<'a> Runner<'a> {
     }
     /// What a session had handed in when the machine stopped the job, if the
     /// work still stands as that session left it: its answer, or the evidence
-    /// of a review or a delivery that was cut short.
+    /// of a review or a delivery that was cut short. So does what was sent back
+    /// only because the tickets that it is built on have changed.
     fn finished(&mut self) -> Result<Option<V>> {
         if self.opts.b("manual") || self.t["state"] != "paused" {
             return Ok(None);
@@ -911,7 +940,7 @@ impl<'a> Runner<'a> {
         let details = self.details()?;
         self.noted = unheard(&details, w["told"].as_i64());
         let (t, before) = (&self.t, &self.t["evidence"]);
-        if t["point"]["kind"] != "machine" {
+        if t["point"]["kind"] != "machine" && !w["handed"].has("again") {
             return Ok(None);
         }
         if !before.is_object() {
@@ -968,17 +997,31 @@ impl<'a> Runner<'a> {
             && by_change(t, &self.w, r, self.details()?["events"].list());
         Ok(!holds)
     }
-    /// A session that ended without leaving a mark in the files has settled their
-    /// conflicts: what sends the work back to it does not ask for that again.
+    /// Whoever worked here and left no mark in the files has settled what they
+    /// were told of: nobody asks for that again. What comes after is for the next
+    /// session.
     fn settled(&mut self) {
         if git::conflicted(&self.w).is_empty() {
-            self.w.without(&["conflicts"])
+            git::settled(&mut self.w)
         }
+    }
+    /// Goes on with work that was sent back, and says what still stands of it.
+    fn again(&mut self) -> Result<Option<V>> {
+        let done = self.finished()?;
+        // Another ticket may hold the place, on this machine or in the project:
+        // the service takes up what it started once it is free. Nothing comes
+        // back to what a person started: it goes on, even on a full machine.
+        let place = jobs::seat(self.c, self.t.s("id"));
+        if place.is_err() && backlog::resumes(self.c, &self.t) {
+            place?
+        }
+        self.reserve()?;
+        Ok(done)
     }
     /// The merge of a new base waits for a session in the worktree. On the plain
     /// path, it is told so with whatever else it is told.
     fn unsettle(&mut self, text: String) {
-        self.followup = if self.w.has("conflicts") && !plain(&self.t, &self.r) {
+        self.followup = if git::opens(&self.w) && !plain(&self.t, &self.r) {
             [git::unsettled(&self.w), text].join("\n\n").trim().into()
         } else {
             text
@@ -993,7 +1036,7 @@ impl<'a> Runner<'a> {
             if s.opts.b("manual") {
                 return Ok(());
             }
-            if s.w.has("conflicts") {
+            if git::opens(&s.w) {
                 // Its checks would only fail: a session settles them first.
                 done = None;
                 s.unsettle(String::new())
@@ -1036,9 +1079,14 @@ impl<'a> Runner<'a> {
                         return Err(e);
                     }
                     fixes += 1;
-                    s.settled();
+                    let under = git::Under::of(&s.w).ids.join(", ");
+                    let yours = if under.is_empty() {
+                        "If it does not come from your change".to_owned()
+                    } else {
+                        format!("This work lands together with {under}, which it is built on: what comes from there is yours to fix too. If it comes from neither")
+                    };
                     s.unsettle(format!(
-                        "Quoted test output. Fix this failure without weakening the checks. If it does not come from your change, leave everything as it is, say so and stop: a person will look.\n{e}"
+                        "Quoted test output. Fix this failure without weakening the checks. {yours}, leave everything as it is, say so and stop: a person will look.\n{e}"
                     ));
                     // No commit holds a folder in the way of the checks: once
                     // removed, the same content is worth another run.
@@ -1070,16 +1118,12 @@ impl<'a> Runner<'a> {
                     return Ok(());
                 };
                 if paused {
-                    // Another ticket may hold the place, on this machine or in
-                    // the project: the service takes up what it started once it
-                    // is free. Nothing comes back to what a person started: it
-                    // goes on, even on a full machine.
-                    let place = jobs::seat(s.c, s.t.s("id"));
-                    let waits = place.is_err() && backlog::resumes(s.c, &s.t);
-                    let place = if waits { place } else { Ok(()) };
-                    place.and_then(|()| s.reserve()).inspect_err(|_| {
+                    done = s.again().inspect_err(|_| {
                         let _ = continuation::cut(s.c, &s.t);
                     })?
+                }
+                if git::opens(&s.w) {
+                    done = None
                 }
                 s.unsettle(text)
             }
@@ -1151,6 +1195,7 @@ impl<'a> Runner<'a> {
         if self.question(&data)? {
             return Ok(());
         }
+        self.settled();
         // The same files would fail the same checks, for the same price.
         if self.refused.is_some() && self.refused == Some(git::content(tree(&self.w))?) {
             let said = if data.s("said").is_empty() {
@@ -1260,5 +1305,24 @@ mod tests {
         // Nothing to keep is still an error: the session wrote no plan.
         assert!(fitted(&json!(""), 1600).is_err());
         assert!(fitted(&json!(null), 1600).is_err());
+    }
+    #[test]
+    fn work_sent_back_in_other_words_is_for_a_session() {
+        let t = json!({"title":"Note","lastAnswer":"It goes on from there."});
+        let handed = json!({"request":request(&t)});
+        assert!(answers(&t, &handed) && answers(&t, &json!({})));
+        let again = handed.with(json!({"again":"It goes on from there."}));
+        assert!(answers(&t, &again));
+        for (key, other) in [("lastAnswer", "Say why."), ("title", "Notes")] {
+            let mut t = t.clone();
+            t[key] = json!(other);
+            assert!(!answers(&t, &again), "{key}");
+        }
+    }
+    #[test]
+    fn a_silent_store_does_not_decide_what_a_work_is_built_on() {
+        assert!(or_away(Err(fault(503, "Store unavailable")), true).unwrap());
+        assert!(or_away(Err(fault(409, "Ticket changed")), true).is_err());
+        assert!(!or_away(Ok(false), true).unwrap());
     }
 }

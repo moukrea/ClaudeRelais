@@ -381,7 +381,7 @@ test('A resumed session that compacts finds its ticket again, then what it was t
 
 test('A delivery leaves its closing message to the next ticket on the same subject', (t) => {
   const { cli, draft, seen } = recorded(t, 'series');
-  const left = 'Left by the tickets delivered before';
+  const left = 'Left by the tickets done before';
   const first = draft('--start', '--topic', 'The answer');
   assert.equal(first.state, 'delivered');
   assert.ok(!seen().opening.includes(left));
@@ -399,7 +399,7 @@ test('A delivery leaves its closing message to the next ticket on the same subje
 
 test('A ticket on another subject is told nothing of the earlier ones, unless it shares their files', (t) => {
   const { cli, draft, seen } = recorded(t, 'series');
-  const left = 'Left by the tickets delivered before';
+  const left = 'Left by the tickets done before';
   draft('--start', '--topic', 'The answer');
   const start = (scope) =>
     cli(

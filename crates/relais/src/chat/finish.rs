@@ -972,7 +972,7 @@ impl Conversation {
         }
         if failed {
             return Ok(again(&match back {
-                Ok(w) if w.has("conflicts") => {
+                Ok(w) if git::opens(&w) => {
                     format!("{id} · {} Then conclude again.", git::unsettled(&w))
                 }
                 Ok(_) => format!("{id} · {}\n\nQuoted test output. Fix this failure in the worktree without weakening the checks, then conclude again. If it does not come from your change, leave everything as it is and tell the person.",cut(&error,6000)),

@@ -4,7 +4,10 @@ use super::*;
 use crate::forge::{pace, rest, unreached, unsigned};
 
 /// How long a merge request is watched before it is left to a person.
-const WATCH: Duration = Duration::from_secs(2 * 3600);
+fn watch() -> Duration {
+    let most = envvar("RELAIS_TEST_WATCH_MS").parse();
+    Duration::from_millis(most.unwrap_or(2 * 3600 * 1000))
+}
 /// The time a host may take before it reports the first check.
 const LATE: Duration = Duration::from_secs(90);
 
@@ -15,7 +18,7 @@ fn stuck(e: &anyhow::Error) -> Result<V> {
 }
 impl Runner<'_> {
     /// A finished work does not stop because its host is away for a moment.
-    fn insist<T>(&self, mut ask: impl FnMut() -> Result<T>) -> Result<T> {
+    pub(super) fn insist<T>(&self, mut ask: impl FnMut() -> Result<T>) -> Result<T> {
         let timer = Instant::now();
         for wait in [2, 10, 30, 60] {
             let answer = ask();
@@ -102,13 +105,17 @@ impl Runner<'_> {
             }
         }
         check!(carried, 409, "Merged commit not found on the base");
+        self.brings(commit).map(Some)
+    }
+    /// The commit by which the base of the remote has the work of this one.
+    pub(super) fn brings(&self, commit: &str) -> Result<V> {
         let tip = self.tip()?;
-        let merged = if git::ancestor(dir, commit, &tip)? {
+        let merged = if git::ancestor(source(&self.w), commit, &tip)? {
             commit
         } else {
             &tip
         };
-        Ok(Some(json!({"stage":"merged","reference":cut(merged, 12)})))
+        Ok(json!({"stage":"merged","reference":cut(merged, 12)}))
     }
     /// The merge of the project itself, when it has its own command.
     fn own_merge(&self, commit: &str) -> Result<bool> {
@@ -185,9 +192,10 @@ impl Runner<'_> {
         let sha = &self.t["evidence"]["sha"];
         let body = json!({"sha":sha,"text":forge::DEPLOYS,"lasts":self.patience()});
         match self.set("rest", body) {
-            Err(e) if !away(&e) && status(&e) != 404 => Err(e),
-            _ => Ok(()),
+            Err(e) if !away(&e) && status(&e) != 404 => return Err(e),
+            _ => self.frees(),
         }
+        Ok(())
     }
     /// Deploy the base as the remote has it: never an older state than the
     /// one already there. One deployment at a time for a project.
@@ -250,10 +258,13 @@ impl Runner<'_> {
         if !self.r.s("deploy").is_empty() {
             jobs::paid(self.c, self.t.s("id"))?;
             self.reached()?;
-            self.deploys()?
+            self.deploys()?;
+            self.frees()
         }
-        let stage = self.deploy(&commit)?;
-        let stages = self.recorded(stage.into_iter().collect())?;
+        let stages = self.deploy(&commit)?.into_iter().collect::<Vec<_>>();
+        // What this does not close here, the service does.
+        let _ = self.closes(self.t.s("link"), &commit, &stages);
+        let stages = self.recorded(stages)?;
         self.set(
             "merged",
             json!({"sha":self.t["evidence"]["sha"],"link":self.t["link"],"delivery":self.t["link"],"stages":stages}).compact(),
@@ -355,7 +366,8 @@ impl Runner<'_> {
                 }
             };
             misses = 0;
-            watched += looked.elapsed().min(pace() * 4);
+            let spent = looked.elapsed().min(pace() * 4);
+            watched += spent;
             looked = Instant::now();
             let (state, over) = (forge::pipeline(&info), info.b("merged") || info.b("closed"));
             let waits = match state {
@@ -364,7 +376,7 @@ impl Runner<'_> {
                 forge::Pipeline::Silent => asked || since.elapsed() < LATE.min(pace() * 6),
                 forge::Pipeline::Green => asked,
             };
-            if !over && watched > WATCH {
+            if !over && watched > watch() {
                 return Ok(());
             }
             if !over && waits {
@@ -396,6 +408,10 @@ impl Runner<'_> {
                 drop(turn);
                 return self.merged(&info);
             }
+            let on = self.footing();
+            let Some(on) = self.heard(on)? else {
+                continue;
+            };
             check!(
                 !over,
                 409,
@@ -406,10 +422,33 @@ impl Runner<'_> {
                     "Pipeline failed. Read the Git host logs and describe the correction before resuming.",
                 ));
             }
-            if clashes {
-                self.corrected(tr(
-                    "What landed since conflicts with this request. Resume it to settle the conflict.",
-                ))?;
+            if on.waits {
+                // Someone has stopped or corrects a ticket that this request
+                // holds: what becomes of it is known first, however long that
+                // takes. Nothing is under way meanwhile.
+                drop(turn);
+                jobs::idle(self.c, self.t.s("id"), true)?;
+                self.unsigned = 0;
+                watched -= spent;
+                rest(&self.stop, pace() * 4)?;
+                looked = Instant::now();
+                continue;
+            }
+            let moved = crate::chain::stale(&self.w, &on);
+            if clashes || moved {
+                let text = tr(if moved {
+                    chain::MOVED
+                } else {
+                    "What landed since conflicts with this request. Resume it to settle the conflict."
+                });
+                if !clashes {
+                    // Its own work stands: no session is due for it, unless someone
+                    // sends it back first, in words of their own.
+                    let (e, asked) = (self.t["evidence"].clone(), request(&self.t));
+                    self.w["handed"] = e.with(json!({"request":asked,"again":text}));
+                    git::save(self.c, &self.w)?
+                }
+                self.corrected(text)?;
                 self.owing = true;
                 return Ok(());
             }

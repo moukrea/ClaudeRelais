@@ -1,5 +1,5 @@
 use super::*;
-use crate::{backlog, forge};
+use crate::{backlog, chain, forge};
 fn labels() -> &'static V {
     static DATA: OnceLock<V> = OnceLock::new();
     &DATA.get_or_init(|| {
@@ -49,6 +49,7 @@ pub(crate) fn decision(point: &V) -> V {
             "Merged. Check its deployment.",
             "Fusionné. Vérifier le déploiement.",
         ),
+        chain::WAITS | chain::LEAVES => tr(point.s("text")),
         _ => return p,
     };
     p["text"] = json!(text);
@@ -85,6 +86,7 @@ pub(crate) fn event(action: &str, raw: &str) -> String {
             "refresh" => tr(raw).into(),
             "review" => raw.replacen("Manual review · ", "Relecture humaine · ", 1),
             "note" | "rest" if raw == forge::DEPLOYS => "Fusionné. Déploiement en cours.".into(),
+            "rest" => tr(raw).into(),
             "ask" => raw
                 .replacen(
                     "One question too many. Clarify the ticket. ",
@@ -321,13 +323,17 @@ fn ticket(data: &V) -> String {
                     e["assumptions"].strings().join("\n")
                 ))
             }
+            if e.b("later") {
+                rows.push(tr("Its full check is that of the ticket it lands with.").into())
+            }
         }
-        if !t["depends"].list().is_empty() {
-            rows.push(format!(
-                "{}{}",
-                tr("Dependencies · "),
-                t["depends"].strings().join(" ")
-            ))
+        for (name, k) in [("Dependencies · ", "depends"), ("Built on · ", "on")] {
+            if !t[k].list().is_empty() {
+                rows.push(format!("{}{}", tr(name), t[k].strings().join(" ")))
+            }
+        }
+        if t["point"].has("with") {
+            rows.push(format!("{}{}", tr("Lands with · "), t["point"].s("with")))
         }
         if t.i("hidden") > 0 {
             rows.push(format!(

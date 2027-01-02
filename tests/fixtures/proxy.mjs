@@ -1,8 +1,9 @@
 // Stands in front of a shared store: answers as release 0.21.0 does, or fails
 // where a test asks for it. That release does not know how to withdraw a start,
 // takes any edit for that, and does not compare the files of two tickets. Nor
-// does it let a delivery that has landed leave its place. This runs on a thread
-// of its own: tests wait for their commands without an event loop.
+// does it let a delivery that has landed leave its place, or a ticket start from
+// one that has not. This runs on a thread of its own: tests wait for their
+// commands without an event loop.
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
@@ -13,18 +14,23 @@ import { fileURLToPath } from 'node:url';
  * `fail` names an action and the first and last of its requests, counted from
  * one, that fail. `lost` names one and which of its requests the store takes
  * while its answer goes nowhere. `late` names one and how long, in
- * milliseconds, each of its requests waits. The file `down`, once a test or a
- * command writes it, says how many of the next requests fail, whatever they ask.
+ * milliseconds, each of its requests waits, or which one alone and how long.
+ * `hush` names one and how long nothing answers any more, once the store has
+ * taken the first of its requests. The file `down`, once a test or a command
+ * writes it, says how many of the next requests fail, whatever they ask.
  */
-export async function proxy(t, url, { older = false, fail = {}, lost = {}, late = {}, down }) {
-  const given = { workerData: { url, older, fail, lost, late, down } };
+export async function proxy(t, url, how) {
+  const { older = false, fail = {}, lost = {}, late = {}, hush = {}, down } = how;
+  const given = { workerData: { url, older, fail, lost, late, hush, down } };
   const worker = new Worker(fileURLToPath(import.meta.url), given);
   t.after(() => worker.terminate());
   const [port] = await once(worker, 'message');
   return 'http://127.0.0.1:' + port;
 }
 const seen = {};
+let quiet = 0;
 function silent(down) {
+  if (Date.now() < quiet) return true;
   if (!down || !existsSync(down)) return false;
   // Empty, it is still being written.
   const left = readFileSync(down, 'utf8').trim();
@@ -37,15 +43,16 @@ function answer(res, status, data) {
   res.end(JSON.stringify(data));
 }
 async function serve(req, res) {
-  const { url, older, fail, lost, late, down } = workerData;
+  const { url, older, fail, lost, late, hush, down } = workerData;
   let body = '';
   for await (const part of req) body += part;
   const action = req.url.split('/').at(-1);
-  seen[action] = (seen[action] ?? 0) + 1;
+  const nth = (seen[action] = (seen[action] ?? 0) + 1);
+  const [only, long] = Array.isArray(late[action]) ? late[action] : [nth, late[action]];
+  if (long && only === nth) await new Promise((done) => setTimeout(done, long));
   const [first, last] = fail[action] ?? [];
-  if ((first <= seen[action] && seen[action] <= last) || silent(down))
+  if ((first <= nth && nth <= last) || silent(down))
     return answer(res, 503, { error: 'Store unavailable' });
-  if (late[action]) await new Promise((done) => setTimeout(done, late[action]));
   if (older && action === 'hold') return answer(res, 403, { error: 'Another device owns this claim' });
   if (older && action === 'rest') return answer(res, 404, { error: 'Unknown action' });
   const { rev, ...changes } = body ? JSON.parse(body) : {};
@@ -56,8 +63,9 @@ async function serve(req, res) {
     body: req.method === 'POST' ? JSON.stringify({ ...changes, rev }) : undefined,
   });
   const text = await there.text();
-  if (lost[action] === seen[action]) return req.socket.destroy();
-  const known = (key, value) => (older && key === 'overlap' ? undefined : value);
+  if (hush[action] && nth === 1) quiet = Date.now() + hush[action];
+  if (lost[action] === nth) return req.socket.destroy();
+  const known = (key, value) => (older && ['overlap', 'chains'].includes(key) ? undefined : value);
   answer(res, there.status, JSON.parse(text, known));
 }
 if (!isMainThread) {

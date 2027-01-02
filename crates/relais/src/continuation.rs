@@ -1,13 +1,14 @@
 //! A store event is never authority to run code. A single-use local grant
 //! binds it to the checked-out tree, device, recipe, session and old budget.
 use crate::{
-    backlog,
+    backlog, chain,
     client::Client,
     common::*,
     config::State,
     dossier::{changed, put_off},
     git, halt, ipc, jobs, process,
 };
+use std::collections::BTreeMap;
 
 fn path(c: &State, id: &str) -> Result<PathBuf> {
     Ok(jobs::dir(c, id)?.join("question.json"))
@@ -50,6 +51,7 @@ fn settled(r: &V) -> V {
         "deploySeconds",
         "maxPressure",
         "tidyAfter",
+        "chain",
     ] {
         if copy[k] == usual[k] {
             copy.without(&[k])
@@ -253,6 +255,7 @@ pub(crate) fn deliver<'a>(
     portal: impl Fn(&V) -> Option<&'a str>,
 ) -> Result<Vec<V>> {
     let mut started = vec![];
+    let mut lists = BTreeMap::new();
     let page = c.list(json!({"state":"landing","limit":100}))?;
     for t in page["tickets"].list() {
         let id = t.s("id");
@@ -267,6 +270,16 @@ pub(crate) fn deliver<'a>(
         let used = attempt(c, t)?;
         if waits(c, t, &used)? {
             continue;
+        }
+        // It may have another ticket to land with.
+        if chain::linked(t) {
+            let project = t.s("project");
+            if !lists.contains_key(project) {
+                lists.insert(project, backlog::open(c, &json!(project))?);
+            }
+            if !chain::due(c, t, &lists[project])? {
+                continue;
+            }
         }
         let options = json!({"land":true,"portal":portal(t)}).compact();
         if let Ok(Some(task)) = jobs::when_free(c, t, &used, &options) {

@@ -118,20 +118,26 @@ pub(crate) fn identity(cwd: &Path) -> Vec<&'static str> {
         ]
     }
 }
-/// One commit holding the verified tree on top of the delivery base. Its
-/// dates come from the verified commit, so the same delivery always yields the
-/// same commit.
+/// One commit holding the verified tree on top of the delivery base.
 pub(crate) fn delivery_commit(
     dir: &Path,
     commit: &str,
     parent: &str,
     subject: &str,
 ) -> Result<String> {
-    let date = git(dir, &["show", "-s", "--format=%cI", commit])?;
     let tree = git(dir, &["rev-parse", &format!("{commit}:")])?;
+    dated(dir, &tree, &[parent], subject, commit)
+}
+/// A commit that holds a tree, on top of these parents. Its dates come from
+/// another commit, so that the same work always yields the same one.
+fn dated(dir: &Path, tree: &str, parents: &[&str], subject: &str, like: &str) -> Result<String> {
+    let date = git(dir, &["show", "-s", "--format=%cI", like])?;
     let mut cmd = command(dir);
-    cmd.args(identity(dir))
-        .args(["commit-tree", &tree, "-p", parent, "-m", subject])
+    cmd.args(identity(dir)).args(["commit-tree", tree]);
+    for parent in parents {
+        cmd.args(["-p", *parent]);
+    }
+    cmd.args(["-m", subject])
         .env("GIT_AUTHOR_DATE", &date)
         .env("GIT_COMMITTER_DATE", &date);
     let out = capture(&mut cmd, LIMIT, 4096)?;
@@ -226,6 +232,90 @@ fn merged(cwd: &Path, one: &str, other: &str) -> Result<(String, bool)> {
     // It prints that tree first, and nothing on any other failure.
     let tree = out.out.lines().next().filter(|line| sha(line).is_ok());
     Ok((tree.unwrap_or_default().to_owned(), out.ok))
+}
+/// One commit that holds all of these, for a ticket built on others that have
+/// not landed: what it changes is told from there. None when they do not merge
+/// by themselves.
+pub(crate) fn stacked(dir: &Path, all: &[&str]) -> Result<Option<String>> {
+    let mut base = String::new();
+    for one in all.iter().filter(|one| !one.is_empty()) {
+        if base.is_empty() || ancestor(dir, &base, one)? {
+            base = (*one).to_owned();
+            continue;
+        }
+        if ancestor(dir, one, &base)? {
+            continue;
+        }
+        let (tree, settled) = merged(dir, &base, one)?;
+        if !settled || tree.is_empty() {
+            return Ok(None);
+        }
+        let note = format!("Merge commit '{one}'");
+        base = dated(dir, &tree, &[&base, one], &note, one)?
+    }
+    Ok(Some(base).filter(|base| !base.is_empty()))
+}
+/// The commits that go out for tickets built on each other, one for each and on
+/// top of this one: each holds what the base would have with its ticket and
+/// those under it. One that does not merge there alone goes out with the next.
+pub(crate) fn piled(dir: &Path, base: &str, all: &[(&str, &str)]) -> Result<String> {
+    let held = |commit: &str| git(dir, &["rev-parse", &format!("{commit}:")]);
+    let mut top = base.to_owned();
+    for (commit, subject) in all {
+        let Some(whole) = stacked(dir, &[commit, base])? else {
+            continue;
+        };
+        let tree = held(&whole)?;
+        if tree != held(&top)? {
+            top = dated(dir, &tree, &[&top], subject, commit)?
+        }
+    }
+    Ok(top)
+}
+/// What brings the work done since `base` onto another commit, once it is merged
+/// there: it has what that commit has, and nothing else. A ticket under this work
+/// may have landed in another form, or its change may not be wanted any more.
+fn onto(dir: &Path, base: &str, other: &str) -> Result<String> {
+    if ancestor(dir, base, other)? {
+        return Ok(other.to_owned());
+    }
+    let tree = git(dir, &["rev-parse", &format!("{other}:")])?;
+    let note = format!("Merge commit '{other}'");
+    dated(dir, &tree, &[base, other], &note, other)
+}
+/// What a ticket is built on while that has not landed: the commit of the
+/// nearest of those tickets, which has the work of the others, then all of them,
+/// that one first.
+#[derive(Clone, Default, Debug, PartialEq)]
+pub(crate) struct Under {
+    pub sha: String,
+    pub ids: Vec<String>,
+    /// Those that were withdrawn since, or landed in another form: what they
+    /// changed is not to land as this work has it.
+    pub gone: Vec<String>,
+}
+impl Under {
+    /// As its worktree has it.
+    pub fn of(w: &V) -> Self {
+        let on = &w["on"];
+        Self {
+            sha: on.s("sha").into(),
+            ids: strings(&on["ids"]),
+            gone: vec![],
+        }
+    }
+}
+/// The commit of the project itself that the work of a ticket goes by. What it
+/// is built on, when that has not landed, comes on top: no full check has passed
+/// on it.
+pub(crate) fn ground(w: &V) -> &str {
+    w["on"]["ground"].as_str().unwrap_or(w.s("base"))
+}
+/// Where the work that a session has handed in stands: on its commit, or on the
+/// merge of a base that came in by itself since.
+pub(crate) fn handed(w: &V) -> &str {
+    let handed = &w["handed"];
+    handed["at"].as_str().unwrap_or(handed.s("sha"))
 }
 /// Whether two commits change the same lines, so that nobody can merge them
 /// without a decision.
@@ -1063,7 +1153,7 @@ pub(crate) fn mend(path: &Path, w: &V) -> Result<Option<&'static str>> {
         }
         let mut back = back.unwrap_or_default();
         // Relais notes those that it goes by. One that Git also names came before.
-        for commit in [w["handed"].s("sha"), w["red"].s("sha"), w.s("base")] {
+        for commit in [handed(w), w["red"].s("sha"), w.s("base")] {
             let older = named.iter().any(|known| known == commit);
             let further = back.is_empty() || !older && ancestor(path, back, commit)?;
             if !commit.is_empty() && further && readable(path, commit)? {
@@ -1544,6 +1634,11 @@ fn intact(c: &State, t: &V, r: &V, w: &V, live: &V) -> Result<bool> {
 /// Claims the worktree of a ticket on its current base. With somebody to work
 /// there, conflicts with that base are left open for them to settle.
 pub(crate) fn prepare(c: &State, t: &V, r: &V, worker: bool) -> Result<V> {
+    prepare_on(c, t, r, worker, &Under::default())
+}
+/// The same for a ticket built on another one that has not landed: its base is
+/// what the project has now, with that work on top.
+pub(crate) fn prepare_on(c: &State, t: &V, r: &V, worker: bool, under: &Under) -> Result<V> {
     let project = t.s("project");
     let s = current_base(c, project, r, t)?;
     if t.has("bundle") {
@@ -1560,6 +1655,15 @@ pub(crate) fn prepare(c: &State, t: &V, r: &V, worker: bool) -> Result<V> {
     }
     let mut w = read(c, &id)?;
     let spec = signature(t, r, source(&s))?;
+    let target = s.s("targetSha");
+    // The one of the two that has the other.
+    let ground = if !target.is_empty() && !ancestor(source(&s), target, s.s("main"))? {
+        target
+    } else {
+        s.s("main")
+    };
+    let all = [under.sha.as_str(), target, s.s("main")];
+    let built = !under.sha.is_empty();
     if w.is_object() {
         verify(c, &w)?;
         check!(
@@ -1582,9 +1686,17 @@ pub(crate) fn prepare(c: &State, t: &V, r: &V, worker: bool) -> Result<V> {
         let path = place(c, project, &id)?;
         let branch = format!("relais/{project}/{id}");
         let tip = written(source(&s), &format!("refs/heads/{branch}"))?;
+        let start = if built {
+            stacked(source(&s), &all)?.ok_or_else(|| {
+                let text = "What this ticket is built on conflicts with its base.";
+                fault(409, text)
+            })?
+        } else {
+            s.s("start").to_owned()
+        };
         // A branch with no commit of its own is all that a power cut may leave.
         check!(
-            !path.exists() && (tip.is_empty() || ancestor(source(&s), &tip, s.s("start"))?),
+            !path.exists() && (tip.is_empty() || ancestor(source(&s), &tip, &start)?),
             409,
             "Orphan branch or worktree. Inspect before resuming."
         );
@@ -1597,29 +1709,47 @@ pub(crate) fn prepare(c: &State, t: &V, r: &V, worker: bool) -> Result<V> {
                 "-B",
                 &branch,
                 path.to_str().context("Unexpected worktree")?,
-                s.s("start"),
+                &start,
             ],
         )?;
-        w=json!({"id":id,"project":project,"path":path,"branch":branch,"base":s["start"],"baseRef":s["baseRef"],"repo":s["repo"],
+        let on = built.then(|| json!({"ids":under.ids,"sha":under.sha,"ground":ground}));
+        w=json!({"id":id,"project":project,"path":path,"branch":branch,"base":start,"baseRef":s["baseRef"],"repo":s["repo"],
             "target":s["target"],"targetSha":s["targetSha"],"spec":spec,"bundle":t["bundle"],"stageHead":s["stageHead"],
-            "combinedBase":if finale(t){&s["initial"]}else{&V::Null}}).compact();
+            "combinedBase":if finale(t){&s["initial"]}else{&V::Null},"on":on}).compact();
         save(c, &w)?
     }
     let path = &tree(&w).to_owned();
-    let target = s.s("targetSha");
-    if behind(&w, &s)? {
+    // Asked for without a session, this work would land with it.
+    let open = withdrawn(&w).is_some_and(|gone| gone.has("sha"));
+    check!(worker || !open, 409, stays(&w["withdrawn"]));
+    let built = built || w.has("on");
+    let moved = Under::of(&w).sha != under.sha;
+    let missing = || ancestor(path, &under.sha, &at(path, "HEAD")?).map(|has| !has);
+    if behind(&w, &s)? || moved || !under.sha.is_empty() && missing()? {
         check!(
             !dirty(path)?,
             409,
             "Save your work before updating the base"
         );
-        let mut base = if !target.is_empty() && !ancestor(path, target, s.s("main"))? {
-            target
+        // Only its own change goes on from what it was built on before.
+        let whole = if built {
+            stacked(path, &all)?
+                .map(|whole| onto(path, w.s("base"), &whole))
+                .transpose()?
         } else {
-            s.s("main")
+            None
         };
+        let gone = taken_out(&w, under, whole.is_some())?;
+        check!(worker || !gone.has("sha"), 409, stays(&gone));
+        let stood = !handed(&w).is_empty() && at(path, "HEAD")? == handed(&w);
+        // Where they do not merge alone, the session settles them one by one.
+        let all = match &whole {
+            Some(whole) => vec![whole.as_str()],
+            None => vec![target, s.s("main"), &under.sha],
+        };
+        let mut base = whole.as_deref().unwrap_or(ground);
         let report = t["proof"] == "report";
-        for candidate in [target, s.s("main")] {
+        for candidate in all {
             if candidate.is_empty() || ancestor(path, candidate, &at(path, "HEAD")?)? {
                 continue;
             }
@@ -1654,6 +1784,24 @@ pub(crate) fn prepare(c: &State, t: &V, r: &V, worker: bool) -> Result<V> {
             break;
         }
         w["targetSha"] = json!(target);
+        if built {
+            let ground = if base == target { target } else { ground };
+            // The base may conflict before the new commit under this work is
+            // merged. Until then, this work has the former one.
+            let (head, open) = (at(path, "HEAD")?, rev(path, "MERGE_HEAD")?);
+            let has = under.sha.is_empty()
+                || ancestor(path, &under.sha, &head)?
+                || !open.is_empty() && ancestor(path, &under.sha, &open)?;
+            let sha = if has { &under.sha } else { &Under::of(&w).sha };
+            w["on"] = json!({"ids":under.ids,"sha":sha,"ground":ground})
+        }
+        if gone.is_object() {
+            w["withdrawn"] = gone
+        }
+        // Whatever stops this job next, no session has anything to add to it.
+        if stood && !opens(&w) {
+            w["handed"]["at"] = json!(at(path, "HEAD")?)
+        }
         w[if finale(t) { "combinedBase" } else { "base" }] = json!(base);
         if report {
             w["base"] = json!(at(path, "HEAD")?)
@@ -1670,14 +1818,71 @@ pub(crate) fn prepare(c: &State, t: &V, r: &V, worker: bool) -> Result<V> {
     }
     Ok(w)
 }
+/// What a session is told of the tickets withdrawn under its work, or landed in
+/// another form, whose former one is not to come back with it. What they had
+/// changed goes out with the commit that brought it, if that is part of its base
+/// and the new one is `whole`. Once a session has settled a conflict with it,
+/// only another one can tell it from the rest: the last commit that has it stays
+/// named here until then.
+fn taken_out(w: &V, under: &Under, whole: bool) -> Result<V> {
+    let (path, old, before) = (tree(w), Under::of(w).sha, &w["withdrawn"]);
+    if under.gone.is_empty() {
+        return Ok(before.clone());
+    }
+    let apart = whole && ancestor(path, &old, w.s("base"))?;
+    let stays = !apart && ancestor(path, &old, &at(path, "HEAD")?)?;
+    let left = before["sha"].as_str().or(stays.then_some(old.as_str()));
+    let ids = [strings(&before["ids"]), under.gone.clone()].concat();
+    Ok(json!({"ids":ids,"sha":left}).compact())
+}
 pub(crate) const CONFLICT: &str = "The new base conflicts with this work in ";
+pub(crate) const STAYS: &str =
+    "A session has to take out of this work what another ticket had brought: ";
+fn stays(gone: &V) -> String {
+    format!("{}{}", tr(STAYS), gone["ids"].strings().join(", "))
+}
+/// What was withdrawn under this work, for its next session. As long as it still
+/// stands on the very commit that has it, a conflict with the base comes first,
+/// and nothing tells the one from the other yet.
+fn withdrawn(w: &V) -> Option<&V> {
+    let gone = &w["withdrawn"];
+    let beneath = gone.has("sha") && gone["sha"] == w["on"]["sha"];
+    (gone.is_object() && !beneath).then_some(gone)
+}
+/// Whether a session has something to settle in this worktree before its checks.
+pub(crate) fn opens(w: &V) -> bool {
+    w.has("conflicts") || withdrawn(w).is_some_and(|gone| gone.has("sha"))
+}
+/// Whoever works in this worktree has settled what they were told of.
+pub(crate) fn settled(w: &mut V) {
+    w.without(&["conflicts"]);
+    if withdrawn(w).is_some() {
+        w.without(&["withdrawn"])
+    }
+}
 /// What whoever works in this worktree has to settle first, if anything.
 pub(crate) fn unsettled(w: &V) -> String {
-    if !w.has("conflicts") {
-        return String::new();
+    let mut all = vec![];
+    if let Some(gone) = withdrawn(w) {
+        let (ids, left) = (gone["ids"].strings(), gone.s("sha"));
+        let from = format!(
+            "This work was built on {}, which was withdrawn or has landed in another form since",
+            ids.join(", ")
+        );
+        all.push(if left.is_empty() {
+            format!("{from}: of what came from there, this worktree only has what the base has.")
+        } else {
+            // What it is still built on is not to go with them.
+            let own = Some(w["on"].s("sha")).filter(|sha| !sha.is_empty());
+            let base = own.unwrap_or(w.s("base"));
+            format!("{from}. Its changes are still in this worktree, where a conflict was settled with them: git diff {base}...{left} shows them. First take out those that the base does not have, and keep what this ticket asks for.")
+        })
     }
-    let files = w["conflicts"].strings().join(", ");
-    format!("The base moved: its merge is open in this worktree. First settle the conflicts in {files}, keep what both sides want and leave no marker.")
+    if w.has("conflicts") {
+        let files = w["conflicts"].strings().join(", ");
+        all.push(format!("The base moved: its merge is open in this worktree. First settle the conflicts in {files}, keep what both sides want and leave no marker."))
+    }
+    all.join(" ")
 }
 /// The files whose conflict with the base is still written in them.
 pub(crate) fn conflicted(w: &V) -> Vec<&str> {

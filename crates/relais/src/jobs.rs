@@ -167,6 +167,14 @@ pub(crate) fn leave(c: &State, id: &str) -> Result<()> {
     }
     Ok(())
 }
+/// Whether the agent of a ticket has one.
+pub(crate) fn seated(c: &State, id: &str) -> Result<bool> {
+    let path = marker(c, id)?;
+    slots(c, |db| {
+        let name = path.to_string_lossy();
+        crate::store::exists(db, "SELECT 1 FROM slots WHERE path=?", [name.as_ref()])
+    })
+}
 /// How many more agents this machine takes now.
 pub(crate) fn room(c: &State) -> Result<i64> {
     let most = limit(c)?;
@@ -265,6 +273,13 @@ pub(crate) fn begins(c: &State, bundle: &str) -> Result<()> {
         return Ok(());
     }
     write_json(steps(c, bundle), &json!({}))
+}
+const ON: &str = "RELAIS_ON";
+/// The ticket that this process was launched to build on, if it was for this one.
+pub(crate) fn built_on(id: &str) -> Option<String> {
+    let on = envvar(ON);
+    let on = on.strip_prefix(id)?.strip_prefix('/')?;
+    ticket_id(on).ok()
 }
 const PERMIT: &str = "RELAIS_PERMIT";
 /// The permit that this process was launched with, if it was for this ticket.
@@ -670,8 +685,11 @@ pub(crate) fn detached(c: &State, t: &V, cwd: Option<&Path>, options: &V) -> Res
     if inline {
         cmd.env("RELAIS_INLINE_REV", format!("{id}:{}", t.i("rev")));
     }
-    // Started by nobody in person, it takes no files that another one changes.
+    // Started by nobody in person, it takes no files that another one changes,
+    // but those of the ticket at rest that it is built on.
     cmd.env("RELAIS_AUTO", if options.b("auto") { "1" } else { "" });
+    let on = options["on"].as_str().map(|on| format!("{id}/{on}"));
+    cmd.env(ON, on.unwrap_or_default());
     cmd.stdin(if inline {
         Stdio::piped()
     } else {

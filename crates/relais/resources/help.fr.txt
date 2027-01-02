@@ -43,6 +43,7 @@ Conversation
   Avec init, ils valent pour un seul projet. Un ticket peut nommer son modèle et son effort.
   claude-relais tune [--max-runs 3] [--max-decisions 5]
   Exécutions simultanées sur le poste, et décisions en attente avant de suspendre les départs.
+  claude-relais init [--chain 3]   Combien de tickets qui changent les mêmes fichiers partent ensemble, 1 pour aucun
   claude-relais tune [--max-pressure 60]   Aucun nouveau ticket ne part seul au-delà de cette part du temps sans processeur
   claude-relais tune [--tidy-after 24]   Heures avant le retrait du worktree d’un ticket livré, 0 pour jamais
   Modèles de livraison avec {id}, {external}, {title}, {slug} et {project}.

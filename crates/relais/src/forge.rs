@@ -298,7 +298,29 @@ fn outgoing(w: &V, t: &V, r: &V) -> Result<String> {
     let dir = git::source(w);
     let tip = git::tip(dir, w.s("baseRef"), w)?;
     let parent = git::git(dir, &["merge-base", &tip, commit])?;
+    // The tickets that go out with this one have their own commits under it.
+    let under = w["stack"].list().iter();
+    let under = under.map(|one| (one.s("sha"), one.s("subject")));
+    let parent = git::piled(dir, &parent, &under.collect::<Vec<_>>())?;
     git::delivery_commit(dir, commit, &parent, &subject(w, t, r))
+}
+/// The name of a request. With several tickets, it is that of the change which
+/// counts most for a release: squashed, nothing else would say its kind.
+fn title(w: &V, t: &V, r: &V) -> String {
+    let counts = |name: &str| {
+        let kind = re!(r"(?i)^([a-z]+)(?:\([^)]*\))?(!)?: ").captures(name);
+        kind.map_or(0, |kind| match (&kind[1], kind.get(2)) {
+            (_, Some(_)) => 2,
+            (kind, _) => i32::from(kind.eq_ignore_ascii_case("feat")),
+        })
+    };
+    let mut most = subject(w, t, r);
+    for one in w["stack"].list().iter().rev() {
+        if counts(one.s("subject")) > counts(&most) {
+            most = one.s("subject").to_owned()
+        }
+    }
+    most
 }
 /// The request of a branch, unless it has none. A host that gives no answer
 /// says neither: it is asked for what it always has.
@@ -347,16 +369,21 @@ pub(crate) fn publish(c: &State, record: &mut V, t: &V, r: &V, stop: &Cancel) ->
     remote(w, cli, &["--version"])?;
     let commit = sha(t["evidence"].s("sha"))?;
     let dir = git::source(w);
-    let title = subject(w, t, r);
+    let title = title(w, t, r);
     let head = outgoing(w, t, r)?;
     let branch = remote_branch(w, t, r, base, &head)?;
     let delivery = json!({"sha":head,"branch":branch});
-    let body = format!(
+    let mut body = format!(
         "{}\n\n{}\n\nCommit {commit}\n{}",
         t.s("id"),
         t["evidence"].s("summary"),
         t["evidence"]["gates"].strings().join(" · ")
     );
+    for one in w["stack"].list().iter().rev() {
+        let (id, subject) = (one.s("id"), one.s("subject"));
+        let summary = one.s("summary");
+        body.push_str(&format!("\n\n---\n\n{id} · {subject}\n\n{summary}"))
+    }
     // A corrected delivery replaces the previous one on its own branch. The
     // lease names the commit Relais published, so nothing else can be lost.
     let previous = w["delivery"].s("sha");

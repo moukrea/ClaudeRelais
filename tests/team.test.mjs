@@ -271,6 +271,45 @@ test('A ticket that changes the same files waits for the other device', async (t
   for (const n of [1, 2]) assert.equal(f.main(`note${n}.txt`), 'OK');
 });
 
+// How many lines the full check of a project has left.
+const counted = (project) => {
+  const file = join(home, project, 'full');
+  const regression = `echo x >> '${file}'; node --check answer.cjs`;
+  return { regression, fulls: () => readFileSync(file, 'utf8').split('\n').length - 1 };
+};
+test('Tickets that change the same files land together from the device that has them', async (t) => {
+  const { regression, fulls } = counted('together');
+  const f = await team(t, 'together', { regression });
+  const scope = (n) => ['--scope', `note${n}.txt,shared.txt`, '--assignee', '*'];
+  const ids = [1, 2, 3].map((n) => f.note(n, ...scope(n)));
+  f.alice.cli('launch', ...ids);
+  const logs = [f.alice.service(), f.bob.service()];
+  await f.delivered(ids, logs);
+  const all = await Promise.all(ids.map(f.get));
+  assert.deepEqual(
+    all.map((ticket) => ticket.on),
+    [undefined, [ids[0]], undefined],
+  );
+  assert.equal(all[0].assignee, all[1].assignee);
+  assert.equal(all[0].delivery, all[1].delivery);
+  assert.equal(fulls(), 2);
+  for (const id of ids) {
+    assert.equal((await f.events(id, 'claim')).length, 1);
+    assert.equal((await f.events(id, 'incident')).length, 0);
+  }
+  for (const n of [1, 2, 3]) assert.equal(f.main(`note${n}.txt`), 'OK');
+});
+
+test('With a shared store that is not updated yet, each of them lands by itself', async (t) => {
+  const { regression, fulls } = counted('one-by-one');
+  const f = await team(t, 'one-by-one', { regression, at: await proxy(t, url, { older: true }) });
+  const ids = [1, 2].map((n) => f.note(n, '--scope', `note${n}.txt,shared.txt`));
+  f.alice.cli('launch', ...ids);
+  await f.delivered(ids, [f.alice.service()]);
+  assert.equal(fulls(), 2);
+  assert.deepEqual((await f.get(ids[1])).evidence.files, ['note2.txt']);
+});
+
 test('What follows the work of another device starts once that work has landed', async (t) => {
   const f = await team(t, 'follow');
   // This device has delivered before: its own branch is where it left it.
@@ -609,6 +648,18 @@ test('Work that a silent store stopped goes on by itself once it answers', async
   }
 });
 
+test('So does work that its review sends back just before the store falls silent', async (t) => {
+  const at = await proxy(t, url, { hush: { review: 2000 } });
+  const more = { RELAIS_TEST_FORGE_MS: '30' };
+  const f = await team(t, 'hushed', { at, more, mode: 'reject-once' });
+  f.alice.cli('init', '--project', 'hushed', '--sensitive', '*.cjs');
+  const { id } = f.alice.cli('ticket', 'Answer', '--criteria', 'Return 42', '--scope', 'answer.cjs');
+  f.alice.cli('launch', id);
+  await f.delivered([id], [f.alice.service()]);
+  const { calls } = await f.get(id);
+  assert.deepEqual([calls.worker, calls.review], [2, 2]);
+});
+
 test('A step that the store refuses alone is left to a person', async (t) => {
   const at = await proxy(t, url, { fail: { submit: [1, 5] } });
   const f = await team(t, 'stubborn', { at, more: { RELAIS_TEST_FORGE_MS: '30' } });
@@ -754,7 +805,7 @@ test('A store that a deployment restarts hears of that delivery all the same', a
 });
 
 // Its requests are merged on a host that these tests imitate.
-async function hosted(t, project, how, vars, ...rules) {
+async function host(t, project, how, vars, ...rules) {
   const programs = join(home, project + '.bin');
   mkdirSync(programs);
   symlinkSync(resolve('tests/fixtures/forge.mjs'), join(programs, 'gh'));
@@ -766,8 +817,12 @@ async function hosted(t, project, how, vars, ...rules) {
     ...vars,
   };
   const f = await team(t, project, { at: await proxy(t, url, how), more });
-  const host = ['--delivery', 'github', '--merge', 'squash', '--accept', ...rules];
-  f.alice.cli('init', '--project', project, ...host);
+  const ship = ['--delivery', 'github', '--merge', 'squash', '--accept', ...rules];
+  f.alice.cli('init', '--project', project, ...ship);
+  return { f, request };
+}
+async function hosted(...given) {
+  const { f, request } = await host(...given);
   const id = f.note(1, '--scope', 'note1.txt');
   f.alice.cli('launch', id);
   return { f, id, request, log: f.alice.service() };
@@ -831,6 +886,36 @@ test('A request merged while the store is silent closes its ticket later', async
   await f.delivered([id], [log]);
   assert.deepEqual(await f.events(id, 'note'), []);
   assert.equal((await f.get(id)).calls.worker, 1);
+});
+
+test('A correction asked for as its request is sent back goes to a session', async (t) => {
+  // The job that sends it back as well is refused, or cannot tell which of the
+  // two the store has taken.
+  for (const [project, fail] of [
+    ['crossed', {}],
+    ['misheard', { revision: [1, 1] }],
+  ]) {
+    const vars = { RELAIS_FORGE_PENDING: '1000000' };
+    const { f, request } = await host(t, project, { late: { revision: [1, 5000] }, fail }, vars);
+    const [first, last] = [1, 2].map((n) => f.note(n, '--scope', `note${n}.txt,shared.txt`));
+    f.alice.cli('launch', first, last);
+    const log = f.alice.service();
+    const sent = async () => (await f.get(first)).point?.with === last;
+    await until(sent, () => 'the request · ' + log() + f.said(last), 60000);
+    f.alice.cli('stop', first);
+    writeFileSync(request + '.host', 'green');
+    f.alice.cli('retire', first);
+    const own = join(home, project, 'alice', 'state', 'profiles', 'team', 'jobs', last, 'work.json');
+    await until(
+      () => JSON.parse(readFileSync(own, 'utf8')).handed,
+      () => 'what the job says of it · ' + f.said(last),
+    );
+    f.alice.cli('sync', last, '--retry', '--reason', 'Write note2.txt again, better.');
+    await f.over(last);
+    f.alice.cli('go', last);
+    const { state, calls } = await f.get(last);
+    assert.deepEqual([state, calls.worker, f.main('note2.txt')], ['delivered', 2, 'Better'], project);
+  }
 });
 
 test('A merge that the store refuses alone says so and waits for a person', async (t) => {

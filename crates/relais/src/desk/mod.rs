@@ -7,7 +7,7 @@ mod events;
 mod panel;
 pub(crate) mod service;
 use crate::{
-    alerts,
+    alerts, chain,
     client::Client,
     common::*,
     continuation,
@@ -478,7 +478,10 @@ impl Desk {
             .is_none_or(|seen| !seen.is_subset(&waiting));
         self.deliveries = Some(waiting);
         if settled {
-            continuation::deliver(&self.c, |t| self.can_launch(t), |t| self.portal(t))?;
+            // The service first starts what goes on from a work at rest.
+            let left = |t: &V| chain::linked(t) && service::runs(&self.c);
+            let may = |t: &V| !left(t) && self.can_launch(t);
+            continuation::deliver(&self.c, may, |t| self.portal(t))?;
         }
         let announce = recent
             .into_iter()

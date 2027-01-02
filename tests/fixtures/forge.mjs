@@ -37,6 +37,7 @@ if (now && !['green', 'unchecked', 'busy'].includes(now)) refuse(now);
 if (now === 'busy' && args[1] === 'merge')
   refuse('GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)');
 if (now === 'unchecked') count(now);
+if (args[1] === 'view') count('seen');
 // The host is out of reach for the first looks at it.
 const looks = path + '.looks';
 const past = existsSync(looks) ? readFileSync(looks, 'utf8') : '';
@@ -53,6 +54,9 @@ if (creating && process.env.RELAIS_FORGE_DOWN) {
   console.error('No answer from the host');
   process.exit(1);
 }
+// Only the requests whose text holds these words fail their checks, and each
+// branch has its own.
+const red = process.env.RELAIS_FORGE_RED;
 const branch = creating ? args[args.indexOf(gh ? '--head' : '--source-branch') + 1] : args[2];
 // A forge only knows what was pushed: read the branch where it keeps it, whatever
 // this clone may reach.
@@ -67,10 +71,15 @@ const data = creating
       base: args[args.indexOf(gh ? '--base' : '--target-branch') + 1],
       status: 'active',
       draft: args.includes('--draft'),
+      title: args[args.indexOf('--title') + 1],
+      body: args[args.indexOf(gh ? '--body' : '--description') + 1],
       pending: +(process.env.RELAIS_FORGE_PENDING || 0),
       ...(process.env.RELAIS_FORGE_STATUS ? { status: process.env.RELAIS_FORGE_STATUS } : {}),
+      ...(red && args.join().includes(red) ? { status: 'red' } : {}),
+      branch,
     }
   : JSON.parse(readFileSync(path, 'utf8'));
+if (red && data.branch !== branch) process.exit(1);
 // A merge puts the branch on its base, as one commit, the way a host squashes.
 if (args[1] === 'merge') {
   if (process.env.RELAIS_FORGE_REFUSE) {

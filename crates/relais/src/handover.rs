@@ -130,7 +130,7 @@ pub(crate) fn request(t: &V, around: &Around) -> String {
     }
     if !around.before.is_empty() {
         add(format!(
-            "Left by the tickets delivered before this one on the same subject, to spare you the search:{}",
+            "Left by the tickets done before this one on the same subject, to spare you the search:{}",
             quoted(around.before)
         ))
     }

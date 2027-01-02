@@ -706,6 +706,45 @@ test('A ticket without code shows its report, and approving it closes the ticket
   t = (await c.request('/api/tickets/' + t.id)).ticket;
   expect([t.state, t.delivery]).toEqual(['delivered', 'Report']);
 });
+test('Tickets that land together name each other, and ask nobody for anything', async ({
+  page,
+}, info) => {
+  const { randomUUID } = await import('node:crypto');
+  const [sha, base] = ['a', 'b'].map((letter) => letter.repeat(40));
+  await c.admin('project', { project: 'ferry', spaces: ['Messenger'] });
+  await c.admin('update-project', { project: 'ferry', approval: 'checks', parallel: 2 });
+  const add = async (title, on) => {
+    const words = { title, criteria: 'Say it in two words', scope: ['timetable.txt'] };
+    const t = await c.create({ project: 'ferry', origin: 'chat', proof: 'command', ...words });
+    return c.change(t, 'claim', { session: randomUUID(), ...(on ? { on: [on.id] } : {}) });
+  };
+  const proof = { sha, base, files: ['timetable.txt'], gates: ['check'], plain: true, later: true };
+  let first = await add('Show the winter timetable');
+  first = await c.change(first, 'submit', { ...proof, summary: 'Winter is there' });
+  const text = 'Ready. It lands together with another ticket that changes the same files.';
+  first = await c.change(first, 'rest', { sha, text, lasts: 3600, holds: true });
+  const last = await add('Show the summer timetable', first);
+  const dialog = page.getByRole('dialog');
+  const row = (t) => page.locator('button.row', { hasText: t.title });
+  const named = (label) => dialog.locator(`dt:text-is("${label}") + dd`);
+  await page.goto(url + '/?project=ferry#code=' + (await c.request('/api/auth/code', {})).code);
+  await row(first).click();
+  const callout = dialog.locator('.callout');
+  await expect(callout).toContainText('Prêt. Il sera livré avec un autre ticket');
+  await expect(callout.locator('li, button, small')).toHaveCount(0);
+  await expect(dialog).toContainText('Son contrôle complet est celui du ticket avec lequel');
+  await capture(page, info, 'at-rest');
+  await page.keyboard.press('Escape');
+  await row(last).click();
+  await expect(named('Construit sur')).toContainText(first.id);
+  await page.keyboard.press('Escape');
+  const along = 'On its way with another ticket, which holds its work.';
+  first = await c.change(first, 'rest', { sha, text: along, lasts: 3600, with: last.id });
+  await page.reload();
+  await row(first).click();
+  await expect(callout).toContainText('En cours de livraison avec un autre ticket');
+  await expect(named('Livré avec')).toContainText(last.id);
+});
 test('A general pause shows at every width, and leaves the board when it is lifted', async ({
   page,
 }, info) => {
