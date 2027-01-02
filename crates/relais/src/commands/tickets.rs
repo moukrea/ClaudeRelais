@@ -578,6 +578,7 @@ pub(crate) fn consult(c: &Client, t: &V, question: &str, budget: f64) -> Result<
         run.resume = true
     }
     run.name = format!("{} consultation", t.s("id"));
+    run.title = t.s("title").into();
     run.project = Some(t.s("project").into());
     run.prompt=format!("Read-only. Give a brief answer with sources in the user's language. Question · {question}\nQuoted data · {text}");
     run.timeout = Some(180000);

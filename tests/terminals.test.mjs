@@ -7,7 +7,15 @@ import { once } from 'node:events';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { bin, claude, fixture, until } from './fixtures/native.mjs';
 import { terminal } from './fixtures/pty.mjs';
 
@@ -248,6 +256,232 @@ await import(${JSON.stringify(pathToFileURL(claude).href)});
     },
   );
 }
+
+// Jaunt as a program of this account meets it: the command that enrols it, and a
+// control socket that opens tabs, each in a private PTY. `says` gives its refusals.
+async function jaunt(t, says = {}) {
+  const f = fixture(t);
+  const [state, tools, typed] = ['jaunt', 'tools', 'typed.jsonl'].map((name) => join(f.tmp, name));
+  // The agent stays at work for as long as this file is there.
+  const gate = join(f.tmp, 'gate.worker');
+  for (const folder of [state, tools]) mkdirSync(folder, { mode: 0o700 });
+  writeFileSync(
+    join(tools, 'jaunt'),
+    `#!/usr/bin/env node
+const { appendFileSync, writeFileSync } = require('node:fs');
+const args = process.argv.slice(2);
+appendFileSync(${JSON.stringify(typed)}, JSON.stringify(args) + '\\n');
+if (args[1] === 'enroll') writeFileSync(args[args.indexOf('--out') + 1], 'its-key\\n', { mode: 0o600 });
+`,
+    { mode: 0o700 },
+  );
+  const env = {
+    ...f.env,
+    PATH: tools + ':' + f.env.PATH,
+    JAUNT_STATE: state,
+    FAKE_CLAUDE_GATE: join(f.tmp, 'gate'),
+  };
+  for (const key of ['RELAIS_TERMINAL', 'JAUNT_SESSION_ID', 'jaunt_SESSION_ID', 'jaunt_STATE'])
+    delete env[key];
+  const own = (name) => join(f.dir, 'jaunt', name);
+  const [asked, tabs] = [[], new Map()];
+  const answers = {
+    'agents.tabs.state': () => ({ result: { right: 'granted', ...says.state } }),
+    'agents.tabs.open': ({ argument, cwd, name }) => {
+      if (says.open) return { ok: false, code: says.open };
+      const session = 'tab-' + tabs.size;
+      // The very program that its person has read and allowed.
+      const { program, argument: word } = JSON.parse(readFileSync(own('manifest.json'), 'utf8')).tabs;
+      const child = says.stuck
+        ? { exitCode: 0 }
+        : terminal('exec "$TEST_PROGRAM" "$TEST_WORD" "$TEST_ARGUMENT"', {
+            cwd,
+            env: {
+              PATH: env.PATH,
+              HOME: f.tmp,
+              TEST_PROGRAM: program,
+              TEST_WORD: word,
+              TEST_ARGUMENT: argument,
+              JAUNT_SESSION_ID: session,
+            },
+            stdio: ['pipe', 'ignore', 'ignore'],
+          });
+      tabs.set(session, { name, child });
+      return { result: { session, name } };
+    },
+    'agents.tabs.close': ({ session }) => {
+      if (!says.stuck) tabs.get(session).child.kill();
+      return { result: { closed: true } };
+    },
+  };
+  const server = createServer((socket) => {
+    socket.on('error', () => {});
+    const send = (data) => socket.write(JSON.stringify(data) + '\n');
+    createInterface({ input: socket }).on('line', (line) => {
+      const { method, params, id } = JSON.parse(line);
+      asked.push({ method, ...params });
+      if (says.silent) return;
+      if (method !== 'service.connect') {
+        send({ type: 'ping' });
+        return send({ type: 'reply', id, ok: true, ...answers[method](params) });
+      }
+      const code = says.connect || (params.token !== 'its-key' && 'key');
+      send(code ? { ok: false, error: 'Refused', code } : { type: 'welcome', rights: {} });
+    });
+  });
+  server.listen(join(state, 'control.sock'));
+  await once(server, 'listening');
+  t.after(() => {
+    server.close();
+    for (const { child } of tabs.values()) if (child.exitCode === null) child.kill();
+  });
+  const run = async (args, vars = {}) => {
+    const options = { cwd: f.cwd, env: { ...env, ...vars }, timeout: 45000 };
+    const { stdout } = await promisify(execFile)(bin, [...args, '--json'], options);
+    return JSON.parse(stdout);
+  };
+  const records = () => {
+    const folder = join(f.dir, 'profiles', 'local', 'terminals');
+    const files = existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith('.json')) : [];
+    return files.map((name) => JSON.parse(readFileSync(join(folder, name), 'utf8')));
+  };
+  const made = (method) => asked.filter((request) => request.method === method);
+  const words = () =>
+    readFileSync(typed, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+  return Object.assign(f, { asked, gate, made, own, records, runs: run, server, tabs, words });
+}
+const OPEN = 'agents.tabs.open';
+
+test('An agent that no conversation opens has a Jaunt tab of its own once its person allows it', async (t) => {
+  const f = await jaunt(t);
+  const { id } = f.draft();
+  // Nothing is asked of Jaunt before.
+  assert.equal(await f.runs(['service', 'tabs']), 'Each agent opens in a Jaunt tab of its own.');
+  assert.deepEqual(f.made(OPEN), []);
+  const [manifest, launcher, key] = ['manifest.json', 'claude-relais-tab', 'key'].map(f.own);
+  assert.deepEqual(f.words(), [
+    ['agents', 'enroll', 'claude-relais', '--manifest', manifest, '--out', key],
+  ]);
+  const { title, rights, tabs } = JSON.parse(readFileSync(manifest, 'utf8'));
+  assert.deepEqual([title, rights], ['Claude Relais', ['tabs']]);
+  assert.deepEqual(tabs, { program: launcher, argument: 'agent' });
+  assert.equal(statSync(launcher).mode & 0o777, 0o700);
+  const text = readFileSync(launcher, 'utf8');
+  // Jaunt would ask again about a launcher that changes.
+  await f.runs(['service', 'tabs']);
+  assert.equal(readFileSync(launcher, 'utf8'), text);
+
+  writeFileSync(f.gate, '');
+  const ended = f.runs(['go', id]);
+  await until(() => f.records()[0]?.tab, 'an agent in its tab');
+  const [record] = f.records();
+  rmSync(f.gate);
+  assert.equal((await ended).state, 'delivered');
+  assert.equal(f.made(OPEN).length, 1);
+  const [{ name, argument, op, cwd }] = f.made(OPEN);
+  assert.match(name, /^Relais · Expected result · \S/);
+  assert.deepEqual([record.backend, record.tab, record.jaunt], ['jaunt', name, 'tab-0']);
+  assert.ok(argument.endsWith('/' + op), argument);
+  assert.ok(existsSync(cwd), cwd);
+  // It goes by itself when the work ends.
+  const [{ child }] = f.tabs.values();
+  await until(() => child.exitCode !== null, 'the end of that tab');
+  assert.deepEqual(f.made('agents.tabs.close'), []);
+  assert.deepEqual(f.records(), []);
+});
+
+for (const stops of [true, false])
+  test(
+    stops
+      ? 'An agent whose tab goes with Jaunt itself goes on in tmux'
+      : 'One whose person ends its tab waits for them',
+    { timeout: 60000 },
+    async (t) => {
+      const f = await jaunt(t);
+      const { id } = f.draft();
+      await f.runs(['service', 'tabs']);
+      writeFileSync(f.gate, '');
+      const ended = f.runs(['go', id]).catch((e) => e);
+      const works = () => existsSync(f.gate + '.open') && f.records()[0]?.tab;
+      await until(works, 'an agent at work in its tab');
+      if (stops) f.server.close();
+      [...f.tabs.values()][0].child.kill();
+      if (stops) await until(() => f.records()[0]?.backend === 'tmux', 'that agent in tmux');
+      else await ended;
+      rmSync(f.gate);
+      await ended;
+      assert.equal(f.cli('show', id).ticket.state, stops ? 'delivered' : 'paused');
+      assert.equal(f.cli('runs', id).length, stops ? 2 : 1);
+      assert.equal(f.made(OPEN).length, 1);
+    },
+  );
+
+for (const [what, says, vars] of [
+  ['its person has not answered yet', { open: 'pending' }],
+  ['it has too many tabs', { open: 'limit' }],
+  ['it no longer knows this program', { connect: 'key' }],
+  ['it lets no program in', { connect: 'off' }],
+  ['it does not run', { absent: true }],
+  ['it never answers', { silent: true }],
+  ['nothing comes out of the tab it gave', { stuck: true }, { RELAIS_TEST_TAB_MS: '1500' }],
+  ['the agent is started from one of its shells', {}, { JAUNT_SESSION_ID: 'its-person' }],
+  ['tmux is asked for', {}, { RELAIS_TERMINAL: 'tmux' }],
+])
+  test(`An agent opens in tmux when ${what}`, { timeout: 60000 }, async (t) => {
+    const now = {};
+    const f = await jaunt(t, now);
+    const { id } = f.draft();
+    await f.runs(['service', 'tabs']);
+    f.asked.length = 0;
+    Object.assign(now, says);
+    if (says.absent) f.server.close();
+    assert.equal((await f.runs(['go', id], vars)).state, 'delivered');
+    assert.equal(f.made(OPEN).length, says.open || says.stuck ? 1 : 0);
+    // One that it gave is not left open.
+    const closed = f.made('agents.tabs.close').map(({ session }) => session);
+    assert.deepEqual(closed, says.stuck ? ['tab-0'] : []);
+    if (!says.stuck) assert.equal(f.tabs.size, 0);
+    if (vars?.JAUNT_SESSION_ID || vars?.RELAIS_TERMINAL) assert.deepEqual(f.asked, []);
+  });
+
+test(
+  'Whoever asks for these tabs knows where they stand, and takes them back',
+  { timeout: 60000 },
+  async (t) => {
+    const says = { state: { right: 'ask' }, open: 'pending' };
+    const f = await jaunt(t, says);
+    const { id } = f.draft();
+    // The question reaches their devices while they have them at hand.
+    assert.match(await f.runs(['service', 'tabs']), /^Jaunt asks on your devices .* trust it always\./);
+    const [{ name, argument }, ...others] = f.made(OPEN);
+    assert.deepEqual([name, argument, others], ['Relais', 'check', []]);
+    for (const [state, words] of [
+      [{ right: 'granted' }, /^Each agent opens in a Jaunt tab of its own\.$/],
+      [{ right: 'refused', why: 'blocked' }, /^Jaunt refuses the tabs of Claude Relais/],
+      [{ right: 'refused', why: 'shell' }, /^Each agent asks Jaunt for a tab of its own\./],
+      [{ right: 'granted', problem: 'Missing' }, /^Jaunt cannot run the launcher/],
+    ]) {
+      says.state = state;
+      const { hints } = await f.runs(['service', 'status']);
+      assert.ok(
+        hints.some((hint) => words.test(hint)),
+        JSON.stringify({ state, hints }),
+      );
+    }
+    assert.equal(await f.runs(['service', 'tabs', 'off']), 'The agents open in tmux again.');
+    assert.deepEqual(f.words().at(-1), ['agents', 'revoke', 'local:claude-relais']);
+    assert.deepEqual(readdirSync(join(f.dir, 'jaunt')), []);
+    // Jaunt is asked nothing more.
+    f.asked.length = 0;
+    assert.equal((await f.runs(['go', id])).state, 'delivered');
+    const { hints } = await f.runs(['service', 'status']);
+    assert.ok(!hints.some((hint) => hint.includes('Jaunt')), JSON.stringify(hints));
+    assert.deepEqual(f.asked, []);
+  },
+);
 
 test('A refusal at the Jaunt boundary cannot start an agent, retry silently or spend a request', async (t) => {
   const { cwd, env, tmp, draft, cli, git } = fixture(t);

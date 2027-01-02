@@ -88,6 +88,7 @@ Tickets
 On its own (off by default)
   claude-relais init --auto-start --day-budget 20   Start the tickets you launch, within a daily limit
   claude-relais service install | status | remove   The service that starts them, with no session open
+  claude-relais service tabs [off]       Their agents in Jaunt tabs, once you allow it there
   claude-relais init --take-offered --accept   Take the tickets offered to everyone too (--assignee '*')
   claude-relais init --merge push|squash|merge|rebase   Merge an approved delivery into its base
   claude-relais init --merge-command 'command' --accept   Merge with the project's own script

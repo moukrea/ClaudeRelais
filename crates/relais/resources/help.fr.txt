@@ -88,6 +88,7 @@ Tickets
 Sans personne (désactivé par défaut)
   claude-relais init --auto-start --day-budget 20   Démarrer les tickets lancés, dans une limite par jour
   claude-relais service install | status | remove   Le service qui les démarre, sans session ouverte
+  claude-relais service tabs [off]       Leurs agents dans des onglets Jaunt, une fois autorisés là-bas
   claude-relais init --take-offered --accept   Prendre aussi les tickets proposés à tous (--assignee '*')
   claude-relais init --merge push|squash|merge|rebase   Fusionner une livraison validée dans sa base
   claude-relais init --merge-command 'commande' --accept   Fusionner avec le script du projet
