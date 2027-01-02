@@ -1118,6 +1118,8 @@ impl<'a> Runner<'a> {
                     return Ok(());
                 };
                 if paused {
+                    // What it asks for has as many tries as the first work.
+                    fixes = 0;
                     done = s.again().inspect_err(|_| {
                         let _ = continuation::cut(s.c, &s.t);
                     })?

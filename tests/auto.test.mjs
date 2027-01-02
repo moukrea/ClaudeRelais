@@ -1680,6 +1680,17 @@ test('A review that refuses such work sends it back to its session, not to a new
   assert.equal(runs[0].session, runs[2].session);
 });
 
+test('What a review asks for has its failures repaired like the first work', (t) => {
+  const f = start(t, 'tries');
+  f.rule();
+  const check = 'case $(wc -l < tries.txt) in 1|2|4) false;; esac';
+  f.cli('init', '--project', 'demo', '--review', 'always', '--check', check, '--regression', 'true');
+  const { id, state } = f.draft('--start');
+  const sessions = (n) => Array(n).fill('worker');
+  assert.deepEqual(f.roles(id), [...sessions(3), 'review', ...sessions(2), 'review']);
+  assert.equal(state, 'delivered');
+});
+
 test('A plan shown while a new base is being merged leaves the work where it can go on', (t) => {
   const f = start(t, 'spread');
   f.remote();

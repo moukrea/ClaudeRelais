@@ -179,7 +179,8 @@ if (role === 'plan') result = { plan: 'Check the calculation and fix the answer.
 if (role === 'review') {
   // Every time, or the first one only.
   const said = join(folder, 'refused');
-  const refused = mode === 'reject' || (mode === 'reject-once' && !existsSync(said));
+  const once = ['reject-once', 'tries'].includes(mode);
+  const refused = mode === 'reject' || (once && !existsSync(said));
   if (refused) writeFileSync(said, '');
   result = { ok: !refused, text: refused ? 'Case to fix' : 'No defects found' };
 }
@@ -324,6 +325,8 @@ if (mode.startsWith('overnight-') && role === 'worker') {
     // Each session keeps to the file its ticket names.
     if (mode !== 'apart')
       writeFileSync(next ? 'notes.txt' : file, next ? '42\n' : 'module.exports = 42\n');
+    // Each time it is called, a session adds a line.
+    if (mode === 'tries') appendFileSync('tries.txt', 'x\n');
     if (mode === 'big')
       writeFileSync(file, 'module.exports = 42\n' + '// <script>alert("unsafe")</script>\n'.repeat(220));
     if (mode === 'binary') writeFileSync(join(process.cwd(), 'sample.bin'), Buffer.alloc(500, 0));
