@@ -22,14 +22,19 @@ pub(crate) fn dir(c: &State, id: &str) -> Result<PathBuf> {
 pub(crate) fn marker(c: &State, id: &str) -> Result<PathBuf> {
     Ok(dir(c, id)?.join("running.json"))
 }
+/// What the system says of a process, from its state on.
+fn standing(pid: i64) -> Option<String> {
+    let all = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    Some(all.rsplit(") ").next()?.to_owned())
+}
 pub(crate) fn stamp(pid: i64) -> Option<String> {
-    fs::read_to_string(format!("/proc/{pid}/stat"))
-        .ok()?
-        .rsplit(") ")
-        .next()?
-        .split_whitespace()
-        .nth(19)
-        .map(str::to_owned)
+    let said = standing(pid)?;
+    said.split_whitespace().nth(19).map(str::to_owned)
+}
+/// A process that was killed stays on the list until the one it belongs to has
+/// read how it ended. In some containers nobody ever does.
+fn ended(pid: i64) -> bool {
+    standing(pid).is_some_and(|said| said.starts_with(['Z', 'X']))
 }
 /// What tells this run of the machine from the one before, where it says so.
 fn boot() -> Option<String> {
@@ -52,6 +57,7 @@ pub(crate) fn alive(record: &V) -> bool {
     (2..=i32::MAX as i64).contains(&pid)
         && unsafe { libc::kill(pid as i32, 0) } == 0
         && (!record["stamp"].is_string() || stamp(pid).as_deref() == record["stamp"].as_str())
+        && !ended(pid)
         && !older(record)
 }
 fn active(path: &Path) -> Result<V> {
@@ -770,6 +776,21 @@ mod tests {
     use super::*;
     use std::os::unix::process::ExitStatusExt;
 
+    #[test]
+    fn a_killed_process_is_over_before_anyone_has_read_how_it_ended() -> Result<()> {
+        let mut child = Command::new("sleep").arg("60").spawn()?;
+        let pid = child.id();
+        let record = json!({"pid":pid,"stamp":stamp(pid.into())});
+        assert!(alive(&record));
+        child.kill()?;
+        unsafe {
+            let mut how = std::mem::zeroed();
+            libc::waitid(libc::P_PID, pid, &mut how, libc::WEXITED | libc::WNOWAIT);
+        }
+        assert!(stamp(pid.into()).is_some() && !alive(&record));
+        child.wait()?;
+        Ok(())
+    }
     #[test]
     fn a_place_is_left_to_another_agent_and_asked_for_again() -> Result<()> {
         let (_tmp, c) = crate::tests::isolated()?;
