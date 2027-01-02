@@ -399,7 +399,8 @@ pub(super) fn asking(c: &Client, page: &mut V) -> Result<()> {
     }
     Ok(())
 }
-fn words(title: &str) -> BTreeSet<String> {
+/// The words of a title that say what it is about.
+pub(crate) fn words(title: &str) -> BTreeSet<String> {
     let norm = title
         .to_lowercase()
         .nfd()
@@ -429,6 +430,11 @@ fn words(title: &str) -> BTreeSet<String> {
         })
         .map(str::to_owned)
         .collect()
+}
+/// Whether two titles nearly say the same.
+pub(crate) fn alike(one: &BTreeSet<String>, other: &BTreeSet<String>) -> bool {
+    let common = one.intersection(other).count();
+    common >= 2 && 10 * common >= 7 * one.len().max(other.len())
 }
 pub(crate) fn triage(c: &Client, o: &Opts, projects: Option<&[&str]>) -> Result<V> {
     let project = projects.map_or_else(|| json!(o.get("project")), |p| json!(p));
@@ -464,12 +470,10 @@ pub(crate) fn triage(c: &Client, o: &Opts, projects: Option<&[&str]>) -> Result<
             previous.push(i)
         }
         for j in neighbours {
-            let other = &tokens[j];
             let n = &all[j];
-            let common = other.intersection(w).count();
             if (!n.s("external").is_empty() && n["external"] == t["external"])
                 || n["title"] == t["title"]
-                || (common >= 2 && 10 * common >= 7 * w.len().max(other.len()))
+                || alike(w, &tokens[j])
             {
                 warn(&format!("{}{}", tr("Possible duplicate · "), n.s("id")));
                 break;

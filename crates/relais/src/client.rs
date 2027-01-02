@@ -301,11 +301,11 @@ impl Client {
         let path = format!("/api/tickets/{id}/{action}");
         let mut result = self.post(&path, &b.with(json!({"rev":t["rev"]})))?;
         let changed = result["ticket"].take();
-        self.changed(&changed, action);
-        Ok(changed)
+        Ok(self.changed(&changed, action).unwrap_or(changed))
     }
-    /// What this device does once it has changed a ticket.
-    pub fn changed(&self, t: &V, action: &str) {
+    /// What this device does once it has changed a ticket, which comes back if that
+    /// has changed it again.
+    pub fn changed(&self, t: &V, action: &str) -> Option<V> {
         let _ = crate::alerts::on_change(self, t, action);
         if envvar("RELAIS_MANAGED") == "1"
             && t.has("workspacePlan")
@@ -314,6 +314,7 @@ impl Client {
         {
             crate::continuation::advance(self, t);
         }
+        crate::elsewhere::on_change(self, t, action)
     }
 }
 pub(crate) fn login(

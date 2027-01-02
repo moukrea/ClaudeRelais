@@ -169,7 +169,7 @@ impl Runner<'_> {
         }
         let (t, w, r) = (&self.t, &self.w, &self.r);
         let id = t.s("id");
-        let parents = if role == "review" && finale(t) {
+        let mut parents = if role == "review" && finale(t) {
             self.c.list(json!({"bundle":t["bundle"]}))?["tickets"]
                 .list()
                 .iter()
@@ -184,6 +184,9 @@ impl Runner<'_> {
                 .map(|id| self.c.ticket(id))
                 .collect::<Result<Vec<_>>>()?
         };
+        for one in &mut parents {
+            elsewhere::clear(self.c, one)
+        }
         let cards = if !t["uses"].list().is_empty() {
             self.c.fetch(&client::query(
                 "/api/interfaces",
@@ -253,6 +256,12 @@ impl Runner<'_> {
         } else {
             instructions(role, t, w, open)
         };
+        if !plain && role == "worker" {
+            prompt.push_str(&elsewhere::asks(self.c, t, false));
+            if resume {
+                prompt.push_str(elsewhere::stands(w.s("said")))
+            }
+        }
         let mut sent = 0;
         if more {
             prompt.push_str(&format!(" Remaining diff chunks · {count}. Call mcp__relais__next_diff for each before approving."))
@@ -272,7 +281,10 @@ impl Runner<'_> {
                 .collect::<Vec<_>>();
             let dependencies = parents
                 .iter()
-                .map(|p| json!([p["id"], excerpt(p["evidence"].s("summary"), 250)]))
+                .map(|p| {
+                    let said = excerpt(p["evidence"].s("summary"), 250);
+                    json!([p["id"], said])
+                })
                 .collect::<Vec<_>>();
             let answer = excerpt(t.s("lastAnswer"), INLINE / 2);
             let mut summary=json!({"ticket":id,"criteria":t["criteria"],"plan":t["plan"],"answer":t.has("lastAnswer").then_some(answer),
@@ -439,8 +451,8 @@ impl Runner<'_> {
                 parts.push(t.s("lastAnswer").to_owned())
             }
             let notes = fresh_notes(details, told, INLINE / 2);
+            let alone = parts.is_empty() && !notes.is_empty();
             if !notes.is_empty() {
-                let alone = parts.is_empty();
                 parts.push(format!(
                     "Added to the ticket since you last read it:\n{}",
                     notes.join("\n")
@@ -451,12 +463,19 @@ impl Runner<'_> {
                         file.display()
                     ))
                 }
-                if alone {
-                    parts.push(handover::again(t).into())
-                }
             }
             if parts.is_empty() {
                 parts.push("Go on with this ticket from where you stopped.".into())
+            }
+            // It had closed already, on a message that this one takes the place of.
+            let closed = w.s("said");
+            let end = match closed {
+                _ if alone => handover::again(t),
+                "" => "",
+                _ => handover::CLOSE,
+            };
+            if !end.is_empty() {
+                parts.push(format!("{end}{}", elsewhere::stands(closed)))
             }
             parts.join("\n\n")
         } else {
@@ -484,6 +503,7 @@ impl Runner<'_> {
                 let started =
                     git::dirty(tree(w))? || !git::changes(tree(w), w.s("base"))?.is_empty();
                 let mut text = handover::opening(t, &request, started, w.s("said"));
+                text.push_str(&elsewhere::asks(self.c, t, true));
                 let open = git::unsettled(w);
                 if !open.is_empty() {
                     text.push_str(&format!("\n\n{open}"))

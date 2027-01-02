@@ -482,7 +482,10 @@ pub(crate) fn dossier(
     let deps = dependencies
         .iter()
         .filter(|d| d.has("evidence"))
-        .map(|d| json!([d["id"], excerpt(d["evidence"].s("summary"), 250)]))
+        .map(|d| {
+            let said = excerpt(d["evidence"].s("summary"), 250);
+            json!([d["id"], said])
+        })
         .collect::<Vec<_>>();
     let brief=json!({
         "id":t["id"],"title":t["title"],"criteria":t["criteria"],"design":t["design"],"interfaces":(!interfaces.is_empty()).then_some(&interfaces),
