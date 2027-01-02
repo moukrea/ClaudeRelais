@@ -111,6 +111,7 @@ const SILENT: &[&str] = &[
     "pending-review",
     "published",
     "merged",
+    "rest",
     "land",
     "accept",
     "decline",

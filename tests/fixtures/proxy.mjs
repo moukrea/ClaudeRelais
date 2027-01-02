@@ -1,8 +1,8 @@
 // Stands in front of a shared store: answers as release 0.21.0 does, or fails
 // where a test asks for it. That release does not know how to withdraw a start,
-// takes any edit for that, and does not compare the files of two tickets. This
-// runs on a thread of its own: tests wait for their commands without an event
-// loop.
+// takes any edit for that, and does not compare the files of two tickets. Nor
+// does it let a delivery that has landed leave its place. This runs on a thread
+// of its own: tests wait for their commands without an event loop.
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
@@ -47,6 +47,7 @@ async function serve(req, res) {
     return answer(res, 503, { error: 'Store unavailable' });
   if (late[action]) await new Promise((done) => setTimeout(done, late[action]));
   if (older && action === 'hold') return answer(res, 403, { error: 'Another device owns this claim' });
+  if (older && action === 'rest') return answer(res, 404, { error: 'Unknown action' });
   const { rev, ...changes } = body ? JSON.parse(body) : {};
   const nothing = older && action === 'edit' && !Object.keys(changes).length;
   const there = await fetch(url + (nothing ? req.url.replace(/edit$/, 'hold') : req.url), {

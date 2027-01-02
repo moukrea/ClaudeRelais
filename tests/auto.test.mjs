@@ -14,6 +14,7 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -2154,6 +2155,146 @@ for (const by of ['a person', 'its checks'])
     await until(() => f.get(id).state === 'delivered', 'the end of the deployment');
     await until(() => ![id, next].some((one) => existsSync(marker(f, one))), 'the end of both jobs');
   });
+
+// A project with one place, whose work is pushed then deployed: each deployment
+// leaves a line, then waits for the test.
+const shipping = (t, ...more) => {
+  const f = start(t, 'apart');
+  f.main = f.remote();
+  f.rule();
+  const deploy = `echo try >> '${f.tmp}/tries'; ${gated(f.tmp)}`;
+  const ship = ['--check', 'node --check answer.cjs', '--merge', 'push', '--deploy', deploy];
+  f.cli('init', '--project', 'demo', ...ship, '--auto-start', '--day-budget', '50', '--accept', ...more);
+  f.tries = () => readFileSync(join(f.tmp, 'tries'), 'utf8').split('\n').length - 1;
+  f.opens = () => writeFileSync(join(f.tmp, 'gate'), '');
+  f.note = (n, scope = `note${n}.txt`) => {
+    const { id } = f.cli('ticket', 'Note ' + n, '--criteria', `Write note${n}.txt`, '--scope', scope);
+    return f.cli('launch', id).id;
+  };
+  f.landed = (n) => f.git('ls-tree', '--name-only', f.main()).includes(`note${n}.txt`);
+  return f;
+};
+const DEPLOYED = 'Merged. Deployment under way.';
+// Killed, a process takes a moment to go, and another one to be forgotten.
+const over = (pid) => {
+  try {
+    return /\) [ZX] /.test(readFileSync(`/proc/${pid}/stat`, 'utf8'));
+  } catch {
+    return true;
+  }
+};
+
+test('A deployment leaves the place and the files of its ticket to the next one of the project', async (t) => {
+  const f = shipping(t, '--deploy-timeout', '14400');
+  const first = f.note(1);
+  const next = f.note(2, 'note1.txt,note2.txt');
+  const run = f.service();
+  await until(
+    () => existsSync(join(f.tmp, 'began')),
+    () => 'the deployment · ' + run.log(),
+  );
+  const { state, point } = f.get(first);
+  assert.deepEqual([state, point.kind, point.text], ['landing', 'forge', DEPLOYED]);
+  // After the one that may run before it, its own.
+  assert.ok(point.until > Date.now() + 8 * 3600_000, String(point.until - Date.now()));
+  const shown = f.run('show', first).stdout;
+  assert.match(shown, /Merged\. Deployment under way\./);
+  assert.doesNotMatch(shown, /Deliver with claude-relais land/);
+  assert.match(f.run('show', first, '--lang', 'fr').stdout, /Place libérée · Fusionné\. Déploiement/);
+  const plan = () => f.run('status', '--plan').stdout;
+  assert.match(plan(), new RegExp(first + ' · Waits · Merged\\. Deployment under way\\.'));
+  await until(
+    () => f.landed(2),
+    () => 'the next ticket · ' + run.log() + plan(),
+  );
+  await until(() => f.get(next).point?.text === DEPLOYED, 'its place left in turn');
+  assert.deepEqual([f.get(first).state, f.tries(), f.cli('inbox').total], ['landing', 1, 0]);
+  f.opens();
+  for (const id of [first, next]) await until(() => f.get(id).state === 'delivered', 'the end of ' + id);
+  assert.deepEqual(
+    f.get(first).milestones.map((m) => m.stage),
+    ['merged', 'deployed'],
+  );
+});
+
+test('A deployment cut with its machine starts again, though another ticket has its place', async (t) => {
+  const f = shipping(t);
+  const gate = join(f.tmp, 'agent');
+  f.env.FAKE_CLAUDE_GATE = gate;
+  const first = f.note(1);
+  let run = f.service();
+  await until(
+    () => existsSync(join(f.tmp, 'began')),
+    () => 'the deployment · ' + run.log(),
+  );
+  writeFileSync(gate + '.worker', '');
+  const next = f.note(2);
+  await until(
+    () => existsSync(gate + '.worker.open'),
+    () => 'the agent of the next ticket · ' + run.log(),
+  );
+  const { rev } = f.get(first);
+  const plan = () => f.run('status', '--plan').stdout;
+  const cut = async () => {
+    const { pid } = JSON.parse(readFileSync(marker(f, first), 'utf8'));
+    run.child.kill('SIGKILL');
+    process.kill(pid, 'SIGKILL');
+    // The machine comes back with none of its processes.
+    await until(() => over(pid), 'the end of the job');
+    run = f.service();
+  };
+  await cut();
+  await until(
+    () => f.tries() === 2,
+    () => 'the deployment taken up again · ' + run.log() + plan(),
+  );
+  // Nothing of it was told: nobody had anything to do.
+  const { state, point, rev: same } = f.get(first);
+  assert.deepEqual([state, point.text, same], ['landing', DEPLOYED, rev]);
+  // It is not tried for ever: cut once more, it asks for a place in its turn.
+  await cut();
+  await until(
+    () => f.get(first).state === 'paused',
+    () => 'what was cut twice · ' + run.log(),
+  );
+  assert.deepEqual([f.tries(), f.get(next).state], [2, 'working']);
+  f.opens();
+  rmSync(gate + '.worker');
+  for (const id of [first, next])
+    await until(
+      () => f.get(id).state === 'delivered',
+      () => 'the end of ' + id + ' · ' + run.log(),
+    );
+});
+
+test('A deployment that brought several deliveries is not run again for each of them', async (t) => {
+  const f = shipping(t);
+  const push = f.colleague('other.txt', 'Theirs', 'git pull -q origin main');
+  const deploy = [
+    `echo try >> '${f.tmp}/tries'`,
+    gated(f.tmp),
+    // The base moves once more while the second one runs.
+    `[ "$(wc -l < '${f.tmp}/tries')" != 2 ] || ${push}`,
+  ];
+  f.cli('init', '--project', 'demo', '--deploy', deploy.join('; '), '--accept');
+  const ids = [1, 2, 3].map((n) => f.note(n));
+  const run = f.service();
+  for (const n of [1, 2, 3])
+    await until(
+      () => f.landed(n),
+      () => `delivery ${n} · ` + run.log(),
+    );
+  for (const id of ids) await until(() => f.get(id).point?.text === DEPLOYED, 'the place of ' + id);
+  f.opens();
+  for (const id of ids)
+    await until(
+      () => f.get(id).state === 'delivered',
+      () => 'the end of ' + id + ' · ' + run.log(),
+    );
+  assert.equal(f.tries(), 2);
+  const last = ids.map((id) => f.get(id).milestones.find((m) => m.stage === 'deployed').reference);
+  assert.equal(last[1], last[2]);
+});
 
 test('A delivery that waits for the deployment of another one can be stopped', async (t) => {
   const f = start(t, 'apart');

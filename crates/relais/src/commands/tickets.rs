@@ -709,8 +709,9 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
             let (id, here) = (t.s("id"), t["claim"]["device"] == c.device());
             // Its job knows first that it deploys, and an older store does not
             // say it.
-            let deploys = t["point"]["text"] == forge::DEPLOYS
-                || t["point"]["kind"] == "forge" && jobs::running(c, id)?.b("paid");
+            let deploys = t["state"] == "approval"
+                && (t["point"]["text"] == forge::DEPLOYS
+                    || t["point"]["kind"] == "forge" && jobs::running(c, id)?.b("paid"));
             let stops = jobs::interrupt(c, id)?;
             // A deployment goes on once its machine is back. One that they stop
             // waits for them.
@@ -768,7 +769,7 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
         }
         "correct" => {
             check!(
-                t["point"]["kind"] != "forge",
+                t["point"]["kind"] != "forge" || !t.has("link"),
                 409,
                 "The request is already open. Send it back with sync ID --retry --reason \"…\", then go ID."
             );

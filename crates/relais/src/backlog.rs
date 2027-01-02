@@ -342,8 +342,16 @@ fn early(t: &V) -> Option<(String, i64)> {
     let at = t.i("notBefore");
     (at > now()).then(|| (format!("{}{}", tr("not before "), clock(at)), at))
 }
+/// Whether nothing of a delivery is left to do but what needs nobody, its
+/// deployment: its work is on its base, and another ticket may change its files.
+pub(crate) fn rests(t: &V) -> bool {
+    t["state"] == "landing" && t["point"]["kind"] == "forge"
+}
 /// How a ticket that nothing starts stands: a person has it, or is awaited.
 fn standing(t: &V) -> String {
+    if rests(t) {
+        return output::decision(&t["point"])["text"].text().into();
+    }
     let claim = &t["claim"];
     let point = t["point"].s("kind");
     if recalled(t) {
@@ -561,7 +569,7 @@ pub(crate) fn plan<'a>(
     }
     let needs = needs(tickets, account, takes);
     // Work that has not landed yet would conflict with a change made next to it.
-    let kept = |t: &&V| t.has("claim") && !runs(t);
+    let kept = |t: &&V| t.has("claim") && !runs(t) && !rests(t);
     let unlanded = tickets.iter().filter(kept).collect::<Vec<_>>();
     for (rank, t, turn) in &mut queue {
         let (t, cut) = (*t, *turn == Turn::Again);

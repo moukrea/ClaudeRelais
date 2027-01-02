@@ -163,6 +163,32 @@ impl Runner<'_> {
             V::Null
         })
     }
+    /// The longest that its deployment can take, in seconds: after the one that
+    /// runs, its own.
+    fn patience(&self) -> i64 {
+        let one = gates::patience(&self.r, "prepare") + gates::patience(&self.r, "deploy");
+        one * 2 + 300
+    }
+    /// Whether the store knows of this deployment, for long enough.
+    fn told(&self) -> bool {
+        let point = &self.t["point"];
+        let left = (point.i("until") - now()) / 1000;
+        point["text"] == forge::DEPLOYS && left > self.patience() / 2
+    }
+    /// Says that nothing of what has landed is left to do but its deployment:
+    /// the next ticket of the project takes its place and its files. Without the
+    /// store, or with one of an earlier release, it keeps them until the end.
+    pub(super) fn rests(&mut self) -> Result<()> {
+        if self.r.s("deploy").is_empty() || self.told() {
+            return Ok(());
+        }
+        let sha = &self.t["evidence"]["sha"];
+        let body = json!({"sha":sha,"text":forge::DEPLOYS,"lasts":self.patience()});
+        match self.set("rest", body) {
+            Err(e) if !away(&e) && status(&e) != 404 => Err(e),
+            _ => Ok(()),
+        }
+    }
     /// Deploy the base as the remote has it: never an older state than the
     /// one already there. One deployment at a time for a project.
     pub(super) fn deploy(&self, commit: &str) -> Result<Option<V>> {
@@ -183,13 +209,17 @@ impl Runner<'_> {
             "Merged commit not found on the base"
         );
         let file = folder.join(format!("{project}.json"));
-        let done = json!({"stage":"deployed","reference":cut(&tip, 12)});
-        if read_json(&file, V::Null)?["sha"] != tip {
+        // The one before may have brought this commit along. What has landed
+        // since then has its own deployment.
+        let last = read_json(&file, V::Null)?.s("sha").to_owned();
+        let there = !last.is_empty() && git::carried(dir, commit, &last).unwrap_or(false);
+        if !there {
             let step = ("deploy", command);
             gates::outside(self.c, &self.w, &self.r, &self.t, step, &tip, &self.stop)?;
             write_json(&file, &json!({"sha":tip,"at":now(),"ticket":self.t["id"]}))?
         }
-        Ok(Some(done))
+        let done = if there { last } else { tip };
+        Ok(Some(json!({"stage":"deployed","reference":cut(&done, 12)})))
     }
     /// The request as the host has it, checked against what was published.
     pub(super) fn request(&self) -> Result<V> {
@@ -233,13 +263,11 @@ impl Runner<'_> {
     /// and that may outlast the time it was to be watched for. The store is told
     /// of the longest it can take: after the deployment that runs, its own.
     fn deploys(&mut self) -> Result<()> {
-        let one = gates::patience(&self.r, "prepare") + gates::patience(&self.r, "deploy");
-        let point = &self.t["point"];
-        let left = (point.i("until") - now()) / 1000;
-        if point["text"] == forge::DEPLOYS && left > one {
+        if self.told() {
             return Ok(());
         }
-        let lasts = left.max(one * 2 + 300);
+        let left = (self.t["point"].i("until") - now()) / 1000;
+        let lasts = left.max(self.patience());
         let note = json!({"text":forge::DEPLOYS,"lasts":lasts});
         loop {
             // Whoever stops it has the last word: the ticket says so, and the

@@ -990,6 +990,27 @@ test('A shared store that is not updated yet still lets a start be withdrawn', a
   assert.deepEqual(turns(f.alice), [[id, 'waits', 'not launched']]);
 });
 
+for (const [why, how] of [
+  ['updated', { older: true }],
+  ['reached', { fail: { rest: [1, 9] } }],
+])
+  test(`A deployment ends as before, in its place, with a shared store that is not ${why}`, async (t) => {
+    const project = 'not-' + why;
+    const f = await team(t, project, {
+      at: await proxy(t, url, how),
+      more: { RELAIS_TEST_FORGE_MS: '30' },
+    });
+    f.alice.cli('init', '--project', project, '--deploy', 'true', '--accept');
+    const id = f.note(1);
+    f.alice.cli('launch', id);
+    await f.delivered([id], [f.alice.service()]);
+    const { milestones } = await f.get(id);
+    assert.deepEqual(
+      milestones.map(({ stage }) => stage),
+      ['merged', 'deployed'],
+    );
+  });
+
 test('A clone that has moved can serve another project once its person has left the first', async (t) => {
   const f = await team(t, 'former');
   f.bob.cli('go', f.note(1, '--assignee', '*'), '--manual');

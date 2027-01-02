@@ -263,6 +263,12 @@ export function addUsage(total: Usage, record: unknown) {
 const watched = 2 * 3600_000 + 300_000;
 /** How long a ticket asked to go on waits for its device before a person is asked again. */
 const awaited = 24 * 3600_000;
+/** How long a device says that the rest of a delivery takes, two days at most. */
+const lasting = (v: unknown) => {
+  const seconds = number(v, 1, 172800);
+  ensure(Number.isInteger(seconds), 400, 'Number out of range');
+  return seconds * 1000;
+};
 const release = (v: unknown) => {
   const reference = str(v, 100);
   ensure(
@@ -405,10 +411,8 @@ export function evolve(
       delete point.until;
       delete t.resumeRequested;
     } else if (merging && t.point && b.lasts !== undefined) {
-      const lasts = number(b.lasts, 1, 172800);
-      ensure(Number.isInteger(lasts), 400, 'Number out of range');
-      t.point.text = text.slice(0, 1600);
-      t.point.until = now + lasts * 1000;
+      const until = now + lasting(b.lasts);
+      Object.assign(t.point, { text: text.slice(0, 1600), until });
     }
     return text;
   }
@@ -782,6 +786,15 @@ export function evolve(
         ...(b.auto === true ? { until: now + watched } : {}),
       };
       return link;
+    }
+    case 'rest': {
+      // What is left of this delivery takes nobody's time, and no longer than
+      // that: its place and its files go to the next ticket.
+      allowed('landing');
+      ensure(t.evidence && sha(b.sha) === t.evidence.sha, 409, 'Commit changed');
+      const text = str(b.text, 1600);
+      t.point = { kind: 'forge', text, choices: ['Check'], until: now + lasting(b.lasts) };
+      return text;
     }
     case 'revision': {
       allowed('approval');

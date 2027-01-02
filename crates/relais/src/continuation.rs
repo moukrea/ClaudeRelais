@@ -232,6 +232,17 @@ pub(crate) fn resume(c: &Client, rows: &[V], portal: Option<&str>) -> Result<Vec
     }
     Ok(resumed)
 }
+/// The mark of the one attempt that an approved revision has here: a failed
+/// delivery waits for the person.
+fn attempt(c: &Client, t: &V) -> Result<PathBuf> {
+    let rev = format!("{}/{}", c.device(), t.i("rev"));
+    Ok(spent(&jobs::dir(c, t.s("id"))?.join("land"), &digest(rev)))
+}
+/// Whether the delivery of a ticket that has landed already is taken up again by
+/// `deliver` once its job is gone.
+pub(crate) fn delivers(c: &Client, t: &V) -> Result<bool> {
+    Ok(backlog::rests(t) && t["evidence"].has("approval") && !attempt(c, t)?.exists())
+}
 /// A delivery approved away from this device, from the dashboard for
 /// instance, is delivered here: this device holds the verified commit. The
 /// runner checks the commit, recipe and base again before it delivers.
@@ -251,12 +262,8 @@ pub(crate) fn deliver<'a>(
         {
             continue;
         }
-        // One attempt per approved revision: a failed delivery waits for the
-        // person. Refused before it touched anything, it is no attempt.
-        let used = spent(
-            &jobs::dir(c, id)?.join("land"),
-            &digest(format!("{}/{}", c.device(), t.i("rev"))),
-        );
+        // Refused before it touched anything, it is no attempt.
+        let used = attempt(c, t)?;
         if waits(c, t, &used)? {
             continue;
         }

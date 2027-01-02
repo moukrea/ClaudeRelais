@@ -1391,5 +1391,51 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   ahead = await change(ahead, 'pending-review', { sha, text: 'A picture changed' });
   assert.equal(await placeTaken(behind), false);
   await change(await change(ahead, 'stop'), 'retire');
+  // Nor does a delivery that has landed while its project is deployed, and its
+  // files are free.
+  await admin('project', { project: 'landed', spaces: ['studio'] });
+  await admin('update-project', { project: 'landed', approval: 'checks' });
+  const same = (n) =>
+    create({ project: 'landed', route: 'delegated', origin: 'landed-' + n, scope: ['src'] });
+  const watched = { session: randomUUID(), watch: true };
+  let landed = await change(await same(1), 'claim', watched);
+  landed = await change(landed, 'submit', handedOver);
+  const follower = await same(2);
+  const hindered = async () => {
+    const { ticket } = (await request('tickets/' + follower.id, null, a)).data;
+    return [ticket.busy, ticket.overlap];
+  };
+  assert.deepEqual([landed.state, ...(await hindered())], ['landing', true, landed.id]);
+  const left = { sha, text: 'Merged. Deployment under way.', lasts: 30000 };
+  await change(landed, 'rest', { ...left, sha: base }, a, 409);
+  await change(landed, 'rest', left, b, 403);
+  for (const lasts of [0, 1.5, 172801, null]) await change(landed, 'rest', { ...left, lasts }, a, 400);
+  landed = await change(landed, 'rest', left);
+  const { until: end, ...point } = landed.point;
+  assert.deepEqual(
+    [landed.state, landed.evidence.sha, point],
+    ['landing', sha, { kind: 'forge', text: left.text, choices: ['Check'] }],
+  );
+  assert.ok(Math.abs(end - Date.now() - 30000_000) < 60_000);
+  assert.deepEqual(await hindered(), [false, null]);
+  const appeals = async () =>
+    (await request('tickets?inbox=1&project=landed', null, a)).data.total +
+    (await request('attention?project=landed', null, a)).data.rows.filter((s) => s.kind === 'forge')
+      .length;
+  assert.equal(await appeals(), 0);
+  // Its device gives its sign as before. Cut, it waits for a person, and goes on
+  // from there, whoever has its place.
+  await request('tickets/' + landed.id + '/pulse', { session: watched.session }, a);
+  landed = await change(landed, 'incident', { text: 'Deployment failed.' });
+  assert.deepEqual(
+    [landed.state, landed.point.step, landed.point.until],
+    ['paused', 'landing', undefined],
+  );
+  await change(landed, 'rest', left, a, 409);
+  await take(follower);
+  landed = await change(landed, 'resume', { session: randomUUID(), landing: true });
+  assert.deepEqual([landed.state, landed.point], ['landing', undefined]);
+  landed = await change(await change(landed, 'rest', left), 'land', { sha, delivery: 'main' });
+  assert.deepEqual([landed.state, landed.point], ['delivered', undefined]);
   return { a, request };
 }

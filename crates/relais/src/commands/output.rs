@@ -84,7 +84,7 @@ pub(crate) fn event(action: &str, raw: &str) -> String {
             "session" => "Nouvelle session de travail".into(),
             "refresh" => tr(raw).into(),
             "review" => raw.replacen("Manual review · ", "Relecture humaine · ", 1),
-            "note" if raw == forge::DEPLOYS => "Fusionné. Déploiement en cours.".into(),
+            "note" | "rest" if raw == forge::DEPLOYS => "Fusionné. Déploiement en cours.".into(),
             "ask" => raw
                 .replacen(
                     "One question too many. Clarify the ticket. ",
@@ -462,6 +462,8 @@ fn ticket(data: &V) -> String {
                 }
                 ("open", _) if queued(t) => "Start in its turn with claude-relais launch ",
                 ("open", _) => "Start with claude-relais go ",
+                // Its device is at it.
+                ("landing", "forge") if t["point"].i("until") > now() => "",
                 ("landing", _) => "Deliver with claude-relais land ",
                 ("delivered", _) if t.has("findings") && !detail => {
                     "Read findings with claude-relais show "

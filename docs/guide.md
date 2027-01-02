@@ -868,7 +868,7 @@ This adds to the settings you already have. Relais then runs the command once th
 - **It runs outside the sandbox, with your access.** That is why `--accept` is required.
 - **It has the time of a check**, 600 seconds unless `--timeout` says otherwise. If it needs longer, give it its own limit: `--deploy-timeout 14400` allows four hours, and twelve is the most.
 - **One deployment runs at a time** for a project on this device. It always takes the latest state of the base, never an older one.
-- **Other tickets can start meanwhile.** It takes no agent’s place on this device. With `--merge push`, its ticket still counts among those the project runs at once: the next one waits for it, unless `--parallel` allows more than one.
+- **Other tickets can start meanwhile.** It takes no agent’s place on this device, and its ticket no longer counts among those the project runs at once. The next one starts as soon as the work is merged, even if it changes the same files.
 
 The command receives `RELAIS_TICKET`, `RELAIS_COMMIT`, `RELAIS_BASE`, `RELAIS_BRANCH`, `RELAIS_REQUEST` for the address of the request, and `RELAIS_REPO` for the folder of your clone. A merge command receives the same.
 

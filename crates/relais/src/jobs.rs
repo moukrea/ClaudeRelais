@@ -2,7 +2,8 @@
 //! signal. Jobs survive the foreground terminal, preserving an explicit
 //! handoff to the user's Questions companion.
 use crate::{
-    agent, client::Client, common::*, config::State, continuation, halt, ipc, process::Cancel,
+    agent, client::Client, common::*, config::State, continuation, desk::service, halt, ipc,
+    process::Cancel,
 };
 use rusqlite::{params, Connection, TransactionBehavior};
 use std::os::{
@@ -402,7 +403,8 @@ pub(crate) fn unmark(c: &State, id: &str) -> Result<()> {
 /// Jobs that died without a word: a reboot, a crash, a kill. Their tickets
 /// would hold a place until someone noticed. This device only speaks for what
 /// it has claimed itself, and the work of a person has no process to look for.
-/// The review and the delivery of that work have one.
+/// The review and the delivery of that work have one. What is left of a delivery
+/// that had landed is for the service to take up, where it was.
 pub(crate) fn sweep(c: &Client) -> Result<Vec<String>> {
     let mut found = vec![];
     for folder in files(c.root.join("jobs"))? {
@@ -415,6 +417,7 @@ pub(crate) fn sweep(c: &Client) -> Result<Vec<String>> {
         if !crate::common::active(&t)
             || t["claim"]["device"] != c.device()
             || t["claim"].b("manual") && t["state"] == "working"
+            || continuation::delivers(c, &t)? && service::runs(c)
         {
             let _ = unmark(c, id);
             continue;

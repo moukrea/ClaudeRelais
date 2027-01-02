@@ -382,6 +382,7 @@ impl Runner<'_> {
         }
         let commit = self.t["evidence"].s("sha").to_owned();
         if self.r["merge"] == "push" && !step {
+            self.rests()?;
             stages.extend(self.deploy(&commit)?)
         }
         let stages = self.recorded(stages)?;

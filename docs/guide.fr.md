@@ -868,7 +868,7 @@ Cela s’ajoute aux réglages que tu as déjà. Relais lance ensuite la commande
 - **Elle tourne hors du bac à sable, avec tes accès.** C’est pourquoi `--accept` est obligatoire.
 - **Elle a le temps d’un contrôle**, 600 secondes sauf si `--timeout` dit autre chose. S’il lui faut plus, donne-lui sa propre limite : `--deploy-timeout 14400` permet quatre heures, et douze est le maximum.
 - **Un seul déploiement tourne à la fois** pour un projet sur ce poste. Il prend toujours le dernier état de la base, jamais un plus ancien.
-- **D’autres tickets peuvent démarrer pendant ce temps.** Il ne prend la place d’aucun agent sur ce poste. Avec `--merge push`, son ticket compte encore parmi ceux que le projet fait tourner à la fois : le suivant l’attend, sauf si `--parallel` en permet plusieurs.
+- **D’autres tickets peuvent démarrer pendant ce temps.** Il ne prend la place d’aucun agent sur ce poste, et son ticket ne compte plus parmi ceux que le projet fait tourner à la fois. Le suivant démarre dès que le travail est fusionné, même s’il change les mêmes fichiers.
 
 La commande reçoit `RELAIS_TICKET`, `RELAIS_COMMIT`, `RELAIS_BASE`, `RELAIS_BRANCH`, `RELAIS_REQUEST` pour l’adresse de la demande, et `RELAIS_REPO` pour le dossier de ton clone. Une commande de fusion reçoit la même chose.
 

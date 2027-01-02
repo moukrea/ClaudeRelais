@@ -464,7 +464,7 @@ export const reportDecision = 'Approve the report after reading it.';
 export const forgeDecision = 'Check the merge on the Git host';
 /** What a launch leaves in the history of a ticket that had stopped. */
 export const resumes = 'Resumption requested';
-/** Said by the device that deploys a request once it is merged. */
+/** Said by the device that deploys a delivery once it is merged. */
 export const deploys = 'Merged. Deployment under way.';
 /** Localise system decisions only. Free-form choices and notes belong to the author. */
 export function decisionText(p: Point, lang: 'fr' | 'en'): Point {
@@ -564,6 +564,7 @@ const events: Record<string, [string, string]> = {
   usage: ['Consommation', 'Usage'],
   published: ['Publication', 'Published'],
   merged: ['Fusion', 'Merged'],
+  rest: ['Place libérée', 'Place freed'],
   land: ['Livraison', 'Delivered'],
   release: ['Prise rendue', 'Released'],
   reopen: ['Réouverture', 'Reopened'],
@@ -626,6 +627,7 @@ export function eventText(action: string, raw: string, lang: 'en' | 'fr') {
         detail = detail.replace(/^Manual review · /, 'Relecture humaine · ');
         break;
       case 'note':
+      case 'rest':
         if (raw === deploys) detail = 'Fusionné. Déploiement en cours.';
         break;
       case 'ask':

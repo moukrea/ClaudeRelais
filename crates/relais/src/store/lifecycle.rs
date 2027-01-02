@@ -419,6 +419,10 @@ pub(super) struct Revision<'a> {
 
 /// How long the device that published a request watches it before a person is asked.
 const WATCHED: i64 = 2 * 3_600_000 + 300_000;
+/// How long a device says that the rest of a delivery takes, two days at most.
+fn lasting(v: &V) -> Result<i64> {
+    Ok(integer(v, 1, 172_800)? * 1000)
+}
 fn release(v: &V) -> Result<&str> {
     let reference = field(v, 100, 1)?;
     check!(
@@ -523,8 +527,8 @@ pub(super) fn evolve(
             t["point"].without(&["until"]);
             t.without(&["resumeRequested"])
         } else if merging && b.has("lasts") {
-            let lasts = integer(&b["lasts"], 1, 172_800)?;
-            t["point"].merge(json!({"text":cut(text, 1600),"until":now + lasts * 1000}))
+            let until = now + lasting(&b["lasts"])?;
+            t["point"].merge(json!({"text":cut(text, 1600),"until":until}))
         }
         return Ok(text.into());
     }
@@ -1029,6 +1033,20 @@ fn holder_action(
                 t["point"]["until"] = json!(now + WATCHED)
             }
             Ok(link.into())
+        }
+        "rest" => {
+            // What is left of this delivery takes nobody's time, and no longer
+            // than that: its place and its files go to the next ticket.
+            allowed(t, &["landing"])?;
+            check!(
+                t["evidence"]["sha"] == sha(b.s("sha"))?,
+                409,
+                "Commit changed"
+            );
+            let text = field(&b["text"], 1600, 1)?;
+            let until = now + lasting(&b["lasts"])?;
+            t["point"] = json!({"kind":"forge","text":text,"choices":["Check"],"until":until});
+            Ok(text.into())
         }
         "revision" => {
             allowed(t, &["approval"])?;
