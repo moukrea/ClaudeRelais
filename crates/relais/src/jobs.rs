@@ -196,6 +196,11 @@ pub(crate) fn taken(c: &State, id: &str) -> Result<bool> {
         Ok(active(&path)?.is_object() || starting(db, &path.to_string_lossy())?)
     })
 }
+/// The same, or the mark of one that is gone: nothing else starts it before that
+/// is cleared.
+pub(crate) fn held(c: &State, id: &str) -> Result<bool> {
+    Ok(marker(c, id)?.exists() || taken(c, id)?)
+}
 /// Whether that process may still spend something, if there is one. What only
 /// waits for a host does not, unless its agent goes on after a conflict, nor does
 /// a deployment.
@@ -419,29 +424,39 @@ pub(crate) fn unmark(c: &State, id: &str) -> Result<()> {
 /// would hold a place until someone noticed. This device only speaks for what
 /// it has claimed itself, and the work of a person has no process to look for.
 /// The review and the delivery of that work have one. What is left of a delivery
-/// that had landed is for the service to take up, where it was.
-pub(crate) fn sweep(c: &Client) -> Result<Vec<String>> {
+/// that had landed is for the service to take up, where it was. One that could
+/// not be looked at comes with the reason.
+pub(crate) fn sweep(c: &Client) -> Result<Vec<V>> {
     let mut found = vec![];
     for folder in files(c.root.join("jobs"))? {
-        let path = folder.join("running.json");
         let id = folder.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if !path.exists() || ticket_id(id).is_err() || taken(c, id)? {
+        if ticket_id(id).is_err() || !folder.join("running.json").exists() {
             continue;
         }
-        let Ok(t) = c.ticket(id) else { continue };
-        if !crate::common::active(&t)
-            || t["claim"]["device"] != c.device()
-            || t["claim"].b("manual") && t["state"] == "working"
-            || continuation::delivers(c, &t)? && service::runs(c)
-        {
-            let _ = unmark(c, id);
-            continue;
-        }
-        if interrupted(c, &t)? {
-            found.push(id.to_owned())
+        match freed(c, id) {
+            Ok(true) => found.push(json!({"id":id})),
+            Ok(false) => {}
+            // It is for others now, or they have just changed it.
+            Err(e) if matches!(status(&e), 403 | 404 | 409) => {}
+            Err(e) => found.push(json!({"id":id,"why":e.to_string()})),
         }
     }
     Ok(found)
+}
+fn freed(c: &Client, id: &str) -> Result<bool> {
+    if taken(c, id)? {
+        return Ok(false);
+    }
+    let t = c.ticket(id)?;
+    if !crate::common::active(&t)
+        || t["claim"]["device"] != c.device()
+        || t["claim"].b("manual") && t["state"] == "working"
+        || continuation::delivers(c, &t)? && service::runs(c)
+    {
+        unmark(c, id)?;
+        return Ok(false);
+    }
+    interrupted(c, &t)
 }
 /// Frees a ticket whose process is gone, and marks that nothing else stopped
 /// it. Its worktree may be gone too: the ticket is freed all the same.
@@ -450,7 +465,11 @@ fn interrupted(c: &Client, t: &V) -> Result<bool> {
         let text = tr("Process stopped. Inspect the worktree and use go.");
         c.change(t, "incident", json!({"text":text}))
     });
-    let Ok(freed) = freed else { return Ok(false) };
+    let freed = match freed {
+        // Someone else has just changed it, which is an event.
+        Err(e) if status(&e) == 409 => return Ok(false),
+        freed => freed?,
+    };
     if freed["state"] == "paused" {
         continuation::cut(c, &freed)?
     }
@@ -887,13 +906,35 @@ mod tests {
         }
         Ok(())
     }
-    #[test]
-    fn a_lost_race_is_no_failure() -> Result<()> {
-        let (_tmp, state) = crate::tests::isolated()?;
+    /// A ticket in a store of its own.
+    fn noted() -> Result<(tempfile::TempDir, Client, V)> {
+        let (tmp, state) = crate::tests::isolated()?;
         let c = Client::connect(state, None)?;
         c.admin("project", json!({"project":"demo"}))?;
         let t = c.create(json!({"project":"demo","title":"One","criteria":"Say one",
             "scope":["one.txt"],"proof":"command","origin":"test"}))?;
+        Ok((tmp, c, t))
+    }
+    #[test]
+    fn a_dead_job_is_not_passed_over_in_silence() -> Result<()> {
+        let (_tmp, c, t) = noted()?;
+        let gone = json!({"pid":i32::MAX,"stamp":"0"});
+        let own = marker(&c, t.s("id"))?;
+        write_json(&own, &gone)?;
+        // The store does not know this one, and never will.
+        write_json(marker(&c, "R-AAAAAAAAAA")?, &gone)?;
+        let (file, aside) = (c.db(), c.root.join("aside"));
+        fs::rename(&file, &aside)?;
+        let found = sweep(&c)?;
+        assert_eq!(found.iter().filter(|row| row.has("why")).count(), 2);
+        assert!(own.exists());
+        fs::rename(&aside, &file)?;
+        assert!(sweep(&c)?.is_empty() && !own.exists());
+        Ok(())
+    }
+    #[test]
+    fn a_lost_race_is_no_failure() -> Result<()> {
+        let (_tmp, c, t) = noted()?;
         let folder = dir(&c, t.s("id"))?;
         // Its process has ended and left its permit and its last words. How many
         // times it has failed, and in how many minutes it is tried again.

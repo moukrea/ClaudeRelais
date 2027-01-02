@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -2282,6 +2283,65 @@ test('A deployment cut with its machine starts again, though another ticket has 
     );
 });
 
+// The machine goes down while it deploys a ticket.
+const unplugged = async (t) => {
+  const f = shipping(t);
+  const id = f.note(1);
+  const run = f.service();
+  await until(
+    () => existsSync(join(f.tmp, 'began')),
+    () => 'the deployment · ' + run.log(),
+  );
+  const { pid } = JSON.parse(readFileSync(marker(f, id), 'utf8'));
+  run.child.kill('SIGKILL');
+  process.kill(pid, 'SIGKILL');
+  await until(() => over(pid), 'the end of the job');
+  // Deployed again, it is delivered.
+  f.again = async (run) => {
+    await until(
+      () => f.tries() === 2,
+      () => 'the deployment taken up again · ' + run.log(),
+    );
+    f.opens();
+    await until(
+      () => f.get(id).state === 'delivered',
+      () => 'the end of it · ' + run.log(),
+    );
+  };
+  return { f, id };
+};
+
+test('What another process was about to deliver is taken up once that one is gone', async (t) => {
+  const { f, id } = await unplugged(t);
+  f.env.RELAIS_TEST_RETRY_MS = '500';
+  const other = spawn('sleep', ['60']);
+  t.after(() => other.kill());
+  const db = new DatabaseSync(join(f.dir, 'runtime.sqlite'));
+  db.exec('PRAGMA busy_timeout=5000');
+  db.prepare('INSERT INTO delivering VALUES(?,?,NULL)').run(marker(f, id), other.pid);
+  db.close();
+  const run = f.service();
+  await until(() => run.log().includes('Service ready'), 'the service');
+  await pause(1500);
+  assert.equal(f.tries(), 1);
+  // It says nothing as it ends, and no event comes.
+  other.kill('SIGKILL');
+  await f.again(run);
+});
+
+test('A delivery that this machine could not launch says why, and is tried again', async (t) => {
+  const { f, id } = await unplugged(t);
+  const log = join(marker(f, id), '..', 'launcher.log');
+  rmSync(log);
+  mkdirSync(log);
+  const run = f.service();
+  const why = () => run.log().includes(`${id} · Is a directory`);
+  await until(why, () => 'what stopped it · ' + run.log());
+  assert.equal(f.tries(), 1);
+  rmSync(log, { recursive: true });
+  await f.again(run);
+});
+
 test('A deployment that brought several deliveries is not run again for each of them', async (t) => {
   const f = shipping(t);
   const push = f.colleague('other.txt', 'Theirs', 'git pull -q origin main');
@@ -3954,6 +4014,42 @@ test('A request its person merges on the host is noticed, and what follows it st
   await until(() => f.get(next).link, 'the request of the next one', 40000);
   f.git('fetch', '-q', 'origin');
   assert.equal(f.git('show', main() + ':note1.txt'), 'OK');
+});
+
+test('Requests that this machine cannot look at stop nothing else, and each one is named', async (t) => {
+  const f = start(t, 'apart');
+  f.remote();
+  forge(f, 'github');
+  f.rule();
+  f.env.RELAIS_TEST_LOOK_MS = '500';
+  const check = ['--check', 'node --check answer.cjs'];
+  const auto = ['--auto-start', '--day-budget', '50'];
+  f.cli('init', '--project', 'demo', '--delivery', 'github', ...check, ...auto);
+  const note = (n) => {
+    const what = ['--criteria', 'Say OK', '--scope', `note${n}.txt`];
+    return f.cli('launch', f.cli('ticket', 'Note ' + n, ...what).id).id;
+  };
+  const ids = [1, 2].map(note);
+  const run = f.service();
+  const wait = (check, what) => until(check, () => what + ' · ' + run.log(), 40000);
+  await wait(() => ids.every((id) => f.get(id).link), 'both requests');
+  const file = (id, name) => join(marker(f, id), '..', name);
+  const said = (id) => run.log().split(`${id} · Permission denied`).length - 1;
+  for (const id of ids) chmodSync(file(id, 'launcher.log'), 0o400);
+  await wait(() => ids.every(said), 'what stops each look');
+  const next = note(3);
+  await wait(() => f.get(next).link, 'the request of another ticket');
+  assert.deepEqual(ids.map(said), [1, 1], run.log());
+  // Looked at again, then stopped once more, it is named once more.
+  const looked = () => {
+    const look = file(ids[0], 'look');
+    return existsSync(look) && /"pid"/.test(readFileSync(look, 'utf8'));
+  };
+  chmodSync(file(ids[0], 'launcher.log'), 0o600);
+  await wait(looked, 'a look at the first one');
+  chmodSync(file(ids[0], 'launcher.log'), 0o400);
+  await wait(() => said(ids[0]) === 2, 'what stops it again');
+  assert.equal(said(ids[1]), 1, run.log());
 });
 
 test('A merge the host refuses is shown at once, and is not tried again alone', async (t) => {

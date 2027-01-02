@@ -12,6 +12,7 @@ use crate::{
     common::*,
     continuation,
     ipc::{self, Socket},
+    jobs,
     notify::{self, clean},
     process::Cancel,
     session::terminals,
@@ -80,6 +81,35 @@ fn again(data: &V, now: i64) -> Option<i64> {
     let seen = data["observedAt"].as_i64().unwrap_or(now);
     let next = data["next"].as_i64()?;
     Some(now + (next - seen).max(0) + 1000)
+}
+/// What could not be done since a time when all was, how many times it was tried
+/// since something new was among it, and when it is next.
+#[derive(Default)]
+struct Patience {
+    known: BTreeSet<String>,
+    times: u32,
+    at: i64,
+}
+impl Patience {
+    /// When to try these again, if any: this long from now at first, then twice as
+    /// long each time up to that many, and no sooner for what happens meanwhile.
+    fn next(&mut self, stuck: BTreeSet<String>, now: i64, first: i64, most: u32) -> Option<i64> {
+        if stuck.is_empty() {
+            *self = Self::default();
+            return None;
+        }
+        if !stuck.is_subset(&self.known) {
+            self.known.extend(stuck);
+            (self.times, self.at) = (0, now)
+        }
+        // The clock of this machine may be set back.
+        self.at = self.at.min(now + (first << most));
+        if now >= self.at {
+            self.at = now + (first << self.times);
+            self.times = (self.times + 1).min(most)
+        }
+        Some(self.at)
+    }
 }
 fn preview(s: &V) -> String {
     let q = &s["question"];
@@ -157,6 +187,8 @@ struct Desk {
     retry: Option<Instant>,
     /// When the first ticket that was put off is due, by the time of day.
     due: Option<i64>,
+    /// The launches that cannot go.
+    stuck: Patience,
     failures: u32,
     missed: u32,
 }
@@ -456,14 +488,19 @@ impl Desk {
         }
         self.reopen = false;
         self.paint();
-        let mut due = vec![];
+        let (mut due, mut stuck) = (vec![], BTreeSet::new());
         for row in &recent {
             if (row["kind"] == "ready" || row.i("resume") == 1 || row.b("resume"))
                 && self.can_launch(row)
             {
                 let one = std::slice::from_ref(*row);
-                let tasks = continuation::resume(&self.c, one, self.portal(row))?;
-                due.extend(tasks.iter().filter_map(|task| task["at"].as_i64()))
+                for task in continuation::resume(&self.c, one, self.portal(row))? {
+                    if task.has("why") {
+                        stuck.insert(task.s("id").to_owned());
+                    } else {
+                        due.extend(task["at"].as_i64())
+                    }
+                }
             }
         }
         // An approval given elsewhere takes its delivery out of the feed.
@@ -477,11 +514,38 @@ impl Desk {
             .as_ref()
             .is_none_or(|seen| !seen.is_subset(&waiting));
         self.deliveries = Some(waiting);
+        let serves = service::runs(&self.c);
         if settled {
             // The service first starts what goes on from a work at rest.
-            let left = |t: &V| chain::linked(t) && service::runs(&self.c);
-            let may = |t: &V| !left(t) && self.can_launch(t);
-            continuation::deliver(&self.c, may, |t| self.portal(t))?;
+            let may = |t: &V| !(serves && chain::linked(t)) && self.can_launch(t);
+            for task in continuation::deliver(&self.c, may, |t| self.portal(t))? {
+                if !task.has("at") {
+                    continue;
+                }
+                if task.has("why") {
+                    stuck.insert(task.s("id").to_owned());
+                } else {
+                    due.push(task.i("at"))
+                }
+                // Nothing else would have it look at them again then.
+                self.deliveries = None
+            }
+        }
+        // The service comes back to what cannot go, and says why.
+        if serves {
+            stuck.clear()
+        }
+        due.extend(self.stuck.next(stuck, now(), jobs::pause(), 5));
+        // With no service, only this comes back to a launch that was refused, and
+        // frees a ticket that a job which died still holds.
+        if !serves {
+            if !due.is_empty() {
+                let _ = jobs::sweep(&self.c);
+            }
+            for (_, launch) in jobs::refused(&self.c)? {
+                due.push(launch.i("at"));
+                self.deliveries = None
+            }
         }
         let announce = recent
             .into_iter()
@@ -641,6 +705,7 @@ pub(crate) fn serve(c: Client) -> Result<()> {
         until: None,
         retry: None,
         due: None,
+        stuck: Patience::default(),
         failures: 0,
         missed: 0,
     };
@@ -661,6 +726,28 @@ mod tests {
             super::again(&serde_json::json!({"observedAt":at}), at),
             None
         );
+    }
+    #[test]
+    fn what_cannot_go_is_tried_less_and_less_often() {
+        let (mut stuck, mut now) = (super::Patience::default(), 0);
+        let mut wait = |names: &[&str]| {
+            let all = || names.iter().map(|name| name.to_string()).collect();
+            let Some(at) = stuck.next(all(), now, 2000, 8) else {
+                return 0;
+            };
+            // Something else happens before that.
+            assert_eq!(stuck.next(all(), now + 1, 2000, 8), Some(at));
+            (at - std::mem::replace(&mut now, at)) / 1000
+        };
+        let turns = ["a", "b", "a", "b", "a"].map(|name| wait(&[name]));
+        assert_eq!(turns, [2, 2, 4, 8, 16]);
+        assert_eq!([wait(&["a", "c"]), wait(&["c"])], [2, 4]);
+        assert_eq!([wait(&[]), wait(&["a"])], [0, 2]);
+        assert_eq!((0..9).map(|_| wait(&["a"])).max(), Some(512));
+        // Two hours back.
+        let before = now - 7_200_000;
+        let next = stuck.next(["a".to_owned()].into(), before, 2000, 8);
+        assert_eq!(next, Some(before + 512_000));
     }
     #[test]
     fn safe_preview() {

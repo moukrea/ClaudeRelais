@@ -44,9 +44,11 @@ const digestRows = (session, folder, scope, rows) => call('digest', { session, f
 const followTopic = (folder, topic) => call('follow', { folder, topic, session: 'bound' });
 const notify = (op, b) => call(op, b, home, { RELAIS_NOTIFY: 'terminal' });
 const retry = (rows, failAt = 0) => notify('alert', { rows, sent: true, failAt });
+// The second one may only be told when to look again, in case the first one ends
+// without a word.
 const race = async (rows) => {
   const results = await Promise.all([serve('resume', { rows }), serve('resume', { rows })]);
-  return results.flatMap((r) => r.value);
+  return results.flatMap((r) => r.value).filter((job) => !job.at);
 };
 test('An idle terminal sees the question and delivery. A second lead cannot duplicate or answer an alert', async (t) => {
   const dir = join(home, 'talk');

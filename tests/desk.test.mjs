@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { WebSocket } from 'ws';
 import { desk, until } from './fixtures/native.mjs';
 function connectTo(url, key) {
@@ -119,4 +120,40 @@ test('Work answered then put off goes on at its date, with only a conversation o
   cli('edit', id, '--not-before', new Date(Date.now() + 3000).toISOString());
   await until(() => !running(id) && get(id).state === 'approval', 'the job resumed');
   assert.equal(get(id).usage.requests, 2);
+});
+// A question asked in the background, with only a conversation open.
+const asked = async (t, env = {}) => {
+  const f = desk(t);
+  Object.assign(f.env, env);
+  await f.attach();
+  const { id } = f.launch();
+  await until(() => f.opened().length && !f.running(id), 'automatic opening');
+  const url = new URL(f.opened()[0]);
+  const { ws, messages } = connectTo(url, new URLSearchParams(url.hash.slice(1)).get('join'));
+  t.after(() => ws.terminate());
+  await until(() => messages.some((m) => m.type === 'state' && m.rows.length), 'the question');
+  const grant = join(f.root, 'jobs', id, 'question.json');
+  await until(() => existsSync(grant), 'persisted reply grant');
+  return Object.assign(f, {
+    grant,
+    answer: async () => {
+      ws.send(JSON.stringify({ type: 'answer', id, rev: f.get(id).rev, choice: 0 }));
+      await until(() => !f.running(id) && f.get(id).state === 'approval', 'the job resumed');
+      assert.equal(f.get(id).usage.requests, 2);
+    },
+  });
+};
+// No process has such a number.
+const GONE = JSON.stringify({ pid: 2 ** 30, stamp: 'gone' });
+test('The mark of a job that died holds back no answer', async (t) => {
+  const { grant, answer } = await asked(t);
+  writeFileSync(join(grant, '..', 'running.json'), GONE);
+  await answer();
+});
+test('An answered ticket whose launch was refused is launched again a little later', async (t) => {
+  const { grant, answer } = await asked(t, { RELAIS_TEST_RETRY_MS: '1500' });
+  const { device, rev } = JSON.parse(readFileSync(grant, 'utf8'));
+  const launch = createHash('sha256').update(`${device}/${rev}`).digest('hex');
+  writeFileSync(`${grant}.${launch}`, GONE);
+  await answer();
 });

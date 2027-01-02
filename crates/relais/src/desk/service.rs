@@ -1,7 +1,7 @@
 //! Starts the tickets that were asked for, with no session open. It wakes on
 //! an event of the store, on a place that frees up and on the time a ticket
 //! waits for. It asks nothing of the store while it waits, and spends nothing.
-use super::{events, Event};
+use super::{events, Event, Patience};
 use crate::{
     alerts,
     backlog::{self, Purse, Turn},
@@ -56,6 +56,9 @@ struct Service {
     /// What `signed` said when it was last asked who that is.
     signed: [i64; 3],
     said: BTreeMap<String, String>,
+    /// What the last pass could not do, as `said` names it.
+    stopped: BTreeSet<String>,
+    patience: Patience,
     /// What was launched here for a shared store, and the line to log once this
     /// device holds it: another one may be faster.
     launched: BTreeMap<String, String>,
@@ -140,8 +143,10 @@ impl Service {
                 }
             }
             // The change it makes in the store is an event.
-            if jobs::lost(&self.c, t)? {
-                log(&format!("{}{id}", tr("Interrupted, freed ")))
+            match jobs::lost(&self.c, t) {
+                Ok(true) => log(&format!("{}{id}", tr("Interrupted, freed "))),
+                Ok(false) => {}
+                Err(e) => self.stops(id, &e.to_string()),
             }
         }
         let mut rows = backlog::plan(&self.c, project, r, me, tickets, false)?;
@@ -243,7 +248,7 @@ impl Service {
                     Held::Everything
                 })
             }
-            Err(e) => log(&format!("{id} · {}", local_error(&e.to_string()))),
+            Err(e) => self.stops(id, &e.to_string()),
         }
         Ok(Held::Nothing)
     }
@@ -252,6 +257,7 @@ impl Service {
     /// at now and then, so that what waits for it goes on. One that a person has
     /// to settle is left alone.
     fn merge(&mut self) -> Result<()> {
+        let mut rows = vec![];
         let page = self.c.list(json!({"state":"approval","limit":100}))?;
         for t in page["tickets"].list() {
             let id = t.s("id");
@@ -284,7 +290,9 @@ impl Service {
                         continue;
                     }
                     ipc::forget(&permit);
-                    jobs::when_free(&self.c, t, &permit, &sync)?;
+                    if let Err(e) = jobs::when_free(&self.c, t, &permit, &sync) {
+                        self.stops(id, &e.to_string())
+                    }
                     self.wake(now() + pause(0))
                 }
                 continue;
@@ -292,31 +300,81 @@ impl Service {
             // Stopped again, it waits for the next start.
             let rev = if kept { 0 } else { t.i("rev") };
             let permit = folder.join(format!("merge-{rev}-{}", self.since));
-            if (kept || t["point"].has("until"))
-                && !permit.exists()
-                && jobs::when_free(&self.c, t, &permit, &sync)?.is_some()
-            {
-                log(&format!("{}{id}", tr("Merging ")))
+            if (kept || t["point"].has("until")) && !permit.exists() {
+                let tried = jobs::when_free(&self.c, t, &permit, &sync);
+                rows.push(continuation::launched(t, tried))
             }
         }
+        self.told(&rows, tr("Merging "));
         Ok(())
+    }
+    /// What stops one project, or one ticket, does not stop the others.
+    fn stops(&mut self, what: &str, why: &str) {
+        let key = format!("error {what}");
+        self.say(&key, format!("{what} · {}", local_error(why)));
+        self.stopped.insert(key);
+    }
+    /// Says what was done for those tickets, and comes back in time to the others.
+    fn told(&mut self, rows: &[V], what: &str) {
+        for row in rows {
+            let id = row.s("id");
+            if row.has("why") {
+                self.stops(id, row.s("why"))
+            } else if row.has("at") {
+                self.wake(row.i("at"))
+            } else {
+                log(&format!("{what}{id}"))
+            }
+        }
     }
     /// Delivers what is approved, among the tickets that this takes.
-    fn deliver(&self, may: impl Fn(&V) -> bool) -> Result<()> {
-        for task in continuation::deliver(&self.c, may, |_| None)? {
-            log(&format!("{}{}", tr("Delivering "), task.s("id")))
+    fn deliver(&mut self, may: impl Fn(&V) -> bool) -> Result<()> {
+        let rows = continuation::deliver(&self.c, may, |_| None)?;
+        self.told(&rows, tr("Delivering "));
+        Ok(())
+    }
+    /// The launches that were refused before any work, and when each one is
+    /// tried again.
+    fn refused(&mut self) -> Result<()> {
+        for (id, launch) in jobs::refused(&self.c)? {
+            self.wake(launch.i("at"));
+            self.say(&id, format!("{id} · {}", backlog::refusal(&launch)))
+        }
+        for (file, launch) in halt::waiting(&self.c)? {
+            self.wake(launch.i("at"));
+            let (project, why) = (launch.s("project"), backlog::refusal(&launch));
+            self.say(&file.to_string_lossy(), format!("{project} · {why}"))
         }
         Ok(())
     }
-    fn pass(&mut self) -> Result<()> {
-        self.next = None;
-        for id in jobs::sweep(&self.c)? {
-            log(&format!("{}{id}", tr("Interrupted, freed ")))
+    /// Looks at everything. What could not be done is said, and tried again before
+    /// long, then less and less often as long as nothing else stops.
+    fn pass(&mut self) {
+        let before = std::mem::take(&mut self.stopped);
+        if let Err(e) = self.look() {
+            self.say("error", local_error(&e.to_string()));
+            // The rest was not looked at.
+            self.stopped.extend(before.iter().cloned());
+            self.stopped.insert("error".to_owned());
         }
+        // It is said again if it comes back.
+        for key in before.difference(&self.stopped) {
+            self.said.remove(key);
+        }
+        // The return of the store is an event.
+        let stopped = self.stopped.clone();
+        if let Some(at) = self.patience.next(stopped, now(), 2000, 8) {
+            self.wake(at)
+        }
+    }
+    fn look(&mut self) -> Result<()> {
+        self.next = None;
+        let me = self.c.me()?;
+        let rows = jobs::sweep(&self.c)?;
+        self.told(&rows, tr("Interrupted, freed "));
         if let Ok(Some(at)) = tidy::begin(&self.c, Stdio::inherit()) {
             self.wake(at)
         }
-        let me = self.c.me()?;
         if me.b("paused") {
             self.say("", tr("Launches are paused.").into());
             return Ok(());
@@ -331,24 +389,15 @@ impl Service {
         // while no session was open on this machine.
         let held = self.held()?;
         if !held {
-            for task in continuation::resume(&self.c, &self.rows, None)? {
-                if task.has("at") {
-                    self.wake(task.i("at"))
-                } else {
-                    log(&format!("{}{}", tr("Resumed "), task.s("id")))
-                }
-            }
+            let rows = continuation::resume(&self.c, &self.rows, None)?;
+            self.told(&rows, tr("Resumed "))
         }
         self.deliver(|t| !chain::linked(t))?;
         self.merge()?;
         if held {
-            return self.deliver(chain::linked);
+            self.deliver(chain::linked)?;
+            return self.refused();
         }
-        let mut stopped = Ok(());
-        // What stops one project does not stop the others.
-        let mut stop = |project: &str, e: anyhow::Error| {
-            stopped = Err(anyhow!("{project} · {}", local_error(&e.to_string())))
-        };
         let mut lists = vec![];
         for project in self.c.links()?.into_keys() {
             let member = |p: &V| p["id"] == project && p["role"] != "reader";
@@ -367,14 +416,14 @@ impl Service {
             match list {
                 Ok((r, Some(tickets))) => lists.push((project, r, tickets)),
                 Ok((_, None)) => {}
-                Err(e) => stop(&project, e),
+                Err(e) => self.stops(&project, &e.to_string()),
             }
         }
         let mut due = vec![];
         for (project, r, tickets) in &lists {
             match self.due(project, r, &me, tickets) {
                 Ok(rows) => due.extend(rows.into_iter().map(|row| (project, r, row))),
-                Err(e) => stop(project, e),
+                Err(e) => self.stops(project, &e.to_string()),
             }
         }
         // What nothing goes on from after the launches below is not to wait any
@@ -403,22 +452,13 @@ impl Service {
                 Ok(Held::Nothing) => continue,
                 Ok(Held::Project) => {}
                 Ok(Held::Everything) => break,
-                Err(e) => stop(project, e),
+                Err(e) => self.stops(project, &e.to_string()),
             }
             closed.insert(project);
         }
         let listed = |t: &V| lists.iter().any(|(project, ..)| t["project"] == **project);
         self.deliver(|t| chain::linked(t) && (!listed(t) || seen.contains(t.s("id"))))?;
-        for (id, launch) in jobs::refused(&self.c)? {
-            self.wake(launch.i("at"));
-            self.say(&id, format!("{id} · {}", backlog::refusal(&launch)))
-        }
-        for (file, launch) in halt::waiting(&self.c)? {
-            self.wake(launch.i("at"));
-            let (project, why) = (launch.s("project"), backlog::refusal(&launch));
-            self.say(&file.to_string_lossy(), format!("{project} · {why}"))
-        }
-        stopped
+        self.refused()
     }
 }
 fn lease(c: &State) -> PathBuf {
@@ -468,9 +508,10 @@ pub(crate) fn run(c: Client) -> Result<()> {
         next: None,
         signed: [0; 3],
         said: BTreeMap::new(),
+        stopped: BTreeSet::new(),
+        patience: Patience::default(),
         launched: BTreeMap::new(),
     };
-    let mut failures = 0u32;
     let minute = envvar("RELAIS_TEST_MINUTE_MS").parse().unwrap_or(60_000);
     loop {
         let event = match s.next {
@@ -504,15 +545,7 @@ pub(crate) fn run(c: Client) -> Result<()> {
         if replaced() {
             return Ok(());
         }
-        match s.pass() {
-            Ok(()) => failures = 0,
-            Err(e) => {
-                s.say("error", local_error(&e.to_string()));
-                // The return of the store is an event.
-                failures = (failures + 1).min(9);
-                s.wake(now() + (1000 << failures))
-            }
-        }
+        s.pass()
     }
 }
 fn systemctl(args: &[&str]) -> Result<String> {

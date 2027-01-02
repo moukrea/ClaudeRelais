@@ -173,6 +173,17 @@ fn halted(c: &State, t: &V) -> Result<Option<V>> {
     let at = halt::wait(c, t)?["at"].as_i64();
     Ok(at.map(|at| json!({"id":t["id"],"at":at.max(now() + 10_000)})))
 }
+/// What came of a launch that was due. One that did not go comes with the time
+/// to try it again: nothing may tell that what held it back is over, and whoever
+/// was about to do the same can end without a word.
+pub(crate) fn launched(t: &V, tried: Result<Option<jobs::Task>>) -> V {
+    let later = json!({"id":t["id"],"at":now()+jobs::pause()});
+    match tried {
+        Ok(Some(task)) => task.data,
+        Ok(None) => later,
+        Err(e) => later.with(json!({"why":e.to_string()})),
+    }
+}
 /// Takes up the tickets that had their answer. One that has to wait comes with
 /// the time it is due.
 pub(crate) fn resume(c: &Client, rows: &[V], portal: Option<&str>) -> Result<Vec<V>> {
@@ -228,8 +239,10 @@ pub(crate) fn resume(c: &Client, rows: &[V], portal: Option<&str>) -> Result<Vec
         if let Ok(Some(budget)) = reply_budget(c, &t) {
             let options =
                 json!({"budget":budget,"bundle":t.has("bundle"),"portal":portal}).compact();
-            if let Ok(Some(task)) = jobs::when_free(c, &t, &used, &options) {
-                resumed.push(task.data)
+            let tried = jobs::when_free(c, &t, &used, &options);
+            // A place that frees up is an event.
+            if !matches!(tried, Ok(None)) || jobs::held(c, id)? {
+                resumed.push(launched(&t, tried))
             }
         }
     }
@@ -282,9 +295,7 @@ pub(crate) fn deliver<'a>(
             }
         }
         let options = json!({"land":true,"portal":portal(t)}).compact();
-        if let Ok(Some(task)) = jobs::when_free(c, t, &used, &options) {
-            started.push(task.data)
-        }
+        started.push(launched(t, jobs::when_free(c, t, &used, &options)))
     }
     Ok(started)
 }
