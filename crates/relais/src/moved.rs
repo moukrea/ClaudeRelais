@@ -40,11 +40,31 @@ fn listed(path: &Path) -> Result<(bool, BTreeSet<String>)> {
     }
     Ok((own == common, all))
 }
+/// The tickets that have a branch in this repository.
+fn branches(path: &Path) -> Result<BTreeSet<String>> {
+    let list = [
+        "for-each-ref",
+        "--format=%(refname:lstrip=-1)",
+        "refs/heads/relais",
+    ];
+    let all = git::try_git(path, &list)?;
+    Ok(all.lines().filter_map(|id| ticket_id(id).ok()).collect())
+}
+/// Whether a clone has the work of a ticket: its worktree, or its branch once the
+/// worktree was removed after the delivery.
+fn has((here, kept): (&BTreeSet<String>, &BTreeSet<String>), id: &str, w: &V) -> bool {
+    here.contains(id) || w.has("tidied") && kept.contains(id)
+}
 /// Whether a repository has the commits of these tickets. A copy made earlier
 /// lists their worktrees too, without the latest of them.
 fn holds<'a>(path: &Path, works: impl IntoIterator<Item = &'a V>) -> Result<bool> {
     let mut known = vec![];
     for w in works {
+        // Git may have forgotten what else a delivered ticket went through.
+        if let Some(sha) = w["tidied"]["sha"].as_str() {
+            known.push(sha);
+            continue;
+        }
         let all = [&w["base"], &w["red"]["sha"], &w["last"]["sha"]];
         let all = all.into_iter().chain([&w["handed"]["sha"]]);
         known.extend(all.filter_map(V::as_str))
@@ -90,7 +110,8 @@ pub(crate) fn projects(c: &State, path: &Path) -> Result<Found> {
     let (true, here) = listed(path)? else {
         return Ok(found);
     };
-    if here.is_empty() {
+    let kept = branches(path)?;
+    if here.is_empty() && kept.is_empty() {
         return Ok(found);
     }
     let mut all = BTreeMap::<_, Vec<_>>::new();
@@ -105,7 +126,7 @@ pub(crate) fn projects(c: &State, path: &Path) -> Result<Found> {
     }
     for ((name, old), works) in all {
         let all = works.iter();
-        let (came, left) = all.partition::<Vec<_>, _>(|(id, _)| here.contains(id));
+        let (came, left) = all.partition::<Vec<_>, _>(|(id, w)| has((&here, &kept), id, w));
         if came.is_empty() {
             continue;
         }
@@ -212,14 +233,14 @@ impl Move {
     /// begins again there. Linked to its new folder by hand, a project may still
     /// have tickets that name the former one.
     pub(crate) fn plan(c: &Client, project: &str, old: Option<&Path>, path: &Path) -> Result<Self> {
-        let (_, here) = listed(path)?;
+        let ((_, here), kept) = (listed(path)?, branches(path)?);
         let (mut works, mut trees, mut left) = (vec![], vec![], vec![]);
         for (id, w) in self::works(c)? {
             let at = git::source(&w);
             if w["project"] != project || at == path {
                 continue;
             }
-            let came = here.contains(&id) && holds(path, [&w])?;
+            let came = has((&here, &kept), &id, &w) && holds(path, [&w])?;
             if !came && Some(at) != old {
                 continue;
             }

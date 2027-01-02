@@ -722,6 +722,7 @@ pub(crate) fn lead(args: Vec<String>) -> Result<()> {
     ipc::forget(&topics::seat(&t.folder, &t.session));
     if can_launch {
         let _ = crate::jobs::sweep(&c);
+        let _ = crate::tidy::begin(&c, Stdio::null());
     }
     let live=json!({"at":now(),"session":t.session,"project":s["project"].as_str().or(project.as_deref()),
         "workspace":(!s.has("project")&&project.is_none()&&s.has("space")).then(||key_for(&t.cwd.to_string_lossy())),

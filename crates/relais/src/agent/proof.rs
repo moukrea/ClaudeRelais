@@ -186,7 +186,13 @@ impl Runner<'_> {
                 .iter()
                 .filter(|p| p.i("step") < t.i("step") && p["evidence"].has("red"))
             {
-                let previous = git::checked(self.c, prior)?;
+                // Delivered long ago, it may have no worktree left.
+                let previous = git::read(self.c, prior.s("id"))?;
+                check!(
+                    previous.is_object(),
+                    409,
+                    "Local work not found on this machine."
+                );
                 let red = &previous["red"];
                 check!(
                     red["sha"] == prior["evidence"]["red"]

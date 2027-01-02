@@ -161,12 +161,22 @@ fn by_request(t: &V, r: &V) -> bool {
         )
 }
 pub(crate) fn local_diff(c: &State, t: &V) -> Result<String> {
-    let w = git::checked(c, t)?;
+    let mut w = git::read(c, t.s("id"))?;
+    // Delivered long ago, it only has its branch left.
+    let gone = w.has("tidied") && !git::sound(&w)?;
+    if !gone {
+        w = git::checked(c, t)?
+    }
     let base = w["combinedBase"].as_str().unwrap_or(w.s("base"));
-    git::git(
-        tree(&w),
-        &["diff", "--no-ext-diff", "--no-textconv", base, "--"],
-    )
+    let (dir, last) = if gone {
+        (source(&w), Some(w["tidied"].s("sha")))
+    } else {
+        (tree(&w), None)
+    };
+    let mut args = vec!["diff", "--no-ext-diff", "--no-textconv", base];
+    args.extend(last);
+    args.push("--");
+    git::git(dir, &args)
 }
 /// The names that fit in one line of a ticket, and how many more there are.
 fn listed(names: &[String]) -> String {

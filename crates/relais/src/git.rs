@@ -1,6 +1,11 @@
 //! Git operations always target explicit worktrees. Never inherit a caller's
 //! alternate index, work tree or hook directory.
-use crate::{common::*, config::State, jobs, process::capture};
+use crate::{
+    common::*,
+    config::State,
+    jobs,
+    process::{capture, Output},
+};
 pub(crate) fn command(cwd: &Path) -> Command {
     let mut cmd = Command::new("git");
     cmd.current_dir(cwd)
@@ -228,17 +233,19 @@ pub(crate) fn clash(cwd: &Path, one: &str, other: &str) -> Result<bool> {
     let (tree, settled) = merged(cwd, one, other)?;
     Ok(!settled && !tree.is_empty())
 }
+/// What Git leaves next to the index of a folder while a merge, a rebase or the
+/// like waits for its conflicts there.
+const WAITS: [&str; 5] = [
+    "MERGE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "rebase-merge",
+    "rebase-apply",
+];
 /// Whether a merge, a rebase or the like waits for its conflicts in a folder.
 pub(crate) fn midway(cwd: &Path) -> Result<bool> {
     let dir = PathBuf::from(git(cwd, &["rev-parse", "--absolute-git-dir"])?);
-    let marks = [
-        "MERGE_HEAD",
-        "CHERRY_PICK_HEAD",
-        "REVERT_HEAD",
-        "rebase-merge",
-        "rebase-apply",
-    ];
-    Ok(marks.iter().any(|name| dir.join(name).exists()))
+    Ok(WAITS.iter().any(|name| dir.join(name).exists()))
 }
 /// What a folder holds and a worktree that starts at `head` does not: how many
 /// commits, on which branch, and the files changed since.
@@ -469,16 +476,305 @@ pub(crate) fn alias(c: &State, turn: &V) -> PathBuf {
 /// the first does.
 pub(crate) fn name(c: &State, turn: &V, w: &V) -> Result<bool> {
     let link = alias(c, turn);
-    for old in fs::read_dir(c.root.join("trees"))?.flatten() {
-        let old = old.path();
-        if old.is_symlink() && !old.exists() {
-            fs::remove_file(old)?
-        }
-    }
+    forget_names(c)?;
     if !link.is_symlink() {
         std::os::unix::fs::symlink(tree(w), &link)?
     }
     Ok(fs::read_link(&link)? == tree(w))
+}
+/// Forgets the names of the worktrees that are gone.
+pub(crate) fn forget_names(c: &State) -> Result<()> {
+    for name in files(c.root.join("trees"))? {
+        if name.is_symlink() && !name.exists() {
+            fs::remove_file(name)?
+        }
+    }
+    Ok(())
+}
+/// What this device keeps for the tickets of each project, one folder each.
+fn folders(c: &State) -> Result<Vec<PathBuf>> {
+    let mut all = vec![];
+    for project in files(c.root.join("trees"))? {
+        if !project.is_symlink() && project.is_dir() {
+            all.extend(files(&project)?)
+        }
+    }
+    Ok(all)
+}
+/// The worktrees of tickets on this device, with what it knows of each.
+pub(crate) fn worktrees(c: &State) -> Result<Vec<(String, V)>> {
+    let mut all = vec![];
+    for path in folders(c)? {
+        let name = path.file_name().and_then(|n| n.to_str());
+        let Ok(id) = ticket_id(name.unwrap_or_default()) else {
+            continue;
+        };
+        let w = read(c, &id).unwrap_or_default();
+        if tree(&w) == path && !path.is_symlink() {
+            all.push((id, w))
+        }
+    }
+    Ok(all)
+}
+/// How many delivered tickets of this device only have their branch left.
+pub(crate) fn dismissed(c: &State) -> Result<usize> {
+    let all = files(c.root.join("jobs"))?;
+    let gone = |job: &PathBuf| {
+        let w = read_json(job.join("work.json"), V::Null).unwrap_or_default();
+        w.has("tidied") && !tree(&w).exists()
+    };
+    Ok(all.iter().filter(|job| gone(job)).count())
+}
+/// How the folder of a worktree that goes begins its name, before its ticket.
+const ASIDE: &str = ".gone-";
+/// The folders of former worktrees that are not deleted yet, each with its ticket.
+/// First the one that may get its place back: Git forgets a place that is free.
+pub(crate) fn aside(c: &State) -> Result<Vec<(String, PathBuf)>> {
+    let ticket = |path: &PathBuf| {
+        let name = path.file_name()?.to_str()?.strip_prefix(ASIDE)?;
+        ticket_id(name.rsplit_once('-')?.0).ok()
+    };
+    let mut all = folders(c)?
+        .into_iter()
+        .filter_map(|path| Some((ticket(&path)?, path)))
+        .collect::<Vec<_>>();
+    all.sort_by_key(|(_, path)| !path.join(".git").exists());
+    Ok(all)
+}
+const LOST: &str = "its clone is no longer where it was";
+const NESTED: &str = "it has submodules";
+pub(crate) const BUSY: &str = "a program works there";
+/// What the worktree of a ticket that is over has and its branch does not, or
+/// what else keeps it there.
+pub(crate) fn unsaved(w: &V) -> Result<Option<&'static str>> {
+    let path = tree(w);
+    if astray(path) {
+        return Ok(Some(LOST));
+    }
+    let Some(dir) = kept(path).filter(|_| sound(w).unwrap_or(false)) else {
+        return Ok(Some("it is no longer a whole worktree"));
+    };
+    let own = remains(w, &dir, path)?;
+    Ok(if own.is_some() {
+        own
+    } else if nests(w)? {
+        Some("another worktree is inside it")
+    } else if dir.join("locked").exists() {
+        Some("it is locked with Git")
+    } else if dir.join("modules").exists() {
+        Some(NESTED)
+    } else if shown(w)? {
+        Some("it shows the last delivery, which the project folder does not have yet")
+    } else {
+        None
+    })
+}
+/// Whether a conversation still goes there to read the last delivery, as
+/// `holder` tells it.
+fn shown(w: &V) -> Result<bool> {
+    let dir = source(w);
+    let last = rev(dir, &integration(w.s("project"))?)?;
+    Ok(!last.is_empty() && last == at(tree(w), "HEAD")? && !carried(dir, &last, "HEAD")?)
+}
+/// Whether another worktree of the same clone is inside this one, as those of
+/// subagents are.
+fn nests(w: &V) -> Result<bool> {
+    let here = tree(w).canonicalize()?;
+    let list = git(source(w), &["worktree", "list", "--porcelain"])?;
+    let mut all = list.lines().filter_map(|l| l.strip_prefix("worktree "));
+    Ok(all.any(|at| {
+        let at = Path::new(at);
+        at != here && at.starts_with(&here) && at.exists()
+    }))
+}
+/// What a worktree has and its branch does not, or could not give back, wherever
+/// its folder is now. Git is told where it keeps what it has of it: some releases
+/// would write the new place there. It only says aside what it could not read, and
+/// takes it for unchanged. What it says each time is about its settings.
+fn remains(w: &V, own: &Path, folder: &Path) -> Result<Option<&'static str>> {
+    let places = [
+        format!("--git-dir={}", own.display()),
+        format!("--work-tree={}", folder.display()),
+    ];
+    let look = |args: &[&str]| -> Result<Output> {
+        let mut cmd = command(source(w));
+        // A partial clone would ask for what it lacks, one file at a time.
+        cmd.env("GIT_NO_LAZY_FETCH", "1").env("GIT_ADVICE", "0");
+        // Two names may only differ by their case. What Git has noted of the files
+        // that it does not follow is worth nothing in another place, as it says.
+        cmd.args(["-c", "core.ignoreCase=false"])
+            .args(["-c", "core.untrackedCache=false"])
+            .args(&places);
+        capture(cmd.args(args), LIMIT, 64 * 1024 * 1024)
+    };
+    let on = look(&["branch", "--show-current"])?;
+    let whole = |out: &Output| {
+        let known = |line: &str| on.err.lines().any(|other| other == line);
+        out.ok && !out.truncated && out.err.lines().all(known)
+    };
+    let mut marks = WAITS.iter().chain(&["sequencer"]);
+    if on.out.trim_end() != w.s("branch") || marks.any(|name| own.join(name).exists()) {
+        return Ok(Some("it is no longer on its branch"));
+    }
+    let changed = look(&[
+        "status",
+        "--porcelain=v1",
+        "--untracked-files=all",
+        "--ignore-submodules=none",
+    ])?;
+    if !changed.out.is_empty() {
+        return Ok(Some("it holds changes that no commit has"));
+    }
+    let index = look(&["ls-files", "-v", "--stage", "-z"])?;
+    if !whole(&changed) || !whole(&index) {
+        return Ok(Some("Git cannot read all of its files"));
+    }
+    for entry in index.out.split('\0') {
+        let Some((what, name)) = entry.split_once('\t') else {
+            continue;
+        };
+        // A repository inside has files and commits of its own, once it is there.
+        if what.contains(" 160000 ") && !vacant(&folder.join(name)) {
+            return Ok(Some(NESTED));
+        }
+        // What a sparse checkout leaves out is not there.
+        let there = || name.contains('\u{FFFD}') || folder.join(name).symlink_metadata().is_ok();
+        if !what.starts_with('H') && (!what.starts_with('S') || there()) {
+            return Ok(Some("Git was told not to look at some of its files"));
+        }
+    }
+    // A power cut may have emptied what a commit has: it is whole here only. Git
+    // says so aside as it looks for the size of each file, and not of one that it
+    // does not have at all.
+    let last = look(&["ls-tree", "-r", "-t", "-l", "HEAD"])?;
+    let here = whole(&last) && readable(source(w), &format!("refs/heads/{}", w.s("branch")))?;
+    Ok((!here).then_some("Git cannot read all of its last commit"))
+}
+/// Whether nothing is there, as where nobody has fetched a submodule.
+fn vacant(folder: &Path) -> bool {
+    match fs::read_dir(folder) {
+        Ok(mut all) => all.next().is_none(),
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+/// The link of a worktree that is taken away, once it has nothing of its own. Under
+/// this name, its folder is nobody's.
+const SEEN: &str = ".git.gone";
+/// Takes the worktree of a ticket that is over out of its place, and has Git
+/// forget it. Its branch stays. Nobody comes across it any more when it is looked
+/// at once more: what was done there since the first look, or who came, gives it
+/// its place back. What this returns is only left to delete.
+pub(crate) fn dismiss(c: &State, w: &mut V, busy: impl Fn(&Path) -> bool) -> Result<PathBuf> {
+    let path = tree(w).to_owned();
+    let own = kept(&path).context("Unexpected worktree")?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let folder = path.with_file_name(format!("{ASIDE}{name}-{}", now()));
+    let (link, seen) = (folder.join(".git"), folder.join(SEEN));
+    w["tidied"] = json!({"at":now(),"sha":at(&path, "HEAD")?});
+    // A full disk may refuse this for now. What follows gives it room.
+    let _ = save(c, w);
+    let goes = || -> Result<()> {
+        fs::rename(&path, &folder)?;
+        check!(!busy(&folder), 409, BUSY);
+        if let Some(why) = remains(w, &own, &folder)? {
+            return Err(fault(409, why));
+        }
+        fs::rename(&link, &seen)?;
+        // With nothing left there, Git only takes it off its list, unless someone
+        // has locked it.
+        git(source(w), &["worktree", "remove", &path.to_string_lossy()]).map(drop)
+    };
+    if let Err(e) = goes() {
+        if seen.exists() {
+            fs::rename(&seen, &link)?
+        }
+        if folder.exists() {
+            fs::rename(&folder, &path)?
+        }
+        w.without(&["tidied"]);
+        save(c, w)?;
+        return Err(e);
+    }
+    Ok(folder)
+}
+/// Gives its place back to a worktree that was taken aside, if what did so was
+/// cut short before the end of its look. False when it is only left to delete, or
+/// when something else had Git forget it: it still has its link then.
+pub(crate) fn restore(c: &State, id: &str, folder: &Path) -> Result<bool> {
+    let mut w = read(c, id)?;
+    let path = tree(&w).to_owned();
+    let Some(own) = kept(folder) else {
+        // Git may not have had the time to forget it.
+        if w.is_object() && !path.exists() {
+            let _ = git(source(&w), &["worktree", "remove", &path.to_string_lossy()]);
+        }
+        return Ok(false);
+    };
+    // Its clone may have moved since, with what it keeps of it.
+    let clone = source(&w);
+    let here = if repo(clone).is_ok_and(|top| top.as_deref() == Some(clone)) {
+        inside(clone, "worktrees")?.join(own.file_name().unwrap_or_default())
+    } else {
+        own.clone()
+    };
+    // Git deletes these one after the other as it forgets a worktree.
+    let known = |own: &Path| {
+        let mut all = ["HEAD", "commondir", "index"].iter();
+        all.all(|name| own.join(name).exists())
+    };
+    if !known(&own) && !known(&here) {
+        // Its clone is two folders above, and may be on a disk that is away.
+        let there = |own: &Path| own.ancestors().nth(2).is_some_and(Path::exists);
+        check!(there(&own) || there(&here), 409, LOST);
+        return Ok(false);
+    }
+    check!(w.is_object() && !path.exists(), 409, "Unexpected worktree");
+    fs::rename(folder, &path)?;
+    if !known(&own) {
+        git(source(&w), &["worktree", "repair", &path.to_string_lossy()])?;
+    }
+    w.without(&["tidied"]);
+    save(c, &w)?;
+    Ok(true)
+}
+/// Takes what is in the place of a worktree out of it, next to what is known of
+/// its ticket.
+fn put_by(path: &Path, record: &Path) -> Result<()> {
+    if path.exists() && fs::remove_dir(path).is_err() {
+        let aside = record.with_file_name(format!("tree-{}", now()));
+        fs::rename(path, &aside)?;
+        // A commit made there would go to the branch of the next one.
+        let _ = fs::remove_file(aside.join(".git"));
+    }
+    Ok(())
+}
+/// Makes again, from its branch, the worktree of a delivered ticket that has gone
+/// since: a person asks something about the work.
+pub(crate) fn again(c: &State, t: &V) -> Result<()> {
+    let mut w = read(c, t.s("id"))?;
+    if !w.has("tidied") || sound(&w)? {
+        return Ok(());
+    }
+    // A program may have written there since, or this may have been cut short.
+    put_by(tree(&w), &work_path(c, t.s("id"))?)?;
+    for (id, folder) in aside(c)? {
+        if t["id"] == id && restore(c, &id, &folder)? {
+            return Ok(());
+        }
+    }
+    let (dir, here) = (source(&w), tree(&w).to_string_lossy());
+    try_git(dir, &["worktree", "remove", "--force", "--force", &here])?;
+    let branch = w.s("branch");
+    // Someone may have deleted its branch since. Its commit is there for a while.
+    if rev(dir, &format!("refs/heads/{branch}"))?.is_empty() {
+        let sha = w["tidied"].s("sha");
+        git(dir, &["worktree", "add", "-b", branch, &here, sha])?;
+    } else {
+        git(dir, &["worktree", "add", &here, branch])?;
+    }
+    // What was installed there has gone with it.
+    w.without(&["tidied", "prepared"]);
+    save(c, &w)
 }
 /// The worktree of a delivered ticket that holds a commit and nothing else, the
 /// one a shell is in before any other. They stay there once the work is
@@ -601,12 +897,7 @@ pub(crate) fn remake(c: &State, t: &V) -> Result<Option<&'static str>> {
         return Ok(None);
     }
     let begun = path.exists() || w.is_object();
-    if path.exists() {
-        let aside = record.with_file_name(format!("tree-{}", now()));
-        fs::rename(&path, &aside)?;
-        // A commit made there would go to the branch of the next one.
-        let _ = fs::remove_file(aside.join(".git"));
-    }
+    put_by(&path, &record)?;
     // Git may have kept it on its list, locked when its making was cut short,
     // and does not replace a branch that it cannot read.
     try_git(&dir, &["worktree", "remove", "--force", "--force", &at])?;
@@ -802,7 +1093,7 @@ pub(crate) fn mend(path: &Path, w: &V) -> Result<Option<&'static str>> {
 /// What no commit held may be gone: the next session looks at what is there,
 /// instead of going on as if it all were, and packages are installed again.
 pub(crate) fn renounce(c: &State, w: &mut V) -> Result<()> {
-    w.without(&["session", "lastRequest", "prepared"]);
+    w.without(&["session", "lastRequest", "prepared", "tidied"]);
     if !w["handed"].has("sha") {
         w.without(&["handed"])
     }

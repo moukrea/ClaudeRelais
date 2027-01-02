@@ -40,6 +40,7 @@ mod session;
 mod short;
 mod store;
 mod strain;
+mod tidy;
 mod topics;
 mod usage;
 mod views;

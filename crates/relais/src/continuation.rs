@@ -49,6 +49,7 @@ fn settled(r: &V) -> V {
         "takeOffered",
         "deploySeconds",
         "maxPressure",
+        "tidyAfter",
     ] {
         if copy[k] == usual[k] {
             copy.without(&[k])
@@ -588,7 +589,7 @@ mod tests {
         let typed = now.clone().with(json!({"reviewLines":400}));
         // Written before these settings were there.
         let mut before = now.clone();
-        before.without(&["deploySeconds", "maxPressure"]);
+        before.without(&["deploySeconds", "maxPressure", "tidyAfter"]);
         for grant in [&recent, &older, &oldest, &before] {
             assert!(holds(grant, &now) && holds(grant, &typed), "{grant}");
         }

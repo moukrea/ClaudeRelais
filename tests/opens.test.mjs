@@ -390,7 +390,7 @@ test('A request takes the new name of its commit, whatever was tried on the way'
 });
 
 test('Nothing new is written where a delivered ticket was', async () => {
-  const { ask, reach, end, api, tickets } = await setup('opens-over');
+  const { ask, reach, end, api, tickets, cwd, branch } = await setup('opens-over');
   const first = await ask('Fix the value in answer.cjs.');
   await reach(`cd ${first.tree} # fix: value`);
   answer(first.tree, 42);
@@ -416,6 +416,12 @@ test('Nothing new is written where a delivered ticket was', async () => {
   assert.equal(await reach(`cd ${first.tree} && git log -1`), undefined);
   assert.match((await reach(`cd ${tree} # fix: word`)).additionalContext, /is open/);
   assert.equal(await reach(`cd ${first.tree} # what was there\ncat mode.txt`), undefined);
+  // Nor is it once that worktree has gone: a plain folder would take its place.
+  git(cwd, 'merge', '-q', '--ff-only', branch);
+  const { removed } = cli(cwd, 'tidy');
+  assert.ok(removed.some((row) => row.id === id) && !existsSync(old), JSON.stringify(removed));
+  const why = refused(await reach(join(old, 'mode.txt'), 'Write'));
+  assert.ok(why.includes(`worktree of ${id}, which is over`), why);
 });
 
 test('An order and what was typed before it began make one ticket, where the first one said', async () => {

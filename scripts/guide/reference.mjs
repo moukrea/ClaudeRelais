@@ -302,6 +302,22 @@ export function reference(k, page) {
       sh('claude-relais init', l('Dans le nouveau dossier', 'In the new folder')),
     ),
     details(
+      l('Mon disque se remplit', 'My disk is filling up'),
+      p(
+        l(
+          'Chaque ticket travaille dans sa propre copie du projet. Relais retire celle d’un ticket livré un jour après, quand tout ce qu’elle contient est dans un commit. Sa branche reste. Pour ne pas attendre, regarde ce qui partirait, puis lance la même commande sans `--dry-run`.',
+          'Each ticket works in its own copy of the project. Relais removes the one of a delivered ticket a day later, when a commit has all it holds. Its branch stays. Not to wait, look at what would go, then run the same command without `--dry-run`.',
+        ),
+      ),
+      sh('claude-relais tidy --dry-run'),
+      p(
+        l(
+          '`claude-relais tune --tidy-after 72` laisse trois jours, et `0` garde tout.',
+          '`claude-relais tune --tidy-after 72` leaves three days, and `0` keeps everything.',
+        ),
+      ),
+    ),
+    details(
       l('Les tests ne trouvent pas leurs dépendances', 'The checks cannot find dependencies'),
       p(
         l(

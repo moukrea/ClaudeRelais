@@ -76,6 +76,21 @@ test('A project goes on from the new folder of its clone, with its tickets', (t)
   assert.deepEqual([again.id, again.was, again.notice], ['demo', undefined, undefined]);
 });
 
+test('A project whose tickets are all delivered is known by their branches', (t) => {
+  const f = start(t);
+  f.cli('admin', 'update-project', 'demo', '--approval', 'checks');
+  const id = f.asked();
+  assert.equal(f.answer(id).state, 'delivered');
+  f.git('merge', '-q', '--ff-only', 'relais/demo/integration');
+  const change = f.run('diff', id).stdout;
+  assert.match(change, /42/);
+  assert.equal(f.cli('tidy').removed.length, 1);
+  const old = move(f, 'elsewhere');
+  f.says('demo was linked at ' + old, 'go');
+  assert.equal(f.cli('init')[0].was, old);
+  assert.equal(f.run('diff', id).stdout, change);
+});
+
 test('A path corrected by hand leaves no ticket behind', (t) => {
   const f = start(t);
   f.cli('init', '--project', 'demo', '--prepare', `test -n '${f.cwd}/setup'`);

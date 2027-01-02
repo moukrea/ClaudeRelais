@@ -78,6 +78,7 @@ pub(crate) fn patch(o: &Opts) -> Result<V> {
         ("max-decisions", "maxDecisions"),
         ("max-runs", "maxRuns"),
         ("max-pressure", "maxPressure"),
+        ("tidy-after", "tidyAfter"),
         ("review-lines", "reviewLines"),
         ("review-turns", "reviewTurns"),
         ("timeout", "timeoutSeconds"),
@@ -178,6 +179,7 @@ pub(super) fn tune(o: &Opts) -> Result<V> {
         "maxDecisions",
         "maxRuns",
         "maxPressure",
+        "tidyAfter",
     ];
     let diff = patch(o)?;
     let keys = diff.as_object().unwrap();
@@ -255,6 +257,11 @@ pub(crate) fn init(c: &Client, o: &Opts, validate_only: bool) -> Result<V> {
         !changes.has("maxPressure"),
         400,
         "The pressure limit belongs to the machine. Set it with tune --max-pressure."
+    );
+    check!(
+        !changes.has("tidyAfter"),
+        400,
+        "How long a worktree stays belongs to the machine. Set it with tune --tidy-after."
     );
     if space_root || (discover && !requested.is_empty()) {
         check!(
@@ -550,7 +557,7 @@ pub(super) fn doctor(o: &Opts) -> Result<V> {
         "compatible":process::supports_claude().is_ok(),"profile":c.name,"jaunt":in_jaunt,"tmux":tmux,
         "permissions":if config::machine()?.b("dedicated"){tr("bypass on dedicated machine")}else{"standard"},
         "sandbox":if r["sandbox"]!="linux"{json!(tr("outside sandbox"))}else{process::sandbox().map_or_else(|e|json!(local_error(&e.to_string())),|ok|json!(ok))},
-        "model":r["model"],"effort":r["effort"],"flow":r["flow"],"review":r["review"],"sessionTTL":r["sessionTTL"],"agentTTL":r["agentTTL"],"subagentTTL":r["subagentTTL"],"agents":r["agents"],"saturation":crate::strain::limit(&c)?});
+        "model":r["model"],"effort":r["effort"],"flow":r["flow"],"review":r["review"],"sessionTTL":r["sessionTTL"],"agentTTL":r["agentTTL"],"subagentTTL":r["subagentTTL"],"agents":r["agents"],"saturation":crate::strain::limit(&c)?,"worktrees":crate::tidy::kept(&c)?});
     for k in ["reviewModel", "reviewEffort", "instructions"] {
         if !r.s(k).is_empty() {
             data[k] = r[k].clone()

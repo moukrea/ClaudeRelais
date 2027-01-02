@@ -18,7 +18,7 @@ mod usage;
 pub(crate) use options::Opts;
 
 const ACTIONS:&str="go stop launch plan retire release reopen recover recheck consult runs show diff edit note red check finish follow review land sync answer correct approve ask media";
-const COMMANDS:&str="init doctor verify setup tune profile profiles login logout usage topics stats bench report demo lab service admin projects where space guide whoami dashboard web-code update ticket bundle queue quick inbox status triage store list lead";
+const COMMANDS:&str="init doctor verify setup tune profile profiles login logout usage topics stats bench report demo lab service admin projects where space guide whoami dashboard web-code update ticket bundle queue quick inbox status triage store list tidy lead";
 
 pub(crate) fn sign_in(url: &str, key: &str) -> String {
     let lang = envvar("RELAIS_LANG");
@@ -134,6 +134,7 @@ pub(crate) fn run(mut args: Vec<String>) -> Result<()> {
         }
         "__pulse" => return crate::session::host::pulse(),
         "__wake" => return crate::session::host::wake(),
+        "__tidy" => return crate::tidy::run(&Client::here()?),
         "__attend" => {
             // A failed look is no news: the status line still tells.
             let window = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(0);
@@ -330,6 +331,14 @@ fn connected(cmd: &str, o: &mut Opts) -> Result<V> {
             Ok(page)
         }
         "triage" => tickets::triage(&c, o, None),
+        "tidy" => {
+            let done = crate::tidy::pass(&c, 0, o.has("dry-run"), false)?;
+            Ok(if o.has("json") {
+                done
+            } else {
+                json!(crate::tidy::said(&done))
+            })
+        }
         name if ACTIONS.split_whitespace().any(|a| a == name) => tickets::action(&c, cmd, o),
         _ => bail!("Unknown command"),
     }

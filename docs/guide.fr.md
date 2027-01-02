@@ -1061,7 +1061,26 @@ Régler `--lead-window`, `--worker-window`, `--worker-output` et `--max-chars` u
 
 Relais garde tout dans `$RELAIS_HOME`, ou `$XDG_STATE_HOME/claude-relais`, ou sinon `~/.local/state/claude-relais`. Chaque profil a son propre dossier sous `profiles/`. [Ce que contient chaque fichier](#rester-sur-un-seul-poste) est le même pour tous, mais les tickets d’un magasin partagé sont sur son serveur.
 
-Les journaux, les diffs et les worktrees peuvent contenir du code privé. Ne pas les versionner. Les worktrees restent pour inspection après une livraison. Vérifier leur état et leurs commits avant de les supprimer.
+Les journaux, les diffs et les worktrees peuvent contenir du code privé. Ne pas les versionner.
+
+**Le worktree d’un ticket livré est retiré un jour après sa livraison.** Chacun est une copie entière du projet. Sa branche reste dans ton clone : `diff ID` montre toujours le changement, et `git switch relais/PROJET/ID` l’y ouvre. Ce que Git ignore part avec lui, comme un build, un `.env` local ou un autre dépôt cloné dans un dossier ignoré.
+
+| Commande                             | Ce qu’elle fait                                                                 |
+| ------------------------------------ | ------------------------------------------------------------------------------- |
+| `claude-relais tidy --dry-run`       | Dit lesquels partiraient, la place qu’ils prennent et pourquoi d’autres restent |
+| `claude-relais tidy`                 | Les retire maintenant                                                           |
+| `claude-relais tune --tidy-after 72` | Nombre d’heures avant que Relais le fasse seul, 24 au départ, 0 pour jamais     |
+
+Relais les cherche toutes les six heures, depuis son service ou à l’ouverture d’une conversation. Un worktree reste quand :
+
+- il contient des changements qu’aucun commit n’a, ou n’est plus sur sa branche ;
+- Git ne peut pas tout y lire, ou a pour consigne de ne pas regarder certains de ses fichiers ;
+- un programme a son dossier courant dedans, ou un disque y est monté ;
+- un autre worktree se trouve dedans, ou le reste de son lot n’est pas encore livré ;
+- il montre la dernière livraison, et le dossier de ton projet ne l’a pas encore ;
+- il a des sous-modules récupérés, ou tu l’as verrouillé avec Git.
+
+Un ticket retiré garde aussi son worktree. `claude-relais doctor` dit combien il y en a, combien ont été retirés et la place qui reste sur leur disque.
 
 Pour un profil local, `claude-relais store backup` copie les tickets pendant que Relais tourne. Voir [comment sauvegarder, restaurer et déménager](#rester-sur-un-seul-poste). La copie contient aussi les empreintes de tes clés d’accès : la chiffrer et limiter qui peut la lire. Essayer d’abord une restauration dans un `RELAIS_HOME` séparé. Un magasin partagé a [ses propres sauvegardes](cloudflare.fr.md#5-exploitation-et-sauvegardes).
 

@@ -44,6 +44,7 @@ Conversation
   claude-relais tune [--max-runs 3] [--max-decisions 5]
   Runs at once on this machine, and pending decisions before new starts pause.
   claude-relais tune [--max-pressure 60]   No new ticket starts alone above that share of the time without a processor
+  claude-relais tune [--tidy-after 24]   Hours before the worktree of a delivered ticket goes, 0 for never
   Delivery templates take {id}, {external}, {title}, {slug} and {project}.
   claude-relais usage [--audit] [--session UUID | --file path | --days 7]
   claude-relais usage --relais [--project id] [--days 30]
@@ -79,6 +80,7 @@ Tickets
   claude-relais ask ID "Question" ... [--image file]... [--sound file]   Six images and one sound, 1 MB each
   claude-relais answer | correct | note ID --file path [--image file]... [--sound file]...   Seven files at most
   claude-relais media ID [--output folder]   Save the files of a question and of the history
+  claude-relais tidy [--dry-run]          Remove the worktrees of delivered tickets, their branches stay
   claude-relais consult ID "Question"     Bounded review of a local session
 
 On its own (off by default)

@@ -173,6 +173,391 @@ fn a_worktree_that_a_power_cut_emptied_is_made_again() -> Result<()> {
     Ok(())
 }
 #[test]
+fn a_worktree_goes_once_its_branch_has_all_of_it() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        mut w,
+        t,
+        _tmp,
+        ..
+    } = fixture()?;
+    let (id, path) = (t.s("id"), tree(&w).to_owned());
+    // What no commit has keeps it there, whoever asks.
+    assert_eq!(why(&w)?, "it holds changes that no commit has");
+    assert!(dismiss(&c, &mut w, |_| false).is_err());
+    assert!(path.join("tests/answer.js").exists() && !read(&c, id)?.has("tidied"));
+    let commit = record(&c, &w, &t, "fix: say 42")?;
+    assert_eq!(why(&w)?, "");
+    git(&path, &["switch", "-q", "-c", "mine"])?;
+    assert_eq!(why(&w)?, "it is no longer on its branch");
+    git(&path, &["switch", "-q", w.s("branch")])?;
+    let here = path.to_string_lossy().into_owned();
+    git(&root, &["worktree", "lock", &here])?;
+    assert_eq!(why(&w)?, "it is locked with Git");
+    git(&root, &["worktree", "unlock", &here])?;
+    // Those of subagents are in a folder that Git ignores.
+    fs::write(root.join(".git/info/exclude"), "inner\n")?;
+    let inner = format!("{here}/inner");
+    git(&root, &["worktree", "add", "-q", "--detach", &inner])?;
+    assert_eq!(why(&w)?, "another worktree is inside it");
+    git(&root, &["worktree", "remove", &inner])?;
+    // A conversation reads the last delivery there until their folder has it.
+    git(&root, &["branch", "relais/shop/integration", &commit])?;
+    assert!(why(&w)?.starts_with("it shows the last delivery"));
+    git(&root, &["merge", "-q", "--ff-only", &commit])?;
+    assert_eq!(why(&w)?, "");
+    let change = crate::agent::local_diff(&c, &t)?;
+    assert!(change.contains("require('../answer'),42"));
+    let names = || -> Result<Vec<String>> {
+        let all = worktrees(&c)?;
+        Ok(all.into_iter().map(|(id, _)| id).collect())
+    };
+    assert_eq!(names()?, [id]);
+    let folder = dismiss(&c, &mut w, |_| false)?;
+    assert!(!path.exists() && names()?.is_empty());
+    assert!(folder.join("answer.js").exists());
+    fs::remove_dir_all(folder)?;
+    assert_eq!(at(&root, w.s("branch"))?, commit);
+    assert_eq!(crate::agent::local_diff(&c, &t)?, change);
+    // Asked about, the work is there again, where it was, even without its branch.
+    for branch in [true, false] {
+        if !branch {
+            fs::remove_dir_all(dismiss(&c, &mut w, |_| false)?)?;
+            git(&root, &["branch", "-q", "-D", w.s("branch")])?;
+        }
+        again(&c, &t)?;
+        w = checked(&c, &t)?;
+        assert!(!w.has("tidied") && !dirty(&path)?);
+        assert_eq!(at(&path, "HEAD")?, commit);
+    }
+    // So it is when something else has come in its place: a file that a program
+    // still had to write, or a worktree that was only begun when all was cut.
+    for begun in [false, true] {
+        fs::remove_dir_all(dismiss(&c, &mut w, |_| false)?)?;
+        assert_eq!(dismissed(&c)?, 1);
+        if begun {
+            git(&root, &["worktree", "add", "-q", &here, w.s("branch")])?;
+            git(&root, &["worktree", "lock", &here])?;
+            fs::remove_file(kept(&path).unwrap().join("index"))?
+        } else {
+            private_dir(&path)?
+        }
+        fs::write(path.join("late.txt"), "Mine")?;
+        assert_eq!(why(&w)?, "it is no longer a whole worktree");
+        assert_eq!(crate::agent::local_diff(&c, &t)?, change);
+        again(&c, &t)?;
+        w = checked(&c, &t)?;
+        assert!(!dirty(&path)? && path.join("answer.js").exists());
+        assert_eq!(dismissed(&c)?, 0);
+    }
+    // What was there is set aside, not thrown away.
+    let job = files(jobs::dir(&c, id)?)?;
+    let late = job.iter().filter(|p| p.join("late.txt").exists());
+    assert_eq!(late.count(), 2);
+    Ok(())
+}
+/// Why the worktree of a delivered ticket stays. Nothing when it can go.
+fn why(w: &V) -> Result<&'static str> {
+    Ok(unsaved(w)?.unwrap_or_default())
+}
+#[test]
+fn a_worktree_stays_with_files_that_git_was_told_not_to_look_at() -> Result<()> {
+    let Fixture { c, w, t, _tmp, .. } = fixture()?;
+    let path = tree(&w).to_owned();
+    let answer = path.join("answer.js");
+    record(&c, &w, &t, "fix: say 42")?;
+    assert_eq!(why(&w)?, "");
+    let text = fs::read(&answer)?;
+    for (begin, end) in [
+        ("--assume-unchanged", "--no-assume-unchanged"),
+        ("--skip-worktree", "--no-skip-worktree"),
+    ] {
+        git(&path, &["update-index", begin, "answer.js"])?;
+        fs::write(&answer, "module.exports = 43")?;
+        assert!(!dirty(&path)?);
+        assert_eq!(why(&w)?, "Git was told not to look at some of its files");
+        if begin == "--skip-worktree" {
+            // A partial checkout has no such file.
+            fs::remove_file(&answer)?;
+            assert_eq!(why(&w)?, "")
+        }
+        fs::write(&answer, &text)?;
+        git(&path, &["update-index", end, "answer.js"])?;
+        assert_eq!(why(&w)?, "");
+    }
+    Ok(())
+}
+#[test]
+fn a_worktree_stays_with_a_file_that_git_takes_for_another_one() -> Result<()> {
+    let Fixture { c, w, t, _tmp, .. } = fixture()?;
+    let path = tree(&w).to_owned();
+    record(&c, &w, &t, "fix: say 42")?;
+    git(&path, &["config", "core.ignoreCase", "true"])?;
+    assert_eq!(why(&w)?, "");
+    fs::write(path.join("Answer.js"), "Mine")?;
+    assert_eq!(why(&w)?, "it holds changes that no commit has");
+    Ok(())
+}
+#[test]
+fn a_worktree_stays_with_a_folder_that_git_cannot_open() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let Fixture { c, w, t, _tmp, .. } = fixture()?;
+    record(&c, &w, &t, "fix: say 42")?;
+    let closed = tree(&w).join("closed");
+    private_dir(&closed)?;
+    fs::write(closed.join("mine.txt"), "Mine")?;
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000))?;
+    let (shut, told) = (fs::read_dir(&closed).is_err(), why(&w));
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o700))?;
+    // Nothing is closed to an administrator.
+    if shut {
+        assert_eq!(told?, "Git cannot read all of its files")
+    }
+    assert_eq!(why(&w)?, "it holds changes that no commit has");
+    Ok(())
+}
+#[test]
+fn a_worktree_stays_while_its_last_commit_cannot_be_read() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        w,
+        t,
+        _tmp,
+        ..
+    } = fixture()?;
+    let path = tree(&w).to_owned();
+    record(&c, &w, &t, "fix: say 42")?;
+    for name in ["HEAD:answer.js", "HEAD:tests"] {
+        let object = git(&path, &["rev-parse", name])?;
+        let file = root.join(".git/objects").join(&object[..2]);
+        let file = file.join(&object[2..]);
+        let whole = fs::read(&file)?;
+        fs::remove_file(&file)?;
+        for left in [Some(""), Some("\0\0\0\0"), None] {
+            match left {
+                Some(text) => fs::write(&file, text)?,
+                None => fs::remove_file(&file)?,
+            }
+            assert!(sound(&w)?);
+            let told = why(&w)?;
+            assert!(
+                told.starts_with("Git cannot read all of its "),
+                "{name} {told}"
+            );
+        }
+        fs::write(&file, whole)?;
+        assert_eq!(why(&w)?, "");
+    }
+    Ok(())
+}
+#[test]
+fn a_worktree_stays_with_another_repository_inside() -> Result<()> {
+    let Fixture {
+        c, mut w, t, _tmp, ..
+    } = fixture()?;
+    let path = tree(&w).to_owned();
+    record(&c, &w, &t, "fix: say 42")?;
+    let inner = path.join("inner");
+    private_dir(&inner)?;
+    git(&inner, &["init", "-q"])?;
+    git(&inner, &["config", "user.name", "Test"])?;
+    git(&inner, &["config", "user.email", "test@localhost"])?;
+    git(&inner, &["commit", "-q", "--allow-empty", "-m", "Mine"])?;
+    git(&path, &["add", "inner"])?;
+    git(&path, &["commit", "-q", "-m", "chore: add a repository"])?;
+    assert!(!dirty(&path)?);
+    assert_eq!(why(&w)?, "it has submodules");
+    // Where nobody has fetched it, there is nothing of it.
+    fs::remove_dir_all(&inner)?;
+    private_dir(&inner)?;
+    fs::write(path.join(".gitmodules"), "")?;
+    git(&path, &["add", ".gitmodules"])?;
+    git(&path, &["commit", "-q", "-m", "chore: name the repository"])?;
+    assert!(!dirty(&path)?);
+    assert_eq!(why(&w)?, "");
+    assert!(dismiss(&c, &mut w, |_| false)?.exists() && !path.exists());
+    Ok(())
+}
+/// Git says so each time, or only once the folder has moved.
+#[test]
+fn what_git_says_of_its_settings_keeps_no_worktree() -> Result<()> {
+    for setting in ["old", "sparse", "noted"] {
+        let Fixture {
+            c, mut w, t, _tmp, ..
+        } = fixture()?;
+        let path = tree(&w).to_owned();
+        let answer = path.join("answer.js");
+        private_dir(&path.join("docs"))?;
+        fs::write(path.join("docs/guide.md"), "Ask.")?;
+        record(&c, &w, &t, "fix: say 42")?;
+        let set: &[&str] = match setting {
+            "old" => &["config", "core.fsyncObjectFiles", "true"],
+            "sparse" => &[
+                "sparse-checkout",
+                "set",
+                "--cone",
+                "--sparse-index",
+                "tests",
+            ],
+            _ => &["update-index", "--force-untracked-cache"],
+        };
+        git(&path, set)?;
+        assert!(!dirty(&path)?);
+        assert_eq!(why(&w)?, "", "{setting}");
+        // It still sees what there is to see.
+        let text = fs::read(&answer)?;
+        fs::write(&answer, "module.exports = 43")?;
+        assert_eq!(why(&w)?, "it holds changes that no commit has", "{setting}");
+        fs::write(&answer, text)?;
+        assert!(dismiss(&c, &mut w, |_| false)?.exists() && !path.exists());
+    }
+    Ok(())
+}
+#[test]
+fn a_worktree_that_goes_is_looked_at_again_out_of_its_place() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        mut w,
+        t,
+        _tmp,
+        ..
+    } = fixture()?;
+    let (id, path) = (t.s("id"), tree(&w).to_owned());
+    let here = path.to_string_lossy().into_owned();
+    let commit = record(&c, &w, &t, "fix: say 42")?;
+    let own = kept(&path).unwrap();
+    let still = || -> Result<()> {
+        assert!(path.join("tests/answer.js").exists() && !dirty(&path)?);
+        assert!(aside(&c)?.is_empty() && !read(&c, id)?.has("tidied"));
+        Ok(())
+    };
+    // Someone came there since the first look, wrote something, or locked it.
+    let e = dismiss(&c, &mut w, |_| true).unwrap_err();
+    assert_eq!(e.to_string(), BUSY);
+    still()?;
+    let writes = |at: &Path| fs::write(at.join("mine.txt"), "Mine").is_err();
+    let e = dismiss(&c, &mut w, writes).unwrap_err();
+    assert_eq!(e.to_string(), "it holds changes that no commit has");
+    fs::remove_file(path.join("mine.txt"))?;
+    still()?;
+    // Git would forget where they were along with it.
+    git(&path, &["switch", "-q", "--detach"])?;
+    git(&path, &["commit", "-q", "--allow-empty", "-m", "Mine"])?;
+    let e = dismiss(&c, &mut w, |_| false).unwrap_err();
+    assert_eq!(e.to_string(), "it is no longer on its branch");
+    git(&path, &["switch", "-q", w.s("branch")])?;
+    still()?;
+    let locks = |_: &Path| git(&root, &["worktree", "lock", &here]).is_err();
+    assert!(dismiss(&c, &mut w, locks).is_err());
+    git(&root, &["worktree", "unlock", &here])?;
+    still()?;
+    // Cut short there, it has its place back, be it the next time or as soon as
+    // someone asks about the work.
+    let folder = path.with_file_name(format!(".gone-{id}-1"));
+    for asked in [true, false] {
+        let mark = json!({"at":now(),"sha":commit});
+        save(&c, &read(&c, id)?.with(json!({ "tidied": mark })))?;
+        fs::rename(&path, &folder)?;
+        assert_eq!(aside(&c)?, [(id.to_owned(), folder.clone())]);
+        if asked {
+            again(&c, &t)?
+        } else {
+            // Nobody can tell while its clone is out of reach.
+            let far = root.with_extension("far");
+            fs::rename(&root, &far)?;
+            assert!(restore(&c, id, &folder).is_err() && folder.exists());
+            fs::rename(&far, &root)?;
+            assert!(restore(&c, id, &folder)?)
+        }
+        still()?;
+    }
+    // Its clone may have been moved and linked again meanwhile.
+    let far = root.with_extension("far");
+    fs::rename(&path, &folder)?;
+    fs::rename(&root, &far)?;
+    let moved = far.canonicalize()?;
+    save(&c, &read(&c, id)?.with(json!({ "repo": moved })))?;
+    assert!(restore(&c, id, &folder)?);
+    still()?;
+    fs::rename(&far, &root)?;
+    save(&c, &w)?;
+    git(&root, &["worktree", "repair", &here])?;
+    // Once all of it has been looked at, there is nothing to give back, be it cut
+    // short before Git forgets it, or as it does.
+    for cut in ["before", "as it does", ""] {
+        if cut == "before" {
+            fs::rename(&path, &folder)?;
+            fs::rename(folder.join(".git"), folder.join(".git.gone"))?
+        } else {
+            let gone = dismiss(&c, &mut w, |_| false)?;
+            fs::rename(gone, &folder)?
+        }
+        if cut == "as it does" {
+            private_dir(&own)?;
+            fs::write(
+                own.join("HEAD"),
+                format!("ref: refs/heads/{}\n", w.s("branch")),
+            )?
+        }
+        assert!(!restore(&c, id, &folder)? && folder.join("answer.js").exists());
+        assert!(!folder.join(".git").exists() && !path.exists(), "{cut}");
+        assert_eq!(aside(&c)?, [(id.to_owned(), folder.clone())]);
+        let list = git(&root, &["worktree", "list", "--porcelain"])?;
+        assert!(!list.contains(id), "{cut}");
+        fs::remove_dir_all(&folder)?;
+        save(&c, &w.clone().with(json!({ "tidied": { "sha": commit } })))?;
+        again(&c, &t)?;
+        w = checked(&c, &t)?;
+    }
+    Ok(())
+}
+#[test]
+fn a_worktree_taken_aside_keeps_its_link_until_it_was_looked_at() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        w,
+        t,
+        _tmp,
+        ..
+    } = fixture()?;
+    let (id, path) = (t.s("id"), tree(&w).to_owned());
+    record(&c, &w, &t, "fix: say 42")?;
+    fs::write(path.join("mine.txt"), "Mine")?;
+    let folder = path.with_file_name(format!(".gone-{id}-1"));
+    fs::rename(&path, &folder)?;
+    // Something else has Git forget it, and nobody can tell any more.
+    git(&root, &["worktree", "prune"])?;
+    assert!(!restore(&c, id, &folder)? && !path.exists());
+    assert!(folder.join(".git").exists() && folder.join("mine.txt").exists());
+    Ok(())
+}
+#[test]
+fn a_worktree_gets_its_place_back_before_what_is_left_of_another_goes() -> Result<()> {
+    let Fixture {
+        c, mut w, t, _tmp, ..
+    } = fixture()?;
+    let (id, path) = (t.s("id"), tree(&w).to_owned());
+    record(&c, &w, &t, "fix: say 42")?;
+    // Nobody could delete this one, and the ticket was taken up again since.
+    let left = path.with_file_name(format!(".gone-{id}-1"));
+    fs::rename(dismiss(&c, &mut w, |_| false)?, &left)?;
+    again(&c, &t)?;
+    let cut = path.with_file_name(format!(".gone-{id}-2"));
+    fs::rename(&path, &cut)?;
+    let all = aside(&c)?;
+    assert_eq!(
+        all.iter().map(|(_, at)| at).collect::<Vec<_>>(),
+        [&cut, &left]
+    );
+    assert!(restore(&c, id, &cut)? && !restore(&c, id, &left)?);
+    assert!(path.exists() && left.exists() && sound(&checked(&c, &t)?)?);
+    Ok(())
+}
+#[test]
 fn a_ticket_given_back_begins_again_in_another_clone() -> Result<()> {
     let Fixture {
         c,

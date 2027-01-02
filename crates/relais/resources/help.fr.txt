@@ -44,6 +44,7 @@ Conversation
   claude-relais tune [--max-runs 3] [--max-decisions 5]
   Exécutions simultanées sur le poste, et décisions en attente avant de suspendre les départs.
   claude-relais tune [--max-pressure 60]   Aucun nouveau ticket ne part seul au-delà de cette part du temps sans processeur
+  claude-relais tune [--tidy-after 24]   Heures avant le retrait du worktree d’un ticket livré, 0 pour jamais
   Modèles de livraison avec {id}, {external}, {title}, {slug} et {project}.
   claude-relais usage [--audit] [--session UUID | --file chemin | --days 7]
   claude-relais usage --relais [--project id] [--days 30]
@@ -79,6 +80,7 @@ Tickets
   claude-relais ask ID "Question" ... [--image fichier]... [--sound fichier]   Six images et un son, 1 Mo chacun
   claude-relais answer | correct | note ID --file chemin [--image fichier]... [--sound fichier]...   Sept fichiers au plus
   claude-relais media ID [--output dossier]   Enregistrer les fichiers d’une question et de l’historique
+  claude-relais tidy [--dry-run]          Retirer les worktrees des tickets livrés, leurs branches restent
   claude-relais consult ID "Question"      Relecture bornée de session locale
 
 Sans personne (désactivé par défaut)

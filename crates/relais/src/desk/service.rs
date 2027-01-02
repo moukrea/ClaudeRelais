@@ -9,7 +9,7 @@ use crate::{
     commands::{init, update},
     common::*,
     config::{self, State},
-    continuation, forge, halt, ipc, jobs, strain, usage,
+    continuation, forge, halt, ipc, jobs, strain, tidy, usage,
 };
 use chrono::{Local, TimeZone};
 use std::collections::{BTreeMap, BTreeSet};
@@ -304,6 +304,9 @@ impl Service {
         self.next = None;
         for id in jobs::sweep(&self.c)? {
             log(&format!("{}{id}", tr("Interrupted, freed ")))
+        }
+        if let Ok(Some(at)) = tidy::begin(&self.c, Stdio::inherit()) {
+            self.wake(at)
         }
         let me = self.c.me()?;
         if me.b("paused") {

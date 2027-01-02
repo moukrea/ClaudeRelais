@@ -545,17 +545,20 @@ pub(super) fn queue(c: &Client, o: &Opts) -> Result<V> {
     Ok(json!({"tickets":completed,"total":completed.len(),"offset":0,"spent":spent}))
 }
 pub(crate) fn consult(c: &Client, t: &V, question: &str, budget: f64) -> Result<V> {
+    let _ = jobs::sweep(c);
     check!(
         jobs::running(c, t.s("id"))?.is_null(),
         409,
         "Active session on this device"
     );
-    let w = git::checked(c, t)?;
     let r = c.recipe(t.s("project"))?;
     let question = validate(question, 1000, 1)?;
+    // Held first: its worktree may be about to go.
+    let lock = jobs::Lock::take(c, t, true)?;
+    git::again(c, t)?;
+    let w = git::checked(c, t)?;
     let original = session::resumes(&w, &r, true);
     let text=json!({"title":t["title"],"criteria":t["criteria"],"plan":t["plan"],"summary":t["evidence"]["summary"],"answer":t["lastAnswer"]}).compact();
-    let lock = jobs::Lock::take(c, t, true)?;
     let mut run = Run::new(
         c,
         "consult",

@@ -756,11 +756,11 @@ fn earlier<'a>(state: &crate::config::State, call: &'a str) -> Vec<&'a str> {
 /// after the approval, does no harm.
 fn over(state: &crate::config::State, data: &V, seen: &V, old: &[&str]) -> Result<Option<String>> {
     let input = &data["tool_input"];
-    let place = if let Some(file) = ["file_path", "notebook_path"]
+    let written = ["file_path", "notebook_path"]
         .iter()
         .find_map(|key| input[*key].as_str())
-        .filter(|_| data["tool_name"] != "Read")
-    {
+        .filter(|_| data["tool_name"] != "Read");
+    let place = if let Some(file) = written {
         Path::new(file).ancestors().skip(1).find(|dir| dir.exists())
     } else {
         // New work that goes on where the work before it was.
@@ -773,16 +773,18 @@ fn over(state: &crate::config::State, data: &V, seen: &V, old: &[&str]) -> Resul
     let Some(place) = place.and_then(|place| place.canonicalize().ok()) else {
         return Ok(None);
     };
-    let Ok(trees) = state.root.join("trees").canonicalize() else {
+    let told = state.root.join("trees");
+    let Ok(trees) = told.canonicalize() else {
         return Ok(None);
     };
-    let Some(id) = place
-        .strip_prefix(&trees)
-        .ok()
-        .and_then(|rest| rest.components().nth(1))
-        .map(|id| id.as_os_str().to_string_lossy().into_owned())
-        .filter(|id| crate::common::ticket_id(id).is_ok())
-    else {
+    let owner = |at: &Path| {
+        let rest = at.strip_prefix(&trees).or_else(|_| at.strip_prefix(&told));
+        let rest = rest.ok()?;
+        let id = rest.components().nth(1)?.as_os_str().to_str()?;
+        crate::common::ticket_id(id).ok()
+    };
+    // Gone since its delivery, the worktree would come back as a plain folder.
+    let Some(id) = owner(&place).or_else(|| owner(Path::new(written?))) else {
         return Ok(None);
     };
     let c = crate::client::Client::connect(state.clone(), None)?;

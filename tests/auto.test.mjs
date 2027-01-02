@@ -2296,6 +2296,94 @@ test('A deployment that brought several deliveries is not run again for each of 
   assert.equal(last[1], last[2]);
 });
 
+test('The worktree of a delivered ticket goes after a while, and its branch stays', async (t) => {
+  const f = start(t, 'apart');
+  f.rule();
+  f.cli('init', '--project', 'demo', '--check', 'node --check answer.cjs');
+  const work = (id) => JSON.parse(readFileSync(join(marker(f, id), '..', 'work.json'), 'utf8'));
+  const [old, edited, recent, last] = [1, 2, 3, 4].map((n) => {
+    const wants = ['--criteria', `Write note${n}.txt`, '--scope', `note${n}.txt`];
+    const { id, state } = f.cli('ticket', 'Note ' + n, ...wants, '--start');
+    assert.equal(state, 'delivered');
+    return id;
+  });
+  // The day after.
+  const before = Date.now() - 25 * 3600_000;
+  const db = new DatabaseSync(join(f.dir, 'profiles', 'local', 'store.sqlite'));
+  db.exec('PRAGMA busy_timeout=5000');
+  for (const id of [old, edited, last]) {
+    db.prepare('UPDATE tickets SET rev=rev+1,updated=? WHERE id=?').run(before, id);
+    utimesSync(join(marker(f, id), '..', 'work.json'), before / 1000, before / 1000);
+  }
+  db.close();
+  writeFileSync(join(work(edited).path, 'mine.txt'), 'Not saved\n');
+  // What Git ignores goes with the worktree.
+  writeFileSync(join(f.cwd, '.git', 'info', 'exclude'), 'dist\n');
+  mkdirSync(join(work(old).path, 'dist'));
+  writeFileSync(join(work(old).path, 'dist', 'app.js'), 'built\n');
+  const change = f.run('diff', old).stdout;
+  assert.match(change, /note1\.txt/);
+  const trees = () => [old, edited, recent, last].map((id) => existsSync(work(id).path));
+  const run = f.service();
+  await until(
+    () => !trees()[0],
+    () => 'the first worktree · ' + run.log(),
+  );
+  await until(() => run.log().includes('Worktree of a delivered ticket removed · ' + old), 'its word');
+  assert.deepEqual(trees(), [false, true, true, true]);
+  assert.match(f.git('branch', '--list', 'relais/demo/' + old), new RegExp(old));
+  assert.equal(f.run('diff', old).stdout, change);
+  // Asked for by hand, no time has to pass.
+  const look = f.run('tidy', '--dry-run').stdout;
+  assert.match(look, /^To remove, their branches stay · 1 · \d+\.\d GB\n {2}\S+ · demo · Note 3\n/);
+  assert.match(look, new RegExp(`${edited} · demo · Note 2 · it holds changes that no commit has`));
+  assert.match(look, new RegExp(`${last} · demo · Note 4 · it shows the last delivery`));
+  assert.deepEqual(trees(), [false, true, true, true]);
+  const told = /^3 · .* · 1 removed after their delivery · 2 stay after their delivery: /;
+  assert.match(f.cli('doctor').worktrees, told);
+  f.git('merge', '-q', '--ff-only', 'relais/demo/integration');
+  // A pass that was cut short has left one without a name to go by, and another
+  // one that it had just taken out of its place.
+  const project = join(work(old).path, '..');
+  const aside = (id) => join(project, `.gone-${id}-1`);
+  mkdirSync(join(aside(old), 'dist'), { recursive: true });
+  writeFileSync(join(aside(old), 'dist', 'app.js'), 'built\n');
+  renameSync(work(recent).path, aside(recent));
+  // What could not be deleted says why there, where doctor sends them.
+  const report = join(f.dir, 'profiles', 'local', 'tidied.json');
+  const { at, left } = JSON.parse(readFileSync(report, 'utf8'));
+  const resists = 'these files of it cannot be deleted: dist';
+  writeFileSync(report, JSON.stringify({ at, left: { ...left, [old]: resists } }));
+  const next = f.run('tidy', '--dry-run').stdout;
+  assert.match(next, /^To remove, their branches stay · 2 · /);
+  assert.match(next, new RegExp(`${old} · demo · ${resists}`));
+  const done = f.cli('tidy');
+  assert.equal(done.stopped, undefined);
+  assert.deepEqual(
+    [done.removed.map((row) => row.id).sort(), done.left.length],
+    [[recent, last].sort(), 1],
+  );
+  assert.deepEqual(readdirSync(project), [edited]);
+  assert.deepEqual(trees(), [false, true, false, false]);
+  assert.match(f.run('tidy', '--lang', 'fr').stdout, /Laissés tels quels · 1\n.*aucun commit n’a/);
+  assert.match(f.cli('doctor').worktrees, /^1 · .* · 3 removed after their delivery · 1 stay/);
+  // Asked about, one is there again, whatever a command that was killed has left.
+  writeFileSync(marker(f, old), JSON.stringify({ pid: 2 ** 30, stamp: 'gone' }));
+  assert.match(f.run('consult', old, 'Why this note?').stdout, /I checked the calculation/);
+  assert.deepEqual(trees(), [true, true, false, false]);
+  // Nobody has looked at the files of one that was only taken out of its place when
+  // something else had Git forget it.
+  renameSync(work(edited).path, aside(edited));
+  f.git('worktree', 'prune');
+  const unknown = f.cli('tidy');
+  assert.deepEqual(unknown.removed, [{ id: old, project: 'demo', title: 'Note 1' }]);
+  assert.match(unknown.left[0].why, /^Git no longer knows this folder, .*\.gone-R-/);
+  assert.equal(readFileSync(join(aside(edited), 'mine.txt'), 'utf8'), 'Not saved\n');
+  // Nothing goes by itself once they say so.
+  f.cli('tune', '--tidy-after', '0');
+  assert.match(f.run('init', '--project', 'demo', '--tidy-after', '5').stderr, /tune --tidy-after/);
+});
+
 test('A delivery that waits for the deployment of another one can be stopped', async (t) => {
   const f = start(t, 'apart');
   const main = f.remote();
