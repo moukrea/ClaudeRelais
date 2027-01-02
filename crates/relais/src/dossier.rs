@@ -3,6 +3,7 @@
 use crate::{
     common::*,
     config::State,
+    forge,
     git::*,
     handover::{few, made},
     store::lifecycle::{MOVED, RESUMES},
@@ -190,11 +191,11 @@ pub(crate) fn changed(details: &V, since: i64) -> i64 {
     details["ticket"].i("rev") - since - events.iter().filter(aside).count() as i64
 }
 /// Whether nothing was said on a ticket since a revision: it only has another
-/// place in the list.
+/// place in the list, or a note of Relais.
 pub(crate) fn unsaid(details: &V, since: i64) -> bool {
     let events = details["events"].list().iter();
-    let moved = events.filter(|e| e.i("rev") > since && moves(e));
-    details["ticket"].i("rev") - since == moved.count() as i64
+    let aside = events.filter(|e| e.i("rev") > since && (moves(e) || own(e)));
+    details["ticket"].i("rev") - since == aside.count() as i64
 }
 /// How many of these changes only tell that its job was found dead.
 pub(crate) fn died(details: &V, since: i64) -> i64 {
@@ -219,8 +220,24 @@ fn news(details: &V, told: Option<i64>) -> impl Iterator<Item = &V> {
 }
 fn unread(details: &V, told: Option<i64>) -> Vec<&V> {
     news(details, told)
-        .filter(|e| e["action"] == "note" && spoken(e))
+        .filter(|e| e["action"] == "note" && spoken(e) && !own(e))
         .collect()
+}
+/// Whether an entry is a note that Relais writes by itself, to say how a launch or a
+/// delivery goes: nobody asks a session for anything there. Another device writes in
+/// its own language.
+fn own(e: &V) -> bool {
+    let said = e.s("detail");
+    let words = [
+        "Check the merge on the Git host",
+        "Cannot go on as asked · ",
+        "Deployment stopped. To start it again: claude-relais sync ",
+    ];
+    let mut words = words.into_iter().flat_map(both);
+    e["action"] == "note"
+        && (said == forge::DEPLOYS
+            || forge::kept(said)
+            || words.any(|start| said.starts_with(start)))
 }
 /// The revision of the latest of them. Zero when it has read them all.
 pub(crate) fn unheard(details: &V, told: Option<i64>) -> i64 {
@@ -754,5 +771,32 @@ mod tests {
         // for the answer has read it, or has ended before it sent anything.
         assert!(!answered(&thread(&heard), Some(4)));
         assert!(answered(&thread(&heard), Some(1)));
+    }
+    #[test]
+    fn what_relais_writes_by_itself_is_no_word_for_a_session() {
+        let thread = |notes: &[&str]| {
+            let all = notes.iter().enumerate();
+            let events = all.map(|(i, s)| json!({"rev":i + 1,"action":"note","detail":s}));
+            json!({"events":events.collect::<Vec<_>>(),"ticket":{"rev":notes.len()}})
+        };
+        for own in [
+            forge::DEPLOYS,
+            "Check the merge on the Git host",
+            "Vérifier la fusion sur la forge",
+            "Cannot go on as asked · its budget is used up · 5.00/5.00 USD",
+            "Impossible de reprendre comme demandé · son budget est épuisé",
+            "Deployment stopped. To start it again: claude-relais sync R-0123456789",
+            "Déploiement arrêté. Pour le relancer : claude-relais sync R-0123456789",
+            "Git fetch · fatal: could not read Username for 'https://git.example.test': terminal prompts disabled",
+        ] {
+            let said = thread(&["Say why", own]);
+            assert_eq!(unheard(&said, Some(1)), 0, "{own}");
+            assert_eq!(unheard(&said, Some(0)), 1, "{own}");
+            assert!(unsaid(&said, 1) && !unsaid(&said, 0), "{own}");
+        }
+        for word in ["Say why", "GitHub refuses the merge · a check is red"] {
+            assert_eq!(unheard(&thread(&[word]), Some(0)), 1, "{word}");
+            assert!(!unsaid(&thread(&[word]), 0), "{word}");
+        }
     }
 }
