@@ -114,7 +114,7 @@ That session has the budget of its ticket. The conversation costs extra.
 
 **You decide when work starts.** Relais tells a question, a draft and a request for work apart. It starts nothing when your message says not to, and nothing at all from a conversation opened with `--no-delegate`. One message starts one piece of work, while its reply runs or within 15 minutes. The others stay drafts, or join the list if the project starts its tickets alone. For independent projects, Relais can propose two or three jobs side by side. You confirm their combined budget.
 
-**You need no ticket number.** A plain “yes, go ahead” starts what the previous reply proposed, if its draft has not changed since. Say “Start it” for a draft you have just seen, or name its subject: “Find the price fix and resume it.”
+**You need no ticket number.** A plain “yes, go ahead” starts what the previous reply proposed, if its draft has not changed since. So do “Yes, I confirm” and, for three tickets, “Yes to all three”. Say “Start it” for a draft you have just seen, or name its subject: “Find the price fix and resume it.”
 
 Ask Relais directly about work, usage or the dashboard. For example, “Save a handoff note for the cart” followed in a new conversation by “Pick up the cart from the note and tickets.” To ask a previous implementer a question, Relais proposes a separate consultation with its own budget.
 
@@ -542,7 +542,7 @@ Use `RELAIS_REVIEW=chat` or `--full` for chat approvals. `RELAIS_NOTIFY=off` and
 
 After that time, ask to see the ticket again. Do the same when the ticket has changed or when another decision came in between. A question can be answered at any time if you name its subject: “Reply 2 to the question about exports.” Review and delivery need the device that did the work.
 
-**How your words are read.** For a commit that stays on this machine, “LGTM”, “ship it” or “yes, go ahead” approves as “yes” does. Praise alone, such as “looks good”, does not. A short “do it” or “go” confirms the start or the action just proposed, not a commit. “Yes, and also …” approves the commit, then starts the rest. “Yes, but …” is a correction.
+**How your words are read.** For a commit that stays on this machine, “LGTM”, “ship it” or “yes, go ahead” approves as “yes” does. Praise alone, such as “looks good”, does not. A short “do it” or “go” confirms the start or the action just proposed, not a commit. “Yes to both” counts only when two were proposed. “Yes, and also …” approves the commit, then starts the rest. “Yes, but …” is a correction. A “yes” typed before the end of the reply that shows what it is for is asked for again, once.
 
 **To correct a change**, describe everything in one message. You can do it at any time. The agent receives your exact words, whatever their length. When the conversation did the change itself, a clear correction reopens the ticket as your message arrives.
 

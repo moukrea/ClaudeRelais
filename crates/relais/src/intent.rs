@@ -1,6 +1,7 @@
 //! Derive a small set of capabilities from the user's latest message.
 //! No tool can supply the words that authorize its own side effects.
 use crate::common::*;
+use std::collections::BTreeSet;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 pub(crate) fn dispatch_order(text: &str) -> bool {
@@ -442,6 +443,7 @@ fn asking(s: &str) -> bool {
 }
 /// Thanks or a remark on the work: it asks for nothing by itself.
 fn courteous(s: &str) -> bool {
+    re!(r"^(?:no (?:problem|worries)|(?:pas de|aucun) (?:souci|probleme)s?)$").is_match(s) ||
     !re!(r"^ca marche (?:toujours |encore )?(?:pas|plus|mal|que|sauf)\b").is_match(s)
         && re!(r"^(?:j'ai (?:tout )?(?:relu|verifie|examine|inspecte)|i(?:'ve| have)? (?:reviewed|checked|inspected)|merci|thanks?|thank you|looks good|ca marche)\b").is_match(s)
 }
@@ -609,12 +611,13 @@ fn permission(text: &str) -> (V, V, bool) {
     let mut agree = text.trim_end_matches(['.', '!', ' ']);
     if let Some(m) = re!(r"^(?:oui|yes|ok)[, ]+").find(agree) {
         let after = &agree[m.end()..];
-        if re!(r"^(?:je valide|j'approuve|i approve|approve|publie|publish|valide)").is_match(after)
+        if re!(r"^(?:je valide|j'approuve|i approve|approve|publie|publish|valide|(?:je |i )?confirme?)")
+            .is_match(after)
         {
             agree = after
         }
     }
-    let approval=re!(r"^(?:oui|ok|d'accord|je valide|valide|j'approuve|approuve|yes|i approve|approve|approved|go ahead|confirme|je confirme|confirm|confirmed)(?: (?:le|la|ce|cette|pour le|pour la|the|this|for the) (plan|livraison|commit|delivery|lancement|start))?$").captures(agree);
+    let approval=re!(r"^(?:oui|ok|d'accord|je valide|valide|j'approuve|approuve|yes|i approve|approve|approved|go ahead|confirme|je confirme|confirm|i confirm|confirmed)(?: (?:le|la|ce|cette|pour le|pour la|the|this|for the) (plan|livraison|commit|delivery|lancement|start))?$").captures(agree);
     let target = match approval.as_ref().and_then(|a| a.get(1)).map(|m| m.as_str()) {
         Some("plan") => json!("plan"),
         Some("lancement" | "start") => json!("start"),
@@ -644,7 +647,8 @@ fn fold(text: &str) -> String {
         .filter(|c| !is_combining_mark(*c))
         .collect::<String>()
         .to_lowercase()
-        .replace('’', "'");
+        .replace('’', "'")
+        .replace('…', "...");
     // The thumb alone says to go on.
     let folded = match glad().replace_all(&folded, " ") {
         left if left.trim().is_empty() && folded.contains(['👍', '👌', '✅', '✔', '☑']) => {
@@ -674,6 +678,17 @@ fn typed(mut text: String) -> String {
             "je $1",
         ),
         (re!(r"\bc ?(est|etait)\b"), "c'$1"),
+        (re!(r"\bvas ?y\b"), "vas-y"),
+        (
+            re!(r"\blets (go|do|start|run|launch|ship|merge|keep|try)\b"),
+            "let's $1",
+        ),
+        (re!(r"\bouai\b"), "ouais"),
+        (re!(r"\b(?:yess+|yea)\b"), "yes"),
+        (re!(r"\b(?:oki|okey|okk+)\b"), "ok"),
+        (re!(r"^(?:dac+|d ?accord)\b"), "d'accord"),
+        (re!(r"\b(?:pls|plz)\b"), "please"),
+        (re!(r"\bthx\b"), "thanks"),
         (
             re!(r"\bc (bon|ok|parfait|nickel|top|good|super|cool|pas)\b"),
             "c'est $1",
@@ -700,6 +715,34 @@ fn typed(mut text: String) -> String {
             "i'll $1",
         ),
         (re!(r"\bthats\b"), "that's"),
+        // "Oui, full autonomie", "fonce, je te fais confiance": said with a yes, it
+        // adds no more to it than thanks do. "Retire toutes les permissions" is
+        // work of its own.
+        (
+            re!(
+                r"(^|[,.;!] ?|\b(?:oui|ouais|yes|yep|yeah|ok|okay|d'accord|sure|go|vas-y|allez-y|fonce|bon|allez|autonomie) )(?:(?:tu as|t'as|vous avez|je (?:te|vous) donne|you have|i give you) (?:toutes les (?:permissions|autorisations)|(?:all|full) permissions?|carte blanche|full autonomy)|carte blanche|full (?:autonomy|permissions?))( ?(?:$|[,.;!]))"
+            ),
+            "${1}merci$2",
+        ),
+        (
+            re!(
+                r"(^|[,.;!] ?|\b(?:oui|ouais|yes|yep|yeah|ok|okay|d'accord|sure|go|vas-y|allez-y|fonce|bon|allez|lance[rz]?(?:-l(?:e|a|es))?(?: tout)?) )(?:(?:en )?(?:(?:full|totale|pleine|toute) autonomie|autonomie (?:totale|complete))|(?:je (?:te|vous) fais|j'ai) confiance|i trust you|je (?:te|vous) laisse faire)( ?(?:$|[,.;!]|merci\b))"
+            ),
+            "${1}merci$2",
+        ),
+        // "Tu as mon accord", "feu vert": a yes, when nothing says what for.
+        (
+            re!(
+                r"(^|[,.;!] ?|\b(?:oui|ouais|yes|yep|yeah|ok|okay|d'accord|sure|go|vas-y|allez-y|fonce|bon|allez) )(?:(?:tu as|t'as|vous avez|je (?:te|vous) donne) (?:mon (?:accord|aval|feu vert|go)|l'accord|le (?:feu vert|go))(?: d'office)?|feu vert)( ?(?:$|[,.;!]|pour (?:tou[ts]|ca|les \w+)\b))"
+            ),
+            "${1}oui$2",
+        ),
+        (
+            re!(
+                r"(^|[,.;!] ?|\b(?:oui|ouais|yes|yep|yeah|ok|okay|d'accord|sure|go|vas-y|allez-y|fonce|bon|allez) )(?:(?:you have|you've got|i give you) (?:my (?:approval|permission|blessing|ok|go|go-ahead)|the (?:green light|go-ahead))|green light)( ?(?:$|[,.;!]|(?:for|to) (?:all|both|everything|this|it)\b))"
+            ),
+            "${1}yes$2",
+        ),
     ] {
         if rule.is_match(&text) {
             text = rule.replace_all(&text, whole).into_owned()
@@ -930,9 +973,23 @@ fn their_turn(s: &str) -> bool {
     let s = re!(r"\b(?:i'll|i will|je vais) (?:take|go with|go for|pick|choose|have|prendre|choisir|partir sur)\b").replace_all(s, "");
     re!(r"\b(?:i'll|i will|i'm going|let me|myself|think|more time|(?:i'm|i am) (?:looking|testing|reading|checking|reviewing)|moi-meme|je vais|je m'en|je le fais|je m'y|je (?:regarde|teste|relis|verifie|lis)|laisse-moi|reflechi\w*|plus de temps)\b").is_match(&s)
 }
+/// "Great start" praises what was done, and has nothing begin.
+fn praised(text: &str) -> std::borrow::Cow<'_, str> {
+    re!(r"\b(great|nice|good|super|cool|perfect|excellent|solid|strong) (?:start|launch|run|work|job)\b( (?:it|them|that|this|the|now)\b)?")
+        .replace_all(text, |m: &regex::Captures| {
+            let kept = if m.get(2).is_some() { 0 } else { 1 };
+            m[kept].to_owned()
+        })
+}
+/// It stops on what calls for more: "yes, and", "ok et maintenant", "ok, well",
+/// "oui...". An order is whole, whatever comes after it.
+fn unended(text: &str) -> bool {
+    re!(r"\b(?:and|et|so|donc|but|mais|puis|or|ou)(?: (?:now|maintenant|then|alors|after(?: that)?|apres|next|ensuite|what|quoi))*[ .,!]*$|(?:,|^(?:oui|ouais|yes|yep|yeah|ok|okay|sure|d'accord)) (?:well|bon|ben|bah|h+m+|euh|uh|um|let's)[ .,!]*$").is_match(text)
+        || re!(r"\.\.[ .!]*$").is_match(text) && !goes(text.trim_end_matches(['.', '!', ' ']))
+}
 /// "Thanks, go ahead" agrees as "go ahead" does.
 fn past_thanks(text: &str) -> std::borrow::Cow<'_, str> {
-    re!(r"^(?:(?:merci(?: beaucoup)?|thank you|thanks?(?: a lot)?|looks good|lgtm|perfect|parfait|great|super|nice|good|cool)[,.!; ]+)+").replace(text, "")
+    re!(r"^(?:(?:merci(?: beaucoup)?|thank you|thanks?(?: a lot)?|looks good|makes sense|lgtm|perfect|parfait|great|super|nice|good|cool|genial|awesome|excellent|top)[,.!; ]+)+").replace(text, "")
 }
 /// "Yes, do it" says no more than yes.
 fn merely(text: &str) -> bool {
@@ -948,32 +1005,37 @@ fn merely(text: &str) -> bool {
 /// A short order that only says to go on with what was just proposed.
 fn goes(text: &str) -> bool {
     re!(r"(?x)^(?:(?:oui|yes|yeah|yep|ok|okay|sure|d'accord|c'est\ (?:bon|ok|parfait)|sounds\ good|please|stp|svp|alors|then|et|and|so
-            |let's|(?:you|we)\ can|(?:tu\ peux|vous\ pouvez|on\ peut)(?:\ (?:le|la|les|y))?)[,.!;\ ]+)*
-        (?:do\ (?:it|that|so)|please\ do|go(?:\ (?:ahead|on|for\ it))?|proceed|(?:start|launch|run)(?:\ (?:it|that|them|now))?
-        |vas-y|allez-y|on\ y\ va|go|faire|aller|lancer|demarrer|fais(?:-le|\ (?:ca|le))|lances?(?:-(?:le|la|les)|\ (?:ca|tout))?|demarre(?:-(?:le|la|les))?|c'est\ parti)
-        (?:[,\ ]+(?:now|please|then|thanks|stp|svp|alors|maintenant|merci|tout\ de\ suite))*[.!\ ]*$").is_match(&past_thanks(text))
+            |let's|(?:you|we)\ can|(?:tu\ peux|vous\ pouvez|on\ peut)(?:\ (?:le|la|les|y))?)[,.!;\ ]+)*(?:go\ )*
+        (?:do\ (?:it|that|this|so|them)|please\ do|go(?:\ (?:ahead|on|for\ it)|\ (?:with|pour)\ (?:it|that|this|ca))?|proceed|(?:start|launch|run|begin|implement)(?:\ (?:it|that|this|them|now))?
+        |vas-y|allez-y|allons-y|fonce[rz]?|on\ y\ va|on\ (?:le\ )?fait(?:\ (?:ca|comme\ ca))?|go|faire|aller|lancer|demarrer|commencer|implementer|fai(?:s|t|tes)(?:-(?:le|les)|\ (?:ca|les?|comme\ ca))|lance[sz]?(?:[-\ ](?:le|la|les)|\ (?:ca|tout))?|(?:demarre|commence|implemente)[rz]?(?:[-\ ](?:le|la|les))?|c'est\ parti)
+        (?:[,\ ]+(?:now|please|then|thanks|stp|svp|alors|maintenant|merci|tout\ de\ suite|en\ parallele|in\ parallel|ensemble|together|at\ once))*[.!\ ]*$").is_match(&past_thanks(text))
 }
 /// The whole message agrees: "lgtm", "oui vas-y", "looks good", "yes, merge it
 /// into main". Thanks alone say nothing of it.
 fn welcomes(text: &str) -> bool {
-    let thanks = re!(r"\b(?:thank you|thanks?(?: a lot| again)?|merci(?: beaucoup| bien)?|please|stp|svp|now|maintenant|alors|then|aussi|also|and|et)\b|[,.!;]").replace_all(text, " ");
+    let thanks = re!(r"\b(?:thank you|thanks?(?: a lot| again)?|merci(?: beaucoup| bien)?|please|stp|svp|s'il (?:te|vous) plait|now|maintenant|alors|then|aussi|also|and|et)\b|[,.!;]").replace_all(text, " ");
     let text = thanks.trim();
     !text.is_empty() && re!(r"(?x)^(?:(?:
         oui|ouais|yes|yep|yeah|yup|ok|okay|d'accord|pour\ moi|for\ me|sure|absolutely|definitely|carrement|tout\ a\ fait
+        |of\ course|certainly|bien\ (?:sur|entendu)|absolument|certainement|evidemment|volontiers|avec\ plaisir
+        |alright|all\ right|bah|ben|bon|ah|oh|well
+        |(?:(?:you're|we're|you\ are|we\ are)\ )?good\ to\ go|(?:good|fine|ok|okay|great)\ (?:with|by)\ me
+        |no\ (?:problem|worries)|(?:pas\ de|aucun)\ (?:souci|probleme)s?
+        |(?:good|great)\ (?:idea|call|plan)|(?:bonne|excellente)\ idee|(?:tres\ )?bien|excellent
         |let's|(?:you|we)\ can|(?:tu\ peux|vous\ pouvez|on\ (?:peut|va))(?:\ (?:le|la|les|y))?
         |faire|aller|integrer|fusionner|merger|pousser|livrer|deployer|accepter|valider|commiter
         |(?:(?:it|this|that)\ )?works\ for\ me|(?:ca\ )?marche\ pour\ moi
         |(?:c'est|tout\ est)\ (?:tout\ |vraiment\ |tres\ )?(?:bon|bien|ok|parfait|nickel|top|super|cool|good|valide|impeccable)(?:\ pour\ moi)?
         |(?:it's|that's|all|it\ is|that\ is)\ (?:all\ )?(?:good|fine|great|perfect|ok|okay)(?:\ (?:to\ go|for\ me|with\ me|to\ me))?
         |parfait|perfect|nickel|impec(?:cable)?|top|super|cool|nice|great|good|fine|lgtm|sgtm
-        |(?:(?:it|this|that|everything)\ )?looks?\ (?:good|great|fine|ok|perfect)(?:\ to\ me)?
-        |ca\ (?:me\ va|marche|roule|me\ convient)
-        |(?:je\ |j'|i\ )?(?:valide|approuve|approve[sd]?|confirme?|accepte?|agree)(?:\ (?:it|this|that|tout|everything|all|ca|(?:les?|la|the|ce|cette|these|your|tes)\ (?:changes?|changements?|modifications?|commit|delivery|livraison|work|travail|ticket|diff)))?
+        |(?:(?:it|this|that|everything)\ )?(?:looks?|sounds?)\ (?:good|great|fine|ok|perfect)(?:\ to\ me)?
+        |(?:ca|tout)\ (?:me\ va|marche|roule|me\ convient)
+        |(?:je\ |j'|i\ )?(?:valide|approuve|approve[sd]?|confirme?|accepte?|agreed?)(?:\ (?:it|this|that|tout|everything|all|ca|(?:les?|la|the|ce|cette|these|your|tes)\ (?:changes?|changements?|modifications?|commit|delivery|livraison|work|travail|ticket|diff)))?
         |(?:i(?:'ve|\ have)?\ (?:reviewed|checked|inspected)|j'ai\ (?:tout\ )?(?:relu|verifie|examine|inspecte))(?:\ (?:(?:the|les?|la)\ )?(?:diff|files|changes|everything|it|tout|fichiers|changements|modification|commit))?
         |(?:je\ suis|i'm|i\ am)\ (?:ok|d'accord|good|fine|happy)(?:\ (?:with|avec)\ (?:it|this|that|ca))?
         |go(?:\ (?:ahead|on|for\ it))?|vas-y|allez-y|allez|on\ y\ va|c'est\ parti|proceed|do\ it|fais-le|fais\ ca
-        |(?:ship|merge|land|integrate|deliver|accept|commit|push|deploy|publish|release)(?:\ (?:it|this|that|them|everything|the\ (?:changes?|commit|delivery|work)))?(?:\ (?:in|on)?to\ (?:main|master|prod\w*))?
-        |(?:livre|integre|fusionne|pousse|merge|deploie|envoie|accepte|commite?)(?:-(?:le|la|les)|\ (?:ca|tout|le\ commit|la\ livraison|les\ changements))?(?:\ (?:sur|dans)\ (?:main|master|(?:la\ )?prod\w*))?
+        |(?:ship|merge|land|integrate|deliver|accept|commit|push|deploy|publish|release)(?:\ (?:it|this|that|them|everything|le\ ticket|the\ (?:changes?|commit|delivery|work|ticket)))?(?:\ (?:in|on)?to\ (?:main|master|prod\w*))?
+        |(?:livre|integre|fusionne|pousse|merge|deploie|envoie|accepte|commite?)(?:-(?:le|la|les)|\ (?:ca|tout|le\ (?:commit|ticket)|la\ livraison|les\ changements))?(?:\ (?:sur|dans)\ (?:main|master|(?:la\ )?prod\w*))?
         |no\ (?:more\ |other\ |further\ )?(?:changes?|edits?|comments?|remarks?)(?:\ (?:needed|required|necessary|from\ me|for\ me|at\ all))?
         |nothing\ (?:else\ )?to\ (?:change|add|fix|say)|rien\ (?:d'autre\ )?a\ (?:changer|ajouter|redire|corriger|dire|signaler)
         |(?:pas\ de|aucune?)\ (?:changements?|modifications?|remarques?)
@@ -985,15 +1047,306 @@ fn welcomes(text: &str) -> bool {
 /// for more than the local commit.
 fn grants(text: &str) -> bool {
     let past = re!(
-        r"\b(?:push|pousse[rz]?|deploy|deploie|deployer|envoie|publish|release|main|master|prod\w*)\b|\b(?:and|et|also|aussi)[ .,!]*$"
+        r"\b(?:push|pousse[rz]?|deploy|deploie|deployer|envoie|publish|release|main|master|prod\w*)\b|\b(?:also|aussi)[ .,!]*$"
     );
-    if !welcomes(text) || past.is_match(text) {
+    // "Ok then" goes on to something else, as "ok, and" does.
+    let more = re!(
+        r"^(?:(?:oui|ouais|yes|yep|yeah|ok|okay|d'accord|sure|alright|bon|ben|bah)[ ,.!]+)+(?:then|alors)[ .,!]*$"
+    );
+    if !welcomes(text) || past.is_match(text) || more.is_match(text) || unended(text) {
         return false;
     }
+    let text = &re!(r"\b(?:no (?:problem|worries)|(?:pas de|aucun) (?:souci|probleme)s?)\b")
+        .replace_all(text, " ");
     // "Yeah, I'm good" may decline, and "ok, no more changes" asks to stop.
-    let yes = re!(r"^(?:oui|ouais|yes|yep|yeah|yup|ok|okay|d'accord)\b").is_match(text)
+    let yes = re!(r"^(?:(?:bah|ben|bon|well),? )?(?:oui|ouais|yes|yep|yeah|yup|ok|okay|alright|all right|d'accord|sure|of course|certainly|absolutely|definitely|bien (?:sur|entendu)|absolument|certainement|carrement|tout a fait|volontiers)\b").is_match(text)
         && !re!(r"\b(?:no|nothing|rien|pas de|aucune?|as is|tel quel|comme ca|like that|i(?:'m| am) (?:good|fine))\b").is_match(text);
-    yes || re!(r"\b(?:[ls]gtm|me va|me convient|good to go|agree|je valide|j'approuve|approved?|go ahead|vas-y|allez-y|ship|merge|land|integrate|deliver|accepte?|commit (?:it|this|that)|commite|livre|integre|fusionne)\b|\S (?:(?:to|for|with) me|pour moi)\b|\bpour moi \S").is_match(text)
+    yes || re!(r"\b(?:[ls]gtm|sounds (?:good|great|fine|ok|perfect)|me va|me convient|good to go|agreed?|je valide|j'approuve|approved?|go ahead|vas-y|allez-y|ship|merge|land|integrate|deliver|accepte?|commit (?:it|this|that)|commite|livre|integre|fusionne)\b|\S (?:(?:to|for|with|by) me|pour moi)\b|\bpour moi \S").is_match(text)
+}
+/// What a message says of how many jobs it speaks.
+struct Scope {
+    /// The message without those words.
+    rest: String,
+    /// That number, or 0.
+    count: i64,
+    /// "All", without a number.
+    all: bool,
+    /// It names the tickets, or "everything" to do.
+    named: bool,
+    /// It names the plan.
+    plan: bool,
+}
+/// "Oui à tout", "yes to all three", "je valide le ticket".
+fn scoped(text: &str) -> Scope {
+    let (mut counts, mut all, mut named, mut plan) = (BTreeSet::new(), false, false, false);
+    let rest = re!(r"(?x)\b(?:(?:pour|a|de|sur|avec|to|for|of|on|with)\ )?
+        (?:(?P<all>le\ tout|toute\ la\ liste|tout|tous|toutes|all|everything)(?:\ (?:ca|cela|that|this))?(?:\ (?:les|ces|the|these|those))?
+            (?:\ (?P<n>deux|trois|quatre|cinq|six|sept|huit|neuf|dix|two|three|four|five|seven|eight|nine|ten|\d{1,2}))?
+        |(?:les|ces|aux|des|the|these|those)(?:
+            \ (?P<m>deux|trois|quatre|cinq|six|sept|huit|neuf|dix|two|three|four|five|seven|eight|nine|ten|\d{1,2})
+            |\ (?:tickets|taches|tasks|jobs|agents|travaux|lancements|points))
+        |(?P<one>(?:le|la|ce|cet|cette|the|this|that)\ (?:ticket|tache|task|job|agent)|l'agent|(?:celui|celle)[-\ ]la|(?:this|that)\ one)
+        |(?P<plan>(?:le|ce|the|this|that|your)\ plan)
+        |(?P<both>both))
+        (?:\ (?:tickets|taches|tasks|jobs|agents|travaux|lancements|points))?(?:\ of\ (?:it|them|these|those|this|that))?\b")
+        .replace_all(text, |m: &regex::Captures| {
+            let words = &m[0];
+            let found = m.get(0).map_or(0..0, |found| found.range());
+            let before = text[..found.start].trim_end_matches([',', ' ']);
+            let word = ["n", "m", "both"].iter().find_map(|k| m.name(k));
+            if m.name("plan").is_some() {
+                plan = true;
+                return " ".into();
+            }
+            let count = match m.name("one") {
+                Some(_) => Some(1),
+                None => word.map(|word| number(word.as_str())),
+            };
+            // "Merci pour tout" approves nothing, "fais des tickets" wants other
+            // ones than those proposed, "tout est bon" and "all good" say how it
+            // is, "go to the ticket" opens it, and "ok, à tout !" says goodbye.
+            if words == "a tout" && text[..found.start].trim_end().ends_with([',', '.', '!', ';']) && !re!(r"^(?:oui|ouais|yes|yep)\b").is_match(text)
+                || re!(r"\b(?:merci(?: beaucoup| bien| encore| d'avance)?|thank you(?: so much| very much)?|thanks?(?: a lot| again| so much)?)$").is_match(before)
+                || count.is_none() && words.starts_with("des ") && !re!(r"\b(?:lancement|demarrage|depart|start)$").is_match(before)
+                || count.is_none() && re!(r"^ (?:est|sont|va|vont|me|marche|roule|passe|fonctionne|lance|demarre|fini|termine|is|are|looks?|works?|good|fine|great|ok|okay|perfect|right|set|done|clear)\b").is_match(&text[found.end..])
+                || words.starts_with("to ") && re!(r"\bgo$").is_match(before)
+            {
+                return words.to_owned();
+            }
+            named |= re!(r"\b(?:tickets?|taches?|tasks?|jobs?|agents?|travaux)$").is_match(words)
+                || m.name("all").is_some() && re!(r"\b(?:do(?: it)?|fais|faire)$").is_match(before);
+            match count {
+                Some(count) => {
+                    counts.insert(count);
+                }
+                None => all |= m.name("all").is_some(),
+            }
+            " ".into()
+        })
+        .trim()
+        .to_owned();
+    // Two numbers in one message fit nothing.
+    let count = match counts.len() {
+        0 => 0,
+        1 => counts.pop_first().unwrap_or_default(),
+        _ => -1,
+    };
+    let all = all && count == 0;
+    Scope {
+        rest,
+        count,
+        all,
+        named,
+        plan,
+    }
+}
+fn number(word: &str) -> i64 {
+    match word {
+        "deux" | "two" | "both" => 2,
+        "trois" | "three" => 3,
+        "quatre" | "four" => 4,
+        "cinq" | "five" => 5,
+        "six" => 6,
+        "sept" | "seven" => 7,
+        "huit" | "eight" => 8,
+        "neuf" | "nine" => 9,
+        "dix" | "ten" => 10,
+        _ => word.parse().unwrap_or(-1),
+    }
+}
+/// Words that say yes to whatever was proposed, or that only go with a yes. What
+/// tells of a result, "works for me", or speaks of a commit is not one of them.
+fn accepts(part: &str) -> bool {
+    re!(r"(?x)^(?:(?:
+        oui|ouais|yes|yep|yeah|yup|ok|okay|d'accord|sure|of\ course|certainly|absolutely|definitely|exactly
+        |bien\ (?:sur|entendu)|absolument|certainement|evidemment|carrement|tout\ a\ fait|exactement|volontiers|avec\ plaisir
+        |alright|all\ right|bah|ben|bon|ah|oh|well|allez|thing
+        |(?:(?:you're|we're|you\ are|we\ are)\ )?good\ to\ go|(?:(?:good|fine|ok|okay|great)\ )?(?:with|by)\ me
+        |no\ (?:problem|worries)|(?:pas\ de|aucun)\ (?:souci|probleme)s?
+        |en\ (?:parallele|meme\ temps)|in\ parallel|at\ (?:once|the\ same\ time)|together|ensemble|d'un\ coup
+        |j'aime(?:\ (?:bien|beaucoup))?(?:\ (?:ca|l'idee))?|i\ (?:really\ )?(?:like|love)\ (?:it|this|that)
+        |pour\ moi|for\ me|(?:pour|avec|for|with|to)\ (?:ca|cela|it|this|that|them)|let's|(?:you|we)\ can|(?:tu\ peux|vous\ pouvez|on\ (?:peut|va))(?:\ (?:le|la|les|y))?|valider|accepter
+        |(?:c'est|tout\ est|est|sont)\ (?:tout\ |vraiment\ |tres\ )?(?:bon|bien|ok|parfait|nickel|top|super|cool|good|impeccable)(?:\ pour\ moi)?
+        |(?:it's|that's|all|it\ is|that\ is|is|are)\ (?:all\ )?(?:good|fine|great|perfect|ok|okay)(?:\ (?:to\ go|for\ me|with\ me|by\ me|to\ me))?
+        |c'est\ (?:ca|cela)|(?:that's|that\ is)\ (?:right|correct)|je\ veux\ bien|i\ do|makes\ sense
+        |(?:tres\ )?bien|parfait|perfect|nickel|impec(?:cable)?|top|super|cool|nice|great|good|fine|excellent|[ls]gtm|genial|awesome
+        |(?:good|great)\ (?:idea|call|plan)|(?:bonne|excellente)\ idee|bon\ plan
+        |(?:(?:it|this|that|everything)\ )?(?:looks?|sounds?)\ (?:good|great|fine|ok|perfect)(?:\ to\ me)?
+        |(?:(?:ca|tout|cela)\ )?me\ (?:va|vont|convient|conviennent)
+        |(?:je\ |j'|i\ )?(?:les?\ |la\ |l')?(?:valide|approuve|approve[sd]?|confirme?d?|accepte?|agreed?)(?:-(?:le|la|les)|\ (?:it|this|that|tout|everything|all|ca))?
+        |(?:je\ suis|i'm|i\ am)\ (?:ok|d'accord|good|fine|happy)(?:\ (?:with|avec)\ (?:it|this|that|them|ca|cela))?
+        )(?:\ +|$))+$").is_match(part)
+}
+/// What tells of a result, that it was understood, or that the work is to stay as
+/// it is: an order to go on may come with it, but it says no yes of its own.
+fn tells(part: &str) -> bool {
+    re!(r"^(?:i see|je vois|(?:i )?(?:got it|understood)|(?:j'ai )?compris|(?:bien )?note|noted|(?:(?:it|this|that) )?works for me|(?:(?:ca|tout) )?marche(?: pour moi)?|(?:ca|tout) roule|(?:i(?:'ve| have)?|j'ai) (?:tout )?(?:reviewed|checked|inspected|relu|verifie|examine|inspecte)(?: (?:it|everything|tout))?|(?:no (?:more |other |further )?(?:changes?|edits?|comments?|remarks?)|nothing (?:else )?to (?:change|add|say)|rien (?:d'autre )?a (?:changer|ajouter|redire|dire|signaler)|pas de (?:changements?|modifications?|remarques?))(?: (?:needed|required|necessary|from me|for me|at all))?)$").is_match(part)
+}
+/// The action that a clause orders with a verb of its own, and whether that verb
+/// says it without a yes: "drop it" may only turn the proposal down.
+fn acts(part: &str) -> Option<(&'static str, bool)> {
+    let order = re!(
+        r"(?x)^(?:(?:tu\ peux|vous\ pouvez|on\ peut|you\ can|we\ can)\ )?(?:(?:le|la|les)\ |l')?
+        ([a-z]+)(?:[\ -](?:le|la|les|lui|it|this|that|them|ca|cela|(?P<contract>(?:le|the|ce|this)\ contrac?t)))?$"
+    )
+    .captures(part)?;
+    let contract = order.name("contract").is_some();
+    if contract && !re!(r"^(?:publish|publie|publier|share|partage|partager)$").is_match(&order[1])
+    {
+        return None;
+    }
+    Some(match &order[1] {
+        "stop" | "halt" | "arrete" | "arreter" | "stoppe" | "interromps" => ("stop", true),
+        "retire" | "retirer" | "withdraw" => ("retire", true),
+        "drop" | "cancel" | "remove" | "delete" | "discard" | "close" | "abandon" | "annule"
+        | "annuler" | "abandonne" | "abandonner" | "supprime" | "supprimer" | "enleve"
+        | "enlever" | "ferme" | "fermer" => ("retire", false),
+        "release" | "free" | "libere" | "liberer" | "relache" => ("release", true),
+        "land" | "merge" | "integrate" | "ship" | "deliver" | "integre" | "integrer"
+        | "fusionne" | "fusionner" | "livre" | "livrer" => ("delivery", true),
+        "share" | "partage" | "partager" => ("share", true),
+        "publish" | "publie" | "publier" => ("publish", true),
+        "unshare" => ("unshare", true),
+        "sync" | "synchronise" | "synchroniser" => ("sync", true),
+        "recheck" | "reverifie" | "reverifier" => ("recheck", true),
+        "review" | "relis" | "relire" => ("review", true),
+        "revise" | "reviser" => ("revise", true),
+        "ask" | "demande" | "demander" => ("consult", true),
+        "retry" | "rerun" | "reessaie" | "reessayer" | "relance" | "relancer" | "reprends"
+        | "reprendre" | "resume" | "restart" | "continue" | "continuer" | "poursuis" => {
+            ("work", true)
+        }
+        "recover" | "recupere" | "recuperer" => ("recover", true),
+        "reopen" | "rouvre" | "rouvrir" => ("reopen", true),
+        _ => return None,
+    })
+}
+/// The actions that a noun may name, as "le retrait" does.
+const NAMED: [&str; 6] = ["work", "stop", "retire", "release", "share", "publish"];
+/// What a message says yes to when all of it agrees to the start or the action
+/// just proposed: "ça me va", "vas-y, lance", "sure, go". Praise alone agrees to
+/// nothing, nor does "ok merci", which may only take note, unless it has said
+/// how many it is for. An empty answer is for anything. "ticket" may speak of the
+/// work alone, and any other names the action that its own verb orders.
+fn agrees(text: &str, scope: Option<&Scope>, lauded: bool) -> Option<&'static str> {
+    // "Ok so..." has settled nothing yet.
+    if unended(text) {
+        return None;
+    }
+    let counted = scope.is_some_and(|scope| scope.all || scope.count != 0);
+    let named = scope.is_some_and(|scope| scope.named);
+    let thanked = !counted && re!(r"\b(?:merci|thanks?)\b").is_match(text);
+    // Without an order, "ah ok" has only seen what was said, "ok alors" goes on,
+    // and "it's fine now" tells a result.
+    let mut doubt = re!(r"^(?:ah|oh)\b|\b(?:then|alors)[ .,!]*$|\b(?:c'est|tout est|it's|that's|all|it is|that is) (?:\w+ )?(?:bon|bien|ok|okay|parfait|good|fine|great|perfect) (?:now|maintenant)\b").is_match(text);
+    // "Retire le partage" is one action, and "annule le retrait" calls one off.
+    let text = re!(r"\b(?:retire[rz]?|withdraw|annule[rz]?|cancel|arrete[rz]?|stop|supprime[rz]?|remove|delete|enleve[rz]?|drop) (?:le |la |the |ce |cette |this )(?:partage|publication|sharing|share|contrac?t)\b").replace_all(text, "unshare");
+    if re!(r"\b(?:annule[rz]?|cancel|stop|arrete[rz]?|stoppe[rz]?|interromps|suspends?|abandonne[rz]?|drop|skip|forget|oublie[rz]?|retire[rz]?|withdraw|supprime[rz]?|enleve[rz]?|halt|hold|pause) (?:le |la |l'|ce |cet |cette |the |this |that )(?:lancement|demarrage|start|launch|retrait|arret|stop|liberation|release|partage|publication|abandon|withdrawal)\b").is_match(&text) {
+        return None;
+    }
+    let text = re!(r"\b(?:relance[rz]?|rejoue[rz]?|refais|rerun|run) (?:les |the )?(?:tests|checks|controles)(?: again)?\b").replace_all(&text, "recheck");
+    let text =
+        re!(r"\b(?:try again|(?:run|start) (?:it|that) again)\b").replace_all(&text, "retry");
+    // "Oui, laisse tomber" and "on abandonne" give it up in words of their own.
+    let text = re!(r"\b(?:laisse[rz]?(?:-(?:le|la|les))? tomber|forget (?:it|about it)|get rid of (?:it|this|that|them))\b").replace_all(&text, "abandonne");
+    let text = re!(r"\b(?:continue[rz]|carry on|keep going|poursui(?:s|vez|vre)|enchaine[rz]?)\b")
+        .replace_all(&text, "continue");
+    let text = re!(r"\bon (abandonne|arrete|annule|retire|libere|livre|integre|fusionne|publie|partage|lance|demarre|commence|continue|relance)\b").replace_all(&text, "$1");
+    // "Je confirme l'arrêt" names the action, and the yes is beside it.
+    let text = re!(r"(?:\b(?:pour|a|de|for|to|with|avec) )?\b(?:le |la |l'|the |this |that )(lancement|demarrage|start|launch|retrait|arret|stop|liberation|release|partage|publication|abandon)\b").replace_all(&text, |m: &regex::Captures| {
+        let kind = match &m[1] {
+            "lancement" | "demarrage" | "start" | "launch" => "work",
+            "retrait" | "abandon" => "retire",
+            "arret" => "stop",
+            "liberation" => "release",
+            "partage" => "share",
+            "publication" => "publish",
+            kind => kind,
+        };
+        format!(", @{kind}, ")
+    });
+    // "Vas-y lance" says it twice, and "oui retire-le" has left a comma out.
+    let text = re!(r"^(oui|ouais|yes|yep|yeah|yup|ok|okay|d'accord|sure) ").replace(&text, "$1, ");
+    let text = re!(
+        r"(\b(?:to|i))? (lance\w*|demarre\w*|commence\w*|continue|start|launch|run|go|do|fais|vas-y|allez-y|fonce|implement\w*|recheck|retry|retire|arrete|stoppe|libere|abandonne|annule|supprime|ferme|integre|fusionne|livre|publie|partage|stop|withdraw|drop|cancel|release|close|land|merge|ship|publish|share)\b"
+    )
+    .replace_all(&text, |m: &regex::Captures| {
+        if m.get(1).is_some() {
+            m[0].to_owned()
+        } else {
+            format!(", {}", &m[2])
+        }
+    });
+    let (mut plain, mut mild, mut mine, mut fine) = (false, false, false, false);
+    let (mut ordered, mut begun, mut act, mut noun) = (false, false, None, None);
+    for part in re!(r"[,.;!]+|\b(?:thank you|thanks?(?: a lot| again)?|merci(?: beaucoup| bien)?|please|stp|svp|s'il (?:te|vous) plait|right now|now|maintenant|tout de suite|right away|alors|donc|then|puis|so|and|et)\b").split(&text) {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        if goes(part) || matches!(part, "do" | "fais") {
+            ordered = true;
+            // "Go on, drop it" only says to do it.
+            begun |= begins(part) && (act.is_some() || part != "go on")
+        } else if let Some(kind) = NAMED.iter().find(|kind| part.strip_prefix('@') == Some(**kind)) {
+            if noun.is_some_and(|other| other != *kind) {
+                return None;
+            }
+            noun = Some(*kind)
+        } else if let Some(order) = acts(part) {
+            if act.is_some_and(|other: (&str, bool)| other.0 != order.0) {
+                return None;
+            }
+            act = Some(order)
+        } else if tells(part)
+            // "I'm good" may decline, as "that's ok, thanks" does.
+            || re!(r"\bi(?:'m| am) (?:good|fine|ok|okay|happy)$").is_match(part)
+            || thanked && re!(r"\b(?:c'est|tout est|it's|that's|all|it is|that is) ").is_match(part)
+        {
+            doubt = true
+        } else if !accepts(part) {
+            return None;
+        } else {
+            plain |= re!(r"\b(?:oui|ouais|yes|yep|yeah|yup|sure|of course|certainly|absolutely|definitely|exactly|bien (?:sur|entendu)|absolument|certainement|evidemment|carrement|tout a fait|exactement|volontiers|avec plaisir|je veux bien|i do|c'est (?:ca|cela)|(?:that's|that is) (?:right|correct)|je suis (?:ok|d'accord)|confirme?d?|valide|approuve|approve[sd]?|agreed?|accepte?|me (?:va|vont|convient|conviennent)|sounds? \w+|(?:good|fine|ok|okay|great|happy|d'accord) (?:with|by|avec) me)\b|^(?:(?:i'm|i am|je suis) )?(?:good|fine|ok|okay|great|happy|d'accord) (?:with|by|avec) (?:it|this|that|them|ca|cela)\b").is_match(part);
+            mild |= re!(r"^(?:(?:bah|ben|bon|ah|oh|well|allez) )*(?:ok|okay|d'accord|alright|all right)\b").is_match(part);
+            mine |= re!(r"\b(?:[ls]gtm|good to go)\b|\S (?:(?:to|for) me|pour moi)\b|\bpour moi \S").is_match(part);
+            fine |= re!(r"^(?:(?:bah|ben|bon) )*(?:c'est|it's|that's|it is|that is|est|sont|is|are) (?:tout |all )?(?:bon|ok|okay|good|fine)\b").is_match(part)
+        }
+    }
+    // "Les trois, c'est bon" says how many. "Tout ça, c'est bon" may only be praise,
+    // as "this one is fine" may.
+    let number = scope.is_some_and(|scope| scope.count > 1);
+    let sure = ordered || !doubt && (plain || mild && !thanked && !lauded || number && fine);
+    match act {
+        // "Annule et lance" orders two things, as two verbs of their own do.
+        Some((kind, _)) if begun && kind != "work" => None,
+        Some((kind, _)) if noun.is_some_and(|noun| noun != kind) => None,
+        // "Ok, annule" may only turn the proposal down.
+        Some((kind, clear)) => (clear || named || ordered || plain && !doubt).then_some(kind),
+        None if sure => Some(noun.unwrap_or_default()),
+        None => (noun.is_none() && mine && !doubt).then_some("ticket"),
+    }
+}
+/// A few words of agreement, of thanks or of praise, and nothing else: "merci
+/// pour ton aide", "ok, le plan est bon". They refuse nothing either.
+fn warm(text: &str) -> bool {
+    re!(r"(?x)^(?:(?:
+        oui|ouais|yes|yep|yeah|yup|ok|okay|d'accord|sure|alright|agreed?|valide|approuve|confirme?d?|approved?
+        |merci|thanks?|super|genial|parfait|perfect|great|good|nice|cool|awesome|amazing|excellente?|brilliant|bravo
+        |top|nickel|impec(?:cable)?|beau|belle|bon(?:ne)?s?|bien|joue|joli|fine|well\ done|[ls]gtm|love|adore|aime
+        |no\ (?:problem|worries)|pas\ de\ souci
+        |l[ea]s?|une?|ce|cet|cette|ces|ca|cela|c'est|est|sont|tou[ts]|toutes?|the|an?|that|this|these|those|it|them|is|are|it's|that's
+        |all|everything|both|pour|for|to|de|du|des|of|with|avec|by|on|me|moi|je|j'|i|i'm|you|you're|we|tu|va|vont|convient
+        |looks?|sounds?|works?|very|really|so|much|lot|again|encore|beaucoup|infiniment|tres|vraiment|trop|aussi|too
+        |ton|ta|tes|votre|your|my|mon|ma|aide|help|travail|work|jobs?|boulot|start|plan|tickets?|agents?|proposition|proposal|l'idee|idee|idea
+        |and|et|alors|then|ah|oh|eh|ben|bah|well|makes\ sense|now|maintenant|donc|h+m+|euh|uh|um|let's
+        |i\ see|je\ vois|got\ it|compris|understood|noted|note|j'aime|lancement|launch|(?:l')?arret|retrait|release|partage
+        )(?:[\ ,.;!]+|$))+$").is_match(text)
+        && re!(r"\b(?:i see|je vois|got it|compris|understood|noted?|that's it|that is it|oui|ouais|yes|yep|yeah|yup|ok|okay|d'accord|sure|alright|agreed?|valide|approuve|confirme?d?|approved?|merci|thanks?|super|genial|parfait|perfect|great|good|nice|cool|awesome|amazing|excellente?|brilliant|bravo|top|nickel|impec(?:cable)?|beau|belle|bon(?:ne)?s?|bien|joli|fine|well done|[ls]gtm|love|adore|aime|makes sense|no (?:problem|worries)|pas de souci)\b").is_match(text)
+}
+/// "Lance les tickets" agrees to what begins, and gives nothing up.
+fn begins(text: &str) -> bool {
+    re!(r"\b(?:lance\w*|demarre\w*|commence\w*|implement\w*|start|launch|run|begin|go on)\b|\b(?:do|fais|faire) .*\b(?:tickets?|taches?|tasks?|jobs?)\b").is_match(text)
 }
 /// A yes, a no or thanks: what it sets off depends on what it answers, which
 /// `place` knows.
@@ -1093,15 +1446,47 @@ fn fails(s: &str) -> bool {
         || re!(r"\b(?:crash(?:es|ed|ing)?|fail(?:s|ed|ing)?|plante(?:nt)?|bugue(?:nt)?|echoue(?:nt)?)\b").is_match(s)
             && !re!(r"\b(?:no longer|never|not|doesn't|does not|don't|didn't|without|ne|n'|sans) (?:\w+ )?(?:crash|fail|plante|bugue|echoue)|\b(?:plante|bugue|echoue)(?:nt)? (?:plus|pas)\b").is_match(s)
 }
+/// Whether an approval that names its object speaks of this decision. "I confirm
+/// the start" is for whatever starts work.
+pub(crate) fn concerns(turn: &V, kind: &str) -> bool {
+    match turn.s("approvalFor") {
+        "" => true,
+        "start" => matches!(kind, "start" | "batch" | "launch" | "retry"),
+        "plan" => matches!(kind, "plan" | "start" | "batch" | "launch"),
+        // "Lance-le" and "je valide le ticket" have it go on. They end nothing,
+        // ask nobody and send nothing out.
+        "work" if kind == "consult" => false,
+        "work" | "ticket" => !matches!(kind, "stop" | "release" | "retire" | "land" | "share"),
+        "delivery" => matches!(kind, "delivery" | "land"),
+        named => named == kind,
+    }
+}
+/// Whether a start, an action or a plan waits for a yes: neither a commit, which
+/// keeps its own words, nor a question, which has its own answers.
+pub(crate) fn proposed(pending: &str) -> bool {
+    !matches!(pending, "" | "delivery" | "human-review" | "question")
+}
+/// What their words are for, once it is known that they answer a start or an
+/// action. Said of a commit, they mean the commit.
+pub(crate) fn aims(turn: &mut V, pending: &str) {
+    let means = turn["means"].take();
+    turn.without(&["means"]);
+    if proposed(pending) && !turn.has("approvalFor") && means.is_string() {
+        turn["approvalFor"] = means
+    }
+}
 /// What `flags` leaves open, once it is known which decision the message
 /// answers and whether the last reply proposed something. A yes only settles
 /// the decision on the table: without one, it accepts the proposal.
 pub(crate) fn place(turn: &mut V, pending: &str, approves: bool, offered: bool) {
+    aims(turn, pending);
     let (assent, more, go) = (turn["assent"].take(), turn["more"].take(), turn.b("go"));
     let (ordered, dropped, welcome) = (turn.b("ordered"), turn.b("dropped"), turn.b("welcome"));
+    let approves = approves && concerns(turn, pending);
     let granted = turn.b("grants") && approves && pending == "delivery";
+    let (agreed, warm) = (turn.has("consents"), turn.b("warm") && !ordered);
     turn.without(&[
-        "assent", "more", "go", "ordered", "dropped", "welcome", "grants",
+        "assent", "more", "go", "ordered", "dropped", "welcome", "grants", "consents", "warm",
     ]);
     // "LGTM" approves the commit on the table as "yes" does, and orders nothing:
     // neither a push nor work on another ticket.
@@ -1114,11 +1499,27 @@ pub(crate) fn place(turn: &mut V, pending: &str, approves: bool, offered: bool) 
     if go {
         turn["onwards"] = json!(true)
     }
-    // "Do it" says yes to the start or the action just proposed. A commit keeps
-    // its own words, and a question its own answers.
-    if go && approves && !matches!(pending, "" | "delivery" | "human-review" | "question") {
-        turn["decision"] = json!("approve");
-        return;
+    // "Do it" and "yes to all" say yes to the start or the action just proposed.
+    if proposed(pending) {
+        if (go || agreed) && approves {
+            // What gives work up or sends it out has nothing begin.
+            if matches!(pending, "stop" | "release" | "retire" | "land" | "share") {
+                turn.without(&["canStart", "canCorrect", "changes", "resume", "fixes"])
+            }
+            turn["decision"] = json!("approve");
+            return;
+        }
+        // Thanks, praise, or a yes where "publish" is due: it speaks of nothing
+        // else, so that their next word may still be for the same proposal.
+        let named = turn.s("approvalFor");
+        let other = !concerns(turn, pending);
+        let here = !other || matches!(named, "ticket" | "plan" | "delivery");
+        let plan = other && named == "plan" && turn["decision"] == "approve";
+        if plan || (go || agreed || welcome || warm) && !turn.has("decision") && here {
+            turn.without(&["decision", "approvalFor"]);
+            turn.without(&["canStart", "canCorrect", "changes", "resume", "fixes"]);
+            turn["nearly"] = json!(true)
+        }
     }
     if pending != "delivery" || more.is_object() {
         turn.without(&["fixes"])
@@ -1211,7 +1612,25 @@ pub(crate) fn flags(text: &str) -> V {
     let text = text.trim();
     let norm = fold(text);
     let said = own_words(text);
-    let (decision, target, reviewed) = permission(&norm);
+    // "Vas-y Claude" says no more than "vas-y", nor does the ID of the ticket.
+    let bare = re!(r"^claude[, ]+|[, ]+claude\b").replace_all(&norm, "");
+    let bare = re!(r"\b(?:(?:les? |the )?tickets? )?r-[0-9a-f]{10}(?:(?:,? (?:et|and|puis|then|\+|&)|,) ?(?:(?:le |the )?ticket )?r-[0-9a-f]{10})*\b").replace_all(&bare, "le ticket");
+    // "Oui réglé", "lancé, merci !" tell what is done: only the accent says so.
+    let done = re!(r"(?i)^(?:(?:oui|ok|okay|yes|non|merci|parfait|super|bon|c['’]est|tout est|tout|tous|toutes|déjà|bien)[ ,.!]+)*[\p{L}-]+(?:é|ée|és|ées)(?:[ ,.!]+(?:merci|thanks?|thank you|stp|svp|alors|maintenant))*[ .!]*$").is_match(text);
+    let told_done = done
+        && !re!(r"(?i)(?:valid|approuv|confirm|accept|jou|not)(?:é|ée|és|ées)(?:[ ,.!]+(?:merci|thanks?|thank you|stp|svp|alors|maintenant))*[ .!]*$")
+            .is_match(text);
+    let trails = unended(&norm);
+    let (decision, mut target, reviewed) = if trails || told_done {
+        (V::Null, V::Null, false)
+    } else {
+        permission(&norm)
+    };
+    // "Oui à tout" says what "oui" does, and of how many.
+    let whole = praised(&bare);
+    let lauded = whole != bare;
+    let scope = scoped(&whole);
+    let (rest, count, all, named) = (&scope.rest, scope.count, scope.all, scope.named);
     let request = free_of_tests(&said);
     let after = free_of_tests(&typed_words(&unquoted(text), true));
     let mut refs = vec![];
@@ -1235,6 +1654,7 @@ pub(crate) fn flags(text: &str) -> V {
     let (first, asks) = parts.first().copied().unwrap_or_default();
     // "No margin between the cards" refuses nothing.
     let no = re!(r"^non?(?:[, ]|$)").is_match(first)
+        && !re!(r"^no (?:problem|worries)\b").is_match(first)
         && !(re!(r"^no [a-z]").is_match(first)
             && !order(&first[3..], false)
             && !re!(r"^no (?:(?:more |other |further )?(?:changes?|edits?|comments?|remarks?)|thanks?|thank|need|wait|stop|please|sorry|actually|it|that|this|these|those|the|an?|i|i'\w+|you|we|he|she|they|there|not|never|don't|do|does|is|are|was|just|only|but|and|then|so|because|let|let's|keep|leave|more|longer|problem|worries|way|idea|one|in|on|at|for|with|to|my|your|its|what|why|how|when|if|still|rather|instead|go|ok|yes|no|nothing|anything|everything)\b").is_match(first));
@@ -1247,8 +1667,6 @@ pub(crate) fn flags(text: &str) -> V {
         };
         orders(&s, asks) && !put_off(&s) && !enough(&s)
     };
-    // "Oui réglé", "ok supprimé" tell what is done: only the accent says so.
-    let done = re!(r"(?i)^(?:(?:oui|ok|okay|yes|non|merci|parfait|super|bon|c['’]est|tout est)[ ,.!]+)+[\p{L}-]+(?:é|ée|és|ées)[ .!]*$").is_match(text);
     let own = !done && orders(first, asks);
     // After a question, "keep it short" speaks of the answer.
     let told = asking(first) || reads(first) || asks && polite(first) == 0;
@@ -1320,10 +1738,45 @@ pub(crate) fn flags(text: &str) -> V {
             || re!(r"^(?:(?:est-ce|c'est quoi|qu'est-ce|qui|combien|y a-t-il|does|do|did|was|were|is|are|which|who|can|could|would) |ha(?:s|ve) (?:the|an?|it|this|that|we|you|i|there|any)\b|should (?:i|we|it|the|this|that|there|they|you)\b|when (?:is|are|was|were|does|do|did|will|should|can|would|has|have)\b|quand (?:est|sont|as-tu|est-ce|sera|vas-tu)\b)").is_match(first)
                 // "When a loan is late, show it in red" is an order, "is broken" a fault.
                 && !re!(r"^(?:(?:quand|when|which|who|qui) [^,]*, |do (?:the|it|this|that|both|all|not)\b|does not\b|(?:is|are) (?:broken|wrong|missing|still|not|empty)\b)").is_match(first));
-    let welcome = open_to && decision.is_null() && welcomes(&norm);
-    // A thumb up alone stands for no word.
+    let (yes_to, of, full) = permission(rest);
+    let yes_to = yes_to == "approve" && !full && !trails;
+    // One after the other, where a yes starts them side by side.
+    let queued = re!(r"\br-[0-9a-f]{10},? (?:puis|then)\b").is_match(&norm);
+    let open_yes = open_to && decision.is_null() && !told_done && !queued;
+    let welcome = open_yes && (welcomes(&whole) || (all || !refs.is_empty()) && welcomes(rest));
+    // A thumb up alone stands for no word, and "ok, great start" for no end.
     let words = glad().replace_all(text, " ");
-    let granted = welcome && words.chars().any(char::is_alphabetic) && grants(&norm);
+    let of_it = all || !refs.is_empty();
+    let granted = welcome
+        && words.chars().any(char::is_alphabetic)
+        && (grants(&bare) || of_it && (yes_to || grants(rest)));
+    let warm = open_yes && (warm(&bare) || warm(rest));
+    let go = !told_done && goes(&whole);
+    // Said of a start or of an action, it also tells for how many jobs. "Les
+    // trois" says no more than that number, which has to be right, and "tous"
+    // answers for all of them.
+    let every = all && re!(r"^(?:tous|toutes|toute la liste|le tout|all)\b").is_match(&whole);
+    let alone = (count > 1 || every)
+        && re!(r"^(?:please|stp|svp|s'il (?:te|vous) plait|thanks?|thank you|merci|[ .,!])*$")
+            .is_match(rest);
+    let agreed = if !open_yes {
+        None
+    } else if yes_to || alone {
+        Some("")
+    } else {
+        agrees(&whole, None, lauded).or_else(|| agrees(rest, Some(&scope), lauded))
+    };
+    if agreed.is_some() && yes_to {
+        target = of
+    }
+    let means = match agreed {
+        None if !go => "",
+        Some(of) if !matches!(of, "" | "ticket") => of,
+        _ if scope.plan => "plan",
+        _ if begins(&whole) => "work",
+        Some("") | None if !named => "",
+        _ => "ticket",
+    };
     let ordered = correct || own || later;
     let changes = !merely(&request) && (ordered || parts.iter().any(|p| faulty(p.0)));
     // Left for later, it may have a ticket already.
@@ -1339,7 +1792,7 @@ pub(crate) fn flags(text: &str) -> V {
         && ordered
         && !merely(&request)
         && !welcome
-        && !goes(&norm)
+        && !go
         && refs.is_empty()
         && !me(&request)
         && !fate(&request)
@@ -1400,13 +1853,14 @@ pub(crate) fn flags(text: &str) -> V {
         "canAnswer":!folder&&!profile&&(!blocked||decision=="approve"&&!reviewed),
         "canStart":start,"resume":start&&resume,"stop":stop,"openTerminal":terminal,"openQuestions":questions,"openGuide":guide.then_some(true),
         "addressed":addressed_reply(text),"accessHash":access,"delegate":dispatch_order(text),
-        "go":goes(&norm).then_some(true),"changes":changes,"fixes":fixes.then_some(true),"asks":answers.then_some(true),"live":live.then_some(true),"delivers":delivers.then_some(true),
+        "go":go.then_some(true),"warm":warm.then_some(true),"means":(!means.is_empty()).then_some(means),"changes":changes,"fixes":fixes.then_some(true),"asks":answers.then_some(true),"live":live.then_some(true),"delivers":delivers.then_some(true),
         "beyond":onward(&after).then_some(true),"slash":slash.then_some(true),
         "halts":(no||halts).then_some(true),"denies":(no&&!halts).then_some(true),"replies":replies,"quits":quits.then_some(true),
         "special":special(&request).then_some(true),"kept":kept.then_some(true),
-        "shows":shows.then_some(true),"another":(shows&&another(&norm)).then_some(true),"ordered":ordered.then_some(true),"dropped":dropped.then_some(true),"welcome":welcome.then_some(true),"grants":granted.then_some(true),
-        "assent":accord,"more":more,"hash":key_for(text)
-    }).compact()
+        "shows":shows.then_some(true),"another":(shows&&another(&norm)).then_some(true),"ordered":ordered.then_some(true),"dropped":dropped.then_some(true),"welcome":welcome.then_some(true),"grants":granted.then_some(true)
+    })
+    .with(json!({"consents":agreed.map(|_| count),"assent":accord,"more":more,"hash":key_for(text)}))
+    .compact()
 }
 
 #[cfg(test)]
@@ -1431,6 +1885,75 @@ mod tests {
             "Write “I reviewed and approve” in the guide",
         ] {
             assert!(!full_review(text), "{text}")
+        }
+    }
+    #[test]
+    fn a_yes_says_how_many_jobs_it_is_for() {
+        for (text, count) in [
+            ("Oui à tout", 0),
+            ("Yes, start them all", 0),
+            ("oui, tu peux tout lancer", 0),
+            ("Oui pour les trois", 3),
+            ("oui aux 3", 3),
+            ("Je confirme les trois tickets, merci", 3),
+            ("Je confirme le lancement des trois", 3),
+            ("Lance les trois.", 3),
+            ("yes, for the three of them", 3),
+            ("Yes to all three", 3),
+            ("Les trois", 3),
+            ("Both, please", 2),
+            ("Oui, lance-les toutes les deux", 2),
+            ("do both", 2),
+            ("Je valide le ticket", 1),
+            ("Yes to this task", 1),
+            ("Oui, retire R-0123456789", 1),
+            ("Fais les tickets", 0),
+            ("Tous", 0),
+            // Two numbers fit nothing.
+            ("oui aux deux, lance les trois", -1),
+        ] {
+            assert_eq!(flags(text)["consents"], count, "{text}");
+        }
+        // The plainest yes needs no count, and a part of them is not all.
+        for text in [
+            "oui",
+            "Oui je confirme",
+            "Oui pour les deux premiers",
+            "oui aux points 1 et 3",
+            "Ok, tout lancé !",
+            "Merci pour tout",
+            "Oui à tout ?",
+            "Ok merci pour tout",
+            "Ok, thanks for the three tickets",
+            "Great job on all three",
+            "Both look good",
+            "Fais des tickets",
+        ] {
+            assert!(!flags(text).has("consents"), "{text}");
+        }
+        // What has work begin is no yes to giving it up, nor to sharing it. Said
+        // of a commit, the same words mean the commit.
+        for (text, named) in [
+            ("Oui, lance-le", "work"),
+            ("Fais les tickets", "work"),
+            ("Je valide le ticket", "ticket"),
+            ("Oui, arrête-le", "stop"),
+            ("Retire-le", "retire"),
+            ("Oui, tu peux le retirer", "retire"),
+            ("Le plan me va", "plan"),
+            ("Oui, relance les tests", "recheck"),
+            ("Yes, ask", "consult"),
+            ("Yes, merge it", "delivery"),
+            ("Je confirme le lancement des trois", "start"),
+            ("Oui à tout", ""),
+            ("vas-y", ""),
+        ] {
+            let mut turn = flags(text);
+            let mut commit = turn.clone();
+            aims(&mut turn, "retire");
+            assert_eq!(turn.s("approvalFor"), named, "{text}");
+            aims(&mut commit, "delivery");
+            assert!(named == "start" || !commit.has("approvalFor"), "{text}");
         }
     }
     #[test]

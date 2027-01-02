@@ -50,7 +50,7 @@ test('A plain yes starts what the last reply proposed, and nothing else', () => 
   weigh(said.within, offered, (v) => v.canStart);
   weigh(said.within, { ...offered, pending: 'delivery' }, (v) => !v.decision && !v.nearly);
 });
-test('An approval in everyday words approves a commit, and no other decision', () => {
+test('An approval in everyday words approves a commit', () => {
   // They leave what a plain yes does: no push owed, no other ticket to go on with.
   const more = ['canStart', 'canCorrect', 'changes', 'next', 'nearly', 'beyond', 'delivers', 'onwards'];
   const clean = (v) => !more.some((key) => v[key]);
@@ -59,9 +59,56 @@ test('An approval in everyday words approves a commit, and no other decision', (
   // A review of every file keeps its own words.
   weigh(said.grants, { pending: 'human-review' }, (v) => !v.decision && v.nearly);
   weigh(said.grants, { pending: 'question' }, (v) => !v.decision);
-  const orders = said.grants.filter((text) => !/vas-y|go ahead|do it|le faire|fais le|y va/i.test(text));
-  for (const kind of ['', 'plan', 'start', 'share'])
-    weigh(orders, { pending: kind }, (v) => !v.decision);
+  weigh(said.grants, {}, (v) => !v.decision);
+});
+test('A message that only agrees says yes to what was proposed, and to no commit by chance', () => {
+  const yes = (v) => v.decision === 'approve';
+  const none = (v) => !v.decision;
+  const waits = (v) => !v.decision && v.nearly;
+  const works = on('start', 'batch', 'launch', 'plan', 'recheck', 'request');
+  const ends = on(...Object.keys(said.ends));
+  weigh([...said.accords, ...said.launches, ...said.names], works, yes);
+  // Everyday words approve it too, but for those that speak of a commit.
+  const theirs = (text) => /ship|merge|livre|intègre|deliver|changes|works/i.test(text);
+  const everyday = said.grants.filter((text) => !theirs(text));
+  weigh(everyday, works, yes);
+  weigh(said.grants.filter(theirs), works, none);
+  const over = (v) => yes(v) && !v.canStart && !v.canCorrect;
+  weigh(said.accords, ends, over);
+  weigh(said.names, ends, waits);
+  weigh(said.launches, ends, (v) => !v.decision && !v.nearly);
+  for (const [pending, own] of Object.entries(said.ends)) {
+    weigh(own, { pending }, over);
+    // The verb of another action approves nothing.
+    const others = ends.filter((end) => end.pending !== pending);
+    weigh(own, others, none);
+  }
+  const all = [...on('start', 'batch', 'plan', 'recheck', 'request'), ...ends];
+  const praise = [...said.pleased, ...said.takes];
+  // A proposal that they refuse, or want a part of, is not what they answer next.
+  weigh(said.unclear, all, (v) => !v.decision && !v.nearly);
+  weigh(praise, all, waits);
+  // Praise approves no commit either.
+  weigh(said.pleased, on('delivery'), none);
+  weigh(said.takes, on('delivery'), yes);
+  weigh(said.ends.land, on('start', 'plan'), waits);
+  weigh(said.plans, on('plan', 'start', 'batch', 'launch'), yes);
+  weigh(said.plans, [...on('recheck'), ...ends], waits);
+  weigh(said.accords, on(...Object.keys(said.acts)), yes);
+  for (const [pending, own] of Object.entries(said.acts)) {
+    weigh(own, { pending }, yes);
+    weigh(own, ends, none);
+  }
+  // "Continue" has work go on: it asks nobody.
+  weigh(['Continue', 'Relance', 'Resume', 'Retry'], on('consult'), none);
+  // What only waits leaves no right to begin anything else.
+  const rights = ['canStart', 'canCorrect', 'changes', 'resume'];
+  const idle = (v) => !rights.some((k) => v[k]);
+  weigh(praise, on('start', 'batch', 'plan', 'request', 'share', 'retire'), idle);
+  weigh(said.names, on('retire'), idle);
+  // "I confirm the start" is for what starts, whatever shows it.
+  const starts = ['Je confirme le lancement', 'Oui, je confirme le lancement des trois'];
+  weigh(starts, on('launch'), (v) => yes(v) && v.approvalFor === 'start');
 });
 test('A yes that does not approve keeps the commit on the table, anything less does not', () => {
   const pending = { ...offered, pending: 'delivery' };

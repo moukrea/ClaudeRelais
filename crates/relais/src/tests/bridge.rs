@@ -36,12 +36,17 @@ fn run(b: &V) -> Result<V> {
         }
         "canLaunch" => return Ok(json!(crate::jobs::can_launch(&state, b.s("id"))?)),
         "intent" => return Ok(intent::flags(b.s("text"))),
-        // `pending` is the kind of the decision each message answers.
+        // Each message is read once, then weighed after all that it may answer:
+        // `pending` is the kind of a decision.
         "intents" => {
-            let rows = b["rows"].list().iter().map(|row| {
-                let mut turn = intent::flags(row.s("text"));
-                intent::place(&mut turn, row.s("pending"), true, row.b("offered"));
-                turn
+            let rows = b["rows"].strings().into_iter().map(|text| {
+                let said = intent::flags(text);
+                let all = b["after"].list().iter().map(|after| {
+                    let mut turn = said.clone();
+                    intent::place(&mut turn, after.s("pending"), true, after.b("offered"));
+                    turn
+                });
+                all.collect::<V>()
             });
             return Ok(rows.collect());
         }

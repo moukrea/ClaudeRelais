@@ -346,6 +346,41 @@ test('Tickets asked for together start in their turn, and the list says what eac
   assert.equal((await client.get(first)).ticket.usage.requests, 0);
 });
 
+// Three tickets, and how to propose their start in one confirmation.
+async function proposed(name) {
+  const cwd = join(home, name);
+  repo(cwd);
+  cli(cwd, 'init', ...checks, '--budget', '0.5');
+  const { projects } = await resolveScope(client, cwd);
+  const talk = conversation(projects, cwd);
+  const ticket = (title) =>
+    cli(cwd, 'ticket', title, '--criteria', 'Return 42', '--scope', 'answer.cjs').id;
+  const ids = ['One', 'Two', 'Three'].map(ticket);
+  const launch = (...ids) => talk.api.manage({ action: 'launch', id: ids[0], ids });
+  const started = async () =>
+    Promise.all(ids.map(async (id) => !!(await client.get(id)).ticket.started));
+  return { ...talk, ids, launch, started };
+}
+test('A message that only agrees starts what was proposed, in everyday words', async () => {
+  const {
+    say,
+    api,
+    ids: [id, two, three],
+    launch,
+    started,
+  } = await proposed('agreed');
+  say('What is left to do?');
+  assert.equal((await launch(id, two)).jobs.length, 2);
+  say('Oui à tout');
+  assert.equal((await api.respond({ id })).asked.length, 2);
+  assert.deepEqual(await started(), [true, true, false]);
+  say('And then?');
+  await launch(three);
+  say('Oui, je confirme le lancement');
+  assert.equal((await api.respond({ id: three })).asked.length, 1);
+  assert.deepEqual(await started(), [true, true, true]);
+});
+
 test('The tool itself says how many tickets to write, wherever a draft can be saved', () => {
   const cwd = join(home, 'line');
   for (const delegate of [true, false]) {

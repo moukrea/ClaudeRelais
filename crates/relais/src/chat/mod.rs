@@ -16,7 +16,9 @@ use crate::{
     client::Client,
     commands::{tickets, Opts},
     common::*,
-    continuation, git, intent, jobs,
+    continuation, git,
+    intent::{self, concerns},
+    jobs,
     mcp::Form,
     short, topics, views,
 };
@@ -55,17 +57,26 @@ fn remote(t: &V, kind: &str, delivery: &V) -> bool {
         && t["proof"] != "report"
         && !intermediate(t)
 }
+/// What a yes to this proposal is for: a plan for several projects that has its
+/// jobs begin is one to launch them.
+fn aim(p: &V) -> &str {
+    if p.b("starts") {
+        "launch"
+    } else {
+        p.s("kind")
+    }
+}
 /// Whether the words of this message can settle the proposal. A plain yes to
 /// a change that wants "I reviewed", or to a publication, settles nothing:
 /// shown again in the same turn, the proposal is then announced anew, so that
 /// the right words in the next message are heard.
 fn settles(p: &V, turn: &V) -> bool {
-    let kind = p.s("kind");
+    let kind = aim(p);
     if kind == "question" {
         return turn.b("canAnswer");
     }
     let remote = p.b("remote");
-    let approved = (!turn.has("approvalFor") || turn["approvalFor"] == kind)
+    let approved = concerns(turn, kind)
         && turn["decision"] == if remote { "publish" } else { "approve" }
         && (!p.b("manual") || remote || turn.b("reviewed"));
     approved && (matches!(kind, "delivery" | "human-review") || !turn.b("reviewed"))
@@ -395,11 +406,19 @@ impl Conversation {
         write_json(&self.announced, p)?;
         Ok(true)
     }
-    fn preview_share(&self, turn: &V, key: &str) -> Result<()> {
+    fn preview_share(&self, turn: &V, key: &str, action: &str, more: V) -> Result<()> {
         self.check(turn)?;
+        // The verb of a yes to it, as `intent` names it.
+        let verb = match action {
+            "withdraw" => "retire",
+            "request" => "consult",
+            "publish" | "plan" => action,
+            _ => "share",
+        };
         check!(
             self.announce(
-                &json!({"id":key,"rev":0,"turn":turn["nonce"],"kind":"share","at":now()}),
+                &json!({"id":key,"rev":0,"turn":turn["nonce"],"kind":"share","verb":verb,"at":now()})
+                    .with(more),
                 turn
             )?,
             409,
@@ -416,7 +435,7 @@ impl Conversation {
                 && fresh(p.i("at"))
                 && fresh(turn.i("at"))
                 && turn["decision"] == "approve"
-                && !turn.has("approvalFor")
+                && concerns(turn, aim(&p))
                 && !turn.b("reviewed"),
             409,
             "Present the proposed sharing first. Wait for one explicit yes in the next message."

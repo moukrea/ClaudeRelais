@@ -240,7 +240,7 @@ impl Conversation {
             let body = json!({"id":t["id"],"rev":t["rev"],"stage":choice(b.s("stage"),&["merged","published","deployed"])?,
                 "reference":field(&b["reference"],100,1)?,"sha":t["evidence"]["sha"]});
             let key = key_for(&json!({"action":action,"body":body}).to_string());
-            self.preview_share(&turn, &key)?;
+            self.preview_share(&turn, &key, action, V::Null)?;
             self.pending_coord =
                 json!({"key":key,"body":body,"action":action,"start":false,"settings":[]});
             return Ok(
@@ -300,7 +300,8 @@ impl Conversation {
         let key = key_for(
             &json!({"action":action,"body":body,"start":start,"preview":preview}).to_string(),
         );
-        self.preview_share(&turn, &key)?;
+        let jobs = body["tasks"].list().len();
+        self.preview_share(&turn, &key, action, json!({"jobs":jobs,"starts":start}))?;
         let settings = if start {
             settings(&self.c, &body)?
         } else {

@@ -41,9 +41,39 @@ pub(crate) fn heard(folder: &Path, session: &str, turn: &mut V, text: &str) -> R
     let shown = before(&p) && !p.s("id").is_empty();
     let end = read_json(ended(folder, session), V::Null)?;
     let offered = before(&end) && end.b("offers");
-    let kind = if shown { p.s("kind") } else { "" }.to_owned();
+    let kind = if shown { aim(&p) } else { "" }.to_owned();
+    intent::aims(turn, &kind);
+    if shown && p.has("verb") {
+        answers_share(turn, p.s("verb"), text)
+    }
+    let (batch, jobs) = (p["batch"].list(), p.i("jobs"));
+    let refs = turn["refs"].strings();
+    if shown && !refs.is_empty() {
+        // "Oui pour R-…" is for that ticket, and for no other.
+        let of = |id: &str| p["id"] == id || batch.iter().any(|t| t["id"] == id);
+        let all = batch.iter().all(|t| refs.contains(&t.s("id")));
+        let other = refs.iter().find(|id| !of(id)).map(|id| id.to_string());
+        let count = refs.len();
+        if !all || other.is_some() {
+            turn.without(&["consents", "welcome", "warm", "grants", "go"]);
+            turn.merge(match other {
+                Some(id) => json!({ "other": id }),
+                None => json!({ "counted": count }),
+            })
+        } else if turn.has("consents") {
+            turn["consents"] = json!(0)
+        }
+    }
     let granted = turn.b("grants") && kind == "delivery";
-    let yes = if turn.b("go") || granted {
+    // "Oui pour les trois" speaks of three jobs, neither of one nor of two. A
+    // ticket done in steps is one job as well as several.
+    let one = batch.is_empty() && (jobs == 0 || kind == "start");
+    let others = |n: &i64| *n != 0 && *n != jobs && *n != batch.len() as i64 && !(one && *n == 1);
+    if let Some(n) = turn["consents"].as_i64().filter(others) {
+        turn.without(&["consents", "welcome", "warm"]);
+        turn["counted"] = json!(n)
+    }
+    let yes = if turn.b("go") || granted || turn.has("consents") {
         json!({"decision":"approve"})
     } else {
         turn["more"].clone()
@@ -78,6 +108,21 @@ pub(crate) fn heard(folder: &Path, session: &str, turn: &mut V, text: &str) -> R
         }
     }
     Ok(kind)
+}
+/// What a sharing does, in a verb of its own, says no more than a yes to it.
+fn answers_share(turn: &mut V, verb: &str, text: &str) {
+    let withdraws = verb == "retire";
+    if turn["approvalFor"] == verb || withdraws && turn["approvalFor"] == "unshare" {
+        turn.without(&["approvalFor"])
+    } else if withdraws && turn["approvalFor"] == "share" {
+        // "Partage-le" is the opposite.
+        turn["approvalFor"] = json!("publish")
+    }
+    // "Publie la PR" is for another thing.
+    let request = re!(r"(?i)\b[pm]r\b").is_match(text);
+    if verb == "publish" && turn["decision"] == "publish" && !request {
+        turn["decision"] = json!("approve")
+    }
 }
 /// Whether the reply to a message was still being written at that moment. Only
 /// the end that Claude Code reports tells.

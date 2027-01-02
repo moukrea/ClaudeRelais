@@ -426,7 +426,12 @@ impl Conversation {
         }
     }
     pub(super) fn offer(&self, t: &V, turn: &V, kind: &str, fields: V) -> Result<V> {
-        let ok = self.announce(&self.decision(t, turn, kind, fields)?, turn)?;
+        let mut p = self.decision(t, turn, kind, fields)?;
+        // The steps of a bundle that are left follow one another.
+        if kind == "start" && t.has("bundle") {
+            p["jobs"] = json!(t.i("steps") - t.i("step") + 1)
+        }
+        let ok = self.announce(&p, turn)?;
         let msg = if ok {
             "Explain this action and ask for confirmation in the conversation. On the next explicit yes use respond. Do not ask the user to type a command."
         } else {
@@ -550,7 +555,8 @@ impl Conversation {
             total += limit;
             items.push(json!({"id":t["id"],"title":t["title"],"limit":limit}))
         }
-        let fields = json!({"batch":asked.iter().map(revision).collect::<Vec<_>>(),"operation":{"name":"launch"}});
+        let batch = asked.iter().map(revision).collect::<Vec<_>>();
+        let fields = json!({"batch":batch,"operation":{"name":"launch"},"jobs":items.len()});
         Ok(self
             .offer(first, turn, "launch", fields)?
             .with(json!({"jobs":items,"totalLimit":total})))

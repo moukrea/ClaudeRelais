@@ -114,7 +114,7 @@ Cette session a le budget de son ticket. La conversation se paie en plus.
 
 **C’est toi qui décides du départ.** Relais distingue une question, un brouillon et une demande de travail. Il ne lance rien quand ton message le refuse, et rien du tout depuis une conversation ouverte avec `--no-delegate`. Un message lance un seul travail, pendant sa réponse ou dans les 15 minutes. Les autres restent en brouillon, ou rejoignent la liste si le projet démarre ses tickets seul. Pour des projets indépendants, Relais peut proposer deux ou trois travaux côte à côte. Tu confirmes leur budget total.
 
-**Aucun numéro de ticket à retenir.** Un simple « oui, vas-y » lance ce que la réponse précédente proposait, si son brouillon n’a pas changé depuis. Dire « Lance-le » pour un brouillon que tu viens de voir, ou nommer son sujet : « Retrouve la correction du prix et reprends-la ».
+**Aucun numéro de ticket à retenir.** Un simple « oui, vas-y » lance ce que la réponse précédente proposait, si son brouillon n’a pas changé depuis. « Oui, je confirme » aussi et, pour trois tickets, « Oui pour les trois ». Dire « Lance-le » pour un brouillon que tu viens de voir, ou nommer son sujet : « Retrouve la correction du prix et reprends-la ».
 
 Pour le travail, la consommation ou le tableau de bord, demander directement à Relais. Par exemple, « Garde une note de reprise sur le panier » puis, dans une nouvelle conversation, « Reprends le panier avec la note et les tickets ». Pour une question au précédent implémenteur, Relais propose une consultation séparée avec son propre budget.
 
@@ -542,7 +542,7 @@ Pour garder les accords dans le chat, utiliser `RELAIS_REVIEW=chat` ou `--full`.
 
 Passé ce délai, demander à revoir le ticket. Faire de même si le ticket a changé ou si une autre décision est passée entre-temps. Une question peut recevoir sa réponse à tout moment si tu nommes son sujet : « Réponds 2 à la question sur les exports ». La relecture et la livraison demandent le poste qui a fait le travail.
 
-**Comment tes mots sont lus.** Pour un commit qui reste sur ce poste, « LGTM », « vas-y » ou « ok pour moi » approuve comme « oui ». Un simple compliment, comme « parfait », ne suffit pas. Un simple « fais-le » confirme le départ ou l’action qui vient d’être proposé, pas un commit. « Oui, et aussi… » approuve le commit, puis lance la suite. « Oui, mais… » est une correction.
+**Comment tes mots sont lus.** Pour un commit qui reste sur ce poste, « LGTM », « vas-y » ou « ok pour moi » approuve comme « oui ». Un simple compliment, comme « parfait », ne suffit pas. Un simple « fais-le » confirme le départ ou l’action qui vient d’être proposé, pas un commit. « Oui pour les deux » ne compte que si deux ont été proposés. « Oui, et aussi… » approuve le commit, puis lance la suite. « Oui, mais… » est une correction. Un « oui » tapé avant la fin de la réponse qui montre ce qu’il concerne est redemandé, une seule fois.
 
 **Pour corriger un changement**, tout décrire dans un seul message. C’est possible à tout moment. L’agent reçoit exactement tes mots, quelle que soit leur longueur. Si la conversation a fait le changement elle-même, une correction claire rouvre le ticket dès l’arrivée de ton message.
 

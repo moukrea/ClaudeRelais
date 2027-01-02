@@ -555,7 +555,7 @@ impl Conversation {
             409,
             "This request already started a job. Inspect its ticket."
         );
-        let matching = !turn.has("approvalFor") || turn["approvalFor"] == kind;
+        let matching = concerns(&turn, kind);
         let report = t["proof"] == "report";
         let external = remote(&t, kind, &p["delivery"]);
         let approved = matching
