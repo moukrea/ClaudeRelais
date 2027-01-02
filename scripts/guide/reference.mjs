@@ -252,8 +252,8 @@ export function reference(k, page) {
       l('Je ne trouve pas la session de l’agent', 'I can’t find the agent session'),
       p(
         l(
-          'Ouvre `claude-relais` directement dans un onglet Jaunt. Vérifie que le poste autorise l’ouverture d’onglets. Ce droit se règle dans Jaunt, même en mode dédié. Hors Jaunt, installe tmux. Les onglets se ferment quand l’agent finit ou pose une question.',
-          'Open `claude-relais` directly in a Jaunt tab. Check that the host allows opening shells. This Jaunt permission applies even in dedicated mode. Outside Jaunt, install tmux. Tabs close when agents finish or stop to ask a question.',
+          'Ouvre `claude-relais` directement dans un onglet Jaunt. Vérifie que le poste autorise l’ouverture d’onglets. Ce droit se règle dans Jaunt, même en mode dédié. Les agents du service s’ouvrent dans tmux, ou dans Jaunt après `claude-relais service tabs`. Les onglets se ferment quand l’agent finit ou pose une question.',
+          'Open `claude-relais` directly in a Jaunt tab. Check that the host allows opening shells. This Jaunt permission applies even in dedicated mode. The agents of the service open in tmux, or in Jaunt after `claude-relais service tabs`. Tabs close when agents finish or stop to ask a question.',
         ),
       ),
       k.say(l('Ouvre la session de l’agent.', 'Open the agent terminal.')),

@@ -617,8 +617,8 @@ export function personal(k, page) {
       l('Voir la session d’un agent', 'See an agent session'),
       p(
         l(
-          'Un agent en arrière-plan a son propre terminal : un onglet au numéro du ticket dans Jaunt, une session tmux ailleurs. Tu peux le regarder travailler et lui écrire. Tes messages consomment le budget du ticket.',
-          'A background agent has its own terminal: a tab named after the ticket in Jaunt, a tmux session elsewhere. You can watch it work and write to it. Your messages count against the ticket budget.',
+          'Un agent en arrière-plan a son propre terminal : un onglet dans Jaunt, une session tmux ailleurs. Tu peux le regarder travailler et lui écrire. Tes messages consomment le budget du ticket.',
+          'A background agent has its own terminal: a tab in Jaunt, a tmux session elsewhere. You can watch it work and write to it. Your messages count against the ticket budget.',
         ),
       ),
       say(l('Ouvre la session de l’agent.', 'Open the agent terminal.')),
