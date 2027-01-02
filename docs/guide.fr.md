@@ -908,20 +908,23 @@ claude-relais inbox           # seulement ce qui a besoin de toi
 
 ### Ce qui limite la dépense
 
-| Limite                    | Au départ                         | Comment la changer                             | Ce qu’elle couvre                                 |
-| ------------------------- | --------------------------------- | ---------------------------------------------- | ------------------------------------------------- |
-| Budget d’un ticket        | 12 USD                            | `init --budget 6`                              | Un ticket, avec ses corrections et ses relectures |
-| Budget d’un jour          | Aucun. `--auto-start` en exige un | `init --day-budget 20`                         | Un projet sur un poste, à l’heure de ce poste     |
-| Tickets côte à côte       | 1, 8 au plus                      | `admin update-project boutique --parallel 3`   | Un projet, tous postes confondus                  |
-| Tickets sur une machine   | 3, 16 au plus                     | `tune --max-runs 5`                            | Tous les projets et profils de cette machine      |
-| Décisions qui t’attendent | 5                                 | `init --max-decisions 10`, ou avec `tune`      | Ton compte. Au-delà, rien de nouveau ne démarre   |
-| Questions d’un ticket     | 2, 100 au plus                    | `admin update-project boutique --questions 10` | Un ticket                                         |
-| Requêtes d’une session    | 300, 500 au plus                  | `init --turns 200`                             | Une session d’agent                               |
-| Durée d’une session       | 12 heures                         | Fixe                                           | Une session d’agent                               |
+| Limite                    | Au départ                         | Comment la changer                             | Ce qu’elle couvre                                       |
+| ------------------------- | --------------------------------- | ---------------------------------------------- | ------------------------------------------------------- |
+| Budget d’un ticket        | 12 USD                            | `init --budget 6`                              | Un ticket, avec ses corrections et ses relectures       |
+| Budget d’un jour          | Aucun. `--auto-start` en exige un | `init --day-budget 20`                         | Un projet sur un poste, à l’heure de ce poste           |
+| Tickets côte à côte       | 1, 8 au plus                      | `admin update-project boutique --parallel 3`   | Un projet, tous postes confondus                        |
+| Tickets sur une machine   | 3, 16 au plus                     | `tune --max-runs 5`                            | Tous les projets et profils de cette machine            |
+| Une machine occupée       | 60 % du temps                     | `tune --max-pressure 90`, 0 pour aucune limite | Cette machine. Au-delà, rien de nouveau ne démarre seul |
+| Décisions qui t’attendent | 5                                 | `init --max-decisions 10`, ou avec `tune`      | Ton compte. Au-delà, rien de nouveau ne démarre         |
+| Questions d’un ticket     | 2, 100 au plus                    | `admin update-project boutique --questions 10` | Un ticket                                               |
+| Requêtes d’une session    | 300, 500 au plus                  | `init --turns 200`                             | Une session d’agent                                     |
+| Durée d’une session       | 12 heures                         | Fixe                                           | Une session d’agent                                     |
 
 **Comment le jour se partage.** Le vrai coût d’un ticket n’est connu qu’à sa fin, donc chaque départ met tout son budget de côté. Avec 20 USD par jour et trois places, deux tickets tournent à la fois à 12 USD chacun, et trois avec `--budget 6`. Un ticket a besoin d’au moins un quart de son budget pour démarrer. S’il reste moins, il attend la fin d’un autre, ou demain une fois l’argent dépensé.
 
 Les montants sont des équivalents API. Une requête déjà partie peut dépasser un peu : voir [ce que couvre le budget](#ce-que-couvre-le-budget).
+
+**Quand la machine est saturée,** le service ne démarre aucun nouveau ticket. C’est le cas quand du travail, quel qu’il soit, a attendu un processeur libre plus de 60 % de la dernière minute, ou de la mémoire plus de 15 %, le quart de cette limite. Les tickets en cours continuent, et les suivants démarrent dès qu’il y a de nouveau de la place. `status --plan` le dit, et `doctor` indique si ton système mesure cette attente. Un ticket que tu lances toi-même avec `go ID` n’attend pas.
 
 **Une liste libère ton temps. Ce n’est pas la façon la moins chère de travailler.** Chaque ticket est une session qui relit le projet. Les mêmes changements demandés dans une seule conversation coûtent moins.
 

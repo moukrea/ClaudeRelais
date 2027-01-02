@@ -39,6 +39,7 @@ mod scope;
 mod session;
 mod short;
 mod store;
+mod strain;
 mod topics;
 mod usage;
 mod views;

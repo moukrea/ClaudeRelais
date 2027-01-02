@@ -914,6 +914,7 @@ The **Inbox** of the dashboard shows the same, and so does the next message of a
 | Budget of a day             | None. `--auto-start` requires one | `init --day-budget 20`                     | One project on one device, by the clock of that device |
 | Tickets side by side        | 1, at most 8                      | `admin update-project shop --parallel 3`   | One project, all devices together                      |
 | Tickets on a machine        | 3, at most 16                     | `tune --max-runs 5`                        | All projects and profiles of this machine              |
+| A busy machine              | 60% of the time                   | `tune --max-pressure 90`, 0 for no limit   | This machine. Above it, nothing new starts alone       |
 | Decisions that wait for you | 5                                 | `init --max-decisions 10`, or with `tune`  | Your account. Beyond that, nothing new starts          |
 | Questions of a ticket       | 2, at most 100                    | `admin update-project shop --questions 10` | One ticket                                             |
 | Requests of a session       | 300, at most 500                  | `init --turns 200`                         | One agent session                                      |
@@ -922,6 +923,8 @@ The **Inbox** of the dashboard shows the same, and so does the next message of a
 **How the day is shared.** The real cost of a ticket is known at its end, so each start sets its whole budget aside. With 20 USD a day and three places, two tickets run at once at 12 USD each, and three at `--budget 6`. A ticket needs at least a quarter of its budget to start. If less is left, it waits for a running one to end, or for tomorrow once the money is spent.
 
 The amounts are API equivalents. A request already sent can go a little over: see [what the budget controls](#what-the-budget-controls).
+
+**When the machine is saturated,** the service starts no new ticket. That is when work has waited for a free processor more than 60% of the last minute, whoever it belongs to, or for memory a quarter of that, 15%. The tickets under way go on, and the next ones start once there is room again. `status --plan` says so, and `doctor` says whether your system measures these waits. A ticket that you start yourself with `go ID` does not wait.
 
 **A list frees your time. It is not the cheapest way to work.** Each ticket is a session that reads the project again. The same changes asked for in one conversation cost less.
 

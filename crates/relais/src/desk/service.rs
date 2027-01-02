@@ -9,7 +9,7 @@ use crate::{
     commands::{init, update},
     common::*,
     config::{self, State},
-    continuation, forge, halt, ipc, jobs, usage,
+    continuation, forge, halt, ipc, jobs, strain, usage,
 };
 use chrono::{Local, TimeZone};
 use std::collections::{BTreeMap, BTreeSet};
@@ -69,10 +69,15 @@ impl Service {
     fn wake(&mut self, at: i64) {
         self.next = Some(self.next.map_or(at, |n| n.min(at)))
     }
-    /// Another account may be signed in since a limit began to hold. No event
-    /// tells it: the files of Claude Code are looked at, and it is asked who
-    /// that is once they have changed.
+    /// What no event tells. This machine may have room again. Another account
+    /// may be signed in since a limit began to hold: the files of Claude Code are
+    /// looked at, and it is asked who that is once they have changed.
     fn recheck(&mut self) {
+        let strained = self.said.contains_key("strain");
+        if strained && strain::short(&self.c).is_ok_and(|short| short.is_none()) {
+            self.said.remove("strain");
+            self.wake(now())
+        }
         let before = std::mem::replace(&mut self.signed, signed());
         if self.said.contains_key("hold") && before != self.signed {
             if let Ok(until) = continuation::hold(&self.c) {
@@ -101,6 +106,20 @@ impl Service {
                 tr("No quota left or no answer from Claude. Launches wait until ")
             ),
         );
+        Ok(true)
+    }
+    /// A new ticket would slow those under way on a machine that has no room
+    /// left: it waits. This machine is looked at again every minute, and the
+    /// store is asked nothing for that.
+    fn strained(&mut self) -> Result<bool> {
+        let Some(short) = strain::short(&self.c)? else {
+            self.said.remove("strain");
+            return Ok(false);
+        };
+        self.wake(now() + 3_600_000);
+        if !self.said.contains_key("strain") {
+            self.say("strain", format!("{}{short}", tr(backlog::STRAINED)))
+        }
         Ok(true)
     }
     /// The tickets of a project that may start now, in their order.
@@ -156,6 +175,10 @@ impl Service {
         asked: &mut Option<i64>,
     ) -> Result<Held> {
         let (t, id) = (row.t, row.t.s("id"));
+        // The next step of a bundle is no new work.
+        if row.turn == Turn::Start && t.i("step") < 2 && self.strained()? {
+            return Ok(Held::Nothing);
+        }
         // The launch would be refused.
         if row.turn == Turn::Start {
             if asked.is_none() {

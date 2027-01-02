@@ -34,6 +34,8 @@ export const fixture = (test, mode = 'normal', auto = true) => {
     RELAIS_CLAUDE: claude,
     RELAIS_DEVICE: 'Office',
     CLAUDE_CONFIG_DIR: join(tmp, 'config'),
+    // How busy the machine that runs the tests is holds nothing back.
+    RELAIS_TEST_PRESSURE: join(tmp, 'pressure'),
   };
   // A test that goes to another folder writes it there.
   const here = { cwd };

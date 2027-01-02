@@ -11,7 +11,7 @@ use crate::{
     dossier::{put_off, wanted},
     git, halt, jobs, process,
     session::{self, terminals},
-    usage,
+    strain, usage,
 };
 use chrono::{Local, NaiveTime, TimeZone};
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,6 +26,10 @@ const FULL: &str = "no free place · ";
 /// What the money of the day tells the tickets that wait for it.
 const SPENT: &str = "The budget of the day is used up here. Tickets wait for tomorrow.";
 const ASIDE: &str = "What runs here may still cost all that is left for today. The next tickets wait for it to end.";
+
+/// What a saturated machine holds back, and what it does not.
+pub(crate) const STRAINED: &str =
+    "This machine is saturated. New tickets wait, and those under way go on · ";
 
 /// What becomes of a ticket on this device.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -678,6 +682,9 @@ fn notes(c: &Client, project: &str, r: &V, me: &V, asked: i64) -> Result<Vec<Str
     if until > now() {
         let text = "No quota left or no answer from Claude. Launches wait until ";
         all.push(format!("{}{}", tr(text), clock(until)))
+    }
+    if let Some(short) = strain::short(c)? {
+        all.push(format!("{}{short}", tr(STRAINED)))
     }
     if asked >= r.i("maxDecisions") {
         let text = "Too many decisions wait for a reply. Tickets wait for them.";

@@ -272,6 +272,13 @@ export function auto(k, page) {
           ),
         ],
         [
+          l('Poste saturé', 'Saturated computer'),
+          l(
+            'Sans processeur libre ou à court de mémoire, aucun nouveau ticket ne démarre. Ceux en cours continuent. `claude-relais tune --max-pressure 90` change la limite, 60 % du temps au départ.',
+            'With no processor to spare, or short of memory, no new ticket starts. Those under way go on. `claude-relais tune --max-pressure 90` changes the limit, 60% of the time at first.',
+          ),
+        ],
+        [
           l('Quota de Claude', 'Claude quota'),
           l(
             'Quand il est épuisé, rien ne démarre avant sa remise à zéro, ou avant que tu passes sur un autre compte. Le ticket coupé reprend ensuite dans sa session.',

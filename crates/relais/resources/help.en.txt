@@ -43,6 +43,7 @@ Conversation
   With init they apply to one project. A ticket can name its own model and effort.
   claude-relais tune [--max-runs 3] [--max-decisions 5]
   Runs at once on this machine, and pending decisions before new starts pause.
+  claude-relais tune [--max-pressure 60]   No new ticket starts alone above that share of the time without a processor
   Delivery templates take {id}, {external}, {title}, {slug} and {project}.
   claude-relais usage [--audit] [--session UUID | --file path | --days 7]
   claude-relais usage --relais [--project id] [--days 30]

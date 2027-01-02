@@ -292,6 +292,60 @@ test('Without quota the service holds its starts, then takes the ticket up where
   }
 });
 
+test('New tickets wait while this machine is saturated, and what was begun goes on', async (t) => {
+  const f = start(t, 'wait');
+  f.env.RELAIS_TEST_MINUTE_MS = '200';
+  // What the kernel says of the last minute.
+  const press = (processors, memory = 0) => {
+    mkdirSync(f.env.RELAIS_TEST_PRESSURE, { recursive: true });
+    for (const [what, share] of Object.entries({ cpu: processors, memory })) {
+      const line = (kind, n) => `${kind} avg10=0.00 avg60=${n}.00 avg300=0.00 total=1\n`;
+      const file = join(f.env.RELAIS_TEST_PRESSURE, what);
+      writeFileSync(file + '.new', line('some', share) + line('full', 0));
+      renameSync(file + '.new', file);
+    }
+  };
+  f.rule();
+  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '50');
+  const begun = f.draft('--topic', 'One').id;
+  f.cli('launch', begun);
+  const run = f.service();
+  await waitForEdit(f.git, begun);
+  const next = f.draft('--topic', 'Two', '--proof', 'report').id;
+  f.cli('launch', next);
+  assert.match(f.cli('doctor').saturation, /^not measured by this kernel/);
+  press(95);
+  assert.equal(f.cli('doctor').saturation, 'holds new tickets back above 60%');
+  // Cut, the one under way goes on here all the same.
+  writeFileSync(join(f.cwd, 'mode.txt'), 'normal');
+  f.git('-c', 'user.name=T', '-c', 'user.email=t@localhost', 'commit', '-qam', 'mode');
+  process.kill(JSON.parse(readFileSync(marker(f, begun), 'utf8')).pid, 'SIGKILL');
+  await until(() => f.get(begun).state === 'delivered', 'the ticket under way', 40000);
+  await until(() => /This machine is saturated\./.test(run.log()), 'the hold');
+  const shown = f.run('status', '--plan').stdout;
+  assert.match(shown, /saturated.* · 95% of the time without a free processor, limit 60%/);
+  const waits = async (why) => {
+    await pause(1500);
+    assert.deepEqual([f.get(next).state, f.get(next).attempts], ['open', 0], why);
+  };
+  await waits('no processor');
+  press(20, 30);
+  await waits('no memory');
+  assert.match(f.run('status', '--plan').stdout, /30% of the time short of memory, limit 15%/);
+  // It is told once, however long it lasts, and no event says that it is over.
+  assert.equal(run.log().match(/This machine is saturated/g).length, 1);
+  press(20, 5);
+  await until(() => f.get(next).state === 'delivered', 'the next ticket', 40000);
+  assert.doesNotMatch(f.run('status', '--plan').stdout, /saturated/);
+  // The limit belongs to the machine, and may be lifted.
+  assert.match(f.run('init', '--max-pressure', '90').stderr, /tune --max-pressure/);
+  press(100);
+  assert.equal(f.cli('tune', '--max-pressure', '0').maxPressure, 0);
+  const last = f.draft('--topic', 'Three', '--proof', 'report').id;
+  f.cli('launch', last);
+  await until(() => f.get(last).state === 'delivered', 'a ticket with no limit', 40000);
+});
+
 test('A limit holds the account that met it, and no other one', async (t) => {
   const f = start(t, 'report-accounts');
   Object.assign(f.env, { RELAIS_TEST_MINUTE_MS: '200', RELAIS_TEST_OUTAGE_MS: '400' });

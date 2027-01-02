@@ -73,6 +73,7 @@ async function team(t, project, options = {}) {
       RELAIS_PROFILE: 'team',
       RELAIS_DEVICE: account + ' PC',
       RELAIS_TEST_RETRY_MS: '500',
+      RELAIS_TEST_PRESSURE: join(own, 'pressure'),
       CLAUDE_CONFIG_DIR: join(own, 'config'),
       ...more,
     };

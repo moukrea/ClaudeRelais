@@ -48,6 +48,7 @@ fn settled(r: &V) -> V {
         "agentTTL",
         "takeOffered",
         "deploySeconds",
+        "maxPressure",
     ] {
         if copy[k] == usual[k] {
             copy.without(&[k])
@@ -578,9 +579,9 @@ mod tests {
         let older = recent.clone().with(json!({"leadOutput":8000}));
         let oldest = older.clone().with(json!({"leadWindow":300000}));
         let typed = now.clone().with(json!({"reviewLines":400}));
-        // Written before this setting was there.
+        // Written before these settings were there.
         let mut before = now.clone();
-        before.without(&["deploySeconds"]);
+        before.without(&["deploySeconds", "maxPressure"]);
         for grant in [&recent, &older, &oldest, &before] {
             assert!(holds(grant, &now) && holds(grant, &typed), "{grant}");
         }
