@@ -170,7 +170,16 @@ These refusals remind the agent. They are not a sandbox: an open session has a s
 
 **What runs without a model.** Once the session has ended, Relais commits the work, runs the checks and reads a failure before it calls anyone. A test that already failed on the base, or that passes twice when its file is played again alone, is noted on the ticket and stops nothing. Only a new failure goes back to the agent, in the same session. Comparing requires a runner that prints the name of each failed test and ends on its count, as Node, Jest, Vitest, Playwright, pytest, unittest and cargo do.
 
-A suite that stops before that count, killed or stuck, says nothing sure about the work. Relais plays it once more, then plays the files of the failures it printed. With no new failure confirmed, the ticket stops for you with the last line and the path of the log, and no agent is called. `claude-relais recheck ID` plays the checks again without a model once the machine is free.
+A suite that stops before that count, killed or stuck, says nothing sure about the work. Relais plays it once more, then plays the files of the failures it printed. With no new failure confirmed, there is no answer yet, and no agent is called.
+
+**A check without an answer** is played again later, without a model. The ticket stays at work meanwhile, and leaves its place on the machine to others.
+
+| What happened                                                    | When it is played again                                          |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------- |
+| The command ends with the code 75: “not now, ask me again later” | After 5, 10, 20 and 40 minutes, then every hour, for about a day |
+| It reached `--timeout`, or was cut with no new failure confirmed | Twice: after 5 minutes, then after 10                            |
+
+The code 75 is for a check that lacks something for a while, such as a test database: put `tools/database-is-up || exit 75` at the top of its script. A merge command and a deployment can end with it too. The list says when the next try comes. After the last one, the ticket stops for you with the last line and the path of the log, and `claude-relais recheck ID` plays the checks again. That command does not wait: it says at once that there is still no answer, and so does a conversation. If the service had started the ticket, it then plays the checks again by itself. Otherwise, it is for you to ask again.
 
 **Who reviews.** The launcher decides from the change itself: a second agent reads it when it touches a sensitive path, or when an agent changed more than 400 lines of code. Tests, documentation, lock files and files marked `linguist-generated` do not count, and the reviewer gets only the names of the generated ones, unless they are sensitive. What the conversation wrote itself is shown to you before you approve it, whatever its length: a second reading costs as much as a small ticket, and Claude Code alone makes none. `--review-lines 400` has those changes read as well, and `--review-lines default` goes back. Where the checks approve on their own, nobody would see the change: there the 400 lines apply to all of them, and a sensitive change is read even with `--review never`. A reviewed delivery then waits for your approval, unless the project [lets its checks approve](#who-approves-and-who-merges). When you correct a change made in the conversation and its sensitive files stay as they were, the review they had is kept, with the commit it was given on.
 
@@ -426,7 +435,7 @@ Changing what a ticket asks for withdraws its start: ask for it again with `laun
 
 **Whose turn is it?** The same rules hold for the service, `go` and `queue`:
 
-- What an outage or a crash has cut comes first, and goes on in its own session.
+- Work under way comes first: what an outage or a crash has cut, which goes on in its own session, a check to play again, a review to begin.
 - Your own tickets go before those offered to everyone.
 - Priority comes next, then age. A ticket lends its priority to those it waits for: what an urgent one needs is done first. At equal priority, a ticket that names the files of work not delivered yet goes after the others.
 - A ticket that depends on others starts once they are delivered, on whichever device that happens.
@@ -434,7 +443,7 @@ Changing what a ticket asks for withdraws its start: ask for it again with `laun
 - At first, one ticket of a project runs at a time. `claude-relais admin update-project ID --parallel 3` opens three places, for everyone together.
 - The projects that start their tickets alone share the [places of a machine](#what-limits-the-spending) in this same order.
 
-These rules hold nothing back when you name a ticket: `go ID` starts it at once, unless a dependency or a place is missing.
+These rules hold nothing back when you name a ticket: `go ID` starts it at once, unless a dependency or a place is missing. Without a place, `recheck ID` and `review ID` say so. If the service had started the ticket, it does this by itself at the next place, before any new ticket.
 
 **One ticket or several?** Each ticket is a session of its own, which reads the project again. The number of tickets is what weighs most on the cost.
 
@@ -630,6 +639,24 @@ claude-relais follow ID 1 --scope src --criteria "Show the second reminder date"
 
 `follow` turns a delivered ticket’s finding into one draft in the same project. A bundle follow-up depends on the final ticket. Optionally add `--title` or `--proof`. Start it separately.
 
+**For another project.** When this device has other projects in the same workspace, an agent is told their names. It ends its message with a line for each thing that one of them must change:
+
+```text
+→ website: Read the new field `amount` on the price page. The API drops `cost`.
+→ R-3E37BCE79F: It can begin, the endpoint is there.
+```
+
+Once the ticket is delivered, or its report given, Relais hands these points over without a model:
+
+- Those of one project make a single ticket there. It is only proposed: it starts when you launch it.
+- If a ticket that nobody has begun, or that waits for an answer, already deals with a point, it gets a note instead. So does the one that the line names. A point that is there is not added again.
+- Work that has begun is left alone: another ticket is proposed, which names it.
+- If its work goes back to the agent, its points stand, unless it then says that there is nothing to change there.
+- The ticket that said so keeps a note of where each point went. You read these lines in its message before you approve it. Those of a report, or of an agent that changed nothing, go out as soon as it ends.
+- None of them appears in the request opened on your Git host.
+
+A project that shares no workspace with this one, or that you can only read, is given nothing: the line stays in the message. A ticket done in a conversation hands nothing over, since you are there to ask for it.
+
 ### Pull and merge requests
 
 Set `init --project catalog --delivery github` or `--delivery gitlab`. Install and sign in to [GitHub CLI](https://cli.github.com/manual/gh_pr_create) or [GitLab CLI](https://docs.gitlab.com/cli/mr/create/). Check `origin`, the local base and your permission to push a branch. Approve the exact commit before publishing.
@@ -799,7 +826,10 @@ What passes its checks is delivered without waiting for anyone, unless it leaves
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `Runs`                                | An agent works on it. The line names the account and the device                                                                     |
 | `Runs · … · waits for your answer: …` | Its agent asks for a permission, or Claude Code asks something before it starts. The line gives the command that opens its terminal |
+| `Runs · … · check gave no answer · …` | A check could not answer. It is played again at the time given, without a model                                                     |
 | `Next`                                | It starts when its turn comes. The word stays the same while the service is off or during a pause                                   |
+| `Next · its review begins`            | An agent has to read its work. This goes before any new ticket                                                                      |
+| `Waits · to read: …`                  | Nobody reads its work. The line gives the command that has an agent read it                                                         |
 | `Waits · after …`                     | It depends on a ticket that is not delivered yet                                                                                    |
 | `Waits · same files, after …`         | A ticket before it names the same files with `--scope`                                                                              |
 | `Waits · Ready. It lands together …`  | Its work is done. The next ticket, which changes the same files, starts from it and delivers both                                   |
@@ -817,6 +847,7 @@ What passes its checks is delivered without waiting for anyone, unless it leaves
 | Claude does not answer                                             | It tries again after 5 minutes, then waits longer each time, up to an hour                                                                                                                                                          |
 | Your Git host does not answer, or wants you to sign in             | It starts no ticket that needs the host, and each keeps its turn. One start per project tries again, after 15 seconds, then less often, up to every 5 minutes. Once the host answers, finished work goes out by itself, in its turn |
 | A start fails before any work for another reason                   | It tries again after 1 minute, 5 minutes, then every 30 minutes. The list shows the reason                                                                                                                                          |
+| A check, a merge command or a deployment has no answer yet         | It plays it again later, for about a day at most. The [code 75](#what-an-agent-can-do) asks for it                                                                                                                                  |
 | The machine or a session stops                                     | It resumes the ticket where it was, three times at most                                                                                                                                                                             |
 | No terminal opens for an agent, on a machine too busy for instance | The agent asks again after 15 seconds, 30 seconds, then a minute. Nothing is done twice. After that, the ticket waits for you                                                                                                       |
 | You update Relais                                                  | It restarts on the new version. The tickets that run go on                                                                                                                                                                          |
@@ -873,7 +904,7 @@ This adds to the settings you already have. Relais then runs the command once th
 
 The command receives `RELAIS_TICKET`, `RELAIS_COMMIT`, `RELAIS_BASE`, `RELAIS_BRANCH`, `RELAIS_REQUEST` for the address of the request, and `RELAIS_REPO` for the folder of your clone. When [several tickets land together](#tickets-that-land-together), `RELAIS_WITH` names the others. A merge command receives the same.
 
-When it fails, the ticket stops with the end of the log. Fix the cause, then deploy again without working on the ticket a second time: `claude-relais recheck ID` after a push, `claude-relais sync ID` after a request. `claude-relais stop ID` ends one that runs, and it starts again the same way.
+When it fails, the ticket stops with the end of the log. With the [code 75](#what-an-agent-can-do), the deployment is played again later. Fix the cause, then deploy again without working on the ticket a second time: `claude-relais recheck ID` after a push, `claude-relais sync ID` after a request. `claude-relais stop ID` ends one that runs, and it starts again the same way.
 
 ### Tickets that land together
 
@@ -897,6 +928,7 @@ A ticket that needs you stops, keeps its work and frees its place. The others go
 | The agent asks a question                                                                                                              | Answer it                                                                                                     |
 | The delivery needs a person: the rule is `person`, the proof is `visual`, or the agent has assumed something on the guided path        | Read it, then approve it or send it back                                                                      |
 | The checks still fail after two automatic fixes, a second review refuses, the session changed nothing, or the checks of a request fail | Read `show ID`, say what to do with `note ID "…"`, then `go ID`                                               |
+| A check still has no answer after its last try                                                                                         | Read the log that the ticket names, then `recheck ID`                                                         |
 | The ticket has used up its budget                                                                                                      | Raise it with `init --budget 10`, then `go ID`                                                                |
 | Its session was cut more than three times, or no terminal opened for it                                                                | `go ID`                                                                                                       |
 | Claude Code asked something before it started, such as whether you trust the project, and nobody answered within 5 minutes             | Open `claude` once in the project and answer, then `go ID`. The next tickets of the project wait for this one |
