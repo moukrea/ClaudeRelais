@@ -837,6 +837,17 @@ for (const [review, ...roles] of [
     assert.deepEqual(f.roles(id), roles);
   });
 
+test('What a person does by hand stays theirs once its checks are asked for again', (t) => {
+  const f = recorded(t, 'normal', false);
+  const { id } = f.draft();
+  const { worktree } = f.cli('go', id, '--manual');
+  writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42\n');
+  f.cli('finish', id, 'The answer is 42');
+  f.cli('recheck', id);
+  const { state, claim } = f.cli('show', id).ticket;
+  assert.deepEqual([state, claim.manual], ['approval', true]);
+});
+
 test('A session that had finished when the machine stopped the job is not started again', (t) => {
   const f = recorded(t);
   exhausted(f, true);
