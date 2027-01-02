@@ -233,15 +233,23 @@ pub(crate) fn l<'a>(en: &'a str, french: &'a str) -> &'a str {
         en
     }
 }
-pub(crate) fn tr(s: &str) -> &str {
+fn french(s: &str) -> Option<&'static str> {
     static CATALOG: OnceLock<V> = OnceLock::new();
-    if !fr() {
-        return s;
-    }
     let catalog = CATALOG.get_or_init(|| {
         serde_json::from_str(include_str!("../resources/fr.json")).expect("French catalogue")
     });
-    catalog.get(s).and_then(V::as_str).unwrap_or(s)
+    catalog.get(s).and_then(V::as_str)
+}
+pub(crate) fn tr(s: &str) -> &str {
+    if fr() {
+        french(s).unwrap_or(s)
+    } else {
+        s
+    }
+}
+/// The same words in each language, to know them in what another device has written.
+pub(crate) fn both(s: &'static str) -> [&'static str; 2] {
+    [s, french(s).unwrap_or(s)]
 }
 pub(crate) fn local_error(s: &str) -> String {
     // The words of SQLite say neither what is going on nor what to do.
