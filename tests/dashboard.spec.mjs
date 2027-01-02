@@ -554,8 +554,11 @@ test('A question, a plan and a delivery are settled from the board. A read-only 
   await expect(dialog).toContainText('Réponse reçue');
   await expect(dialog.locator('.timeline audio')).toHaveCount(1);
   const image = dialog.getByRole('img', { name: 'photo.jpg' });
-  await image.scrollIntoViewIfNeeded();
-  await expect.poll(() => image.evaluate((x) => x.naturalWidth)).toBeGreaterThan(500);
+  // The ticket may be drawn again meanwhile, which puts another picture there.
+  await expect(async () => {
+    await image.scrollIntoViewIfNeeded({ timeout: 1000 });
+    expect(await image.evaluate((x) => x.naturalWidth)).toBeGreaterThan(500);
+  }).toPass();
   t = await read();
   expect([t.state, t.lastAnswer, t.resumeRequested]).toEqual(['paused', 'JSON', true]);
 
