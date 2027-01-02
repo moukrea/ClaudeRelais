@@ -66,14 +66,23 @@ const running = `x.project=t.project AND x.id!=t.id AND json_extract(x.data,'$.s
     WHERE a.ticket=x.id AND a.device=json_extract(x.data,'$.claim.device') AND a.session=json_extract(x.data,'$.session')),0))>unixepoch()*1000-600000)`;
 // A project is busy once those tickets fill the places it allows.
 const busyExpr = `((SELECT count(*) FROM tickets x WHERE ${running})>=coalesce((SELECT parallel FROM capacity c WHERE c.project=t.project),1))`;
+// One that waits for the next ticket, to land with it: nobody works on it, and
+// it keeps its files for the time its device has said.
+const resting = `x.project=t.project AND x.id!=t.id AND json_extract(x.data,'$.state')='landing'
+  AND json_extract(x.data,'$.point.holds')=1 AND json_extract(x.data,'$.point.until')>unixepoch()*1000`;
 // The files and folders of a scope, each as a prefix that ends with a slash.
 const paths = (of: string) =>
   `(SELECT rtrim(substr(value,1,instr(value||':',':')-1),'/')||'/' AS p FROM json_each(${of}.data,'$.scope'))`;
 // One of them that names a file or a folder this open ticket names too. A
-// report changes no file, and a ticket without a scope tells nothing.
-const overlapExpr = `CASE WHEN json_extract(t.data,'$.state')='open' AND json_extract(t.data,'$.proof')!='report' THEN (SELECT x.id FROM tickets x WHERE ${running}
+// report changes no file, and a ticket without a scope tells nothing. Nor do
+// those it starts from count, which may be left out as long as they rest.
+const overlapBut = (
+  left: string,
+) => `CASE WHEN json_extract(t.data,'$.state')='open' AND json_extract(t.data,'$.proof')!='report' THEN (SELECT x.id FROM tickets x WHERE (${running} OR ${resting}${left})
   AND json_extract(x.data,'$.proof')!='report' AND EXISTS(SELECT 1 FROM ${paths('t')} m,${paths('x')} n
     WHERE substr(m.p,1,length(n.p))=n.p OR substr(n.p,1,length(m.p))=m.p) ORDER BY x.updated,x.id LIMIT 1) END`;
+const overlapExpr = overlapBut('');
+const overlapOn = overlapBut(' AND x.id NOT IN (SELECT value FROM json_each(?))');
 const computed = `${blockedExpr} AS blocked, ${busyExpr} AS busy, ${overlapExpr} AS overlap, (SELECT seen FROM activity a WHERE a.ticket=t.id AND a.device=json_extract(t.data,'$.claim.device') AND a.session=json_extract(t.data,'$.session')) AS pulse`;
 export async function heartbeat(db: Store, ps: Project[], a: Actor, id: string, session: unknown) {
   ensure(a.kind === 'device' && typeof session === 'string', 403);
@@ -571,10 +580,12 @@ export async function change(
       // Started by itself, never beside a ticket that changes the same files.
       // Asked for by name, it starts all the same.
       const alone = action === 'claim' && b.auto === true;
+      const on = JSON.stringify(t.on ?? []);
       if (alone) {
         const other = await one<{ id: string | null }>(
           db,
-          `SELECT ${overlapExpr} AS id FROM tickets t WHERE id=?`,
+          `SELECT ${overlapOn} AS id FROM tickets t WHERE id=?`,
+          on,
           id,
         );
         ensure(!other?.id, 409, 'Another ticket changes the same files: ' + other?.id);
@@ -588,7 +599,7 @@ export async function change(
       const ready =
         (admission ? ` AND ${blockedExpr}=0 AND (SELECT paused FROM installation WHERE id=1)=0` : '') +
         (admitted ? ` AND NOT ${busyExpr}` : '') +
-        (alone ? ` AND (${overlapExpr}) IS NULL` : '');
+        (alone ? ` AND (${overlapOn}) IS NULL` : '');
       // A ticket keeps the attachments of its pending question only. They go
       // with this write, and only if this write is the one that landed.
       const keep = t.point?.media?.map((m) => m.n) ?? [];
@@ -626,6 +637,7 @@ export async function change(
           now,
           row.project,
           perm.role,
+          ...(alone ? [on] : []),
         ],
         ...sweep,
         // Shown by this entry of the history, if this write is the one that landed.

@@ -173,6 +173,7 @@ export function proof(t: TicketBody, b: Data, now: number, previous: string[]): 
     base,
     files,
     gates,
+    ...(b.later === true && !gates.includes('regression') ? { later: true as const } : {}),
     ...(commands.length ? { commands } : {}),
     ...(known.length ? { known } : {}),
     ...(b.plain === true ? { plain: true as const } : {}),
@@ -352,6 +353,13 @@ export function evolve(
     t.session = session;
     if (t.bundle) t.stageDevice = a.device;
     invalidate();
+  };
+  // The tickets not delivered yet that this one is built on, the nearest first:
+  // those it starts from, then those whose work it still has.
+  const build = () => {
+    const on = list(b.on ?? [], 4, 20).map(ticketId);
+    if (on.length) t.on = on;
+    else delete t.on;
   };
   if (action === 'attest') {
     ensure(manager, 403, 'Only a project manager can attest a release');
@@ -541,6 +549,7 @@ export function evolve(
         t.offered = true;
       }
       start();
+      build();
       return 'Claimed on ' + a.label;
     case 'resume': {
       owner();
@@ -574,6 +583,7 @@ export function evolve(
       delete t.measureReply;
       invalidate();
       delete t.planOK;
+      delete t.on;
       t.started = false;
       giveBack();
       return 'Claim released. Save and transfer local changes separately.';
@@ -745,6 +755,7 @@ export function evolve(
         ensure(t.risk !== 'high' || t.planOK, 409, 'Approve the plan before starting');
       }
       t.evidence = proof(t, b, now, previous);
+      build();
       if (b.findings) {
         const items = list(b.findings, 5, 400);
         if (items.length) t.findings = [...new Set([...(t.findings ?? []), ...items])].slice(0, 12);
@@ -789,11 +800,19 @@ export function evolve(
     }
     case 'rest': {
       // What is left of this delivery takes nobody's time, and no longer than
-      // that: its place and its files go to the next ticket.
+      // that: its place goes to the next ticket, and so do its files, unless it
+      // waits for that one to land with it.
       allowed('landing');
       ensure(t.evidence && sha(b.sha) === t.evidence.sha, 409, 'Commit changed');
       const text = str(b.text, 1600);
-      t.point = { kind: 'forge', text, choices: ['Check'], until: now + lasting(b.lasts) };
+      t.point = {
+        kind: 'forge',
+        text,
+        choices: ['Check'],
+        until: now + lasting(b.lasts),
+        ...(b.holds === true ? { holds: true as const } : {}),
+        ...(b.with === undefined ? {} : { with: ticketId(b.with) }),
+      };
       return text;
     }
     case 'revision': {

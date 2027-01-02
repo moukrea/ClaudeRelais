@@ -127,6 +127,10 @@ export type Point = {
   until?: number;
   /** The revision of the note that gave another reason: unlike others, it is news. */
   news?: number;
+  /** It waits for the next ticket, to land with it, and keeps its files until then. */
+  holds?: true;
+  /** The ticket whose delivery brings this one along. */
+  with?: string;
 };
 export type Signal = {
   id: string;
@@ -211,6 +215,8 @@ export type Evidence = {
   summary: string;
   checkedAt: number;
   gates: string[];
+  /** The full check is still to come, once for this ticket and those built on it. */
+  later?: true;
   commands?: string[];
   /** Failures the base already had, so not of this ticket. */
   known?: string[];
@@ -239,6 +245,8 @@ export type TicketBody = {
   route: 'express' | 'delegated' | 'here';
   proof: Proof;
   keepTests?: true;
+  /** The tickets not delivered yet that this one was built on, the nearest first. */
+  on?: string[];
   risk: 'low' | 'high';
   // The risk comes from a path the scope names, not from a request.
   byScope?: true;
@@ -466,6 +474,14 @@ export const forgeDecision = 'Check the merge on the Git host';
 export const resumes = 'Resumption requested';
 /** Said by the device that deploys a delivery once it is merged. */
 export const deploys = 'Merged. Deployment under way.';
+/** Said by the device that leaves a delivery to another ticket, then once that
+ * one takes it along. */
+const chained: Record<string, string> = {
+  'Ready. It lands together with another ticket that changes the same files.':
+    'Prêt. Il sera livré avec un autre ticket qui touche les mêmes fichiers.',
+  'On its way with another ticket, which holds its work.':
+    'En cours de livraison avec un autre ticket, qui contient son travail.',
+};
 /** Localise system decisions only. Free-form choices and notes belong to the author. */
 export function decisionText(p: Point, lang: 'fr' | 'en'): Point {
   if (p.kind === 'question') return p;
@@ -531,6 +547,7 @@ export function decisionText(p: Point, lang: 'fr' | 'en'): Point {
         : fr
           ? 'Fusionné. Vérifier le déploiement.'
           : 'Merged. Check its deployment.';
+    else if (fr) text = chained[text] ?? text;
   }
   return { ...p, text, choices: choices[p.kind][fr ? 1 : 0] };
 }
@@ -621,6 +638,10 @@ export function eventText(action: string, raw: string, lang: 'en' | 'fr') {
               'La base a avancé : elle est fusionnée ici et les contrôles sont rejoués.',
             'A note was added: the session reads it before the delivery.':
               'Une note a été ajoutée : la session la lit avant la livraison.',
+            'No other ticket lands with this one: the full check runs now.':
+              'Aucun autre ticket n’est livré avec celui-ci : le contrôle complet a lieu maintenant.',
+            'What this work is built on has changed: it goes on from there.':
+              'Ce sur quoi ce travail s’appuie a changé : il repart de là.',
           }[raw] ?? raw;
         break;
       case 'review':
@@ -629,6 +650,7 @@ export function eventText(action: string, raw: string, lang: 'en' | 'fr') {
       case 'note':
       case 'rest':
         if (raw === deploys) detail = 'Fusionné. Déploiement en cours.';
+        else detail = chained[raw] ?? detail;
         break;
       case 'ask':
         detail = raw

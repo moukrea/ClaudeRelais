@@ -1437,5 +1437,74 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   assert.deepEqual([landed.state, landed.point], ['landing', undefined]);
   landed = await change(await change(landed, 'rest', left), 'land', { sha, delivery: 'main' });
   assert.deepEqual([landed.state, landed.point], ['delivered', undefined]);
+  // One that waits for the next, to land with it, leaves its place and keeps its
+  // files: only the ticket that starts from it may change them.
+  {
+    assert.equal((await request('me', null, a)).data.chains, true);
+    await admin('project', { project: 'chained', spaces: ['studio'] });
+    await admin('update-project', { project: 'chained', approval: 'checks' });
+    const link = (n, scope = ['src']) =>
+      create({ project: 'chained', route: 'delegated', origin: 'chained-' + n, scope });
+    const alone = (on) => ({ session: randomUUID(), auto: true, ...(on ? { on } : {}) });
+    const later = { ...handedOver, gates: ['check'], later: true };
+    const waits = { sha, text: 'Waits for the next ticket.', lasts: 3600, holds: true };
+    const turn = async (t) => {
+      const { ticket } = (await request('tickets/' + t.id, null, a)).data;
+      return [ticket.busy, ticket.overlap];
+    };
+    let [one, two, three] = [await link(1), await link(2), await link(3)];
+    one = await change(one, 'claim', alone());
+    // Its full check is still to come, and the store is told so.
+    one = await change(one, 'submit', later);
+    assert.deepEqual([one.state, one.evidence.gates, one.evidence.later], ['landing', ['check'], true]);
+    await change(one, 'rest', { ...waits, with: 'R-1' }, a, 400);
+    one = await change(one, 'rest', waits);
+    assert.deepEqual([one.state, one.point.holds, one.point.with], ['landing', true, undefined]);
+    assert.deepEqual(await turn(two), [false, one.id]);
+    assert.deepEqual(await turn(await link(4, ['docs'])), [false, null]);
+    await change(two, 'claim', alone(), a, 409);
+    await change(two, 'claim', alone([three.id]), a, 409);
+    await change(two, 'claim', alone('R-1'), a, 400);
+    const five = [1, 2, 3, 4, 5].map((n) => one.id.slice(0, -1) + n);
+    await change(two, 'claim', alone(five), a, 400);
+    two = await change(two, 'claim', alone([one.id]));
+    assert.deepEqual([two.state, two.on], ['working', [one.id]]);
+    await admin('update-project', { project: 'chained', parallel: 3 });
+    // Once it was done, nothing of it is left for later.
+    two = await change(two, 'submit', { ...handedOver, later: true, on: [one.id] });
+    assert.deepEqual([two.evidence.later, two.on], [undefined, [one.id]]);
+    two = await change(two, 'rest', waits);
+    // The third starts from both, whichever comes first, and only while both rest.
+    await change(three, 'claim', alone([two.id]), a, 409);
+    one = await change(await change(one, 'incident', { text: 'Cut.' }), 'resume', {
+      session: randomUUID(),
+      landing: true,
+    });
+    assert.equal(one.point, undefined);
+    await change(three, 'claim', alone([two.id, one.id]), a, 409);
+    one = await change(one, 'rest', waits);
+    three = await change(three, 'claim', alone([two.id, one.id]));
+    assert.deepEqual(three.on, [two.id, one.id]);
+    // Given back, it is built on nothing any more.
+    three = await change(await change(three, 'stop'), 'release');
+    assert.deepEqual([three.state, three.on], ['open', undefined]);
+    // On its way with another one, it keeps nothing.
+    const carried = { ...waits, holds: undefined, with: two.id, text: 'On its way with the next one.' };
+    one = await change(one, 'rest', carried);
+    assert.deepEqual([one.point.holds, one.point.with], [undefined, two.id]);
+    assert.deepEqual(await turn(three), [false, two.id]);
+    two = await change(two, 'land', { sha, delivery: 'main' });
+    assert.deepEqual(await turn(three), [false, null]);
+    one = await change(one, 'land', { sha, delivery: 'main' });
+    assert.deepEqual([one.state, one.point, two.state], ['delivered', undefined, 'delivered']);
+    // Handed in, it is built on nothing but what it still has.
+    three = await change(await change(three, 'claim', alone([two.id])), 'submit', handedOver);
+    assert.equal(three.on, undefined);
+    // Its device may not come back: it keeps its files for a time only.
+    three = await change(three, 'rest', { ...waits, lasts: 1 });
+    const last = await link(5);
+    await new Promise((done) => setTimeout(done, three.point.until - Date.now() + 1000));
+    assert.deepEqual(await turn(last), [false, null]);
+  }
   return { a, request };
 }

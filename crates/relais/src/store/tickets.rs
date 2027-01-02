@@ -14,6 +14,14 @@ macro_rules! running {
         WHERE a.ticket=x.id AND a.device=json_extract(x.data,'$.claim.device') AND a.session=json_extract(x.data,'$.session')),0))>unixepoch()*1000-600000)"
     };
 }
+// One that waits for the next ticket, to land with it: nobody works on it, and
+// it keeps its files for the time its device has said.
+macro_rules! resting {
+    () => {
+        "x.project=t.project AND x.id!=t.id AND json_extract(x.data,'$.state')='landing'
+      AND json_extract(x.data,'$.point.holds')=1 AND json_extract(x.data,'$.point.until')>unixepoch()*1000"
+    };
+}
 // The files and folders of a scope, each as a prefix that ends with a slash.
 macro_rules! paths {
     ($of:literal) => {
@@ -31,16 +39,26 @@ const BUSY: &str = concat!(
     ")>=coalesce((SELECT parallel FROM capacity c WHERE c.project=t.project),1))"
 );
 // One of them that names a file or a folder this open ticket names too. A
-// report changes no file, and a ticket without a scope tells nothing.
-const OVERLAP: &str = concat!(
-    "CASE WHEN json_extract(t.data,'$.state')='open' AND json_extract(t.data,'$.proof')!='report' THEN (SELECT x.id FROM tickets x WHERE ",
-    running!(),
-    " AND json_extract(x.data,'$.proof')!='report' AND EXISTS(SELECT 1 FROM ",
-    paths!("t"),
-    " m,",
-    paths!("x"),
-    " n WHERE substr(m.p,1,length(n.p))=n.p OR substr(n.p,1,length(m.p))=m.p) ORDER BY x.updated,x.id LIMIT 1) END"
-);
+// report changes no file, and a ticket without a scope tells nothing. Nor do
+// those it starts from count, which may be left out as long as they rest.
+macro_rules! overlap {
+    ($left:literal) => {
+        concat!(
+            "CASE WHEN json_extract(t.data,'$.state')='open' AND json_extract(t.data,'$.proof')!='report' THEN (SELECT x.id FROM tickets x WHERE (",
+            running!(),
+            " OR ",
+            resting!(),
+            $left,
+            ") AND json_extract(x.data,'$.proof')!='report' AND EXISTS(SELECT 1 FROM ",
+            paths!("t"),
+            " m,",
+            paths!("x"),
+            " n WHERE substr(m.p,1,length(n.p))=n.p OR substr(n.p,1,length(m.p))=m.p) ORDER BY x.updated,x.id LIMIT 1) END"
+        )
+    };
+}
+const OVERLAP: &str = overlap!("");
+const OVERLAP_ON: &str = overlap!(" AND x.id NOT IN (SELECT value FROM json_each(?))");
 const STATE: &str = "json_extract(data,'$.state')";
 const MISSING: &str = "Ticket not found";
 fn fields() -> String {
@@ -583,8 +601,8 @@ pub(super) fn change(
     if action == "claim" && b.b("auto") {
         let other = one(
             db,
-            &format!("SELECT {OVERLAP} AS id FROM tickets t WHERE id=?"),
-            [id],
+            &format!("SELECT {OVERLAP_ON} AS id FROM tickets t WHERE id=?"),
+            [json!(t["on"].list()).to_string().as_str(), id],
         )?;
         check!(
             other["id"].is_null(),

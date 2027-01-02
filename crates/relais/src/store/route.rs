@@ -97,7 +97,9 @@ pub(super) fn handle(db: &Connection, req: &Request) -> Result<Response> {
             v
         }
         (false, "/api/me") => {
-            json!({"actor":a,"projects":ps,"paused":paused(db)?.then_some(true)}).compact()
+            // A device lets one ticket start from another only where that is known.
+            json!({"actor":a,"projects":ps,"chains":true,"paused":paused(db)?.then_some(true)})
+                .compact()
         }
         (false, "/api/attention") => metrics::attention(db, &ps, &a, &q)?,
         (false, "/api/usage") => metrics::costs(db, &ps, &q)?,

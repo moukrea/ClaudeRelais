@@ -174,6 +174,10 @@ pub(super) fn proof(t: &mut V, b: &V, at: i64, previous: &[String]) -> Result<V>
         );
         e["red"] = json!(red)
     }
+    // Once for this ticket and those built on it.
+    if b["later"] == true && !gates.iter().any(|s| s == "regression") {
+        e["later"] = json!(true)
+    }
     let mut commands = vec![];
     for cmd in b["commands"].strings() {
         if reportable(cmd) && !commands.contains(&cmd) {
@@ -208,6 +212,19 @@ pub(super) fn proof(t: &mut V, b: &V, at: i64, previous: &[String]) -> Result<V>
         e["peers"] = json!(peers)
     }
     Ok(e)
+}
+/// The tickets not delivered yet that this one is built on, the nearest first:
+/// those it starts from, then those whose work it still has.
+fn build(t: &mut V, b: &V) -> Result<()> {
+    let on = opt_array(&b["on"], 4, 20)?;
+    let on = on.iter().map(|id| ticket_id(id));
+    let on = on.collect::<Result<Vec<_>>>()?;
+    if on.is_empty() {
+        t.without(&["on"])
+    } else {
+        t["on"] = json!(on)
+    }
+    Ok(())
 }
 /// Written in the history when the project lets its checks and its review
 /// approve, with the mark kept on the evidence.
@@ -691,6 +708,7 @@ pub(super) fn evolve(
                 t.merge(json!({"assignee":a["account"],"offered":true}))
             }
             begin(t, b, a, now)?;
+            build(t, b)?;
             Ok(format!("Claimed on {}", a.s("label")))
         }
         "stop" => {
@@ -707,7 +725,7 @@ pub(super) fn evolve(
             if release {
                 check!(mine || manager, 403);
                 allowed(t, &["paused", "waiting", "approval"])?;
-                t.without(&["planOK", "link", "evidence"]);
+                t.without(&["planOK", "link", "evidence", "on"]);
             } else {
                 check!(owns, 403);
                 check!(!active(t), 409, "Stop the job before retiring it");
@@ -971,6 +989,7 @@ fn holder_action(
                 "Approve the plan before starting"
             );
             t["evidence"] = proof(t, b, now, previous)?;
+            build(t, b)?;
             let mut items = t["findings"].list().to_vec();
             for x in opt_array(&b["findings"], 5, 400)? {
                 let item = json!(x);
@@ -1036,7 +1055,8 @@ fn holder_action(
         }
         "rest" => {
             // What is left of this delivery takes nobody's time, and no longer
-            // than that: its place and its files go to the next ticket.
+            // than that: its place goes to the next ticket, and so do its files,
+            // unless it waits for that one to land with it.
             allowed(t, &["landing"])?;
             check!(
                 t["evidence"]["sha"] == sha(b.s("sha"))?,
@@ -1045,7 +1065,11 @@ fn holder_action(
             );
             let text = field(&b["text"], 1600, 1)?;
             let until = now + lasting(&b["lasts"])?;
-            t["point"] = json!({"kind":"forge","text":text,"choices":["Check"],"until":until});
+            let with = b.has("with").then(|| ticket_id(b.s("with"))).transpose()?;
+            let holds = (b["holds"] == true).then_some(true);
+            t["point"] = json!({"kind":"forge","text":text,"choices":["Check"],"until":until,
+                "holds":holds,"with":with})
+            .compact();
             Ok(text.into())
         }
         "revision" => {

@@ -138,7 +138,13 @@ async function route(req: Request, service: Service) {
         ...((await canMeasure()) ? { deviceUsage: true } : {}),
         ...((await paused(db)) ? { paused: true } : {}),
       });
-    return json({ actor: a, projects: ps, ...((await paused(db)) ? { paused: true } : {}) });
+    // A device lets one ticket start from another only where that is known.
+    return json({
+      actor: a,
+      projects: ps,
+      chains: true,
+      ...((await paused(db)) ? { paused: true } : {}),
+    });
   }
   if (post && path === '/api/bundles') return json(await createBundle(db, ps, a, b), 201);
   if (post && path === '/api/workspace-plans') return json(await createWorkspacePlan(db, ps, a, b), 201);
