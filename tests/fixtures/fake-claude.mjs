@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   appendFileSync,
+  rmSync,
   utimesSync,
 } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -428,6 +429,17 @@ if (mode === 'huge-build' && parts) {
     if ((await pulse('PreToolUse', { toolId })).deny) break;
     if (name === 'next_diff') await invoke(relais, name);
   }
+}
+// On the guided path, a session that has its work checked before it answers.
+if (mode === 'checks' && role === 'worker') {
+  const { relais } = JSON.parse(val('--mcp-config')).mcpServers;
+  const toolId = randomUUID();
+  spoke([{ type: 'tool_use', id: toolId, name: 'check', input: {} }]);
+  await pulse('PreToolUse', { toolId });
+  const said = await invoke(relais, 'check').catch((e) => e.message);
+  writeFileSync(process.env.FAKE_CLAUDE_RECORD + '.check', said);
+  const [, left] = /^In the worktree since then: (\S+)\. Remove/m.exec(said) ?? [];
+  if (left) rmSync(left);
 }
 // A reviewer that never stops reading, until it is told to answer or is cut.
 if (mode === 'long-review' && role === 'review')

@@ -2,7 +2,7 @@ use super::{
     respond::{pushing, stuck, OWED},
     *,
 };
-use crate::{commands::output, process};
+use crate::{commands::output, gates, process};
 
 fn width() -> usize {
     let mut size = std::mem::MaybeUninit::<libc::winsize>::uninit();
@@ -114,8 +114,14 @@ impl Conversation {
                     return Err(e);
                 }
                 let out = self.offer(&now, turn, "start", V::Null)?;
-                return Ok(out.with(json!({"failed":cut(&local_error(&e.to_string()),3000),
-                    "notice":"The base had advanced and this delivery does not pass on it. Nothing is approved or integrated. Say what failed in one sentence, then offer this start to fix it."})));
+                let notice = if gates::silence(&e).is_some() {
+                    "The base had advanced, and a check of this delivery gave no answer on it: that says nothing of the work. Nothing is approved or integrated. Say so in one sentence, then offer this start, which plays the checks again and waits for their answer."
+                } else {
+                    "The base had advanced and this delivery does not pass on it. Nothing is approved or integrated. Say what failed in one sentence, then offer this start to fix it."
+                };
+                return Ok(out.with(
+                    json!({"failed":cut(&local_error(&e.to_string()),3000),"notice":notice}),
+                ));
             }
         };
         if done["state"] == "review" && !done.has("point") {

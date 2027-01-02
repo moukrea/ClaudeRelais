@@ -9,7 +9,7 @@ use crate::{
     continuation,
     desk::service,
     dossier::{put_off, wanted},
-    git, halt, jobs, process,
+    gates, git, halt, jobs, process,
     session::{self, terminals},
     strain, usage,
 };
@@ -270,7 +270,7 @@ fn goes_on(c: &Client, t: &V, hand: bool) -> Result<bool> {
 fn known(c: &Client, id: &str) -> bool {
     c.root.join("jobs").join(id).is_dir()
 }
-fn clock(at: i64) -> String {
+pub(crate) fn clock(at: i64) -> String {
     let form = if at - now() < DAY / 2 {
         "%H:%M"
     } else {
@@ -816,6 +816,11 @@ fn view(c: &Client, project: &str, me: &V, tickets: &[V], asked: i64) -> Result<
                 let mut who = [claim.s("account"), tr(" on "), claim.s("label")].concat();
                 if let Some(asks) = asking.get(row.t.s("id")) {
                     who.push_str(&format!(" · {asks}"))
+                }
+                // A job of another device says nothing of it here.
+                let check = gates::current(c, row.t.s("id")).unwrap_or_default();
+                if let Some(text) = gates::awaited(&check) {
+                    who.push_str(&format!(" · {text}"))
                 }
                 ("runs", who)
             }

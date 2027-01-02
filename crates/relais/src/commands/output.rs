@@ -1,5 +1,5 @@
 use super::*;
-use crate::{backlog, chain, forge};
+use crate::{backlog, chain, forge, gates};
 fn labels() -> &'static V {
     static DATA: OnceLock<V> = OnceLock::new();
     &DATA.get_or_init(|| {
@@ -259,7 +259,9 @@ fn ticket(data: &V) -> String {
         rows.push(point(&t["point"], t.s("id")))
     }
     let check = &data["check"];
-    if detail && check.is_object() {
+    if let Some(text) = gates::awaited(check).filter(|_| detail) {
+        rows.push(format!("{text} · {}", check.s("log")))
+    } else if detail && check.is_object() {
         let minutes = |since: i64| (now() - since) / 60_000;
         rows.push(format!(
             "{}{} · {} min",

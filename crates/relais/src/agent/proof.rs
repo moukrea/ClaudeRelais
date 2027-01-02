@@ -79,7 +79,19 @@ impl Runner<'_> {
         or_away(self.prepared(true), ())?;
         Ok(!git::opens(&self.w))
     }
+    /// Checks the work and hands it in. What came while its checks had no answer, a
+    /// note or a new base, counts as if it had come before them.
     pub(super) fn submit(
+        &mut self,
+        summary: &str,
+        assumptions: &V,
+        force: bool,
+        findings: &V,
+        inline: bool,
+    ) -> Result<()> {
+        self.answered(|s| s.checked(summary, assumptions, force, findings, inline))
+    }
+    fn checked(
         &mut self,
         summary: &str,
         assumptions: &V,
@@ -337,10 +349,15 @@ impl Runner<'_> {
         );
         Ok(commit.to_owned())
     }
+    fn land(&mut self) -> Result<()> {
+        let done = self.lands();
+        self.lane = None;
+        done
+    }
     /// Brings a finished commit where the project wants it. When its base moved
     /// since the checks, because another ticket or another device came first,
     /// it is brought up to date and tried again.
-    fn land(&mut self) -> Result<()> {
+    fn lands(&mut self) -> Result<()> {
         let step = intermediate(&self.t);
         let own = step || self.r["delivery"] == "integration";
         // Someone who said yes to this very commit waits for no other delivery,
@@ -350,21 +367,29 @@ impl Runner<'_> {
         if !step && !asked && (self.gives_back()? || self.linked()?) {
             return Ok(());
         }
-        let turn = (own && !step && !asked).then(|| self.turn()).transpose()?;
+        if own && !step && !asked {
+            self.lane = Some(self.turn()?)
+        }
         let mut stages = vec![];
         for chase in 0.. {
-            let commit = self.proven()?;
-            if self.gives_back()? || !step && !asked && self.linked()? {
+            let sent = self.answered(|s| {
+                let commit = s.proven()?;
+                if s.gives_back()? || !step && !asked && s.linked()? {
+                    return Ok(None);
+                }
+                let late = s.unfinished()?;
+                s.gather()?;
+                let reached = if late.is_some() {
+                    None
+                } else if own {
+                    s.carry(&commit)?
+                } else {
+                    s.publish(&commit)?
+                };
+                Ok(Some((late, reached)))
+            })?;
+            let Some((late, reached)) = sent else {
                 return Ok(());
-            }
-            let late = self.unfinished()?;
-            self.gather()?;
-            let reached = if late.is_some() {
-                None
-            } else if own {
-                self.carry(&commit)?
-            } else {
-                self.publish(&commit)?
             };
             if let Some(reached) = reached {
                 stages = reached;
@@ -390,7 +415,7 @@ impl Runner<'_> {
         }
         // The next delivery need not wait for this one to be deployed, nor the
         // next agent for what follows. Nothing here may undo what has landed.
-        drop(turn);
+        self.lane = None;
         if !step {
             let _ = jobs::leave(self.c, self.t.s("id"));
         }
@@ -403,7 +428,7 @@ impl Runner<'_> {
         let commit = self.t["evidence"].s("sha").to_owned();
         if self.r["merge"] == "push" && !step {
             self.rests()?;
-            stages.extend(self.deploy(&commit)?)
+            stages.extend(self.answered(|s| s.deploy(&commit))?)
         }
         let delivery = self.w.s("target").trim_start_matches("refs/heads/");
         // What this does not close here, the service does.

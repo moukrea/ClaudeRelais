@@ -1290,6 +1290,45 @@ test('A window that is cleared or branched keeps its tools on what the person wr
   assert.deepEqual(following, ['exports', 'imports']);
 });
 
+test('The work of an agent shown on a base that gives no answer needs no other session', async () => {
+  const cwd = join(home, 'silent');
+  repo(cwd);
+  const phone = join(home, 'silent.phone');
+  // Only the new base needs that phone, which no sandbox would show.
+  const ready = `[ ! -e late.txt ] || [ -e '${phone}' ] || { echo x > left.txt; exit 75; }`;
+  cli(cwd, 'init', '--check', ready, ...checks.slice(2, 6), '--trusted', '--accept');
+  const { projects } = await resolveScope(client, cwd);
+  const { say, api } = conversation(projects, cwd);
+  say('Fix the answer.');
+  const { id } = await api.draft({ ...draft('silent'), route: 'delegated' });
+  const paid = async () => {
+    const { events } = await client.get(id);
+    return events.filter((e) => e.action === 'usage').length;
+  };
+  const sessions = await paid();
+  writeFileSync(join(cwd, 'late.txt'), 'Late\n');
+  git(cwd, 'add', '.');
+  git(cwd, '-c', 'user.name=Studio', '-c', 'user.email=studio@example.invalid', 'commit', '-qm', 'Late');
+  say('Show me the change.');
+  const shown = await api.ticket({ id });
+  assert.match(
+    shown.failed,
+    /could not answer \(exit 75\)[^]*were taken out of it\. To see them: git show/,
+  );
+  writeFileSync(phone, '');
+  say('yes');
+  await api.respond({ id });
+  await until(
+    async () => (await client.get(id)).ticket.state === 'approval',
+    () => 'the work on its new base',
+  );
+  const { evidence } = (await client.get(id)).ticket;
+  const files = git(cwd, 'ls-tree', '--name-only', evidence.sha).split('\n');
+  assert.deepEqual([files.includes('late.txt'), files.includes('left.txt')], [true, false]);
+  assert.equal(await paid(), sessions);
+  cli(cwd, 'retire', id);
+});
+
 test(
   'A decision that arrives while the person is away opens one turn to present it',
   { timeout: 90000 },

@@ -10,6 +10,7 @@ Démarrage
   claude-relais init --space Studio      Lier un dossier parent hors Git à un espace
   claude-relais init --check 'npm test'  Lier le dépôt courant à un projet
   claude-relais init --check 'node --test {tests}' --regression 'npm test'   Les tests touchés d’abord
+  Un contrôle qui finit avec le code 75 n’a pas pu répondre : il est rejoué plus tard.
   claude-relais init --discover          Repérer les dépôts du dossier parent
   claude-relais space list | space detach Studio [--apply]
   claude-relais doctor                   Vérifier le poste et la recette
