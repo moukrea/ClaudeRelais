@@ -59,6 +59,8 @@ struct Service {
     /// What the last pass could not do, as `said` names it.
     stopped: BTreeSet<String>,
     patience: Patience,
+    /// The jobs that were dead when they were last looked at.
+    gone: BTreeSet<String>,
     /// What was launched here for a shared store, and the line to log once this
     /// device holds it: another one may be faster.
     launched: BTreeMap<String, String>,
@@ -73,10 +75,16 @@ impl Service {
     fn wake(&mut self, at: i64) {
         self.next = Some(self.next.map_or(at, |n| n.min(at)))
     }
-    /// What no event tells. This machine may have room again. Another account
-    /// may be signed in since a limit began to hold: the files of Claude Code are
+    /// What no event tells. A job that was killed says nothing if what launched
+    /// it has ended before. This machine may have room again. Another account may
+    /// be signed in since a limit began to hold: the files of Claude Code are
     /// looked at, and it is asked who that is once they have changed.
     fn recheck(&mut self) {
+        let gone = jobs::gone(&self.c).unwrap_or_default();
+        if !gone.is_subset(&self.gone) {
+            self.wake(now())
+        }
+        self.gone = gone;
         let strained = self.said.contains_key("strain");
         if strained && strain::short(&self.c).is_ok_and(|short| short.is_none()) {
             self.said.remove("strain");
@@ -510,26 +518,22 @@ pub(crate) fn run(c: Client) -> Result<()> {
         said: BTreeMap::new(),
         stopped: BTreeSet::new(),
         patience: Patience::default(),
+        gone: BTreeSet::new(),
         launched: BTreeMap::new(),
     };
     let minute = envvar("RELAIS_TEST_MINUTE_MS").parse().unwrap_or(60_000);
     loop {
-        let event = match s.next {
-            // Such a wait stops with the machine when it sleeps: the time of day
-            // is read again every minute, and who is signed in during a limit.
-            Some(at) => {
-                let wait = (at - now()).clamp(0, minute) as u64;
-                match rx.recv_timeout(Duration::from_millis(wait)) {
-                    Ok(e) => e,
-                    Err(RecvTimeoutError::Timeout) if now() < at => {
-                        s.recheck();
-                        continue;
-                    }
-                    Err(RecvTimeoutError::Timeout) => Event::Refresh,
-                    Err(e) => return Err(e.into()),
-                }
+        // Such a wait stops with the machine when it sleeps: the time of day is
+        // read again every minute, and what no event tells is looked at.
+        let wait = s.next.map_or(minute, |at| (at - now()).clamp(0, minute));
+        let event = match rx.recv_timeout(Duration::from_millis(wait as u64)) {
+            Ok(e) => e,
+            Err(RecvTimeoutError::Timeout) if s.next.is_none_or(|at| now() < at) => {
+                s.recheck();
+                continue;
             }
-            None => rx.recv()?,
+            Err(RecvTimeoutError::Timeout) => Event::Refresh,
+            Err(e) => return Err(e.into()),
         };
         let mut look = false;
         for event in std::iter::once(event).chain(rx.try_iter()) {

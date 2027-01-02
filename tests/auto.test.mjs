@@ -1280,6 +1280,22 @@ const marker = (f, id) => join(f.dir, 'profiles', 'local', 'jobs', id, 'running.
 const waits = (f, id) =>
   existsSync(marker(f, id)) && JSON.parse(readFileSync(marker(f, id), 'utf8')).idle === true;
 
+test('A job that is killed once what launched it has ended frees its ticket all the same', async (t) => {
+  const f = start(t);
+  f.env.RELAIS_TEST_MINUTE_MS = '200';
+  const [id] = await held(f, 'worker');
+  const run = f.service();
+  await until(() => run.log().includes('Service ready'), 'the service');
+  // Its first looks are over.
+  await pause(1500);
+  process.kill(JSON.parse(readFileSync(marker(f, id), 'utf8')).pid, 'SIGKILL');
+  await until(
+    () => f.get(id).state === 'paused',
+    () => 'the free ticket · ' + run.log(),
+  );
+  await until(() => run.log().includes('Interrupted, freed ' + id), 'its word');
+});
+
 test('Notes added while an agent works reach its session, and nothing is done twice', async (t) => {
   for (const flow of ['plain', 'guided']) {
     const f = start(t);

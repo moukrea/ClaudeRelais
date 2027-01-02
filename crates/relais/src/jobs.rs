@@ -6,6 +6,7 @@ use crate::{
     process::Cancel,
 };
 use rusqlite::{params, Connection, TransactionBehavior};
+use std::collections::BTreeSet;
 use std::os::{
     fd::{AsRawFd, BorrowedFd},
     unix::process::CommandExt,
@@ -429,6 +430,20 @@ fn free(c: &State, path: &Path, manual: bool) -> Result<()> {
 pub(crate) fn unmark(c: &State, id: &str) -> Result<()> {
     free(c, &marker(c, id)?, true)
 }
+/// The tickets that hold the mark of a job which is gone.
+pub(crate) fn gone(c: &State) -> Result<BTreeSet<String>> {
+    let mut all = BTreeSet::new();
+    for folder in files(c.root.join("jobs"))? {
+        let (id, mark) = (folder.file_name(), folder.join("running.json"));
+        let id = id.and_then(|name| name.to_str()).unwrap_or("");
+        // One that cannot be read is no reason to miss the others.
+        let over = || active(&mark).map_or(true, |job| job.is_null());
+        if ticket_id(id).is_ok() && mark.exists() && over() {
+            all.insert(id.to_owned());
+        }
+    }
+    Ok(all)
+}
 /// Jobs that died without a word: a reboot, a crash, a kill. Their tickets
 /// would hold a place until someone noticed. This device only speaks for what
 /// it has claimed itself, and the work of a person has no process to look for.
@@ -437,12 +452,8 @@ pub(crate) fn unmark(c: &State, id: &str) -> Result<()> {
 /// not be looked at comes with the reason.
 pub(crate) fn sweep(c: &Client) -> Result<Vec<V>> {
     let mut found = vec![];
-    for folder in files(c.root.join("jobs"))? {
-        let id = folder.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if ticket_id(id).is_err() || !folder.join("running.json").exists() {
-            continue;
-        }
-        match freed(c, id) {
+    for id in gone(c)? {
+        match freed(c, &id) {
             Ok(true) => found.push(json!({"id":id})),
             Ok(false) => {}
             // It is for others now, or they have just changed it.
