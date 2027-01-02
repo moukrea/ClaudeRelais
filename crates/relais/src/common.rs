@@ -142,8 +142,15 @@ fn settle(_: &fs::File, _: &Path) {}
 fn replace(path: &Path, data: &[u8], kept: bool) -> Result<()> {
     let dir = path.parent().context("Missing directory")?;
     private_dir(dir)?;
-    let mut f = tempfile::NamedTempFile::new_in(dir)?;
-    f.write_all(data)?;
+    // What is written first bears another name each time. Told with that of the
+    // file, a reason that lasts stays the same.
+    let named = |e: io::Error| {
+        let text = e.to_string();
+        let why = text.split(" at path ").next().unwrap_or(&text);
+        io::Error::new(e.kind(), format!("{why} · {}", path.display()))
+    };
+    let mut f = tempfile::NamedTempFile::new_in(dir).map_err(named)?;
+    f.write_all(data).map_err(named)?;
     if kept {
         settle(f.as_file(), path)
     }
@@ -702,6 +709,18 @@ mod tests {
         // A file that really bears that name is itself.
         fs::write(&gone, "")?;
         assert_eq!(standing(gone.clone()), gone);
+        Ok(())
+    }
+    #[test]
+    fn a_file_that_cannot_be_written_is_named_the_same_way_each_time() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir()?;
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o500))?;
+        let why = || atomic(dir.path().join("one.json"), "{}").unwrap_err();
+        assert!(why().to_string().ends_with("/one.json"), "{}", why());
+        assert_eq!(why().to_string(), why().to_string());
+        let kind = why().downcast_ref().map(io::Error::kind);
+        assert_eq!(kind, Some(io::ErrorKind::PermissionDenied));
         Ok(())
     }
     #[test]
