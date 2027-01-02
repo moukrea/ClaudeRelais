@@ -63,7 +63,7 @@ impl Runner<'_> {
         if let Some(commit) = &said.saved {
             // Whoever hands in their own work may have written some of what is there.
             if !self.by_hand {
-                also = self.sweeps()?
+                also = swept(self.c, &self.w)?
             }
             clean = git::holds(&self.w, commit)?;
             also += &strays(&said, &self.w)
@@ -110,13 +110,18 @@ impl Runner<'_> {
         }
         Ok(())
     }
-    /// A command that is cut, or that gives up, leaves files that it takes away when it
-    /// ends well. The next try would save them as a part of the work. Says where they
-    /// are now.
-    fn sweeps(&self) -> Result<String> {
-        let text = tr("Files left in the worktree were taken out of it. To see them: git show ");
-        let left = git::sweep(self.c, &self.w)?;
-        Ok(left.map_or_else(String::new, |sha| format!("\n{text}{}", cut(&sha, 12))))
+    /// A work that was handed in is whole in its last commit: what its checks have left
+    /// beside it, stopped in the middle, is no part of it.
+    pub(super) fn clears(&self) {
+        if self.by_hand || !handed_in(&self.w) {
+            return;
+        }
+        if let Ok(text) = swept(self.c, &self.w) {
+            let quiet = text.is_empty() || session::LEAD_PORTAL.get().is_some();
+            if !quiet {
+                let _ = writeln!(io::stderr(), "Relais · {}", text.trim());
+            }
+        }
     }
     /// What whoever is told that there was no answer reads after it: how many times
     /// it was asked, and how to ask again.
@@ -174,6 +179,18 @@ impl Runner<'_> {
     }
 }
 
+/// Whether the last commit of a worktree is the work that was handed in.
+pub(super) fn handed_in(w: &V) -> bool {
+    let sha = git::handed(w);
+    !sha.is_empty() && git::at(tree(w), "HEAD").is_ok_and(|head| head == sha)
+}
+/// A command that is cut, or that gives up, leaves files that it takes away when it ends
+/// well. The next commit would save them as a part of the work. Says where they are now.
+pub(super) fn swept(c: &State, w: &V) -> Result<String> {
+    let text = tr("Files left in the worktree were taken out of it. To see them: git show ");
+    let left = git::sweep(c, w)?;
+    Ok(left.map_or_else(String::new, |sha| format!("\n{text}{}", cut(&sha, 12))))
+}
 /// What stopped a command, with the names of what it has left in the worktree: whoever
 /// has the work in hand would hand that in with the rest.
 pub(crate) fn beside(e: anyhow::Error, w: &V) -> anyhow::Error {

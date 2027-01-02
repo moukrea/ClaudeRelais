@@ -472,6 +472,17 @@ fn free(c: &State, path: &Path, manual: bool) -> Result<()> {
     }
     Ok(())
 }
+/// Leaves the mark of a job that ends here, as if it had been cut: `sweep` frees its
+/// ticket once the store answers.
+fn abandon(c: &State, path: &Path) -> Result<()> {
+    slots(c, |db| {
+        let name = path.to_string_lossy();
+        db.execute("DELETE FROM slots WHERE path=?", [name.as_ref()])?;
+        write_json(path, &read_json(path, V::Null)?.with(json!({"pid":0})))
+    })?;
+    ipc::signal(&c.home.join("capacity.changed"));
+    Ok(())
+}
 pub(crate) fn unmark(c: &State, id: &str) -> Result<()> {
     free(c, &marker(c, id)?, true)
 }
@@ -539,6 +550,12 @@ pub(crate) fn sweep(c: &Client) -> Result<Vec<V>> {
     }
     Ok(found)
 }
+/// Whether a person has the work of this ticket in hand, and may write in its worktree:
+/// no job has taken back what they had finished.
+pub(crate) fn in_hand(c: &State, t: &V) -> Result<bool> {
+    let job = read_json(marker(c, t.s("id"))?, V::Null).unwrap_or_default();
+    Ok(t["claim"].b("manual") && t["state"] == "working" && !job.b("reopens"))
+}
 /// Whether it was. Nothing when another process does so.
 fn freed(c: &Client, id: &str) -> Result<Option<bool>> {
     let Some(_alone) = alone(c, id, Duration::ZERO)? else {
@@ -548,11 +565,9 @@ fn freed(c: &Client, id: &str) -> Result<Option<bool>> {
         return Ok(Some(false));
     }
     let t = c.ticket(id)?;
-    let job = read_json(marker(c, id)?, V::Null).unwrap_or_default();
-    let hand = t["claim"].b("manual") && t["state"] == "working" && !job.b("reopens");
     if !crate::common::active(&t)
         || t["claim"]["device"] != c.device()
-        || hand
+        || in_hand(c, &t)?
         || continuation::delivers(c, &t)? && service::runs(c)
     {
         unmark(c, id)?;
@@ -678,6 +693,9 @@ pub(crate) struct Lock {
     path: PathBuf,
     /// The ticket of an agent: the store counts on what it leaves here.
     agent: Option<V>,
+    /// The store has not heard how this job ends, and nothing but its mark tells that
+    /// its ticket is to be freed.
+    pub unheard: bool,
     pub token: Cancel,
     _signals: crate::process::Signals,
 }
@@ -745,6 +763,7 @@ impl Lock {
             state: c.clone(),
             path,
             agent,
+            unheard: false,
             token,
             _signals: signals,
         })
@@ -752,7 +771,11 @@ impl Lock {
 }
 impl Drop for Lock {
     fn drop(&mut self) {
-        let _ = free(&self.state, &self.path, false);
+        let _ = if self.unheard {
+            abandon(&self.state, &self.path)
+        } else {
+            free(&self.state, &self.path, false)
+        };
         // The store already counts on what this job has left in its worktree.
         if let Some(t) = &self.agent {
             flush(&self.state, t)

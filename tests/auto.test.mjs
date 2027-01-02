@@ -4888,6 +4888,34 @@ test('Work done by hand is freed if its delivery dies while a check has no answe
   );
 });
 
+for (const how of ['someone stops it', 'the machine stops'])
+  test(`What a check has left when ${how} in the middle of it is no part of the work`, async (t) => {
+    const f = phoneless(t);
+    const [begun, goes] = ['begun', 'goes'].map((name) => join(f.tmp, name));
+    // It takes away what it writes, once it ends.
+    const check = `echo x > left.txt; : > '${begun}'; while [ ! -e '${goes}' ]; do sleep 0.05; done`;
+    f.cli('init', '--project', 'demo', '--check', check + '; rm -f left.txt', '--accept');
+    const id = f.note(1);
+    let run = f.service();
+    await until(
+      () => existsSync(begun),
+      () => 'its check · ' + run.log() + f.plan(),
+    );
+    if (how.startsWith('someone')) {
+      await f.stops(id);
+      writeFileSync(goes, '');
+      f.cli('recheck', id);
+    } else {
+      await f.cuts(run, id);
+      writeFileSync(goes, '');
+      run = f.service();
+    }
+    await f.ends(run, id);
+    const files = f.git('ls-tree', '--name-only', f.get(id).evidence.sha).split('\n');
+    assert.deepEqual([files.includes('note1.txt'), files.includes('left.txt')], [true, false]);
+    assert.deepEqual(f.roles(id), ['worker']);
+  });
+
 test('A review asked for on a machine that is full begins before any new ticket', async (t) => {
   const f = phoneless(t);
   f.plugs();

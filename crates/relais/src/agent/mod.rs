@@ -277,12 +277,18 @@ fn mended(c: &Client, t: &V) -> Result<String> {
             }
         }
         let save = |w: V| -> Result<Option<String>> {
-            let dirty = git::dirty(tree(&w))?;
-            let save = || git::snapshot(c, &w, "Interrupted, unverified");
-            dirty.then(save).transpose()
+            if !git::dirty(tree(&w))? {
+                return Ok(None);
+            }
+            // Cut in the middle, a check has left there what is no part of the work.
+            if gates::midst(c, id) && !jobs::in_hand(c, t)? && later::handed_in(&w) {
+                return Ok(Some(text.clone() + &later::swept(c, &w)?));
+            }
+            let sha = git::snapshot(c, &w, "Interrupted, unverified")?;
+            Ok(Some(format!("Unverified snapshot · {sha}")))
         };
         match git::checked(c, t).and_then(save) {
-            Ok(Some(sha)) => text = format!("Unverified snapshot · {sha}"),
+            Ok(Some(said)) => text = said,
             Ok(None) => {}
             // They hear of what the cut took all the same: nothing tells it again.
             Err(e) if !lost.is_empty() => lost.push(cut(&e.to_string(), 200).to_owned()),
@@ -597,7 +603,7 @@ impl<'a> Runner<'a> {
     /// Holds the ticket while this works on it. `agent` says that it is the work
     /// of an agent, which takes one of the places of this machine.
     fn protect(&mut self, agent: bool, work: impl FnOnce(&mut Self) -> Result<()>) -> Result<V> {
-        let lock = jobs::Lock::take(self.c, &self.t, agent)?;
+        let mut lock = jobs::Lock::take(self.c, &self.t, agent)?;
         let stop = lock.token.clone();
         let cancel = self.stop.clone();
         stop.on_stop(move || cancel.stop());
@@ -663,7 +669,12 @@ impl<'a> Runner<'a> {
                 // Nothing of a finished work is left to a person when only its
                 // host kept it here.
                 cut |= self.t["state"] == "landing" && forge::kept(&e.to_string());
-                let _ = self.incident(e, stop.stopped());
+                let told = self.incident(e, stop.stopped());
+                // Nobody looks at what they did by hand once it is on its way, and its
+                // claim says nothing of a job.
+                lock.unheard = self.t["claim"].b("manual")
+                    && told.is_err_and(|e| crate::agent::away(&e))
+                    && jobs::running(self.c, self.t.s("id")).is_ok_and(|job| job.b("reopens"));
                 // Still out of reach at that point, the store is all that
                 // stopped this work. A person looks at a step it refuses alone,
                 // and at what they had started without a session.
