@@ -300,7 +300,8 @@ test('New tickets wait while this machine is saturated, and what was begun goes 
   // What the kernel says of the last minute.
   const press = (processors, memory = 0) => {
     mkdirSync(f.env.RELAIS_TEST_PRESSURE, { recursive: true });
-    for (const [what, share] of Object.entries({ cpu: processors, memory })) {
+    // What holds them back before still does until the second one is written.
+    for (const [what, share] of Object.entries({ memory, cpu: processors })) {
       const line = (kind, n) => `${kind} avg10=0.00 avg60=${n}.00 avg300=0.00 total=1\n`;
       const file = join(f.env.RELAIS_TEST_PRESSURE, what);
       writeFileSync(file + '.new', line('some', share) + line('full', 0));
