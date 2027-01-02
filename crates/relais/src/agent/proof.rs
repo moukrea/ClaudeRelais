@@ -324,7 +324,10 @@ impl Runner<'_> {
         self.ownership()?;
         let (w, t) = (&self.w, &self.t);
         let commit = sha(t["evidence"].s("sha"))?;
-        git::assert_recipe(self.c, w, t, &self.c.recipe(t.s("project"))?)?;
+        let same = git::assert_recipe(self.c, w, t, &self.c.recipe(t.s("project"))?);
+        if same.is_err() && !self.arrived()? {
+            same?
+        }
         git::assert_clean(self.c, w, commit)?;
         gates::frozen(w)?;
         check!(
@@ -584,7 +587,7 @@ impl Runner<'_> {
             "The delivery was cut short. Take it up again with go ID."
         );
         let w = git::checked(self.c, t)?;
-        git::assert_recipe(self.c, &w, t, r)?;
+        let same = git::assert_recipe(self.c, &w, t, r);
         check!(
             t["point"]["kind"] == "forge"
                 && t.has("link")
@@ -594,6 +597,11 @@ impl Runner<'_> {
             "No pending merge"
         );
         self.w = w;
+        // Once merged, it only has its deployment to come. That goes by what the
+        // project has now, whatever its checks went by.
+        if same.is_err() && !self.landed(&self.request()?)? {
+            same?
+        }
         // Launched to watch it, this waits for a host that does not answer yet:
         // the service may start before the network. It takes its ticket after a
         // first look, as only a few may begin at a time.

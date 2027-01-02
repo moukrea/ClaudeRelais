@@ -1989,6 +1989,8 @@ test('A failed deployment pauses the ticket, and resuming it takes up from there
   assert.equal(ticket.milestones, undefined);
   assert.equal(main(), ticket.evidence.sha);
   writeFileSync(flag, '');
+  // What the project checks since then says nothing of what has landed.
+  f.cli('init', '--project', 'demo', '--check', 'false');
   // A power cut may leave there what the last deployment wrote.
   writeFileSync(join(f.dir, 'profiles', 'local', 'deploy', 'demo.json'), '');
   const done = f.cli('recheck', ticket.id);
@@ -3996,6 +3998,8 @@ test('A deployment that fails after a merged request runs once, then waits for a
   assert.equal(readFileSync(tries, 'utf8'), 'try\n');
   assert.equal(f.cli('inbox').total, 1);
   writeFileSync(ready, '');
+  // What the project checks since then says nothing of what it has merged.
+  f.cli('init', '--project', 'demo', '--check', 'false');
   assert.equal(f.cli('sync', id).state, 'delivered');
   assert.equal(readFileSync(tries, 'utf8'), 'try\ntry\n');
 });

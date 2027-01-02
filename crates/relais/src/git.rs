@@ -1605,31 +1605,43 @@ fn behind(w: &V, live: &V) -> Result<bool> {
 /// The commit submitted for review is still the one in the worktree, with its
 /// checks, the same specification and the same base: nothing has to be redone.
 pub(crate) fn submitted(c: &State, t: &V, r: &V, w: &V, live: &V) -> Result<bool> {
-    Ok(intact(c, t, r, w, live)? && !behind(w, live)?)
+    Ok(intact(c, t, w)? && specified(t, r, w, live)? && !behind(w, live)?)
 }
 /// The same for a delivery, which may already have put its commit on the branch
-/// or pushed it to the base.
+/// or pushed it to the base. Once there, it goes on whatever the project asks of
+/// its tickets since: only what follows is left to do.
 pub(crate) fn deliverable(c: &State, t: &V, r: &V, w: &V, live: &V) -> Result<bool> {
-    Ok(intact(c, t, r, w, live)? && (requested(w) || arrived(t, r, w, live)? || !behind(w, live)?))
+    if !intact(c, t, w)? {
+        return Ok(false);
+    }
+    let there = arrived(t, r, w, live)?;
+    Ok(there || specified(t, r, w, live)? && (requested(w) || !behind(w, live)?))
+}
+fn specified(t: &V, r: &V, w: &V, live: &V) -> Result<bool> {
+    Ok(w["spec"] == signature(t, r, source(live))?)
 }
 /// Whether the commit of a delivery is where it goes: on the branch of this
 /// machine, or on the base that the project pushes to.
 pub(crate) fn arrived(t: &V, r: &V, w: &V, live: &V) -> Result<bool> {
     let (dir, commit) = (source(w), t["evidence"].s("sha"));
-    let pushed = r["merge"] == "push" && !intermediate(t);
-    Ok(ancestor(dir, commit, live.s("targetSha"))?
-        || pushed && carried(dir, commit, live.s("main"))?)
+    // On the branch of this machine alone, it is not where the project pushes.
+    if r["merge"] == "push" && !intermediate(t) {
+        let shared = live
+            .s("baseRef")
+            .replace("refs/heads/", "refs/remotes/origin/");
+        let shared = rev(dir, &shared)?;
+        let known = !shared.is_empty();
+        return carried(dir, commit, if known { &shared } else { live.s("main") });
+    }
+    ancestor(dir, commit, live.s("targetSha"))
 }
-fn intact(c: &State, t: &V, r: &V, w: &V, live: &V) -> Result<bool> {
+fn intact(c: &State, t: &V, w: &V) -> Result<bool> {
     let commit = t["evidence"].s("sha");
     if commit.is_empty() || !w.is_object() {
         return Ok(false);
     }
     verify(c, w)?;
-    Ok(w["last"]["sha"] == commit
-        && at(tree(w), "HEAD")? == commit
-        && !dirty(tree(w))?
-        && w["spec"] == signature(t, r, source(live))?)
+    Ok(w["last"]["sha"] == commit && at(tree(w), "HEAD")? == commit && !dirty(tree(w))?)
 }
 /// Claims the worktree of a ticket on its current base. With somebody to work
 /// there, conflicts with that base are left open for them to settle.

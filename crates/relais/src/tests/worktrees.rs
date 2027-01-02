@@ -52,6 +52,34 @@ fn a_command_that_gives_no_answer_says_which_one_it_was() {
     let e = git(Path::new("/nowhere"), &["status"]).unwrap_err();
     assert!(e.to_string().starts_with("Git status · "), "{e}");
 }
+#[test]
+fn a_commit_on_the_branch_of_this_machine_alone_has_not_reached_the_shared_one() -> Result<()> {
+    let Fixture {
+        c,
+        root,
+        w,
+        t,
+        r,
+        _tmp,
+        ..
+    } = fixture()?;
+    let shared = _tmp.path().join("shared.git").display().to_string();
+    git(&root, &["clone", "-q", "--bare", ".", &shared])?;
+    git(&root, &["remote", "add", "origin", &shared])?;
+    git(&root, &["fetch", "-q", "origin"])?;
+    fs::write(root.join("answer.js"), "module.exports = 42")?;
+    git(&root, &["commit", "-am", "Answer"])?;
+    let sha = at(&root, "HEAD")?;
+    let t = t.with(json!({"evidence":{"sha":sha}}));
+    assert!(arrived(&t, &r, &w, &json!({"targetSha":sha}))?);
+    // Merged here by hand, it still waits for its push.
+    let push = r.clone().with(json!({"merge":"push"}));
+    let there = || arrived(&t, &push, &w, &current_base(&c, "shop", &push, &t)?);
+    assert!(!there()?);
+    git(&root, &["push", "-q", "origin", "main"])?;
+    assert!(there()?);
+    Ok(())
+}
 /// What a power cut leaves of the files written just before it.
 fn empty_out(dir: &Path) -> Result<()> {
     for path in files(dir)? {
