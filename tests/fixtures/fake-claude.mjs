@@ -390,9 +390,15 @@ if (role === 'worker' && process.env.FAKE_CLAUDE_COMMIT) {
   execFileSync('git', ['add', '-A']);
   execFileSync('git', [...who, 'commit', '-qm', process.env.FAKE_CLAUDE_COMMIT]);
 }
-// Names a session would derive from the project's rules.
-if (role === 'worker' && process.env.FAKE_CLAUDE_NAMES && result && !result.question)
-  Object.assign(result, JSON.parse(process.env.FAKE_CLAUDE_NAMES));
+// Names a session would derive from the project's rules. A list has what each turn
+// of an agent says, and the last one stands for those that follow.
+if (role === 'worker' && process.env.FAKE_CLAUDE_NAMES && result && !result.question) {
+  const all = [JSON.parse(process.env.FAKE_CLAUDE_NAMES)].flat();
+  const turns = join(folder, 'turns');
+  const nth = existsSync(turns) ? readFileSync(turns, 'utf8').length : 0;
+  appendFileSync(turns, 'x');
+  Object.assign(result, all[Math.min(nth, all.length - 1)]);
+}
 // A session that writes more than its fields hold: the work is done all the same.
 if (mode === 'wordy' && result && !result.question) {
   if (result.plan) result.plan = 'One more step of the plan. '.repeat(90);
