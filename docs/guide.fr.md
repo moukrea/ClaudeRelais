@@ -170,7 +170,18 @@ Ces refus sont des rappels pour l’agent, pas un bac à sable : une session ouv
 
 **Ce qui tourne sans modèle.** Une fois la session finie, Relais commite le travail, joue les contrôles et lit un échec avant d’appeler qui que ce soit. Un test qui échouait déjà sur la base, ou qui passe deux fois quand son fichier est rejoué seul, est noté sur le ticket et n’arrête rien. Seul un échec nouveau revient à l’agent, dans la même session. Pour comparer, il faut un lanceur de tests qui affiche le nom de chaque test en échec et finit sur leur nombre, comme Node, Jest, Vitest, Playwright, pytest, unittest et cargo.
 
-Une suite qui s’arrête avant ce nombre, tuée ou bloquée, ne dit rien de sûr sur le travail. Relais la rejoue une fois, puis rejoue les fichiers des échecs affichés. Si aucun nouvel échec n’est confirmé, le ticket s’arrête et t’attend, avec la dernière ligne et le chemin du journal, et aucun agent n’est appelé. `claude-relais recheck ID` rejoue les contrôles sans modèle une fois la machine libre.
+Une suite qui s’arrête avant ce nombre, tuée ou bloquée, ne dit rien de sûr sur le travail. Relais la rejoue une fois, puis rejoue les fichiers des échecs affichés. Si aucun nouvel échec n’est confirmé, il n’y a pas encore de réponse, et aucun agent n’est appelé.
+
+**Un contrôle sans réponse** est rejoué plus tard, sans modèle. Le ticket reste en cours pendant ce temps, et laisse sa place sur la machine aux autres.
+
+| Ce qui s’est passé                                                          | Quand il est rejoué                                                            |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| La commande finit avec le code 75 : « pas maintenant, redemande plus tard » | Après 5, 10, 20 et 40 minutes, puis toutes les heures, pendant environ un jour |
+| Elle a atteint `--timeout`, ou a été coupée sans nouvel échec confirmé      | Deux fois : après 5 minutes, puis après 10                                     |
+
+Avant chaque nouvel essai, Relais retire du worktree ce que le contrôle y a laissé, sauf les fichiers que Git ignore : rien de cela n’entre dans la livraison. Quand tu remets un travail fait à la main, il nomme ces fichiers et te laisse les retirer.
+
+Le code 75 sert à un contrôle à qui il manque quelque chose pour un moment, comme une base de test : mettre `tools/base-prete || exit 75` au début de son script. Une commande de fusion et un déploiement peuvent aussi finir ainsi. La liste dit quand vient le prochain essai. Après le dernier, le ticket s’arrête et t’attend, avec la dernière ligne et le chemin du journal, et `claude-relais recheck ID` rejoue les contrôles. Cette commande n’attend pas : elle dit tout de suite qu’il n’y a toujours pas de réponse, et une conversation aussi. Si le service avait démarré le ticket, il rejoue ensuite les contrôles de lui-même. Sinon, c’est à toi de redemander.
 
 **Qui relit.** Le lanceur décide d’après le changement lui-même : un second agent le relit s’il touche un chemin sensible, ou si un agent a modifié plus de 400 lignes de code. Les tests, la documentation, les fichiers de verrou et ceux marqués `linguist-generated` ne comptent pas, et le relecteur ne reçoit que le nom des fichiers générés, sauf s’ils sont sensibles. Ce que la conversation a écrit elle-même t’est montré avant ton accord, quelle que soit sa longueur : une seconde lecture coûte autant qu’un petit ticket, et Claude Code seul n’en fait aucune. `--review-lines 400` fait aussi relire ces changements, et `--review-lines default` revient au réglage d’origine. Là où les contrôles valident seuls, personne ne verrait le changement : les 400 lignes y valent pour tous, et un changement sensible est relu même avec `--review never`. Une livraison relue attend ensuite ton accord, sauf si le projet [laisse ses contrôles valider](#qui-valide-et-qui-fusionne). Quand tu corriges un changement fait dans la conversation et que ses fichiers sensibles restent les mêmes, la relecture qu’ils ont eue est gardée, avec le commit sur lequel elle a été donnée.
 
@@ -426,7 +437,7 @@ Changer ce qu’un ticket demande retire son départ : le redemander avec `launc
 
 **À qui le tour ?** Les mêmes règles valent pour le service, `go` et `queue` :
 
-- Ce qu’une panne a coupé passe d’abord, et continue dans sa propre session.
+- Le travail en cours passe d’abord : ce qu’une panne a coupé, qui continue dans sa propre session, un contrôle à rejouer, une relecture à commencer.
 - Tes propres tickets passent avant ceux proposés à tous.
 - Vient ensuite la priorité, puis l’ancienneté. Un ticket prête sa priorité à ceux qu’il attend : ce dont un ticket urgent a besoin se fait en premier. À priorité égale, un ticket qui nomme les fichiers d’un travail pas encore livré passe après les autres.
 - Un ticket qui dépend d’autres part quand ils sont livrés, sur quelque poste que ce soit.
@@ -434,7 +445,7 @@ Changer ce qu’un ticket demande retire son départ : le redemander avec `launc
 - Au départ, un seul ticket du projet tourne à la fois. `claude-relais admin update-project ID --parallel 3` ouvre trois places, pour tout le monde ensemble.
 - Les projets qui démarrent leurs tickets seuls se partagent les [places d’une machine](#ce-qui-limite-la-dépense) dans ce même ordre.
 
-Ces règles ne retiennent rien quand tu nommes un ticket : `go ID` le lance tout de suite, sauf s’il manque une dépendance ou une place.
+Ces règles ne retiennent rien quand tu nommes un ticket : `go ID` le lance tout de suite, sauf s’il manque une dépendance ou une place. Sans place, `recheck ID` et `review ID` le disent. Si le service avait démarré le ticket, il s’en charge seul à la prochaine place, avant tout nouveau ticket.
 
 **Un ticket ou plusieurs ?** Chaque ticket est une session à part, qui relit le projet. C’est le nombre de tickets qui pèse le plus sur le coût.
 
@@ -630,6 +641,24 @@ claude-relais follow ID 1 --scope src --criteria "Afficher la date du second rap
 
 `follow` transforme la découverte d’un ticket livré en un seul brouillon du même projet. Dans un chantier, il dépend du ticket final. Ajouter au besoin `--title` ou `--proof`. Le lancer à part.
 
+**Pour un autre projet.** Quand ce poste a d’autres projets dans le même espace, un agent connaît leurs noms. Il finit son message par une ligne pour chaque chose que l’un d’eux doit changer :
+
+```text
+→ boutique : Lire le nouveau champ `amount` sur la page des prix. L’API retire `cost`.
+→ R-6722CD26DE : Il peut commencer, la route est en place.
+```
+
+Une fois le ticket livré, ou son rapport rendu, Relais remet ces points sans modèle :
+
+- Ceux d’un même projet y font un seul ticket. Il est seulement proposé : il démarre quand tu le lances.
+- Si un ticket que personne n’a commencé, ou qui attend une réponse, en parle déjà, il reçoit une note à la place. Celui que la ligne nomme aussi. Un point qui s’y trouve n’est pas ajouté deux fois.
+- Un travail commencé n’est pas dérangé : un autre ticket est proposé, qui le nomme.
+- Si son travail revient à l’agent, ses points tiennent, sauf s’il dit ensuite qu’il n’y a rien à changer là.
+- Le ticket qui l’a dit garde une note de l’endroit où chaque point est allé. Tu lis ces lignes dans son message avant de le valider. Celles d’un rapport, ou d’un agent qui n’a rien changé, partent dès qu’il a fini.
+- Aucune ne figure dans la demande ouverte sur ta forge Git.
+
+Un projet qui ne partage aucun espace avec celui-ci, ou que tu peux seulement lire, ne reçoit rien : la ligne reste dans le message. Un ticket fait dans une conversation ne remet rien, puisque tu es là pour le demander.
+
 ### Demande de fusion
 
 Régler `init --project catalogue --delivery github` ou `--delivery gitlab`. Installer et connecter [GitHub CLI](https://cli.github.com/manual/gh_pr_create) ou [GitLab CLI](https://docs.gitlab.com/cli/mr/create/). Vérifier `origin`, la base locale et ton droit de pousser une branche. Approuver le commit exact avant de publier.
@@ -795,17 +824,20 @@ Ce qui passe ses contrôles est livré sans attendre personne, sauf s’il reste
   R-15B60F1B73 · Attend · pas avant 02:00 · Ménage de nuit
 ```
 
-| Ce que tu lis                          | Ce que cela veut dire                                                                                                                     |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `En cours`                             | Un agent y travaille. La ligne nomme le compte et le poste                                                                                |
-| `En cours · … · attend ta réponse : …` | Son agent demande une autorisation, ou Claude Code pose une question avant de démarrer. La ligne donne la commande qui ouvre son terminal |
-| `Prochain`                             | Il démarre quand vient son tour. Le mot reste le même quand le service est arrêté ou pendant une pause                                    |
-| `Attend · après …`                     | Il dépend d’un ticket pas encore livré                                                                                                    |
-| `Attend · mêmes fichiers, après …`     | Un ticket avant lui nomme les mêmes fichiers avec `--scope`                                                                               |
-| `Attend · Prêt. Il sera livré avec …`  | Son travail est fait. Le ticket suivant, qui change les mêmes fichiers, part de là et livre les deux                                      |
-| `Attend · pas de place libre`          | Autant de tickets tournent que le projet en permet                                                                                        |
-| `Attend · pas avant …`                 | Tu as demandé une heure plus tardive                                                                                                      |
-| `Attend · À répondre`                  | Son agent a posé une question. `À valider` t’attend de la même façon                                                                      |
+| Ce que tu lis                                     | Ce que cela veut dire                                                                                                                     |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `En cours`                                        | Un agent y travaille. La ligne nomme le compte et le poste                                                                                |
+| `En cours · … · attend ta réponse : …`            | Son agent demande une autorisation, ou Claude Code pose une question avant de démarrer. La ligne donne la commande qui ouvre son terminal |
+| `En cours · … · check est resté sans réponse · …` | Un contrôle n’a pas pu répondre. Il est rejoué à l’heure indiquée, sans modèle                                                            |
+| `Prochain`                                        | Il démarre quand vient son tour. Le mot reste le même quand le service est arrêté ou pendant une pause                                    |
+| `Prochain · sa relecture commence`                | Un agent doit relire son travail. Cela passe avant tout nouveau ticket                                                                    |
+| `Attend · à relire : …`                           | Personne ne relit son travail. La ligne donne la commande qui le fait relire par un agent                                                 |
+| `Attend · après …`                                | Il dépend d’un ticket pas encore livré                                                                                                    |
+| `Attend · mêmes fichiers, après …`                | Un ticket avant lui nomme les mêmes fichiers avec `--scope`                                                                               |
+| `Attend · Prêt. Il sera livré avec …`             | Son travail est fait. Le ticket suivant, qui change les mêmes fichiers, part de là et livre les deux                                      |
+| `Attend · pas de place libre`                     | Autant de tickets tournent que le projet en permet                                                                                        |
+| `Attend · pas avant …`                            | Tu as demandé une heure plus tardive                                                                                                      |
+| `Attend · À répondre`                             | Son agent a posé une question. `À valider` t’attend de la même façon                                                                      |
 
 [Plusieurs tickets](#plusieurs-tickets) donne les règles de l’ordre, et dit quand un seul ticket vaut mieux que plusieurs. Si une liste n’avance pas, `status --plan` et `service status` disent ce qui manque, avec la commande qui le règle.
 
@@ -817,6 +849,7 @@ Ce qui passe ses contrôles est livré sans attendre personne, sauf s’il reste
 | Claude ne répond pas                                                            | Il réessaie après 5 minutes, puis attend plus longtemps chaque fois, jusqu’à une heure                                                                                                                                                                             |
 | Ta forge Git ne répond pas, ou demande de se connecter                          | Il ne démarre aucun ticket qui a besoin d’elle, et chacun garde son tour. Un seul départ par projet réessaie, après 15 secondes, puis de moins en moins souvent, jusqu’à toutes les 5 minutes. Dès que la forge répond, un travail fini part tout seul, à son tour |
 | Un départ échoue avant tout travail pour une autre raison                       | Il réessaie après 1 minute, 5 minutes, puis toutes les 30 minutes. La liste donne la raison                                                                                                                                                                        |
+| Un contrôle, une commande de fusion ou un déploiement n’a pas encore de réponse | Il le rejoue plus tard, pendant environ un jour au plus. Le [code 75](#ce-que-peut-faire-un-agent) le demande                                                                                                                                                      |
 | La machine ou une session s’arrête                                              | Il reprend le ticket où il en était, trois fois au plus                                                                                                                                                                                                            |
 | Aucun terminal ne s’ouvre pour un agent, par exemple sur une machine surchargée | L’agent le redemande après 15 secondes, 30 secondes, puis une minute. Rien n’est refait. Ensuite, le ticket t’attend                                                                                                                                               |
 | Tu mets Relais à jour                                                           | Il redémarre avec la nouvelle version. Les tickets en cours continuent                                                                                                                                                                                             |
@@ -873,7 +906,7 @@ Cela s’ajoute aux réglages que tu as déjà. Relais lance ensuite la commande
 
 La commande reçoit `RELAIS_TICKET`, `RELAIS_COMMIT`, `RELAIS_BASE`, `RELAIS_BRANCH`, `RELAIS_REQUEST` pour l’adresse de la demande, et `RELAIS_REPO` pour le dossier de ton clone. Quand [plusieurs tickets sont livrés ensemble](#des-tickets-livrés-ensemble), `RELAIS_WITH` nomme les autres. Une commande de fusion reçoit la même chose.
 
-En cas d’échec, le ticket s’arrête avec la fin du journal. Corriger la cause, puis déployer à nouveau sans retravailler le ticket : `claude-relais recheck ID` après un push, `claude-relais sync ID` après une demande. `claude-relais stop ID` arrête un déploiement en cours, et il repart de la même façon.
+En cas d’échec, le ticket s’arrête avec la fin du journal. Avec le [code 75](#ce-que-peut-faire-un-agent), le déploiement est rejoué plus tard. Corriger la cause, puis déployer à nouveau sans retravailler le ticket : `claude-relais recheck ID` après un push, `claude-relais sync ID` après une demande. `claude-relais stop ID` arrête un déploiement en cours, et il repart de la même façon.
 
 ### Des tickets livrés ensemble
 
@@ -897,6 +930,7 @@ Un ticket qui a besoin de toi s’arrête, garde son travail et libère sa place
 | L’agent pose une question                                                                                                                                            | Répondre                                                                                                             |
 | La livraison demande une personne : la règle est `person`, la preuve est `visual`, ou l’agent a fait une hypothèse sur le parcours guidé                             | La lire, puis l’approuver ou la renvoyer                                                                             |
 | Les contrôles échouent encore après deux corrections automatiques, une seconde relecture refuse, la session n’a rien changé, ou les contrôles d’une demande échouent | Lire `show ID`, dire quoi faire avec `note ID "…"`, puis `go ID`                                                     |
+| Un contrôle n’a toujours pas de réponse après son dernier essai                                                                                                      | Lire le journal que le ticket indique, puis `recheck ID`                                                             |
 | Le ticket a épuisé son budget                                                                                                                                        | Le relever avec `init --budget 10`, puis `go ID`                                                                     |
 | Sa session a été coupée plus de trois fois, ou aucun terminal ne s’est ouvert pour elle                                                                              | `go ID`                                                                                                              |
 | Claude Code a posé une question avant de démarrer, par exemple si tu fais confiance au projet, et personne n’a répondu en 5 minutes                                  | Ouvrir `claude` une fois dans le projet et répondre, puis `go ID`. Les tickets suivants du projet attendent celui-ci |

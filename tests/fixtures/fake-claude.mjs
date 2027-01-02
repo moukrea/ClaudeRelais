@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   appendFileSync,
+  rmSync,
   utimesSync,
 } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -389,9 +390,15 @@ if (role === 'worker' && process.env.FAKE_CLAUDE_COMMIT) {
   execFileSync('git', ['add', '-A']);
   execFileSync('git', [...who, 'commit', '-qm', process.env.FAKE_CLAUDE_COMMIT]);
 }
-// Names a session would derive from the project's rules.
-if (role === 'worker' && process.env.FAKE_CLAUDE_NAMES && result && !result.question)
-  Object.assign(result, JSON.parse(process.env.FAKE_CLAUDE_NAMES));
+// Names a session would derive from the project's rules. A list has what each turn
+// of an agent says, and the last one stands for those that follow.
+if (role === 'worker' && process.env.FAKE_CLAUDE_NAMES && result && !result.question) {
+  const all = [JSON.parse(process.env.FAKE_CLAUDE_NAMES)].flat();
+  const turns = join(folder, 'turns');
+  const nth = existsSync(turns) ? readFileSync(turns, 'utf8').length : 0;
+  appendFileSync(turns, 'x');
+  Object.assign(result, all[Math.min(nth, all.length - 1)]);
+}
 // A session that writes more than its fields hold: the work is done all the same.
 if (mode === 'wordy' && result && !result.question) {
   if (result.plan) result.plan = 'One more step of the plan. '.repeat(90);
@@ -428,6 +435,17 @@ if (mode === 'huge-build' && parts) {
     if ((await pulse('PreToolUse', { toolId })).deny) break;
     if (name === 'next_diff') await invoke(relais, name);
   }
+}
+// On the guided path, a session that has its work checked before it answers.
+if (mode === 'checks' && role === 'worker') {
+  const { relais } = JSON.parse(val('--mcp-config')).mcpServers;
+  const toolId = randomUUID();
+  spoke([{ type: 'tool_use', id: toolId, name: 'check', input: {} }]);
+  await pulse('PreToolUse', { toolId });
+  const said = await invoke(relais, 'check').catch((e) => e.message);
+  writeFileSync(process.env.FAKE_CLAUDE_RECORD + '.check', said);
+  const [, left] = /^In the worktree since then: (\S+)\. Remove/m.exec(said) ?? [];
+  if (left) rmSync(left);
 }
 // A reviewer that never stops reading, until it is told to answer or is cut.
 if (mode === 'long-review' && role === 'review')

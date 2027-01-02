@@ -634,6 +634,13 @@
   "Bubblewrap unavailable. Install bwrap and enable Linux user namespaces.": "bubblewrap indisponible. Installer bwrap et autoriser les espaces de noms Linux.",
   "Check interrupted": "Vérification interrompue",
   " was stopped at its limit of ": " a été arrêté à sa limite de ",
+  " could not answer (exit 75).": " n’a pas pu répondre (code 75).",
+  " gave no answer · tried again at ": " est resté sans réponse · nouvel essai à ",
+  " gave no answer · tried again as soon as there is a place": " est resté sans réponse · nouvel essai dès qu’une place se libère",
+  " · tries: ": " · essais : ",
+  "Files left in the worktree were taken out of it. To see them: git show ": "Les fichiers laissés dans le worktree en ont été retirés. Pour les voir : git show ",
+  "In the worktree since then: ": "Dans le worktree depuis : ",
+  ". Remove what is not part of your change.": ". Retire ce qui ne fait pas partie de ton changement.",
   "Last line · ": "Dernière ligne · ",
   "Check command unavailable · ": "Commande de preuve indisponible · ",
   "The checks do not see the installed dependencies. Mount them with claude-relais init --deps ": "Les contrôles ne voient pas les dépendances installées. Les monter avec claude-relais init --deps ",
@@ -997,5 +1004,9 @@
   " is not trusted in Claude Code yet: its agents would find the question with nobody to answer. To answer it now: cd ": " n’est pas encore approuvé dans Claude Code : ses agents tomberaient sur la question sans personne pour y répondre. Pour y répondre maintenant : cd ",
   "The next tickets wait for ": "Les tickets suivants attendent ",
   ", stopped by a question of Claude Code. Answer it, then: claude-relais go ": ", arrêté par une question de Claude Code. Réponds-y, puis : claude-relais go ",
-  "waits for your answer: ": "attend ta réponse : "
+  "waits for your answer: ": "attend ta réponse : ",
+  ". The service goes on with it at the next place, before any new ticket. Its turn: claude-relais status --plan": ". Le service s’en charge à la prochaine place, avant tout nouveau ticket. Son tour : claude-relais status --plan",
+  "its review begins": "sa relecture commence",
+  "to read: claude-relais review ": "à relire : claude-relais review ",
+  "Its review begins in its turn: claude-relais status --plan. Now: claude-relais review ": "Sa relecture commence à son tour : claude-relais status --plan. Tout de suite : claude-relais review "
 }

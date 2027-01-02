@@ -609,6 +609,45 @@ test('A store that fails for longer leaves no ticket at work with nobody on it',
   }
 });
 
+test('What a ticket hands over to another project is written once the store answers', async (t) => {
+  const at = await proxy(t, url, { fail: { note: [1, 1] } });
+  const title = 'Read the new field on the price page';
+  const names = JSON.stringify({ summary: `Done\n\n→ takes-over: ${title}` });
+  const more = { FAKE_CLAUDE_NAMES: names, RELAIS_TEST_FORGE_MS: '30' };
+  const f = await team(t, 'hands-over', { at, more });
+  await store.admin('project', { project: 'takes-over' });
+  await store.admin('grant', { account: 'alice', project: 'takes-over', role: 'member' });
+  const id = f.note(1, '--scope', 'note1.txt');
+  assert.equal(f.alice.cli('go', id).state, 'delivered');
+  const [made, ...rest] = f.alice.cli('status', '--project', 'takes-over').tickets;
+  assert.deepEqual([made.title, made.started, rest], [title, false, []]);
+  const went = `Handed over to other projects: ${made.id} (takes-over), proposed.`;
+  assert.deepEqual(
+    (await f.events(id, 'note')).map(({ detail }) => detail),
+    [went],
+  );
+});
+
+test('So is what a ticket says that lands with another one, if the store closes it without a word', async (t) => {
+  const at = await proxy(t, url, { lost: { land: 1 } });
+  const title = 'Read the new field on the price page';
+  const names = JSON.stringify({ summary: `Done\n\n→ takes-both: ${title}` });
+  const more = { FAKE_CLAUDE_NAMES: names, RELAIS_TEST_FORGE_MS: '30' };
+  const f = await team(t, 'gives-both', { at, more });
+  await store.admin('project', { project: 'takes-both' });
+  await store.admin('grant', { account: 'alice', project: 'takes-both', role: 'member' });
+  const ids = [1, 2].map((n) => f.note(n, '--scope', `note${n}.txt,shared.txt`));
+  f.alice.cli('launch', ...ids);
+  await f.delivered(ids, [f.alice.service()]);
+  assert.deepEqual((await f.get(ids[1])).on, [ids[0]]);
+  const went = async (id) => (await f.events(id, 'note')).map(({ detail }) => detail);
+  await until(async () => (await went(ids[1])).length, 'what the last one hands over');
+  const [made, ...rest] = f.alice.cli('status', '--project', 'takes-both').tickets;
+  assert.deepEqual(rest, []);
+  const said = (how) => [`Handed over to other projects: ${made.id} (takes-both), ${how}.`];
+  assert.deepEqual([await went(ids[0]), await went(ids[1])], [said('proposed'), said('noted')]);
+});
+
 test('Nor does a store that took the last step without a word', async (t) => {
   // Its plan accepted, the ticket moves to a new session.
   const at = await proxy(t, url, { lost: { session: 1 }, fail: { session: [2, 5] } });
@@ -751,6 +790,27 @@ test('What they did and approved is not left at work with nobody on it', async (
   assert.deepEqual(await f.events(id, 'usage'), []);
 });
 
+test('Nor is a delivery that needs no yes, once its checks were asked for again', async (t) => {
+  const fail = { submit: [1, 5], land: [1, 5], incident: [2, 6] };
+  const at = await proxy(t, url, { fail });
+  const more = { RELAIS_TEST_FORGE_MS: '30' };
+  const f = await team(t, 'unasked', { at, more, approval: 'person' });
+  f.alice.cli('init', '--project', 'unasked', '--auto-land', '--sensitive', 'secrets');
+  const id = f.note(1, '--scope', 'note1.txt');
+  for (const [how, state] of [
+    ['go', 'paused'],
+    ['recheck', 'landing'],
+  ]) {
+    assert.match(f.alice.run(how, id).stderr, /Store unavailable/);
+    assert.equal((await f.get(id)).state, state);
+  }
+  f.alice.service();
+  await f.reaches(id, 'paused');
+  await f.over(id);
+  assert.equal(f.alice.cli('go', id).state, 'delivered');
+  assert.equal((await f.events(id, 'usage')).length, 1);
+});
+
 // A conversation does a ticket itself, and its answer is now 42.
 async function replied(t, project, faults, ...options) {
   const at = await proxy(t, url, faults);
@@ -802,6 +862,70 @@ test('A store that a deployment restarts hears of that delivery all the same', a
   const { state, milestones } = f.alice.cli('go', id);
   assert.deepEqual([state, milestones.at(-1).stage], ['delivered', 'deployed']);
   assert.deepEqual(await f.events(id, 'incident'), []);
+});
+
+// Checks without an answer that a person has asked for again: the service plays them
+// until `answers` is called. `then` is what they do once they have one.
+async function replaying(t, project, faults, then = ':') {
+  const phone = join(home, project + '.phone');
+  const more = { RELAIS_TEST_FORGE_MS: '30' };
+  const f = await team(t, project, { at: await proxy(t, url, faults), more });
+  const check = `[ -e '${phone}' ] || exit 75; ${then}`;
+  f.alice.cli('init', '--project', project, '--check', check, '--accept');
+  const id = f.note(1, '--scope', 'note1.txt');
+  f.alice.cli('launch', id);
+  const log = f.alice.service();
+  const plan = () => f.alice.run('status', '--plan').stdout;
+  const waits = () =>
+    until(
+      () => /check gave no answer · tried again at \d/.test(plan()),
+      () => 'the wait of its check · ' + plan() + log(),
+      40000,
+    );
+  await waits();
+  f.alice.cli('stop', id);
+  await f.over(id);
+  assert.equal(f.alice.run('recheck', id).status, 1);
+  await waits();
+  return { f, id, log, answers: () => writeFileSync(phone, '') };
+}
+
+for (const [project, how, sessions] of [
+  ['replayed', 'are played once more', 1],
+  ['renoted', 'leave a note to a session', 2],
+])
+  test(`Checks asked for again ${how} if the store does not hear what they found`, async (t) => {
+    const down = join(home, project + '.down');
+    const leaves = `mkdir '${down}.once' && : > '${down}' || true`;
+    const { f, id, log, answers } = await replaying(t, project, { down }, leaves);
+    if (sessions > 1) f.alice.cli('note', id, 'Say it in English');
+    answers();
+    await until(() => existsSync(down + '.once'), 'an answer that the store does not hear', 40000);
+    await f.over(id);
+    rmSync(down);
+    await until(
+      () => /Interrupted, freed/.test(log()),
+      () => 'the end of that job, seen · ' + log(),
+      40000,
+    );
+    // The store tells of this change on a connection that the proxy does not carry.
+    writeFileSync(join(home, project, 'alice', 'state', 'capacity.changed'), '');
+    await f.delivered([id], [log]);
+    // Nobody is paid only to find out.
+    assert.equal((await f.events(id, 'usage')).length, sessions);
+  });
+
+test('So does a job that stops because the store has missed its result', async (t) => {
+  const fail = { submit: [1, 5], incident: [2, 2] };
+  const { f, id, log, answers } = await replaying(t, 'resaid', { fail });
+  f.alice.cli('note', id, 'Say it in English');
+  answers();
+  await f.delivered([id], [log]);
+  const all = await Promise.all(['incident', 'usage'].map((action) => f.events(id, action)));
+  assert.deepEqual(
+    all.map((events) => events.length),
+    [2, 2],
+  );
 });
 
 // Its requests are merged on a host that these tests imitate.

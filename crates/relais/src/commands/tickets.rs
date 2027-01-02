@@ -340,7 +340,9 @@ pub(super) fn bundle(c: &Client, o: &Opts) -> Result<V> {
         let Some(next) = tickets.iter().find(|t| t["state"] != "delivered") else {
             break;
         };
-        if !matches!(next.s("state"), "open" | "paused") {
+        // Left to an agent to read, it is taken up under its own name.
+        let unread = next["state"] == "review" && next["id"] == o.s("from");
+        if !unread && !matches!(next.s("state"), "open" | "paused") {
             break;
         }
         // Its start was taken back meanwhile, or what it asks has changed.
@@ -397,7 +399,8 @@ pub(super) fn asking(c: &Client, page: &mut V) -> Result<()> {
     }
     Ok(())
 }
-fn words(title: &str) -> BTreeSet<String> {
+/// The words of a title that say what it is about.
+pub(crate) fn words(title: &str) -> BTreeSet<String> {
     let norm = title
         .to_lowercase()
         .nfd()
@@ -427,6 +430,11 @@ fn words(title: &str) -> BTreeSet<String> {
         })
         .map(str::to_owned)
         .collect()
+}
+/// Whether two titles nearly say the same.
+pub(crate) fn alike(one: &BTreeSet<String>, other: &BTreeSet<String>) -> bool {
+    let common = one.intersection(other).count();
+    common >= 2 && 10 * common >= 7 * one.len().max(other.len())
 }
 pub(crate) fn triage(c: &Client, o: &Opts, projects: Option<&[&str]>) -> Result<V> {
     let project = projects.map_or_else(|| json!(o.get("project")), |p| json!(p));
@@ -462,12 +470,10 @@ pub(crate) fn triage(c: &Client, o: &Opts, projects: Option<&[&str]>) -> Result<
             previous.push(i)
         }
         for j in neighbours {
-            let other = &tokens[j];
             let n = &all[j];
-            let common = other.intersection(w).count();
             if (!n.s("external").is_empty() && n["external"] == t["external"])
                 || n["title"] == t["title"]
-                || (common >= 2 && 10 * common >= 7 * w.len().max(other.len()))
+                || alike(w, &tokens[j])
             {
                 warn(&format!("{}{}", tr("Possible duplicate · "), n.s("id")));
                 break;
@@ -612,8 +618,9 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
     if o.has("expected-rev") {
         let rev = o.int("expected-rev", 0, 1, i64::MAX)?;
         let same = match cmd {
-            // A session reads the notes added since with the rest.
-            "go" => changed(&details, rev) == 0,
+            // A session reads the notes added since with the rest, and they change
+            // nothing to the checks of a work.
+            "go" | "recheck" => changed(&details, rev) == 0,
             // A ticket that they want stopped must not go on once its job is found
             // dead.
             "stop" => changed(&details, rev) == died(&details, rev),
@@ -685,11 +692,10 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
         Ok(serves(t, &me["actor"]["account"], manager))
     };
     let runner = || {
-        Runner::new(
-            c,
-            t,
-            json!({"manual":cmd=="finish","budget":budget(o)?}).compact(),
-        )
+        let rev = || o.int("expected-rev", 0, 1, i64::MAX);
+        let since = o.has("expected-rev").then(rev).transpose()?;
+        let own = json!({"manual":cmd=="finish","budget":budget(o)?,"since":since});
+        Runner::new(c, t, own.compact())
     };
     match cmd {
         "show" => {
@@ -772,7 +778,8 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
         "recover" => agent::recover(c, t, false),
         "recheck" => {
             mine()?;
-            runner()?.recheck()
+            let done = runner()?.recheck();
+            done.or_else(|e| backlog::in_turn(c, &id, e))
         }
         "launch" => backlog::ask(c, t, !o.has("off")),
         "release" | "reopen" | "retire" => {
@@ -893,7 +900,8 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
             if cmd == "red" {
                 Ok(json!(gates::red(c, &mut w, t, &r, &lock.token)?))
             } else {
-                gates::check_work(c, &mut w, t, &r, true, &lock.token)
+                let done = gates::check_work(c, &mut w, t, &r, true, &lock.token);
+                done.map_err(|e| agent::beside(e, &w))
             }
         }
         "finish" => {
@@ -983,7 +991,8 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
             } else {
                 None
             };
-            runner()?.deliver(human)
+            let done = runner()?.deliver(human);
+            done.or_else(|e| backlog::in_turn(c, &id, e))
         }
         "sync" => {
             mine()?;

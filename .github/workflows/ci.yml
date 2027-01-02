@@ -31,8 +31,14 @@ jobs:
     name: Test
     runs-on: ubuntu-22.04
     timeout-minutes: 30
+    # The longest test files on one machine, all the rest on the other.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [rest, longest]
     env:
       RELAIS_LANG: en
+      LONGEST: auto conversation opens
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -55,20 +61,31 @@ jobs:
       - name: Web build
         run: npm ci --include=dev --no-fund --no-audit
       - name: Format
+        if: matrix.part == 'rest'
         run: npm run format:check
       - name: The guide matches its sources
+        if: matrix.part == 'rest'
         run: npm run guide:check
       - name: Lint
+        if: matrix.part == 'rest'
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Build
+        run: cargo build --locked --workspace
+      - name: The longest tests
+        if: matrix.part == 'longest'
+        run: node --test --test-concurrency=4 $(printf 'tests/%s.test.mjs ' $LONGEST)
       - name: Test
+        if: matrix.part == 'rest'
         run: |
-          cargo build --locked --workspace
           cargo test --locked --workspace
           cargo test --locked native_contract -- --ignored
+          for name in $LONGEST; do mv "tests/$name.test.mjs" "$RUNNER_TEMP"; done
           node --test --test-concurrency=4 tests/*.test.mjs
       - name: The guide in a browser
+        if: matrix.part == 'rest'
         run: npx playwright test tests/guide.spec.mjs tests/guide-walk.spec.mjs
       - name: The window starts
+        if: matrix.part == 'rest'
         run: |
           set +e
           xvfb-run -a timeout 15 target/debug/claude-relais-app --demo

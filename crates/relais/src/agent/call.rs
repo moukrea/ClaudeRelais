@@ -59,6 +59,24 @@ fn instructions(role: &str, t: &V, w: &V, open: bool) -> String {
         _ => String::new(),
     }
 }
+/// What a session does about a check that gave no answer: to wait would only cost.
+/// One that was cut may have met a loop that the session has just written.
+const LEAVE: [&str; 2] = [
+    "This says nothing of your change: change nothing because of it, and do not call check again. Report your result. Relais plays it again later by itself.",
+    "Your change may be what hangs it: look for a loop or an endless wait of its own, and fix it. If there is none, change nothing because of this, do not call check again and report your result. Relais plays it again later by itself.",
+];
+const ASK: [&str; 2] = [
+    "This says nothing of your test. Call red once more. Without an answer then, stop there and say so.",
+    "Your test may be what hangs it: give it a limit of its own, so that it fails instead. Then call red once more. Without an answer then, stop there and say so.",
+];
+fn unheard(e: anyhow::Error, w: &V, [asked, cut]: [&str; 2]) -> anyhow::Error {
+    let e = beside(e, w);
+    let Some(said) = gates::silence(&e) else {
+        return e;
+    };
+    let then = if said.asked { asked } else { cut };
+    fault(409, format!("{e}\n{then}"))
+}
 fn tools(run: &Run, t: &V, work: Arc<Mutex<V>>, red_file: PathBuf) -> Result<Mcp> {
     let c = run.state.clone();
     let r = run.r.clone();
@@ -82,11 +100,12 @@ fn tools(run: &Run, t: &V, work: Arc<Mutex<V>>, red_file: PathBuf) -> Result<Mcp
         check!(!stop.stopped(), 409, "Job interrupted");
         let mut w = work.lock().unwrap();
         if name == "red" {
-            let msg = gates::red(&c, &mut w, &t, &r, &stop)?;
+            let msg = gates::red(&c, &mut w, &t, &r, &stop).map_err(|e| unheard(e, &w, ASK))?;
             write_json(&red_file, &w["red"]["files"])?;
             Ok(json!(msg))
         } else {
-            let res = gates::check_work(&c, &mut w, &t, &r, false, &stop)?;
+            let res = gates::check_work(&c, &mut w, &t, &r, false, &stop);
+            let res = res.map_err(|e| unheard(e, &w, LEAVE))?;
             Ok(json!(format!(
                 "{}{}",
                 tr("Passed · "),
@@ -151,7 +170,7 @@ impl Runner<'_> {
         }
         let (t, w, r) = (&self.t, &self.w, &self.r);
         let id = t.s("id");
-        let parents = if role == "review" && finale(t) {
+        let mut parents = if role == "review" && finale(t) {
             self.c.list(json!({"bundle":t["bundle"]}))?["tickets"]
                 .list()
                 .iter()
@@ -166,6 +185,9 @@ impl Runner<'_> {
                 .map(|id| self.c.ticket(id))
                 .collect::<Result<Vec<_>>>()?
         };
+        for one in &mut parents {
+            elsewhere::clear(self.c, one)
+        }
         let cards = if !t["uses"].list().is_empty() {
             self.c.fetch(&client::query(
                 "/api/interfaces",
@@ -235,6 +257,12 @@ impl Runner<'_> {
         } else {
             instructions(role, t, w, open)
         };
+        if !plain && role == "worker" {
+            prompt.push_str(&elsewhere::asks(self.c, t, false));
+            if resume {
+                prompt.push_str(elsewhere::stands(w.s("said")))
+            }
+        }
         let mut sent = 0;
         if more {
             prompt.push_str(&format!(" Remaining diff chunks · {count}. Call mcp__relais__next_diff for each before approving."))
@@ -254,7 +282,10 @@ impl Runner<'_> {
                 .collect::<Vec<_>>();
             let dependencies = parents
                 .iter()
-                .map(|p| json!([p["id"], excerpt(p["evidence"].s("summary"), 250)]))
+                .map(|p| {
+                    let said = excerpt(p["evidence"].s("summary"), 250);
+                    json!([p["id"], said])
+                })
                 .collect::<Vec<_>>();
             let answer = excerpt(t.s("lastAnswer"), INLINE / 2);
             let mut summary=json!({"ticket":id,"criteria":t["criteria"],"plan":t["plan"],"answer":t.has("lastAnswer").then_some(answer),
@@ -421,8 +452,8 @@ impl Runner<'_> {
                 parts.push(t.s("lastAnswer").to_owned())
             }
             let notes = fresh_notes(details, told, INLINE / 2);
+            let alone = parts.is_empty() && !notes.is_empty();
             if !notes.is_empty() {
-                let alone = parts.is_empty();
                 parts.push(format!(
                     "Added to the ticket since you last read it:\n{}",
                     notes.join("\n")
@@ -433,12 +464,19 @@ impl Runner<'_> {
                         file.display()
                     ))
                 }
-                if alone {
-                    parts.push(handover::again(t).into())
-                }
             }
             if parts.is_empty() {
                 parts.push("Go on with this ticket from where you stopped.".into())
+            }
+            // It had closed already, on a message that this one takes the place of.
+            let closed = w.s("said");
+            let end = match closed {
+                _ if alone => handover::again(t),
+                "" => "",
+                _ => handover::CLOSE,
+            };
+            if !end.is_empty() {
+                parts.push(format!("{end}{}", elsewhere::stands(closed)))
             }
             parts.join("\n\n")
         } else {
@@ -466,6 +504,7 @@ impl Runner<'_> {
                 let started =
                     git::dirty(tree(w))? || !git::changes(tree(w), w.s("base"))?.is_empty();
                 let mut text = handover::opening(t, &request, started, w.s("said"));
+                text.push_str(&elsewhere::asks(self.c, t, true));
                 let open = git::unsettled(w);
                 if !open.is_empty() {
                     text.push_str(&format!("\n\n{open}"))

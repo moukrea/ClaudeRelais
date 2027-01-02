@@ -79,7 +79,19 @@ impl Runner<'_> {
         or_away(self.prepared(true), ())?;
         Ok(!git::opens(&self.w))
     }
+    /// Checks the work and hands it in. What came while its checks had no answer, a
+    /// note or a new base, counts as if it had come before them.
     pub(super) fn submit(
+        &mut self,
+        summary: &str,
+        assumptions: &V,
+        force: bool,
+        findings: &V,
+        inline: bool,
+    ) -> Result<()> {
+        self.answered(|s| s.checked(summary, assumptions, force, findings, inline))
+    }
+    fn checked(
         &mut self,
         summary: &str,
         assumptions: &V,
@@ -136,9 +148,17 @@ impl Runner<'_> {
         let green = if all {
             last.clone()
         } else {
-            // Kept for a recheck, should the checks stop on their own.
-            self.w["handed"] = json!({"summary":summary,"assumptions":assumptions,
-                "findings":findings,"request":request(t)});
+            // Kept for a recheck, should the checks stop on their own: what was handed
+            // in, who has to read it, and the review that the same work has had.
+            let own = json!({"summary":summary,"assumptions":assumptions,
+                "findings":findings,"request":request(t),"complete":force.then_some(false)});
+            let before = &self.w["handed"];
+            let read = before.has("review") && git::stands(&self.w)?;
+            let read = read.then(|| {
+                json!({"review":before["review"],"sha":before["sha"],"base":before["base"],
+                    "at":git::handed(&self.w)})
+            });
+            self.w["handed"] = own.compact().with(read.unwrap_or_default());
             git::save(self.c, &self.w)?;
             gates::check_work(self.c, &mut self.w, t, r, full, &self.stop)?
         };
@@ -337,10 +357,15 @@ impl Runner<'_> {
         );
         Ok(commit.to_owned())
     }
+    fn land(&mut self) -> Result<()> {
+        let done = self.lands();
+        self.lane = None;
+        done
+    }
     /// Brings a finished commit where the project wants it. When its base moved
     /// since the checks, because another ticket or another device came first,
     /// it is brought up to date and tried again.
-    fn land(&mut self) -> Result<()> {
+    fn lands(&mut self) -> Result<()> {
         let step = intermediate(&self.t);
         let own = step || self.r["delivery"] == "integration";
         // Someone who said yes to this very commit waits for no other delivery,
@@ -350,21 +375,29 @@ impl Runner<'_> {
         if !step && !asked && (self.gives_back()? || self.linked()?) {
             return Ok(());
         }
-        let turn = (own && !step && !asked).then(|| self.turn()).transpose()?;
+        if own && !step && !asked {
+            self.lane = Some(self.turn()?)
+        }
         let mut stages = vec![];
         for chase in 0.. {
-            let commit = self.proven()?;
-            if self.gives_back()? || !step && !asked && self.linked()? {
+            let sent = self.answered(|s| {
+                let commit = s.proven()?;
+                if s.gives_back()? || !step && !asked && s.linked()? {
+                    return Ok(None);
+                }
+                let late = s.unfinished()?;
+                s.gather()?;
+                let reached = if late.is_some() {
+                    None
+                } else if own {
+                    s.carry(&commit)?
+                } else {
+                    s.publish(&commit)?
+                };
+                Ok(Some((late, reached)))
+            })?;
+            let Some((late, reached)) = sent else {
                 return Ok(());
-            }
-            let late = self.unfinished()?;
-            self.gather()?;
-            let reached = if late.is_some() {
-                None
-            } else if own {
-                self.carry(&commit)?
-            } else {
-                self.publish(&commit)?
             };
             if let Some(reached) = reached {
                 stages = reached;
@@ -390,7 +423,7 @@ impl Runner<'_> {
         }
         // The next delivery need not wait for this one to be deployed, nor the
         // next agent for what follows. Nothing here may undo what has landed.
-        drop(turn);
+        self.lane = None;
         if !step {
             let _ = jobs::leave(self.c, self.t.s("id"));
         }
@@ -403,7 +436,7 @@ impl Runner<'_> {
         let commit = self.t["evidence"].s("sha").to_owned();
         if self.r["merge"] == "push" && !step {
             self.rests()?;
-            stages.extend(self.deploy(&commit)?)
+            stages.extend(self.answered(|s| s.deploy(&commit))?)
         }
         let delivery = self.w.s("target").trim_start_matches("refs/heads/");
         // What this does not close here, the service does.
@@ -473,25 +506,44 @@ impl Runner<'_> {
     /// language of whoever reads the history.
     pub(super) fn reopen(&mut self, text: &str) -> Result<()> {
         let claim = &self.t["claim"];
+        // The claim of a review that was left aside names nobody: this agent has it now.
+        let agent = self.agent && !claim.b("manual");
+        let watch = claim.b("watched") || agent && !self.c.local();
+        let managed = claim.b("managed") || agent && envvar("RELAIS_MANAGED") == "1";
         let body = json!({"sha":self.t["evidence"]["sha"],"text":text,"work":true,"session":self.t["session"],
-            "manual":claim["manual"],"watch":claim["watched"],"managed":claim["managed"]});
+            "manual":claim["manual"],"watch":watch,"managed":managed});
+        if !self.by_hand {
+            jobs::reopens(self.c, self.t.s("id"))?
+        }
         self.set("refresh", body.compact())
     }
     /// A note that came once the work was handed in, during its review for
     /// instance, goes to the session when nobody else reads it before the
     /// delivery. A person who approves has the thread before them.
-    fn gives_back(&mut self) -> Result<bool> {
+    pub(super) fn gives_back(&mut self) -> Result<bool> {
         let by = self.t["evidence"].s("approval");
         let read = !by.is_empty() && !by.starts_with("auto:");
-        if !self.noted() || read || self.arrived()? {
+        // This job opens no session, and it may have waited for long. Whoever does the
+        // work by hand has the thread before them too.
+        let hand = self.t["claim"].b("manual");
+        let owes = !self.agent && self.stays() && self.noted > 0 && !hand;
+        if !self.noted() && !owes || read || self.arrived()? {
             return Ok(false);
         }
         match self.reopen(NOTED) {
             // A store of an earlier release does not know this step: the note
             // then stays in the thread.
-            Err(e) if matches!(status(&e), 404 | 409) => self.ownership().map(|()| false),
-            done => done.map(|()| true),
+            Err(e) if matches!(status(&e), 404 | 409) => {
+                return self.ownership().map(|()| false);
+            }
+            done => done?,
         }
+        if owes {
+            // This job opens no session: the service has one go on.
+            self.owing = true;
+            return Err(fault(409, NOTED));
+        }
+        Ok(true)
     }
     /// Whether the commit to deliver is on its base already. Only what follows
     /// is left to do: a session would find nothing to change there.
@@ -514,6 +566,9 @@ impl Runner<'_> {
             // The full check is long: it runs on what has landed by now.
             let _ = git::fetch(source(&self.w), self.base());
         }
+        // The ticket loses its evidence there: its work is finished all the same.
+        self.w["handed"] = before.clone().with(json!({"request":request(&self.t)}));
+        git::save(self.c, &self.w)?;
         // A store of an earlier release does not know this step.
         self.reopen(text).map_err(|e| {
             if away(&e) {
@@ -686,16 +741,25 @@ impl Runner<'_> {
         })
     }
     pub fn recheck(mut self) -> Result<V> {
+        // Asked for by the service, its checks count among the jobs of this machine.
+        let seated = self.stays();
+        let mut since = self.t.i("rev");
+        if let Some(rev) = self.opts["since"].as_i64().filter(|_| seated) {
+            // Added since the service chose them, a note is for a session.
+            self.noted = unheard(&self.details()?, Some(rev));
+            since = rev
+        }
         let before = self.t["evidence"].clone();
         // The session had finished, and its checks did not go to their end.
         if !before.is_object() && self.t["state"] == "paused" {
             let w = git::checked(self.c, &self.t)?;
             let details = self.details()?;
             if let Some(handed) = left(&self.t, &w, &self.r, details["events"].list())? {
-                return self.protect(false, |s| {
+                return self.protect(seated, |s| {
+                    jobs::checks(s.c, s.t.s("id"), since)?;
                     s.opts
                         .merge(json!({"manual":true,"recheck":true,"machine":true}));
-                    s.reserve()?;
+                    s.reserve(Some(&handed))?;
                     s.confirm(&handed, false)?;
                     s.verify_or_land()
                 });
@@ -717,13 +781,15 @@ impl Runner<'_> {
             409,
             "Approve the plan before resuming with go."
         );
-        self.protect(false,|s|{
+        self.protect(seated,|s|{
             let w=git::checked(s.c,&s.t)?;
             git::assert_clean(s.c,&w,before.s("sha"))?;
             check!(w["last"]["sha"]==before["sha"],409,"Latest local evidence not found.");
+            jobs::checks(s.c,s.t.s("id"),since)?;
             if pending{s.set("refresh",json!({"sha":before["sha"],"text":tr("Refreshing the branch and checks before approval.")}))?}
             s.opts.merge(json!({"manual":true,"recheck":true,"machine":true}));
-            s.reserve()?;
+            let whole=pending.then_some(false);
+            s.reserve(Some(&before.clone().with(json!({"complete":whole}).compact())))?;
             if s.t["state"]=="landing"{return s.verify_or_land()}
             s.w.without(&["last"]);git::save(s.c,&s.w)?;
             s.confirm(&before,pending)?;

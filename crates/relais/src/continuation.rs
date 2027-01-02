@@ -5,7 +5,7 @@ use crate::{
     client::Client,
     common::*,
     config::State,
-    dossier::{changed, put_off},
+    dossier::{changed, put_off, unsaid},
     git, halt, ipc, jobs, process,
 };
 use std::collections::BTreeMap;
@@ -170,7 +170,7 @@ fn spent(path: &Path, suffix: &str) -> PathBuf {
 }
 /// When to ask again for a ticket, while none of its project can start.
 fn halted(c: &State, t: &V) -> Result<Option<V>> {
-    let at = halt::wait(c, t)?["at"].as_i64();
+    let at = halt::wait(c, t, false)?["at"].as_i64();
     Ok(at.map(|at| json!({"id":t["id"],"at":at.max(now() + 10_000)})))
 }
 /// What came of a launch that was due. One that did not go comes with the time
@@ -483,15 +483,35 @@ pub(crate) fn outcome(c: &State, t: &V, run: &V, began: &str) -> Result<()> {
 /// Marks a ticket whose job ended without its session being at fault: the
 /// machine stopped, the store was out of reach, or another delivery came first.
 /// The service takes it up again as after an outage, and other starts need not
-/// wait.
-pub(crate) fn cut(c: &State, t: &V) -> Result<()> {
-    let own = cut_short(c, t.s("id"))?;
-    let sent = read_json(&own, V::Null)?.i("sent") + 1;
+/// wait. `checks` says that they are all that was left to do.
+pub(crate) fn cut(c: &State, t: &V, checks: bool) -> Result<()> {
+    let sent = read_json(cut_short(c, t.s("id"))?, V::Null)?.i("sent") + 1;
+    let more = json!({"sent":sent,"checks":checks.then_some(true)});
+    mark(c, t, more.compact())
+}
+fn mark(c: &State, t: &V, more: V) -> Result<()> {
     let again = jobs::permits(c, t.s("id"), "again")?;
-    write_json(
-        &own,
-        &json!({"session":t["claim"]["session"],"sent":sent,"again":again,"rev":t["rev"]}),
-    )
+    let own = json!({"session":t["claim"]["session"],"again":again,"rev":t["rev"]});
+    write_json(cut_short(c, t.s("id"))?, &own.with(more))
+}
+/// The same for the checks that a person asked for again and that got no answer, or
+/// no place: the service asks for them in the same words. Their own word counts
+/// for none of its tries. Nothing is left of it when it does not.
+pub(crate) fn recheck(c: &Client, t: &V) -> Result<bool> {
+    mark(c, t, json!({"checks":true}))?;
+    let taken = interrupted(c, t)?;
+    if !taken {
+        ipc::forget(&cut_short(c, t.s("id"))?)
+    }
+    Ok(taken)
+}
+/// Whether those checks are all that is left to do for a ticket that the service
+/// takes up. What was said of it since is for a session.
+pub(crate) fn rechecks(c: &Client, t: &V) -> Result<bool> {
+    let own = read_json(cut_short(c, t.s("id"))?, V::Null)?;
+    Ok(own.b("checks")
+        && (own["rev"] == t["rev"] || unsaid(&c.get(t.s("id"))?, own.i("rev")))
+        && interrupted(c, t)?)
 }
 /// What was cut or answered is left to the person.
 pub(crate) fn leave(c: &State, t: &V) -> Result<()> {
@@ -535,14 +555,24 @@ pub(crate) fn interrupted(c: &Client, t: &V) -> Result<bool> {
         return Ok(false);
     }
     // A person pauses a ticket too: nothing has changed on this one since, but
-    // for the notes it was given.
+    // for the notes it was given. Whoever asks for its checks again knows what
+    // stopped it.
+    let checks = own.b("checks");
     Ok(match t["point"].s("kind") {
-        "machine" => true,
-        "pause" => {
-            own["rev"] == t["rev"]
-                || own.has("rev") && changed(&c.get(t.s("id"))?, own.i("rev")) == 0
+        kind if kind == "pause" || checks => {
+            let same = own["rev"] == t["rev"]
+                || own.has("rev") && changed(&c.get(t.s("id"))?, own.i("rev")) == 0;
+            same && (!checks || untouched(c, t))
         }
-        _ => false,
+        kind => kind == "machine",
+    })
+}
+/// Whether the worktree of a ticket still has the work whose checks are to be played
+/// again. Whoever has changed it since knows what comes next.
+fn untouched(c: &State, t: &V) -> bool {
+    git::read(c, t.s("id")).is_ok_and(|w| {
+        let commit = t["evidence"]["sha"].as_str();
+        git::holds(&w, commit.unwrap_or(git::handed(&w))).unwrap_or(false)
     })
 }
 

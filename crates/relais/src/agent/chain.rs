@@ -277,8 +277,15 @@ impl Runner<'_> {
         let stages = self.recorded(stages)?;
         for one in all {
             let sha = &one["evidence"]["sha"];
-            let body = json!({"sha":sha,"delivery":delivery,"stages":stages});
-            self.c.change(&one, "land", body.compact())?;
+            let body = json!({"sha":sha,"delivery":delivery,"stages":stages}).compact();
+            let (done, again) = self.patient(|s| s.c.change(&one, "land", body.clone()));
+            let Err(refused) = done else { continue };
+            // The store may have closed it with an answer that was lost.
+            let now = self.patient(|s| s.c.ticket(one.s("id"))).0?;
+            if !again || now["state"] != "delivered" {
+                return Err(refused);
+            }
+            let _ = self.c.changed(&now, "land");
         }
         Ok(())
     }

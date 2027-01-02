@@ -17,7 +17,8 @@ import { fileURLToPath } from 'node:url';
  * milliseconds, each of its requests waits, or which one alone and how long.
  * `hush` names one and how long nothing answers any more, once the store has
  * taken the first of its requests. The file `down`, once a test or a command
- * writes it, says how many of the next requests fail, whatever they ask.
+ * writes it, says how many of the next requests fail, whatever they ask. Empty,
+ * it has them all fail for as long as it is there.
  */
 export async function proxy(t, url, how) {
   const { older = false, fail = {}, lost = {}, late = {}, hush = {}, down } = how;
@@ -32,7 +33,7 @@ let quiet = 0;
 function silent(down) {
   if (Date.now() < quiet) return true;
   if (!down || !existsSync(down)) return false;
-  // Empty, it is still being written.
+  // Empty, it may be still being written.
   const left = readFileSync(down, 'utf8').trim();
   if (left === '1') rmSync(down);
   else if (left) writeFileSync(down, String(left - 1));

@@ -2,7 +2,7 @@
 //! said about how to work: Claude Code knows. What is added is what a new
 //! session cannot find by itself: the thread of the ticket, and what the
 //! tickets delivered before it on the same subject have left.
-use crate::{client::Client, common::*, dossier::Change, git};
+use crate::{client::Client, common::*, dossier::Change, elsewhere, git};
 use std::{cmp::Reverse, collections::BTreeMap};
 
 /// Earlier deliveries quoted, and the room they share.
@@ -15,6 +15,9 @@ const RULES: &str = r#"Stay on this branch. Do not push or open a request. Once 
 const QUESTION: &str = r#"If you cannot go on without a decision from the person, stop and end your message with {"question":"context and question","choices":["option and effect","other option and effect"],"recommendation":"option and reason"}. Only when they must see or hear something to decide, add "images":["/absolute/path.png"] (up to 6) or "sound":"/absolute/path.mp3", 1 MB each, saved outside this folder."#;
 const CLOSING: &str = r#"Close with a message for whoever takes the subject up next, under 1,800 characters and entirely in the language of the request above: first what is left to do, then what is done and decided, what you tried that did not work, and where it is in the code."#;
 const AGAIN: &str = "Take it into account and finish the ticket. Then write your closing message in full, even if you had closed already: only your last message is kept.";
+/// The same once its work goes back to it, after the message it closed with.
+pub(crate) const CLOSE: &str =
+    "Once done, write your closing message in full again: only your last message is kept.";
 const REPORT_AGAIN: &str = "Take it into account, then write your report in full, even if you had written it already: only your last message is kept.";
 const REPORT: &str = r#"This asks for a written result, not a change: leave every file as you found it. Your last message is the report the person reads, in Markdown, up to 10,000 characters. It must stand alone, with what you checked and how."#;
 const REVIEW: &str = r#"Review this delivery independently. Check the entire diff against the criteria, trace what could break and look for tests that prove nothing. Read any context you need together. Change no file. Skip rerunning a full suite that already passed. End with only {"ok":true,"text":"what you checked, or the blocking defects"}, under 1,500 characters in the language of the request. Use false only for a defect that must be fixed before delivery."#;
@@ -49,6 +52,9 @@ pub(crate) fn before(c: &Client, t: &V, parents: &[V]) -> Result<Vec<V>> {
             .iter()
             .any(|f| touches(f, &t["scope"]))
     });
+    for row in &mut found {
+        elsewhere::clear(c, row)
+    }
     Ok(found)
 }
 fn quoted(rows: &[V]) -> String {

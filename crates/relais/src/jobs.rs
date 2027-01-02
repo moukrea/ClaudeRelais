@@ -2,8 +2,8 @@
 //! signal. Jobs survive the foreground terminal, preserving an explicit
 //! handoff to the user's Questions companion.
 use crate::{
-    agent, client::Client, common::*, config::State, continuation, desk::service, halt, ipc,
-    process::Cancel,
+    agent, backlog, client::Client, common::*, config::State, continuation, desk::service,
+    dossier::unheard, git, halt, ipc, process::Cancel,
 };
 use rusqlite::{params, Connection, TransactionBehavior};
 use std::collections::BTreeSet;
@@ -91,7 +91,7 @@ pub(crate) fn slots<T>(c: &State, run: impl FnOnce(&Connection) -> Result<T>) ->
     let mut db = Connection::open(c.home.join("runtime.sqlite"))?;
     db.busy_timeout(crate::store::PATIENCE)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    tx.execute_batch("CREATE TABLE IF NOT EXISTS slots(path TEXT PRIMARY KEY NOT NULL); CREATE TABLE IF NOT EXISTS starting(path TEXT PRIMARY KEY NOT NULL,pid INTEGER NOT NULL,stamp TEXT); CREATE TABLE IF NOT EXISTS delivering(path TEXT PRIMARY KEY NOT NULL,pid INTEGER NOT NULL,stamp TEXT);")?;
+    tx.execute_batch("CREATE TABLE IF NOT EXISTS slots(path TEXT PRIMARY KEY NOT NULL); CREATE TABLE IF NOT EXISTS starting(path TEXT PRIMARY KEY NOT NULL,pid INTEGER NOT NULL,stamp TEXT); CREATE TABLE IF NOT EXISTS delivering(path TEXT PRIMARY KEY NOT NULL,pid INTEGER NOT NULL,stamp TEXT); CREATE TABLE IF NOT EXISTS waiting(path TEXT PRIMARY KEY NOT NULL,pid INTEGER NOT NULL,stamp TEXT);")?;
     let out = run(&tx)?;
     tx.commit()?;
     Ok(out)
@@ -100,7 +100,8 @@ pub(crate) fn slots<T>(c: &State, run: impl FnOnce(&Connection) -> Result<T>) ->
 fn limit(c: &State) -> Result<i64> {
     Ok(c.recipe("")?.i("maxRuns"))
 }
-/// How many processes were started and have not taken their ticket yet.
+/// How many processes wait in one of these lists: those that were started and
+/// have not taken their ticket yet, or those that want their place back.
 fn launched(db: &Connection, table: &str) -> Result<i64> {
     let mut n = 0;
     for row in crate::store::all(db, &format!("SELECT path,pid,stamp FROM {table}"), [])? {
@@ -130,13 +131,15 @@ fn used(db: &Connection) -> Result<i64> {
 /// How many requests a device begins to ask about at once: they wait for no
 /// place, and a service that starts may have many to catch up with.
 const LOOKS: i64 = 3;
-fn available(db: &Connection, path: &str, limit: i64) -> Result<bool> {
-    Ok(!starting(db, path)? && used(db)? < limit)
+/// How many more agents may start now. The work under way goes before them: a
+/// place that one of its jobs wants back is not for a new one.
+fn free_places(db: &Connection, limit: i64) -> Result<i64> {
+    Ok(limit - used(db)? - launched(db, "waiting")?)
 }
 /// Gives one of the places of this machine to the agent of a ticket.
 fn place(db: &Connection, path: &str, limit: i64) -> Result<()> {
     check!(
-        available(db, path, limit)?,
+        !starting(db, path)? && used(db)? < limit,
         409,
         "This machine already runs as many jobs as its settings allow"
     );
@@ -154,6 +157,28 @@ pub(crate) fn seat(c: &State, id: &str) -> Result<()> {
         }
         place(db, &name, most)
     })
+}
+/// Takes a place again for the agent of a ticket that had left its own, as soon as
+/// there is one: no new agent starts by itself before that.
+pub(crate) fn back(c: &State, id: &str, stop: &Cancel) -> Result<()> {
+    let path = marker(c, id)?;
+    let name = path.to_string_lossy();
+    let pid = std::process::id() as i64;
+    let done = loop {
+        match seat(c, id) {
+            Err(e) if status(&e) == 409 => {}
+            done => break done,
+        }
+        let asked = slots(c, |db| enlist(db, "waiting", &name, pid));
+        let waits = || crate::forge::rest(stop, Duration::from_secs(2));
+        if let Err(e) = asked.and_then(|_| waits()) {
+            break Err(e);
+        }
+    };
+    slots(c, |db| {
+        Ok(db.execute("DELETE FROM waiting WHERE path=?", [name.as_ref()])?)
+    })?;
+    done
 }
 /// Leaves the place of an agent whose work is approved: another one may start
 /// while it is merged, then deployed.
@@ -179,7 +204,7 @@ pub(crate) fn seated(c: &State, id: &str) -> Result<bool> {
 /// How many more agents this machine takes now.
 pub(crate) fn room(c: &State) -> Result<i64> {
     let most = limit(c)?;
-    slots(c, |db| Ok(most - used(db)?))
+    slots(c, |db| free_places(db, most))
 }
 /// The process that was started for this ticket and has not taken its place yet.
 fn starting(db: &Connection, path: &str) -> Result<bool> {
@@ -217,10 +242,10 @@ pub(crate) fn engaged(c: &State, id: &str) -> Result<Option<bool>> {
     })
 }
 /// Says something of this process to the others.
-fn tell(c: &State, id: &str, key: &str, now: bool) -> Result<()> {
+fn tell(c: &State, id: &str, key: &str, now: V) -> Result<()> {
     let own = running(c, id)?;
-    if own.i("pid") == std::process::id() as i64 && own.b(key) != now {
-        write_json(marker(c, id)?, &own.with(json!({(key):now})))?;
+    if own.i("pid") == std::process::id() as i64 && own[key] != now {
+        write_json(marker(c, id)?, &own.with(json!({(key):now})).compact())?;
         ipc::signal(&c.home.join("capacity.changed"))
     }
     Ok(())
@@ -229,12 +254,22 @@ fn tell(c: &State, id: &str, key: &str, now: bool) -> Result<()> {
 /// if someone cuts it short, and what was set aside for it may go to another
 /// ticket.
 pub(crate) fn idle(c: &State, id: &str, now: bool) -> Result<()> {
-    tell(c, id, "idle", now)
+    tell(c, id, "idle", json!(now.then_some(true)))
 }
 /// The same for a deployment, which may last for hours: its agent has ended. It
 /// is not cut short for all that.
 pub(crate) fn paid(c: &State, id: &str) -> Result<()> {
-    tell(c, id, "paid", true)
+    tell(c, id, "paid", json!(true))
+}
+/// Says of this process that it only plays the checks of a finished work again. What
+/// is said of its ticket after the revision `since` is for a session.
+pub(crate) fn checks(c: &State, id: &str, since: i64) -> Result<()> {
+    tell(c, id, "checks", json!(since))
+}
+/// Says of this process that it has taken a delivery back to work: whoever did that
+/// work by hand counts on it, and would not know that it is gone.
+pub(crate) fn reopens(c: &State, id: &str) -> Result<()> {
+    tell(c, id, "reopens", json!(true))
 }
 /// Ends the process that only waits for the host of a request, once nothing is
 /// left to do with that request. One that has begun to merge or to deploy goes
@@ -310,6 +345,10 @@ const FASTER: [&str; 3] = [
     "Another ticket changes the same files: ",
     "This machine already runs as many jobs as its settings allow",
 ];
+/// Whether these words say that no place is left, on this machine or in a project.
+pub(crate) fn full(why: &str) -> bool {
+    [FASTER[0], FASTER[2]].iter().any(|text| why.contains(text))
+}
 /// When a launch that did nothing may be tried again, and why it was refused:
 /// the ticket had just been taken, a place had gone, a network was down. Its
 /// permit is given back once its process has ended with the ticket as it was.
@@ -387,7 +426,8 @@ pub(crate) fn can_launch(c: &State, id: &str) -> Result<bool> {
     let path = marker(c, id)?;
     let most = limit(c)?;
     slots(c, |db| {
-        Ok(!path.exists() && available(db, &path.to_string_lossy(), most)?)
+        let name = path.to_string_lossy();
+        Ok(!path.exists() && !starting(db, &name)? && free_places(db, most)? > 0)
     })
 }
 pub(crate) fn interrupt(c: &State, id: &str) -> Result<bool> {
@@ -508,9 +548,11 @@ fn freed(c: &Client, id: &str) -> Result<Option<bool>> {
         return Ok(Some(false));
     }
     let t = c.ticket(id)?;
+    let job = read_json(marker(c, id)?, V::Null).unwrap_or_default();
+    let hand = t["claim"].b("manual") && t["state"] == "working" && !job.b("reopens");
     if !crate::common::active(&t)
         || t["claim"]["device"] != c.device()
-        || t["claim"].b("manual") && t["state"] == "working"
+        || hand
         || continuation::delivers(c, &t)? && service::runs(c)
     {
         unmark(c, id)?;
@@ -518,17 +560,28 @@ fn freed(c: &Client, id: &str) -> Result<Option<bool>> {
     }
     interrupted(c, &t).map(Some)
 }
-/// Frees a ticket whose process is gone, and marks that nothing else stopped it.
+/// Frees a ticket whose process is gone, and marks that nothing else stopped it. One
+/// that only had its checks played has them played again: the mark of that job says
+/// so, or its claim where that mark is lost. A note that came meanwhile is for a
+/// session, which reads it first.
 fn interrupted(c: &Client, t: &V) -> Result<bool> {
+    let id = t.s("id");
+    let job = read_json(marker(c, id)?, V::Null).unwrap_or_default();
+    // On this machine, a start typed in a terminal leaves no more on its claim.
+    let bare = !c.local() && backlog::bare(&t["claim"]);
+    let since = job["checks"].as_i64();
+    let checks = t["state"] == "working" && (since.is_some() || bare);
+    let checks = checks && unheard(&c.get(id)?, since) == 0;
     let freed = match agent::free(c, t) {
         // Someone else has just changed it, which is an event.
         Err(e) if status(&e) == 409 => return Ok(false),
         freed => freed?,
     };
     if freed["state"] == "paused" {
-        continuation::cut(c, &freed)?
+        let stands = || git::read(c, id).and_then(|w| git::stands(&w));
+        continuation::cut(c, &freed, checks && stands().unwrap_or(false))?
     }
-    unmark(c, t.s("id"))?;
+    unmark(c, id)?;
     Ok(true)
 }
 /// When the store takes the silence of a claim for a doubt, as `stale` says it.
@@ -541,14 +594,16 @@ pub(crate) fn doubted(t: &V) -> i64 {
 /// `sweep` has those that a mark tells of.
 pub(crate) fn lost(c: &Client, t: &V) -> Result<bool> {
     let (id, claim) = (t.s("id"), &t["claim"]);
-    // A store on this machine hears nothing of a job while it lasts.
+    // A store on this machine hears nothing of a job while it lasts, and no store
+    // hears of one that only plays the checks again.
     let silent = if c.local() {
         claim.b("managed")
     } else {
         claim.b("watched") && t.b("stale")
     };
-    let agent = silent && !claim.b("manual") && !t.has("point");
     let lands = t["state"] == "landing" && !t["evidence"].has("approval");
+    let silent = silent || (lands || t["state"] == "working") && backlog::bare(claim);
+    let agent = silent && !claim.b("manual") && !t.has("point");
     let begun = lands || matches!(t.s("state"), "working" | "review");
     if !begun || claim["device"] != c.device() || !agent || held(c, id)? {
         return Ok(false);
@@ -734,6 +789,8 @@ fn detached(c: &State, t: &V, cwd: Option<&Path>, options: &V) -> Result<Task> {
         cmd.args(["land", &id]);
     } else if options.b("sync") {
         cmd.args(["sync", &id]);
+    } else if options.b("recheck") {
+        cmd.args(["recheck", &id]);
     } else if options.b("bundle") && t.has("bundle") {
         cmd.args(["bundle", t.s("bundle"), "--start", "--from", &id]);
     } else {
@@ -824,9 +881,8 @@ fn detached(c: &State, t: &V, cwd: Option<&Path>, options: &V) -> Result<Task> {
         done,
     })
 }
-/// Keeps the place of a process that was just started, until it takes its ticket.
-fn awaited(db: &Connection, table: &str, path: &str, task: &Task) -> Result<V> {
-    let pid = task.data.i("pid");
+/// Adds the process of a ticket to one of the lists of those that wait.
+fn enlist(db: &Connection, table: &str, path: &str, pid: i64) -> Result<V> {
     let stamp = stamp(pid);
     db.execute(
         &format!("INSERT OR REPLACE INTO {table}(path,pid,stamp) VALUES(?,?,?)"),
@@ -847,12 +903,13 @@ pub(crate) fn launch(c: &State, t: &V, cwd: Option<&Path>, options: &V) -> Resul
             "This ticket is already running here."
         );
         check!(
-            used(db)? < most,
+            free_places(db, most)? > 0,
             409,
             "This machine already runs as many jobs as its settings allow"
         );
         let task = detached(c, t, cwd, options)?;
-        awaited(db, "starting", &name, &task)?;
+        // Its place is kept until it takes its ticket.
+        enlist(db, "starting", &name, task.data.i("pid"))?;
         Ok(task)
     })
 }
@@ -875,9 +932,10 @@ pub(crate) fn when_free(c: &State, t: &V, permit: &Path, options: &V) -> Result<
         } else if delivers {
             !starting(db, &name)?
         } else {
-            available(db, &name, most)?
+            !starting(db, &name)? && free_places(db, most)? > 0
         };
-        if path.exists() || !free || !delivers && halt::wait(c, t)?.is_object() {
+        let checks = options.b("recheck");
+        if path.exists() || !free || !delivers && halt::wait(c, t, checks)?.is_object() {
             return Ok(None);
         }
         let log = fs::metadata(dir(c, id)?.join("launcher.log")).map_or(0, |m| m.len());
@@ -893,10 +951,11 @@ pub(crate) fn when_free(c: &State, t: &V, permit: &Path, options: &V) -> Result<
             }
         };
         let table = if delivers { "delivering" } else { "starting" };
-        let launch = launch.with(awaited(db, table, &name, &task)?).compact();
+        let own = enlist(db, table, &name, task.data.i("pid"))?;
+        let launch = launch.with(own).compact();
         write_json(permit, &launch)?;
         if !delivers {
-            halt::probe(c, t, &launch)?
+            halt::probe(c, t, checks, &launch)?
         }
         Ok(Some(task))
     })
@@ -981,6 +1040,36 @@ mod tests {
             unsafe { libc::kill(pid as i32, libc::SIGKILL) };
             assert_eq!(end.join().unwrap()?, Some(signal));
         }
+        Ok(())
+    }
+    #[test]
+    fn no_new_agent_has_the_place_that_another_one_wants_back() -> Result<()> {
+        let (_tmp, c) = crate::tests::isolated()?;
+        let ids = ["R-AAAAAAAAAA", "R-BBBBBBBBBB", "R-CCCCCCCCCC"];
+        let take = |id: &str| Lock::take(&c, &json!({"id":id,"project":"demo"}), true);
+        let _held = ids.map(take).into_iter().collect::<Result<Vec<_>>>()?;
+        leave(&c, ids[0])?;
+        let other = take("R-DDDDDDDDDD")?;
+        let (state, stop) = (State::clone(&c), Cancel::default());
+        let token = stop.clone();
+        let waits = std::thread::spawn(move || back(&state, "R-AAAAAAAAAA", &token).is_ok());
+        // It asks for it once it has seen that there is none.
+        let timer = Instant::now();
+        while room(&c)? == 0 && timer.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(20))
+        }
+        assert_eq!(room(&c)?, -1);
+        drop(other);
+        assert!(room(&c)? <= 0 && !can_launch(&c, "R-DDDDDDDDDD")?);
+        assert!(waits.join().unwrap() && seated(&c, ids[0])?);
+        assert_eq!(room(&c)?, 0);
+        // Stopped while it waits, it wants nothing any more.
+        leave(&c, ids[0])?;
+        let other = take("R-DDDDDDDDDD")?;
+        stop.stop();
+        assert!(back(&c, ids[0], &stop).is_err());
+        drop(other);
+        assert_eq!(room(&c)?, 1);
         Ok(())
     }
     /// A ticket in a store of its own.
