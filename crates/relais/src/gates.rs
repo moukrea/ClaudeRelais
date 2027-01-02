@@ -560,7 +560,7 @@ fn on_copy<T>(
     let dir = c.root.join("verify");
     private_dir(&dir)?;
     let w = json!({"id":id,"path":dir.join(&id),"repo":repo});
-    git(repo, &["worktree", "add", "--detach", w.s("path"), commit])?;
+    add_worktree(repo, &["--detach", w.s("path"), commit])?;
     let result = work(&w);
     git(repo, &["worktree", "remove", "--force", w.s("path")])?;
     result

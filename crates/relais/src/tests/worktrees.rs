@@ -1612,6 +1612,28 @@ fn a_branch_that_another_ticket_brings_in_is_waited_for() -> Result<()> {
     assert_eq!(rev(&root, "refs/remotes/origin/main")?, at(&root, "main")?);
     Ok(())
 }
+#[test]
+fn a_worktree_that_another_command_of_git_deletes_as_it_begins_is_made_again() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("project");
+    fs::create_dir(&root)?;
+    git(&root, &["init", "-q", "-b", "main"])?;
+    let named = ["-c", "user.name=Test", "-c", "user.email=test@localhost"];
+    let commit = ["commit", "-q", "--allow-empty", "-m", "One"];
+    git(&root, &[&named[..], &commit].concat())?;
+    // Git cannot write there what it has to keep of it.
+    let records = root.join(".git/worktrees");
+    fs::write(&records, "")?;
+    let other = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(400));
+        fs::remove_file(records)
+    });
+    let copy = tmp.path().join("copy");
+    add_worktree(&root, &["--detach", &copy.to_string_lossy(), "main"])?;
+    other.join().unwrap()?;
+    assert_eq!(at(&copy, "HEAD")?, at(&root, "main")?);
+    Ok(())
+}
 /// Built on the ticket of the fixture, which has this commit.
 fn on(sha: &str) -> Under {
     Under {

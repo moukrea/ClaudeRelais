@@ -52,8 +52,8 @@ pub(crate) fn command(cwd: &Path) -> Command {
 const LIMIT: u64 = 300;
 pub(crate) fn run(cwd: &Path, args: &[&str], allow: bool, max: usize) -> Result<String> {
     let mut cmd = command(cwd);
-    if matches!(args[0], "fetch" | "push" | "ls-remote") {
-        // Why a remote did not answer is read here, not only shown.
+    if matches!(args[0], "fetch" | "push" | "ls-remote" | "worktree") {
+        // Why it did not succeed is read here, not only shown.
         cmd.env("LC_ALL", "C");
     }
     let out = capture(cmd.args(args), LIMIT, max).map_err(|e| anyhow!("Git {} · {e}", args[0]))?;
@@ -859,11 +859,9 @@ pub(crate) fn again(c: &State, t: &V) -> Result<()> {
     let branch = w.s("branch");
     // Someone may have deleted its branch since. Its commit is there for a while.
     if rev(dir, &format!("refs/heads/{branch}"))?.is_empty() {
-        let sha = w["tidied"].s("sha");
-        git(dir, &["worktree", "add", "-b", branch, &here, sha])?;
-    } else {
-        git(dir, &["worktree", "add", &here, branch])?;
+        git(dir, &["branch", branch, w["tidied"].s("sha")])?;
     }
+    add_worktree(dir, &[&here, branch])?;
     // What was installed there has gone with it.
     w.without(&["tidied", "prepared"]);
     save(c, &w)
@@ -1001,7 +999,7 @@ pub(crate) fn remake(c: &State, t: &V) -> Result<Option<&'static str>> {
         crate::ipc::forget(&record);
         return Ok(begun.then_some("Its files were lost: work begins again in another worktree."));
     }
-    git(&dir, &["worktree", "add", &at, &branch])?;
+    add_worktree(&dir, &[&at, &branch])?;
     // A merge that was open there is gone too.
     w.without(&["conflicts"]);
     renounce(c, &mut w)?;
@@ -1469,23 +1467,38 @@ pub(crate) fn tip(dir: &Path, name: &str, way: &V) -> Result<String> {
     }
     Ok(own)
 }
+/// Runs a command of Git again, as long as what another one does at the same
+/// moment has it refused.
+fn insist(dir: &Path, args: &[&str], crossed: impl Fn(&str) -> bool) -> Result<()> {
+    for wait in [100, 300, 900] {
+        match git(dir, args) {
+            Err(e) if crossed(&e.to_string()) => std::thread::sleep(Duration::from_millis(wait)),
+            done => return done.map(drop),
+        }
+    }
+    git(dir, args).map(drop)
+}
 /// Brings a branch of the remote in. The tickets of a clone may do so at the
 /// same moment: Git lets one of them write it, and refuses the others at once.
 pub(crate) fn fetch(dir: &Path, branch: &str) -> Result<()> {
     let both = format!("+refs/heads/{branch}:refs/remotes/origin/{branch}");
-    let args = ["fetch", "--quiet", "--no-tags", "origin", &both];
     // In the words of the former releases of Git, then of those since 2.51.
-    let held = |e: &anyhow::Error| {
+    let held = |said: &str| {
         re!(r"cannot lock ref|unable to update local ref|fetching ref \S+ failed: (reference already exists|reference does not exist|incorrect old value)")
-            .is_match(&e.to_string())
+            .is_match(said)
     };
-    for wait in [100, 300, 900] {
-        match git(dir, &args) {
-            Err(e) if held(&e) => std::thread::sleep(Duration::from_millis(wait)),
-            done => return done.map(drop),
-        }
-    }
-    git(dir, &args).map(drop)
+    insist(
+        dir,
+        &["fetch", "--quiet", "--no-tags", "origin", &both],
+        held,
+    )
+}
+/// Makes a worktree. The upkeep of Git, which most of its commands start, takes
+/// one that is just begun for broken and deletes what Git has written of it.
+pub(crate) fn add_worktree(dir: &Path, how: &[&str]) -> Result<()> {
+    let args = [&["worktree", "add"][..], how].concat();
+    let crossed = |said: &str| re!("worktrees/|could not find created worktree").is_match(said);
+    insist(dir, &args, crossed)
 }
 pub(crate) fn current_base(c: &State, project: &str, r: &V, t: &V) -> Result<V> {
     base_by(c, project, r, t, &way(t, r))
@@ -1715,17 +1728,8 @@ pub(crate) fn prepare_on(c: &State, t: &V, r: &V, worker: bool, under: &Under) -
             "Orphan branch or worktree. Inspect before resuming."
         );
         private_dir(path.parent().unwrap())?;
-        git(
-            source(&s),
-            &[
-                "worktree",
-                "add",
-                "-B",
-                &branch,
-                path.to_str().context("Unexpected worktree")?,
-                &start,
-            ],
-        )?;
+        let at = path.to_str().context("Unexpected worktree")?;
+        add_worktree(source(&s), &["-B", &branch, at, &start])?;
         let on = built.then(|| json!({"ids":under.ids,"sha":under.sha,"ground":ground}));
         w=json!({"id":id,"project":project,"path":path,"branch":branch,"base":start,"baseRef":s["baseRef"],"repo":s["repo"],
             "target":s["target"],"targetSha":s["targetSha"],"spec":spec,"bundle":t["bundle"],"stageHead":s["stageHead"],
