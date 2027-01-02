@@ -1,5 +1,5 @@
 use super::*;
-use crate::{backlog, chain, forge, gates};
+use crate::{backlog, chain, desk, forge, gates};
 fn labels() -> &'static V {
     static DATA: OnceLock<V> = OnceLock::new();
     &DATA.get_or_init(|| {
@@ -221,6 +221,11 @@ pub(crate) fn point(p: &V, id: &str) -> String {
 fn queued(t: &V) -> bool {
     let recipe = State::here().and_then(|s| s.recipe(t.s("project")));
     recipe.is_ok_and(|r| r.b("autoStart"))
+}
+/// Whether the service of this device has an agent read this work in its turn.
+fn read_alone(t: &V) -> bool {
+    let here = Client::here().ok();
+    here.is_some_and(|c| backlog::awaits_review(&c, t).unwrap_or(false) && desk::service::runs(&c))
 }
 /// How a ticket that has stopped goes on, on the device that has its work.
 fn stopped(t: &V) -> Option<String> {
@@ -475,6 +480,9 @@ fn ticket(data: &V) -> String {
                 ("landing", _) => "Deliver with claude-relais land ",
                 ("delivered", _) if t.has("findings") && !detail => {
                     "Read findings with claude-relais show "
+                }
+                ("review", _) if read_alone(t) => {
+                    "Its review begins in its turn: claude-relais status --plan. Now: claude-relais review "
                 }
                 ("review", _) => "Independent review with claude-relais review ",
                 ("approval", "forge") => "Check the merge with claude-relais sync ",

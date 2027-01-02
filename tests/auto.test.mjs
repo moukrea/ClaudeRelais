@@ -4462,12 +4462,17 @@ test('So are the merge of a request and the deployment after it', async (t) => {
 // This machine runs one agent at a time, and its project more tickets.
 const phoneless = (t) => {
   const f = start(t, 'apart');
-  const [gate, phone] = ['agent', 'phone'].map((name) => join(f.tmp, name));
+  const names = ['agent', 'phone', 'broken', 'played'];
+  const [gate, phone, broken, played] = names.map((name) => join(f.tmp, name));
   Object.assign(f.env, { FAKE_CLAUDE_GATE: gate, RELAIS_TEST_RETRY_MS: '300' });
   f.rule();
   f.cli('tune', '--max-runs', '1');
   f.cli('admin', 'update-project', 'demo', '--parallel', '3');
-  const check = `if [ -e note1.txt ] && [ ! -e '${phone}' ]; then echo no phone; exit 75; fi`;
+  const check = [
+    `[ -e note1.txt ] || exit 0; echo x >> '${played}'`,
+    `[ ! -e '${broken}' ] || { echo it does not ring; exit 1; }`,
+    `[ -e '${phone}' ] || { echo no phone; exit 75; }`,
+  ].join('; ');
   const own = ['--check', check, '--auto-start', '--day-budget', '50', '--trusted', '--accept'];
   f.cli('init', '--project', 'demo', ...own);
   f.note = (n) => {
@@ -4490,6 +4495,30 @@ const phoneless = (t) => {
       () => /check gave no answer · tried again at \d/.test(f.plan()),
       () => 'the wait of its check · ' + run.log() + f.plan(),
     );
+  // A person stops it there.
+  f.stops = async (id) => {
+    f.cli('stop', id);
+    await until(() => !existsSync(marker(f, id)), 'the end of its job');
+  };
+  // They ask for its checks again, and the service plays them until it has an answer.
+  f.replays = async (run, id) => {
+    await f.stops(id);
+    assert.equal(f.run('recheck', id).status, 1);
+    await f.waits(run);
+  };
+  // The machine stops, with all that runs on it.
+  f.cuts = async (run, id) => {
+    const { pid } = JSON.parse(readFileSync(marker(f, id), 'utf8'));
+    for (const one of [run.child.pid, pid]) process.kill(one, 'SIGKILL');
+    await until(() => over(pid), 'the end of the job');
+  };
+  // What they ask for finds no place, and the service promises to do it.
+  f.asks = (...args) => {
+    const { status, stdout, stderr } = f.run(...args);
+    assert.equal(status, 0, stderr);
+    assert.match(stdout, /^This (project|machine) already runs as many /);
+    assert.match(stdout, /\. The service goes on with it at the next place, before any new ticket\./);
+  };
   f.ends = (run, ...ids) =>
     until(
       () => ids.every((id) => f.get(id).state === 'delivered'),
@@ -4527,23 +4556,46 @@ test('A check that waited for an answer when its machine stopped is played again
   const first = f.note(1);
   let run = f.service();
   await f.waits(run);
-  const { pid } = JSON.parse(readFileSync(marker(f, first), 'utf8'));
-  run.child.kill('SIGKILL');
-  process.kill(pid, 'SIGKILL');
-  await until(() => over(pid), 'the end of the job');
+  await f.cuts(run, first);
   f.plugs();
   run = f.service();
   await f.ends(run, first);
   assert.deepEqual(f.roles(first), ['worker']);
 });
 
+for (const left of ['the mark of its job', 'nothing'])
+  test(`So are those asked for again by a person, without a session · left with ${left}`, async (t) => {
+    const f = phoneless(t);
+    const first = f.note(1);
+    let run = f.service();
+    await f.waits(run);
+    await f.replays(run, first);
+    await f.cuts(run, first);
+    if (left === 'nothing') {
+      rmSync(marker(f, first));
+      f.plugs();
+      run = f.service();
+      await f.ends(run, first);
+    } else {
+      // What they find is for whoever asked.
+      writeFileSync(join(f.tmp, 'broken'), '');
+      run = f.service();
+      await until(
+        () => f.get(first).point?.kind === 'return',
+        () => 'their failure · ' + run.log() + f.plan(),
+      );
+      await pause(1000);
+      assert.equal(f.get(first).state, 'paused');
+    }
+    assert.deepEqual(f.roles(first), ['worker']);
+  });
+
 test('What a person asks for again without an answer is played later by the service', async (t) => {
   const f = phoneless(t);
   const first = f.note(1);
   const run = f.service();
   await f.waits(run);
-  f.cli('stop', first);
-  await until(() => !existsSync(marker(f, first)), 'the end of its job');
+  await f.stops(first);
   const { status, stderr } = f.run('recheck', first);
   assert.equal(status, 1);
   assert.match(stderr, /check could not answer \(exit 75\)\. .* · claude-relais recheck R-/);
@@ -4551,6 +4603,33 @@ test('What a person asks for again without an answer is played later by the serv
   await f.ends(run, first);
   assert.deepEqual(f.roles(first), ['worker']);
 });
+
+// Until when nobody starts a session here.
+const later = () => Date.now() + 3600_000;
+for (const [why, file, held] of [
+  ['the quota is used up', 'outage.json', () => ({ '': { until: later() } })],
+  [
+    'Claude Code asks something',
+    join('halted', 'openings', 'demo.json'),
+    () => ({ project: 'demo', why: 'Claude Code asks', tries: 1, said: Date.now(), at: later() }),
+  ],
+])
+  test(`These checks open no session, and do not wait either while ${why}`, async (t) => {
+    const f = phoneless(t);
+    const first = f.note(1);
+    const run = f.service();
+    await f.waits(run);
+    await f.stops(first);
+    const path = join(f.dir, 'profiles', 'local', file);
+    mkdirSync(join(path, '..'), { recursive: true });
+    writeFileSync(path, JSON.stringify(held()));
+    const next = f.note(2);
+    assert.equal(f.run('recheck', first).status, 1);
+    f.plugs();
+    await f.ends(run, first);
+    await pause(500);
+    assert.deepEqual([f.roles(first), f.get(next).state], [['worker'], 'open']);
+  });
 
 // When something first happened to a ticket.
 const began = (f, id, action) => f.cli('show', id).events.findLast((e) => e.action === action).at;
@@ -4572,6 +4651,248 @@ test('A new ticket does not take the place that a check waits for', async (t) =>
   f.lets(2);
   await f.ends(run, early, next, last);
   assert.ok(began(f, early, 'submit') <= began(f, last, 'claim'), f.said(early).join('\n'));
+});
+
+test('A check asked for again in a project that is full is played before any new ticket', async (t) => {
+  const f = phoneless(t);
+  f.cli('admin', 'update-project', 'demo', '--parallel', '1');
+  f.holds(2);
+  const [early, next, last] = [1, 2, 3].map(f.note);
+  const run = f.service();
+  await f.waits(run);
+  f.cli('stop', early);
+  await f.opens(run, 2);
+  f.plugs();
+  f.asks('recheck', early);
+  f.lets(2);
+  await f.ends(run, early, next, last);
+  assert.deepEqual(f.roles(early), ['worker']);
+  assert.ok(began(f, early, 'submit') <= began(f, last, 'claim'), f.said(early).join('\n'));
+});
+
+test('Checks that had passed are all played again in their turn, whatever is left to spend', async (t) => {
+  const f = phoneless(t);
+  f.plugs();
+  f.cli('admin', 'update-project', 'demo', '--parallel', '1', '--approval', 'person');
+  f.holds(2);
+  const first = f.note(1);
+  f.note(2);
+  const run = f.service();
+  await f.opens(run, 2);
+  assert.deepEqual([f.get(first).state, plays(f, 'played')], ['approval', 1]);
+  f.cli('init', '--project', 'demo', '--budget', '0.01');
+  for (let n = 0; n < 5; n++) f.asks('recheck', first);
+  f.lets(2);
+  await until(
+    () => plays(f, 'played') === 2 && f.get(first).state === 'approval',
+    () => 'its checks · ' + run.log() + f.plan(),
+  );
+  assert.deepEqual(f.roles(first), ['worker']);
+});
+
+test('Checks that the service plays for a person open no session when they fail', async (t) => {
+  const f = phoneless(t);
+  const first = f.note(1);
+  const run = f.service();
+  await f.waits(run);
+  await f.stops(first);
+  assert.equal(f.run('recheck', first).status, 1);
+  writeFileSync(join(f.tmp, 'broken'), '');
+  const fails = () => f.get(first).point?.kind === 'return';
+  await until(fails, () => 'their failure · ' + run.log() + f.plan());
+  await pause(1000);
+  assert.deepEqual([f.get(first).state, f.roles(first)], ['paused', ['worker']]);
+  // Repaired, and asked for again in a project that is full.
+  f.cli('admin', 'update-project', 'demo', '--parallel', '1');
+  f.holds(2);
+  const next = f.note(2);
+  await f.opens(run, 2);
+  f.plugs();
+  rmSync(join(f.tmp, 'broken'));
+  f.asks('recheck', first);
+  f.lets(2);
+  await f.ends(run, first, next);
+  assert.deepEqual(f.roles(first), ['worker']);
+});
+
+for (const when of ['before their turn', 'while they wait for an answer'])
+  test(`A note that comes ${when} is read by a session before the delivery`, async (t) => {
+    const f = phoneless(t);
+    const first = f.note(1);
+    const run = f.service();
+    await f.waits(run);
+    await f.stops(first);
+    const full = when === 'before their turn';
+    if (full) {
+      f.cli('admin', 'update-project', 'demo', '--parallel', '1');
+      f.holds(2);
+      f.note(2);
+      await f.opens(run, 2);
+      f.asks('recheck', first);
+    } else {
+      assert.equal(f.run('recheck', first).status, 1);
+      await f.waits(run);
+    }
+    f.cli('note', first, 'Say it in English');
+    f.plugs();
+    if (full) f.lets(2);
+    await f.ends(run, first);
+    assert.deepEqual(f.roles(first), ['worker', 'worker']);
+  });
+
+test('So is one that comes before the machine stops in the middle of them', async (t) => {
+  const f = phoneless(t);
+  const first = f.note(1);
+  let run = f.service();
+  await f.waits(run);
+  await f.replays(run, first);
+  f.cli('note', first, 'Say it in English');
+  await f.cuts(run, first);
+  f.plugs();
+  run = f.service();
+  await f.ends(run, first);
+  assert.deepEqual(f.roles(first), ['worker', 'worker']);
+});
+
+test('So is one that comes as the service is about to play them', async (t) => {
+  const f = phoneless(t);
+  const first = f.note(1);
+  const run = f.service();
+  await f.waits(run);
+  await f.stops(first);
+  run.child.kill();
+  await once(run.child, 'exit');
+  const { rev } = f.get(first);
+  f.cli('note', first, 'Say it in English');
+  f.plugs();
+  // It had chosen them before that.
+  f.env.RELAIS_MANAGED = '1';
+  const { status, stderr } = f.run('recheck', first, '--expected-rev', String(rev));
+  delete f.env.RELAIS_MANAGED;
+  assert.deepEqual([status, f.get(first).state], [1, 'paused'], stderr);
+  await f.ends(f.service(), first);
+  assert.deepEqual(f.roles(first), ['worker', 'worker']);
+});
+
+test('So is one that comes while the service waits to deliver', async (t) => {
+  const f = chaining(t, PASSES);
+  f.env.RELAIS_TEST_RETRY_MS = '300';
+  const phone = join(f.tmp, 'phone');
+  const full = `echo x >> '${join(f.tmp, 'full')}'; [ -e '${phone}' ] || exit 75`;
+  f.cli('init', '--project', 'demo', '--regression', full, '--accept');
+  const goes = f.holds(2);
+  const [first, last] = [1, 2].map((n) => f.note(n));
+  const run = f.service();
+  await run.rests(first);
+  // Without the one that was to take it along, it goes by itself: what is left of
+  // it opens no session.
+  f.cli('stop', last);
+  goes();
+  await until(() => f.fulls() > 0, run.how('its full check'), 40000);
+  f.cli('note', first, 'Write note1.txt again, better.');
+  writeFileSync(phone, '');
+  await run.ends(first);
+  assert.deepEqual(f.roles(first), ['worker', 'worker']);
+  assert.equal(f.git('show', f.main() + ':note1.txt').trim(), 'Better');
+});
+
+for (const when of ['before its checks have their turn', 'while they wait for an answer'])
+  test(`Work that someone changes ${when} is left to them`, async (t) => {
+    const f = phoneless(t);
+    const first = f.note(1);
+    const run = f.service();
+    await f.waits(run);
+    await f.stops(first);
+    const job = (file) => readFileSync(join(marker(f, first), '..', file), 'utf8');
+    const mine = join(JSON.parse(job('work.json')).path, 'note1.txt');
+    const full = when.startsWith('before');
+    if (full) {
+      f.cli('admin', 'update-project', 'demo', '--parallel', '1');
+      f.holds(2);
+      f.note(2);
+      await f.opens(run, 2);
+      f.asks('recheck', first);
+    } else {
+      assert.equal(f.run('recheck', first).status, 1);
+      await f.waits(run);
+    }
+    writeFileSync(mine, 'Mine\n');
+    f.plugs();
+    if (full) f.lets(2);
+    const last = full ? f.note(3) : first;
+    const ended = () => ['delivered', 'paused'].includes(f.get(last).state);
+    await until(ended, () => 'its end · ' + run.log() + f.plan());
+    await pause(1000);
+    assert.deepEqual([f.get(first).state, f.roles(first)], ['paused', ['worker']]);
+    assert.equal(readFileSync(mine, 'utf8'), 'Mine\n');
+    // Nor is anything asked for that can only be refused.
+    assert.doesNotMatch(job('launcher.log'), /Recheck requires/);
+  });
+
+test('A review asked for on a machine that is full begins before any new ticket', async (t) => {
+  const f = phoneless(t);
+  f.plugs();
+  f.cli('init', '--project', 'demo', '--review', 'always');
+  const gate = f.env.FAKE_CLAUDE_GATE + '.review.note1';
+  writeFileSync(gate, '');
+  f.holds(2);
+  const [early, next, last] = [1, 2, 3].map(f.note);
+  const run = f.service();
+  await until(
+    () => existsSync(gate + '.open'),
+    () => 'the first review · ' + run.log() + f.plan(),
+  );
+  f.cli('stop', early);
+  rmSync(gate);
+  await f.opens(run, 2);
+  const again = f.run('recheck', early);
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /Its review begins in its turn: claude-relais status --plan/);
+  f.asks('review', early);
+  assert.equal(f.get(early).state, 'review');
+  // Nobody else would read it before the delivery.
+  f.cli('note', early, 'Say it in English');
+  const reads = f.env.FAKE_CLAUDE_GATE + '.worker';
+  writeFileSync(reads, '');
+  f.lets(2);
+  await until(
+    () => existsSync(reads + '.open'),
+    () => 'the session that reads it · ' + run.log() + f.plan(),
+  );
+  // An agent has it in hand again.
+  assert.deepEqual([f.get(early).state, f.get(early).claim.managed], ['working', true]);
+  rmSync(reads);
+  await f.ends(run, early, next, last);
+  assert.deepEqual(f.roles(early), ['worker', 'review', 'worker', 'review']);
+  assert.ok(began(f, early, 'review') <= began(f, last, 'claim'), f.said(early).join('\n'));
+});
+
+test('The service reads again what it had started, and leaves to a person what they had', async (t) => {
+  const f = start(t, 'apart');
+  const own = ['--review', 'never', '--auto-start', '--day-budget', '50'];
+  f.cli('init', '--project', 'demo', '--check', 'true', ...own);
+  f.cli('admin', 'update-project', 'demo', '--parallel', '2');
+  const note = (n) => {
+    const spec = ['--criteria', `Write note${n}.txt`, '--scope', `note${n}.txt`];
+    return f.cli('ticket', 'Note ' + n, ...spec).id;
+  };
+  const [theirs, ours] = [note(1), note(2)];
+  f.cli('go', theirs);
+  f.cli('launch', ours);
+  const run = f.service();
+  const plan = () => f.run('status', '--plan').stdout;
+  const waits = (id, sessions) =>
+    until(
+      () => f.get(id).state === 'approval' && f.roles(id).length === sessions,
+      () => 'the approval of ' + id + ' · ' + run.log() + plan(),
+    );
+  await waits(ours, 1);
+  f.cli('init', '--project', 'demo', '--review', 'always');
+  for (const id of [theirs, ours]) f.cli('recheck', id);
+  await waits(ours, 2);
+  await pause(1000);
+  assert.deepEqual([f.get(theirs).state, f.roles(theirs).length], ['review', 1]);
+  assert.match(plan(), new RegExp(`${theirs} · Waits · to read: claude-relais review ${theirs} ·`));
 });
 
 for (const how of ['a command', 'the page'])

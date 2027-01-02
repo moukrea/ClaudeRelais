@@ -751,6 +751,27 @@ test('What they did and approved is not left at work with nobody on it', async (
   assert.deepEqual(await f.events(id, 'usage'), []);
 });
 
+test('Nor is a delivery that needs no yes, once its checks were asked for again', async (t) => {
+  const fail = { submit: [1, 5], land: [1, 5], incident: [2, 6] };
+  const at = await proxy(t, url, { fail });
+  const more = { RELAIS_TEST_FORGE_MS: '30' };
+  const f = await team(t, 'unasked', { at, more, approval: 'person' });
+  f.alice.cli('init', '--project', 'unasked', '--auto-land', '--sensitive', 'secrets');
+  const id = f.note(1, '--scope', 'note1.txt');
+  for (const [how, state] of [
+    ['go', 'paused'],
+    ['recheck', 'landing'],
+  ]) {
+    assert.match(f.alice.run(how, id).stderr, /Store unavailable/);
+    assert.equal((await f.get(id)).state, state);
+  }
+  f.alice.service();
+  await f.reaches(id, 'paused');
+  await f.over(id);
+  assert.equal(f.alice.cli('go', id).state, 'delivered');
+  assert.equal((await f.events(id, 'usage')).length, 1);
+});
+
 // A conversation does a ticket itself, and its answer is now 42.
 async function replied(t, project, faults, ...options) {
   const at = await proxy(t, url, faults);
@@ -802,6 +823,70 @@ test('A store that a deployment restarts hears of that delivery all the same', a
   const { state, milestones } = f.alice.cli('go', id);
   assert.deepEqual([state, milestones.at(-1).stage], ['delivered', 'deployed']);
   assert.deepEqual(await f.events(id, 'incident'), []);
+});
+
+// Checks without an answer that a person has asked for again: the service plays them
+// until `answers` is called. `then` is what they do once they have one.
+async function replaying(t, project, faults, then = ':') {
+  const phone = join(home, project + '.phone');
+  const more = { RELAIS_TEST_FORGE_MS: '30' };
+  const f = await team(t, project, { at: await proxy(t, url, faults), more });
+  const check = `[ -e '${phone}' ] || exit 75; ${then}`;
+  f.alice.cli('init', '--project', project, '--check', check, '--accept');
+  const id = f.note(1, '--scope', 'note1.txt');
+  f.alice.cli('launch', id);
+  const log = f.alice.service();
+  const plan = () => f.alice.run('status', '--plan').stdout;
+  const waits = () =>
+    until(
+      () => /check gave no answer · tried again at \d/.test(plan()),
+      () => 'the wait of its check · ' + plan() + log(),
+      40000,
+    );
+  await waits();
+  f.alice.cli('stop', id);
+  await f.over(id);
+  assert.equal(f.alice.run('recheck', id).status, 1);
+  await waits();
+  return { f, id, log, answers: () => writeFileSync(phone, '') };
+}
+
+for (const [project, how, sessions] of [
+  ['replayed', 'are played once more', 1],
+  ['renoted', 'leave a note to a session', 2],
+])
+  test(`Checks asked for again ${how} if the store does not hear what they found`, async (t) => {
+    const down = join(home, project + '.down');
+    const leaves = `mkdir '${down}.once' && : > '${down}' || true`;
+    const { f, id, log, answers } = await replaying(t, project, { down }, leaves);
+    if (sessions > 1) f.alice.cli('note', id, 'Say it in English');
+    answers();
+    await until(() => existsSync(down + '.once'), 'an answer that the store does not hear', 40000);
+    await f.over(id);
+    rmSync(down);
+    await until(
+      () => /Interrupted, freed/.test(log()),
+      () => 'the end of that job, seen · ' + log(),
+      40000,
+    );
+    // The store tells of this change on a connection that the proxy does not carry.
+    writeFileSync(join(home, project, 'alice', 'state', 'capacity.changed'), '');
+    await f.delivered([id], [log]);
+    // Nobody is paid only to find out.
+    assert.equal((await f.events(id, 'usage')).length, sessions);
+  });
+
+test('So does a job that stops because the store has missed its result', async (t) => {
+  const fail = { submit: [1, 5], incident: [2, 2] };
+  const { f, id, log, answers } = await replaying(t, 'resaid', { fail });
+  f.alice.cli('note', id, 'Say it in English');
+  answers();
+  await f.delivered([id], [log]);
+  const all = await Promise.all(['incident', 'usage'].map((action) => f.events(id, action)));
+  assert.deepEqual(
+    all.map((events) => events.length),
+    [2, 2],
+  );
 });
 
 // Its requests are merged on a host that these tests imitate.
