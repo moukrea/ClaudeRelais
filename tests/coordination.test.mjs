@@ -495,3 +495,57 @@ test('An approval that starts the next ticket still reaches the model', async ()
   const next = await settled(steps[1].id);
   await client.change(next, 'retire');
 });
+// An accepted plan for two projects, whose first ticket waits for its approval.
+const planned = async (topic, provider, consumer) => {
+  const check = regression.replace('/api/', `/${provider}/`);
+  const { api, say } = await setup(topic, [provider, consumer], check);
+  say('Publish the interface for the other one.');
+  const card = { provider, consumer, contract: 'Returns a number.', requests: true };
+  await api.coordinate({ action: 'publish', ...card });
+  say('yes');
+  await api.coordinate({ action: 'confirm' });
+  say('Fix both projects and run the jobs together.');
+  await api.coordinate({
+    action: 'plan',
+    topic,
+    design: 'Use a common numeric value.',
+    tasks: [task(provider), { ...task(consumer), uses: [provider] }],
+    start: true,
+  });
+  say('yes');
+  const { steps } = await api.coordinate({ action: 'confirm' });
+  const approve = (id) => {
+    say('yes');
+    return api.respond({ id });
+  };
+  // It goes as far as its own approval.
+  const ends = async (id) => {
+    const t = await settled(id);
+    assert.equal(t.point?.kind, 'delivery', job(id, 'launcher.log'));
+    await client.change(t, 'retire');
+  };
+  return { ids: steps.map((step) => step.id), approve, ends };
+};
+test('The next ticket of an accepted plan starts a little later if its launch was refused', async (t) => {
+  process.env.RELAIS_TEST_RETRY_MS = '1000';
+  t.after(() => delete process.env.RELAIS_TEST_RETRY_MS);
+  const { ids, approve, ends } = await planned('Refused step', 'lead', 'tail');
+  const [first, next] = ids;
+  // What a launch leaves here when it ends before any work. No process has such
+  // a number.
+  const permit = join(root(), 'jobs', next, 'next.json.spent');
+  writeFileSync(permit, JSON.stringify({ pid: 2 ** 30, stamp: 'gone' }));
+  const report = await approve(first);
+  assert.deepEqual([report.state, report.next], ['delivered', undefined]);
+  const { rows } = await feed(client);
+  let started = [];
+  for (let n = 0; n < 50 && !started.length; n++) {
+    await pause(100);
+    started = call('resume', { rows });
+  }
+  assert.deepEqual(
+    started.map((row) => row.id),
+    [next],
+  );
+  await ends(next);
+});

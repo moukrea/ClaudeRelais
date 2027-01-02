@@ -184,6 +184,11 @@ pub(crate) fn launched(t: &V, tried: Result<Option<jobs::Task>>) -> V {
         Err(e) => later.with(json!({"why":e.to_string()})),
     }
 }
+/// The same for an agent, which waits for a place: one that frees up is an event.
+fn placed(c: &State, t: &V, tried: Result<Option<jobs::Task>>) -> Result<Option<V>> {
+    let waits = matches!(tried, Ok(None)) && !jobs::held(c, t.s("id"))?;
+    Ok((!waits).then(|| launched(t, tried)))
+}
 /// Takes up the tickets that had their answer. One that has to wait comes with
 /// the time it is due.
 pub(crate) fn resume(c: &Client, rows: &[V], portal: Option<&str>) -> Result<Vec<V>> {
@@ -192,9 +197,8 @@ pub(crate) fn resume(c: &Client, rows: &[V], portal: Option<&str>) -> Result<Vec
         let id = s.s("id");
         let run = s.i("resume") == 1 || s.b("resume");
         if s["kind"] == "ready" && !run {
-            if let Ok(Some(out)) = step(c, id, portal) {
-                resumed.push(out)
-            }
+            let next = step(c, id, portal);
+            resumed.extend(next.unwrap_or_else(|e| Some(launched(s, Err(e)))));
             continue;
         }
         if !run || !matches!(s.s("kind"), "answered" | "ready") || !jobs::running(c, id)?.is_null()
@@ -240,10 +244,7 @@ pub(crate) fn resume(c: &Client, rows: &[V], portal: Option<&str>) -> Result<Vec
             let options =
                 json!({"budget":budget,"bundle":t.has("bundle"),"portal":portal}).compact();
             let tried = jobs::when_free(c, &t, &used, &options);
-            // A place that frees up is an event.
-            if !matches!(tried, Ok(None)) || jobs::held(c, id)? {
-                resumed.push(launched(&t, tried))
-            }
+            resumed.extend(placed(c, &t, tried)?)
         }
     }
     Ok(resumed)
@@ -345,8 +346,8 @@ pub(crate) fn remember_plan(c: &Client, tickets: &[V], expected: &[String]) -> R
 }
 fn step(c: &Client, id: &str, portal: Option<&str>) -> Result<Option<V>> {
     let file = next(c, id)?;
-    let lock = spent(&file, "spent");
-    if !file.exists() || lock.exists() || jobs::running(c, id)?.is_object() {
+    let used = spent(&file, "spent");
+    if !file.exists() || jobs::running(c, id)?.is_object() {
         return Ok(None);
     }
     let p = read_json(file, V::Null)?;
@@ -364,6 +365,7 @@ fn step(c: &Client, id: &str, portal: Option<&str>) -> Result<Option<V>> {
         || t.has("point")
         || t.b("needsAccess")
         || t.i("attempts") != 0
+        || waits(c, &t, &used)?
     {
         return Ok(None);
     }
@@ -391,8 +393,9 @@ fn step(c: &Client, id: &str, portal: Option<&str>) -> Result<Option<V>> {
         return Ok(Some(later));
     }
     let options = json!({"budget":p["budget"],"portal":portal}).compact();
-    Ok(jobs::when_free(c, &t, &lock, &options)?
-        .map(|_| json!({"id":id,"project":t["project"],"pending":true})))
+    let row = placed(c, &t, jobs::when_free(c, &t, &used, &options))?;
+    let begun = json!({"id":id,"project":t["project"],"pending":true});
+    Ok(row.map(|row| if row.has("at") { row } else { begun }))
 }
 pub(crate) fn advance(c: &Client, t: &V) -> Result<Option<V>> {
     if t["state"] != "delivered" || !t.has("workspacePlan") || joint(t) {
