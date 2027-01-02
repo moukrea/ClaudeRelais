@@ -258,11 +258,15 @@ pub(crate) fn permits(c: &State, id: &str, kind: &str) -> Result<usize> {
 fn steps(c: &State, bundle: &str) -> PathBuf {
     c.root.join("jobs").join(bundle).join("steps.json")
 }
+/// What tells this process from any other.
+fn own() -> V {
+    let pid = std::process::id() as i64;
+    json!({"pid":pid,"stamp":stamp(pid)})
+}
 /// This process works through the steps of a bundle. Between two of them it
 /// holds no ticket, and nothing else would show it.
 pub(crate) fn walks(c: &State, bundle: &str) -> Result<()> {
-    let pid = std::process::id() as i64;
-    write_json(steps(c, bundle), &json!({"pid":pid,"stamp":stamp(pid)}))
+    write_json(steps(c, bundle), &own())
 }
 pub(crate) fn walked(c: &State, bundle: &str) -> Result<bool> {
     Ok(alive(&read_json(steps(c, bundle), V::Null)?))
@@ -310,19 +314,24 @@ const FASTER: [&str; 3] = [
 /// permit is given back once its process has ended with the ticket as it was.
 /// The wait grows each time.
 pub(crate) fn retry(c: &Client, t: &V, launch: &str) -> Result<V> {
-    let folder = dir(c, t.s("id"))?;
+    let id = t.s("id");
+    let folder = dir(c, id)?;
     let (file, permit) = (folder.join(REFUSED), folder.join(launch));
     let mut before = read_json(&file, V::Null)?;
     if before["launch"] != launch {
         before = V::Null
     }
-    // Written before it knew its process, or by an earlier release.
+    if !permit.exists() || taken(c, id)? {
+        return Ok(before);
+    }
+    // Nobody writes it any more. An earlier release may have left it empty.
     let owner = read_json(&permit, V::Null).unwrap_or_default();
-    if !permit.exists()
-        || alive(&owner)
-        || taken(c, t.s("id"))?
-        || c.ticket(t.s("id"))?["rev"] != t["rev"]
-    {
+    if alive(&owner) || c.ticket(id)?["rev"] != t["rev"] {
+        return Ok(before);
+    }
+    if !owner.has("pid") && !alive(&owner["by"]) {
+        // Whoever began it was cut short before it had a process: nothing failed.
+        ipc::forget(&permit);
         return Ok(before);
     }
     // What this launch wrote, and nothing of those before it.
@@ -818,9 +827,12 @@ pub(crate) fn when_free(c: &State, t: &V, permit: &Path, options: &V) -> Result<
         if path.exists() || !free || !delivers && halt::wait(c, t)?.is_object() {
             return Ok(None);
         }
-        let _file = fs::File::create_new(permit)?;
         let log = fs::metadata(dir(c, id)?.join("launcher.log")).map_or(0, |m| m.len());
-        let task = match detached(c, t, None, options) {
+        let launch = json!({"log":log,"at":now(),"by":own()});
+        let _file = fs::File::create_new(permit)?;
+        // Written before it has a process, so that a full disk starts none.
+        let begun = write_json(permit, &launch).and_then(|()| detached(c, t, None, options));
+        let task = match begun {
             Ok(task) => task,
             Err(e) => {
                 ipc::forget(permit);
@@ -828,8 +840,7 @@ pub(crate) fn when_free(c: &State, t: &V, permit: &Path, options: &V) -> Result<
             }
         };
         let table = if delivers { "delivering" } else { "starting" };
-        let owner = awaited(db, table, &name, &task)?;
-        let launch = owner.with(json!({"log":log,"at":now()})).compact();
+        let launch = launch.with(awaited(db, table, &name, &task)?).compact();
         write_json(permit, &launch)?;
         if !delivers {
             halt::probe(c, t, &launch)?
@@ -954,6 +965,14 @@ mod tests {
         assert_eq!(refuse("No network")?, (1, 1));
         assert_eq!(refuse("No network")?, (2, 5));
         assert_eq!(refuse(faster)?, (2, 0));
+        Ok(())
+    }
+    #[test]
+    fn a_launch_cut_before_it_had_a_process_is_no_failure() -> Result<()> {
+        let (_tmp, c, t) = noted()?;
+        let permit = dir(&c, t.s("id"))?.join("start-1");
+        fs::write(&permit, "")?;
+        assert!(retry(&c, &t, "start-1")?.is_null() && !permit.exists());
         Ok(())
     }
 }

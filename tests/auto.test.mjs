@@ -782,6 +782,36 @@ test('A launch refused before any work says why, and is tried again by itself', 
   assert.equal(f.said(id).filter((s) => s.startsWith('incident')).length, 0);
 });
 
+test('A launch that the disk has no room for waits before the next one', async (t) => {
+  const f = start(t);
+  f.rule();
+  f.env.RELAIS_TEST_RETRY_MS = '3000';
+  f.cli('init', '--project', 'demo', '--auto-start', '--day-budget', '50');
+  const { id } = f.draft();
+  f.cli('launch', id);
+  f.cli('status', '--plan');
+  // It fills up once its process is there: neither of them can say so.
+  const db = new DatabaseSync(join(f.dir, 'runtime.sqlite'));
+  db.exec('PRAGMA busy_timeout=5000');
+  const full = ['slots', 'starting'];
+  for (const table of full)
+    db.exec(
+      `CREATE TRIGGER full_${table} BEFORE INSERT ON ${table}
+       BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`,
+    );
+  const run = f.service();
+  const launches = () => ended(f, id, 'disk is full');
+  const first = await until(launches, () => 'the first launch · ' + run.log());
+  await pause(2000);
+  assert.equal(launches(), first, run.log());
+  for (const table of full) db.exec('DROP TRIGGER full_' + table);
+  db.close();
+  await until(
+    () => f.get(id).state === 'delivered',
+    () => 'the next one · ' + run.log(),
+  );
+});
+
 test('A cut ticket whose launch is refused before any work is tried again too', async (t) => {
   const f = start(t, 'report-quota');
   f.remote();
