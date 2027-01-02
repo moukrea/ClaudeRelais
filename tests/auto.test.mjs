@@ -4392,6 +4392,189 @@ test('A service that starts asks about a few requests at a time', async (t) => {
   );
 });
 
+// A command that asks for another time the first times, then does its work.
+const unready = (tmp, name, times, then = ':') => {
+  const file = join(tmp, name);
+  const away = `{ echo the ${name} is away; exit 75; }`;
+  return `echo x >> '${file}'; [ $(wc -l < '${file}') -gt ${times} ] || ${away}; ${then}`;
+};
+const plays = (f, name) => readFileSync(join(f.tmp, name), 'utf8').split('\n').length - 1;
+const incidents = (f, id) => f.said(id).filter((e) => /^(incident|note) · .*exit 75/s.test(e));
+
+test('A merge and a deployment that ask for another time are tried again later', (t) => {
+  const f = start(t);
+  const main = f.remote();
+  f.rule();
+  f.env.RELAIS_TEST_RETRY_MS = '10';
+  const push = 'git push -q origin "$RELAIS_COMMIT:refs/heads/$RELAIS_BASE"';
+  const merge = ['--merge', 'push', '--merge-command', unready(f.tmp, 'host', 2, push)];
+  const deploy = ['--deploy', unready(f.tmp, 'cluster', 2)];
+  f.cli('init', '--project', 'demo', ...merge, ...deploy, '--accept');
+  const { id } = f.draft();
+  const { status, stderr } = f.run('go', id);
+  assert.equal(status, 0, stderr);
+  assert.match(stderr, /merge could not answer \(exit 75\)\. Last line · the host is away/);
+  assert.match(stderr, /deploy could not answer \(exit 75\)\. Last line · the cluster is away/);
+  const { state, evidence, milestones } = f.get(id);
+  assert.deepEqual([state, main()], ['delivered', evidence.sha]);
+  assert.deepEqual(
+    milestones.map((m) => m.stage),
+    ['merged', 'deployed'],
+  );
+  assert.deepEqual([plays(f, 'host'), plays(f, 'cluster'), incidents(f, id)], [3, 3, []]);
+});
+
+test('A delivery by hand that finds no answer says how to go on with it', (t) => {
+  const f = start(t);
+  const main = f.remote();
+  const host = join(f.tmp, 'host');
+  const push = 'git push -q origin "$RELAIS_COMMIT:refs/heads/$RELAIS_BASE"';
+  const merge = ['--merge', 'push', '--merge-command', `[ -e '${host}' ] || exit 75; ${push}`];
+  f.cli('init', '--project', 'demo', ...merge, '--accept');
+  const { id } = f.draft();
+  const { worktree } = f.cli('go', id, '--manual');
+  writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42\n');
+  const { evidence } = f.cli('finish', id, 'The answer is 42');
+  f.cli('approve', id, '--commit', evidence.sha);
+  const { status, stderr } = f.run('land', id);
+  assert.equal(status, 1);
+  const [, words] = / · claude-relais (.*)$/m.exec(stderr);
+  writeFileSync(host, '');
+  f.cli(...words.split(' '));
+  assert.deepEqual([f.get(id).state, main()], ['delivered', evidence.sha]);
+});
+
+test('So are the merge of a request and the deployment after it', async (t) => {
+  const own = (tmp) => ['--merge-command', unready(tmp, 'host', 2, SQUASH)];
+  const wait = (tmp) => unready(tmp, 'cluster', 2);
+  const vars = { RELAIS_TEST_RETRY_MS: '10' };
+  const { f, id, request, proof } = await watched(t, { wait, own, vars });
+  request.host('green');
+  await until(
+    () => f.get(id).state === 'delivered',
+    () => 'the end of it · ' + JSON.stringify(f.get(id).point),
+  );
+  assert.ok(existsSync(proof));
+  assert.deepEqual([plays(f, 'host'), plays(f, 'cluster'), incidents(f, id)], [3, 3, []]);
+});
+
+// What the first ticket brings is checked with a phone, which is not there yet.
+// This machine runs one agent at a time, and its project more tickets.
+const phoneless = (t) => {
+  const f = start(t, 'apart');
+  const [gate, phone] = ['agent', 'phone'].map((name) => join(f.tmp, name));
+  Object.assign(f.env, { FAKE_CLAUDE_GATE: gate, RELAIS_TEST_RETRY_MS: '300' });
+  f.rule();
+  f.cli('tune', '--max-runs', '1');
+  f.cli('admin', 'update-project', 'demo', '--parallel', '3');
+  const check = `if [ -e note1.txt ] && [ ! -e '${phone}' ]; then echo no phone; exit 75; fi`;
+  const own = ['--check', check, '--auto-start', '--day-budget', '50', '--trusted', '--accept'];
+  f.cli('init', '--project', 'demo', ...own);
+  f.note = (n) => {
+    const spec = ['--criteria', `Write note${n}.txt`, '--scope', `note${n}.txt`];
+    return f.cli('launch', f.cli('ticket', 'Note ' + n, ...spec).id).id;
+  };
+  // The agent of a note ends once it is let go.
+  f.holds = (n) => writeFileSync(`${gate}.worker.note${n}`, '');
+  f.held = (n) => existsSync(`${gate}.worker.note${n}.open`);
+  f.opens = (run, n) =>
+    until(
+      () => f.held(n),
+      () => `the agent of note ${n} · ` + run.log() + f.plan(),
+    );
+  f.lets = (n) => rmSync(`${gate}.worker.note${n}`);
+  f.plugs = () => writeFileSync(phone, '');
+  f.plan = () => f.run('status', '--plan').stdout;
+  f.waits = (run) =>
+    until(
+      () => /check gave no answer · tried again at \d/.test(f.plan()),
+      () => 'the wait of its check · ' + run.log() + f.plan(),
+    );
+  f.ends = (run, ...ids) =>
+    until(
+      () => ids.every((id) => f.get(id).state === 'delivered'),
+      () => 'the end of them · ' + run.log() + f.plan(),
+    );
+  return f;
+};
+
+test('A ticket whose check waits for an answer leaves its place to the next one, and says so', async (t) => {
+  const f = phoneless(t);
+  f.holds(2);
+  const first = f.note(1);
+  const run = f.service();
+  const waits = /check gave no answer · tried again at \d.* · \/.*-check\.log/;
+  await until(
+    () => waits.test(f.run('show', first).stdout),
+    () => 'the wait of its check · ' + run.log() + f.plan(),
+  );
+  const next = f.note(2);
+  await f.opens(run, 2);
+  f.plugs();
+  // The next one has the only place by then.
+  await until(
+    () => /check gave no answer · tried again as soon as there is a place/.test(f.plan()),
+    () => 'its wait for a place · ' + run.log() + f.plan(),
+  );
+  assert.equal(f.get(first).state, 'working');
+  f.lets(2);
+  await f.ends(run, first, next);
+  assert.deepEqual([f.roles(first), incidents(f, first)], [['worker'], []]);
+});
+
+test('A check that waited for an answer when its machine stopped is played again after that', async (t) => {
+  const f = phoneless(t);
+  const first = f.note(1);
+  let run = f.service();
+  await f.waits(run);
+  const { pid } = JSON.parse(readFileSync(marker(f, first), 'utf8'));
+  run.child.kill('SIGKILL');
+  process.kill(pid, 'SIGKILL');
+  await until(() => over(pid), 'the end of the job');
+  f.plugs();
+  run = f.service();
+  await f.ends(run, first);
+  assert.deepEqual(f.roles(first), ['worker']);
+});
+
+test('What a person asks for again without an answer is played later by the service', async (t) => {
+  const f = phoneless(t);
+  const first = f.note(1);
+  const run = f.service();
+  await f.waits(run);
+  f.cli('stop', first);
+  await until(() => !existsSync(marker(f, first)), 'the end of its job');
+  const { status, stderr } = f.run('recheck', first);
+  assert.equal(status, 1);
+  assert.match(stderr, /check could not answer \(exit 75\)\. .* · claude-relais recheck R-/);
+  f.plugs();
+  await f.ends(run, first);
+  assert.deepEqual(f.roles(first), ['worker']);
+});
+
+for (const how of ['a command', 'the page'])
+  test(`A ticket whose check waits for an answer can be stopped · by ${how}`, async (t) => {
+    const f = phoneless(t);
+    const first = f.note(1);
+    await f.waits(f.service());
+    if (how === 'a command') f.cli('stop', first);
+    else {
+      // It only changes the ticket.
+      const db = new DatabaseSync(join(f.dir, 'profiles', 'local', 'store.sqlite'));
+      db.exec('PRAGMA busy_timeout=5000');
+      const point = JSON.stringify({ kind: 'pause', text: 'Paused by the holder' });
+      const stop = "data=json_set(data,'$.state','paused','$.point',json(?))";
+      const text = `UPDATE tickets SET rev=rev+1,${stop} WHERE id=?`;
+      assert.equal(db.prepare(text).run(point, first).changes, 1);
+      db.close();
+    }
+    await until(() => !existsSync(marker(f, first)), 'the end of its job');
+    f.plugs();
+    await pause(1500);
+    const { state, point } = f.get(first);
+    assert.deepEqual([state, point.kind], ['paused', 'pause']);
+  });
+
 test('Once its command leads to another build, the service gives way to it', async (t) => {
   const f = start(t);
   const link = join(f.tmp, 'claude-relais');

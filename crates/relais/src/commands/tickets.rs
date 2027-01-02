@@ -893,7 +893,8 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
             if cmd == "red" {
                 Ok(json!(gates::red(c, &mut w, t, &r, &lock.token)?))
             } else {
-                gates::check_work(c, &mut w, t, &r, true, &lock.token)
+                let done = gates::check_work(c, &mut w, t, &r, true, &lock.token);
+                done.map_err(|e| agent::beside(e, &w))
             }
         }
         "finish" => {

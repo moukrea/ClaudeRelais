@@ -10,6 +10,7 @@ Start here
   claude-relais init --space Studio      Link a non-Git parent folder to a workspace
   claude-relais init --check 'npm test'  Link the current repository to a project
   claude-relais init --check 'node --test {tests}' --regression 'npm test'   Touched tests first
+  A check that ends with the code 75 could not answer: it is played again later.
   claude-relais init --discover          Preview repositories in this directory
   claude-relais space list | space detach Studio [--apply]
   claude-relais doctor                   Check the device and project settings

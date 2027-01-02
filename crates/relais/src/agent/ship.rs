@@ -172,7 +172,7 @@ impl Runner<'_> {
     }
     /// The longest that its deployment can take, in seconds: after the one that
     /// runs, its own.
-    fn patience(&self) -> i64 {
+    pub(super) fn patience(&self) -> i64 {
         let one = gates::patience(&self.r, "prepare") + gates::patience(&self.r, "deploy");
         one * 2 + 300
     }
@@ -261,7 +261,8 @@ impl Runner<'_> {
             self.deploys()?;
             self.frees()
         }
-        let stages = self.deploy(&commit)?.into_iter().collect::<Vec<_>>();
+        let stages = self.answered(|s| s.deploy(&commit))?;
+        let stages = stages.into_iter().collect::<Vec<_>>();
         // What this does not close here, the service does.
         let _ = self.closes(self.t.s("link"), &commit, &stages);
         let stages = self.recorded(stages)?;
@@ -341,7 +342,7 @@ impl Runner<'_> {
         let (mut watched, mut looked) = (Duration::ZERO, since);
         let own = !self.r.s("mergeCommand").is_empty();
         let (mut asked, mut ready) = (false, false);
-        let mut misses = 0;
+        let (mut misses, mut tries) = (0, later::Tries::default());
         loop {
             jobs::idle(self.c, self.t.s("id"), !asked)?;
             // The command of a project moves its base: one request at a time,
@@ -453,7 +454,19 @@ impl Runner<'_> {
                 return Ok(());
             }
             check!(!self.stop.stopped(), 409, "Stopped");
-            if self.own_merge(commit)? {
+            let sent = match self.own_merge(commit) {
+                Err(e) if gates::silence(&e).is_some() => {
+                    // Nothing is under way until it is asked again.
+                    drop(turn);
+                    jobs::idle(self.c, self.t.s("id"), true)?;
+                    watched -= spent;
+                    self.later(&mut tries, e)?;
+                    looked = Instant::now();
+                    continue;
+                }
+                said => said?,
+            };
+            if sent {
                 if self.surely(|s| s.landed(&info))? {
                     drop(turn);
                     // That command may take its time: the ticket is read again.
@@ -509,7 +522,7 @@ impl Runner<'_> {
     }
     /// The same, asked until it comes: what the project has merged is there, and
     /// nothing else would come back to it.
-    fn surely<T>(&mut self, ask: impl Fn(&mut Self) -> Result<T>) -> Result<T> {
+    pub(super) fn surely<T>(&mut self, ask: impl Fn(&mut Self) -> Result<T>) -> Result<T> {
         loop {
             let answer = ask(self);
             if let Some(answer) = self.heard(answer)? {
@@ -520,7 +533,7 @@ impl Runner<'_> {
     /// Whether the ticket still waits for this request. Someone may have sent
     /// it back, or given the ticket up, while its host was at work: nothing more
     /// is done with it then.
-    fn awaited(&mut self) -> Result<bool> {
+    pub(super) fn awaited(&mut self) -> Result<bool> {
         let mut details = self.details()?;
         self.noted = self.noted.max(unheard(&details, Some(self.t.i("rev"))));
         let now = details["ticket"].take();

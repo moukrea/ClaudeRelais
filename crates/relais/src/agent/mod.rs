@@ -20,9 +20,11 @@ use crate::{
 use std::sync::{mpsc, Arc, Mutex};
 mod call;
 mod chain;
+mod later;
 mod proof;
 mod ship;
 pub(crate) use call::TOGETHER;
+pub(crate) use later::beside;
 use proof::by_change;
 pub(crate) use proof::cleared;
 
@@ -424,6 +426,8 @@ pub(crate) struct Runner<'a> {
     followed: Option<(Instant, bool)>,
     /// Nobody else runs the full check of this work.
     whole: bool,
+    /// Its turn to deliver for the project, while it has it.
+    lane: Option<rusqlite::Connection>,
     lease: Arc<Mutex<V>>,
 }
 impl<'a> Runner<'a> {
@@ -448,6 +452,7 @@ impl<'a> Runner<'a> {
             unsigned: 0,
             followed: None,
             whole: false,
+            lane: None,
             lease: Arc::default(),
         })
     }
@@ -644,8 +649,9 @@ impl<'a> Runner<'a> {
         drop(end);
         let mut cut = self.owing && !self.agent;
         if let Err(e) = &result {
-            let away = away(e);
-            let again = self.by_hand && away && self.t["state"] == "working";
+            let (away, silence) = (away(e), gates::silence(e));
+            let again = self.by_hand && away && self.t["state"] == "working"
+                || silence.is_some_and(|said| self.keeps(said));
             let ours = self.t["claim"]["device"] == self.c.device() && active(&self.t);
             if self.executing && ours && !again {
                 self.silent = false;
@@ -657,6 +663,12 @@ impl<'a> Runner<'a> {
                 // stopped this work. A person looks at a step it refuses alone,
                 // and at what they had started without a session.
                 cut |= self.silent && away && self.t["claim"].b("watched");
+                // Someone who waited was told at once, and the service asks again. A
+                // job that has asked for long enough leaves it to a person, like
+                // whoever does the work by hand.
+                if silence.is_some() {
+                    cut = !self.stays() && !self.t["claim"].b("manual")
+                }
             }
         }
         if cut && !stop.stopped() && self.t["state"] == "paused" {
@@ -903,7 +915,7 @@ impl<'a> Runner<'a> {
             self.w["checks"] = json!(0);
             git::save(self.c, &self.w)?
         }
-        gates::setup(self.c, &mut self.w, &self.r, &self.stop)
+        self.answered(|s| gates::setup(s.c, &mut s.w, &s.r, &s.stop))
     }
     fn hold(&self) -> Result<()> {
         continuation::remember(

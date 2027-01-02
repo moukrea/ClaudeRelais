@@ -317,6 +317,15 @@ pub(crate) fn handed(w: &V) -> &str {
     let handed = &w["handed"];
     handed["at"].as_str().unwrap_or(handed.s("sha"))
 }
+/// Whether it still is as it was handed in.
+pub(crate) fn stands(w: &V) -> Result<bool> {
+    holds(w, handed(w))
+}
+/// Whether a worktree has what this commit has, and nothing else.
+pub(crate) fn holds(w: &V, commit: &str) -> Result<bool> {
+    let path = tree(w);
+    Ok(!commit.is_empty() && !dirty(path)? && at(path, "HEAD")? == commit)
+}
 /// Whether two commits change the same lines, so that nobody can merge them
 /// without a decision.
 pub(crate) fn clash(cwd: &Path, one: &str, other: &str) -> Result<bool> {
@@ -2082,6 +2091,23 @@ pub(crate) fn record(c: &State, w: &V, t: &V, name: &str) -> Result<String> {
         message.extend(["--amend", "--allow-empty"])
     }
     commit(path, &message, save)
+}
+/// Takes out of a worktree what was written there since its last commit, which
+/// has all the work. Git keeps it under the commit that this returns, for whoever
+/// would miss it.
+pub(crate) fn sweep(c: &State, w: &V) -> Result<Option<String>> {
+    verify(c, w)?;
+    let path = tree(w);
+    if !dirty(path)? {
+        return Ok(None);
+    }
+    git(path, &["add", "-A", "--", "."])?;
+    let left = git(path, &["write-tree"])?;
+    let mut args: Vec<&str> = identity(path);
+    args.extend(["commit-tree", &left, "-p", "HEAD", "-m", "Left by a check"]);
+    let kept = git(path, &args)?;
+    git(path, &["reset", "--quiet", "--hard"])?;
+    Ok(Some(kept))
 }
 pub(crate) fn assert_clean(c: &State, w: &V, commit: &str) -> Result<()> {
     verify(c, w)?;

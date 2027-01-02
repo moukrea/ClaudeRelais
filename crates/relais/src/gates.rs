@@ -1,6 +1,7 @@
 //! Machine-local verification against isolated worktrees. Never accept a
 //! model's description of passing tests as evidence.
 use crate::{
+    backlog,
     common::*,
     config::State,
     failures, forge,
@@ -10,7 +11,10 @@ use crate::{
     tidy,
 };
 use std::os::fd::OwnedFd;
-use std::os::unix::{net::UnixStream, process::CommandExt};
+use std::os::unix::{
+    net::UnixStream,
+    process::{CommandExt, ExitStatusExt},
+};
 use wait_timeout::ChildExt;
 
 /// The files that say which packages a folder holds, the manifest first.
@@ -332,6 +336,52 @@ impl Outcome {
         !self.ok && (self.exit > 128 || !self.failed.complete && !self.failed.names.is_empty())
     }
 }
+/// The code by which a command says that it could not answer, as the system
+/// names a failure that may pass: what it needs is away, or busy.
+const AWAY: i32 = 75;
+/// A command of the project that says nothing of the work, neither good nor bad:
+/// the same one may answer later.
+#[derive(Debug)]
+pub(crate) struct Silence {
+    pub name: String,
+    pub text: String,
+    pub log: PathBuf,
+    /// The command itself asks for another time. Otherwise it was cut, and the
+    /// work may be what hangs it.
+    pub asked: bool,
+    /// The commit that holds all the work, when it was saved before the command:
+    /// whatever else is in the worktree came after it.
+    pub saved: Option<String>,
+}
+impl std::fmt::Display for Silence {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+impl std::error::Error for Silence {}
+impl Silence {
+    fn of(name: &str, text: String, log: &Path, asked: bool) -> anyhow::Error {
+        let (name, log) = (name.to_owned(), log.to_owned());
+        Self {
+            name,
+            text,
+            log,
+            asked,
+            saved: None,
+        }
+        .into()
+    }
+    /// The same error, with the commit that had all the work before that command.
+    fn after(e: anyhow::Error, saved: Option<String>) -> anyhow::Error {
+        match e.downcast::<Self>() {
+            Ok(said) => Self { saved, ..said }.into(),
+            Err(e) => e,
+        }
+    }
+}
+pub(crate) fn silence(e: &anyhow::Error) -> Option<&Silence> {
+    e.downcast_ref()
+}
 /// What is kept of an output to look for failures, and what its log holds.
 const OUTPUT: usize = 2_000_000;
 const LOG: usize = 64_000;
@@ -371,11 +421,32 @@ fn collect(mut stream: UnixStream, mut live: Option<std::fs::File>) -> io::Resul
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 /// The check of a ticket that runs now, for whoever looks at the ticket.
-struct Current(PathBuf);
+pub(crate) struct Current(PathBuf);
 impl Drop for Current {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
     }
+}
+/// The same for one that had no answer, until it is played again.
+pub(crate) fn awaits(c: &State, id: &str, said: &Silence, at: i64) -> Result<Current> {
+    let file = crate::jobs::dir(c, id)?.join("check.json");
+    write_json(
+        &file,
+        &json!({"name":said.name,"since":now(),"log":said.log,"again":at}),
+    )?;
+    Ok(Current(file))
+}
+/// What a ticket at work waits for then, if it does.
+pub(crate) fn awaited(check: &V) -> Option<String> {
+    let (name, at) = (check.s("name"), check["again"].as_i64()?);
+    Some(if at > now() {
+        let text = tr(" gave no answer · tried again at ");
+        format!("{name}{text}{}", backlog::clock(at))
+    } else {
+        // Others took its place meanwhile, or its turn to deliver.
+        let text = tr(" gave no answer · tried again as soon as there is a place");
+        format!("{name}{text}")
+    })
 }
 pub(crate) fn current(c: &State, id: &str) -> Result<V> {
     if crate::jobs::running(c, id)?.is_null() {
@@ -471,10 +542,18 @@ pub(crate) fn execute(
             let _ = wake.shutdown(std::net::Shutdown::Read);
             check!(late && !stop.stopped(), 409, interrupted);
             let output = thread.join().map_err(|_| anyhow!(interrupted))??;
-            bail!(outlasted(name, limit, &output, &log, w.s("id")))
+            let text = outlasted(name, limit, &output, &log);
+            // Cut in the middle, these may have done a part of it.
+            if matches!(name, "merge" | "deploy") {
+                bail!(text)
+            }
+            return Err(Silence::of(name, text, &log, false));
         }
         if let Some(status) = child.wait_timeout(Duration::from_millis(100))? {
-            break status.code();
+            // As a shell reports a command killed by a signal.
+            break status
+                .code()
+                .unwrap_or_else(|| 128 + status.signal().unwrap_or_default());
         }
     };
     // A daemon spawned by a check may still hold the output pipe open.
@@ -488,13 +567,24 @@ pub(crate) fn execute(
         from += 1
     }
     atomic(&log, &output[from..])?;
+    let ok = exit == 0;
+    let mut failed = if ok {
+        Default::default()
+    } else {
+        failures::report(&output)
+    };
+    if exit == AWAY && failed.names.is_empty() {
+        let away = tr(" could not answer (exit 75).");
+        let text = format!("{name}{away}{}", stood(&output, &log));
+        return Err(Silence::of(name, text, &log, true));
+    }
     let detail = if peers.is_some() {
         tr("Inspect the joint check log on this device.")
     } else {
         tail(output.trim(), 1600)
     };
     check!(
-        !output.lines().any(|s| s.starts_with("bwrap:")) && !matches!(exit, None | Some(126 | 127)),
+        !output.lines().any(|s| s.starts_with("bwrap:")) && !matches!(exit, 126 | 127),
         409,
         format!(
             "{}{detail}{}",
@@ -504,20 +594,13 @@ pub(crate) fn execute(
                 .unwrap_or_default()
         )
     );
-    let ok = exit == Some(0);
+    failed.complete &= exit <= 128;
     Ok(Outcome {
         ok,
-        exit: exit.unwrap(),
+        exit,
         tail: detail.into(),
         ms: now() - start,
-        failed: if ok {
-            Default::default()
-        } else {
-            let mut found = failures::report(&output);
-            // A shell reports a command killed by a signal above 128.
-            found.complete &= exit.is_some_and(|n| n <= 128);
-            found
-        },
+        failed,
         log,
     })
 }
@@ -527,26 +610,28 @@ pub(crate) fn patience(r: &V, name: &str) -> i64 {
     let own = r["deploySeconds"].as_i64().filter(|_| name == "deploy");
     own.unwrap_or_else(|| r.i("timeoutSeconds"))
 }
-/// What the person reads when a check reaches its limit: which one, how long
-/// it was given, where it stood and how to play it again on the same work.
-fn outlasted(name: &str, limit: Duration, output: &str, log: &Path, id: &str) -> String {
+/// Where a command stood when it ended, and the file that holds the rest.
+fn stood(output: &str, log: &Path) -> String {
+    let last = output.lines().rev().find(|s| !s.trim().is_empty());
+    let last = last.map(|s| format!(" {}{}", tr("Last line · "), cut(s.trim(), 300)));
+    let last = last.unwrap_or_default();
+    format!("{last} · {}{}", tr("Log: "), log.display())
+}
+/// What the person reads when a command reaches its limit: which one, how long
+/// it was given and where it stood.
+fn outlasted(name: &str, limit: Duration, output: &str, log: &Path) -> String {
     let mut text = format!(
-        "{name}{}{} s.",
+        "{name}{}{} s.{}",
         tr(" was stopped at its limit of "),
-        limit.as_secs()
+        limit.as_secs(),
+        stood(output, log)
     );
-    if let Some(last) = output.lines().rev().find(|s| !s.trim().is_empty()) {
-        text += &format!(" {}{}", tr("Last line · "), cut(last.trim(), 300));
-    }
-    text += &format!(" · {}{}", tr("Log: "), log.display());
     if name == "deploy" {
         // Twelve hours are the most it can be given.
         let more = (limit.as_secs() * 2).min(43_200);
         if more > limit.as_secs() {
             text += &format!(" · claude-relais init --deploy-timeout {more}")
         }
-    } else if ticket_id(id).is_ok() && name != "merge" {
-        text += &format!(" · claude-relais recheck {id}");
     }
     text
 }
@@ -687,6 +772,18 @@ fn on_base(c: &State, w: &V, r: &V, name: &str, command: &str, stop: &Cancel) ->
     }
     Ok(found)
 }
+/// What is said of a run that stops before its end and that proves nothing.
+fn stuck(name: &str, out: &Outcome) -> anyhow::Error {
+    let last = out.tail.trim().lines().last().unwrap_or_default();
+    let text = format!(
+        "{name}{}{} · {}{}",
+        tr(" stops before its end, and no new failure is confirmed. Last line · "),
+        cut(last, 300),
+        tr("Log: "),
+        out.log.display()
+    );
+    Silence::of(name, text, &out.log, false)
+}
 /// A failed check, read against the base and against chance, without a model.
 /// A test that already failed before the change, or that passes twice when it
 /// is played again, is not this ticket's business: such names are returned
@@ -707,7 +804,7 @@ fn judge(
     let second;
     let mut short = out.short();
     if short {
-        second = execute(c, w, r, command, "again", stop, None)?;
+        second = execute(c, w, r, command, name, stop, None)?;
         if second.ok {
             let once = tr(" · stopped before its end once, then passed");
             return Ok(Ok(vec![format!("{name}{once}")]));
@@ -726,23 +823,12 @@ fn judge(
             places = found.files.clone()
         }
     }
-    let stuck = || {
-        let last = out.tail.trim().lines().last().unwrap_or_default();
-        anyhow!(
-            "{name}{}{} · {}{} · claude-relais recheck {}",
-            tr(" stops before its end, and no new failure is confirmed. Last line · "),
-            cut(last, 300),
-            tr("Log: "),
-            out.log.display(),
-            w.s("id")
-        )
-    };
     let whole = format!("{name} ({}) · {}", out.exit, out.tail);
     if names.is_empty() {
         // A check that fails on the base may be the very defect to repair.
         let same = (short || out.ms < SHORT) && !on_base(c, w, r, name, command, stop)?.b("ok");
         if same && short {
-            return Err(stuck());
+            return Err(stuck(name, out));
         }
         let note = if same {
             "\n(This check also fails without the change, and no list of failed tests tells them apart.)"
@@ -765,7 +851,7 @@ fn judge(
     // does not go to its end: it proves nothing. After a suite that does not
     // either, nothing is held against the work without a proof.
     let again = |command: &str, names: &[String]| -> Result<Vec<String>> {
-        let out = execute(c, w, r, command, "again", stop, None)?;
+        let out = execute(c, w, r, command, name, stop, None)?;
         Ok(names
             .iter()
             .filter(|n| {
@@ -796,10 +882,10 @@ fn judge(
         let found = if still.is_empty() || there.is_empty() {
             V::Null
         } else {
-            on_base(c, w, r, "base", &aimed(check, &there), stop)?
+            on_base(c, w, r, name, &aimed(check, &there), stop)?
         };
         if short && found.b("short") {
-            return Err(stuck());
+            return Err(stuck(name, out));
         }
         let old = |n: &&String| found.b("complete") && found["failed"].i(n) > 0;
         before = still.iter().filter(old).cloned().collect::<Vec<_>>();
@@ -820,7 +906,7 @@ fn judge(
         } else if found.b("complete") {
             failures::added(&out.failed.names, &found["failed"])
         } else if short {
-            return Err(stuck());
+            return Err(stuck(name, out));
         } else {
             return Ok(Err(whole));
         };
@@ -848,7 +934,7 @@ fn judge(
     }
     if new.is_empty() {
         if short {
-            return Err(stuck());
+            return Err(stuck(name, out));
         }
         let mut known = before;
         known.extend(
@@ -940,7 +1026,11 @@ pub(crate) fn setup(c: &State, w: &mut V, r: &V, stop: &Cancel) -> Result<()> {
     // marks when it stopped. The checks then come back here.
     let settled = conflicted(w).is_empty() && !midway(tree(w))?;
     if !r.s("prepare").is_empty() && !w.b("prepared") && settled {
-        let out = execute(c, w, r, r.s("prepare"), "prepare", stop, None)?;
+        // What it leaves there is only its own if nothing waited for a commit.
+        let path = tree(w);
+        let saved = (!dirty(path)?).then(|| at(path, "HEAD")).transpose()?;
+        let out = execute(c, w, r, r.s("prepare"), "prepare", stop, None);
+        let out = out.map_err(|e| Silence::after(e, saved))?;
         check!(
             out.ok,
             409,
@@ -1123,6 +1213,20 @@ pub(crate) fn check_work(
     // What follows may last. Cut from here on, even with the machine, the work
     // that a session handed in goes on without another one.
     crate::jobs::flush(c, w);
+    let done = played(c, w, t, r, &commands, &commit, stop);
+    done.map_err(|e| Silence::after(e, Some(commit)))
+}
+/// Plays the checks of a work that was just saved on this commit.
+fn played(
+    c: &State,
+    w: &mut V,
+    t: &V,
+    r: &V,
+    commands: &[(&str, String)],
+    commit: &str,
+    stop: &Cancel,
+) -> Result<V> {
+    let regression = commands.iter().any(|(name, _)| *name == "regression");
     // The base may have moved since the last preparation.
     setup(c, w, r, stop)?;
     if changes(tree(w), w.s("base"))?.is_empty() {
@@ -1144,7 +1248,7 @@ pub(crate) fn check_work(
     let mut gates = vec![];
     let mut known = vec![];
     let mut failed = vec![];
-    for (name, command) in &commands {
+    for (name, command) in commands {
         let (name, command) = (*name, command.as_str());
         if regression && name == "check" && passed["gates"].strings().contains(&name) {
             gates.push(name);
@@ -1157,7 +1261,11 @@ pub(crate) fn check_work(
             None
         };
         let res = execute(c, w, r, command, name, stop, dir.as_ref().map(|d| d.path()))?;
-        assert_clean(c, w, &commit)?;
+        if res.short() && dir.is_none() && dirty(tree(w))? {
+            // Killed before it could take away what it had written there.
+            return Err(stuck(name, &res));
+        }
+        assert_clean(c, w, commit)?;
         let counts = |passed: bool| {
             if name == "regression" {
                 crate::chain::checked(c, w.s("project"), passed)
@@ -1174,7 +1282,7 @@ pub(crate) fn check_work(
         } else {
             judge(c, w, r, (name, command), &res, stop)?
         };
-        assert_clean(c, w, &commit)?;
+        assert_clean(c, w, commit)?;
         counts(judged.is_ok());
         match judged {
             Ok(before) => {
@@ -1221,7 +1329,7 @@ mod tests {
     fn a_deployment_that_has_the_most_time_is_told_of_no_more() {
         let said = |seconds| {
             let limit = Duration::from_secs(seconds);
-            outlasted("deploy", limit, "", Path::new("deploy.log"), "")
+            outlasted("deploy", limit, "", Path::new("deploy.log"))
         };
         assert!(said(600).ends_with("claude-relais init --deploy-timeout 1200"));
         assert!(said(30_000).ends_with("claude-relais init --deploy-timeout 43200"));
