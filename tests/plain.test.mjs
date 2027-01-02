@@ -159,6 +159,24 @@ test('A reviewer is told which generated files changed, without their content', 
   assert.ok(change.includes('b/GUIDE.md') && !change.includes('b/bundle.cjs'));
 });
 
+test('A change too long for a guided reviewer says what reading it would take', (t) => {
+  const { cli, draft, roles } = recorded(t, 'huge-build');
+  cli('init', '--project', 'demo', '--flow', 'guided', '--review', 'always');
+  const { id, state, point } = draft('--start');
+  assert.deepEqual([state, point.kind, roles(id)], ['review', 'return', ['worker']]);
+  const said = /budget: at least (\d+) requests needed, 15 allowed by init --review-turns\./;
+  const needed = +said.exec(point.text)?.[1];
+  // One less is refused at once. With as many, all of it is read.
+  for (const turns of [needed - 1, needed]) {
+    cli('init', '--project', 'demo', '--review-turns', String(turns));
+    assert.equal(cli('recheck', id).state, 'review');
+    const { state, point } = cli('review', id);
+    const ends = turns < needed ? ['review', 'return'] : ['approval', 'delivery'];
+    assert.deepEqual([state, point.kind], ends, turns + ' of ' + needed + ' · ' + point.text);
+  }
+  assert.deepEqual(roles(id), ['worker', 'review']);
+});
+
 test('On the guided path too, generated files are only named to the reviewer', (t) => {
   const { cwd, commit, cli, draft, seen } = recorded(t, 'huge-build');
   writeFileSync(join(cwd, '.gitattributes'), 'bundle.cjs linguist-generated\n');

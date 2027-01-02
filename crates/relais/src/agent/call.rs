@@ -212,15 +212,23 @@ impl Runner<'_> {
             "review" => r.i("reviewTurns"),
             _ => r.i("maxTurns").min(15),
         };
-        if role == "review" && (binary || pages.len() as i64 >= limit) {
-            return Err(incomplete(tr(if binary {
-                "Diff contains binary changes."
-            } else {
-                "Diff exceeds the reviewer's reading budget."
-            })));
-        }
         let count = pages.len();
+        if role == "review" && binary {
+            return Err(incomplete(tr("Diff contains binary changes.")));
+        }
         let more = role == "review" && count > 0;
+        // It may read the file it is given, then the parts one at a time, and open
+        // others. The last request but one, where it is asked for its answer, reads
+        // nothing.
+        let needed = count as i64 + 3;
+        if more && needed > limit {
+            return Err(incomplete(format!(
+                "{}{needed}{}{limit}{}",
+                tr("Diff exceeds the reviewer's reading budget: at least "),
+                tr(" requests needed, "),
+                tr(" allowed by init --review-turns.")
+            )));
+        }
         let open = session::open(r, role);
         let mut prompt = if plain {
             String::new()

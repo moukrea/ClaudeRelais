@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { createConnection } from 'node:net';
 import { strict as assert } from 'node:assert';
 import { dirname, join } from 'node:path';
+import { invoke } from './rpc.mjs';
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
   console.log(
@@ -415,6 +416,19 @@ const spoke = (content = []) =>
     message: { model: 'synthetic-local', usage, content },
   });
 const queue = (operation) => row({ type: 'queue-operation', operation });
+// A reviewer that reads what it is given, then each part of a long diff, one
+// request at a time.
+const parts = /Remaining diff chunks · (\d+)/.exec(opening)?.[1];
+if (mode === 'huge-build' && parts) {
+  const { relais } = JSON.parse(val('--mcp-config')).mcpServers;
+  const names = [...(handed ? ['Read'] : []), ...Array(+parts).fill('next_diff')];
+  for (const name of names) {
+    const toolId = randomUUID();
+    spoke([{ type: 'tool_use', id: toolId, name, input: {} }]);
+    if ((await pulse('PreToolUse', { toolId })).deny) break;
+    if (name === 'next_diff') await invoke(relais, name);
+  }
+}
 // A reviewer that never stops reading, until it is told to answer or is cut.
 if (mode === 'long-review' && role === 'review')
   for (;;) {
