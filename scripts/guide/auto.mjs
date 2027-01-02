@@ -207,14 +207,21 @@ export function auto(k, page) {
           l('Avec le nom du poste qui s’en occupe.', 'With the name of the computer that does it.'),
         ],
         [
+          l('… est resté sans réponse', '… gave no answer'),
+          l(
+            'Un test n’a pas pu répondre. Relais le rejoue plus tard, sans appeler de modèle.',
+            'A test could not answer. Relais plays it again later, without calling a model.',
+          ),
+        ],
+        [
           l('Attend · À répondre', 'Waits · Needs a reply'),
           l('L’agent t’a posé une question.', 'The agent has asked you a question.'),
         ],
       ),
       p(
         l(
-          'L’ordre : d’abord ce qu’une panne a coupé, puis tes tickets avant ceux proposés à tous, puis la priorité, puis l’ancienneté. Un ticket urgent prête sa priorité à ceux dont il dépend.',
-          'The order: first what an outage has cut, then your tickets before those offered to everyone, then priority, then age. An urgent ticket lends its priority to those it depends on.',
+          'L’ordre : d’abord le travail en cours à reprendre ou à relire, puis tes tickets avant ceux proposés à tous, puis la priorité, puis l’ancienneté. Un ticket urgent prête sa priorité à ceux dont il dépend.',
+          'The order: first the work under way, to take up again or to review, then your tickets before those offered to everyone, then priority, then age. An urgent ticket lends its priority to those it depends on.',
         ),
       ),
     ),

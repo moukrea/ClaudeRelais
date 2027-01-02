@@ -52,6 +52,13 @@ export function cross(k, page) {
             '“Use the API contract.” Only the published contract and summaries of accessible dependencies enter the ticket brief.',
           ),
         ],
+        [
+          l('Signalement', 'Report'),
+          l(
+            'Un agent qui voit qu’un autre projet doit changer aussi le dit à la fin. Après la livraison, Relais en fait un ticket proposé dans ce projet, ou une note sur celui qui en parle déjà, s’il n’a pas commencé. Rien ne démarre sans toi.',
+            'An agent that sees that another project must change too says so at the end. After the delivery, Relais makes it a proposed ticket there, or a note on the one that already deals with it, if it has not begun. Nothing starts without you.',
+          ),
+        ],
       ),
     ),
     details(
@@ -120,8 +127,8 @@ export function cross(k, page) {
       l('Qu’est-ce qui est partagé ?', 'What is shared?'),
       p(
         l(
-          'Le sujet et la note commune sont visibles dans chaque projet du chantier. Chaque projet reçoit son ticket. Une demande partage le compte, le projet source et le bref descriptif confirmé. Un membre limité au projet client voit l’état du blocage sans lire le ticket privé de l’API.',
-          'Every project in the plan sees the topic and design note. Each receives its own ticket. A request shares the account, source project and confirmed brief. A member limited to the client project can see the blocker’s status without reading the private API ticket.',
+          'Le sujet et la note commune sont visibles dans chaque projet du chantier. Chaque projet reçoit son ticket. Une demande partage le compte, le projet source et le bref descriptif confirmé. Un signalement partage la phrase de l’agent, le projet source et le numéro de son ticket. Un membre limité au projet client voit l’état du blocage sans lire le ticket privé de l’API.',
+          'Every project in the plan sees the topic and design note. Each receives its own ticket. A request shares the account, source project and confirmed brief. A report shares the agent’s sentence, the source project and its ticket number. A member limited to the client project can see the blocker’s status without reading the private API ticket.',
         ),
       ),
     ),
