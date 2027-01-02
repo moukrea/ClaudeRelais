@@ -1,6 +1,6 @@
 //! The worktrees of delivered tickets. Each one is a whole copy of its project,
 //! and its branch has all that it brought. Nothing goes that Git does not keep.
-use crate::{client::Client, common::*, config::State, git, jobs, process::Cancel};
+use crate::{client::Client, common::*, config::State, git, jobs, peers, process::Cancel};
 use std::{
     collections::BTreeMap,
     os::unix::{
@@ -255,6 +255,27 @@ impl Look<'_> {
         }
         Ok(())
     }
+    /// Deletes the copies of a commit that a job had no time to remove. No command
+    /// runs on one for a whole day, unless the machine was asleep.
+    fn copies(&self) -> Result<()> {
+        for path in files(self.c.root.join("verify"))? {
+            let old = fs::symlink_metadata(&path)
+                .ok()
+                .filter(|it| it.is_dir())
+                .and_then(|it| it.modified().ok()?.elapsed().ok())
+                .is_some_and(|age| age > Duration::from_secs(86_400));
+            let used = || peers::reads(&path) || occupied(&path) || mounted(&path);
+            if !old || self.stop.stopped() || used() {
+                continue;
+            }
+            let at = path.to_string_lossy();
+            let _ = git::try_git(&path, &["worktree", "remove", "--force", "--force", &at]);
+            if path.exists() {
+                let _ = clear(&path, &self.stop);
+            }
+        }
+        Ok(())
+    }
     fn remove(&mut self, t: &V, w: &mut V, row: V) -> Result<()> {
         let held = self.hold(t)?;
         let folder = git::dismiss(self.c, w, occupied)?;
@@ -271,6 +292,9 @@ impl Look<'_> {
     /// nothing has touched since then.
     fn each(&mut self, hours: i64) -> Result<()> {
         self.finish()?;
+        if !self.dry {
+            self.copies()?
+        }
         let before = now() - hours * 3_600_000;
         for (id, mut w) in git::worktrees(self.c)? {
             if self.stop.stopped() {

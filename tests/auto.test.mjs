@@ -2926,6 +2926,14 @@ test('The worktree of a delivered ticket goes after a while, and its branch stay
   const change = f.run('diff', old).stdout;
   assert.match(change, /note1\.txt/);
   const trees = () => [old, edited, recent, last].map((id) => existsSync(work(id).path));
+  // Jobs that were cut short have left their copies of a commit, and others work.
+  const copies = join(f.dir, 'profiles', 'local', 'verify');
+  for (const name of ['verify-cut', 'verify-works'])
+    f.git('worktree', 'add', '-q', '--detach', join(copies, name));
+  const joint = [process.pid, 2 ** 30].map((pid) => `joint-${pid}-peers`);
+  for (const name of joint) mkdirSync(join(copies, name));
+  for (const name of ['verify-cut', ...joint])
+    utimesSync(join(copies, name), before / 1000, before / 1000);
   const run = f.service();
   await until(
     () => !trees()[0],
@@ -2935,6 +2943,8 @@ test('The worktree of a delivered ticket goes after a while, and its branch stay
   const word = `Ticket delivered, its worktree is deleted · ${old} · demo · ${kept}`;
   await until(() => run.log().includes(word), 'its word');
   assert.deepEqual(trees(), [false, true, true, true]);
+  assert.deepEqual(readdirSync(copies).sort(), [joint[0], 'verify-works']);
+  assert.doesNotMatch(f.git('worktree', 'list'), /verify-cut/);
   assert.match(f.git('branch', '--list', 'relais/demo/' + old), new RegExp(old));
   assert.equal(f.run('diff', old).stdout, change);
   // Asked for by hand, no time has to pass.

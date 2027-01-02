@@ -1,6 +1,6 @@
 //! Materialize committed peer inputs without a checkout, user filters or
 //! metadata. A joint check receives only this short-lived, read-only view.
-use crate::{common::*, config::State, git};
+use crate::{common::*, config::State, git, jobs};
 use std::os::unix::fs::OpenOptionsExt;
 use wait_timeout::ChildExt;
 
@@ -140,10 +140,20 @@ fn export(c: &State, peer: &V, folder: &Path) -> Result<()> {
     }
     Ok(())
 }
+const JOINT: &str = "joint-";
+/// Whether such a folder is there for a joint check that still runs: its command
+/// works in another one.
+pub(crate) fn reads(folder: &Path) -> bool {
+    let name = folder.file_name().unwrap_or_default().to_string_lossy();
+    let maker = name.strip_prefix(JOINT).and_then(|it| it.split_once('-'));
+    let pid = maker.and_then(|(pid, _)| pid.parse::<i64>().ok());
+    pid.is_some_and(|pid| jobs::alive(&json!({"pid":pid})))
+}
 pub(crate) fn snapshots(c: &State, peers: &V) -> Result<tempfile::TempDir> {
     let dir = c.root.join("verify");
     private_dir(&dir)?;
-    let folder = tempfile::Builder::new().prefix("joint-").tempdir_in(dir)?;
+    let name = format!("{JOINT}{}-", std::process::id());
+    let folder = tempfile::Builder::new().prefix(&name).tempdir_in(dir)?;
     for peer in peers.list() {
         export(c, peer, &folder.path().join(slug(peer.s("project"))?))?
     }
