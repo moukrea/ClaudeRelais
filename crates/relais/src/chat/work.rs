@@ -622,7 +622,12 @@ impl Conversation {
             self.current(&turn)?;
             return self.launch(b, &t, &turn);
         }
-        self.check(&turn)?;
+        // What is written down for later starts nothing.
+        if matches!(action, "comment" | "follow") {
+            self.current(&turn)?
+        } else {
+            self.check(&turn)?
+        }
         match action {
             "comment" => {
                 let text = json!({"text":validate(detail,1400,1)?});

@@ -384,6 +384,13 @@ test('Where the list goes on by itself, a message starts one job and asks for th
   }
   const note = await api.draft({ ...job, title: 'Write the note', scope: ['note.txt'] });
   assert.match(note, /Start asked for: it goes in its turn/);
+  // What it adds to a ticket starts nothing.
+  const text = 'The note is for the next release.';
+  await api.manage({ action: 'comment', id: note.split(' ')[0], text });
+  await assert.rejects(
+    api.manage({ action: 'retry', id: note.split(' ')[0] }),
+    /This request already started a job/,
+  );
   const task = (title, file) => ({ title, criteria: 'Write ' + file, scope: [file], proof: 'command' });
   const tasks = [task('One', 'one.txt'), task('Two', 'two.txt')];
   const both = await api.bundle({ project: 'alone', design: 'Together', tasks, start: true });
