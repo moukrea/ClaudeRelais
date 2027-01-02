@@ -1078,12 +1078,12 @@ Relais keeps everything in `$RELAIS_HOME`, or `$XDG_STATE_HOME/claude-relais`, o
 
 Logs, diffs and worktrees can contain private code. Keep them out of source control.
 
-**The worktree of a delivered ticket goes a day after its delivery.** Each one is a whole copy of the project. Its branch stays in your clone: `diff ID` still shows the change, and `git switch relais/PROJECT/ID` opens it there. What Git ignores goes with the worktree, such as a build, a local `.env` or another repository cloned in an ignored folder.
+**The worktree of a delivered ticket is deleted a day after its delivery.** It is only a whole copy of the project: the work is delivered already, and its branch stays in your clone. `diff ID` still shows the change, and `git switch relais/PROJECT/ID` opens it there. What Git ignores goes with the worktree, such as a build, a local `.env` or another repository cloned in an ignored folder.
 
 | Command                              | What it does                                                          |
 | ------------------------------------ | --------------------------------------------------------------------- |
 | `claude-relais tidy --dry-run`       | Says which ones would go and the room they take, and why others stay  |
-| `claude-relais tidy`                 | Removes them now                                                      |
+| `claude-relais tidy`                 | Deletes them now                                                      |
 | `claude-relais tune --tidy-after 72` | How many hours before Relais does it by itself, 24 at first, 0: never |
 
 Relais looks for them every six hours, from its service or when you open a conversation. A worktree stays when:
@@ -1095,7 +1095,7 @@ Relais looks for them every six hours, from its service or when you open a conve
 - it shows the last delivery, and your project folder does not have it yet
 - it has submodules that were fetched, or you locked it with Git
 
-A retired ticket keeps its worktree too. `claude-relais doctor` says how many there are, how many were removed, and the room left on their disk.
+A ticket retired without being delivered always keeps its own. `claude-relais doctor` says how many there are, how many were deleted, and the room left on their disk.
 
 For a local profile, `claude-relais store backup` copies the tickets while Relais runs. See [how to back up, restore and move](#use-it-on-one-machine-only). The copy also contains the fingerprints of your access keys: encrypt it and restrict who can read it. Try a restoration in a separate `RELAIS_HOME` first. A shared store has [its own backups](cloudflare.md#5-operations-and-backups).
 

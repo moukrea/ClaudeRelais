@@ -305,8 +305,8 @@ export function reference(k, page) {
       l('Mon disque se remplit', 'My disk is filling up'),
       p(
         l(
-          'Chaque ticket travaille dans sa propre copie du projet. Relais retire celle d’un ticket livré un jour après, quand tout ce qu’elle contient est dans un commit. Sa branche reste. Pour ne pas attendre, regarde ce qui partirait, puis lance la même commande sans `--dry-run`.',
-          'Each ticket works in its own copy of the project. Relais removes the one of a delivered ticket a day later, when a commit has all it holds. Its branch stays. Not to wait, look at what would go, then run the same command without `--dry-run`.',
+          'Chaque ticket travaille dans sa propre copie du projet. Relais supprime celle d’un ticket livré un jour après, quand tout ce qu’elle contient est dans un commit. Le travail est déjà livré, et sa branche reste. Pour ne pas attendre, regarde ce qui partirait, puis lance la même commande sans `--dry-run`.',
+          'Each ticket works in its own copy of the project. Relais deletes the one of a delivered ticket a day later, when a commit has all it holds. The work is delivered already, and its branch stays. Not to wait, look at what would go, then run the same command without `--dry-run`.',
         ),
       ),
       sh('claude-relais tidy --dry-run'),

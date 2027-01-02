@@ -103,6 +103,24 @@ fn free(path: &Path) -> Option<u64> {
         blocks * size
     })
 }
+/// The branch that has the work of a delivered ticket, when Git finds it there.
+fn home(t: &V, w: &V) -> Option<String> {
+    let dir = git::source(w);
+    [w.s("baseRef"), w.s("target")]
+        .into_iter()
+        .find_map(|name| {
+            let tip = git::tip(dir, name, w).ok().filter(|tip| !tip.is_empty())?;
+            let there = git::landed(dir, t, &tip).unwrap_or(false);
+            there.then(|| name.trim_start_matches("refs/heads/").to_owned())
+        })
+}
+/// The same for a person, who may take a worktree that goes for lost work.
+fn landed(row: &V) -> String {
+    match row.s("landed") {
+        "" => String::new(),
+        branch => format!("{}{branch}", tr("its work is in ")),
+    }
+}
 fn told(c: &State) -> PathBuf {
     c.root.join("tidied.json")
 }
@@ -183,15 +201,16 @@ impl Look<'_> {
     }
     fn removed(&mut self, row: V) {
         if self.alone {
-            let text = tr("Worktree of a delivered ticket removed · ");
-            println!("{text}{} · {}", row.s("id"), row.s("project"))
+            let text = tr("Ticket delivered, its worktree is deleted · ");
+            let all = [row.s("id"), row.s("project"), &landed(&row)];
+            println!("{text}{}", joined(&all))
         }
         self.gone.push(row)
     }
     fn stayed(&mut self, row: &V, why: &str) {
         let why = one_line(why, 300);
         if self.alone && self.said[row.s("id")] != why {
-            let text = tr("Worktree of a delivered ticket kept · ");
+            let text = tr("Ticket delivered, its worktree is kept · ");
             println!("{text}{} · {} · {why}", row.s("id"), row.s("project"))
         }
         self.left.push(row.clone().with(json!({ "why": why })))
@@ -267,8 +286,14 @@ impl Look<'_> {
             if t["state"] != "delivered" || t.i("updated") > before {
                 continue;
             }
-            let row = json!({"id":id,"project":t["project"],"title":t["title"]});
-            let done = match self.stays(&t, &w) {
+            let mut row = json!({"id":id,"project":t["project"],"title":t["title"]});
+            let stays = self.stays(&t, &w);
+            if matches!(stays, Ok(None)) {
+                if let Some(branch) = home(&t, &w) {
+                    row["landed"] = json!(branch)
+                }
+            }
+            let done = match stays {
                 Ok(Some(why)) => {
                     self.stayed(&row, tr(why));
                     continue;
@@ -351,26 +376,30 @@ pub(crate) fn pass(c: &Client, hours: i64, dry: bool, alone: bool) -> Result<V> 
     });
     Ok(done.with(json!({"preview":true,"bytes":bytes})))
 }
+fn joined(all: &[&str]) -> String {
+    let all = all.iter().filter(|part| !part.is_empty()).copied();
+    all.collect::<Vec<_>>().join(" · ")
+}
 /// What a person reads of it.
 pub(crate) fn said(done: &V) -> String {
     let line = |t: &V| {
         let title = one_line(t.s("title"), 120);
-        let all = [t.s("id"), t.s("project"), &title, t.s("why")];
-        let all = all.into_iter().filter(|part| !part.is_empty());
-        format!("  {}", all.collect::<Vec<_>>().join(" · "))
+        let all = [t.s("id"), t.s("project"), &title, t.s("why"), &landed(t)];
+        format!("  {}", joined(&all))
     };
     let (gone, left) = (done["removed"].list(), done["left"].list());
     let mut rows = vec![];
     if !gone.is_empty() {
         rows.push(if done["preview"] == true {
-            let text = tr("To remove, their branches stay · ");
+            let text = tr("Tickets delivered whose worktree goes, their branches stay · ");
             format!(
                 "{text}{} · {}",
                 gone.len(),
                 size(done["bytes"].as_u64().unwrap_or(0))
             )
         } else {
-            format!("{}{}", tr("Removed, their branches stay · "), gone.len())
+            let text = tr("Tickets delivered whose worktree is deleted, their branches stay · ");
+            format!("{text}{}", gone.len())
         });
         rows.extend(gone.iter().map(line))
     }

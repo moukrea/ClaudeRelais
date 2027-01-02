@@ -2825,13 +2825,19 @@ test('The worktree of a delivered ticket goes after a while, and its branch stay
     () => !trees()[0],
     () => 'the first worktree · ' + run.log(),
   );
-  await until(() => run.log().includes('Worktree of a delivered ticket removed · ' + old), 'its word');
+  const kept = 'its work is in relais/demo/integration';
+  const word = `Ticket delivered, its worktree is deleted · ${old} · demo · ${kept}`;
+  await until(() => run.log().includes(word), 'its word');
   assert.deepEqual(trees(), [false, true, true, true]);
   assert.match(f.git('branch', '--list', 'relais/demo/' + old), new RegExp(old));
   assert.equal(f.run('diff', old).stdout, change);
   // Asked for by hand, no time has to pass.
   const look = f.run('tidy', '--dry-run').stdout;
-  assert.match(look, /^To remove, their branches stay · 1 · \d+\.\d GB\n {2}\S+ · demo · Note 3\n/);
+  const goes = 'Tickets delivered whose worktree goes, their branches stay';
+  assert.match(
+    look,
+    new RegExp(`^${goes} · 1 · \\d+\\.\\d GB\n {2}${recent} · demo · Note 3 · ${kept}\n`),
+  );
   assert.match(look, new RegExp(`${edited} · demo · Note 2 · it holds changes that no commit has`));
   assert.match(look, new RegExp(`${last} · demo · Note 4 · it shows the last delivery`));
   assert.deepEqual(trees(), [false, true, true, true]);
@@ -2851,13 +2857,13 @@ test('The worktree of a delivered ticket goes after a while, and its branch stay
   const resists = 'these files of it cannot be deleted: dist';
   writeFileSync(report, JSON.stringify({ at, left: { ...left, [old]: resists } }));
   const next = f.run('tidy', '--dry-run').stdout;
-  assert.match(next, /^To remove, their branches stay · 2 · /);
+  assert.match(next, new RegExp(`^${goes} · 2 · `));
   assert.match(next, new RegExp(`${old} · demo · ${resists}`));
   const done = f.cli('tidy');
   assert.equal(done.stopped, undefined);
   assert.deepEqual(
-    [done.removed.map((row) => row.id).sort(), done.left.length],
-    [[recent, last].sort(), 1],
+    [done.removed.map((row) => `${row.id} ${row.landed}`).sort(), done.left.length],
+    [[`${recent} main`, `${last} main`].sort(), 1],
   );
   assert.deepEqual(readdirSync(project), [edited]);
   assert.deepEqual(trees(), [false, true, false, false]);
@@ -2872,7 +2878,8 @@ test('The worktree of a delivered ticket goes after a while, and its branch stay
   renameSync(work(edited).path, aside(edited));
   f.git('worktree', 'prune');
   const unknown = f.cli('tidy');
-  assert.deepEqual(unknown.removed, [{ id: old, project: 'demo', title: 'Note 1' }]);
+  const first = { id: old, project: 'demo', title: 'Note 1', landed: 'main' };
+  assert.deepEqual(unknown.removed, [first]);
   assert.match(unknown.left[0].why, /^Git no longer knows this folder, .*\.gone-R-/);
   assert.equal(readFileSync(join(aside(edited), 'mine.txt'), 'utf8'), 'Not saved\n');
   // Nothing goes by itself once they say so.
