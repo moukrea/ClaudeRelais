@@ -609,6 +609,45 @@ test('A store that fails for longer leaves no ticket at work with nobody on it',
   }
 });
 
+test('What a ticket hands over to another project is written once the store answers', async (t) => {
+  const at = await proxy(t, url, { fail: { note: [1, 1] } });
+  const title = 'Read the new field on the price page';
+  const names = JSON.stringify({ summary: `Done\n\n→ takes-over: ${title}` });
+  const more = { FAKE_CLAUDE_NAMES: names, RELAIS_TEST_FORGE_MS: '30' };
+  const f = await team(t, 'hands-over', { at, more });
+  await store.admin('project', { project: 'takes-over' });
+  await store.admin('grant', { account: 'alice', project: 'takes-over', role: 'member' });
+  const id = f.note(1, '--scope', 'note1.txt');
+  assert.equal(f.alice.cli('go', id).state, 'delivered');
+  const [made, ...rest] = f.alice.cli('status', '--project', 'takes-over').tickets;
+  assert.deepEqual([made.title, made.started, rest], [title, false, []]);
+  const went = `Handed over to other projects: ${made.id} (takes-over), proposed.`;
+  assert.deepEqual(
+    (await f.events(id, 'note')).map(({ detail }) => detail),
+    [went],
+  );
+});
+
+test('So is what a ticket says that lands with another one, if the store closes it without a word', async (t) => {
+  const at = await proxy(t, url, { lost: { land: 1 } });
+  const title = 'Read the new field on the price page';
+  const names = JSON.stringify({ summary: `Done\n\n→ takes-both: ${title}` });
+  const more = { FAKE_CLAUDE_NAMES: names, RELAIS_TEST_FORGE_MS: '30' };
+  const f = await team(t, 'gives-both', { at, more });
+  await store.admin('project', { project: 'takes-both' });
+  await store.admin('grant', { account: 'alice', project: 'takes-both', role: 'member' });
+  const ids = [1, 2].map((n) => f.note(n, '--scope', `note${n}.txt,shared.txt`));
+  f.alice.cli('launch', ...ids);
+  await f.delivered(ids, [f.alice.service()]);
+  assert.deepEqual((await f.get(ids[1])).on, [ids[0]]);
+  const went = async (id) => (await f.events(id, 'note')).map(({ detail }) => detail);
+  await until(async () => (await went(ids[1])).length, 'what the last one hands over');
+  const [made, ...rest] = f.alice.cli('status', '--project', 'takes-both').tickets;
+  assert.deepEqual(rest, []);
+  const said = (how) => [`Handed over to other projects: ${made.id} (takes-both), ${how}.`];
+  assert.deepEqual([await went(ids[0]), await went(ids[1])], [said('proposed'), said('noted')]);
+});
+
 test('Nor does a store that took the last step without a word', async (t) => {
   // Its plan accepted, the ticket moves to a new session.
   const at = await proxy(t, url, { lost: { session: 1 }, fail: { session: [2, 5] } });

@@ -2918,6 +2918,10 @@ test('Tickets that land together go out as one request, with a commit for each',
   const merge = `echo "$RELAIS_TICKET with $RELAIS_WITH" > '${f.tmp}/merged'; ${SQUASH}`;
   const ship = ['--delivery', 'github', '--merge', 'squash', '--merge-command', merge];
   f.cli('init', '--project', 'demo', ...ship, '--deploy', gated(f.tmp), '--accept');
+  // What the agents say to other projects is not for whoever reads the request.
+  f.cli('admin', 'project', 'website');
+  const summary = 'The note is there.\n\n→ website: Read it on the price page';
+  f.env.FAKE_CLAUDE_NAMES = JSON.stringify({ summary });
   const ids = [f.note(1, 'feat: first note'), f.note(2, 'fix: second note')];
   const main = f.main();
   const run = f.service();
@@ -2930,6 +2934,8 @@ test('Tickets that land together go out as one request, with a commit for each',
   const { title, body, shown } = request();
   assert.equal(title, 'feat: first note');
   for (const text of [...ids, 'feat: first note']) assert.ok(body.includes(text), body);
+  assert.equal(body.split('The note is there.').length, 3, body);
+  assert.ok(!body.includes('price page'), body);
   const names = f.git('log', '--format=%s', `${main}..${shown}`).split('\n');
   assert.deepEqual(names, ['fix: second note', 'feat: first note']);
   assert.equal(f.git('diff', '--name-only', main, shown + '^'), 'note1.txt');

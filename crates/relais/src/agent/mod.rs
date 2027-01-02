@@ -8,7 +8,7 @@ use crate::{
     config::State,
     continuation,
     dossier::{changed, unheard},
-    express, forge, gates,
+    elsewhere, express, forge, gates,
     git::{self, source, tree},
     halt, handover, ipc, jobs,
     mcp::{self, Mcp},
@@ -347,18 +347,21 @@ pub(crate) fn report_text(raw: &str) -> (String, usize) {
 }
 /// The report of a session, made to fit. A cut is never silent: the text the
 /// person reads ends by saying how much of it was kept.
-fn fitted_report(raw: &str) -> String {
+fn fitted_report(raw: &str) -> Result<String> {
+    elsewhere::fitted(raw, REPORT_CHARS, |raw, max| Ok(cut_report(raw, max)))
+}
+fn cut_report(raw: &str, max: usize) -> String {
     let (text, size) = report_text(raw);
-    if size <= REPORT_CHARS {
+    if size <= max {
         return text;
     }
     let notice = format!(
-        "\n\n[{}{REPORT_CHARS}{}{size}{}]",
+        "\n\n[{}{max}{}{size}{}]",
         tr("Report cut by Relais: the first "),
         tr(" characters of "),
         tr(" are kept, this note included. Ask for a shorter report or split the ticket.")
     );
-    let room = REPORT_CHARS.saturating_sub(notice.encode_utf16().count());
+    let room = max.saturating_sub(notice.encode_utf16().count());
     format!("{}{notice}", excerpt(&text, room).trim_end())
 }
 /// A plan, a summary or an analysis a session wrote, made to fit its field.
@@ -376,6 +379,10 @@ pub(crate) fn fitted(v: &V, max: usize) -> Result<String> {
     );
     let room = max.saturating_sub(units(&notice));
     Ok(format!("{}{notice}", excerpt(&text, room).trim_end()))
+}
+/// The closing message of a session, made to fit what a delivery keeps of it.
+fn closing(text: &str) -> Result<String> {
+    elsewhere::fitted(text, handover::NOTE, |text, max| fitted(&json!(text), max))
 }
 /// This answer, or another one while the store is out of reach: the work goes on,
 /// and its delivery asks again.
@@ -555,7 +562,9 @@ impl<'a> Runner<'a> {
         }
         self.noted = self.noted.max(unheard(&details, Some(next)));
         self.keep(details["ticket"].take());
-        self.c.changed(&self.t, action);
+        if let Some(t) = self.c.changed(&self.t, action) {
+            self.keep(t)
+        }
         Ok(true)
     }
     fn set(&mut self, action: &str, body: V) -> Result<()> {
@@ -1291,12 +1300,12 @@ impl<'a> Runner<'a> {
         if self.t["route"] != "express" && !self.t.has("plan") {
             self.set("plan", json!({"text":fitted(&data["plan"],1600)?}))?
         }
-        let summary = &fitted(&data["summary"], 2000)?;
+        let mut summary = fitted(&data["summary"], 2000)?;
         let assumptions = opt_array(&data["assumptions"], 8, 400)?;
         self.ownership()?;
         if self.t["proof"] == "report" {
-            let report = fitted_report(data.s("report"));
-            return self.report(summary, &report, &json!(assumptions));
+            let report = fitted_report(data.s("report"))?;
+            return self.report(&summary, &report, &json!(assumptions));
         }
         // Names the session derived from the project's own rules. They are
         // checked again when the delivery is published.
@@ -1313,8 +1322,15 @@ impl<'a> Runner<'a> {
             .map(|s| sanitize(s, 400).trim().to_owned())
             .filter(|s| !s.is_empty())
             .take(5)
-            .collect::<Vec<_>>();
-        self.submit(summary, &json!(assumptions), false, &json!(findings), false)
+            .collect();
+        // Those for other projects are handed over from the summary.
+        let (passed, findings) = elsewhere::sorted(self.c, &self.t, findings);
+        if !passed.is_empty() {
+            summary = format!("{summary}\n\n{}", passed.join("\n"))
+        }
+        summary = self.says(&summary)?;
+        let (assumptions, findings) = (json!(assumptions), json!(findings));
+        self.submit(&summary, &assumptions, false, &findings, false)
     }
     /// The names of the coming commit. A ticket begun in a conversation keeps
     /// the one its request has.
@@ -1337,18 +1353,21 @@ impl<'a> Runner<'a> {
     }
     /// The end of a session on the plain path. Its last message is all it
     /// hands over: what was done, for the person and for the next ticket.
-    fn close(&mut self, said: &str) -> Result<()> {
+    fn close(&mut self, text: &str) -> Result<()> {
         self.ownership()?;
         if self.t["proof"] == "report" {
-            let report = fitted_report(said);
+            let report = fitted_report(text)?;
             return self.report(&handover::headline(&report), &report, &json!([]));
         }
         let dir = tree(&self.w).to_owned();
         let base = self.w.s("base").to_owned();
         if !git::dirty(&dir)? && git::changes(&dir, &base)?.is_empty() {
             // Nothing to deliver: the person reads why and decides.
+            let passed = elsewhere::hand_over(self.c, &self.t, || Ok(text.to_owned()));
+            let passed = passed.map_or_else(String::new, |s| format!("\n\n{}", cut(&s, 1000)));
+            let text = cut(text, 3500 - passed.chars().count());
             self.question(&json!({
-                "question":format!("{}\n\n{}",tr("The session ended without changing any file. Its message:"),cut(said,3500)),
+                "question":format!("{}\n\n{text}{passed}",tr("The session ended without changing any file. Its message:")),
                 "choices":[tr("Go on, and change what the ticket asks for"),tr("Nothing to change: I will retire the ticket")],
                 "recommendation":tr("Read the message: it says why nothing was changed.")
             }))?;
@@ -1359,11 +1378,17 @@ impl<'a> Runner<'a> {
         {
             self.name(json!({"commit":name}))?
         }
-        let summary = fitted(&json!(said), handover::NOTE)?;
-        // Should another session have to take the work up.
-        self.w["said"] = json!(summary);
-        git::save(self.c, &self.w)?;
+        let summary = self.says(text)?;
         self.submit(&summary, &json!([]), false, &json!([]), false)
+    }
+    /// What the work says once a session has closed it, kept should another one have to
+    /// take it up.
+    fn says(&mut self, text: &str) -> Result<String> {
+        let all = elsewhere::kept(self.c, &self.t, self.w.s("said"), text);
+        let said = closing(&all)?;
+        self.w["said"] = json!(said);
+        git::save(self.c, &self.w)?;
+        Ok(said)
     }
 }
 

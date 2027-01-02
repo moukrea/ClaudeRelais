@@ -1,7 +1,7 @@
 use crate::{
+    client::Client,
     common::*,
-    config::State,
-    git,
+    elsewhere, git,
     process::{capture, Cancel},
 };
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
@@ -353,7 +353,7 @@ pub(crate) fn merged(record: &V, t: &V, r: &V) -> Result<Option<V>> {
 /// Publish the verified tree as one commit that follows the project's
 /// conventions. Bundles keep their step history. Returns the request, which may
 /// be merged already, and keeps with the worktree what was pushed.
-pub(crate) fn publish(c: &State, record: &mut V, t: &V, r: &V, stop: &Cancel) -> Result<V> {
+pub(crate) fn publish(c: &Client, record: &mut V, t: &V, r: &V, stop: &Cancel) -> Result<V> {
     let w = &whole(record);
     let base = w
         .s("baseRef")
@@ -373,15 +373,17 @@ pub(crate) fn publish(c: &State, record: &mut V, t: &V, r: &V, stop: &Cancel) ->
     let head = outgoing(w, t, r)?;
     let branch = remote_branch(w, t, r, base, &head)?;
     let delivery = json!({"sha":head,"branch":branch});
+    // What an agent says of other projects is for them: more people may read this
+    // request.
     let mut body = format!(
         "{}\n\n{}\n\nCommit {commit}\n{}",
         t.s("id"),
-        t["evidence"].s("summary"),
+        elsewhere::without(c, t, t["evidence"].s("summary")),
         t["evidence"]["gates"].strings().join(" · ")
     );
     for one in w["stack"].list().iter().rev() {
         let (id, subject) = (one.s("id"), one.s("subject"));
-        let summary = one.s("summary");
+        let summary = elsewhere::without(c, t, one.s("summary"));
         body.push_str(&format!("\n\n---\n\n{id} · {subject}\n\n{summary}"))
     }
     // A corrected delivery replaces the previous one on its own branch. The
