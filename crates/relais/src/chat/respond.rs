@@ -1,9 +1,60 @@
 use super::{
-    heard::{ended, leaves, promised},
+    heard::{ended, leaves, promised, shown_whole},
     *,
 };
 const CHANGED: &str = "The decision changed. Present the ticket again.";
+const MOVED: &str = "The ticket changed since. Propose it again with the same call, then wait for the next user message.";
 const LATE: &str = "This message expired. Present the decision again.";
+/// A start or an action, where nothing waits on the ticket itself.
+pub(super) fn proposes(p: &V) -> bool {
+    matches!(p.s("kind"), "start" | "batch") || p.has("operation")
+}
+/// Why their words settle nothing of what was proposed, which goes: a part of it,
+/// or a refusal in words of their own, would leave the next yes to the whole.
+pub(super) fn declined(p: &V, turn: &V) -> String {
+    let ends = matches!(p.s("kind"), "stop" | "release" | "retire");
+    let (counted, named) = (turn.i("counted"), turn["refs"].strings());
+    if turn.b("halts") && !ends {
+        "They did not accept what was proposed. Nothing was started or changed.".into()
+    } else if counted > 0 && !named.is_empty() {
+        format!("Their yes is for {} only: nothing was started. Propose exactly that with the same call and ask them to reply “yes”.", named.join(", "))
+    } else if counted > 0 {
+        let of = match p.i("jobs") {
+            0 => p["batch"].list().len().max(1) as i64,
+            jobs => jobs,
+        };
+        format!("Their yes is for {counted}, not for the {of} proposed: nothing was started. Ask which, then propose that with the same call.")
+    } else if turn.has("other") {
+        format!("They name {}, which was not proposed: nothing was started or changed. Do what their words ask. If they meant what was proposed, propose it again with the same call and ask them to reply “yes”.", turn.s("other"))
+    } else {
+        "That is no plain yes to what was proposed: nothing was started or changed. Do what their words ask. If they accept it, or a part of it, propose exactly that with the same call and ask them to reply “yes”.".into()
+    }
+}
+/// Why an answer settles nothing, and how to have one that does.
+fn unanswerable(p: &V, turn: &V, id: &str) -> String {
+    let last = p.s("id");
+    let why = if p.b("several") {
+        "Several decisions were shown at once, and one answer settles none of them".into()
+    } else if last.is_empty() {
+        "Nothing that was shown waits for an answer".into()
+    } else if last != id {
+        format!("What was shown last is about {last}")
+    } else if p["turn"] == turn["nonce"] {
+        "It was shown after their message".into()
+    } else if p["turn"] != turn["previous"] {
+        "Another message came after it was shown".into()
+    } else {
+        "It was shown too long ago".to_owned()
+    };
+    let how = if p.b("several") && proposes(p) {
+        "Propose them again in one call, or one of them, then wait for the next user message."
+    } else if last == id && proposes(p) {
+        "Propose it again with the same call, then wait for the next user message."
+    } else {
+        "Present one decision with ticket, then wait for the next user message. To pass on a correction the person just described, show the delivery with ticket, then call respond again now."
+    };
+    format!("{why}. {how}")
+}
 /// What one entry of a ticket holds, with room to say that more follows.
 const ENTRY: usize = 11800;
 /// Every part of a long message, whole: the first one for the ticket to act
@@ -325,12 +376,17 @@ impl Conversation {
         }
         Ok(result)
     }
-    /// A yes, but not in the words this commit asks for: it stays on the table
-    /// for their next message, and for no longer than before. A refusal takes
+    /// A yes, but not in the words this decision asks for: it stays on the table
+    /// for their next message, and for no longer than before. Anything else takes
     /// it away, as the next yes may then answer something else.
-    fn keep(&self, p: &V, turn: &V) -> Result<String> {
+    pub(super) fn keep(&self, p: &V, turn: &V) -> Result<String> {
         let end = read_json(ended(&self.folder, &self.session), V::Null)?;
-        let mut kept = p.clone().with(json!({"turn":turn["nonce"],"kept":true}));
+        // A yes that came too soon is asked for again once, and thanks are not
+        // that yes.
+        let read = turn.b("early") || shown_whole(&self.folder, &self.session, p);
+        let mut kept = p
+            .clone()
+            .with(json!({"turn":turn["nonce"],"kept":true,"read":read}));
         if end.b("leaves") && end["turn"] == turn["previous"] {
             kept["leaves"] = json!(true)
         }
@@ -340,7 +396,21 @@ impl Conversation {
             (_, true) => "I reviewed and approve",
             _ => "yes",
         };
-        Ok(format!("Approval not recognised, nothing is integrated. Ask them to reply “{words}” to approve commit {}, without showing it again.", cut(p.s("sha"), 12)))
+        Ok(if matches!(p.s("kind"), "delivery" | "human-review") {
+            let why = if turn.b("early") {
+                "Their message came before the end of the reply that shows this commit:"
+            } else {
+                "Approval not recognised,"
+            };
+            format!("{why} nothing is integrated. Ask them to reply “{words}” to approve commit {}, without showing it again.", cut(p.s("sha"), 12))
+        } else {
+            let why = if turn.b("early") {
+                "Their message came before the end of the reply that proposes this"
+            } else {
+                "Not clear enough for a yes"
+            };
+            format!("{why}: nothing was started or changed. Ask them to reply “{words}” to the same proposal, without showing it again.")
+        })
     }
     /// What the prompt hook settles as the message arrives, by the same rules as
     /// `respond` and without a request to the model. "I reviewed and approve"
@@ -349,12 +419,15 @@ impl Conversation {
     pub(super) fn at_once(&mut self, b: &V) -> Result<V> {
         let turn = self.latest()?;
         let p = read_json(&self.announced, V::Null)?;
-        let clear = b["session_id"] == self.session
-            && p["kind"] == "delivery"
+        let waits = b["session_id"] == self.session
             && p["turn"] == turn["previous"]
             && !p.s("id").is_empty()
-            && self.readable(&p, &turn)
             && self.tools()?.iter().any(|t| t["name"] == "respond");
+        if waits && intent::proposed(p.s("kind")) && turn.b("nearly") && decision_fresh(&p) {
+            let why = self.keep(&p, &turn)?;
+            return Ok(json!({"text":format!("Relais · {why} No tool needed.")}));
+        }
+        let clear = waits && p["kind"] == "delivery" && self.readable(&p, &turn);
         if clear && turn.b("fixes") {
             self.reopen(&p, &turn)
         } else if clear && turn["decision"] == "approve" && turn.b("reviewed") && p.b("localCommit")
@@ -527,7 +600,11 @@ impl Conversation {
             let kept = p.b("kept") && p["turn"] == turn["nonce"];
             (kept || p["turn"] == turn["previous"]) && decision_fresh(&p)
         };
-        let id = ticket_id(b.s("id"))?;
+        let mut id = ticket_id(b.s("id"))?;
+        // One yes is for all that was proposed together, whichever it names.
+        if !p.s("id").is_empty() && p["batch"].list().iter().any(|t| t["id"] == id) {
+            id = p.s("id").to_owned()
+        }
         let shown = !p.s("id").is_empty() && p["id"] == id && shown;
         check!(
             shown
@@ -536,18 +613,14 @@ impl Conversation {
             409,
             format!("Nothing of {id} is delivered yet. {} Make the correction in its worktree now, then end your reply.",super::finish::YOURS)
         );
-        check!(
-            shown,
-            409,
-            "Present one decision with ticket, then wait for the next user message. To pass on a correction the person just described, show the delivery with ticket, then call respond again now."
-        );
-        let t = self.ticket(b.s("id"))?;
+        check!(shown, 409, unanswerable(&p, &turn, &id));
+        let t = self.ticket(&id)?;
         check!(
             t["rev"] == p["rev"]
                 && p["sha"] == t["evidence"]["sha"]
                 && p["delivery"] == self.c.recipe(t.s("project"))?["delivery"],
             409,
-            CHANGED
+            if proposes(&p) { MOVED } else { CHANGED }
         );
         let kind = p.s("kind");
         check!(
@@ -561,13 +634,16 @@ impl Conversation {
         let approved = matching
             && turn["decision"] == (if external { "publish" } else { "approve" })
             && (!p.b("manual") || external || turn.b("reviewed"));
-        if matches!(kind, "start" | "batch") || p.has("operation") {
-            check!(
-                approved && !turn.b("reviewed"),
-                409,
-                "No explicit confirmation for the proposed action."
-            );
-            return self.confirmed(&t, &turn, &p);
+        if proposes(&p) {
+            if approved && !turn.b("reviewed") {
+                return self.confirmed(&t, &turn, &p);
+            }
+            let why = if turn.b("nearly") || matching && turn["decision"] == "approve" {
+                self.keep(&p, &turn)?
+            } else {
+                declined(&p, &turn)
+            };
+            return Err(fault(409, why));
         }
         let review = kind == "human-review";
         let delivery = kind == "delivery";
@@ -586,6 +662,9 @@ impl Conversation {
         // changed character would be refused.
         let (given, said) = (b.s("text").trim(), turn.s("said").trim());
         let copied = key_for(given) == turn["hash"];
+        if intent::proposed(kind) && turn.b("nearly") {
+            return Err(fault(409, self.keep(&p, &turn)?));
+        }
         if kind == "request" {
             let decline = (copied || given.is_empty())
                 && re!(r"(?i)^(?:no|non|refuse|decline)\s*[!.]?$").is_match(if copied {
@@ -611,7 +690,7 @@ impl Conversation {
         if approved && (delivery || review || kind == "plan") {
             return self.approve(&t, &turn, kind, mine);
         }
-        let nearly = matching && (turn.b("nearly") || turn["decision"] == "approve");
+        let nearly = turn.b("nearly") || matching && turn["decision"] == "approve";
         if (delivery || review) && !report && nearly {
             return Err(fault(409, self.keep(&p, &turn)?));
         }

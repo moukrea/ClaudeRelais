@@ -59,7 +59,7 @@ async function settled(id) {
   assert.fail('Job did not reach a decision · ' + job(id, 'launcher.log'));
 }
 test('Workspace chat shares a scoped card, sequences isolated jobs after approval and checks the exact two commits', async () => {
-  const { say, api, path } = await setup('Shared work', ['api', 'app']);
+  const { say, send, api, path } = await setup('Shared work', ['api', 'app']);
   const card = {
     action: 'publish',
     provider: 'api',
@@ -70,23 +70,49 @@ test('Workspace chat shares a scoped card, sequences isolated jobs after approva
   say('Publish the interface for the app.');
   assert.equal((await api.coordinate(card)).preview.requests, true);
   await assert.rejects(api.coordinate({ action: 'confirm' }));
-  say('oui');
+  // Thanks leave it waiting for a yes.
+  assert.match(await send('Merci !'), /Not clear enough for a yes.*No tool needed/);
+  await assert.rejects(api.coordinate({ action: 'confirm' }), /Not clear enough for a yes/);
+  say('Show me first.');
+  await api.coordinate(card);
+  say('No');
+  await assert.rejects(api.coordinate({ action: 'confirm' }), /did not accept what was proposed/);
+  // The verb of a sharing says yes to it.
+  const { provider, consumer } = card;
+  const shared = async () =>
+    (await api.coordinate({ action: 'interfaces', consumer, provider }))[0]?.contract;
+  const publish = async () => {
+    say('Share it.');
+    await api.coordinate(card);
+    say('Oui, publie');
+    await api.coordinate({ action: 'confirm' });
+    assert.equal(await shared(), card.contract);
+  };
+  await publish();
+  say('Withdraw it.');
+  await api.coordinate({ action: 'withdraw', provider, consumer });
+  say('Oui, retire-la');
   await api.coordinate({ action: 'confirm' });
-  assert.equal(
-    (await api.coordinate({ action: 'interfaces', consumer: 'app', provider: 'api' }))[0].contract,
-    card.contract,
-  );
-  say('Fix both projects and run the jobs together.');
-  const proposal = await api.coordinate({
-    action: 'plan',
-    topic: 'Calculation',
-    design: 'Use a common numeric value.',
-    tasks: [task('api'), { ...task('app'), uses: ['api'] }],
-    start: true,
-  });
+  assert.ok(!(await shared()));
+  await publish();
+  const propose = () => {
+    say('Fix both projects and run the jobs together.');
+    return api.coordinate({
+      action: 'plan',
+      topic: 'Calculation',
+      design: 'Use a common numeric value.',
+      tasks: [task('api'), { ...task('app'), uses: ['api'] }],
+      start: true,
+    });
+  };
+  await propose();
+  // One of the two jobs is not what was proposed.
+  say('Oui, lance ce ticket');
+  await assert.rejects(api.coordinate({ action: 'confirm' }), /is for 1, not for the 2 proposed/);
+  const proposal = await propose();
   assert.equal(proposal.preview.totalLimit, 1);
   assert.equal((await client.list({ topic: 'Calculation' })).total, 0);
-  say('Yes');
+  say('Oui, lance les deux');
   const result = await api.coordinate({ action: 'confirm' });
   await assert.rejects(api.coordinate({ action: 'confirm' }));
   const [a, b] = result.steps;

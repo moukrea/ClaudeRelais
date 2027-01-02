@@ -501,6 +501,38 @@ test('Everyday words approve a local commit in one message, once its change coul
   assert.equal(await state(id), 'approval');
 });
 
+test('Typed before the end of the reply that shows the commit, an approval is asked for again', async () => {
+  const { api, send, end, state, deliver } = await setup('too-soon');
+  const { id } = await deliver();
+  const transcript_path = join(home, 'too-soon.jsonl');
+  const soon = /came before the end of the reply that shows this commit: nothing is integrated/;
+  for (const words of ['Yes, and also add a note.', 'I reviewed and approve.']) {
+    await send('Show me the change again.');
+    // Claude Code holds what is typed during a reply, and notes when it was.
+    const timestamp = new Date().toISOString();
+    const rows = [
+      { type: 'queue-operation', operation: 'enqueue', timestamp },
+      { type: 'assistant', message: { content: [{ type: 'text', text: 'Here it is.' }] } },
+    ];
+    writeFileSync(transcript_path, rows.map((row) => JSON.stringify(row) + '\n').join(''));
+    await delay(2300);
+    await api.ticket({ id });
+    await end('Here it is.');
+    await delay(1600);
+    const told = await send(words, { transcript_path });
+    assert.match(told, soon, words);
+    // What they order past it is an order all the same, apart from that commit.
+    const more = /For a separate job, which starts without that change/;
+    assert[/note/.test(words) ? 'match' : 'doesNotMatch'](told, more);
+    assert.doesNotMatch(told, /approves the delivery/);
+    await assert.rejects(api.respond({ id }), /reply “yes”/);
+    assert.equal(await state(id), 'approval');
+    await end('Reply yes to approve it.');
+  }
+  await send('yes');
+  assert.equal((await api.respond({ id })).state, 'delivered');
+});
+
 test('A yes in other words is told apart as it arrives, and the next one is enough', async () => {
   const { api, send, end, state, deliver } = await setup('nearly');
   const { id } = await deliver();

@@ -113,6 +113,19 @@ pub(crate) fn unread(folder: &Path, session: &str) -> bool {
         })
     })
 }
+/// When the reply that shows the last decision was there to read: as its text
+/// ended, or as Relais added to it what it has to show. That comes once, whatever
+/// Claude Code opens after it for the same message.
+fn whole(before: &V, turn: &V, shown: i64, over: i64) -> i64 {
+    let first = before.i("whole");
+    if before["turn"] == turn["nonce"] && first > 0 && first >= shown {
+        first
+    } else if shown >= over {
+        now()
+    } else {
+        over
+    }
+}
 /// Whether the checks refused this very content. No commit holds a folder that
 /// was in their way: once it is gone, the same content is worth another run.
 fn refused(row: &V, mark: &str) -> bool {
@@ -423,7 +436,7 @@ impl Conversation {
         if stop["session_id"] != self.session {
             return Ok(V::Null);
         }
-        let turn = self.latest().unwrap_or_default();
+        let (over, turn) = (now(), self.latest().unwrap_or_default());
         let said = stop.s("last_assistant_message");
         let leaves = leaves(said);
         if leaves {
@@ -446,6 +459,8 @@ impl Conversation {
             let before = read_json(&path, V::Null)?;
             // A short turn that keeps the cache alive takes nothing back.
             let same = before["turn"] == turn["nonce"];
+            let shown = read_json(&self.announced, V::Null)?.i("at");
+            let whole = whole(&before, &turn, shown, over);
             let proposes = offers(said) || stop.b("asks");
             let offers = proposes || same && before.b("offers");
             let leaves = leaves || same && before.b("leaves");
@@ -458,7 +473,7 @@ impl Conversation {
             };
             write_json(
                 path,
-                &json!({"turn":turn["nonce"],"at":now(),"offers":offers,"leaves":leaves,"said":offers.then_some(kept),"about":offers.then_some(about)})
+                &json!({"turn":turn["nonce"],"at":now(),"whole":whole,"offers":offers,"leaves":leaves,"said":offers.then_some(kept),"about":offers.then_some(about)})
                     .compact(),
             )?
         }
@@ -1159,6 +1174,27 @@ mod tests {
         put(dir, "s", id, None)?;
         assert!(!file(dir, "s").exists());
         Ok(())
+    }
+    #[test]
+    fn a_reply_is_there_to_read_as_its_text_ends() {
+        let turn = json!({"nonce":"t1"});
+        let before = |turn: &str| json!({"turn":turn,"whole":200});
+        for (before, shown, over, expected) in [
+            (V::Null, 100, 200, 200),
+            // The notice of a task had Claude Code go on by itself since.
+            (before("t1"), 100, 900, 200),
+            (before("t1"), 500, 900, 900),
+            (before("t0"), 100, 900, 900),
+        ] {
+            assert_eq!(
+                whole(&before, &turn, shown, over),
+                expected,
+                "{shown} {over}"
+            );
+        }
+        // Shown under the reply, once the checks have passed.
+        let over = now() - 60_000;
+        assert!(whole(&V::Null, &turn, over + 50_000, over) >= over + 60_000);
     }
     #[test]
     fn a_receipt_says_all_that_the_answer_sets_off() {

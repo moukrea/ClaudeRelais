@@ -137,6 +137,29 @@ pub(crate) fn underway(folder: &Path, session: &str, turn: &V) -> bool {
         && now() - turn.i("at") < 60 * 60_000
         && unended(folder, session, turn)
 }
+/// Whether the reply that proposes something is over. Claude Code may have
+/// opened it by itself, after the end of another one for the same message.
+pub(super) fn shown_whole(folder: &Path, session: &str, p: &V) -> bool {
+    let end = read_json(ended(folder, session), V::Null).unwrap_or_default();
+    let since = |turn: &str, at: &str| end[turn] == p["turn"] && end.i(at) >= p.i("at");
+    p.b("read") || since("turn", "at") || since("woken", "since")
+}
+/// Whether a yes came before the end of the reply that shows what it would start,
+/// change, approve or publish: it may be for what was there before. Said again, it
+/// stands, whatever tells that this reply is over. Claude Code may have `held` it
+/// until that end.
+pub(crate) fn hasty(folder: &Path, session: &str, turn: &V, held: impl Fn(i64) -> bool) -> bool {
+    let p = read_json(beside(folder, session, "decision"), V::Null).unwrap_or_default();
+    let end = read_json(ended(folder, session), V::Null).unwrap_or_default();
+    let waited = || !p.b("read") && end["turn"] == p["turn"] && held(end.i("whole"));
+    let yes = turn["decision"] == "approve" || turn["decision"] == "publish" && p.b("remote");
+    // Who says that they reviewed the commit has read it, once it was there.
+    let known = || turn.b("reviewed") && !held(p.i("at"));
+    let commit = || matches!(p.s("kind"), "delivery" | "human-review") && !known();
+    yes && p["turn"] == turn["previous"]
+        && (intent::proposed(p.s("kind")) || commit())
+        && (!shown_whole(folder, session, &p) || waited())
+}
 /// The job a message started, if any.
 pub(super) fn grant(folder: &Path, session: &str, turn: &V) -> PathBuf {
     let yes = if turn.b("yes") { ":yes" } else { "" };
@@ -160,7 +183,7 @@ pub(crate) fn woken(folder: &Path, session: &str, nonce: &V) -> Result<()> {
     if end["woken"] == *nonce {
         return Ok(());
     }
-    write_json(path, &end.with(json!({"woken":nonce})))
+    write_json(path, &end.with(json!({"woken":nonce,"since":now()})))
 }
 /// Relais answered in place of the model: no Stop hook tells that this turn
 /// is over. It leaves what a reply that proposes nothing would have left.
@@ -412,11 +435,9 @@ pub(crate) fn waits(folder: &Path, session: &str, turn: &V) -> Result<String> {
 pub(crate) fn beside_shown(folder: &Path, session: &str, turn: &V) -> Result<Option<String>> {
     let file = beside(folder, session, "decision");
     let p = read_json(&file, V::Null)?;
-    if p["kind"] != "delivery"
-        || p.s("id").is_empty()
-        || p["turn"] != turn["previous"]
-        || turn.has("decision")
-    {
+    // A yes that came too soon has just kept it on the table.
+    let shown = p["turn"] == turn["previous"] || p["turn"] == turn["nonce"];
+    if p["kind"] != "delivery" || p.s("id").is_empty() || !shown || turn.has("decision") {
         return Ok(None);
     }
     let told = json!({"warned":{"turn":turn["nonce"],"at":0}});
@@ -510,6 +531,131 @@ impl Conversation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_yes_is_for_what_it_names_and_for_nothing_else() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let dir = dir.path();
+        let [a, b, c, d] = [
+            "R-0000000001",
+            "R-0000000002",
+            "R-0000000003",
+            "R-0000000009",
+        ];
+        let hear = |p: &V, text: &str| -> Result<String> {
+            let shown = json!({"id":a,"turn":"t1","kind":"start","at":now()});
+            write_json(beside(dir, "s", "decision"), &shown.with(p.clone()))?;
+            let mut turn = intent::flags(text).with(json!({"previous":"t1","at":now()}));
+            heard(dir, "s", &mut turn, text)?;
+            Ok(if turn["decision"] == "approve" {
+                "yes".into()
+            } else if turn.has("counted") {
+                format!("for {}", turn["counted"])
+            } else if turn.has("other") {
+                format!("names {}", turn.s("other"))
+            } else if turn.b("nearly") {
+                "waits".into()
+            } else {
+                "nothing".into()
+            })
+        };
+        let three = json!({"jobs":3,"batch":[json!({"id":a}),json!({"id":b}),json!({"id":c})]});
+        let two = json!({"jobs":2,"batch":[json!({"id":a}),json!({"id":b})]});
+        let steps = json!({"jobs":2});
+        let retire = json!({"kind":"retire"});
+        let commit = json!({"kind":"delivery","localCommit":true});
+        let share = |verb: &str| json!({"id":"key","kind":"share","verb":verb});
+        let (publish, withdraw) = (share("publish"), share("retire"));
+        for (p, text, expected) in [
+            (&three, "Oui", "yes"),
+            (&three, "Oui pour les trois", "yes"),
+            (&three, &format!("Oui, lance {a}, {b} et {c}"), "yes"),
+            (&three, &format!("Yes, start {a}, {b} and {c}"), "yes"),
+            (&three, &format!("Oui, lance {a}"), "for 1"),
+            (&three, &format!("Oui, lance {a} et {b}"), "for 2"),
+            (&three, "Oui, lance ce ticket", "for 1"),
+            (
+                &three,
+                &format!("Oui, lance {a}, {b}, {c} et {d}"),
+                &format!("names {d}"),
+            ),
+            (&two, &format!("Yes, start {a} and {b}"), "yes"),
+            // They go side by side.
+            (&two, &format!("Oui, lance {a} puis {b}"), "nothing"),
+            (&two, &format!("start {a} then {b}"), "nothing"),
+            // The steps that are left of one ticket.
+            (&steps, "Oui, lance ce ticket", "yes"),
+            (&steps, &format!("Oui, lance {a}"), "yes"),
+            (&steps, "Oui, lance les deux", "yes"),
+            (&steps, "Lance les trois", "for 3"),
+            (&retire, &format!("Oui, retire {a}"), "yes"),
+            (&retire, &format!("Oui, retire {b}"), &format!("names {b}")),
+            (&retire, "Oui, annule le retrait", "nothing"),
+            (&retire, "Retire le partage", "nothing"),
+            (&commit, &format!("Merge {a}"), "yes"),
+            (&commit, &format!("Oui pour {a}"), "yes"),
+            (&commit, &format!("Merge {b}"), &format!("names {b}")),
+            (&commit, "Ok...", "waits"),
+            (&commit, "Ok…", "waits"),
+            (&commit, "Fusionné, merci", "nothing"),
+            (&retire, "Retiré, merci", "nothing"),
+            (&retire, "This one is fine", "waits"),
+            (&publish, "Oui, publie le contrat", "yes"),
+            (&publish, "Yes, publish the contract", "yes"),
+            (&publish, "Share it", "yes"),
+            (&publish, "Publie la PR", "nothing"),
+            (&publish, "Publié !", "nothing"),
+            (&publish, "Annule le partage", "nothing"),
+            (&withdraw, "Oui, retire le partage", "yes"),
+            (&withdraw, "Yes, withdraw it", "yes"),
+            (&withdraw, "Partage-la", "nothing"),
+            (&withdraw, "Oui, partage", "nothing"),
+        ] {
+            assert_eq!(hear(p, text)?, expected, "{text}");
+        }
+        Ok(())
+    }
+    #[test]
+    fn nobody_says_yes_to_what_they_could_not_read_yet() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let dir = dir.path();
+        let at = now();
+        let shows = |kind: &str| {
+            let p = json!({"id":"R-0000000001","turn":"t1","kind":kind,"at":at});
+            write_json(beside(dir, "s", "decision"), &p)
+        };
+        let ends = |end: V| write_json(ended(dir, "s"), &end);
+        let yes = json!({"decision":"approve","previous":"t1"});
+        let reviewed = yes.clone().with(json!({"reviewed":true}));
+        let publish = json!({"decision":"publish","previous":"t1"});
+        // Claude Code held the message typed then, until the end of the reply.
+        let hasty = |turn: &V, typed: i64| hasty(dir, "s", turn, |end| (1..end).contains(&typed));
+        let (before, during, over) = (at - 5000, at + 5000, at + 9000);
+        for kind in ["start", "retire", "share", "delivery"] {
+            shows(kind)?;
+            // The end of the reply before it.
+            ends(json!({"turn":"t0","at":at}))?;
+            assert!(hasty(&yes, 0), "{kind}");
+            ends(json!({"turn":"t1","at":over,"whole":over}))?;
+            assert!(!hasty(&yes, 0) && hasty(&yes, during), "{kind}");
+        }
+        // Who says that they reviewed the commit has read it, once it was there.
+        for kind in ["delivery", "human-review"] {
+            shows(kind)?;
+            assert!(
+                !hasty(&reviewed, during) && hasty(&reviewed, before),
+                "{kind}"
+            );
+        }
+        // "Publish" is a yes to what leaves this machine.
+        shows("delivery")?;
+        assert!(!hasty(&publish, during));
+        let p = json!({"id":"R-0000000001","turn":"t1","kind":"delivery","remote":true,"at":at});
+        write_json(beside(dir, "s", "decision"), &p)?;
+        assert!(!hasty(&publish, 0) && hasty(&publish, during));
+        shows("question")?;
+        assert!(!hasty(&yes, during));
+        Ok(())
+    }
     #[test]
     fn a_reply_can_leave_something_for_after_the_approval() {
         for said in [

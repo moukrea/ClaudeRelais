@@ -380,6 +380,238 @@ test('A message that only agrees starts what was proposed, in everyday words', a
   assert.equal((await api.respond({ id: three })).asked.length, 1);
   assert.deepEqual(await started(), [true, true, true]);
 });
+test('Only thanks or praise leave what was proposed waiting for a yes', async () => {
+  const {
+    say,
+    send,
+    api,
+    ids: [id, two, three],
+    launch,
+    started,
+  } = await proposed('unclear');
+  const none = async () => assert.deepEqual(await started(), [false, false, false]);
+  // The next yes may answer something else than what they did not accept.
+  const gone = /Another message came after it was shown\. Propose it again with the same call/;
+  say('What is left to do?');
+  await launch(id, two, three);
+  for (const [text, why] of [
+    ['Oui pour les deux', /Their yes is for 2, not for the 3 proposed: nothing was started/],
+    ['Je valide le ticket', /Their yes is for 1, not for the 3 proposed/],
+    [`Oui, lance ${id}`, new RegExp(`Their yes is for ${id} only: nothing was started`)],
+    [`Oui, lance ${id} et ${two}`, new RegExp(`Their yes is for ${id}, ${two} only`)],
+    ['No', /They did not accept what was proposed/],
+    ['Nope', /no plain yes to what was proposed.*propose exactly that with the same call/],
+    ['Oui, mais pas le dernier', /no plain yes to what was proposed/],
+  ]) {
+    say(text);
+    await assert.rejects(api.respond({ id }), why);
+    say('yes');
+    await assert.rejects(api.respond({ id }), gone);
+    await launch(id, two, three);
+  }
+  await none();
+  await assert.rejects(api.respond({ id }), /It was shown after their message\. Propose it again/);
+  say('Show me both again, one by one.');
+  await launch(id);
+  await assert.rejects(api.respond({ id: two }), new RegExp(`What was shown last is about ${id}\\.`));
+  assert.match((await launch(two)).reply, /Multiple decisions/);
+  say('yes');
+  await assert.rejects(
+    api.respond({ id }),
+    /Several decisions were shown at once.*Propose them again in one call, or one of them/,
+  );
+  await none();
+  say('The first two again.');
+  await launch(id, two);
+  // It may take note, or accept: a clear yes is asked for.
+  say('Ok merci');
+  await assert.rejects(
+    api.respond({ id }),
+    /Not clear enough for a yes: nothing was started.*reply “yes” to the same proposal/,
+  );
+  await none();
+  say(`Oui, lance ${id} et ${two}`);
+  // One yes is for both, whichever is named.
+  assert.equal((await api.respond({ id: two })).asked.length, 2);
+  assert.deepEqual(await started(), [true, true, false]);
+  // What they want instead takes the place of what was kept.
+  say('And the last one?');
+  await launch(three);
+  say('Looks good');
+  await assert.rejects(api.respond({ id: three }), /Not clear enough for a yes/);
+  await api.manage({ action: 'retire', id: three });
+  // Thanks alone settle nothing either, which the hook says without a tool.
+  const waits = /Not clear enough for a yes.*“yes” to the same proposal.*No tool needed/;
+  assert.match(await send('Merci !'), waits);
+  say('yes');
+  assert.equal((await api.respond({ id: three })).state, 'retired');
+});
+test('A yes typed before the end of the reply that proposes is asked for again, once', async () => {
+  const {
+    send,
+    end,
+    api,
+    ids: [id, two],
+    launch,
+    started,
+  } = await proposed('early');
+  const transcript_path = join(home, 'early.jsonl');
+  const row = (type, text) => JSON.stringify({ type, message: { content: [{ type: 'text', text }] } });
+  const rows = [row('user', 'What is left to do?'), row('assistant', 'Three tickets are open.')];
+  writeFileSync(transcript_path, rows.join('\n') + '\n');
+  await send('What is left to do?');
+  await launch(id);
+  // The model still writes: this may answer what was there before.
+  assert.match(
+    await send('Oui', { transcript_path }),
+    /came before the end of the reply that proposes this: nothing was started.*reply “yes” to the same/,
+  );
+  assert.deepEqual(await started(), [false, false, false]);
+  await send('Oui', { transcript_path });
+  assert.equal((await api.respond({ id })).asked.length, 1);
+  await end('The first one is asked for.');
+  await send('And the second one?', { transcript_path });
+  await launch(two);
+  await end('Shall I start it?');
+  assert.doesNotMatch(await send('Oui', { transcript_path }), /came before the end/);
+  assert.equal((await api.respond({ id: two })).asked.length, 1);
+  assert.deepEqual(await started(), [true, true, false]);
+});
+test('Whether a yes came too soon goes by the reply that proposes, however it began or ended', async () => {
+  const {
+    send,
+    end,
+    api,
+    ids: [id, two, three],
+    launch,
+    started,
+  } = await proposed('turns');
+  const transcript_path = join(home, 'turns.jsonl');
+  const row = (type, text, more) =>
+    JSON.stringify({ type, ...more, message: { content: [{ type: 'text', text }] } });
+  const shows = (...rows) => writeFileSync(transcript_path, rows.join('\n') + '\n');
+  const type = (text) => send(text, { transcript_path });
+  const soon = /came before the end of the reply that proposes this/;
+  const notice = '<task-notification>The suite ended.</task-notification>';
+  shows(row('user', 'What is left to do?'), row('assistant', 'Three tickets are open.'));
+  // In the middle of a reply, a notice of Claude Code does not end it.
+  await type('What is left?');
+  await launch(id);
+  await type(notice);
+  assert.match(await type('Vas-y'), soon);
+  await type('What is left to do?');
+  await end('Three tickets are open.');
+  // Claude Code opens another turn by itself: the end of the first one is not its own.
+  await type(notice);
+  await launch(id);
+  assert.match(await type('Vas-y'), soon);
+  // Held back, it lets nothing else begin.
+  await assert.rejects(api.dispatch({ id: two }), /does not authorise this work/);
+  assert.doesNotMatch(await type('Vas-y'), soon);
+  assert.equal((await api.respond({ id })).asked.length, 1);
+  // Thanks were not that yes.
+  await type('And the second one?');
+  await launch(two);
+  assert.match(await type('Merci !'), /Not clear enough for a yes/);
+  assert.match(await type('Oui'), soon);
+  assert.doesNotMatch(await type('Oui'), soon);
+  assert.equal((await api.respond({ id: two })).asked.length, 1);
+  // Claude Code holds what is typed during a reply until its end, and notes when
+  // it was typed.
+  const waits = (content) =>
+    JSON.stringify({
+      ...{ type: 'queue-operation', operation: 'enqueue', content },
+      timestamp: new Date().toISOString(),
+    });
+  for (const [content, early] of [
+    [undefined, true],
+    [notice, false],
+  ]) {
+    await type('What about the last one?');
+    await launch(three);
+    shows(row('user', 'What about the last one?'), waits(content), row('assistant', 'Start it?'));
+    await new Promise((resolve) => setTimeout(resolve, 2300));
+    await end('Shall I start it?');
+    assert[early ? 'match' : 'doesNotMatch'](await type('Oui'), soon);
+  }
+  // Nothing tells the end of a reply that was cut short, or that the service failed.
+  await type('And the last one?');
+  await launch(three);
+  shows(row('assistant', 'Shall I start it?'), row('user', '[Request interrupted by user]'));
+  assert.doesNotMatch(await type('Oui'), soon);
+  await type('And the last one, again?');
+  await launch(three);
+  const error = { isApiErrorMessage: true, error: 'server_error' };
+  shows(row('user', 'And the last one, again?'), row('assistant', 'API Error: 529', error));
+  assert.doesNotMatch(await type('Oui'), soon);
+  assert.equal((await api.respond({ id: three })).asked.length, 1);
+  assert.deepEqual(await started(), [true, true, true]);
+});
+test('The steps of a bundle are one ticket, or as many as are left', async () => {
+  const cwd = join(home, 'steps');
+  repo(cwd, 'series');
+  cli(cwd, 'init', ...checks);
+  const { projects } = await resolveScope(client, cwd);
+  const { say, api } = conversation(projects, cwd);
+  const task = (title, file, proof) => ({ title, criteria: 'Write 42', scope: [file], proof });
+  say('Prepare both changes, start nothing.');
+  const tasks = [task('Answer', 'answer.cjs', 'command'), task('Note', 'notes.txt', 'regression')];
+  const both = await api.bundle({ project: 'steps', design: 'Together', tasks });
+  const [id] = (await client.list({ bundle: both.id })).tickets
+    .sort((a, b) => a.step - b.step)
+    .map((t) => t.id);
+  const propose = async () => {
+    say('Start what is left.');
+    await api.status({});
+    assert.equal((await api.dispatch({ id })).action, 'start');
+  };
+  await propose();
+  say('Lance les trois');
+  await assert.rejects(api.respond({ id }), /Their yes is for 3, not for the 2 proposed/);
+  await propose();
+  say('Oui, lance les deux');
+  const done = await api.respond({ id });
+  assert.deepEqual([done.step, done.point?.kind], [2, 'delivery'], JSON.stringify(done));
+  await client.change((await client.get(done.id)).ticket, 'retire');
+});
+test('An order to start gives no work up', async () => {
+  const {
+    say,
+    api,
+    ids: [id, two],
+  } = await proposed('begin');
+  const retire = () => api.manage({ action: 'retire', id });
+  say('Do we still need the first one?');
+  await retire();
+  for (const text of ['Ok, lance-le', 'Yes, start it', 'Yes, stop it']) {
+    say(text);
+    await assert.rejects(api.respond({ id }), /no plain yes to what was proposed/);
+    await retire();
+  }
+  // It may be for the ticket itself: the question stays open.
+  say('Je valide le ticket');
+  await assert.rejects(api.respond({ id }), /Not clear enough for a yes/);
+  assert.equal((await client.get(id)).ticket.state, 'open');
+  // Nor does a yes that names another ticket, or may call the whole thing off.
+  for (const [text, why] of [
+    [`Oui, retire ${two}`, new RegExp(`They name ${two}, which was not proposed: nothing was`)],
+    ['Ok, annule', /no plain yes to what was proposed/],
+    ['Annule le retrait', /no plain yes to what was proposed/],
+    ['Retiré !', /no plain yes to what was proposed/],
+  ]) {
+    say('And now?');
+    await retire();
+    say(text);
+    await assert.rejects(api.respond({ id }), why);
+  }
+  await retire();
+  say(`Oui, retire ${id}`);
+  assert.equal((await api.respond({ id })).state, 'retired');
+  say('And the other one?');
+  await api.manage({ action: 'retire', id: two });
+  say('Yes, drop it');
+  assert.equal((await api.respond({ id: two })).state, 'retired');
+});
 
 test('The tool itself says how many tickets to write, wherever a draft can be saved', () => {
   const cwd = join(home, 'line');

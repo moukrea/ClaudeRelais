@@ -937,6 +937,7 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
         return write_json(&planned, &own);
     }
     let text = data.s("prompt");
+    let transcript = Path::new(data.s("transcript_path"));
     // A turn begins: who watched the end of the last one leaves. It may have
     // opened this one itself, only to keep the cache.
     let watch = watching(&path, session);
@@ -967,7 +968,15 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
             .as_array()
             .is_some_and(|list| list.contains(&json!(key_for(text.trim()))))
     {
-        return crate::chat::woken(&path, session, &seen["nonce"]);
+        // It may also come in the middle of a reply, which goes on.
+        let goes_on = crate::chat::underway(&path, session, &seen)
+            && !crate::usage::interrupted(transcript)
+            && !crate::usage::failed(transcript);
+        return if goes_on {
+            Ok(())
+        } else {
+            crate::chat::woken(&path, session, &seen["nonce"])
+        };
     }
     // As the message arrives: reading its words takes time too.
     let (at, unread) = (now(), crate::chat::unread(&path, session));
@@ -987,9 +996,22 @@ fn topic_hook(kind: &str, data: &V, rpc: Option<&Path>) -> Result<()> {
     // order of its own is another job, under the same rules.
     let under = crate::chat::underway(&path, session, &seen);
     let asked = !under && record.b("offered");
+    let cut = || crate::usage::interrupted(transcript);
+    let held = |end| crate::usage::held(transcript, seen.i("at"), end);
+    if rpc.is_some()
+        && crate::chat::hasty(&path, session, &record, held)
+        && !cut()
+        && !crate::usage::failed(transcript)
+    {
+        // What they order past this yes is an order all the same.
+        if !record.b("next") {
+            record.without(&["canStart", "changes", "resume"])
+        }
+        record.without(&["decision", "approvalFor", "next", "canCorrect"]);
+        record.merge(json!({"nearly":true,"early":true}))
+    }
     if rpc.is_some() && (under || asked) {
-        let order = crate::chat::unspent(&path, session, &seen)
-            && !crate::usage::interrupted(Path::new(data.s("transcript_path")));
+        let order = crate::chat::unspent(&path, session, &seen) && !cut();
         let mut before = seen.clone();
         // What they wanted without a commit is done: the next job has one.
         if asked

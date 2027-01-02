@@ -26,8 +26,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) use finish::{asks, busy, holding, settled, spoke, unfinished, unread};
 pub(crate) use heard::{
-    bare, beside_shown, delivered, heard, left, over, places, signed, starts, underway, unspent,
-    waits, woken,
+    bare, beside_shown, delivered, hasty, heard, left, over, places, signed, starts, underway,
+    unspent, waits, woken,
 };
 pub(crate) use tools::{briefed, drafted, lean, opens, rules, untold};
 
@@ -385,18 +385,30 @@ impl Conversation {
             return Ok(false);
         }
         let prior = read_json(&self.announced, V::Null)?;
+        // Kept for their next word, a proposal goes when another one is made.
+        let replaces = prior.b("kept") && intent::proposed(prior.s("kind"));
         if prior["turn"] == turn["nonce"]
+            && !replaces
             && ["id", "kind", "operation", "batch"]
                 .iter()
                 .any(|k| prior[*k] != p[*k])
         {
-            write_json(&self.announced, &p.clone().with(json!({"id":""})))?;
+            let several = json!({"id":"","several":true});
+            write_json(&self.announced, &p.clone().with(several))?;
             return Ok(false);
         }
         if prior["turn"] == turn["previous"]
-            && ["id", "kind", "rev", "sha", "delivery", "localCommit"]
-                .iter()
-                .all(|k| prior[*k] == p[*k])
+            && [
+                "id",
+                "kind",
+                "rev",
+                "sha",
+                "delivery",
+                "localCommit",
+                "batch",
+            ]
+            .iter()
+            .all(|k| prior[*k] == p[*k])
             && decision_fresh(&prior)
             && settles(p, turn)
             && self.first(turn).is_empty()
@@ -428,18 +440,25 @@ impl Conversation {
     }
     fn agree_share(&self, turn: &V, key: &str) -> Result<()> {
         let p = read_json(&self.announced, V::Null)?;
+        let kept = p.b("kept") && p["turn"] == turn["nonce"];
         check!(
             p["kind"] == "share"
                 && p["id"] == key
-                && p["turn"] == turn["previous"]
+                && (kept || p["turn"] == turn["previous"])
                 && fresh(p.i("at"))
-                && fresh(turn.i("at"))
-                && turn["decision"] == "approve"
-                && concerns(turn, aim(&p))
-                && !turn.b("reviewed"),
+                && fresh(turn.i("at")),
             409,
             "Present the proposed sharing first. Wait for one explicit yes in the next message."
         );
+        let agreed = turn["decision"] == "approve" && concerns(turn, aim(&p));
+        if !agreed || turn.b("reviewed") {
+            let why = if turn.b("nearly") {
+                self.keep(&p, turn)?
+            } else {
+                respond::declined(&p, turn)
+            };
+            return Err(fault(409, why));
+        }
         self.consume(turn, &format!("share-{key}"))
     }
     /// The commit is as its checks left it, whatever became of its base.

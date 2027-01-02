@@ -74,22 +74,61 @@ fn latest(text: &str, summed: bool) -> Option<V> {
                 && row["message"]["model"] != "<synthetic>"
         })
 }
-/// Whether the person cut the last turn of a session short. They may have when
-/// nothing tells.
-pub(crate) fn interrupted(path: &Path) -> bool {
+/// The last two messages of a session: the one that comes now may already be
+/// there.
+fn ending(path: &Path) -> Vec<V> {
     let text = recent(path).unwrap_or_default();
-    let last = text
-        .lines()
+    text.lines()
         .rev()
         .filter(|line| line.contains("\"user\"") || line.contains("\"assistant\""))
         .filter_map(|line| serde_json::from_str::<V>(line).ok())
         .filter(|row| matches!(row.s("type"), "user" | "assistant") && !row.b("isSidechain"))
-        // The message that comes now may already be the last one.
         .take(2)
-        .map(|row| row["message"]["content"].to_string())
-        .collect::<Vec<_>>();
-    let cut = |said: &String| said.contains("[Request interrupted by user");
+        .collect()
+}
+/// Whether the person cut the last turn of a session short. They may have when
+/// nothing tells.
+pub(crate) fn interrupted(path: &Path) -> bool {
+    let last = ending(path);
+    let cut = |row: &V| {
+        let said = row["message"]["content"].to_string();
+        said.contains("[Request interrupted by user")
+    };
     last.is_empty() || last.iter().any(cut)
+}
+/// Whether an error of the service ended the last turn: no Stop hook follows.
+pub(crate) fn failed(path: &Path) -> bool {
+    ending(path).iter().any(|row| row.b("isApiErrorMessage"))
+}
+/// Whether the message that comes now was typed a while before the end of a reply:
+/// Claude Code held it until then, and notes what it holds. It came after the one
+/// before it, and nobody typed a notice.
+pub(crate) fn held(path: &Path, before: i64, end: i64) -> bool {
+    let text = recent(path).unwrap_or_default();
+    let mut waiting: Vec<(i64, bool)> = vec![];
+    let rows = text
+        .lines()
+        .filter(|line| line.contains("\"queue-operation\""));
+    for row in rows.filter_map(|line| serde_json::from_str::<V>(line).ok()) {
+        let at = timestamp(&row).unwrap_or_default();
+        let notice = row.s("content").starts_with("<task-notification>");
+        match row.s("operation") {
+            "enqueue" => waiting.push((at, notice)),
+            "remove" => {
+                if let Some(n) = waiting.iter().position(|one| one.1 == notice) {
+                    waiting.remove(n);
+                }
+            }
+            // The last one to leave is the message itself.
+            "dequeue" if now() - at > 3000 && !waiting.is_empty() => {
+                waiting.remove(0);
+            }
+            "popAll" => waiting.clear(),
+            _ => {}
+        }
+    }
+    let typed = waiting.iter().filter(|one| !one.1).map(|one| one.0).max();
+    typed.is_some_and(|at| at > before && at < end - 2000)
 }
 /// How much of its context a session would write again: the peak also counts
 /// what a summary has since replaced.
@@ -751,4 +790,74 @@ pub(crate) fn device(ps: &[V], q: &Query, live: Option<&V>) -> Result<V> {
         "implementation":count(&["worker","patch"]),"review":count(&["plan","review"]),"consultation":count(&["consult"]),
         "live":data.i("liveRequests")>0,"partial":data["total"].i("partial")>0||data.i("unreadable")>0}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_message_typed_during_a_reply_is_known_as_held_until_its_end() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("session.jsonl");
+        // Their message a minute ago, a reply of thirty seconds, and another one now.
+        let start = now() - 60_000;
+        let row = |seconds: i64, operation: &str, content: &str| {
+            let at = chrono::DateTime::from_timestamp_millis(start + seconds * 1000);
+            json!({"type":"queue-operation","operation":operation,"content":content,
+                "timestamp":at.map(|at| at.to_rfc3339())})
+        };
+        let notice = "<task-notification>The suite ended.</task-notification>";
+        let typed = |seconds| row(seconds, "enqueue", "");
+        for (rows, expected, why) in [
+            (vec![typed(20)], true, "typed during the reply"),
+            (
+                vec![typed(20), row(60, "dequeue", "")],
+                true,
+                "and given just now",
+            ),
+            (
+                vec![typed(29)],
+                false,
+                "typed as the last words were written",
+            ),
+            (vec![typed(50)], false, "typed after the end"),
+            (vec![typed(-5)], false, "the message before"),
+            (
+                vec![row(20, "enqueue", notice)],
+                false,
+                "nobody typed a notice",
+            ),
+            (
+                vec![typed(20), row(22, "remove", "From another agent")],
+                false,
+                "slipped into the reply",
+            ),
+            (
+                vec![
+                    row(10, "enqueue", notice),
+                    typed(20),
+                    row(21, "remove", notice),
+                ],
+                true,
+                "only the notice left",
+            ),
+            (
+                vec![typed(20), row(31, "dequeue", ""), typed(50)],
+                false,
+                "given long ago",
+            ),
+            (
+                vec![typed(20), row(40, "popAll", ""), typed(50)],
+                false,
+                "taken back",
+            ),
+            (vec![], false, "nothing noted"),
+        ] {
+            let text = rows.iter().map(V::to_string).collect::<Vec<_>>().join("\n");
+            fs::write(&path, text)?;
+            assert_eq!(held(&path, start, start + 30_000), expected, "{why}");
+        }
+        assert!(!held(&dir.path().join("none.jsonl"), start, start + 30_000));
+        Ok(())
+    }
 }
