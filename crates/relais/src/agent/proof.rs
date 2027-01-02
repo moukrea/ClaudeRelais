@@ -148,9 +148,17 @@ impl Runner<'_> {
         let green = if all {
             last.clone()
         } else {
-            // Kept for a recheck, should the checks stop on their own.
-            self.w["handed"] = json!({"summary":summary,"assumptions":assumptions,
-                "findings":findings,"request":request(t)});
+            // Kept for a recheck, should the checks stop on their own: what was handed
+            // in, who has to read it, and the review that the same work has had.
+            let own = json!({"summary":summary,"assumptions":assumptions,
+                "findings":findings,"request":request(t),"complete":force.then_some(false)});
+            let before = &self.w["handed"];
+            let read = before.has("review") && git::stands(&self.w)?;
+            let read = read.then(|| {
+                json!({"review":before["review"],"sha":before["sha"],"base":before["base"],
+                    "at":git::handed(&self.w)})
+            });
+            self.w["handed"] = own.compact().with(read.unwrap_or_default());
             git::save(self.c, &self.w)?;
             gates::check_work(self.c, &mut self.w, t, r, full, &self.stop)?
         };
@@ -555,6 +563,9 @@ impl Runner<'_> {
             // The full check is long: it runs on what has landed by now.
             let _ = git::fetch(source(&self.w), self.base());
         }
+        // The ticket loses its evidence there: its work is finished all the same.
+        self.w["handed"] = before.clone().with(json!({"request":request(&self.t)}));
+        git::save(self.c, &self.w)?;
         // A store of an earlier release does not know this step.
         self.reopen(text).map_err(|e| {
             if away(&e) {
@@ -743,7 +754,7 @@ impl Runner<'_> {
                     jobs::checks(s.c, s.t.s("id"))?;
                     s.opts
                         .merge(json!({"manual":true,"recheck":true,"machine":true}));
-                    s.reserve()?;
+                    s.reserve(Some(&handed))?;
                     s.confirm(&handed, false)?;
                     s.verify_or_land()
                 });
@@ -772,7 +783,8 @@ impl Runner<'_> {
             jobs::checks(s.c,s.t.s("id"))?;
             if pending{s.set("refresh",json!({"sha":before["sha"],"text":tr("Refreshing the branch and checks before approval.")}))?}
             s.opts.merge(json!({"manual":true,"recheck":true,"machine":true}));
-            s.reserve()?;
+            let whole=pending.then_some(false);
+            s.reserve(Some(&before.clone().with(json!({"complete":whole}).compact())))?;
             if s.t["state"]=="landing"{return s.verify_or_land()}
             s.w.without(&["last"]);git::save(s.c,&s.w)?;
             s.confirm(&before,pending)?;

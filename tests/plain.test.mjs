@@ -793,6 +793,30 @@ test('A start by hand that finds no answer says how to ask for it again', (t) =>
   assert.equal(f.cli('show', id).ticket.state, 'working');
 });
 
+for (const [review, ...roles] of [
+  ['never', 'worker'],
+  ['always', 'worker', 'review'],
+])
+  test(`A finished work is paid for once, wherever the checks asked for again stop · ${review}`, (t) => {
+    const f = recorded(t, 'normal', false);
+    const away = unprepared(f, '--review', review);
+    const { id } = f.draft('--start');
+    // What lands meanwhile is taken in, then prepared again.
+    writeFileSync(join(f.cwd, 'other.txt'), 'Theirs\n');
+    f.commit('Theirs');
+    writeFileSync(away, '');
+    const { status, stderr } = f.run('recheck', id);
+    assert.equal(status, 1);
+    assert.match(stderr, /prepare could not answer \(exit 75\)\. .* · claude-relais recheck R-/);
+    rmSync(away);
+    // Nobody has said yes to it: a setting that came since does not do it for them.
+    f.cli('init', '--project', 'demo', '--auto-land');
+    f.cli('recheck', id);
+    const { state, evidence } = f.cli('show', id).ticket;
+    assert.deepEqual([state, evidence.summary], ['approval', 'Calculation fixed']);
+    assert.deepEqual(f.roles(id), roles);
+  });
+
 test('A session that had finished when the machine stopped the job is not started again', (t) => {
   const f = recorded(t);
   exhausted(f, true);
