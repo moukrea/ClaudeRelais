@@ -4552,6 +4552,28 @@ test('What a person asks for again without an answer is played later by the serv
   assert.deepEqual(f.roles(first), ['worker']);
 });
 
+// When something first happened to a ticket.
+const began = (f, id, action) => f.cli('show', id).events.findLast((e) => e.action === action).at;
+
+test('A new ticket does not take the place that a check waits for', async (t) => {
+  const f = phoneless(t);
+  f.holds(2);
+  const early = f.note(1);
+  const run = f.service();
+  await f.waits(run);
+  const [next, last] = [2, 3].map(f.note);
+  await f.opens(run, 2);
+  f.plugs();
+  await until(
+    () => /tried again as soon as there is a place/.test(f.plan()),
+    () => 'its wait for a place · ' + run.log() + f.plan(),
+  );
+  await pause(500);
+  f.lets(2);
+  await f.ends(run, early, next, last);
+  assert.ok(began(f, early, 'submit') <= began(f, last, 'claim'), f.said(early).join('\n'));
+});
+
 for (const how of ['a command', 'the page'])
   test(`A ticket whose check waits for an answer can be stopped · by ${how}`, async (t) => {
     const f = phoneless(t);
