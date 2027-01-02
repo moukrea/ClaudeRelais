@@ -512,6 +512,9 @@ impl Runner<'_> {
         let managed = claim.b("managed") || agent && envvar("RELAIS_MANAGED") == "1";
         let body = json!({"sha":self.t["evidence"]["sha"],"text":text,"work":true,"session":self.t["session"],
             "manual":claim["manual"],"watch":watch,"managed":managed});
+        if !self.by_hand {
+            jobs::reopens(self.c, self.t.s("id"))?
+        }
         self.set("refresh", body.compact())
     }
     /// A note that came once the work was handed in, during its review for
