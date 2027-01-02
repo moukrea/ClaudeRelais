@@ -266,6 +266,11 @@ pub(crate) fn paid(c: &State, id: &str) -> Result<()> {
 pub(crate) fn checks(c: &State, id: &str, since: i64) -> Result<()> {
     tell(c, id, "checks", json!(since))
 }
+/// Says of this process that it has taken a delivery back to work: whoever did that
+/// work by hand counts on it, and would not know that it is gone.
+pub(crate) fn reopens(c: &State, id: &str) -> Result<()> {
+    tell(c, id, "reopens", json!(true))
+}
 /// Ends the process that only waits for the host of a request, once nothing is
 /// left to do with that request. One that has begun to merge or to deploy goes
 /// on, and so does any other work on the ticket.
@@ -543,9 +548,11 @@ fn freed(c: &Client, id: &str) -> Result<Option<bool>> {
         return Ok(Some(false));
     }
     let t = c.ticket(id)?;
+    let job = read_json(marker(c, id)?, V::Null).unwrap_or_default();
+    let hand = t["claim"].b("manual") && t["state"] == "working" && !job.b("reopens");
     if !crate::common::active(&t)
         || t["claim"]["device"] != c.device()
-        || t["claim"].b("manual") && t["state"] == "working"
+        || hand
         || continuation::delivers(c, &t)? && service::runs(c)
     {
         unmark(c, id)?;

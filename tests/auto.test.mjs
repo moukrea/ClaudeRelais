@@ -4860,6 +4860,34 @@ for (const when of ['before its checks have their turn', 'while they wait for an
     assert.doesNotMatch(job('launcher.log'), /Recheck requires/);
   });
 
+test('Work done by hand is freed if its delivery dies while a check has no answer', async (t) => {
+  const f = phoneless(t);
+  f.remote();
+  f.cli('init', '--project', 'demo', '--merge', 'push', '--accept');
+  f.cli('admin', 'update-project', 'demo', '--approval', 'person');
+  f.plugs();
+  const { id } = f.cli('ticket', 'Note 1', '--criteria', 'Write note1.txt');
+  const { worktree } = f.cli('go', id, '--manual');
+  writeFileSync(join(worktree, 'note1.txt'), 'OK\n');
+  const { evidence } = f.cli('finish', id, 'Write the note');
+  // What landed since has its checks played again.
+  execFileSync('/bin/sh', ['-c', f.colleague('other.txt', 'Theirs')]);
+  rmSync(join(f.tmp, 'phone'));
+  f.cli('approve', id, '--commit', evidence.sha);
+  let run = f.service();
+  await until(
+    () => /check gave no answer · tried again at \d/.test(f.run('show', id).stdout),
+    () => 'the wait of its check · ' + run.log(),
+  );
+  assert.equal(f.get(id).state, 'working');
+  await f.cuts(run, id);
+  run = f.service();
+  await until(
+    () => f.get(id).state === 'paused',
+    () => 'the ticket freed · ' + run.log(),
+  );
+});
+
 test('A review asked for on a machine that is full begins before any new ticket', async (t) => {
   const f = phoneless(t);
   f.plugs();
