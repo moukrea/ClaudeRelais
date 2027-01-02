@@ -209,9 +209,17 @@ Lancer `claude-relais` directement dans un onglet Jaunt. Un travail délégué o
 
 Hors Jaunt, Relais crée des sessions interactives sur un serveur tmux distinct. Dire « Ouvre la session de l’agent ». Relais ouvre un terminal graphique si possible ou affiche la commande exacte. `tmux -L claude-relais list-sessions` liste les agents actifs. Se détacher avec **Ctrl+B**, puis **D**. Fermer le terminal d’un agent interrompt le travail. L’agent quitte quand il a fini ou qu’il pose une question bloquante. Répondre au ticket dans [Questions](#5-répondre-valider-et-livrer).
 
+**Les agents qu’aucune conversation n’ouvre** peuvent avoir eux aussi des onglets Jaunt : ceux du [service](#6-laisser-un-projet-avancer-seul), et ceux que tu lances à la main hors de Jaunt. Sur le poste où ils travaillent, avec jaunt 0.48.21 ou plus récent, lancer :
+
+```sh
+claude-relais service tabs
+```
+
+Jaunt demande alors deux choses sur tes appareils : si Claude Relais peut se relier à lui, puis s’il peut ouvrir ses propres onglets. Faire toujours confiance à la seconde, sinon Jaunt redemande à chaque onglet. Dès lors, chaque agent s’ouvre dans un onglet nommé `Relais · titre du ticket · rôle`, et l’onglet part à la fin du travail. Si tu fermes cet onglet, l’agent continue en arrière-plan. Chaque fois que Jaunt ne donne pas d’onglet, parce qu’il ne tourne pas ou qu’il en a trop, l’agent s’ouvre dans tmux comme avant. Si Jaunt lui-même s’arrête, ses agents reprennent dans tmux là où ils en étaient. `service status` dit où on en est, et `service tabs off` annule tout.
+
 - **Permissions normales.** Claude Code conserve ses demandes d’autorisation. L’alerte et la ligne d’état indiquent l’outil et le terminal. Lire la demande dans le terminal de l’agent, puis l’accepter ou la refuser à cet endroit. Un silence n’autorise jamais rien.
-- **Poste dédié.** Le contournement s’applique à toutes les sessions Relais. Jaunt contrôle toujours qui peut ouvrir un onglet. Un refus suspend le lancement. Corriger ce droit dans Jaunt ou démarrer une nouvelle session dans un terminal classique.
-- **Choix du terminal.** Il est automatique. `RELAIS_TERMINAL=tmux` impose tmux. `RELAIS_TERMINAL=jaunt` exige une conversation Jaunt active. Garder tmux disponible pour une reprise après fermeture de la session Jaunt d’origine.
+- **Poste dédié.** Le contournement s’applique à toutes les sessions Relais. Jaunt contrôle toujours qui peut ouvrir un onglet. Depuis une conversation, un refus suspend le lancement. Corriger ce droit dans Jaunt ou démarrer une nouvelle session dans un terminal classique.
+- **Choix du terminal.** Il est automatique. `RELAIS_TERMINAL=tmux` impose tmux. `RELAIS_TERMINAL=jaunt` exige une conversation Jaunt active. Garder tmux disponible pour une reprise après fermeture de la session Jaunt d’origine, et pour les fois où Jaunt ne donne pas d’onglet.
 
 ### Ce que couvre le budget
 
@@ -775,7 +783,7 @@ Cet exemple pousse dans la base tout ce qui passe les contrôles.
    claude-relais service install
    ```
 
-   Il démarre les tickets, même sans conversation ouverte, et ne coûte rien tant qu’il attend. L’installer une fois par machine. Il suit le profil actif à ce moment-là : pour en suivre un autre, l’installer à nouveau.
+   Il démarre les tickets, même sans conversation ouverte, et ne coûte rien tant qu’il attend. L’installer une fois par machine. Il suit le profil actif à ce moment-là : pour en suivre un autre, l’installer à nouveau. Avec Jaunt, [`service tabs`](#travailler-dans-le-terminal-dun-agent) donne à chacun de ses agents son propre onglet.
 
 6. Garder le service en marche après ta déconnexion, et après un redémarrage.
 

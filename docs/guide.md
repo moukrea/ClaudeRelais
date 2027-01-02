@@ -209,9 +209,17 @@ Start `claude-relais` directly in a Jaunt terminal. A delegated job opens its ow
 
 Outside Jaunt, Relais creates interactive sessions on a separate tmux server. Say “Open the agent terminal.” Relais opens a desktop terminal when possible or prints the exact command. `tmux -L claude-relais list-sessions` lists active agents. Detach with **Ctrl+B**, then **D**. Closing an agent terminal interrupts the work. On completion or a blocking question, the agent exits. Answer the ticket in [Questions](#5-answer-review-and-deliver).
 
+**The agents that no conversation opens** can have Jaunt tabs too: those of the [service](#6-let-a-project-run-on-its-own), and those you start by hand outside Jaunt. On the machine where they work, with jaunt 0.48.21 or later, type:
+
+```sh
+claude-relais service tabs
+```
+
+Jaunt then asks you two things on your devices: whether Claude Relais may link to it, and whether it may open its own tabs. Trust the second one always, or Jaunt asks again for each tab. From then on, each agent opens in a tab named `Relais · title of the ticket · role`, and the tab goes when its work ends. If you close that tab, the agent goes on in the background. Whenever Jaunt gives no tab, because it does not run or has too many of them, the agent opens in tmux as before. Should Jaunt itself stop, its agents go on in tmux from where they were. `service status` says where this stands, and `service tabs off` takes it back.
+
 - **Standard permissions** keep Claude Code tool prompts. A notification and status line point to the tool and terminal. Check the request in the agent’s terminal and accept or deny it there. Silence never grants access.
-- **Dedicated mode** adds the local bypass to every Relais session. Jaunt still controls who can open tabs. A refusal pauses the launch. Fix that permission in Jaunt or start a new session from a regular terminal.
-- **Backend selection** is automatic. `RELAIS_TERMINAL=tmux` forces tmux. `RELAIS_TERMINAL=jaunt` requires an active Jaunt conversation. Keep tmux available if you want to resume after closing the original Jaunt session.
+- **Dedicated mode** adds the local bypass to every Relais session. Jaunt still controls who can open tabs. From a conversation, a refusal pauses the launch. Fix that permission in Jaunt or start a new session from a regular terminal.
+- **Backend selection** is automatic. `RELAIS_TERMINAL=tmux` forces tmux. `RELAIS_TERMINAL=jaunt` requires an active Jaunt conversation. Keep tmux available if you want to resume after closing the original Jaunt session, and for the times when Jaunt gives no tab.
 
 ### What the budget controls
 
@@ -775,7 +783,7 @@ This example pushes to the base whatever passes the checks.
    claude-relais service install
    ```
 
-   It starts the tickets, even with no conversation open, and costs nothing while it waits. Install it once per machine. It follows the profile that is active at that moment: to follow another one, install it again.
+   It starts the tickets, even with no conversation open, and costs nothing while it waits. Install it once per machine. It follows the profile that is active at that moment: to follow another one, install it again. With Jaunt, [`service tabs`](#work-in-the-agent-terminal) gives each of its agents a tab of its own.
 
 6. Keep the service running when you log out, and after a restart.
 

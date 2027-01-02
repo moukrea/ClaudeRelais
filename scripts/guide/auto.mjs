@@ -146,8 +146,8 @@ export function auto(k, page) {
           l('Démarre le service', 'Start the service'),
           p(
             l(
-              'Il lance les tickets même quand aucune conversation n’est ouverte. La seconde ligne le garde actif après ta déconnexion.',
-              'It starts the tickets even when no conversation is open. The second line keeps it running after you log out.',
+              'Il lance les tickets même quand aucune conversation n’est ouverte. La seconde ligne le garde actif après ta déconnexion. Avec Jaunt, `claude-relais service tabs` ouvre chaque agent dans son propre onglet.',
+              'It starts the tickets even when no conversation is open. The second line keeps it running after you log out. With Jaunt, `claude-relais service tabs` opens each agent in a tab of its own.',
             ),
           ),
           sh('claude-relais service install\nloginctl enable-linger\nclaude-relais service status'),
