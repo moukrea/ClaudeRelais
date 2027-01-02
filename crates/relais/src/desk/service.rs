@@ -171,11 +171,11 @@ impl Service {
                     .change(row.t, "note", json!({"text":text,"stuck":true}))?;
             }
         }
+        rows.retain(|row| matches!(row.turn, Turn::Again | Turn::Start));
         if let Some(why) = backlog::unanswered(&self.c, tickets) {
             self.say(project, format!("{project} · {why}"));
-            return Ok(vec![]);
+            rows.retain(|row| row.checks)
         }
-        rows.retain(|row| matches!(row.turn, Turn::Again | Turn::Start));
         Ok(rows)
     }
     /// Launches one of them, or says what holds it back. `asked` counts the
@@ -206,7 +206,7 @@ impl Service {
         }
         let mut purse = Purse::open(&self.c)?;
         let (left, spent) = purse.left(&self.c, project, r)?;
-        if let Some(why) = backlog::dry(r, left, spent) {
+        if let Some(why) = backlog::dry(r, left, spent).filter(|_| !row.checks) {
             self.wake(purse.midnight);
             self.say(project, format!("{project} · {}", tr(why)));
             return Ok(Held::Project);
@@ -214,9 +214,13 @@ impl Service {
         // What the ticket, or the bundle, has cost so far counts in its limit.
         let past = row.past();
         let limit = r.n("budget").min(past + left);
-        // A person who wants it to go on has seen the checks that had failed.
-        let options = json!({"budget":limit,"bundle":t.has("bundle"),"auto":true,
-            "on":row.on.map(|on| &on["id"]),"retry":backlog::launched(&self.c, t)?});
+        let options = if row.checks {
+            json!({"recheck":true})
+        } else {
+            // A person who wants it to go on has seen the checks that had failed.
+            json!({"budget":limit,"bundle":t.has("bundle"),"auto":true,
+                "on":row.on.map(|on| &on["id"]),"retry":backlog::launched(&self.c, t)?})
+        };
         // One launch for each revision of a ticket. Refused before any work, it
         // leaves no permit and is tried again later.
         let permit = jobs::dir(&self.c, id)?.join(row.launch());
@@ -225,12 +229,14 @@ impl Service {
         }
         // This pass may have begun before a session met a limit, and read the
         // list after.
-        if self.held()? {
+        if !row.checks && self.held()? {
             return Ok(Held::Everything);
         }
         match jobs::when_free(&self.c, t, &permit, &options) {
             Ok(Some(_)) => {
-                purse.grant(&self.c, project, row, limit - past)?;
+                if !row.checks {
+                    purse.grant(&self.c, project, row, limit - past)?
+                }
                 self.said.remove(project);
                 let line = format!(
                     "{}{id} · {project} · {}",
@@ -403,8 +409,7 @@ impl Service {
         self.deliver(|t| !chain::linked(t))?;
         self.merge()?;
         if held {
-            self.deliver(chain::linked)?;
-            return self.refused();
+            self.deliver(chain::linked)?
         }
         let mut lists = vec![];
         for project in self.c.links()?.into_keys() {
@@ -451,21 +456,24 @@ impl Service {
         // The projects share the places of this machine: whose turn it is goes
         // by the tickets, not by the project.
         due.sort_by_key(|(.., row)| row.rank);
-        let (mut asked, mut closed) = (None, BTreeSet::new());
+        let (mut asked, mut closed, mut full) = (None, BTreeSet::new(), held);
         for (project, r, row) in &due {
-            if closed.contains(project) {
+            // The checks of a finished work open no session, and cost nothing.
+            if (full || closed.contains(project)) && !row.checks {
                 continue;
             }
             match self.start(project, r, &me, row, &mut asked) {
                 Ok(Held::Nothing) => continue,
                 Ok(Held::Project) => {}
-                Ok(Held::Everything) => break,
+                Ok(Held::Everything) => full = true,
                 Err(e) => self.stops(project, &e.to_string()),
             }
             closed.insert(project);
         }
-        let listed = |t: &V| lists.iter().any(|(project, ..)| t["project"] == **project);
-        self.deliver(|t| chain::linked(t) && (!listed(t) || seen.contains(t.s("id"))))?;
+        if !held {
+            let listed = |t: &V| lists.iter().any(|(project, ..)| t["project"] == **project);
+            self.deliver(|t| chain::linked(t) && (!listed(t) || seen.contains(t.s("id"))))?
+        }
         self.refused()
     }
 }

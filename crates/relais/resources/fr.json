@@ -1001,5 +1001,9 @@
   " is not trusted in Claude Code yet: its agents would find the question with nobody to answer. To answer it now: cd ": " n’est pas encore approuvé dans Claude Code : ses agents tomberaient sur la question sans personne pour y répondre. Pour y répondre maintenant : cd ",
   "The next tickets wait for ": "Les tickets suivants attendent ",
   ", stopped by a question of Claude Code. Answer it, then: claude-relais go ": ", arrêté par une question de Claude Code. Réponds-y, puis : claude-relais go ",
-  "waits for your answer: ": "attend ta réponse : "
+  "waits for your answer: ": "attend ta réponse : ",
+  ". The service goes on with it at the next place, before any new ticket. Its turn: claude-relais status --plan": ". Le service s’en charge à la prochaine place, avant tout nouveau ticket. Son tour : claude-relais status --plan",
+  "its review begins": "sa relecture commence",
+  "to read: claude-relais review ": "à relire : claude-relais review ",
+  "Its review begins in its turn: claude-relais status --plan. Now: claude-relais review ": "Sa relecture commence à son tour : claude-relais status --plan. Tout de suite : claude-relais review "
 }

@@ -804,6 +804,44 @@ test('A store that a deployment restarts hears of that delivery all the same', a
   assert.deepEqual(await f.events(id, 'incident'), []);
 });
 
+test('Checks asked for again are played once more if the store does not hear what they found', async (t) => {
+  const [phone, down] = ['replayed.phone', 'replayed.down'].map((name) => join(home, name));
+  const at = await proxy(t, url, { down });
+  const f = await team(t, 'replayed', { at, more: { RELAIS_TEST_FORGE_MS: '30' } });
+  const leaves = `mkdir '${down}.once' && : > '${down}' || true`;
+  const check = `[ -e '${phone}' ] || exit 75; ${leaves}`;
+  f.alice.cli('init', '--project', 'replayed', '--check', check, '--accept');
+  const id = f.note(1, '--scope', 'note1.txt');
+  f.alice.cli('launch', id);
+  const log = f.alice.service();
+  const plan = () => f.alice.run('status', '--plan').stdout;
+  const waits = () =>
+    until(
+      () => /check gave no answer · tried again at \d/.test(plan()),
+      () => 'the wait of its check · ' + plan() + log(),
+      40000,
+    );
+  await waits();
+  f.alice.cli('stop', id);
+  await f.over(id);
+  assert.equal(f.alice.run('recheck', id).status, 1);
+  await waits();
+  writeFileSync(phone, '');
+  await until(() => existsSync(down + '.once'), 'an answer that the store does not hear', 40000);
+  await f.over(id);
+  rmSync(down);
+  await until(
+    () => /Interrupted, freed/.test(log()),
+    () => 'the end of that job, seen · ' + log(),
+    40000,
+  );
+  // The store tells of this change on a connection that the proxy does not carry.
+  writeFileSync(join(home, 'replayed', 'alice', 'state', 'capacity.changed'), '');
+  await f.delivered([id], [log]);
+  // Nobody was paid to find out.
+  assert.equal((await f.events(id, 'usage')).length, 1);
+});
+
 // Its requests are merged on a host that these tests imitate.
 async function host(t, project, how, vars, ...rules) {
   const programs = join(home, project + '.bin');

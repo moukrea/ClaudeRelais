@@ -189,6 +189,13 @@ pub(crate) fn changed(details: &V, since: i64) -> i64 {
     let events = details["events"].list();
     details["ticket"].i("rev") - since - events.iter().filter(aside).count() as i64
 }
+/// Whether nothing was said on a ticket since a revision: it only has another
+/// place in the list.
+pub(crate) fn unsaid(details: &V, since: i64) -> bool {
+    let events = details["events"].list().iter();
+    let moved = events.filter(|e| e.i("rev") > since && moves(e));
+    details["ticket"].i("rev") - since == moved.count() as i64
+}
 /// How many of these changes only tell that its job was found dead.
 pub(crate) fn died(details: &V, since: i64) -> i64 {
     let events = details["events"].list().iter();

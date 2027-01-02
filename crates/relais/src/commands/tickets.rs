@@ -340,7 +340,9 @@ pub(super) fn bundle(c: &Client, o: &Opts) -> Result<V> {
         let Some(next) = tickets.iter().find(|t| t["state"] != "delivered") else {
             break;
         };
-        if !matches!(next.s("state"), "open" | "paused") {
+        // Left to an agent to read, it is taken up under its own name.
+        let unread = next["state"] == "review" && next["id"] == o.s("from");
+        if !unread && !matches!(next.s("state"), "open" | "paused") {
             break;
         }
         // Its start was taken back meanwhile, or what it asks has changed.
@@ -612,8 +614,9 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
     if o.has("expected-rev") {
         let rev = o.int("expected-rev", 0, 1, i64::MAX)?;
         let same = match cmd {
-            // A session reads the notes added since with the rest.
-            "go" => changed(&details, rev) == 0,
+            // A session reads the notes added since with the rest, and they change
+            // nothing to the checks of a work.
+            "go" | "recheck" => changed(&details, rev) == 0,
             // A ticket that they want stopped must not go on once its job is found
             // dead.
             "stop" => changed(&details, rev) == died(&details, rev),
@@ -685,11 +688,10 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
         Ok(serves(t, &me["actor"]["account"], manager))
     };
     let runner = || {
-        Runner::new(
-            c,
-            t,
-            json!({"manual":cmd=="finish","budget":budget(o)?}).compact(),
-        )
+        let rev = || o.int("expected-rev", 0, 1, i64::MAX);
+        let since = o.has("expected-rev").then(rev).transpose()?;
+        let own = json!({"manual":cmd=="finish","budget":budget(o)?,"since":since});
+        Runner::new(c, t, own.compact())
     };
     match cmd {
         "show" => {
@@ -772,7 +774,8 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
         "recover" => agent::recover(c, t, false),
         "recheck" => {
             mine()?;
-            runner()?.recheck()
+            let done = runner()?.recheck();
+            done.or_else(|e| backlog::in_turn(c, &id, e))
         }
         "launch" => backlog::ask(c, t, !o.has("off")),
         "release" | "reopen" | "retire" => {
@@ -983,7 +986,8 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
             } else {
                 None
             };
-            runner()?.deliver(human)
+            let done = runner()?.deliver(human);
+            done.or_else(|e| backlog::in_turn(c, &id, e))
         }
         "sync" => {
             mine()?;

@@ -317,6 +317,11 @@ pub(crate) fn handed(w: &V) -> &str {
     let handed = &w["handed"];
     handed["at"].as_str().unwrap_or(handed.s("sha"))
 }
+/// Whether it still is as it was handed in.
+pub(crate) fn stands(w: &V) -> Result<bool> {
+    let (path, commit) = (tree(w), handed(w));
+    Ok(!commit.is_empty() && !dirty(path)? && at(path, "HEAD")? == commit)
+}
 /// Whether two commits change the same lines, so that nobody can merge them
 /// without a decision.
 pub(crate) fn clash(cwd: &Path, one: &str, other: &str) -> Result<bool> {

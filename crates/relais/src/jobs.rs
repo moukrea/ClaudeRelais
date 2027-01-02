@@ -2,8 +2,8 @@
 //! signal. Jobs survive the foreground terminal, preserving an explicit
 //! handoff to the user's Questions companion.
 use crate::{
-    agent, client::Client, common::*, config::State, continuation, desk::service, halt, ipc,
-    process::Cancel,
+    agent, backlog, client::Client, common::*, config::State, continuation, desk::service, git,
+    halt, ipc, process::Cancel,
 };
 use rusqlite::{params, Connection, TransactionBehavior};
 use std::collections::BTreeSet;
@@ -261,6 +261,10 @@ pub(crate) fn idle(c: &State, id: &str, now: bool) -> Result<()> {
 pub(crate) fn paid(c: &State, id: &str) -> Result<()> {
     tell(c, id, "paid", true)
 }
+/// Says of this process that it only plays the checks of a finished work again.
+pub(crate) fn checks(c: &State, id: &str) -> Result<()> {
+    tell(c, id, "checks", true)
+}
 /// Ends the process that only waits for the host of a request, once nothing is
 /// left to do with that request. One that has begun to merge or to deploy goes
 /// on, and so does any other work on the ticket.
@@ -335,6 +339,10 @@ const FASTER: [&str; 3] = [
     "Another ticket changes the same files: ",
     "This machine already runs as many jobs as its settings allow",
 ];
+/// Whether these words say that no place is left, on this machine or in a project.
+pub(crate) fn full(why: &str) -> bool {
+    [FASTER[0], FASTER[2]].iter().any(|text| why.contains(text))
+}
 /// When a launch that did nothing may be tried again, and why it was refused:
 /// the ticket had just been taken, a place had gone, a network was down. Its
 /// permit is given back once its process has ended with the ticket as it was.
@@ -544,17 +552,25 @@ fn freed(c: &Client, id: &str) -> Result<Option<bool>> {
     }
     interrupted(c, &t).map(Some)
 }
-/// Frees a ticket whose process is gone, and marks that nothing else stopped it.
+/// Frees a ticket whose process is gone, and marks that nothing else stopped it. One
+/// that only had its checks played has them played again: the mark of that job says
+/// so, or its claim where that mark is lost.
 fn interrupted(c: &Client, t: &V) -> Result<bool> {
+    let id = t.s("id");
+    let job = read_json(marker(c, id)?, V::Null).unwrap_or_default();
+    // On this machine, a start typed in a terminal leaves no more on its claim.
+    let bare = !c.local() && backlog::bare(&t["claim"]);
+    let checks = t["state"] == "working" && (job.b("checks") || bare);
     let freed = match agent::free(c, t) {
         // Someone else has just changed it, which is an event.
         Err(e) if status(&e) == 409 => return Ok(false),
         freed => freed?,
     };
     if freed["state"] == "paused" {
-        continuation::cut(c, &freed)?
+        let stands = || git::read(c, id).and_then(|w| git::stands(&w));
+        continuation::cut(c, &freed, checks && stands().unwrap_or(false))?
     }
-    unmark(c, t.s("id"))?;
+    unmark(c, id)?;
     Ok(true)
 }
 /// When the store takes the silence of a claim for a doubt, as `stale` says it.
@@ -567,12 +583,14 @@ pub(crate) fn doubted(t: &V) -> i64 {
 /// `sweep` has those that a mark tells of.
 pub(crate) fn lost(c: &Client, t: &V) -> Result<bool> {
     let (id, claim) = (t.s("id"), &t["claim"]);
-    // A store on this machine hears nothing of a job while it lasts.
+    // A store on this machine hears nothing of a job while it lasts, and no store
+    // hears of one that only plays the checks again.
     let silent = if c.local() {
         claim.b("managed")
     } else {
         claim.b("watched") && t.b("stale")
     };
+    let silent = silent || t["state"] == "working" && backlog::bare(claim);
     let agent = silent && !claim.b("manual") && !t.has("point");
     let lands = t["state"] == "landing" && !t["evidence"].has("approval");
     let begun = lands || matches!(t.s("state"), "working" | "review");
@@ -760,6 +778,8 @@ fn detached(c: &State, t: &V, cwd: Option<&Path>, options: &V) -> Result<Task> {
         cmd.args(["land", &id]);
     } else if options.b("sync") {
         cmd.args(["sync", &id]);
+    } else if options.b("recheck") {
+        cmd.args(["recheck", &id]);
     } else if options.b("bundle") && t.has("bundle") {
         cmd.args(["bundle", t.s("bundle"), "--start", "--from", &id]);
     } else {
@@ -903,7 +923,8 @@ pub(crate) fn when_free(c: &State, t: &V, permit: &Path, options: &V) -> Result<
         } else {
             !starting(db, &name)? && free_places(db, most)? > 0
         };
-        if path.exists() || !free || !delivers && halt::wait(c, t)?.is_object() {
+        let checks = options.b("recheck");
+        if path.exists() || !free || !delivers && halt::wait(c, t, checks)?.is_object() {
             return Ok(None);
         }
         let log = fs::metadata(dir(c, id)?.join("launcher.log")).map_or(0, |m| m.len());
@@ -923,7 +944,7 @@ pub(crate) fn when_free(c: &State, t: &V, permit: &Path, options: &V) -> Result<
         let launch = launch.with(own).compact();
         write_json(permit, &launch)?;
         if !delivers {
-            halt::probe(c, t, &launch)?
+            halt::probe(c, t, checks, &launch)?
         }
         Ok(Some(task))
     })
