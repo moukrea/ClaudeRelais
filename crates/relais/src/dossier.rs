@@ -4,6 +4,7 @@ use crate::{
     common::*,
     config::State,
     git::*,
+    handover::{few, made},
     store::lifecycle::{MOVED, RESUMES},
 };
 use std::collections::BTreeSet;
@@ -311,24 +312,35 @@ pub(crate) struct Change {
 }
 /// The generated but sensitive files a review shows, in characters of diff.
 const LOCKS: usize = 20_000;
-pub(crate) fn change(c: &State, id: &str, w: &V, r: &V, base: &str) -> Result<Change> {
-    let dir = tree(w);
-    let mut files = changes(dir, base)?;
-    check!(
-        files.iter().all(|f| !secret_file(f)),
-        409,
-        "Potentially sensitive file in the diff. Manual review required."
-    );
+/// The files of a change, as a review shows them or only names them.
+#[derive(Default)]
+struct Shown {
+    files: Vec<String>,
+    made: Vec<String>,
+    sensitive: Vec<String>,
+    long: Vec<String>,
+}
+impl Shown {
+    /// What Git is asked for by name: nothing when nothing is left out.
+    fn named(&self) -> Vec<&str> {
+        if self.made.is_empty() && self.long.is_empty() {
+            return vec![];
+        }
+        self.files.iter().map(String::as_str).collect()
+    }
+}
+/// The sensitive ones come whole to a reviewer who can run nothing to read them.
+fn shown(dir: &Path, mut files: Vec<String>, r: &V, base: &str, whole: bool) -> Result<Shown> {
     let sensitive = files
         .iter()
         .filter(|f| crate::git::sensitive(r, std::slice::from_ref(*f)))
         .cloned()
         .collect::<Vec<_>>();
-    let (locks, mut made): (Vec<_>, Vec<_>) = crate::handover::made(dir, &files, r)?
+    let (locks, mut made): (Vec<_>, Vec<_>) = made(dir, &files, r)?
         .into_iter()
         .partition(|f| sensitive.contains(f));
     let (mut long, mut room) = (vec![], LOCKS);
-    for f in locks {
+    for f in locks.into_iter().filter(|_| !whole) {
         let shown = git(
             dir,
             &[
@@ -354,7 +366,22 @@ pub(crate) fn change(c: &State, id: &str, w: &V, r: &V, base: &str) -> Result<Ch
         long.clear()
     }
     files.retain(|f| !made.contains(f) && !long.contains(f));
-    let whole = made.is_empty() && long.is_empty();
+    Ok(Shown {
+        files,
+        made,
+        sensitive,
+        long,
+    })
+}
+pub(crate) fn change(c: &State, id: &str, w: &V, r: &V, base: &str) -> Result<Change> {
+    let dir = tree(w);
+    let files = changes(dir, base)?;
+    check!(
+        files.iter().all(|f| !secret_file(f)),
+        409,
+        "Potentially sensitive file in the diff. Manual review required."
+    );
+    let parts = shown(dir, files, r, base, false)?;
     let read = |context: &str| {
         let mut args = vec![
             "diff",
@@ -367,9 +394,7 @@ pub(crate) fn change(c: &State, id: &str, w: &V, r: &V, base: &str) -> Result<Ch
             "HEAD",
             "--",
         ];
-        if !whole {
-            args.extend(files.iter().map(String::as_str))
-        }
+        args.extend(parts.named());
         git(dir, &args)
     };
     let diff = read("--unified=3")?;
@@ -385,10 +410,10 @@ pub(crate) fn change(c: &State, id: &str, w: &V, r: &V, base: &str) -> Result<Ch
         diff,
         copy,
         file,
-        files,
-        made,
-        sensitive,
-        long,
+        files: parts.files,
+        made: parts.made,
+        sensitive: parts.sensitive,
+        long: parts.long,
     })
 }
 #[allow(clippy::too_many_arguments)]
@@ -491,35 +516,46 @@ pub(crate) fn dossier(
             409,
             "Potentially sensitive file in the diff. Manual review required."
         );
-        let diff = git(
-            dir,
-            &[
-                "diff",
-                "--no-renames",
-                "--no-ext-diff",
-                "--no-textconv",
-                "--no-color",
-                base,
-                "--",
-            ],
-        )?;
+        let parts = if review {
+            shown(dir, changed, r, base, !crate::session::open(r, "review"))?
+        } else {
+            Shown::default()
+        };
+        let read = |how: &[&str], names: Vec<&str>| {
+            let mut args = vec!["diff", "--no-renames", "--no-ext-diff", "--no-textconv"];
+            args.extend(how);
+            args.extend([base, "--"]);
+            args.extend(names);
+            git(dir, &args)
+        };
+        let diff = read(&["--no-color"], parts.named())?;
         if review {
-            let (part, rest) = review_diff(&diff, notes.left);
+            let counts = read(&["--numstat", "-z"], vec![])?;
+            let (bare, others): (Vec<_>, Vec<_>) = counts
+                .split('\0')
+                .filter_map(|row| row.strip_prefix("-\t-\t").map(str::to_owned))
+                .partition(|f| parts.made.contains(f));
+            binary = !others.is_empty();
+            // At the head of the diff, they are read whatever room is left.
+            let mut text = String::new();
+            for (what, files) in [
+                (
+                    "Generated files changed too and are left out of the diff: ",
+                    &parts.made,
+                ),
+                ("Binary among them: ", &bare),
+                (
+                    "Sensitive but too long for the diff, look for what matters in them: ",
+                    &parts.long,
+                ),
+            ] {
+                if !files.is_empty() {
+                    text += &format!("{what}{}\n", few(files, 8))
+                }
+            }
+            let text = text + &diff;
+            let (part, rest) = review_diff(&text, notes.left);
             pages = rest;
-            binary = git(
-                dir,
-                &[
-                    "diff",
-                    "--no-ext-diff",
-                    "--no-textconv",
-                    "--numstat",
-                    "-z",
-                    base,
-                    "--",
-                ],
-            )?
-            .split('\0')
-            .any(|s| s.starts_with("-\t-\t"));
             if !part.is_empty() {
                 notes.add(format!("Local diff\n{part}"))
             }

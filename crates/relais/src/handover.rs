@@ -312,7 +312,7 @@ pub(crate) fn touches(name: &str, scope: &V) -> bool {
     in_scope(folder, scope) || scope.strings().iter().any(meets)
 }
 /// The first of these names, and how many are left.
-fn few(names: &[String], most: usize) -> String {
+pub(crate) fn few(names: &[String], most: usize) -> String {
     let shown = names[..names.len().min(most)].join(", ");
     match names.len().saturating_sub(most) {
         0 => format!("{shown}."),

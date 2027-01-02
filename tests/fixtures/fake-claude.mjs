@@ -346,6 +346,8 @@ if (mode.startsWith('overnight-') && role === 'worker') {
     if (mode === 'long-docs')
       for (const name of ['GUIDE.md', 'answer.test.cjs', 'bundle.cjs'])
         writeFileSync(name, '// One more line\n'.repeat(500));
+    // What no reviewer could read whole.
+    if (mode === 'huge-build') writeFileSync('bundle.cjs', '// One more line\n'.repeat(20000));
     // Generated files, two of them in places that call for a look.
     if (mode === 'locks') {
       mkdirSync('vendor/auth', { recursive: true });

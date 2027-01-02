@@ -159,6 +159,51 @@ test('A reviewer is told which generated files changed, without their content', 
   assert.ok(change.includes('b/GUIDE.md') && !change.includes('b/bundle.cjs'));
 });
 
+test('On the guided path too, generated files are only named to the reviewer', (t) => {
+  const { cwd, commit, cli, draft, seen } = recorded(t, 'huge-build');
+  writeFileSync(join(cwd, '.gitattributes'), 'bundle.cjs linguist-generated\n');
+  commit('Generated files');
+  cli('init', '--project', 'demo', '--flow', 'guided', '--review', 'always');
+  const { state, point } = draft('--start');
+  assert.deepEqual([state, point.kind], ['approval', 'delivery'], point.text);
+  const { opening } = seen('review');
+  assert.match(opening, /left out of the diff: bundle\.cjs\./);
+  assert.ok(opening.includes('+module.exports = 42') && !opening.includes('One more line'), opening);
+});
+
+test('A guided reviewer is told which generated files are binary', (t) => {
+  const { cli, draft, seen } = recorded(t, 'binary');
+  cli(
+    'init',
+    '--project',
+    'demo',
+    '--flow',
+    'guided',
+    '--review',
+    'always',
+    '--generated',
+    'sample.bin',
+  );
+  const { state, point } = draft('--start');
+  assert.deepEqual([state, point.kind], ['approval', 'delivery'], point.text);
+  const said = /left out of the diff: sample\.bin\.\nBinary among them: sample\.bin\.\n/;
+  assert.match(seen('review').opening, said);
+});
+
+for (const agents of ['open', 'sealed'])
+  test('A guided reviewer gets a long lock file whole when it can run nothing · ' + agents, (t) => {
+    const { cli, draft, seen } = recorded(t, 'locks');
+    cli('init', '--project', 'demo', '--flow', 'guided', '--review', 'always', '--agents', agents);
+    const ticket = draft('--start');
+    assert.equal(ticket.state, 'approval', JSON.stringify(ticket.point));
+    const { opening } = seen('review');
+    const handed = /The ticket is in the file (.+?)\. Read it whole/.exec(opening);
+    const told = opening + (handed ? readFileSync(handed[1], 'utf8') : '');
+    assert.equal(told.includes('{"line": 1}'), agents === 'sealed');
+    assert.equal(/too long for the diff.+: package-lock\.json\./.test(told), agents === 'open');
+    assert.match(told, /left out of the diff: bundle\.min\.js\./);
+  });
+
 test('A reviewer is shown the sensitive files, or told how to read a long one', (t) => {
   const { draft, seen } = recorded(t, 'locks');
   assert.equal(draft('--start').state, 'approval');
