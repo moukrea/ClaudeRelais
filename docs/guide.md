@@ -571,7 +571,7 @@ claude-relais diff ID
 | Delivery stopped  | `go ID` takes it up where it stopped. A request that was merged meanwhile closes the ticket                                                     |
 | Pause             | `stop ID`, inspect, then `go ID`. `edit ID --criteria "…"` invalidates outdated work                                                            |
 | Paused elsewhere  | `launch ID`: the device that has the work goes on with it, in its turn                                                                          |
-| Process crashed   | The holding device notices at the next start and frees the place, or at once with `recover ID`. Edits are kept. Inspect, then `go ID`           |
+| Process crashed   | Seen within a minute by the service, else at the next start or with `recover ID`. The place is free, edits are kept. Inspect, then `go ID`      |
 | Power cut         | The same, but the last minute may be lost. `show ID` names files found empty or cut short, or says that the worktree was made again             |
 | Base moved        | Ask to see it again, or stop and run `recheck ID`: the new base is taken in and the checks run again without inference. A new review may be due |
 | Conflict          | `go ID`: the session of the ticket settles it. An agent whose delivery needs no approval of yours does so by itself                             |
