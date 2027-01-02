@@ -140,12 +140,13 @@ pub(super) fn proof(t: &mut V, b: &V, at: i64, previous: &[String]) -> Result<V>
     );
     // On the plain path the scope is a hint, and the launcher has decided from
     // the diff whether a review is due. The guided path holds the ticket to it.
-    if b.b("high")
-        || (!b.b("plain")
-            && files.iter().any(|file| {
-                high_risk(file) || (!previous.contains(file) && !in_scope(file, &t["scope"]))
-            }))
-    {
+    // A folder stands for files that the launcher alone has compared with it.
+    let beyond = |file: &String| {
+        crate::handover::folder(file).is_none()
+            && !previous.contains(file)
+            && !in_scope(file, &t["scope"])
+    };
+    if b.b("high") || (!b.b("plain") && files.iter().any(|file| high_risk(file) || beyond(file))) {
         t["risk"] = json!("high")
     } else if b.b("plain") && t.b("byScope") {
         t["risk"] = json!("low")

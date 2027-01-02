@@ -19,12 +19,17 @@ import {
   saveScope,
 } from './fixtures/chat.mjs';
 
-// `after` says what the message answers: a kind of decision, or a proposal.
+// `after` says what the message answers: a kind of decision, or a proposal. All
+// that it lists comes to the same.
 function weigh(phrases, after = {}, expected) {
-  const rows = call('intents', { rows: phrases.map((text) => ({ text, ...after })) });
-  const wrong = phrases.filter((_, n) => !expected(rows[n]));
+  const all = [after].flat();
+  const rows = call('intents', { rows: phrases, after: all });
+  const wrong = phrases.flatMap((text, n) =>
+    all.filter((_, k) => !expected(rows[n][k])).map((after) => ({ text, ...after })),
+  );
   assert.deepEqual(wrong, []);
 }
+const on = (...kinds) => kinds.map((pending) => ({ pending }));
 const offered = { offered: true };
 const corrects = (v) => !v.decision && !v.agreed && v.changes && (v.canStart || v.canCorrect);
 

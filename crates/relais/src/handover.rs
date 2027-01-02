@@ -3,6 +3,7 @@
 //! session cannot find by itself: the thread of the ticket, and what the
 //! tickets delivered before it on the same subject have left.
 use crate::{client::Client, common::*, dossier::Change, git};
+use std::{cmp::Reverse, collections::BTreeMap};
 
 /// Earlier deliveries quoted, and the room they share.
 const KEPT: usize = 3;
@@ -46,7 +47,7 @@ pub(crate) fn before(c: &Client, t: &V, parents: &[V]) -> Result<Vec<V>> {
         v["evidence"]["files"]
             .strings()
             .iter()
-            .any(|f| in_scope(f, &t["scope"]))
+            .any(|f| touches(f, &t["scope"]))
     });
     Ok(found)
 }
@@ -66,7 +67,7 @@ fn quoted(rows: &[V]) -> String {
             .collect::<Vec<_>>()
             .join(", ");
         if files.len() > 12 {
-            named.push_str(&format!(" and {} more", files.len() - 12))
+            named.push_str(&format!(" and {} more", count(&files[12..])))
         }
         text.push_str(&format!(
             "\n\n{} · {} (commit {})\n{}",
@@ -238,6 +239,78 @@ pub(crate) fn review(
     });
     text + &aside
 }
+/// The names a store keeps of the files a change touches.
+const NAMES: usize = 500;
+/// The files of a change under the names its evidence gives them. Past what a
+/// store keeps, a folder stands for the files it holds, with their number:
+/// "pages/ (812)". The smallest that is enough goes first, so that the rest
+/// keeps its own names.
+pub(crate) fn names(files: &[String]) -> Vec<String> {
+    let mut held = files
+        .iter()
+        .map(|file| (file.to_owned(), 1))
+        .collect::<BTreeMap<_, _>>();
+    while held.len() > NAMES {
+        let over = held.len() - NAMES;
+        let mut folders = BTreeMap::<&str, usize>::new();
+        for name in held.keys() {
+            let name = name.trim_end_matches('/');
+            for (at, _) in name.match_indices('/') {
+                *folders.entry(&name[..=at]).or_default() += 1
+            }
+        }
+        // Among those that hold the same files, the deepest says more.
+        let enough = folders.iter().filter(|(_, n)| **n > over);
+        let enough = enough.min_by_key(|(name, n)| (**n, Reverse(name.len())));
+        let largest = folders.iter().filter(|(_, n)| **n > 1);
+        let largest = largest.max_by_key(|(_, n)| **n);
+        let within = enough.or(largest).map(|(name, _)| (*name).to_owned());
+        let taken = match &within {
+            Some(folder) => held
+                .keys()
+                .filter(|name| name.starts_with(folder))
+                .cloned()
+                .collect::<Vec<_>>(),
+            // All side by side: the first ones keep their names.
+            None => held.keys().skip(NAMES - 1).cloned().collect(),
+        };
+        let count = taken.iter().filter_map(|name| held.remove(name)).sum();
+        held.insert(within.unwrap_or("./".into()), count);
+    }
+    held.into_iter()
+        .map(|(name, count)| {
+            if name.ends_with('/') {
+                format!("{name} ({count})")
+            } else {
+                name
+            }
+        })
+        .collect()
+}
+/// The folder that one of those names stands for, and how many files it holds.
+pub(crate) fn folder(name: &str) -> Option<(&str, usize)> {
+    let found = re!(r"^(.*/) \((\d+)\)$").captures(name)?;
+    Some((found.get(1)?.as_str(), found[2].parse().ok()?))
+}
+/// How many files those names stand for.
+pub(crate) fn count(names: &[&str]) -> usize {
+    let held = |name: &&str| folder(name).map_or(1, |(_, n)| n);
+    names.iter().map(held).sum()
+}
+/// Whether a file under one of those names may be in this scope.
+pub(crate) fn touches(name: &str, scope: &V) -> bool {
+    let Some((folder, _)) = folder(name) else {
+        return in_scope(name, scope);
+    };
+    let folder = folder.trim_start_matches("./");
+    // Of a pattern, only what comes before its first wildcard says where it is.
+    let meets = |path: &&str| {
+        let path = path.trim_start_matches("./");
+        let known = path.split(['*', '?']).next().unwrap_or_default();
+        known.starts_with(folder) || known != path && folder.starts_with(known)
+    };
+    in_scope(folder, scope) || scope.strings().iter().any(meets)
+}
 /// The first of these names, and how many are left.
 fn few(names: &[String], most: usize) -> String {
     let shown = names[..names.len().min(most)].join(", ");
@@ -395,6 +468,65 @@ mod tests {
         assert!(units(&text) < 1600, "{}", units(&text));
         assert!(!text.contains("has begun"));
         assert!(text.contains("Wait for any tests you started to finish"));
+    }
+    #[test]
+    fn a_folder_stands_for_what_is_past_the_names_a_store_keeps() {
+        let many = |folder: &str, n: usize| -> Vec<String> {
+            (0..n).map(|k| format!("{folder}{k:04}.txt")).collect()
+        };
+        let all = |parts: &[Vec<String>]| parts.concat();
+        let (pages, more, src) = (
+            many("docs/pages/", 461),
+            many("docs/more/", 40),
+            many("src/", 30),
+        );
+        // All that fits keeps its name.
+        let few = all(&[pages.clone(), src.clone()]);
+        assert_eq!(names(&few), few);
+        // The smallest folder that is enough is named, and nothing else.
+        let files = all(&[pages.clone(), more, src.clone()]);
+        let told = names(&files);
+        assert_eq!(told.len(), 492);
+        assert!(told.contains(&"docs/more/ (40)".into()));
+        assert!(pages.iter().chain(&src).all(|file| told.contains(file)));
+        // Several when one is not enough, each with all it holds.
+        let files = all(&[
+            many("a/b/", 900),
+            many("a/", 20),
+            many("c/", 600),
+            src.clone(),
+        ]);
+        let told = names(&files);
+        assert_eq!(told.len(), 32);
+        assert!(told.contains(&"a/ (920)".into()) && told.contains(&"c/ (600)".into()));
+        // One file in each folder, then no folder at all.
+        let apart = (0..700).map(|k| format!("packages/p{k}/index.ts"));
+        assert_eq!(names(&apart.collect::<Vec<_>>()), ["packages/ (700)"]);
+        let (flat, lone) = (many("", 650), (0..600).map(|k| format!("p{k:04}/index.ts")));
+        for files in [flat, lone.collect()] {
+            let told = names(&files);
+            assert_eq!(told.len(), NAMES);
+            assert_eq!(told[0], format!("./ ({})", files.len() - 499));
+        }
+        // A folder may hold what a scope names, a pattern included.
+        for (name, scope, meets) in [
+            ("docs/more/ (40)", "docs/more/a.txt", true),
+            ("docs/more/ (40)", "docs", true),
+            ("docs/more/ (40)", "docs/**/*.md", true),
+            ("docs/more/ (40)", "*.md", true),
+            ("docs/more/ (40)", "docs/other", false),
+            ("docs/more/ (40)", "src/**/*.ts", false),
+            ("./ (151)", "src/a.ts", true),
+            ("docs/more.txt", "docs/more.txt", true),
+            ("docs/more.txt", "docs/other", false),
+        ] {
+            assert_eq!(touches(name, &json!([scope])), meets, "{name} {scope}")
+        }
+        for files in [files, few] {
+            let told = names(&files);
+            let told = told.iter().map(String::as_str).collect::<Vec<_>>();
+            assert_eq!(count(&told), files.len())
+        }
     }
     #[test]
     fn a_reviewer_only_fetches_a_diff_that_did_not_fit() {

@@ -6,6 +6,7 @@ import {
   emptyUsage,
   runCounts,
   highRiskPath,
+  heldFiles,
   inScope,
   intermediate,
   finale,
@@ -146,11 +147,10 @@ export function proof(t: TicketBody, b: Data, now: number, previous: string[]): 
   );
   // On the plain path the scope is a hint, and the launcher has decided from
   // the diff whether a review is due. The guided path holds the ticket to it.
-  if (
-    b.high === true ||
-    (b.plain !== true &&
-      files.some((file) => highRiskPath(file) || (!previous.includes(file) && !inScope(file, t.scope))))
-  )
+  // A folder stands for files that the launcher alone has compared with it.
+  const beyond = (file: string) =>
+    heldFiles(file) === 1 && !previous.includes(file) && !inScope(file, t.scope);
+  if (b.high === true || (b.plain !== true && files.some((file) => highRiskPath(file) || beyond(file))))
     t.risk = 'high';
   else if (b.plain === true && t.byScope) t.risk = 'low';
   // The change has now spoken: what it found stays, as on any ticket.

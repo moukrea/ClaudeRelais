@@ -731,6 +731,21 @@ export async function contract(send, secret, origin = 'https://relais.test') {
   moved = await change(moved, 'edit', { scope: ['src'] });
   assert.deepEqual([moved.risk, moved.byScope], ['high', undefined]);
   for (const left of [both, moved]) await change(left, 'retire', {});
+  // Past 500 files a folder stands for all it holds, and only the launcher has
+  // compared those with the scope. A sensitive one still wants its review.
+  for (const [file, risk] of [
+    ['src/pages/ (812)', 'low'],
+    ['infra/ (812)', 'high'],
+    ['other.ts', 'high'],
+  ]) {
+    let wide = await change(await light({ scope: ['src/pages/home.ts'] }), 'plan', {
+      text: 'Move them',
+    });
+    wide = await change(wide, 'submit', { ...work, complete: true, files: [file] });
+    assert.equal(wide.risk, risk, file);
+    if (risk === 'low') await change(wide, 'land', { sha, delivery: 'Local' });
+    else await change(await change(wide, 'stop', {}), 'retire', {});
+  }
   // A project sets how many questions a ticket may ask. One more pauses the
   // ticket for a rewrite. A question may be long and offer up to six options.
   await admin('project', { project: 'talk', spaces: ['studio'] });

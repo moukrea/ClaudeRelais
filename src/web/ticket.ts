@@ -1,4 +1,4 @@
-import { approver, decisionText, eventText, stageName } from '../core/types.js';
+import { approver, decisionText, eventText, heldFiles, stageName } from '../core/types.js';
 import { language } from './i18n.js';
 import type { Dashboard, Detail, List, Media, Ticket } from '../core/types.js';
 import { icon as i } from './icons.js';
@@ -17,6 +17,7 @@ import {
   val,
 } from './ui.js';
 
+const touched = (files: string[]) => files.reduce((n, file) => n + heldFiles(file), 0);
 const states = () =>
   [
     ['', tr('Tous', 'All')],
@@ -251,7 +252,7 @@ function decision(t: Ticket, m: Dashboard) {
       join +
       `<div class="sends">${send(tr('Approuver le rapport', 'Approve the report'), 'approve')}${send(tr('Demander une correction', 'Ask for a correction'), 'correct', 'secondary')}</div>`;
   } else if (t.evidence) {
-    const n = t.evidence.files.length;
+    const n = touched(t.evidence.files);
     body =
       `<p>${tr('Le tableau ne montre pas le diff : le code reste sur les postes. Tu valides le commit vérifié ', 'The dashboard does not show the diff: code stays on the devices. You approve the verified commit ')}<code>${safe(t.evidence.sha.slice(0, 12))}</code> · ${num(n)} ${n === 1 ? tr('fichier', 'file') : tr('fichiers', 'files')}. ${tr('Pour le lire sur ', 'To read it on ')}${where}</p>` +
       copyCommand('claude-relais diff ' + t.id) +
@@ -324,7 +325,7 @@ function proof(t: Ticket, deciding: boolean) {
         ? paragraph(tr('Hypothèses', 'Assumptions') + ' · ' + e.assumptions.join('\n'))
         : '') +
       (t.delivery ? paragraph(tr('Livraison', 'Delivery') + ' · ' + t.delivery) : '') +
-      `<details><summary>${tr('Fichiers modifiés', 'Changed files')} (${e.files.length})</summary>${paragraph(e.files.join('\n'))}</details>`,
+      `<details><summary>${tr('Fichiers modifiés', 'Changed files')} (${touched(e.files)})</summary>${paragraph(e.files.join('\n'))}</details>`,
   );
 }
 // What each step of a ticket has cost, in the order they run.

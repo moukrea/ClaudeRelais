@@ -406,19 +406,19 @@ pub(crate) fn dossier(
         })
         .collect::<Vec<_>>();
     let tracked = files.iter().cloned().collect::<BTreeSet<_>>();
-    let mut scope = t["scope"].list().to_vec();
-    if review {
-        scope.extend_from_slice(t["evidence"]["files"].list())
-    }
-    let mut conventions = instruction_paths(&V::Array(scope), Some(&tracked));
-    conventions.push("CONTRIBUTING.md".into());
-    conventions.retain(|f| tracked.contains(f));
     let head = at(dir, "HEAD")?;
     let base = if review && w.has("combinedBase") {
         w.s("combinedBase")
     } else {
         w.s("base")
     };
+    let mut scope = t["scope"].list().to_vec();
+    if review {
+        scope.extend(changes(dir, base)?.into_iter().map(V::String))
+    }
+    let mut conventions = instruction_paths(&V::Array(scope), Some(&tracked));
+    conventions.push("CONTRIBUTING.md".into());
+    conventions.retain(|f| tracked.contains(f));
     let interfaces = cards
         .iter()
         .map(|card| json!([card["provider"], card["version"], card["contract"]]))

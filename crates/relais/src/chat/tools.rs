@@ -5,6 +5,7 @@ use super::{
 use crate::{
     backlog,
     commands::output,
+    handover::touches,
     mcp::{self, Mcp},
 };
 
@@ -351,7 +352,7 @@ impl Conversation {
         let t = self.ticket(id)?;
         let scope = folders(&b["scope"]);
         let files = t["evidence"]["files"].strings();
-        let both = files.iter().find(|file| in_scope(file, &scope));
+        let both = files.iter().find(|file| touches(file, &scope));
         let (Some(file), true) = (both, t["state"] == "approval" && t["project"] == project) else {
             return Ok(());
         };

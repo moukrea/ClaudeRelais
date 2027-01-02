@@ -592,6 +592,21 @@ test('Work done by hand is saved where it is once its index has gone', (t) => {
   assert.doesNotMatch(cli('stop', id).point.text, /empty/);
   assert.match(run('diff', id).stdout, /^-module\.exports = 40/m);
 });
+test('A change of more files than a store keeps is delivered, its fullest folder named for them', (t) => {
+  const { git, cli, run, draft } = fixture(t, 'normal', false);
+  const { id } = draft('--scope', 'answer.cjs,pages');
+  const { worktree } = cli('go', id, '--manual');
+  mkdirSync(join(worktree, 'pages'));
+  for (let n = 0; n < 520; n++) writeFileSync(join(worktree, 'pages', n + '.txt'), `Page ${n}\n`);
+  writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42\n');
+  const { point, evidence } = cli('finish', id, 'The answer is 42, on every page');
+  assert.equal(point.kind, 'delivery');
+  assert.deepEqual(evidence.files, ['answer.cjs', 'pages/ (520)']);
+  assert.match(run('diff', id).stdout, /^\+Page 519$/m);
+  cli('approve', id, '--commit', evidence.sha);
+  assert.equal(cli('land', id).state, 'delivered');
+  assert.equal(git('show', 'relais/demo/integration:pages/519.txt'), 'Page 519');
+});
 test('A worktree that has lost its link leaves other repositories alone', (t) => {
   const { git, cli, run, draft, cwd, dir } = fixture(t, 'normal', false);
   const { id } = draft();

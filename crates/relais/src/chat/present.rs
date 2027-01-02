@@ -272,7 +272,7 @@ impl Conversation {
                 let opened = open && process::browser(&url);
                 p["manual"] = json!(large || manual || sheet.is_some());
                 prompt = sheet;
-                evidence = json!({"sha":e["sha"],"target":p["delivery"],"branch":branch,"files":e["files"].list().len(),"checks":e["gates"],"localReview":url,"opened":opened,"binary":binary});
+                evidence = json!({"sha":e["sha"],"target":p["delivery"],"branch":branch,"files":crate::handover::count(&e["files"].strings()),"checks":e["gates"],"localReview":url,"opened":opened,"binary":binary});
                 if !large {
                     evidence.merge(
                         json!({"diff":diff,"assumptions":e["assumptions"],"review":e["review"]})

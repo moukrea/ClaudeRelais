@@ -232,7 +232,7 @@ The history keeps each question whole. The `detail` of its `ask` event holds the
 | Field         | Content                                                                                                           |
 | ------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `sha`, `base` | Full commit hashes of the result and of its base                                                                  |
-| `files`       | Changed paths, up to 500                                                                                          |
+| `files`       | Changed paths, up to 500. Past that, folders with how many files each holds: `pages/ (812)`                       |
 | `gates`       | Checks that passed: `check`, `regression`                                                                         |
 | `later`       | `true` when the full check is still to come, once for this ticket and those built on it                           |
 | `on`          | The tickets not delivered yet whose work it holds, as in `claim`                                                  |

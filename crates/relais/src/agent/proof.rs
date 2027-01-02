@@ -229,7 +229,7 @@ impl Runner<'_> {
         let spared = self.spared()?;
         let body = green.with(json!({
             "inline":inline,"commands":commands,"base":w["combinedBase"].as_str().unwrap_or(w.s("base")),"summary":summary,"assumptions":assumptions,"findings":findings,
-            "files":files,"complete":!force&&init::automatic(r),"high":high,"plain":(plain||spared).then_some(true),
+            "files":handover::names(&files),"complete":!force&&init::automatic(r),"high":high,"plain":(plain||spared).then_some(true),
             "red":w["red"]["sha"],"later":later.then_some(true),"on":w["on"]["ids"]
         }).compact());
         if self.t["risk"] == "high" && !spared && !self.planned()? {
@@ -298,7 +298,7 @@ impl Runner<'_> {
             || r["review"] == "always"
             || before.s("part").is_empty()
             || before["part"] != git::sensitive_part(tree(w), e.s("base"), r)?
-            || self.long(&strings(&e["files"]))?
+            || self.long(&git::changes(tree(w), e.s("base"))?)?
             || !by_change(t, w, r, self.details()?["events"].list())
         {
             return Ok(false);

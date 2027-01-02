@@ -232,7 +232,7 @@ L’historique garde chaque question entière. Le `detail` de son événement `a
 | Champ         | Contenu                                                                                                                                     |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `sha`, `base` | Empreintes complètes du commit du résultat et de sa base                                                                                    |
-| `files`       | Chemins modifiés, jusqu’à 500                                                                                                               |
+| `files`       | Chemins modifiés, jusqu’à 500. Au-delà, des dossiers avec le nombre de fichiers de chacun : `pages/ (812)`                                  |
 | `gates`       | Vérifications passées : `check`, `regression`                                                                                               |
 | `later`       | `true` quand la vérification complète reste à faire, une seule fois pour ce ticket et ceux construits dessus                                |
 | `on`          | Les tickets pas encore livrés dont il contient le travail, comme dans `claim`                                                               |

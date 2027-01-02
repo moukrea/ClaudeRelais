@@ -375,6 +375,8 @@ export const highRiskPath = (file: string) =>
   /(^|\/)(\.github|\.gitlab|\.circleci|\.claude|\.husky|\.vscode|\.devcontainer|ci|deploy(?:ments?)?|infra|terraform|k8s|migrations?|auth|secrets?|security)(\/|$)|(^|\/)(Dockerfile[^/]*|Jenkinsfile|Makefile|Procfile|\.gitlab-ci\.ya?ml|\.npmrc|\.gitattributes|package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.(toml|lock)|go\.(mod|sum)|pyproject\.toml|requirements[^/]*\.txt|wrangler\..+|.*\.(tf|pem|key))$/i.test(
     file,
   );
+// Past what a store keeps, a folder stands for the files it holds: "pages/ (812)".
+export const heldFiles = (name: string) => Number(/\/ \((\d+)\)$/.exec(name)?.[1] ?? 1);
 export function inScope(file: string, scope: string[]) {
   return scope.some((p) => {
     const base = p.replace(/:\d+(-\d+)?$/, '').replace(/\/$/, '');
