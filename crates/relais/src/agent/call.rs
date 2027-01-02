@@ -59,6 +59,23 @@ fn instructions(role: &str, t: &V, w: &V, open: bool) -> String {
         _ => String::new(),
     }
 }
+/// What a session does about a check that gave no answer: to wait would only cost.
+/// One that was cut may have met a loop that the session has just written.
+const LEAVE: [&str; 2] = [
+    "This says nothing of your change: change nothing because of it, and do not call check again. Report your result. Relais plays it again later by itself.",
+    "Your change may be what hangs it: look for a loop or an endless wait of its own, and fix it. If there is none, change nothing because of this, do not call check again and report your result. Relais plays it again later by itself.",
+];
+const ASK: [&str; 2] = [
+    "This says nothing of your test. Call red once more. Without an answer then, stop there and say so.",
+    "Your test may be what hangs it: give it a limit of its own, so that it fails instead. Then call red once more. Without an answer then, stop there and say so.",
+];
+fn unheard(e: anyhow::Error, [asked, cut]: [&str; 2]) -> anyhow::Error {
+    let Some(said) = gates::silence(&e) else {
+        return e;
+    };
+    let then = if said.asked { asked } else { cut };
+    fault(409, format!("{e}\n{then}"))
+}
 fn tools(run: &Run, t: &V, work: Arc<Mutex<V>>, red_file: PathBuf) -> Result<Mcp> {
     let c = run.state.clone();
     let r = run.r.clone();
@@ -82,11 +99,12 @@ fn tools(run: &Run, t: &V, work: Arc<Mutex<V>>, red_file: PathBuf) -> Result<Mcp
         check!(!stop.stopped(), 409, "Job interrupted");
         let mut w = work.lock().unwrap();
         if name == "red" {
-            let msg = gates::red(&c, &mut w, &t, &r, &stop)?;
+            let msg = gates::red(&c, &mut w, &t, &r, &stop).map_err(|e| unheard(e, ASK))?;
             write_json(&red_file, &w["red"]["files"])?;
             Ok(json!(msg))
         } else {
-            let res = gates::check_work(&c, &mut w, &t, &r, false, &stop)?;
+            let res = gates::check_work(&c, &mut w, &t, &r, false, &stop);
+            let res = res.map_err(|e| unheard(e, LEAVE))?;
             Ok(json!(format!(
                 "{}{}",
                 tr("Passed · "),

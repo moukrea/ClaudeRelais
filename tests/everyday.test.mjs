@@ -717,6 +717,18 @@ test('A refresh that cannot pass says so once, and a yes hands over what is left
   broken.edit(a, 'module.exports = 42 // fixed\n');
   assert.match((await broken.end('Fixed.')).systemMessage, /Reply “yes”/);
 
+  // A check without an answer there says nothing of the work.
+  const quiet = "if (require('fs').existsSync(__dirname + '/b.txt')) process.exit(75)\n";
+  const away = await pair('refresh-away', ['answer.cjs', quiet + late], ['b.txt', 'B\n']);
+  [a, b] = away.jobs;
+  away.say('yes');
+  await away.api.respond({ id: b.id });
+  away.say('Show me the first change.');
+  const none = await away.api.ticket({ id: a.id });
+  assert.match(none.failed, /check could not answer \(exit 75\)/);
+  assert.match(none.notice, /gave no answer on it: that says nothing of the work/);
+  assert.equal(await away.state(a.id), 'paused');
+
   const { api, say, end, state, jobs, cwd, branch } = await pair(
     'refresh-conflict',
     ['note.txt', 'one\n'],

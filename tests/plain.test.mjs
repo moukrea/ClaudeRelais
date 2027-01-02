@@ -573,14 +573,16 @@ test('A suite that stops before its end is played again, without the session', (
 
 test('A suite that never ends stops the ticket, and a recheck takes it up without a model', (t) => {
   const f = recorded(t, 'normal', false);
-  stalling(f, 'short', 'short', 'green');
+  f.env.RELAIS_TEST_RETRY_MS = '10';
+  // Three tries, each of them played twice.
+  stalling(f, ...Array(6).fill('short'), 'green');
   const out = f.run('ticket', 'Answer', '--criteria', 'Return 42', '--start');
   assert.equal(out.status, 1);
   const [ticket] = f.cli('status').tickets;
   assert.deepEqual([ticket.state, ticket.point.kind], ['paused', 'machine']);
   assert.match(
     ticket.point.text,
-    /^regression stops before its end.* Last line · no output for 10 minutes, stopping · Log: \/.*-again\.log · claude-relais recheck R-/,
+    /^regression stops before its end.* Last line · no output for 10 minutes, stopping · Log: \/.*-regression\.log · tries: 3 · claude-relais recheck R-/,
   );
   assert.deepEqual(f.roles(ticket.id), ['worker']);
   f.cli('recheck', ticket.id);
@@ -616,11 +618,12 @@ exec '${git}' "$@"
   return stall;
 };
 for (const [cut, prepare] of [
-  ['during its checks', (f) => void stalling(f, 'short', 'short', 'green')],
+  ['during its checks', (f) => void stalling(f, ...Array(6).fill('short'), 'green')],
   ['before a commit could hold its work', (f) => exhausted(f)],
 ])
   test('What a person has done since is not handed in for an agent cut ' + cut, (t) => {
     const f = recorded(t);
+    f.env.RELAIS_TEST_RETRY_MS = '10';
     const stall = prepare(f);
     assert.equal(f.run('ticket', 'Answer', '--criteria', 'Return 42', '--start').status, 1);
     const [{ id }] = f.cli('status').tickets;
@@ -633,33 +636,161 @@ for (const [cut, prepare] of [
     assert.equal(f.cli('show', id).ticket.state, 'paused');
   });
 
+// A check that says nothing of the work the first times: each play adds a line to
+// a file that git ignores, which lives with the checkout of the ticket.
+const silent = (f, times, silence, ...own) => {
+  writeFileSync(join(f.cwd, '.gitignore'), 'plays\n');
+  f.commit('What the checks leave is ignored');
+  const check = `echo x >> plays; if [ $(wc -l < plays) -le ${times} ]; then ${silence}; fi`;
+  f.cli('init', '--project', 'demo', '--check', check, '--regression', 'true', ...own);
+  f.env.RELAIS_TEST_RETRY_MS = '10';
+};
+const HANGS = 'echo opening the page; sleep 60';
+// The code by which a command asks for another time, whatever it has counted.
+const AWAY = "echo '\u2139 fail 0'; echo no phone is plugged in; exit 75";
+const actions = (f, id) => f.cli('show', id).events.map((event) => event.action);
+// A ticket, what its start has printed and how it ended.
+const played = (f) => {
+  const { id } = f.cli('ticket', 'Answer', '--criteria', 'Return 42');
+  const { status, stderr } = f.run('go', id);
+  return { id, status, stderr, state: f.cli('show', id).ticket.state };
+};
+
 test('A check that outlasts its limit says which one, the limit and where its log is', (t) => {
   const f = recorded(t);
-  // Ignored by git: it lives with the checkout of the ticket.
-  writeFileSync(join(f.cwd, '.gitignore'), 'opened\n');
-  f.commit('A page that hangs once');
-  f.cli(
-    'init',
-    '--project',
-    'demo',
-    '--check',
-    'echo opening the page; if [ ! -e opened ]; then touch opened; sleep 60; fi',
-    '--timeout',
-    '2',
-  );
+  silent(f, 3, HANGS, '--timeout', '1');
   const out = f.run('ticket', 'Answer', '--criteria', 'Return 42', '--start');
   assert.equal(out.status, 1);
   const [ticket] = f.cli('status').tickets;
   assert.deepEqual([ticket.state, ticket.point.kind], ['paused', 'machine']);
   assert.match(
     ticket.point.text,
-    /^check was stopped at its limit of 2 s\. Last line · opening the page · Log: \/.*-check\.log · claude-relais recheck R-/,
+    /^check was stopped at its limit of 1 s\. Last line · opening the page · Log: \/.*-check\.log · tries: 3 · claude-relais recheck R-/,
   );
   assert.deepEqual(f.roles(ticket.id), ['worker']);
   // The work was handed in: checked again as it stands, without a model.
   f.cli('recheck', ticket.id);
   assert.equal(f.cli('show', ticket.id).ticket.state, 'delivered');
   assert.deepEqual(f.roles(ticket.id), ['worker']);
+});
+
+for (const [how, silence, said, ...own] of [
+  [
+    'asks for another time',
+    AWAY,
+    /check could not answer \(exit 75\)\. Last line · no phone is plugged in · Log: \/.*-check\.log · tried again at \d/,
+  ],
+  [
+    'outlasts its limit',
+    HANGS,
+    /check was stopped at its limit of 1 s\. .* · tried again at \d/,
+    '--timeout',
+    '1',
+  ],
+  [
+    'is killed with its shell',
+    'echo busy; kill -9 $$',
+    /check stops before its end.* · tried again at \d/,
+  ],
+])
+  test(`A check that ${how} is played again later, without a model and without a stop`, (t) => {
+    const f = recorded(t);
+    silent(f, 2, silence, ...own);
+    const { id, status, stderr, state } = played(f);
+    assert.deepEqual([status, state], [0, 'delivered'], stderr);
+    assert.match(stderr, said);
+    assert.deepEqual(f.roles(id), ['worker']);
+    assert.ok(!actions(f, id).includes('incident'), String(actions(f, id)));
+  });
+
+test('A check that names a failure has failed, whatever its exit code', (t) => {
+  const f = recorded(t, 'breaks');
+  const fails = `printf 'test at a.test.cjs:1:1\\n\u2716 really broken (3ms)\\n\u2139 fail 1\\n'; exit 75`;
+  const check = `if grep -qs yes broken.txt; then ${fails}; fi`;
+  f.cli('init', '--project', 'demo', '--check', check, '--regression', 'true');
+  const ticket = f.draft('--start');
+  assert.equal(ticket.state, 'delivered', JSON.stringify(ticket.point));
+  assert.deepEqual(f.roles(ticket.id), ['worker', 'worker']);
+  assert.match(f.seen().opening, /these fail with the change and not before it:\nreally broken\n/);
+});
+
+test('Work done by hand stays there when a check asks for another time', (t) => {
+  const f = recorded(t);
+  silent(f, 1, AWAY);
+  const { id } = f.draft();
+  const { worktree } = f.cli('go', id, '--manual');
+  writeFileSync(join(worktree, 'answer.cjs'), 'module.exports = 42\n');
+  const { status, stderr } = f.run('finish', id, 'The answer is 42');
+  assert.equal(status, 1);
+  assert.match(
+    stderr,
+    /check could not answer \(exit 75\)\. Last line · no phone is plugged in · Log: \/.*-check\.log$/m,
+  );
+  assert.equal(f.cli('show', id).ticket.state, 'working');
+  assert.equal(f.cli('finish', id, 'The answer is 42').state, 'delivered');
+});
+
+test('A preparation that asks for another time is played again before any session', (t) => {
+  const f = recorded(t);
+  silent(f, 0, ':');
+  const ready = 'echo x >> plays; [ $(wc -l < plays) -gt 2 ] || { echo no network; exit 75; }';
+  f.cli('init', '--project', 'demo', '--prepare', ready);
+  const { id, status, stderr, state } = played(f);
+  assert.deepEqual([status, state], [0, 'delivered'], stderr);
+  assert.match(stderr, /prepare could not answer \(exit 75\)\. Last line · no network/);
+  assert.deepEqual(f.roles(id), ['worker']);
+  assert.ok(!actions(f, id).includes('incident'));
+});
+
+for (const [how, silence, said, ...own] of [
+  ['has no answer', AWAY, /check could not answer \(exit 75\)\. .*\nThis says nothing of your change/],
+  // Its change may hold a loop.
+  ['was cut', HANGS, /check was stopped at its limit .*\nYour change may be what/, '--timeout', '1'],
+])
+  test(`On the guided path, a session told that its check ${how} leaves it to Relais`, (t) => {
+    const f = recorded(t, 'checks');
+    f.cli('tune', '--flow', 'guided');
+    silent(f, 2, silence, ...own);
+    const ticket = f.draft('--start');
+    assert.equal(ticket.state, 'delivered', JSON.stringify(ticket.point));
+    assert.deepEqual(f.roles(ticket.id), ['worker']);
+    assert.match(readFileSync(f.env.FAKE_CLAUDE_RECORD + '.check', 'utf8'), said);
+  });
+
+test('Whoever asks for a check again is told at once that it has no answer', (t) => {
+  const f = recorded(t);
+  silent(f, 4, HANGS, '--timeout', '1');
+  f.run('ticket', 'Answer', '--criteria', 'Return 42', '--start');
+  const [{ id }] = f.cli('status').tickets;
+  // Long enough to be seen, if it were waited for.
+  f.env.RELAIS_TEST_RETRY_MS = '60000';
+  const { status, stderr } = f.run('recheck', id);
+  assert.equal(status, 1);
+  assert.match(stderr, /stopped at its limit of 1 s\. .*-check\.log · claude-relais recheck R-/);
+  assert.equal(f.cli('show', id).ticket.state, 'paused');
+  f.cli('recheck', id);
+  assert.equal(f.cli('show', id).ticket.state, 'delivered');
+  assert.deepEqual(f.roles(id), ['worker']);
+});
+
+// A preparation without an answer for as long as the file it returns is there.
+const unprepared = (f, ...own) => {
+  const away = join(f.tmp, 'away');
+  const ready = `[ ! -e '${away}' ] || { echo no network; exit 75; }`;
+  f.cli('init', '--project', 'demo', '--prepare', ready, '--trusted', '--accept', ...own);
+  return away;
+};
+test('A start by hand that finds no answer says how to ask for it again', (t) => {
+  const f = recorded(t);
+  const away = unprepared(f);
+  writeFileSync(away, '');
+  const { id } = f.draft();
+  const { status, stderr } = f.run('go', id, '--manual');
+  assert.equal(status, 1);
+  assert.match(stderr, / · claude-relais go R-[A-F0-9]{10} --manual$/m);
+  rmSync(away);
+  f.cli('go', id, '--manual');
+  assert.equal(f.cli('show', id).ticket.state, 'working');
 });
 
 test('A session that had finished when the machine stopped the job is not started again', (t) => {
@@ -678,6 +809,7 @@ test('A session that had finished when the machine stopped the job is not starte
 
 test('A new failure is found in a suite that never ends, and named first', (t) => {
   const f = recorded(t, 'breaks');
+  f.env.RELAIS_TEST_RETRY_MS = '10';
   stalling(f, 'short');
   f.run('ticket', 'Answer', '--criteria', 'Return 42', '--start');
   const { opening } = f.seen();

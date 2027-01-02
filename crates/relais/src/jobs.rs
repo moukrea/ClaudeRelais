@@ -155,6 +155,16 @@ pub(crate) fn seat(c: &State, id: &str) -> Result<()> {
         place(db, &name, most)
     })
 }
+/// Takes a place again for the agent of a ticket that had left its own, as soon as
+/// there is one.
+pub(crate) fn back(c: &State, id: &str, stop: &Cancel) -> Result<()> {
+    loop {
+        match seat(c, id) {
+            Err(e) if status(&e) == 409 => crate::forge::rest(stop, Duration::from_secs(2))?,
+            done => return done,
+        }
+    }
+}
 /// Leaves the place of an agent whose work is approved: another one may start
 /// while it is merged, then deployed.
 pub(crate) fn leave(c: &State, id: &str) -> Result<()> {
