@@ -4637,6 +4637,31 @@ for (const [why, file, held] of [
     assert.deepEqual([f.roles(first), f.get(next).state], [['worker'], 'open']);
   });
 
+test('What Relais itself writes on a ticket is no word for a session', async (t) => {
+  const f = phoneless(t);
+  const first = f.note(1);
+  let run = f.service();
+  await f.waits(run);
+  await f.cuts(run, first);
+  const budget = (usd) => f.cli('init', '--project', 'demo', '--budget', usd);
+  budget('0.01');
+  run = f.service();
+  await until(
+    () => f.get(first).state === 'paused',
+    () => 'the end of its job · ' + run.log() + f.plan(),
+  );
+  f.cli('launch', first);
+  await until(
+    () => f.said(first).some((said) => /^note · Cannot go on as asked/.test(said)),
+    () => 'the reason · ' + run.log() + f.said(first).join('\n'),
+  );
+  f.plugs();
+  budget('5');
+  f.cli('launch', first);
+  await f.ends(run, first);
+  assert.deepEqual(f.roles(first), ['worker']);
+});
+
 // When something first happened to a ticket.
 const began = (f, id, action) => f.cli('show', id).events.findLast((e) => e.action === action).at;
 
