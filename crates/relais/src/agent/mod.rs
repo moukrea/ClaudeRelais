@@ -899,13 +899,16 @@ impl<'a> Runner<'a> {
         // Nobody named this ticket: it does not start beside another one that
         // changes the same files.
         let auto = !paused && self.alone();
+        // What a person has in hand stays theirs when they have it checked again.
+        let hand =
+            manual && (self.opts.b("chat") || !self.opts.b("recheck") || t["claim"].b("manual"));
         if let Some(done) = done.filter(|_| old.is_object() && !review && !landing) {
             // The ticket loses its evidence here. Kept with the work, it spares another
             // session should this job stop before all that is handed in again.
             let done = done.clone().with(json!({"request":request(t)}));
             git::save(self.c, &old.clone().with(json!({"handed":done})))?
         }
-        self.set(if paused{"resume"}else{"claim"},json!({"session":id,"auto":auto.then_some(true),"on":(!under.ids.is_empty()).then_some(&under.ids),"review":review.then_some(true),"landing":landing.then_some(true),"manual":(manual&&(self.opts.b("chat")||!self.opts.b("recheck"))).then_some(true),"watch":!manual&&!self.c.local(),"managed":!manual&&envvar("RELAIS_MANAGED")=="1"}).compact())?;
+        self.set(if paused{"resume"}else{"claim"},json!({"session":id,"auto":auto.then_some(true),"on":(!under.ids.is_empty()).then_some(&under.ids),"review":review.then_some(true),"landing":landing.then_some(true),"manual":hand.then_some(true),"watch":!manual&&!self.c.local(),"managed":!manual&&envvar("RELAIS_MANAGED")=="1"}).compact())?;
         self.executing = true;
         if manual && !self.stays() {
             // In a person's hands, it is no longer what was cut short. Taken up by the
