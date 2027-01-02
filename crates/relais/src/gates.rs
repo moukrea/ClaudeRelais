@@ -448,6 +448,13 @@ pub(crate) fn awaited(check: &V) -> Option<String> {
         format!("{name}{text}")
     })
 }
+/// Whether the job of a ticket played the checks of a whole work when it was cut: none
+/// that ends leaves this record.
+pub(crate) fn midst(c: &State, id: &str) -> bool {
+    let check = crate::jobs::dir(c, id).and_then(|dir| read_json(dir.join("check.json"), V::Null));
+    check
+        .is_ok_and(|check| matches!(check.s("name"), "check" | "regression") && !check.has("again"))
+}
 pub(crate) fn current(c: &State, id: &str) -> Result<V> {
     if crate::jobs::running(c, id)?.is_null() {
         return Ok(V::Null);

@@ -160,7 +160,11 @@ impl Runner<'_> {
             });
             self.w["handed"] = own.compact().with(read.unwrap_or_default());
             git::save(self.c, &self.w)?;
-            gates::check_work(self.c, &mut self.w, t, r, full, &self.stop)?
+            let done = gates::check_work(self.c, &mut self.w, t, r, full, &self.stop);
+            if done.is_err() && self.stop.stopped() {
+                self.clears()
+            }
+            done?
         };
         let w = &self.w;
         git::assert_clean(self.c, w, green.s("sha"))?;

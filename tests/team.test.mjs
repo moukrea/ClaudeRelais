@@ -772,23 +772,27 @@ for (const [step, state] of [
     assert.equal(f.alice.cli(...read).state, 'delivered');
   });
 
-test('What they did and approved is not left at work with nobody on it', async (t) => {
-  const at = await proxy(t, url, { fail: { submit: [2, 6] } });
-  const more = { RELAIS_TEST_FORGE_MS: '30' };
-  const f = await team(t, 'approved', { at, more, approval: 'person' });
-  const id = f.note(1, '--scope', 'note1.txt');
-  const { worktree } = f.alice.cli('go', id, '--manual');
-  writeFileSync(join(worktree, 'note1.txt'), 'OK\n');
-  const { evidence } = f.alice.cli('finish', id, 'Write the note');
-  // Its new base asks for other checks, which nobody hands in.
-  f.push('other.txt', 'Theirs\n');
-  await store.change(await f.get(id), 'approve', { sha: evidence.sha });
-  f.alice.service();
-  await f.reaches(id, 'paused');
-  await f.over(id);
-  assert.equal(f.alice.cli('go', id).state, 'approval');
-  assert.deepEqual(await f.events(id, 'usage'), []);
-});
+for (const [project, heard, more] of [
+  ['approved', 'once the store answers', {}],
+  ['unheard', 'even if the store hears nothing of it', { incident: [1, 5] }],
+])
+  test(`What they did and approved is not left at work with nobody on it, ${heard}`, async (t) => {
+    const at = await proxy(t, url, { fail: { submit: [2, 6], ...more } });
+    const pace = { RELAIS_TEST_FORGE_MS: '30' };
+    const f = await team(t, project, { at, more: pace, approval: 'person' });
+    const id = f.note(1, '--scope', 'note1.txt');
+    const { worktree } = f.alice.cli('go', id, '--manual');
+    writeFileSync(join(worktree, 'note1.txt'), 'OK\n');
+    const { evidence } = f.alice.cli('finish', id, 'Write the note');
+    // Its new base asks for other checks, which nobody hands in.
+    f.push('other.txt', 'Theirs\n');
+    await store.change(await f.get(id), 'approve', { sha: evidence.sha });
+    f.alice.service();
+    await f.reaches(id, 'paused');
+    await f.over(id);
+    assert.equal(f.alice.cli('go', id).state, 'approval');
+    assert.deepEqual(await f.events(id, 'usage'), []);
+  });
 
 test('Nor is a delivery that needs no yes, once its checks were asked for again', async (t) => {
   const fail = { submit: [1, 5], land: [1, 5], incident: [2, 6] };
