@@ -98,7 +98,13 @@ pub(crate) fn note(c: &State, project: &str, step: Step, why: &str, began: i64) 
         _ => jobs::pause() * 5,
     };
     let (why, now) = (one_line(why, 300), now());
-    let one = json!({"project":project,"why":why,"tries":tries,"said":now,"at":now+wait});
+    let mut one = json!({"project":project,"why":why,"tries":tries,"said":now,"at":now+wait});
+    if matches!(step, Step::Opening) {
+        // This job has yet to say it on its ticket, which then holds the others for
+        // as long as nobody has answered.
+        let me = std::process::id() as i64;
+        one["probe"] = json!({"pid":me,"stamp":jobs::stamp(me),"at":now})
+    }
     write_json(file, &one)
 }
 /// A launch of this project has gone past that step.
@@ -206,6 +212,20 @@ mod tests {
             due(&c, Step::Start, json!({"probe":probe}))?;
             assert!(wait(&c, &t, false)?.is_null());
         }
+        Ok(())
+    }
+    #[test]
+    fn a_question_holds_the_others_until_the_job_that_met_it_has_ended() -> Result<()> {
+        let (_tmp, c) = crate::tests::isolated()?;
+        let t = json!({"project":"a","state":"open"});
+        note(&c, "a", Step::Opening, "Claude Code startup", now())?;
+        // However long it takes to say so on its ticket.
+        due(&c, Step::Opening, json!({}))?;
+        assert!(wait(&c, &t, false)?.is_object());
+        let probe = read(&Step::Opening.place(&c, "a")?)["probe"].clone();
+        let gone = probe.with(json!({"stamp":"another"}));
+        due(&c, Step::Opening, json!({"probe":gone}))?;
+        assert!(wait(&c, &t, false)?.is_null());
         Ok(())
     }
     #[test]
