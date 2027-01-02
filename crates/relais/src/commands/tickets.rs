@@ -3,7 +3,7 @@ use crate::{
     agent::{self, Runner},
     backlog::{self, Turn},
     continuation,
-    dossier::changed,
+    dossier::{changed, died},
     express, forge, gates, git, jobs,
     session::{self, terminals, Run},
     store, usage,
@@ -602,13 +602,25 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
         return launch(c, o);
     }
     let id = ticket_id(o.need(0, "ticket ID")?)?;
+    // Another process may be freeing it: what is done here goes by what it leaves.
+    let left = c.root.join("jobs").join(&id).join("running.json").exists();
+    if left && !matches!(cmd, "show" | "diff" | "runs" | "media" | "recover") {
+        drop(jobs::settle(c, &id)?)
+    }
     let details = c.get(&id)?;
     let t = &details["ticket"];
     if o.has("expected-rev") {
         let rev = o.int("expected-rev", 0, 1, i64::MAX)?;
-        // A session reads the notes added since with the rest.
+        let same = match cmd {
+            // A session reads the notes added since with the rest.
+            "go" => changed(&details, rev) == 0,
+            // A ticket that they want stopped must not go on once its job is found
+            // dead.
+            "stop" => changed(&details, rev) == died(&details, rev),
+            _ => false,
+        };
         check!(
-            t.i("rev") == rev || cmd == "go" && changed(&details, rev) == 0,
+            t.i("rev") == rev || same,
             409,
             "Ticket changed before dispatch."
         )
@@ -729,23 +741,35 @@ pub(crate) fn action(c: &Client, cmd: &str, o: &Opts) -> Result<V> {
             // Lost with its clone, its worktree can take no commit.
             if here && t["state"] == "working" && !git::stranded(c, t)? {
                 let w = git::read(c, id)?;
+                // An agent that is gone may have left it so that it takes no commit. It
+                // stops all the same, or it would be taken up again.
+                let by_hand = t["claim"].b("manual");
+                let save = || -> Result<()> {
+                    let w = git::checked(c, t)?;
+                    if git::dirty(git::tree(&w))? {
+                        git::snapshot(c, &w, tr("Paused, unverified"))?;
+                    }
+                    Ok(())
+                };
                 // What a power cut took is put back, or named, as it stops.
-                if w.is_object() && (jobs::unplugged(c, id)? || !git::sound(&w)?) {
-                    let next = agent::recover(c, t)?;
+                let torn = w.is_object() && (jobs::unplugged(c, id)? || !git::sound(&w)?);
+                let saved = if by_hand && !torn {
+                    save().map(|()| true)?
+                } else {
+                    !torn && save().is_ok()
+                };
+                if !saved {
+                    let next = agent::recover(c, t, by_hand)?;
                     continuation::leave(c, &next)?;
                     return match o.get("reason") {
                         Some(text) => c.change(&next, "note", json!({ "text": text })),
                         None => Ok(next),
                     };
                 }
-                let w = git::checked(c, t)?;
-                if git::dirty(git::tree(&w))? {
-                    git::snapshot(c, &w, tr("Paused, unverified"))?;
-                }
             }
             c.change(t, "stop", json!({"text":o.get("reason")}).compact())
         }
-        "recover" => agent::recover(c, t),
+        "recover" => agent::recover(c, t, false),
         "recheck" => {
             mine()?;
             runner()?.recheck()

@@ -413,22 +413,56 @@ fn terminate(record: &V) -> Result<()> {
     Ok(())
 }
 fn free(c: &State, path: &Path, manual: bool) -> Result<()> {
-    slots(c, |db| {
+    let freed = slots(c, |db| {
         if manual {
             check!(active(path)?.is_null(), 409, "The job is still active")
         }
-        db.execute(
+        let places = db.execute(
             "DELETE FROM slots WHERE path=?",
             [path.to_string_lossy().as_ref()],
         )?;
+        let marked = path.exists();
         ipc::forget(path);
-        Ok(())
+        Ok(marked || places > 0)
     })?;
-    ipc::signal(&c.home.join("capacity.changed"));
+    // Said when nothing has changed, it would have the service look again at once,
+    // for as long as the store refuses what it does then.
+    if freed {
+        ipc::signal(&c.home.join("capacity.changed"))
+    }
     Ok(())
 }
 pub(crate) fn unmark(c: &State, id: &str) -> Result<()> {
     free(c, &marker(c, id)?, true)
+}
+/// The folder of a ticket, held by the one process that works on it there.
+pub(crate) struct Alone(fs::File);
+impl Drop for Alone {
+    /// A process that was just being started has a copy of it, which would hold it
+    /// for a moment more.
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+/// Has this process alone put right what a job that is gone has left of a ticket:
+/// two at once would undo each other in its worktree. Nothing when another one
+/// still does after that long. A full disk has no room for a file made for that.
+fn alone(c: &State, id: &str, limit: Duration) -> Result<Option<Alone>> {
+    let (folder, from) = (fs::File::open(dir(c, id)?)?, Instant::now());
+    while let Err(fs::TryLockError::WouldBlock) = folder.try_lock() {
+        if from.elapsed() >= limit {
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(50))
+    }
+    Ok(Some(Alone(folder)))
+}
+fn busy() -> anyhow::Error {
+    fault(409, "Another command already frees this ticket.")
+}
+/// The same for a person, who waits for the other one.
+pub(crate) fn settle(c: &State, id: &str) -> Result<Alone> {
+    alone(c, id, Duration::from_secs(60))?.ok_or_else(busy)
 }
 /// The tickets that hold the mark of a job which is gone.
 pub(crate) fn gone(c: &State) -> Result<BTreeSet<String>> {
@@ -454,8 +488,10 @@ pub(crate) fn sweep(c: &Client) -> Result<Vec<V>> {
     let mut found = vec![];
     for id in gone(c)? {
         match freed(c, &id) {
-            Ok(true) => found.push(json!({"id":id})),
-            Ok(false) => {}
+            Ok(Some(true)) => found.push(json!({"id":id})),
+            Ok(Some(false)) => {}
+            // Cut short, the other one would say nothing.
+            Ok(None) => found.push(json!({"id":id,"at":now()+pause()})),
             // It is for others now, or they have just changed it.
             Err(e) if matches!(status(&e), 403 | 404 | 409) => {}
             Err(e) => found.push(json!({"id":id,"why":e.to_string()})),
@@ -463,9 +499,13 @@ pub(crate) fn sweep(c: &Client) -> Result<Vec<V>> {
     }
     Ok(found)
 }
-fn freed(c: &Client, id: &str) -> Result<bool> {
-    if taken(c, id)? {
-        return Ok(false);
+/// Whether it was. Nothing when another process does so.
+fn freed(c: &Client, id: &str) -> Result<Option<bool>> {
+    let Some(_alone) = alone(c, id, Duration::ZERO)? else {
+        return Ok(None);
+    };
+    if !marker(c, id)?.exists() || taken(c, id)? {
+        return Ok(Some(false));
     }
     let t = c.ticket(id)?;
     if !crate::common::active(&t)
@@ -474,18 +514,13 @@ fn freed(c: &Client, id: &str) -> Result<bool> {
         || continuation::delivers(c, &t)? && service::runs(c)
     {
         unmark(c, id)?;
-        return Ok(false);
+        return Ok(Some(false));
     }
-    interrupted(c, &t)
+    interrupted(c, &t).map(Some)
 }
-/// Frees a ticket whose process is gone, and marks that nothing else stopped
-/// it. Its worktree may be gone too: the ticket is freed all the same.
+/// Frees a ticket whose process is gone, and marks that nothing else stopped it.
 fn interrupted(c: &Client, t: &V) -> Result<bool> {
-    let freed = agent::recover(c, t).or_else(|_| {
-        let text = tr("Process stopped. Inspect the worktree and use go.");
-        c.change(t, "incident", json!({"text":text}))
-    });
-    let freed = match freed {
+    let freed = match agent::free(c, t) {
         // Someone else has just changed it, which is an event.
         Err(e) if status(&e) == 409 => return Ok(false),
         freed => freed?,
@@ -493,6 +528,7 @@ fn interrupted(c: &Client, t: &V) -> Result<bool> {
     if freed["state"] == "paused" {
         continuation::cut(c, &freed)?
     }
+    unmark(c, t.s("id"))?;
     Ok(true)
 }
 /// When the store takes the silence of a claim for a doubt, as `stale` says it.
@@ -502,6 +538,7 @@ pub(crate) fn doubted(t: &V) -> i64 {
 /// The same for a claim of this device that no process holds, and that nothing
 /// says here: its job had lost the store when it stopped, or the machine what
 /// the job had just written. A delivery that was approved goes on by itself.
+/// `sweep` has those that a mark tells of.
 pub(crate) fn lost(c: &Client, t: &V) -> Result<bool> {
     let (id, claim) = (t.s("id"), &t["claim"]);
     // A store on this machine hears nothing of a job while it lasts.
@@ -511,14 +548,16 @@ pub(crate) fn lost(c: &Client, t: &V) -> Result<bool> {
         claim.b("watched") && t.b("stale")
     };
     let agent = silent && !claim.b("manual") && !t.has("point");
-    let alone = t["state"] == "landing" && !t["evidence"].has("approval");
-    Ok((alone || matches!(t.s("state"), "working" | "review"))
-        && claim["device"] == c.device()
-        && agent
-        && !taken(c, id)?
-        // Its job may have ended since this was read.
-        && c.ticket(id)?["rev"] == t["rev"]
-        && interrupted(c, t)?)
+    let lands = t["state"] == "landing" && !t["evidence"].has("approval");
+    let begun = lands || matches!(t.s("state"), "working" | "review");
+    if !begun || claim["device"] != c.device() || !agent || held(c, id)? {
+        return Ok(false);
+    }
+    let Some(_alone) = alone(c, id, Duration::ZERO)? else {
+        return Ok(false);
+    };
+    // Its job may have ended since this was read.
+    Ok(c.ticket(id)?["rev"] == t["rev"] && !held(c, id)? && interrupted(c, t)?)
 }
 /// Opens what goes to the disk.
 fn opened(paths: &[PathBuf]) -> Vec<fs::File> {
@@ -599,6 +638,8 @@ impl Lock {
         let token = Cancel::default();
         let signals = token.signals()?;
         let most = limit(c)?;
+        // What another job has left of it is put right first.
+        let alone = alone(c, id, Duration::ZERO)?.ok_or_else(busy)?;
         let begun = slots(c, |db| {
             if path.exists() {
                 check!(
@@ -634,6 +675,7 @@ impl Lock {
             )?;
             Ok(begun)
         })?;
+        drop(alone);
         if begun {
             // Another request may have waited for this one to begin.
             ipc::signal(&c.home.join("capacity.changed"))
@@ -881,6 +923,19 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn a_mark_that_was_not_there_is_no_news_once_it_is_removed() -> Result<()> {
+        let (_tmp, c) = crate::tests::isolated()?;
+        let (id, news) = ("R-AAAAAAAAAA", c.home.join("capacity.changed"));
+        unmark(&c, id)?;
+        assert!(!news.exists());
+        let mark = marker(&c, id)?;
+        write_json(&mark, &json!({"pid":1,"stamp":"gone"}))?;
+        assert_eq!(gone(&c)?, BTreeSet::from([id.to_owned()]));
+        unmark(&c, id)?;
+        assert!(news.exists() && !mark.exists() && gone(&c)?.is_empty());
+        Ok(())
+    }
+    #[test]
     fn a_place_is_left_to_another_agent_and_asked_for_again() -> Result<()> {
         let (_tmp, c) = crate::tests::isolated()?;
         let ids = [
@@ -952,6 +1007,27 @@ mod tests {
         assert!(own.exists());
         fs::rename(&aside, &file)?;
         assert!(sweep(&c)?.is_empty() && !own.exists());
+        Ok(())
+    }
+    #[test]
+    fn a_ticket_is_put_right_by_one_process_at_a_time() -> Result<()> {
+        let (_tmp, c, t) = noted()?;
+        let id = t.s("id");
+        let other = alone(&c, id, Duration::ZERO)?;
+        // Nothing starts there meanwhile.
+        assert!(Lock::take(&c, &t, true).is_err());
+        let mark = marker(&c, id)?;
+        write_json(&mark, &json!({"pid":i32::MAX,"stamp":"0"}))?;
+        assert!(sweep(&c)?[0].i("at") > now() && mark.exists());
+        // A person waits for it.
+        let (state, name) = (State::clone(&c), id.to_owned());
+        let waits = std::thread::spawn(move || settle(&state, &name).is_ok());
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(other.is_some() && !waits.is_finished());
+        drop(other);
+        assert!(waits.join().unwrap());
+        assert!(sweep(&c)?.is_empty() && !mark.exists());
+        drop(Lock::take(&c, &t, true)?);
         Ok(())
     }
     #[test]

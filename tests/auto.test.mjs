@@ -1296,6 +1296,92 @@ test('A job that is killed once what launched it has ended frees its ticket all 
   await until(() => run.log().includes('Interrupted, freed ' + id), 'its word');
 });
 
+const killed = async (f, id) => {
+  const { pid } = JSON.parse(readFileSync(marker(f, id), 'utf8'));
+  process.kill(pid, 'SIGKILL');
+  await until(() => over(pid), 'the end of its job');
+};
+// What a job that died has left: another branch, with its own mark or without, a
+// file that no commit takes, or no trace of its worktree.
+for (const [word, left, why] of [
+  ['recover', 'a branch', /Process stopped\..*\nWork branch changed/],
+  ['stop', 'a branch', /Process stopped\..*\nWork branch changed/],
+  ['stop', 'a branch and no mark', /Process stopped\..*\nWork branch changed/],
+  ['stop', 'a key', /Process stopped\..*\nPotentially sensitive file/],
+  ['stop', 'nothing', /Process stopped\./],
+])
+  test(`A ticket whose worktree resists is freed all the same, and says why · ${word}, ${left}`, async (t) => {
+    const f = start(t);
+    const [id] = await held(f, 'worker');
+    await killed(f, id);
+    const record = join(marker(f, id), '..', 'work.json');
+    const { path } = JSON.parse(readFileSync(record, 'utf8'));
+    if (left.startsWith('a branch')) f.git('-C', path, 'checkout', '-q', '-b', 'elsewhere');
+    if (left.endsWith('no mark')) rmSync(marker(f, id));
+    if (left === 'a key') writeFileSync(join(path, 'server.pem'), 'Not for a commit\n');
+    if (left === 'nothing') rmSync(record);
+    assert.equal(f.cli(word, id).state, 'paused');
+    assert.match(
+      f.said(id).find((s) => s.startsWith('incident')),
+      why,
+    );
+    assert.ok(!existsSync(marker(f, id)));
+  });
+test('A stop still holds for a ticket whose job has been found dead since', async (t) => {
+  const f = start(t);
+  const [id] = await held(f, 'worker');
+  await killed(f, id);
+  const { rev } = f.get(id);
+  assert.equal(f.cli('recover', id).started, true);
+  const { state, started } = f.cli('stop', id, '--expected-rev', String(rev));
+  assert.deepEqual([state, started], ['paused', false]);
+});
+test('What a person asks of a ticket waits for the process that puts it right', async (t) => {
+  const f = start(t);
+  const [id] = await held(f, 'worker');
+  await killed(f, id);
+  const { rev } = f.get(id);
+  const [began, over] = [join(f.tmp, 'began'), join(f.tmp, 'over')];
+  const wait = `touch ${began}; for n in $(seq 300); do [ -e ${over} ] && exit; sleep 0.1; done`;
+  const repair = spawn('flock', ['-o', join(marker(f, id), '..'), 'sh', '-c', wait]);
+  t.after(() => repair.kill());
+  await until(() => existsSync(began), 'the other process');
+  // Nobody waits to read it.
+  assert.equal(f.get(id).rev, rev);
+  const stop = spawn(bin, ['stop', id, '--expected-rev', String(rev)], { cwd: f.cwd, env: f.env });
+  const end = once(stop, 'exit');
+  await pause(1000);
+  assert.equal(f.get(id).state, 'working');
+  writeFileSync(over, '');
+  await end;
+  assert.equal(f.get(id).state, 'paused');
+});
+
+test('A job that died is not forgotten while the store takes nothing', async (t) => {
+  const f = start(t);
+  const [id] = await held(f, 'worker');
+  const run = f.service();
+  await until(() => run.log().includes('Service ready'), 'the service');
+  const db = new DatabaseSync(join(f.dir, 'profiles', 'local', 'store.sqlite'));
+  db.exec('PRAGMA busy_timeout=5000');
+  db.exec(`CREATE TRIGGER full BEFORE UPDATE ON tickets
+    BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`);
+  await killed(f, id);
+  // What launched it would say so.
+  writeFileSync(join(f.dir, 'capacity.changed'), '');
+  await until(
+    () => run.log().includes(id + ' · '),
+    () => 'what stops it · ' + run.log(),
+  );
+  assert.equal(f.get(id).state, 'working');
+  db.exec('DROP TRIGGER full');
+  db.close();
+  await until(
+    () => f.get(id).state === 'paused',
+    () => 'the free ticket · ' + run.log(),
+  );
+});
+
 test('Notes added while an agent works reach its session, and nothing is done twice', async (t) => {
   for (const flow of ['plain', 'guided']) {
     const f = start(t);

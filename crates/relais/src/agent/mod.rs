@@ -191,18 +191,57 @@ fn listed(names: &[String]) -> String {
     }
     text
 }
-pub(crate) fn recover(c: &Client, t: &V) -> Result<V> {
+/// Frees a ticket whose job is gone, at the word of a person. Where nothing may be
+/// left as it is, one whose worktree resists stays theirs, and they are told why.
+pub(crate) fn recover(c: &Client, t: &V, whole: bool) -> Result<V> {
+    let id = t.s("id");
+    let _alone = jobs::settle(c, id)?;
+    let now = c.ticket(id)?;
+    // Another process has just done so, and the ticket may be going on already.
+    if active(t) && !active(&now) {
+        return Ok(now);
+    }
     check!(
-        t["claim"]["device"] == c.me()?["actor"]["device"],
+        now["claim"]["device"] == c.me()?["actor"]["device"],
         403,
         "Only the claiming device may resume"
     );
+    check!(!jobs::taken(c, id)?, 409, "The job is still active");
+    let freed = if whole {
+        mended(c, &now).and_then(|said| incident(c, &now, said))
+    } else {
+        free(c, &now)
+    };
+    if freed.is_ok() || !active(&now) {
+        jobs::unmark(c, id)?
+    }
+    freed
+}
+/// The same for the process that is alone to do so. What is left may be gone too,
+/// or resist: the ticket is freed all the same. Until the store knows, the mark of
+/// the job is all that tells of it here: whoever calls this removes it after.
+pub(crate) fn free(c: &Client, t: &V) -> Result<V> {
+    let said = match mended(c, t) {
+        Err(e) if active(t) => {
+            let text = tr("Process stopped. Inspect the worktree and use go.");
+            format!("{text}\n{}", cut(&local_error(&e.to_string()), 200))
+        }
+        said => said?,
+    };
+    incident(c, t, said)
+}
+fn incident(c: &Client, t: &V, said: String) -> Result<V> {
+    if !active(t) {
+        return Ok(t.clone());
+    }
+    c.change(t, "incident", json!({ "text": said }))
+}
+/// Puts right what a job has left in its worktree, and tells what it has lost.
+fn mended(c: &Client, t: &V) -> Result<String> {
     let id = t.s("id");
-    let unplugged = jobs::unplugged(c, id)?;
-    jobs::unmark(c, id)?;
     let w = git::read(c, id)?;
     // Work done by hand has no mark: only what is left there tells of a cut.
-    let cut_off = unplugged || w.is_object() && !git::sound(&w)?;
+    let cut_off = jobs::unplugged(c, id)? || w.is_object() && !git::sound(&w)?;
     let mut text = tr("Process stopped. Inspect the worktree and use go.").to_owned();
     let said = |text: Option<&str>| text.map(|text| tr(text).to_owned());
     let mut lost = Vec::from_iter(said(git::remake(c, t)?));
@@ -249,11 +288,8 @@ pub(crate) fn recover(c: &Client, t: &V) -> Result<V> {
         }
         hand_over(c, &mut w)
     }
-    if !active(t) {
-        return Ok(t.clone());
-    }
     lost.insert(0, text);
-    c.change(t, "incident", json!({"text":lost.join("\n")}))
+    Ok(lost.join("\n"))
 }
 /// What a session is asked to do. Once this has changed, what an earlier one
 /// had handed in no longer answers it.

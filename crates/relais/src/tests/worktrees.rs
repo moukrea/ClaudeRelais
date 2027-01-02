@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     config::defaults,
-    dossier::{changed, dossier, fresh_notes, review_diff, thread, unheard},
+    dossier::{changed, died, dossier, fresh_notes, review_diff, thread, unheard},
     express,
     gates::*,
     git::*,
@@ -2327,6 +2327,19 @@ fn a_resumed_session_gets_the_notes_it_has_not_read() {
     let read = json!({"events":[{"rev":2,"action":"usage","detail":"{}"}]});
     assert!(fresh_notes(&read, None, 6000).is_empty());
     assert_eq!(unheard(&read, None), 0);
+}
+#[test]
+fn what_was_found_dead_is_told_from_what_others_have_changed() {
+    let events = |last: &str| {
+        let rows = [(7, last), (6, "note"), (5, "incident"), (4, "incident")];
+        json!(rows.map(|(rev, action)| json!({"rev":rev,"action":action,"detail":"x"})))
+    };
+    let since = |last: &str| {
+        let details = json!({"ticket":{"rev":7},"events":events(last)});
+        (changed(&details, 4), died(&details, 4))
+    };
+    assert_eq!(since("note"), (1, 1));
+    assert_eq!(since("answer"), (2, 1));
 }
 #[test]
 fn a_note_or_a_new_place_changes_nothing_to_a_ticket() {

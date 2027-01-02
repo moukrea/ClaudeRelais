@@ -972,6 +972,7 @@
   "it has submodules": "il a des sous-modules",
   "it shows the last delivery, which the project folder does not have yet": "il montre la dernière livraison, que le dossier du projet n’a pas encore",
   "Another command already removes them.": "Une autre commande les supprime déjà.",
+  "Another command already frees this ticket.": "Une autre commande libère déjà ce ticket.",
   "Tickets delivered whose worktree goes, their branches stay · ": "Tickets livrés dont le worktree part, leurs branches restent · ",
   "Tickets delivered whose worktree is deleted, their branches stay · ": "Tickets livrés dont le worktree est supprimé, leurs branches restent · ",
   "Left as they are · ": "Laissés tels quels · ",

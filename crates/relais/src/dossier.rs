@@ -188,6 +188,12 @@ pub(crate) fn changed(details: &V, since: i64) -> i64 {
     let events = details["events"].list();
     details["ticket"].i("rev") - since - events.iter().filter(aside).count() as i64
 }
+/// How many of these changes only tell that its job was found dead.
+pub(crate) fn died(details: &V, since: i64) -> i64 {
+    let events = details["events"].list().iter();
+    let found = |e: &&V| e.i("rev") > since && e["action"] == "incident";
+    events.filter(found).count() as i64
+}
 /// Whether the last word on a ticket is that it goes on, its notes, its cost and
 /// its place in the list aside.
 pub(crate) fn wanted(details: &V) -> bool {
