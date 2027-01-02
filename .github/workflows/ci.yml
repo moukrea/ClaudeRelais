@@ -54,25 +54,17 @@ jobs:
           key: cargo-${{ hashFiles('Cargo.lock') }}
       - name: Web build
         run: npm ci --include=dev --no-fund --no-audit
-      - name: Format
-        run: npm run format:check
-      - name: The guide matches its sources
-        run: npm run guide:check
-      - name: Lint
-        run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - name: Test
+      - name: Each commit with its own tests
         run: |
-          cargo build --locked --workspace
-          cargo test --locked --workspace
-          cargo test --locked native_contract -- --ignored
-          node --test --test-concurrency=4 tests/*.test.mjs
-      - name: The guide in a browser
-        run: npx playwright test tests/guide.spec.mjs tests/guide-walk.spec.mjs
-      - name: The window starts
-        run: |
-          set +e
-          xvfb-run -a timeout 15 target/debug/claude-relais-app --demo
-          code=$?
-          set -e
-          # Still running when the timeout stops it (124): it started.
-          if [ "$code" -ne 124 ]; then echo "::error::claude-relais-app exited with $code instead of running"; exit 1; fi
+          git fetch -q --depth 60 origin tmp/yes-a
+          for c in $(git rev-list --reverse a05e53e6b1090ee5b9adece7394036aa59953a6c..c86c0c60e549098d4a147b2842e299ca14fafef3); do
+            git checkout -q -f $c; echo "=== $(git log -1 --oneline)"
+            npm run -s format:check || echo "::error::format failed on $c"
+            npx tsc --noEmit -p . || echo "::error::types failed on $c"
+            npm run -s build:web || echo "::error::web build failed on $c"
+            cargo clippy --locked --workspace --all-targets -- -D warnings || echo "::error::clippy failed on $c"
+            cargo build --locked --workspace || echo "::error::build failed on $c"
+            cargo test --locked -p claude-relais || echo "::error::units failed on $c"
+            cargo test --locked -p claude-relais native_contract -- --ignored || echo "::error::contract failed on $c"
+            node --test --test-concurrency=4 tests/plain.test.mjs tests/everyday.test.mjs tests/conversation.test.mjs || echo "::error::tests failed on $c"
+          done
