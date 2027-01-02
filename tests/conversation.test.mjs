@@ -25,6 +25,7 @@ import {
   resolveScope,
   leadTools,
   call,
+  serve,
   saveScope,
   root,
 } from './fixtures/chat.mjs';
@@ -372,6 +373,15 @@ test('Where the list goes on by itself, a message starts one job and asks for th
   const job = { ...draft('alone'), route: 'delegated', background: true };
   const { id, pending } = await api.draft(job);
   assert.equal(pending, true);
+  // Written again, the same job is not another one, even with no place left.
+  const busy = await serve('slot', { id: 'R-0000000002' });
+  cli(cwd, 'tune', '--max-runs', '1');
+  try {
+    await assert.rejects(api.draft(job), /This request already started a job/);
+  } finally {
+    await busy.close();
+    cli(cwd, 'tune', '--max-runs', '3');
+  }
   const note = await api.draft({ ...job, title: 'Write the note', scope: ['note.txt'] });
   assert.match(note, /Start asked for: it goes in its turn/);
   const task = (title, file) => ({ title, criteria: 'Write ' + file, scope: [file], proof: 'command' });
@@ -385,6 +395,100 @@ test('Where the list goes on by itself, a message starts one job and asks for th
   await until(async () => (await client.get(id)).ticket.state === 'approval', 'the first job');
   // The following tests share this profile and its pending decision limit.
   cli(cwd, 'retire', id);
+});
+
+test('A start that this machine has no place for waits in the list, or says it did not happen', async () => {
+  const cwd = join(home, 'full');
+  repo(cwd);
+  cli(cwd, 'init', ...checks);
+  const { projects } = await resolveScope(client, cwd);
+  const { say, api } = conversation(projects, cwd);
+  const job = { ...draft('full'), route: 'delegated', background: true };
+  const ticket = async (id) => (await client.get(id)).ticket;
+  cli(cwd, 'tune', '--max-runs', '1');
+  const busy = await serve('slot', { id: 'R-0000000001' });
+  try {
+    say('Fix the answer.');
+    const saved = await api.draft(job);
+    assert.match(saved, /Saved, not started: This machine already runs as many jobs/);
+    const [id] = saved.split(' ');
+    assert.deepEqual([(await ticket(id)).state, (await ticket(id)).started], ['open', false]);
+    // The message has started nothing: it may still do so.
+    await assert.rejects(api.dispatch({ id }), /already runs as many jobs/);
+    cli(cwd, 'init', ...checks, '--auto-start', '--day-budget', '5');
+    const { asked } = await api.dispatch({ id });
+    assert.match(asked[0], new RegExp(`^${id} · Waits · .*runs as many jobs`));
+    const note = await api.draft({ ...job, title: 'Write the note', scope: ['note.txt'] });
+    assert.match(note, /Start asked for/);
+    say('Write the other note.');
+    const other = await api.draft({ ...job, title: 'Write another note', scope: ['other.txt'] });
+    assert.match(other, /Start asked for/);
+    const task = (title, file) => ({
+      title,
+      criteria: 'Write ' + file,
+      scope: [file],
+      proof: 'command',
+    });
+    const tasks = [task('One', 'one.txt'), task('Two', 'two.txt')];
+    const both = await api.bundle({ project: 'full', design: 'Together', tasks, start: true });
+    assert.match(both.notice, /^Start asked for/);
+    for (const one of [id, note.split(' ')[0], other.split(' ')[0], both.steps[0].split(' ')[0]]) {
+      const { state, started, attempts } = await ticket(one);
+      assert.deepEqual([state, started, attempts], ['open', true, 0]);
+    }
+    // The project runs all it allows, and this machine has places again.
+    await busy.close();
+    cli(cwd, 'tune', '--max-runs', '3');
+    await client.change(await ticket(id), 'claim', { session: randomUUID() });
+    say('Write a third note.');
+    const third = await api.draft({ ...job, title: 'Write a third note', scope: ['third.txt'] });
+    assert.match(third.asked[0], / · Waits · no free place · 1\/1 · Write a third note$/);
+    await client.change(await ticket(id), 'stop', {});
+    // The following tests share this profile and its pending decision limit.
+    cli(cwd, 'retire', id);
+  } finally {
+    await busy.close();
+    cli(cwd, 'tune', '--max-runs', '3');
+  }
+});
+test('A start in the background that its own process refuses says why at once', async () => {
+  const cwd = join(home, 'bare');
+  repo(cwd);
+  cli(cwd, 'init', ...(sandbox ? [] : ['--trusted', '--accept']));
+  const { projects } = await resolveScope(client, cwd);
+  const { say, api } = conversation(projects, cwd);
+  say('Fix the answer.');
+  const result = await api.draft({ ...draft('bare'), route: 'delegated', background: true });
+  assert.equal(result.pending, undefined);
+  assert.match(result.reason, /No project checks configured/);
+  assert.equal((await client.get(result.id)).ticket.state, 'open');
+  // Refused in the conversation itself, the same message may still start it.
+  say('Fix it yourself.');
+  const saved = await api.draft({ ...draft('bare'), route: 'here' });
+  assert.match(saved, /Saved, not started: No project checks configured/);
+  cli(cwd, 'init', ...checks);
+  assert.ok((await api.dispatch({ id: saved.split(' ')[0] })).worktree);
+});
+test('A start that is refused only after a while is not told as begun', async () => {
+  const cwd = join(home, 'slow');
+  repo(cwd);
+  const remote = join(home, 'slow.git');
+  git(cwd, 'init', '--bare', '--initial-branch=main', '-q', remote);
+  git(cwd, 'remote', 'add', 'origin', remote);
+  git(cwd, 'push', '-q', 'origin', 'main');
+  cli(cwd, 'init', ...checks, '--merge', 'push');
+  const { projects } = await resolveScope(client, cwd);
+  const { say, api } = conversation(projects, cwd);
+  say('Write a draft only, start nothing.');
+  const saved = await api.draft({ ...draft('slow'), route: 'delegated', start: false });
+  const [id] = saved.split(' ');
+  // The shared branch takes its time, then refuses.
+  git(cwd, 'config', 'remote.origin.uploadpack', 'sleep 3; false');
+  say(`Start ${id}.`);
+  const result = await api.dispatch({ id, background: true });
+  assert.equal(result.pending, undefined);
+  assert.match(result.reason, /repository/);
+  assert.equal((await client.get(id)).ticket.state, 'open');
 });
 
 test('A draft can be found by name, launched, reviewed and delivered without a command or typed ID', async () => {

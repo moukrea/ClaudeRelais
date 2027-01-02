@@ -2063,7 +2063,9 @@ test('Agents that fill the machine hold up neither a person nor what they approv
   f.cli('init', '--project', 'demo', '--check', 'node --check answer.cjs');
   const [busy, go] = await held(f, 'worker');
   const { id } = f.cli('ticket', 'Write a note', '--criteria', 'It says OK', '--scope', 'note.txt');
-  assert.match(f.run('go', id).stderr, /already runs as many jobs/);
+  // In the background too, whoever asked reads it: nobody opens the log of a job.
+  for (const how of [[], ['--background']])
+    assert.match(f.run('go', id, ...how).stderr, /already runs as many jobs/);
   const { worktree } = f.cli('go', id, '--manual');
   writeFileSync(join(worktree, 'note.txt'), 'OK\n');
   f.cli('check', id);

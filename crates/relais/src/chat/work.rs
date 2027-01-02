@@ -4,6 +4,8 @@ use crate::{agent::TOGETHER, backlog, commands::output};
 /// from the words that end the work.
 const NAMED: &str = "Make the last line of your reply “Commit: <title>”, for this commit alone.";
 const CALLED: &str = "Make the last line of that text “Commit: <title>”, for this commit alone.";
+/// A job that was just started has its ticket within that time, or has ended.
+const BEGINS: Duration = Duration::from_secs(20);
 /// The whole message is the correction: no other call has to carry a part.
 pub(super) const ALL: &str = "All this message asks belongs to this ticket, even beyond its criteria: do not call respond, draft or edit for it.";
 /// Whoever does the work here can still settle this.
@@ -123,6 +125,11 @@ impl Conversation {
         );
         Ok(())
     }
+    /// No place is left for an agent, on this machine or in the project, whose
+    /// list goes on by itself: what is asked for starts there in its turn.
+    pub(super) fn crowded(&self, project: &str, full: bool) -> Result<bool> {
+        Ok(self.c.recipe(project)?.b("autoStart") && (full || jobs::room(&self.c)? <= 0))
+    }
     fn protect_tests(&self, t: &V) -> Result<V> {
         let tasks = if t.has("bundle") {
             let page = self
@@ -183,10 +190,21 @@ impl Conversation {
         // Without it, agents run as Claude Code does by default.
         let _ = crate::agent::remember(&self.c, std::slice::from_ref(&t), &self.session);
         if t["route"] == "here" {
-            self.drafts.remove(id);
-            return self.here(&t, turn, options.b("correction"));
+            let done = self.here(&t, turn, options.b("correction"));
+            let same = |now: V| now["rev"] == t["rev"];
+            if done.is_err() && self.ticket(id).is_ok_and(same) {
+                self.unspent(turn, &t)
+            } else {
+                self.drafts.remove(id);
+            }
+            return done;
         }
-        let draft = self.drafts.remove(id).unwrap_or_default();
+        if !options.b("retry") && self.crowded(t.s("project"), t.b("busy"))? {
+            return self
+                .launched(std::slice::from_ref(&t))
+                .inspect_err(|_| self.unspent(turn, &t));
+        }
+        let draft = self.drafts.get(id).cloned().unwrap_or_default();
         let edit = if draft["nonce"] == turn["nonce"] && draft["rev"] == t["rev"] {
             &draft["edit"]
         } else {
@@ -196,14 +214,15 @@ impl Conversation {
         let launched = self
             .c
             .project_path(t.s("project"))
-            .and_then(|cwd| jobs::detached(&self.c, &t, Some(&cwd), &opts));
+            .and_then(|cwd| jobs::launch(&self.c, &t, Some(&cwd), &opts));
         let task = match launched {
             Ok(task) => task,
             Err(e) => {
-                self.release(turn, &t);
+                self.unspent(turn, &t);
                 return Err(e);
             }
         };
+        self.drafts.remove(id);
         self.workers
             .retain(|_, done| done.wait(Duration::ZERO).is_none());
         for key in ["id", "bundle"] {
@@ -211,10 +230,39 @@ impl Conversation {
                 self.workers.insert(name.to_owned(), task.done.clone());
             }
         }
-        if options.b("background") {
+        if options.b("together") {
             return Ok(info(&t).with(json!({"pending":true})));
+        } else if options.b("background") {
+            return self.begun(&t, turn);
         }
         self.observe(id, turn, true, if edit.is_object() { ask } else { None })
+    }
+    /// Nothing has started: their message still stands for this ticket, as it is
+    /// now.
+    fn unspent(&mut self, turn: &V, t: &V) {
+        if let Some(draft) = self.drafts.get_mut(t.s("id")) {
+            draft["rev"] = t["rev"].clone()
+        }
+        self.release(turn, t)
+    }
+    /// Waits until a job that was just started has its ticket. What refuses it
+    /// is said at once: nobody would read it later.
+    pub(super) fn begun(&mut self, t: &V, turn: &V) -> Result<V> {
+        let (id, from) = (t.s("id"), Instant::now());
+        let (mut t, mut pause) = (t.clone(), Duration::from_millis(200));
+        while let Some(done) = self.workers.get(id) {
+            match done.wait(pause) {
+                Some(0) => break,
+                Some(_) => return self.observe(id, turn, false, None),
+                None => {}
+            }
+            t = self.ticket(id).unwrap_or(t);
+            if !matches!(t.s("state"), "open" | "paused") || from.elapsed() > BEGINS {
+                break;
+            }
+            pause = pause * 3 / 2
+        }
+        Ok(info(&t).with(json!({"pending":true})))
     }
     /// Where the title of a commit is to be given, in this project.
     pub(super) fn named(&self, project: &str) -> Result<&'static str> {

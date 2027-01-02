@@ -123,19 +123,20 @@ impl Conversation {
         }
         if kind == "batch" && !list.is_empty() {
             self.spend(turn, t)?;
-            let results = list
+            // They start side by side, then each says that it has begun, or why not.
+            let how = json!({"background":true,"together":true,"keepTests":p["keepTests"]});
+            let asked = list
                 .iter()
-                .map(|job| {
-                    self.start(
-                        job,
-                        turn,
-                        json!({"background":true,"keepTests":p["keepTests"]}),
-                        None,
-                    )
-                    .unwrap_or_else(|e| json!({"id":job["id"],"error":e.to_string()}))
-                })
-                .collect();
-            return Ok(V::Array(results));
+                .map(|job| self.start(job, turn, how.clone(), None));
+            let asked = asked.collect::<Vec<_>>();
+            let results = list.iter().zip(asked).map(|(job, asked)| {
+                let begun = match asked {
+                    Ok(one) if one.b("pending") => self.begun(job, turn),
+                    other => other,
+                };
+                begun.unwrap_or_else(|e| json!({"id":job["id"],"error":e.to_string()}))
+            });
+            return Ok(V::Array(results.collect()));
         }
         self.spend(turn, t)?;
         if matches!(kind, "start" | "retry") {

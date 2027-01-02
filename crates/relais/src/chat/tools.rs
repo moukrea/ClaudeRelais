@@ -63,6 +63,11 @@ pub(super) fn summary(t: &V) -> String {
     }
     parts.join(" · ")
 }
+/// What the model reads of a ticket that is there, and that something kept from
+/// starting: without it, the same ticket would be written again.
+fn refused(e: anyhow::Error) -> String {
+    format!("Saved, not started: {}", local_error(&e.to_string()))
+}
 /// What the model reads of a ticket that is saved and not started.
 fn kept(first: &str) -> String {
     if first.is_empty() {
@@ -457,6 +462,7 @@ impl Conversation {
             accepted.unwrap_or_else(|| one_line(first, 100))
         };
         let retried = again.is_some();
+        let mut opened = String::new();
         let done = match again {
             Some(t) => self
                 .spend(&turn, &t)
@@ -467,13 +473,20 @@ impl Conversation {
             ),
         };
         let done = done.and_then(|done| {
-            check!(done["worktree"].is_string(), 409, done.text());
-            Ok(done)
+            if done["worktree"].is_string() {
+                return Ok(done);
+            }
+            // It is saved, and this message may still start it: its name comes
+            // first in what was said of it.
+            let said = done.text();
+            opened = said.split(' ').next().unwrap_or_default().to_owned();
+            Err(fault(409, said))
         });
         let done = match done {
             Ok(done) => done,
             Err(e) => {
-                let id = self.first(&turn);
+                let first = self.first(&turn);
+                let id = if first.is_empty() { opened } else { first };
                 let t = self.ticket(&id).unwrap_or_default();
                 if t["route"] == "here" && matches!(t.s("state"), "open" | "paused") {
                     write_json(&missed, &json!({"id":id,"path":b["path"]}))?;
@@ -538,7 +551,8 @@ impl Conversation {
             },
             true,
         )?;
-        let (first, queue) = self.place(b, &b["title"], &project, &turn)?;
+        let ours = self.by_itself(b, &project)?;
+        let (first, queue) = self.place(b, &b["title"], &project, &turn, ours)?;
         let start = b.b("start") && !queue && first.is_empty();
         if start || queue {
             self.check_start(b, &turn, queue)?;
@@ -551,17 +565,7 @@ impl Conversation {
         }
         if snapped && !b.has("route") {
             data["route"] = json!("express")
-        } else if start
-            && self.at_end
-            && b["proof"] != "report"
-            && !b.b("background")
-            && !["route", "model", "effort", "before", "assignee"]
-                .iter()
-                .any(|k| b.has(k))
-            && crate::agent::plain(b, &self.c.recipe(&project)?)
-        {
-            // Left out, it would start an agent for work this conversation
-            // already has in mind.
+        } else if start && ours {
             data["route"] = json!("here")
         }
         data.merge(json!({"project":project,"origin":format!("prompt-{}",turn.s("hash")),"topic":self.subject(b,&b["title"])?,"keepTests":turn.b("keepTests")}));
@@ -576,30 +580,68 @@ impl Conversation {
             V::Null
         };
         self.remember(&t, &turn, edit)?;
-        if start {
-            return self.dispatch(&json!({"id":t["id"],"background":b.b("background")}), form);
-        }
-        let how = if queue {
+        let how = if start {
+            let job = json!({"id":t["id"],"background":b.b("background")});
+            match self.dispatch(&job, form) {
+                Err(e) => self.unstarted(&t, e)?,
+                done => return done,
+            }
+        } else if queue {
             self.line_up(&t, &turn)?
         } else {
             kept(&first)
         };
         Ok(json!(format!("{} · {how}", summary(&t))))
     }
+    /// The same for a start that was refused. What went wrong once the work had
+    /// begun stays an error.
+    fn unstarted(&self, t: &V, e: anyhow::Error) -> Result<String> {
+        let id = t.s("id");
+        let waits = |t: V| t["state"] == "open" && !self.workers.contains_key(id);
+        if self.ticket(id).is_ok_and(waits) {
+            Ok(refused(e))
+        } else {
+            Err(e)
+        }
+    }
+    /// Whether this conversation does such a ticket itself. Left to an agent, the
+    /// work would be read again from the start by someone else.
+    fn by_itself(&self, b: &V, project: &str) -> Result<bool> {
+        let asked = ["route", "model", "effort", "before", "assignee"];
+        Ok(b["route"] == "here"
+            || self.at_end
+                && b["proof"] != "report"
+                && !b.b("background")
+                && !asked.iter().any(|k| b.has(k))
+                && crate::agent::plain(b, &self.c.recipe(project)?))
+    }
     /// Where a ticket goes that this message wants started: the job it has
     /// already started, if that is another one, and whether this one joins the
     /// list. A message starts one job at once. What a team is offered, or what
     /// someone else is given, starts in its turn on their devices. So does the
-    /// rest here, where the list goes on by itself. Elsewhere it is kept, and
-    /// the model has nothing to write again. The same job is not kept twice.
-    fn place(&self, b: &V, title: &V, project: &str, turn: &V) -> Result<(String, bool)> {
+    /// rest here, where the list goes on by itself, and even the first job when
+    /// this machine has no place for its agent. Elsewhere it is kept, and the
+    /// model has nothing to write again. The same job is not kept twice.
+    fn place(
+        &self,
+        b: &V,
+        title: &V,
+        project: &str,
+        turn: &V,
+        ours: bool,
+    ) -> Result<(String, bool)> {
         if !b.b("start") || !starts(turn) {
             return Ok(Default::default());
         }
         let first = self.first(turn);
-        let other = !first.is_empty() && self.ticket(&first).is_ok_and(|t| t["title"] != *title);
+        let begun = !first.is_empty();
+        let other = begun && self.ticket(&first).is_ok_and(|t| t["title"] != *title);
         let first = if other { first } else { String::new() };
-        let alone = other && self.c.recipe(project)?.b("autoStart");
+        let alone = if begun {
+            other && self.c.recipe(project)?.b("autoStart")
+        } else {
+            !ours && self.crowded(project, false)?
+        };
         let team = b.has("assignee") && !self.c.local();
         let queue = alone || team && b["assignee"] != self.c.me()?["actor"]["account"];
         Ok((first, queue))
@@ -611,12 +653,7 @@ impl Conversation {
         let again = self.drafts.values().any(told);
         let asked = match backlog::ask(&self.c, t, true) {
             Ok(asked) => asked,
-            Err(e) => {
-                return Ok(format!(
-                    "Saved, not started: {}",
-                    local_error(&e.to_string())
-                ))
-            }
+            Err(e) => return Ok(refused(e)),
         };
         self.queued(turn, t)?;
         self.remember(&asked, turn, V::Null)?;
@@ -654,7 +691,8 @@ impl Conversation {
     fn bundle(&mut self, b: &V) -> Result<V> {
         let project = self.project_id(&b["project"], true)?;
         let turn = self.latest()?;
-        let (before, queue) = self.place(b, &b["tasks"][0]["title"], &project, &turn)?;
+        let title = &b["tasks"][0]["title"];
+        let (before, queue) = self.place(b, title, &project, &turn, false)?;
         let start = b.b("start") && !queue && before.is_empty();
         if start || queue {
             self.check_start(b, &turn, queue)?
@@ -686,13 +724,13 @@ impl Conversation {
             alerts::follow(&self.folder, first.s("topic"), true, &self.session)?;
         }
         self.remember(first, &turn, V::Null)?;
-        if start {
-            return self.dispatch(
-                &json!({"id":first["id"],"background":b.b("background")}),
-                None,
-            );
-        }
-        let notice = if queue {
+        let notice = if start {
+            let job = json!({"id":first["id"],"background":b.b("background")});
+            match self.dispatch(&job, None) {
+                Err(e) => Some(self.unstarted(first, e)?),
+                done => return done,
+            }
+        } else if queue {
             Some(self.line_up(first, &turn)?)
         } else {
             (!before.is_empty()).then(|| kept(&before))

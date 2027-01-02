@@ -640,7 +640,7 @@ pub(crate) struct Task {
     pub data: V,
     pub done: Done,
 }
-pub(crate) fn detached(c: &State, t: &V, cwd: Option<&Path>, options: &V) -> Result<Task> {
+fn detached(c: &State, t: &V, cwd: Option<&Path>, options: &V) -> Result<Task> {
     let id = ticket_id(t.s("id"))?;
     check!(running(c, &id)?.is_null(), 409, "Work already in progress");
     let file = dir(c, &id)?.join("launcher.log");
@@ -743,6 +743,38 @@ pub(crate) fn detached(c: &State, t: &V, cwd: Option<&Path>, options: &V) -> Res
         done,
     })
 }
+/// Keeps the place of a process that was just started, until it takes its ticket.
+fn awaited(db: &Connection, table: &str, path: &str, task: &Task) -> Result<V> {
+    let pid = task.data.i("pid");
+    let stamp = stamp(pid);
+    db.execute(
+        &format!("INSERT OR REPLACE INTO {table}(path,pid,stamp) VALUES(?,?,?)"),
+        params![path, pid, stamp],
+    )?;
+    Ok(json!({"pid":pid,"stamp":stamp}))
+}
+/// Starts an agent for someone who waits for the answer: a machine that is full
+/// refuses here, not in a process that nobody listens to.
+pub(crate) fn launch(c: &State, t: &V, cwd: Option<&Path>, options: &V) -> Result<Task> {
+    let path = marker(c, t.s("id"))?;
+    let most = limit(c)?;
+    slots(c, |db| {
+        let name = path.to_string_lossy();
+        check!(
+            !starting(db, &name)?,
+            409,
+            "This ticket is already running here."
+        );
+        check!(
+            used(db)? < most,
+            409,
+            "This machine already runs as many jobs as its settings allow"
+        );
+        let task = detached(c, t, cwd, options)?;
+        awaited(db, "starting", &name, &task)?;
+        Ok(task)
+    })
+}
 /// Acquire capacity before consuming a single-use resume grant. A delivery
 /// waits for no place, nor for what keeps the tickets of its project from
 /// starting.
@@ -776,14 +808,9 @@ pub(crate) fn when_free(c: &State, t: &V, permit: &Path, options: &V) -> Result<
                 return Err(e);
             }
         };
-        let pid = task.data.i("pid");
-        let stamp = stamp(pid);
         let table = if delivers { "delivering" } else { "starting" };
-        db.execute(
-            &format!("INSERT OR REPLACE INTO {table}(path,pid,stamp) VALUES(?,?,?)"),
-            params![name.as_ref(), pid, stamp],
-        )?;
-        let launch = json!({"pid":pid,"stamp":stamp,"log":log,"at":now()}).compact();
+        let owner = awaited(db, table, &name, &task)?;
+        let launch = owner.with(json!({"log":log,"at":now()})).compact();
         write_json(permit, &launch)?;
         if !delivers {
             halt::probe(c, t, &launch)?

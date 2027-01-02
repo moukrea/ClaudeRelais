@@ -229,7 +229,7 @@ fn start(c: &Client, t: &V, o: &Opts) -> Result<V> {
             400,
             "Manual mode and retry resets run in the foreground."
         );
-        return Ok(jobs::detached(c, t, None, &params)?.data);
+        return Ok(jobs::launch(c, t, None, &params)?.data);
     }
     if o.has("expected-rev")
         && envvar("RELAIS_INLINE_REV") == format!("{}:{}", t.s("id"), t.i("rev"))
