@@ -1,10 +1,12 @@
 //! Jaunt runs the fixed supervisor in a new tab, through a portal owned
-//! by the lead's genuine Claude Code stdio integration. Outside Jaunt we
-//! create an independent, attachable tmux session per delegated role.
-use super::Run;
+//! by the lead's genuine Claude Code stdio integration. With none open, it
+//! may be a tab that Jaunt gives to Relais itself. Otherwise we create an
+//! independent, attachable tmux session per delegated role.
+use super::{tabs, Run};
 use crate::{common::*, config::State, ipc, notify, process};
 use std::collections::BTreeMap;
 use std::os::unix::fs::FileTypeExt;
+use std::sync::atomic::AtomicBool;
 const SERVER: &str = "claude-relais";
 
 pub(crate) fn role_title(role: &str) -> &'static str {
@@ -242,14 +244,33 @@ pub(super) fn identity(run: &Run, folder: &Path) -> Result<V> {
     let title = format!("{} · {}", ticket.unwrap_or("Relais"), role_title(run.role));
     Ok(json!({"ticket":ticket,"role":run.role,"project":run.project,"backend":backend(&run.portal)?,"key":key,"title":title}).compact())
 }
+/// What the person reads on a tab of Relais: the ticket by its title, and the role.
+pub(super) fn label(run: &Run) -> String {
+    let title = one_line(&run.title, 44);
+    let parts = ["Relais", &title, role_title(run.role)];
+    let named = parts.into_iter().filter(|part| !part.is_empty());
+    named.collect::<Vec<_>>().join(" · ")
+}
 fn leaving(err: &str) -> bool {
     ["server exited", "lost server", "no server running"]
         .iter()
         .any(|s| err.contains(s))
 }
-pub(super) fn open(t: &V, folder: &Path, cwd: &Path, portal: &Path) -> Result<()> {
+/// Opens the terminal of a session, and gives what this adds to its record.
+/// `taken` once the session has reached what it was opened with.
+pub(super) fn open(
+    t: &V,
+    label: &str,
+    (folder, cwd, portal): (&Path, &Path, &Path),
+    taken: &AtomicBool,
+) -> Result<V> {
     private_run(folder)?;
     check!(valid(t.s("key")));
+    if t["backend"] == "tmux" && tabs::ready() {
+        if let Some(tab) = tabs::open(label, folder, cwd, taken) {
+            return Ok(tab);
+        }
+    }
     if t["backend"] == "jaunt" {
         let answer = ipc::exchange(
             portal,
@@ -305,7 +326,7 @@ pub(super) fn open(t: &V, folder: &Path, cwd: &Path, portal: &Path) -> Result<()
             break out;
         };
         let cause = match out {
-            Ok(o) if o.ok => return Ok(()),
+            Ok(o) if o.ok => return Ok(json!({})),
             Ok(o) => o.err,
             Err(e) => e.to_string(),
         };
@@ -318,7 +339,7 @@ pub(super) fn open(t: &V, folder: &Path, cwd: &Path, portal: &Path) -> Result<()
             ),
         ));
     }
-    Ok(())
+    Ok(json!({}))
 }
 pub(super) fn finish(c: &State, t: &V, attached: bool) {
     let key = t.s("key");
@@ -327,6 +348,9 @@ pub(super) fn finish(c: &State, t: &V, attached: bool) {
     }
     ipc::forget(&file(c, key));
     ipc::signal(&c.root.join("agents.changed"));
+    if !attached {
+        tabs::close(t)
+    }
     if !attached && t["backend"] == "tmux" {
         let _ = process::capture(
             tmux().args(["kill-session", "-t", &format!("={key}")]),
@@ -345,9 +369,13 @@ fn attach(t: &V) -> Vec<String> {
         format!("={}", t.s("key")),
     ]
 }
+/// What Jaunt shows on the tab of a session.
+fn tab(t: &V) -> &str {
+    t["tab"].as_str().unwrap_or(t.s("title"))
+}
 pub(crate) fn describe(t: &V) -> String {
     if t["backend"] == "jaunt" {
-        format!("Jaunt · {}", t.s("title"))
+        format!("Jaunt · {}", tab(t))
     } else {
         attach(t).join(" ")
     }
@@ -355,7 +383,7 @@ pub(crate) fn describe(t: &V) -> String {
 pub(crate) fn show(t: &V) -> Result<V> {
     check!(valid(t.s("key")), 403);
     if t["backend"] == "jaunt" {
-        return Ok(json!({"tab":t["title"],"backend":"jaunt"}));
+        return Ok(json!({"tab":tab(t),"backend":"jaunt"}));
     }
     let args = attach(t);
     if notify::gui() {

@@ -1,15 +1,18 @@
 //! All work arrives through hook frames, transcript notifications or a
 //! cancellation signal. No terminal scraping and no synthetic keystrokes.
-use super::{meter::Meter, terminals, Run};
+use super::{meter::Meter, tabs, terminals, Run};
 use crate::{
     common::*,
     halt,
     ipc::{self, Socket},
 };
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
 
 enum Event {
-    Open(Result<()>),
+    /// The terminal is open, or what it was expected to be is not.
+    Open(Result<V>),
     Host(Socket, V),
     Exit,
     Hook(Socket, V),
@@ -241,6 +244,11 @@ impl Controller<'_> {
         self.onboarding = Some(after(12000));
         self.unanswered = self.run.alone.then(|| after(patience()));
         Ok(())
+    }
+    /// Jaunt has given it a tab, where tmux was expected.
+    fn moved(&mut self, tab: &V) -> Result<()> {
+        self.terminal.merge(tab.clone());
+        terminals::track(&self.run.state, &self.terminal, self.folder)
     }
     /// Whether Claude Code let this session start: what it asks, it would ask the
     /// next ones of the project too.
@@ -496,14 +504,21 @@ impl Controller<'_> {
                 }
                 Ok(Event::Exit) => {
                     self.failure = interrupted().into();
-                    self.host = None
+                    self.host = None;
+                    self.hung = tabs::gone(&self.terminal)
                 }
                 Ok(Event::Host(socket, hello)) => self.attach(socket, &hello, start)?,
-                Ok(Event::Open(result)) if self.host.is_none() => {
-                    result?;
-                    self.opening = Some(after(60000))
+                Ok(Event::Open(result)) => {
+                    let waits = self.host.is_none();
+                    match result {
+                        Ok(more) if more.has("tab") => self.moved(&more)?,
+                        Err(e) if waits => return Err(e),
+                        _ => {}
+                    }
+                    if waits {
+                        self.opening = Some(after(60000))
+                    }
                 }
-                Ok(Event::Open(_)) => {}
                 Ok(Event::Hook(socket, data)) if data["type"] == "Wake" => {
                     if data.s("session") == self.session {
                         self.sleeper = Some((socket, after(super::warm())))
@@ -617,11 +632,12 @@ pub(super) fn execute(run: &Run, mut start: V) -> Result<V> {
     start["env"]["RELAIS_TTY"] = json!(channel);
     let (tx, rx) = mpsc::channel();
     let sender = tx.clone();
-    let owned = std::sync::atomic::AtomicBool::new(false);
+    let taken = Arc::new(AtomicBool::new(false));
+    let owned = taken.clone();
     let _server = ipc::Server::bind(&channel, move |mut sock| {
         let data = ipc::receive(&sock, 10)?;
         if data["type"] == "host" {
-            check!(!owned.swap(true, std::sync::atomic::Ordering::SeqCst), 409);
+            check!(!owned.swap(true, Ordering::SeqCst), 409);
             sock.set_read_timeout(None)?;
             let _ = sender.send(Event::Host(sock.try_clone()?, data));
             let _ = sock.read(&mut [0u8]);
@@ -679,14 +695,12 @@ pub(super) fn execute(run: &Run, mut start: V) -> Result<V> {
     };
     if !run.stop.stopped() {
         terminals::track(&run.state, &runner.terminal, folder)?;
-        let (t, folder, cwd, portal) = (
-            runner.terminal.clone(),
-            folder.to_owned(),
-            run.cwd.clone(),
-            run.portal.clone(),
-        );
+        let (t, label) = (runner.terminal.clone(), terminals::label(run));
+        let (folder, cwd) = (folder.to_owned(), run.cwd.clone());
+        let portal = run.portal.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(Event::Open(terminals::open(&t, &folder, &cwd, &portal)));
+            let places = (&*folder, &*cwd, &*portal);
+            let _ = tx.send(Event::Open(terminals::open(&t, &label, places, &taken)));
         });
     }
     if let Err(e) = runner.wait(&rx, &start) {

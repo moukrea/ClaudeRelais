@@ -231,6 +231,8 @@ pub(crate) fn run(mut args: Vec<String>) -> Result<()> {
         "update" => update::update(&o)?,
         // Run by the installer, on a machine that may have no profile.
         "service" if o.arg(0) == "renew" => crate::desk::service::renew()?,
+        // For every profile of this machine.
+        "service" if o.arg(0) == "tabs" => crate::session::tabs::command(o.arg(1))?,
         "doctor" => init::doctor(&o)?,
         "tune" => init::tune(&o)?,
         _ => connected(cmd, &mut o)?,

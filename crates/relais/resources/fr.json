@@ -1005,5 +1005,18 @@
   ". The service goes on with it at the next place, before any new ticket. Its turn: claude-relais status --plan": ". Le service s’en charge à la prochaine place, avant tout nouveau ticket. Son tour : claude-relais status --plan",
   "its review begins": "sa relecture commence",
   "to read: claude-relais review ": "à relire : claude-relais review ",
-  "Its review begins in its turn: claude-relais status --plan. Now: claude-relais review ": "Sa relecture commence à son tour : claude-relais status --plan. Tout de suite : claude-relais review "
+  "Its review begins in its turn: claude-relais status --plan. Now: claude-relais review ": "Sa relecture commence à son tour : claude-relais status --plan. Tout de suite : claude-relais review ",
+  "Install Jaunt on this machine first.": "Installe d’abord Jaunt sur ce poste.",
+  "Opens a tab for each agent at work on a ticket, with its title and its role. On a dedicated machine these agents ask for no permission.": "Ouvre un onglet pour chaque agent au travail sur un ticket, avec son titre et son rôle. Sur un poste dédié, ces agents ne demandent aucune permission.",
+  "Jaunt now asks on your devices whether Claude Relais may link to it. It waits two minutes for your answer.": "Jaunt demande maintenant sur tes appareils si Claude Relais peut se relier à lui. Il attend ta réponse deux minutes.",
+  "Each agent opens in a Jaunt tab of its own.": "Chaque agent s’ouvre dans son propre onglet Jaunt.",
+  "Jaunt asks on your devices whether Claude Relais may open its own tabs: trust it always. Until then its agents open in tmux.": "Jaunt demande sur tes appareils si Claude Relais peut ouvrir ses propres onglets : fais-lui toujours confiance. D’ici là, ses agents s’ouvrent dans tmux.",
+  "Jaunt refuses the tabs of Claude Relais, so its agents open in tmux. Allow them in its settings, under Programs.": "Jaunt refuse les onglets de Claude Relais : ses agents s’ouvrent dans tmux. Autorise-les dans ses réglages, parmi les programmes.",
+  "Jaunt no longer knows Claude Relais, so its agents open in tmux. Ask again with claude-relais service tabs.": "Jaunt ne connaît plus Claude Relais : ses agents s’ouvrent dans tmux. Redemande avec claude-relais service tabs.",
+  "Jaunt lets no program in, so the agents open in tmux. Turn that on with jaunt agents enable services.": "Jaunt n’accepte aucun programme : les agents s’ouvrent dans tmux. Active-les avec jaunt agents enable services.",
+  "Jaunt cannot run the launcher of Claude Relais, so the agents open in tmux. Write it again with claude-relais service tabs.": "Jaunt ne peut pas exécuter le lanceur de Claude Relais : les agents s’ouvrent dans tmux. Réécris-le avec claude-relais service tabs.",
+  "Jaunt does not answer, so the agents open in tmux until it does.": "Jaunt ne répond pas : d’ici là, les agents s’ouvrent dans tmux.",
+  "The agents open in tmux again.": "Les agents s’ouvrent à nouveau dans tmux.",
+  "The agents open in tmux again. Jaunt did not answer: remove Claude Relais in its settings, under Programs.": "Les agents s’ouvrent à nouveau dans tmux. Jaunt n’a pas répondu : retire Claude Relais dans ses réglages, parmi les programmes.",
+  "Each agent asks Jaunt for a tab of its own. The first time, Jaunt asks you on your devices: trust it always.": "Chaque agent demande à Jaunt un onglet à lui. La première fois, Jaunt te le demande sur tes appareils : fais-lui toujours confiance."
 }

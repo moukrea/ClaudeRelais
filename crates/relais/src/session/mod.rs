@@ -5,6 +5,7 @@ mod foreground;
 pub(crate) use foreground::Interactive;
 pub(crate) mod host;
 mod meter;
+pub(crate) mod tabs;
 pub(crate) mod terminals;
 use crate::{
     common::*,
@@ -453,6 +454,8 @@ pub(crate) struct Run {
     pub alone: bool,
     pub fork: bool,
     pub name: String,
+    /// What the person called its ticket.
+    pub title: String,
     pub prompt: String,
     pub cwd: PathBuf,
     pub r: V,
@@ -483,6 +486,7 @@ impl Run {
             alone: false,
             fork: false,
             name: "Relais".into(),
+            title: String::new(),
             prompt: String::new(),
             cwd: cwd.into(),
             r: r.clone(),

@@ -328,6 +328,7 @@ impl Runner<'_> {
             run.session = uuid(t.s("session"))?.to_owned()
         }
         run.name = format!("{id} {role}");
+        run.title = t.s("title").into();
         run.resume = resume;
         run.context = path;
         run.thread = history;

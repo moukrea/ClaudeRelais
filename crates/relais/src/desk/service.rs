@@ -10,7 +10,9 @@ use crate::{
     commands::{init, update},
     common::*,
     config::{self, State},
-    continuation, forge, halt, ipc, jobs, strain, tidy, usage,
+    continuation, forge, halt, ipc, jobs,
+    session::tabs,
+    strain, tidy, usage,
 };
 use chrono::{Local, TimeZone};
 use std::collections::{BTreeMap, BTreeSet};
@@ -596,7 +598,7 @@ fn quoted(s: &str) -> Result<String> {
 }
 /// What the unit starts: the command as the installer links it, which leads to
 /// every later build. The folder of one build stays as it was installed.
-fn entry() -> Result<PathBuf> {
+pub(crate) fn entry() -> Result<PathBuf> {
     let link = update::managed().map(|dir| dir.join("claude-relais"));
     link.filter(|p| p.is_file()).map_or_else(current_exe, Ok)
 }
@@ -733,6 +735,7 @@ pub(crate) fn command(c: &Client, action: &str) -> Result<V> {
                     tr("To keep it running with no session open, and after a restart: ")
                 ))
             }
+            hints.extend(tabs::state().map(str::to_owned));
             if !config::machine()?.b("dedicated") {
                 hints.push(tr("On a device that is not dedicated, an agent waits for you at its first permission. For a machine that serves only this: claude-relais setup --dedicated").to_owned())
             }
@@ -740,6 +743,6 @@ pub(crate) fn command(c: &Client, action: &str) -> Result<V> {
                 json!({"installed":installed,"active":active,"lingers":lingers,"profile":c.name,"projects":projects,"ways":ways,"hints":hints}),
             )
         }
-        _ => bail!("claude-relais service install | status | remove | run"),
+        _ => bail!("claude-relais service install | status | tabs | remove | run"),
     }
 }

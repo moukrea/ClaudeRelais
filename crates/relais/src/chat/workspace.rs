@@ -133,6 +133,7 @@ impl Conversation {
                                 "project",
                                 "permission",
                                 "title",
+                                "tab",
                             ],
                         )
                     })
