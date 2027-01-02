@@ -5,6 +5,15 @@ use super::{
 const CHANGED: &str = "The decision changed. Present the ticket again.";
 const MOVED: &str = "The ticket changed since. Propose it again with the same call, then wait for the next user message.";
 const LATE: &str = "This message expired. Present the decision again.";
+/// What to add for the next ticket of a plan that could not start: nothing else
+/// tells the person.
+pub(super) fn stuck(next: &V) -> &'static str {
+    if next.has("why") {
+        " Then say that the next ticket has not started, and why: see next."
+    } else {
+        ""
+    }
+}
 /// A start or an action, where nothing waits on the ticket itself.
 pub(super) fn proposes(p: &V) -> bool {
     matches!(p.s("kind"), "start" | "batch") || p.has("operation")
@@ -320,7 +329,7 @@ impl Conversation {
     }
     /// What the model reads once an approval has been carried out.
     fn settled(&mut self, t: &V, next: &V, turn: &V) -> Result<V> {
-        let advanced = continuation::advance(&self.c, next)?;
+        let advanced = continuation::advance(&self.c, next);
         let mut result = self.present(next, turn, false, None)?;
         // The approval answered a delivery shown just before: its summary and
         // checks are already in the conversation, which keeps every copy.
@@ -372,6 +381,10 @@ impl Conversation {
             write_json(&self.announced, &p.with(json!({"id":""})))?
         }
         if let Some(task) = advanced {
+            let more = stuck(&task);
+            if !more.is_empty() {
+                result["instruction"] = json!(result.s("instruction").to_owned() + more)
+            }
             result["next"] = task
         }
         Ok(result)
@@ -505,7 +518,8 @@ impl Conversation {
                 let at = self.whereabouts(&shown)?;
                 let mut more = String::new();
                 if done.has("next") {
-                    more = format!("\nNext in line (data) · {}", done["next"])
+                    let next = &done["next"];
+                    more = format!("{}\nNext in line (data) · {next}", stuck(next))
                 } else if at.is_object() && !owed {
                     silent = json!(landed(&id, sha, branch, &at));
                 }

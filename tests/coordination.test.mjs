@@ -1,7 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { readFileSync, readdirSync, writeFileSync, mkdirSync, symlinkSync, existsSync } from 'node:fs';
+import {
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+  mkdirSync,
+  renameSync,
+  rmdirSync,
+  symlinkSync,
+  existsSync,
+} from 'node:fs';
 import { setTimeout as pause } from 'node:timers/promises';
 import { DatabaseSync } from 'node:sqlite';
 import {
@@ -498,7 +507,7 @@ test('An approval that starts the next ticket still reaches the model', async ()
 // An accepted plan for two projects, whose first ticket waits for its approval.
 const planned = async (topic, provider, consumer) => {
   const check = regression.replace('/api/', `/${provider}/`);
-  const { api, say } = await setup(topic, [provider, consumer], check);
+  const { api, say, path } = await setup(topic, [provider, consumer], check);
   say('Publish the interface for the other one.');
   const card = { provider, consumer, contract: 'Returns a number.', requests: true };
   await api.coordinate({ action: 'publish', ...card });
@@ -524,7 +533,7 @@ const planned = async (topic, provider, consumer) => {
     assert.equal(t.point?.kind, 'delivery', job(id, 'launcher.log'));
     await client.change(t, 'retire');
   };
-  return { ids: steps.map((step) => step.id), approve, ends };
+  return { ids: steps.map((step) => step.id), path, approve, ends };
 };
 test('The next ticket of an accepted plan starts a little later if its launch was refused', async (t) => {
   process.env.RELAIS_TEST_RETRY_MS = '1000';
@@ -549,3 +558,27 @@ test('The next ticket of an accepted plan starts a little later if its launch wa
   );
   await ends(next);
 });
+// Its launch has nowhere to write, or the folder of its project is not there.
+for (const moved of [false, true])
+  test(`An approval stands when the next ticket of its plan cannot start · ${moved ? 'moved' : 'no log'}`, async () => {
+    const names = moved ? ['north', 'south'] : ['front', 'back'];
+    const { ids, path, approve, ends } = await planned('Stuck in ' + names[1], ...names);
+    const [first, next] = ids;
+    const log = join(root(), 'jobs', next, 'launcher.log');
+    const folder = join(path, names[1]);
+    if (moved) renameSync(folder, folder + '.away');
+    else mkdirSync(log);
+    const report = await approve(first);
+    assert.equal(report.state, 'delivered');
+    assert.deepEqual([report.next.id, report.next.started], [next, false]);
+    assert.ok(report.next.why.length > 10, report.next.why);
+    assert.match(report.instruction, /next ticket has not started, and why/);
+    if (moved) renameSync(folder + '.away', folder);
+    else rmdirSync(log);
+    const { rows } = await feed(client);
+    assert.deepEqual(
+      call('resume', { rows }).map((row) => row.id),
+      [next],
+    );
+    await ends(next);
+  });

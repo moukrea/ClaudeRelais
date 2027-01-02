@@ -397,22 +397,21 @@ fn step(c: &Client, id: &str, portal: Option<&str>) -> Result<Option<V>> {
     let begun = json!({"id":id,"project":t["project"],"pending":true});
     Ok(row.map(|row| if row.has("at") { row } else { begun }))
 }
-pub(crate) fn advance(c: &Client, t: &V) -> Result<Option<V>> {
+/// Starts the next ticket of an accepted plan, once this one is delivered. That is
+/// done whatever becomes of the next one, which comes with what stops it, if any.
+pub(crate) fn advance(c: &Client, t: &V) -> Option<V> {
     if t["state"] != "delivered" || !t.has("workspacePlan") || joint(t) {
-        return Ok(None);
+        return None;
     }
     let p = &t["workspacePlan"];
-    let rows = c.list(json!({"workspacePlan":p["id"]}))?;
-    if let Some(t) = rows["tickets"]
-        .list()
-        .iter()
-        .find(|t| t["workspacePlan"].i("position") == p.i("position") + 1)
-    {
-        let next = step(c, t.s("id"), None)?;
-        Ok(next.filter(|task| !task.has("at")))
-    } else {
-        Ok(None)
+    let rows = c.list(json!({"workspacePlan":p["id"]})).ok()?;
+    let follows = |t: &&V| t["workspacePlan"].i("position") == p.i("position") + 1;
+    let next = rows["tickets"].list().iter().find(follows)?;
+    let row = step(c, next.s("id"), None).unwrap_or_else(|e| Some(launched(next, Err(e))))?;
+    if row.has("why") {
+        return Some(json!({"id":next["id"],"started":false,"why":row["why"]}));
     }
+    (!row.has("at")).then_some(row)
 }
 fn outage(c: &State) -> PathBuf {
     c.root.join("outage.json")

@@ -312,7 +312,7 @@ impl Client {
             && t["state"] == "delivered"
             && matches!(action, "land" | "merged")
         {
-            let _ = crate::continuation::advance(self, t);
+            crate::continuation::advance(self, t);
         }
     }
 }

@@ -1,5 +1,5 @@
 use super::{
-    respond::{pushing, OWED},
+    respond::{pushing, stuck, OWED},
     *,
 };
 use crate::{commands::output, process};
@@ -65,7 +65,9 @@ impl Conversation {
         } else {
             compact(&next)
         };
-        if let Some(task) = continuation::advance(&self.c, &next)? {
+        let mut after = "";
+        if let Some(task) = continuation::advance(&self.c, &next) {
+            after = stuck(&task);
             result["next"] = task;
         }
         // This very request may ask for a push too.
@@ -79,7 +81,7 @@ impl Conversation {
         } else {
             "Approved in the terminal. Give the resulting state and branch in one sentence.".into()
         };
-        Ok(reply(result, &text))
+        Ok(reply(result, &(text + after)))
     }
     /// Only the local base moved since this delivery passed its checks.
     pub(super) fn overtaken(&self, t: &V) -> Result<bool> {
